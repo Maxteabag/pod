@@ -73,3 +73,8 @@ clarp-admin controller-action unmap --button secondary --gesture swipe-up
 clarp-admin controller-action update northgrid-demo-leak --disable
 clarp-admin controller-action list | run <id> | remove <id> | audit
 ```
+
+The Acme Utility demo's two actions (`northgrid-demo-leak`, `northgrid-demo-reset`, both
+POSTing to the leak-watch scenario endpoint) are seeded by
+`scripts/demo/northgrid-demo-controller-actions.sh`; add `--map` to bind the small
+button's swipe up and down to them.
