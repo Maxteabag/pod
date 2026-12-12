@@ -135,6 +135,22 @@ fn native_ui_live_changes_promotions_and_typed_instances_survive_restart() {
         22
     );
     assert_eq!(host.get("/artifact-types")["count"], 0);
+    let heard = host.listen_at("/events?token=native-test");
+    wait_for("stream after restart", || !heard.lock().unwrap().is_empty());
+    let timestamp = host.get(&path)["artifact"]["updated_at"].clone();
+    host.post(
+        &format!("{path}/discard"),
+        json!({"expected_updated_at":timestamp}),
+    );
+    wait_for("discard invalidates the current revision", || {
+        heard.lock().unwrap().iter().any(|e| {
+            e["type"] == "artifact_updated"
+                && e["artifact_id"] == id
+                && e["revision"] == 2
+                && e["deleted_at"].as_i64().is_some()
+        })
+    });
+    assert_eq!(host.ask("GET", &path, None).0, 404);
 }
 
 #[test]

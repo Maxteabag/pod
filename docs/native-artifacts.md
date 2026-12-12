@@ -131,6 +131,9 @@ Leave a mobile layout in `spec` for universal artifacts.
   Existing kinds keep `artifact-updated`. Fetch detail on open and on
   invalidation, coalesce bursts, ignore older replies and scope state to the
   Host and artifact. Keep the scroll container mounted across revisions.
+  A discard adds `deleted_at` to the event without changing the last
+  content revision. Refetch even when the revision matches and retire
+  the viewer on a detail 404.
 - `POST /artifacts/{id}/promote-type` takes `{type_id,name}`. The Host writes
   `<data_dir>/artifact-types/<type_id>.json`. IDs are 2–64 lowercase ASCII
   characters, start with a letter and end with a letter or digit. Interior
