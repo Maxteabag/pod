@@ -11,6 +11,9 @@ pub(super) const READ_TAG: &str = "visible-chat-read:";
 struct Cursor {
     latest: u64,
     read_through: u64,
+    /// Last unread notice processed from the event stream. A roster
+    /// cannot advance this value, even if it arrives before the event.
+    notified_through: u64,
     /// Opening a cached pane or just receiving an SSE event does not
     /// establish that its new row has reached the transcript.
     message: String,
@@ -147,6 +150,11 @@ impl Book {
             {
                 let mut cursor = Cursor::default();
                 cursor.merge(row, latest, read_through);
+                cursor.notified_through = row
+                    .get("notified_through")
+                    .and_then(Value::as_u64)
+                    .filter(|n| *n <= latest)
+                    .unwrap_or_default();
                 self.by_agent.insert(id.clone(), cursor);
             }
         }
@@ -155,6 +163,7 @@ impl Book {
     pub(super) fn save(&self) -> Value {
         Value::Object(self.by_agent.iter().map(|(id, cursor)| {
             let mut row = json!({"chat_cursor": {"latest": cursor.latest, "read_through": cursor.read_through}});
+            row["notified_through"] = json!(cursor.notified_through);
             if cursor.unread() && !cursor.message.is_empty() {
                 row["chat_cursor_message_id"] = json!(cursor.message);
                 if cursor.message_revision > 0 {
@@ -307,15 +316,20 @@ impl Engine {
             .entry(agent)
             .or_default();
         let changed = cursor.merge(row, latest, read);
+        let notice = row.get("type").and_then(Value::as_str) == Some("user-notification");
+        let replay = notice && latest <= cursor.notified_through;
         let covered = latest <= cursor.read_through;
+        if notice && !replay {
+            cursor.notified_through = latest;
+        }
         self.restore_cursor_badge(&session);
-        if changed {
+        if changed || (notice && !replay) {
             self.save_notification_reads();
             if self.selected == session && !covered {
                 self.changes.push(crate::Change::Roster);
             }
         }
-        Some(covered)
+        Some(covered || replay)
     }
 
     pub(crate) fn snapshot_chat_cursors(&mut self, snapshot: &Object) {

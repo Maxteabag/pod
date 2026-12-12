@@ -733,7 +733,9 @@ impl Engine {
         if event.get("type").and_then(Value::as_str) == Some("chat-unread") || !incoming.alerts(quiet) || (selected && !self.notifications.offered) {
             return;
         }
-        if !self.notifications.recent.first_time(&incoming.notification_id) {
+        // Cursor-bearing replies already have a persisted per-agent
+        // position. The legacy id alone can repeat in the same millisecond.
+        if cursor.is_none() && !self.notifications.recent.first_time(&incoming.notification_id) {
             return;
         }
         // Words are made here, as the popup is shown: in the app's language now.
