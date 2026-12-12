@@ -2,7 +2,7 @@
 //! lock. Loopback writes, recovery and policy imports serialize on disk.
 
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
 
@@ -37,11 +37,17 @@ pub(super) fn hash(id: &str, version: &Value) -> String {
         .into_owned()
 }
 
+// Page opens and recovery use this string as a writer key. Keep it
+// identical on every platform, even where Path::join inserts backslashes.
+fn peer_key(owner: &str, form: &str) -> String {
+    format!("peers/{owner}/{form}")
+}
+
 pub(super) fn locations(origin: &str, form: &str) -> [String; 3] {
     let owner = hash(origin, &Value::Null);
     [
         format!("{owner}-{form}"),
-        format!("peers/{owner}/{form}"),
+        peer_key(&owner, form),
         form.to_owned(),
     ]
 }
@@ -81,8 +87,10 @@ pub(super) fn candidates(root: &Path, origin: &str) -> Candidates {
     let prefix = format!("{owner}-");
     let mut keys = Vec::new();
     let mut complete = true;
-    for parent in [PathBuf::new(), PathBuf::from("peers").join(&owner)] {
-        let dir = root.join(&parent);
+    for (dir, peer) in [
+        (root.to_owned(), false),
+        (root.join("peers").join(&owner), true),
+    ] {
         let listing = match std::fs::read_dir(&dir) {
             Ok(listing) => listing,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
@@ -117,7 +125,11 @@ pub(super) fn candidates(root: &Path, origin: &str) -> Candidates {
             }
             match EventLog::recorded_origin(&item.path()) {
                 Ok(Some(recorded)) if recorded == origin => {
-                    keys.push(parent.join(name).to_string_lossy().into_owned());
+                    keys.push(if peer {
+                        peer_key(&owner, name)
+                    } else {
+                        name.to_owned()
+                    });
                 }
                 Ok(Some(_)) => {}
                 Ok(None) => {
@@ -172,7 +184,8 @@ impl Journal {
             std::fs::create_dir_all(&dir)
                 .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         }
-        let writer = writer_handle(&dir).map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
+        let writer =
+            writer_handle(&dir).map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
         writer
             .try_lock()
             .map_err(|e| format!("cannot lock {}: {e}", dir.display()))?;
