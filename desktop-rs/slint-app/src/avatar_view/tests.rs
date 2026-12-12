@@ -72,12 +72,15 @@ fn a_preload_or_file_shortage_cannot_turn_a_pending_picture_into_a_permanent_bla
 #[test]
 fn the_decoder_retries_a_wrapped_descriptor_failure_but_not_a_missing_file() {
     let mut files = PortraitFiles::default();
+    #[cfg(unix)]
+    let errors = [libc::EMFILE, libc::ENFILE];
+    #[cfg(windows)]
+    let errors = [windows_sys::Win32::Foundation::ERROR_TOO_MANY_OPEN_FILES as i32; 2];
     let mut calls = 0;
     let decoded = read_image(&mut files, || {
         calls += 1;
         match calls {
-            1 => Err(image::ImageError::IoError(std::io::Error::from_raw_os_error(libc::EMFILE))),
-            2 => Err(image::ImageError::IoError(std::io::Error::from_raw_os_error(libc::ENFILE))),
+            1 | 2 => Err(image::ImageError::IoError(std::io::Error::from_raw_os_error(errors[calls - 1]))),
             3 => Ok(42),
             _ => unreachable!(),
         }
