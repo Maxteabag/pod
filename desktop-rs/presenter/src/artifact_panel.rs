@@ -76,65 +76,88 @@ fn ends_with_ignore_ascii_case(s: &str, suffix: &str) -> bool {
     s.as_bytes()[s.len().saturating_sub(suffix.len())..].eq_ignore_ascii_case(suffix.as_bytes())
 }
 
-/// True when `artifact` is a PDF `file` artifact that renders inline.
-pub fn is_pdf_artifact(artifact: &Value) -> bool {
+// The switcher checks suffixes on every refresh, including very long URLs.
+// Scan whole blocks without short-circuiting so the compiler can vectorize
+// the search. Only the first matching block or the tail needs a byte index.
+// A '?' is ASCII, so the resulting slice always ends on a UTF-8 boundary.
+#[inline]
+fn before_query(s: &str) -> &str {
+    const BLOCK: usize = 128;
+    if s.len() < BLOCK {
+        return s.split_once('?').map_or(s, |(path, _)| path);
+    }
+    let bytes = s.as_bytes();
+    let (blocks, _) = bytes.as_chunks::<BLOCK>();
+    let block = blocks
+        .iter()
+        .position(|chunk| chunk.iter().fold(false, |found, &b| found | (b == b'?')))
+        .unwrap_or(blocks.len());
+    // A block can start in a multibyte character. The preceding bytes
+    // were already checked and cannot contain a query delimiter.
+    let start = s.floor_char_boundary(block * BLOCK);
+    s[start..].find('?').map_or(s, |i| &s[..start + i])
+}
+
+// The panel prefers PDF in a conflict, but callers also ask about each
+// format independently. Keep those checks lazy even on a very long URL.
+#[derive(Clone, Copy, PartialEq)]
+enum FileCheck {
+    Pdf,
+    Image,
+    Panel,
+}
+
+#[inline]
+fn file_route(artifact: &Value, check: FileCheck) -> Option<PanelRoute> {
     if artifact.get("type").and_then(Value::as_str) != Some("file") {
-        return false;
+        return None;
     }
-    let mime = artifact
-        .get("mime_type")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    if ends_with_ignore_ascii_case(mime, "/pdf") {
-        return true;
+    let mime = artifact.get("mime_type").and_then(Value::as_str).unwrap_or_default();
+    if check != FileCheck::Image && ends_with_ignore_ascii_case(mime, "/pdf") {
+        return Some(PanelRoute::Pdf);
     }
-    for key in ["file_name", "url", "title"] {
-        if let Some(s) = artifact.get(key).and_then(Value::as_str) {
-            let trimmed = s.split('?').next().unwrap_or(s).trim();
-            if ends_with_ignore_ascii_case(trimmed, ".pdf") {
-                return true;
+    let mut image = check != FileCheck::Pdf
+        && mime.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("image/"))
+        && !mime.eq_ignore_ascii_case("image/svg+xml");
+    for key in ["file_name", "url"] {
+        if image && check == FileCheck::Image {
+            return Some(PanelRoute::ImageFile);
+        }
+        if let Some(path) = artifact.get(key).and_then(Value::as_str).map(before_query) {
+            if check != FileCheck::Image && ends_with_ignore_ascii_case(path.trim_end(), ".pdf") {
+                return Some(PanelRoute::Pdf);
+            }
+            if !image && check != FileCheck::Pdf {
+                image = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]
+                    .iter()
+                    .any(|ext| ends_with_ignore_ascii_case(path, ext));
             }
         }
     }
-    false
+    if check != FileCheck::Image
+        && let Some(title) = artifact.get("title").and_then(Value::as_str)
+        && ends_with_ignore_ascii_case(before_query(title).trim_end(), ".pdf")
+    {
+        return Some(PanelRoute::Pdf);
+    }
+    image.then_some(PanelRoute::ImageFile)
+}
+
+/// True when `artifact` is a PDF `file` artifact that renders inline.
+pub fn is_pdf_artifact(artifact: &Value) -> bool {
+    file_route(artifact, FileCheck::Pdf).is_some()
 }
 
 /// True when `artifact` is a raster image `file` artifact (PNG/JPEG/WebP/GIF/BMP).
 pub fn is_image_file_artifact(artifact: &Value) -> bool {
-    if artifact.get("type").and_then(Value::as_str) != Some("file") {
-        return false;
-    }
-    let mime = artifact
-        .get("mime_type")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    if mime.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("image/"))
-        && !mime.eq_ignore_ascii_case("image/svg+xml")
-    {
-        return true;
-    }
-    for key in ["file_name", "url"] {
-        if let Some(s) = artifact.get(key).and_then(Value::as_str) {
-            let clean = s.split('?').next().unwrap_or(s);
-            if [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]
-                .iter()
-                .any(|ext| ends_with_ignore_ascii_case(clean, ext))
-            {
-                return true;
-            }
-        }
-    }
-    false
+    file_route(artifact, FileCheck::Image).is_some()
 }
 
 /// Pure routing decision for opening an artifact inside `ArtifactSidePanel`.
 pub fn panel_route_for_artifact(artifact: &Value, has_detail: bool) -> PanelRoute {
     let kind = artifact.get("type").and_then(Value::as_str).unwrap_or_default();
-    if is_pdf_artifact(artifact) {
-        return PanelRoute::Pdf;
-    }
-    if is_image_file_artifact(artifact) {
-        return PanelRoute::ImageFile;
+    if let Some(route) = file_route(artifact, FileCheck::Panel) {
+        return route;
     }
     if (matches!(kind, "plan" | "code_change" | "data" | "release") && has_detail)
         || (kind == "plan" && clarp_core::artifact_summary::plan_marker(artifact).is_some())
@@ -149,11 +172,14 @@ pub fn panel_route_for_artifact(artifact: &Value, has_detail: bool) -> PanelRout
 }
 
 pub fn kind_badge(artifact: &Value) -> String {
-    if is_pdf_artifact(artifact) {
-        return "PDF".into();
-    }
-    if is_image_file_artifact(artifact) {
-        return "IMAGE".into();
+    badge_text(artifact).into_owned()
+}
+
+fn badge_text(artifact: &Value) -> std::borrow::Cow<'static, str> {
+    match file_route(artifact, FileCheck::Panel) {
+        Some(PanelRoute::Pdf) => return "PDF".into(),
+        Some(PanelRoute::ImageFile) => return "IMAGE".into(),
+        _ => {}
     }
     let raw = artifact.get("type").and_then(Value::as_str).unwrap_or_default();
     match raw {
@@ -183,7 +209,7 @@ pub fn kind_badge(artifact: &Value) -> String {
         "decision" => "DECISION".into(),
         "question" => "QUESTION".into(),
         "" => "ARTIFACT".into(),
-        other => other.to_ascii_uppercase(),
+        other => other.to_ascii_uppercase().into(),
     }
 }
 
@@ -244,10 +270,12 @@ pub fn session_artifacts<'a>(
     session: &'a str,
 ) -> impl Iterator<Item = &'a Value> {
     let rows = if session.is_empty() { &[] } else { rows };
-    rows.iter().filter(move |a| a.get("session").and_then(Value::as_str) == Some(session))
+    rows.iter().filter(move |row| {
+        matches!(row.get("session"), Some(Value::String(s)) if s == session)
+    })
 }
 
-/// Length-prefix each field so arbitrary titles and summaries cannot collide.
+/// Length-prefix each row field so arbitrary titles and summaries cannot collide.
 /// Only the derived badge belongs here, never a download URL or report body.
 pub fn list_fingerprint<'a>(
     session: &str,
@@ -261,7 +289,7 @@ pub fn list_fingerprint<'a>(
         if id.is_empty() {
             continue;
         }
-        let kind = kind_badge(a);
+        let kind = badge_text(a);
         let title = panel_title(a, id);
         let summary = summary_source(a);
         let stamp = stamp_source(a);

@@ -205,3 +205,16 @@ fn report_classification_keeps_interactive_forms_separate() {
     assert!(is_report(&json!({"answer_schema":{"additionalProperties":false}})));
     assert!(is_report(&json!({"answer_schema":schema, "read_only":true})));
 }
+
+#[test]
+fn file_badges_check_the_first_query_boundary_and_keep_pdf_priority() {
+    use clarp_presenter::artifact_panel::{is_image_file_artifact, is_pdf_artifact, kind_badge};
+    for n in [0, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 4096, 65536] {
+        let row = json!({"type":"file","url":format!("/{}🎵.JpG?download=1?.pdf","a".repeat(n))});
+        assert_eq!(kind_badge(&row), "IMAGE");
+        let other = json!({"type":"file","url":format!("/{}ø.PDF?token=x.jpg","a".repeat(n)),
+                           "mime_type":"IMAGE/JPEG"});
+        assert!(is_image_file_artifact(&other) && is_pdf_artifact(&other));
+        assert_eq!(kind_badge(&other), "PDF");
+    }
+}
