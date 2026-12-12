@@ -12,12 +12,11 @@
 //!
 //! 1. The spool is created, and creating it fails when it is already there. Of two shims started
 //!    for the same turn, one gets the turn and the other leaves without starting anything.
-//! 2. The program is started, and "spawned" is written to the spool and made durable.
-//! 3. Only then is the program given the message on its standard input, and the shim prints
-//!    `ready` on its own standard output for whoever started it.
+//! 2. On Linux the child waits for the shim to durably record who owns the attempt.
+//! 3. Once the program starts, the shim records "spawned", announces `ready` and
+//!    supplies the program's input. A failed exec never announces a successful start.
 //!
-//! A spool that says "spawned" belongs to a turn that must never be started again. A spool that
-//! does not belongs to a turn whose program was never given anything to do.
+//! Only an explicit launch failure proves the tool never received its work.
 
 mod agy_acp;
 mod claude_lane_runtime;
@@ -30,6 +29,8 @@ mod lane_login;
 mod lane_memory;
 mod lane_own;
 mod lane_socket;
+#[cfg(target_os = "linux")]
+mod launch;
 #[cfg(test)]
 mod main_tests;
 mod muse_lane_runtime;
@@ -44,7 +45,9 @@ use std::io::{ErrorKind, Write};
 use std::os::fd::AsFd;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+#[cfg(not(target_os = "linux"))]
+use std::process::Command;
+use std::process::{ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -68,22 +71,50 @@ use crate::io::{Input, Printed, ToSpool, pump, spool_thread, stdin_thread, write
 /// How long a tool gets to end by itself when the shim is told to go.
 const GRACE_ON_SIGNAL_MS: u64 = 5_000;
 
-/// Name the owner of streaming input on this boot before releasing the first prompt.
-fn streaming_owner(tool_pid: u32, cwd: Option<&Path>) -> Option<ShimEvent> {
+/// Capture both process identities before handing over the first prompt.
+/// A PID or a socket disappearing on its own cannot identify an orphan.
+#[cfg(target_os = "linux")]
+fn process_owner(tool_pid: u32) -> Option<clarp_spool::ProcessOwner> {
+    use std::os::unix::fs::MetadataExt;
+
     let shim_pid = std::process::id();
     let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
     let fields = |pid| {
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-        let mut parts = stat.rsplit_once(')')?.1.split_whitespace();
-        let group = parts.nth(2)?.parse::<u32>().ok()?;
+        let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
+        let suffix = &stat[stat.iter().rposition(|&byte| byte == b')')? + 1..];
+        let mut parts = std::str::from_utf8(suffix).ok()?.split_whitespace();
+        let parent = parts.nth(1)?.parse::<u32>().ok()?;
+        let group = parts.next()?.parse::<u32>().ok()?;
         let session = parts.next()?.parse::<u32>().ok()?;
-        Some((group, session, parts.nth(15)?.parse::<u64>().ok()?))
+        Some((parent, group, session, parts.nth(15)?.parse::<u64>().ok()?))
     };
-    let (group, session, tool) = fields(tool_pid)?;
-    let (_, shim_session, shim) = fields(shim_pid)?;
-    if group != tool_pid || session != shim_pid || shim_session != shim_pid {
+    let (parent, group, session, tool) = fields(tool_pid)?;
+    let (_, _, shim_session, shim) = fields(shim_pid)?;
+    if parent != shim_pid || group != tool_pid || session != shim_pid || shim_session != shim_pid {
         return None;
     }
+    Some(clarp_spool::ProcessOwner {
+        shim_pid,
+        shim_start: format!("{}:{shim}", boot.trim()),
+        tool_start: format!("{}:{tool}", boot.trim()),
+        pid_namespace: std::fs::metadata("/proc/self/ns/pid").ok()?.ino(),
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn process_owner(_: u32) -> Option<clarp_spool::ProcessOwner> {
+    None
+}
+
+fn streaming_owner(tool_pid: u32, cwd: Option<&Path>) -> Option<ShimEvent> {
+    input_open(tool_pid, cwd, process_owner(tool_pid)?)
+}
+
+fn input_open(
+    tool_pid: u32,
+    cwd: Option<&Path>,
+    owner: clarp_spool::ProcessOwner,
+) -> Option<ShimEvent> {
     let config = std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
@@ -98,11 +129,11 @@ fn streaming_owner(tool_pid: u32, cwd: Option<&Path>) -> Option<ShimEvent> {
     }
     .join("projects");
     Some(ShimEvent::InputOpen {
-        shim_pid,
-        shim_start: format!("{}:{shim}", boot.trim()),
+        shim_pid: owner.shim_pid,
+        shim_start: owner.shim_start,
         tool_pid,
-        tool_start: format!("{}:{tool}", boot.trim()),
-        group,
+        tool_start: owner.tool_start,
+        group: tool_pid,
         projects,
     })
 }
@@ -132,6 +163,21 @@ fn observe_exit(pid: u32) -> Result<std::process::ExitStatus, String> {
     }
 }
 
+/// A child may have executed before the final confirmation failed.
+/// Its unreaped PID still pins the process group we created for it.
+fn end_unconfirmed(child: &mut std::process::Child, proc: &Path, root: Option<Process>) {
+    drop(child.stdin.take());
+    if let Some(root) = root
+        && root.pid == child.id() as i32
+        && root.pid == root.group
+        && root.is_still(proc)
+    {
+        let _ = nix::sys::signal::killpg(Pid::from_raw(root.pid), Signal::SIGKILL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 fn run(args: Args) -> Result<u8, String> {
     // A session of its own: what happens to the server's terminal or process group does not
     // reach a running turn.
@@ -156,13 +202,17 @@ fn run(args: Args) -> Result<u8, String> {
             .map_err(|error| format!("cannot record the assigned session: {error}"))?;
     }
     let mut not_started = |error: String| -> Result<u8, String> {
-        write(
+        let recorded = write(
             &mut writer,
             Entry::Shim(ShimEvent::SpawnFailed { error }),
             true,
         );
         let _ = std::fs::remove_file(&args.socket);
-        Ok(EXIT_NOT_STARTED)
+        if recorded {
+            Ok(EXIT_NOT_STARTED)
+        } else {
+            Err("cannot record why the tool was not started".into())
+        }
     };
     // The actor already wrote the turn's input into its private file. A tool
     // which needs a seekable prompt file opens it by path until the turn ends.
@@ -188,11 +238,17 @@ fn run(args: Args) -> Result<u8, String> {
         Ok(listener) => listener,
         Err(error) => return not_started(format!("{}: {error}", args.socket.display())),
     };
+    #[cfg(target_os = "linux")]
+    let (gate, mut command) = match launch::Gate::new(&args.program, args.prompt_as_file) {
+        Ok(launch) => launch,
+        Err(error) => return not_started(format!("preparing the tool: {error}")),
+    };
+    #[cfg(not(target_os = "linux"))]
     let mut command = Command::new(&args.program);
     command
         .args(&args.program_args)
         .args(prompt_path)
-        .stdin(if args.prompt_as_file {
+        .stdin(if args.prompt_as_file && !cfg!(target_os = "linux") {
             Stdio::null()
         } else {
             Stdio::piped()
@@ -236,23 +292,64 @@ fn run(args: Args) -> Result<u8, String> {
     signals.add(Signal::SIGHUP);
     let signals_blocked = signals.thread_block().is_ok();
 
+    let owner = process_owner(pid);
+    // Record ownership separately from a successful exec. If the shim
+    // dies here the gate sees EOF, and its child never starts the program.
+    #[cfg(target_os = "linux")]
+    if !owner.as_ref().is_some_and(|proof| {
+        write(
+            &mut writer,
+            Entry::Shim(ShimEvent::Prepared {
+                pid,
+                owner: proof.clone(),
+            }),
+            true,
+        )
+    }) {
+        drop(child.stdin.take());
+        let _ = child.wait();
+        let _ = std::fs::remove_file(&args.socket);
+        return Err("cannot record the turn's process identity".into());
+    }
+    #[cfg(target_os = "linux")]
+    match gate.release(&mut child) {
+        Ok(launch::Launch::Started) => {}
+        Ok(launch::Launch::Refused(error)) => {
+            drop(child.stdin.take());
+            let _ = child.wait();
+            let _ = std::fs::remove_file(&args.socket);
+            let failed = ShimEvent::SpawnFailed {
+                error: format!("{}: {error}", args.program),
+            };
+            if write(&mut writer, Entry::Shim(failed), true) {
+                return Ok(EXIT_NOT_STARTED);
+            }
+            return Err("cannot record a failed tool launch".into());
+        }
+        Err(error) => {
+            end_unconfirmed(&mut child, &proc, stop_root);
+            let _ = std::fs::remove_file(&args.socket);
+            return Err(format!("lost the tool's launch confirmation: {error}"));
+        }
+    }
+    if args.prompt_as_file {
+        drop(child.stdin.take());
+    }
+    let input_opened = args
+        .stdin_until
+        .as_ref()
+        .and_then(|_| owner.and_then(|proof| input_open(pid, args.cwd.as_deref(), proof)));
+    if !write(&mut writer, Entry::Shim(ShimEvent::Spawned { pid }), true)
+        || input_opened.is_some_and(|entry| !write(&mut writer, Entry::Shim(entry), true))
+    {
+        end_unconfirmed(&mut child, &proc, stop_root);
+        let _ = std::fs::remove_file(&args.socket);
+        return Err("cannot record the start of the turn".into());
+    }
     let (to_spool, spool_entries) = mpsc::channel();
     std::thread::spawn(move || spool_thread(writer, spool_entries));
-    let record_now = |entry: Entry| {
-        let (done, wait) = mpsc::channel();
-        if to_spool.send(ToSpool::Now(entry, done)).is_ok() {
-            let _ = wait.recv();
-        }
-    };
-    record_now(Entry::Shim(ShimEvent::Spawned { pid }));
-    if args.stdin_until.is_some()
-        && let Some(owner) = streaming_owner(pid, args.cwd.as_deref())
-    {
-        record_now(Entry::Shim(owner));
-    }
     // Whoever started this shim may wait for this line: the turn is taken, the tool is up and
-    // the socket answers. A shim that ends without saying it never had the turn, or said why
-    // in the spool.
+    // the socket answers. A missing acknowledgment after preparation is ambiguous.
     {
         let mut out = std::io::stdout();
         let _ = out.write_all(b"ready\n").and_then(|()| out.flush());
@@ -396,6 +493,11 @@ fn main() -> ExitCode {
         argv.next();
         background_hook(argv.next());
         return ExitCode::SUCCESS;
+    }
+    #[cfg(target_os = "linux")]
+    if argv.peek().is_some_and(|word| word == launch::MODE) {
+        argv.next();
+        return launch::run(argv);
     }
     if argv.peek().is_some_and(|word| word == tool_child::MODE) {
         argv.next();

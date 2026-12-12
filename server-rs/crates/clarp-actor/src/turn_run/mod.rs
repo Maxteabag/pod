@@ -104,33 +104,8 @@ impl Actor {
         let message = self.message_at(message_seq)?;
         let origin_is_user = message.origin.is_user_send();
         let opening = if opening_message(&message) {
-            // A missing tool leaves only the shim's optional session record and
-            // SpawnFailed. A lost, damaged, or already invoked attempt has no
-            // evidence that can release its launch.
-            let previous_unsent = attempt > 1 && {
-                let path = self.profile.spool_path_of(turn, attempt - 1);
-                SpoolReader::new(path)
-                    .read_window(0, u64::MAX, 3)
-                    .is_ok_and(|read| {
-                        read.damaged.is_empty()
-                            && matches!(
-                                read.records.as_slice(),
-                                [clarp_spool::Record {
-                                    entry: Line::Shim(ShimEvent::SpawnFailed { .. }),
-                                    ..
-                                }] | [
-                                    clarp_spool::Record {
-                                        entry: Line::Shim(ShimEvent::Session { .. }),
-                                        ..
-                                    },
-                                    clarp_spool::Record {
-                                        entry: Line::Shim(ShimEvent::SpawnFailed { .. }),
-                                        ..
-                                    }
-                                ]
-                            )
-                    })
-            };
+            let previous_unsent = attempt > 1
+                && SpoolReader::new(self.profile.spool_path_of(turn, attempt - 1)).launch_refused();
             Some(Box::new(OpeningOrder {
                 id: message.client_id().to_string(),
                 trace: message.trace_id.clone().unwrap_or_default(),

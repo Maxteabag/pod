@@ -35,6 +35,7 @@ struct World {
     forks: Vec<ShimOrder>,
     followed: Vec<(u64, u32)>,
     stopped: Vec<PathBuf>,
+    fork_owner: Option<clarp_spool::ProcessOwner>,
     /// The next launch of the agent's own turn is held: no shim takes it.
     hold_next: bool,
     /// The launches that were held.
@@ -76,6 +77,7 @@ impl World {
             forks: Vec::new(),
             followed: Vec::new(),
             stopped: Vec::new(),
+            fork_owner: None,
             hold_next: false,
             held: Vec::new(),
             launched: Vec::new(),
@@ -145,6 +147,14 @@ impl World {
         let writer = SpoolWriter::create(&order.spool).expect("one shim per spool");
         self.shims.insert(order.spool.clone(), writer);
         self.took.push(order.spool.clone());
+        if order.attempt == FORK_ATTEMPT
+            && let Some(owner) = self.fork_owner.take()
+        {
+            self.write(
+                &order.spool,
+                Line::Shim(ShimEvent::Prepared { pid: 4_242, owner }),
+            );
+        }
         self.write(
             &order.spool.clone(),
             Line::Shim(ShimEvent::Spawned { pid: 4_242 }),
@@ -1097,4 +1107,57 @@ fn a_message_the_fork_had_answered_does_not_run_again_after_a_restart() {
         .count();
     assert_eq!(answered, 1, "{:?}", chat(&actor));
     assert!(actor.status().live.is_none());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_lost_fork_connection_cannot_return_work_while_the_shim_still_owns_it() {
+    use std::os::unix::fs::MetadataExt;
+    let mut world = World::new("fork-owner");
+    let mut actor = world.open();
+    busy_for_an_agent(&mut world, &mut actor);
+    // The test process stands in for a still-running shim. Neither an old
+    // connection nor a restarted reader can give its work to the main turn.
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+    let ticks = stat
+        .rsplit_once(')')
+        .unwrap()
+        .1
+        .split_whitespace()
+        .nth(19)
+        .unwrap();
+    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+    let start = format!("{}:{ticks}", boot.trim());
+    world.fork_owner = Some(clarp_spool::ProcessOwner {
+        shim_pid: std::process::id(),
+        shim_start: start.clone(),
+        tool_start: start,
+        pid_namespace: std::fs::metadata("/proc/self/ns/pid").unwrap().ino(),
+    });
+    assert!(world.user(&mut actor, "u-1", "Quick question"));
+    drop(actor);
+    let mut actor = world.open();
+    let out = actor
+        .shim_gone(TurnId(2), FORK_ATTEMPT, world.tick())
+        .unwrap();
+    assert!(matches!(
+        out.actions.as_slice(),
+        [Action::ForkFollow {
+            turn: TurnId(2),
+            attempt: FORK_ATTEMPT,
+            ..
+        }]
+    ));
+    let fork = world.fork(2);
+    world.answers(&fork, "f1", "Still here.");
+    world.ends(&fork, "Still here.");
+    world.hint(&mut actor);
+    assert_eq!(
+        chat(&actor)
+            .iter()
+            .filter(|(_, text, _)| text == "agent: Still here.")
+            .count(),
+        1
+    );
+    assert!(!world.took.contains(&world.main(2)));
 }
