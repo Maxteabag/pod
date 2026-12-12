@@ -9,9 +9,9 @@ fn ask(w: &AppWindow, op: Operation, question: String) {
     }
     let label = match &op {
         // i18n: Members, final button to confirm ending access for a departing member
-        Operation::Offboard(_) => tr!("Offboard"),
+        Operation::RevokeAccess(_, Revocation::Offboard) => tr!("Offboard"),
         // i18n: Members, final button to confirm disabling an account
-        Operation::Change(_, Change::Active(false)) => tr!("Disable"),
+        Operation::RevokeAccess(_, Revocation::Disable) => tr!("Disable"),
         _ => String::new(),
     };
     c.set_confirm_label(label.into());
@@ -58,12 +58,15 @@ fn change(id: &str, action: MemberAction) {
         let (op, question) = if matches!(action, MemberAction::Offboard) {
             // i18n: Members, confirm a departing member’s name and email before ending access
             let question = tr!("Offboard {}?", label);
-            (Operation::Offboard(id.into()), question)
+            (
+                Operation::RevokeAccess(id.into(), Revocation::Offboard),
+                question,
+            )
         } else {
             // i18n: Members, confirm the name and email before disabling an account
             let question = tr!("Disable access for {}?", label);
             (
-                Operation::Change(id.into(), Change::Active(false)),
+                Operation::RevokeAccess(id.into(), Revocation::Disable),
                 question,
             )
         };

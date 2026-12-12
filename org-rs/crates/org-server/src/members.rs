@@ -1,7 +1,8 @@
 mod directory;
 pub(crate) mod offboard;
 use crate::managed_hosts::retire;
-use axum::extract::{Path, State};
+use axum::body::HttpBody;
+use axum::extract::{FromRequest, Path, Request, State};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use directory::directory;
@@ -23,17 +24,14 @@ async fn list_users(
     State(state): State<AppState>,
     session: Session,
 ) -> Result<Json<Value>, ApiError> {
-    state.db.with_conn(|conn| {
-        let tx = conn.unchecked_transaction()?;
-        let p = session.principal(&tx)?;
+    session.read(&state.db, |conn, p| {
         if p.is_external_guest() {
             return Err(ApiError::forbidden(
                 "forbidden",
                 "external guests cannot list the organization directory",
             ));
         }
-        let users = directory(&tx, &state.org_id, None, p.is_human() && p.is_org_admin())?;
-        tx.commit()?;
+        let users = directory(conn, &state.org_id, None, p.is_human() && p.is_org_admin())?;
         Ok(Json(json!({"users": users})))
     })
 }
@@ -84,17 +82,25 @@ pub(crate) fn require_other_owner(conn: &Connection, id: &str) -> Result<(), Api
     Ok(())
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Offboard {}
-
 async fn offboard_user(
     state: State<AppState>,
     session: Session,
     id: Path<String>,
     headers: axum::http::HeaderMap,
-    Json(_): Json<Offboard>,
+    request: Request,
 ) -> Result<Json<Value>, ApiError> {
+    // This command takes either no body or {}. An empty Rust struct also
+    // accepts [] through Serde, which must never authorize a destructive action.
+    if !request.body().is_end_stream() {
+        let invalid =
+            |status| ApiError::new(status, "invalid_offboard", "Expected an empty JSON object");
+        let Json(payload) = Json::<Value>::from_request(request, &())
+            .await
+            .map_err(|err| invalid(err.status()))?;
+        if !matches!(payload, Value::Object(fields) if fields.is_empty()) {
+            return Err(invalid(axum::http::StatusCode::UNPROCESSABLE_ENTITY));
+        }
+    }
     patch_user(
         state,
         session,

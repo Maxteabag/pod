@@ -315,8 +315,8 @@ async fn stop_failure_does_not_roll_back_disable_and_retry_survives_restart() {
     let result = s.offboard(&owner, &id, 200).await;
     assert_eq!(result["pending_stops"], 1);
     assert_eq!(result["user"]["active"], false);
-    s.bundle(&user, 401).await;
-    s.bundle(host, 401).await;
+    s.bundle(&user, 403).await;
+    s.bundle(host, 403).await;
     s.usage(host, &id, 401).await;
     drop(s);
     let s = disk.server(&hooks).await;
@@ -331,7 +331,7 @@ async fn stop_failure_does_not_roll_back_disable_and_retry_survives_restart() {
     }
     assert_eq!(hooks.stops().len(), 1);
     hooks.owner_access(&s, &reply, 401).await;
-    s.bundle(host, 401).await;
+    s.bundle(host, 403).await;
     s.audit();
 }
 
@@ -428,4 +428,62 @@ async fn initial_activity_retries_only_during_registration() {
     assert_eq!(s.count("SELECT count(*) FROM host_activity"), 0);
     s.call(Method::POST, path, &token, activity(true), 401)
         .await;
+}
+
+#[tokio::test]
+async fn offboard_chain_includes_the_concurrent_standalone_append_once() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    // Hold the writer on the first connection until the second attempts to write.
+    // The second must not have read a stale predecessor before that attempt.
+    static WAITING: AtomicBool = AtomicBool::new(false);
+    let disk = Disk::new();
+    let hooks = Hooks::new().await;
+    let s = disk.server(&hooks).await;
+    let other = disk.server(&hooks).await;
+    other
+        .state
+        .db
+        .with_conn(|db| {
+            db.busy_handler(Some(|_| {
+                WAITING.store(true, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(1));
+                true
+            }))?;
+            Ok(())
+        })
+        .unwrap();
+    let worker = s
+        .state
+        .db
+        .write(|db| {
+            org_core::record_audit(
+                db,
+                Some("actor"),
+                "user_offboarded",
+                "member",
+                "success",
+                &json!({}),
+            )?;
+            let publisher = other.state.db.clone();
+            let thread = std::thread::spawn(move || {
+                publisher.audit(None, "service.finished", "other", "success", json!({}))
+            });
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !WAITING.load(Ordering::SeqCst) {
+                assert!(Instant::now() < deadline, "second writer did not start");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Ok(thread)
+        })
+        .unwrap();
+    worker.join().unwrap().unwrap();
+    assert_eq!(
+        s.count(
+            "SELECT count(*) FROM audit_log WHERE action IN ('service.finished','user_offboarded')"
+        ),
+        2
+    );
+    s.audit();
 }
