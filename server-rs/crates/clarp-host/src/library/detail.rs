@@ -58,17 +58,49 @@ struct Entry {
     encoded: Encoded,
 }
 
+/// Concurrent cold readers of the same owner representation share both
+/// the page read and the encoding. Only waiting requests own a strong
+/// reference. A cancelled leader leaves a new reader free to take its place.
+struct Fill {
+    artifact: Weak<Artifact>,
+    persona: String,
+    format: Format,
+    result: tokio::sync::OnceCell<Encoded>,
+}
+
 #[derive(Default)]
-pub(super) struct DetailCache(VecDeque<Entry>);
+pub(super) struct DetailCache {
+    kept: VecDeque<Entry>,
+    pending: Vec<Weak<Fill>>,
+}
 
 impl DetailCache {
+    fn join(&mut self, artifact: &Arc<Artifact>, persona: &str, format: Format) -> Arc<Fill> {
+        self.pending.retain(|fill| fill.strong_count() > 0);
+        if let Some(fill) = self.pending.iter().filter_map(Weak::upgrade).find(|fill| {
+            fill.format == format
+                && weak_arc_eq(&fill.artifact, artifact)
+                && fill.persona == persona
+        }) {
+            return fill;
+        }
+        let fill = Arc::new(Fill {
+            artifact: Arc::downgrade(artifact),
+            persona: persona.to_owned(),
+            format,
+            result: tokio::sync::OnceCell::new(),
+        });
+        self.pending.push(Arc::downgrade(&fill));
+        fill
+    }
+
     fn hit(&mut self, artifact: &Arc<Artifact>, persona: &str, format: Format) -> Option<Encoded> {
-        let index = self.0.iter().position(|e| {
+        let index = self.kept.iter().position(|e| {
             e.format == format && weak_arc_eq(&e.artifact, artifact) && e.persona == persona
         })?;
-        let entry = self.0.remove(index)?;
+        let entry = self.kept.remove(index)?;
         let hit = entry.encoded.clone();
-        self.0.push_back(entry);
+        self.kept.push_back(entry);
         Some(hit)
     }
 
@@ -83,18 +115,24 @@ impl DetailCache {
         if bytes > MAX_BYTES {
             return;
         }
-        self.0.retain(|e| {
+        self.kept.retain(|e| {
             e.artifact.strong_count() > 0
                 && !(weak_arc_eq(&e.artifact, artifact)
                     && e.format == format
                     && e.persona == persona)
         });
-        let mut total = self.0.iter().map(|e| e.encoded.body.len()).sum::<usize>();
-        while self.0.len() >= MAX_ENTRIES || total + bytes > MAX_BYTES {
-            let Some(old) = self.0.pop_front() else { break };
+        let mut total = self
+            .kept
+            .iter()
+            .map(|e| e.encoded.body.len())
+            .sum::<usize>();
+        while self.kept.len() >= MAX_ENTRIES || total + bytes > MAX_BYTES {
+            let Some(old) = self.kept.pop_front() else {
+                break;
+            };
             total -= old.encoded.body.len();
         }
-        self.0.push_back(Entry {
+        self.kept.push_back(Entry {
             artifact: Arc::downgrade(artifact),
             persona: persona.to_owned(),
             format,
@@ -156,21 +194,45 @@ impl Source {
         format: Format,
         cacheable: bool,
     ) -> Result<Response, ApiError> {
-        let cache = || {
-            app.library_cache
+        if !cacheable {
+            return self
+                .prepare(app, format, false)
+                .await
+                .map(|body| body.response(format));
+        }
+        let fill = {
+            let mut cache = app
+                .library_cache
                 .details
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some(hit) = cache.hit(&self.artifact, &self.persona, format) {
+                return Ok(hit.response(format));
+            }
+            cache.join(&self.artifact, &self.persona, format)
         };
-        if cacheable && let Some(hit) = cache().hit(&self.artifact, &self.persona, format) {
-            return Ok(hit.response(format));
-        }
+        let body = fill
+            .result
+            .get_or_try_init(|| self.prepare(app, format, true))
+            .await?;
+        Ok(body.clone().response(format))
+    }
+
+    async fn prepare(
+        self,
+        app: &App,
+        format: Format,
+        cacheable: bool,
+    ) -> Result<Encoded, ApiError> {
         let page = match self.artifact.page.as_ref() {
             Some(page) => pages::page_of_shared(app, page).await,
             None => None,
         };
         // A missing file can reappear. Never retain the empty fallback in its place.
         let remember = cacheable && (self.artifact.page.is_none() || page.is_some());
+        if self.artifact.page.is_some() && page.is_none() && format != Format::Html {
+            eprintln!("clarp-host: the page of a report is not where it is kept");
+        }
         let now = app.clock.now_ms();
         let encode = move || {
             let result = self.encode(format, page.as_deref().map(String::as_str), now, remember);
@@ -185,9 +247,21 @@ impl Source {
         };
         let encoded = encoded.ok_or_else(encoding_error)?;
         if remember {
-            cache().remember(&source.artifact, &source.persona, format, encoded.clone());
+            // An older request may finish after a newer revision has already
+            // filled the cache. Return the original snapshot to its readers
+            // without letting it displace that newer result.
+            let mut cache = app
+                .library_cache
+                .details
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if Self::find(app, &source.artifact.artifact_id).is_some_and(|live| {
+                Arc::ptr_eq(&live.artifact, &source.artifact) && live.persona == source.persona
+            }) {
+                cache.remember(&source.artifact, &source.persona, format, encoded.clone());
+            }
         }
-        Ok(encoded.response(format))
+        Ok(encoded)
     }
 
     fn encode(
@@ -258,6 +332,82 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn simultaneous_opens_share_only_the_requested_snapshot_and_format() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let snapshot = report();
+        let mut cache = DetailCache::default();
+        let first = cache.join(&snapshot, "one", Format::Flat);
+        let second = cache.join(&snapshot, "one", Format::Flat);
+        assert!(Arc::ptr_eq(&first, &second));
+        for other in [
+            cache.join(&snapshot, "two", Format::Flat),
+            cache.join(&snapshot, "one", Format::Full),
+            cache.join(&report(), "one", Format::Flat),
+        ] {
+            assert!(!Arc::ptr_eq(&first, &other));
+        }
+        let calls = AtomicUsize::new(0);
+        let encode = || async {
+            calls.fetch_add(1, Ordering::SeqCst);
+            tokio::task::yield_now().await;
+            encoded(64)
+        };
+        let (a, b) = tokio::join!(
+            first.result.get_or_init(encode),
+            second.result.get_or_init(encode)
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(a.body.as_ptr(), b.body.as_ptr());
+        drop(first);
+        drop(second);
+        assert!(
+            cache
+                .join(&snapshot, "one", Format::Flat)
+                .result
+                .get()
+                .is_none()
+        );
+        assert_eq!(cache.pending.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_or_failed_leader_does_not_poison_a_waiting_reader() {
+        let mut cache = DetailCache::default();
+        let snapshot = report();
+        let first = cache.join(&snapshot, "Maker", Format::Full);
+        let waiting = cache.join(&snapshot, "Maker", Format::Full);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(async move {
+            first
+                .result
+                .get_or_init(|| async {
+                    let _ = tx.send(());
+                    std::future::pending::<Encoded>().await
+                })
+                .await;
+        });
+        rx.await.expect("leader began");
+        task.abort();
+        assert!(task.await.is_err());
+        assert!(
+            waiting
+                .result
+                .get_or_try_init(|| async { Err(()) })
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            waiting
+                .result
+                .get_or_init(|| async { encoded(32) })
+                .await
+                .body
+                .len(),
+            32
+        );
+    }
+
     #[test]
     fn cache_hit_requires_same_publication_persona_and_representation() {
         let artifact = report();
@@ -273,7 +423,7 @@ mod tests {
         );
         assert!(cache.hit(&artifact, "Maker", Format::Flat).is_some());
         cache.remember(&artifact, "Maker", Format::Flat, encoded(9));
-        assert_eq!(cache.0.len(), 1);
+        assert_eq!(cache.kept.len(), 1);
         assert_eq!(
             cache
                 .hit(&artifact, "Maker", Format::Flat)
@@ -284,7 +434,7 @@ mod tests {
         );
         drop(artifact);
         cache.remember(&same_id_and_time, "Maker", Format::Full, encoded(1));
-        assert_eq!(cache.0.len(), 1);
+        assert_eq!(cache.kept.len(), 1);
     }
 
     #[test]
@@ -300,7 +450,7 @@ mod tests {
         assert!(cache.hit(&artifact, "1", Format::Flat).is_none());
         cache.remember(&artifact, "one", Format::Html, encoded(MAX_BYTES));
         cache.remember(&artifact, "oversize", Format::Flat, encoded(MAX_BYTES + 1));
-        assert_eq!(cache.0.len(), 1);
+        assert_eq!(cache.kept.len(), 1);
         assert!(cache.hit(&artifact, "one", Format::Html).is_some());
     }
 
