@@ -82,6 +82,13 @@ impl App {
             return;
         }
         let incoming = &popup.notification;
+        // Device-only focus mode affects popups and their sounds. The engine
+        // still tracks every receipt, unread boundary and pending decision.
+        if self.engine.borrow().settings().boolean(clarp_presenter::fleet_brief::DECISIONS_ONLY, false)
+            && !clarp_presenter::fleet_brief::decision_popup(incoming)
+        {
+            return;
+        }
         // The cached portrait's `file://` address, as the desktop takes it.
         let image = self.engine.borrow_mut().avatar_source(&popup.session);
         platform::desktop::notify(platform::desktop::Note {
