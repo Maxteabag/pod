@@ -181,6 +181,22 @@ activity detection. The next audio packet reopens the stream. This measures
 a gap in incoming packets, so a network stall can also close a stream.
 The managed transport keeps its existing explicit input-end handling.
 
+On a personal Gemini call, a new acoustic start or an audible packet
+returning after a quiet gap during a pending function can mean a correction.
+The Host observes 16 kHz evidence on a copy of the admitted samples and
+forwards the original 24 kHz signal. It keeps the stream-end timer running
+through a pending action. It gives a late syllable two quiet intervals for
+the final words to arrive, up to 20 seconds if activity continues. If no
+words arrive, the Host requests the full statement again. It cannot infer
+who spoke from the signal or guarantee the order of provider transcripts.
+Interruption retires words and proposed work already queued on the input
+side. A new microphone packet can restore capture.
+
+The managed gateway also fences queued text, audio and explicit end markers
+on a handoff. Its resampler does not carry samples across the boundary.
+The Host rechecks the contact's cloud speech setting and the managed lease
+when releasing a result, including after a blocked phone cue.
+
 A handoff hold retires input authority. The old reply can still play.
 On rollback after microphone audio has reached a personal Gemini socket,
 the Host keeps the phone connection and the same call. It establishes

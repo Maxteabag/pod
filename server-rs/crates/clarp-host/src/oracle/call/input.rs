@@ -8,12 +8,19 @@ use futures_util::{FutureExt, Stream, StreamExt};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
+use super::super::managed::Input as ManagedInput;
 use super::{Duration, Heard, Line, line, phone};
 
 #[derive(Default)]
 pub(super) struct PendingInput {
     voice: VecDeque<Message>,
     phone: usize,
+    // Budget the entire drain, including work caused by our own writes.
+    spent: usize,
+    deadline: Option<tokio::time::Instant>,
+    // A fresh microphone packet must not revive a provider frame already
+    // buffered on the interrupted side of the cut.
+    retiring: bool,
 }
 
 impl PendingInput {
@@ -21,21 +28,42 @@ impl PendingInput {
         line: &Line,
         voice: &mut (impl Stream<Item = Result<Message, E>> + Unpin),
     ) -> Result<Self, Disconnected> {
-        Ok(Self {
-            voice: Self::available(voice)?,
+        let mut batch = Self {
             phone: line.waiting(),
-        })
+            ..Self::default()
+        };
+        batch.extend(voice)?;
+        Ok(batch)
     }
 
     pub(super) fn available<E>(
         voice: &mut (impl Stream<Item = Result<Message, E>> + Unpin),
     ) -> Result<VecDeque<Message>, Disconnected> {
-        let mut ready = VecDeque::new();
+        let mut ready = Self::default();
+        ready.extend(voice)?;
+        Ok(ready.voice)
+    }
+
+    pub(super) fn deadline(&self) -> Option<tokio::time::Instant> {
+        self.deadline
+    }
+
+    fn extend<E>(
+        &mut self,
+        voice: &mut (impl Stream<Item = Result<Message, E>> + Unpin),
+    ) -> Result<(), Disconnected> {
+        let now = tokio::time::Instant::now();
+        let deadline = *self.deadline.get_or_insert(now + Duration::from_secs(20));
+        if now >= deadline {
+            return Err(Disconnected::Provider);
+        }
+        if matches!(self.voice.back(), Some(Message::Close(_))) {
+            return Ok(());
+        }
         // The provider socket has no message-count query. Take only its
         // immediately readable prefix. Tokio's cooperative yield is not an
         // empty socket. Bound the snapshot by the same byte budget as a line,
         // including per-message overhead, and refuse to act on a partial one.
-        let mut remaining = line::WAITING_MOST;
         while let Some(next) = tokio::task::unconstrained(voice.next()).now_or_never() {
             // Keep terminal input in order. A resumable provider can
             // handle it on the normal connection-loss path.
@@ -44,15 +72,34 @@ impl PendingInput {
                 _ => Message::Close(None),
             };
             let terminal = matches!(message, Message::Close(_));
-            remaining = remaining
-                .checked_sub(message.len().saturating_add(line::WEIGHS_BESIDE))
-                .ok_or(Disconnected::Provider)?;
-            ready.push_back(message);
+            self.spent = self
+                .spent
+                .saturating_add(message.len().saturating_add(line::WEIGHS_BESIDE));
+            if self.spent > line::WAITING_MOST {
+                return Err(Disconnected::Provider);
+            }
+            self.voice.push_back(message);
             if terminal {
                 break;
             }
         }
-        Ok(ready)
+        Ok(())
+    }
+
+    /// Stage pre-cut provider traffic before the next phone PCM or text
+    /// can restore the right to supply words. Usage and output stay ordered.
+    pub(super) fn retire<E>(
+        batch: &mut Option<Self>,
+        voice: &mut (impl Stream<Item = Result<Message, E>> + Unpin),
+    ) -> Result<(), Disconnected> {
+        let existing = batch.is_some();
+        let ready = batch.get_or_insert_with(Self::default);
+        ready.extend(voice)?;
+        ready.retiring = ready.has_voice();
+        if !existing && ready.finished() {
+            *batch = None;
+        }
+        Ok(())
     }
 
     /// A write during this batch can elicit another provider onset or
@@ -65,8 +112,14 @@ impl PendingInput {
         voice: &mut (impl Stream<Item = Result<Message, E>> + Unpin),
     ) -> Result<bool, Disconnected> {
         debug_assert!(self.finished());
-        self.voice = Self::available(voice)?;
+        self.extend(voice)?;
         self.phone = Self::controls(line);
+        if self.has_voice() && self.phone == 0 {
+            // If another provider batch is going to run, also service
+            // the microphone prefix waiting now. A control still wins
+            // at its own position, before newer audio.
+            self.phone = line.waiting();
+        }
         Ok(!self.finished())
     }
 
@@ -81,7 +134,7 @@ impl PendingInput {
         let existing = batch.is_some();
         let ready = batch.get_or_insert_with(Self::default);
         if !ready.has_voice() {
-            ready.voice = Self::available(voice)?;
+            ready.extend(voice)?;
         }
         ready.phone = ready.phone.max(Self::controls(line));
         if !ready.finished() {
@@ -100,6 +153,11 @@ impl PendingInput {
             };
             // Ordinary PCM never needs a second base64 decode. JSON escapes
             // can represent any part of a method name, so check those too.
+            if (text.contains("input_text") || text.contains("audio.end") || text.contains('\\'))
+                && ManagedInput::phone(text).is_some()
+            {
+                return true;
+            }
             (text.contains("interrupt")
                 || text.contains("close")
                 || text.contains("input_ended")
@@ -122,17 +180,21 @@ impl PendingInput {
         if batch.as_ref().is_some_and(Self::has_voice) {
             return Ok(false);
         }
-        let ready = Self::available(voice)?;
-        if ready.is_empty() {
-            return Ok(true);
+        let existing = batch.is_some();
+        let ready = batch.get_or_insert_with(Self::default);
+        ready.extend(voice)?;
+        let clear = !ready.has_voice();
+        if !existing && clear {
+            *batch = None;
         }
-        batch
-            .get_or_insert_with(|| Self {
-                voice: VecDeque::new(),
-                phone: 0,
-            })
-            .voice = ready;
-        Ok(false)
+        Ok(clear)
+    }
+
+    /// Include any correction that arrived during a blocked provider
+    /// write. Repeated extensions share the same absolute deadline.
+    pub(super) fn remaining_microphone(&mut self, line: &Line) -> bool {
+        self.phone = line.waiting();
+        self.phone != 0
     }
 
     pub(super) fn has_voice(&self) -> bool {
@@ -140,7 +202,7 @@ impl PendingInput {
     }
 
     pub(super) fn has_phone(&self) -> bool {
-        self.phone != 0
+        self.phone != 0 && !self.retiring
     }
 
     pub(super) fn into_voice(self) -> VecDeque<Message> {
@@ -148,7 +210,9 @@ impl PendingInput {
     }
 
     pub(super) fn take_voice(&mut self) -> Option<Message> {
-        self.voice.pop_front()
+        let packet = self.voice.pop_front();
+        self.retiring &= !self.voice.is_empty();
+        packet
     }
 
     pub(super) fn took_phone(&mut self) {
@@ -156,7 +220,7 @@ impl PendingInput {
     }
 
     pub(super) fn finished(&self) -> bool {
-        !self.has_voice() && !self.has_phone()
+        !self.has_voice() && self.phone == 0
     }
 }
 
@@ -182,12 +246,13 @@ impl RetiredInput {
         let Heard::Text(text) = heard else {
             return false;
         };
-        phone::event(text).is_some_and(|frame| {
-            matches!(
-                frame["type"].as_str(),
-                Some("session.input_audio.append" | "oracle_v2.input_ended")
-            )
-        })
+        ManagedInput::phone(text).is_some()
+            || phone::event(text).is_some_and(|frame| {
+                matches!(
+                    frame["type"].as_str(),
+                    Some("session.input_audio.append" | "oracle_v2.input_ended")
+                )
+            })
     }
 }
 
@@ -529,6 +594,115 @@ mod tests {
         }
         assert!(waiting.finished());
         assert!(!waiting.refresh(&mut line, &mut empty).unwrap());
+        assert_eq!(line.heard().await, Some(pcm()));
+    }
+
+    #[tokio::test]
+    async fn an_interrupt_retires_the_buffered_provider_suffix_before_new_input() {
+        let (mut line, carrier) = Line::new();
+        let usage = Message::text(r#"{"usageMetadata":{}}"#);
+        let words = Message::text(r#"{"serverContent":{"inputTranscription":{"text":"archive"}}}"#);
+        let tool = Message::text(r#"{"toolCall":{"functionCalls":[{"id":"old"}]}}"#);
+        let cut = text(r#"{"type":"oracle_v2.interrupt"}"#);
+        carrier.heard.said(cut.clone()).unwrap();
+        carrier.heard.said(pcm()).unwrap();
+        let mut initial =
+            stream::iter([Ok::<_, ()>(usage.clone()), Ok(words.clone())]).chain(stream::pending());
+        let mut pending = Some(PendingInput::snapshot(&line, &mut initial).unwrap());
+        let batch = pending.as_mut().unwrap();
+        assert_eq!(batch.take_voice(), Some(usage));
+        assert_eq!(line.heard().await, Some(cut));
+        batch.took_phone();
+        let mut late = stream::iter([Ok::<_, ()>(tool.clone())]).chain(stream::pending());
+        PendingInput::retire(&mut pending, &mut late).unwrap();
+        let batch = pending.as_mut().unwrap();
+        assert!(!batch.has_phone());
+        assert_eq!(batch.take_voice(), Some(words));
+        assert!(!batch.has_phone());
+        assert_eq!(batch.take_voice(), Some(tool));
+        assert!(batch.has_phone());
+        assert_eq!(line.heard().await, Some(pcm()));
+        batch.took_phone();
+        assert!(batch.finished());
+    }
+
+    #[tokio::test]
+    async fn a_setup_marker_does_not_consume_a_later_handshake_or_controls() {
+        let (mut line, carrier) = Line::new();
+        let preference = text(r#"{"type":"oracle_v2.preferences","earcons":false}"#);
+        carrier.heard.said(pcm()).unwrap();
+        carrier.heard.said(preference.clone()).unwrap();
+        // The provider wins the select before the phone's first packet.
+        let mut pre = RetiredInput::default();
+        pre.through(Some(line.markers().mark()));
+        carrier.heard.said(pcm()).unwrap();
+        let mut handoff = RetiredInput::default();
+        handoff.through(Some(line.markers().mark()));
+        carrier.heard.said(pcm()).unwrap();
+        assert!(pre.discard(&line.heard().await.unwrap()));
+        let control = line.heard().await.unwrap();
+        assert_eq!(control, preference);
+        assert!(!pre.discard(&control));
+        assert!(!handoff.discard(&control));
+        let between = line.heard().await.unwrap();
+        assert!(!pre.discard(&between));
+        assert!(handoff.discard(&between));
+        let fresh = line.heard().await.unwrap();
+        assert!(!pre.discard(&fresh));
+        assert!(!handoff.discard(&fresh));
+    }
+
+    #[tokio::test]
+    async fn successive_refreshes_have_one_budget_and_service_the_phone() {
+        let (mut line, carrier) = Line::new();
+        let mut batch = PendingInput::default();
+        let packet = Message::text("x".repeat(line::WAITING_MOST / 32));
+        for _ in 0..31 {
+            let mut audio = stream::iter([Ok::<_, ()>(packet.clone())]).chain(stream::pending());
+            carrier.heard.said(pcm()).unwrap();
+            assert!(batch.refresh(&mut line, &mut audio).unwrap());
+            assert_eq!(batch.take_voice(), Some(packet.clone()));
+            assert!(batch.has_phone());
+            assert_eq!(line.heard().await, Some(pcm()));
+            batch.took_phone();
+        }
+        let mut last = stream::iter([Ok::<_, ()>(packet)]).chain(stream::pending());
+        assert_eq!(
+            batch.refresh(&mut line, &mut last),
+            Err(Disconnected::Provider)
+        );
+        let mut waiting = PendingInput {
+            deadline: Some(tokio::time::Instant::now()),
+            ..PendingInput::default()
+        };
+        assert_eq!(
+            waiting.refresh(&mut line, &mut last),
+            Err(Disconnected::Provider)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_managed_text_turn_and_explicit_end_are_bound_to_their_queue_side() {
+        let (mut line, carrier) = Line::new();
+        let old = text(r#"{"type":"session.input_text.append","text":"old"}"#);
+        let end = text(r#"{"type":"session.input_audio.end"}"#);
+        let new = text(r#"{"type":"session.input_text.append","text":"new"}"#);
+        carrier.heard.said(old.clone()).unwrap();
+        carrier.heard.said(end.clone()).unwrap();
+        let mut retired = RetiredInput::default();
+        retired.through(Some(line.markers().mark()));
+        carrier.heard.said(new.clone()).unwrap();
+        carrier.heard.said(pcm()).unwrap();
+        assert_eq!(PendingInput::controls(&mut line), 3);
+        for expected in [old, end] {
+            let message = line.heard().await.unwrap();
+            assert_eq!(message, expected);
+            assert!(retired.discard(&message));
+        }
+        let fresh = line.heard().await.unwrap();
+        assert_eq!(fresh, new);
+        assert!(!retired.discard(&fresh));
+        assert_eq!(PendingInput::controls(&mut line), 0);
         assert_eq!(line.heard().await, Some(pcm()));
     }
 }

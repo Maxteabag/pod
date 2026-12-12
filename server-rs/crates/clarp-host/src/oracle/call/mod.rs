@@ -17,6 +17,7 @@
 
 mod input;
 mod session;
+mod tail;
 
 use session::carried;
 pub(super) use session::routes;

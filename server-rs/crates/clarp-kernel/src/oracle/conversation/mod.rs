@@ -448,6 +448,19 @@ impl Conversation {
         std::mem::take(&mut self.admissions)
     }
 
+    /// A later microphone attack still has no words. Retire this
+    /// proposal and all overlapping requests without enqueuing work.
+    /// A receipt for something already done is still recorded normally.
+    pub fn missing_gemini_tail(&mut self, id: &str, wire: &mut dyn Wire, now: Now) {
+        if self.voice_protocol != VoiceProtocol::Gemini || !self.route_current(id) {
+            return;
+        }
+        self.retire_input();
+        self.discard_pending_readouts();
+        self.checkpoint(now);
+        self.append("commentary", "The end of the request may be missing. Ask the user to repeat the full request. Do not repeat work already handed off.", wire);
+    }
+
     /// The talk is to be kept as it is now.
     pub(super) fn checkpoint(&mut self, now: Now) {
         self.dirty = Some(now.wall_ms);
@@ -485,6 +498,18 @@ impl Conversation {
 
     /// What a phone sent.
     pub fn phone(&mut self, raw: &str, wire: &mut dyn Wire, now: Now) -> Phoned {
+        self.phone_observing(raw, wire, now, |_, _| {})
+    }
+
+    /// Inspect already decoded, admitted microphone samples without
+    /// changing the packet that is sent to the voice.
+    pub fn phone_observing(
+        &mut self,
+        raw: &str,
+        wire: &mut dyn Wire,
+        now: Now,
+        observe: impl FnOnce(&[u8], bool),
+    ) -> Phoned {
         let Some(event) = phone::event(raw) else {
             wire.phone(json!({ "type": "oracle_v2.notice", "message": UNSUPPORTED }));
             return Phoned::Unsupported;
@@ -567,8 +592,12 @@ impl Conversation {
             }
             _ => {
                 let sound = python::b64decode(event["audio"].as_str().unwrap_or(""));
-                if sound.is_some_and(|sound| audible(&sound)) {
-                    self.last_input = now.ms;
+                if let Some(sound) = sound {
+                    let loud = audible(&sound);
+                    if loud {
+                        self.last_input = now.ms;
+                    }
+                    observe(&sound, loud);
                 }
                 wire.voice(event);
                 Phoned::Taken
