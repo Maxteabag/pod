@@ -305,8 +305,9 @@ pub(super) fn run(out: String) {
                 let saves = posts(PROMOTE);
                 check(
                     saves.len() == 1
-                        && saves[0]["body"] == json!({"type_id":"node-watch","name":"Node watch"}),
-                    "promotion sends ID and name only",
+                        && saves[0]["body"]
+                            == json!({"type_id":"node-watch","name":"Node watch","expected_revision":4}),
+                    "promotion pins the viewed revision",
                 );
                 check(
                     posts(REFRESH).len() == 1 && posts(REFRESH)[0]["body"] == json!({}),
@@ -324,7 +325,8 @@ pub(super) fn run(out: String) {
                     return false;
                 }
                 check(
-                    posts(SHARE).len() == 1 && posts(SHARE)[0]["body"] == json!({}),
+                    posts(SHARE).len() == 1
+                        && posts(SHARE)[0]["body"] == json!({"expected_digest":"node-template"}),
                     "only the saved type, via the Host",
                 );
                 w.global::<ArtifactPanelBridge>().invoke_close();

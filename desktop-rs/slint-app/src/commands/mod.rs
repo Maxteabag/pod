@@ -434,6 +434,11 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
     if !app.switcher.borrow().open && (canvas || window.get_surface() == "dashboards")
         && matches!(app.overlay.borrow().as_str(), "" | "report")
     {
+        if canvas && chord == "Escape" && !native.get_recipient().is_empty() {
+            native.invoke_answer_send(false);
+            window.invoke_focus_artifact_panel();
+            return true;
+        }
         if canvas && chord == "Escape" && native.get_saving() {
             native.set_saving(false);
             window.invoke_focus_artifact_panel();

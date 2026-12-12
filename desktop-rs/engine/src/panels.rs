@@ -32,7 +32,7 @@ impl Engine {
         if self.artifact_summary_failure(tag, message, status) {
             return true;
         }
-        self.native_reply(tag, Err(&detail))
+        self.native_failure(tag, &detail, status)
             || self.stories_failure(tag, &detail, status)
             || self.updates_failure(tag, &detail, status)
             || self.teams_failure(tag, &detail)

@@ -34,7 +34,16 @@ fn key(engine: &Engine, artifact: bool) -> Option<Key> {
     }
 }
 
+struct PendingSend {
+    key: Key,
+    revision: u64,
+    session: String,
+    agent: String,
+    text: String,
+}
+
 thread_local! {
+    static PENDING:RefCell<Option<PendingSend>>=const{RefCell::new(None)};
     static STATES: RefCell<HashMap<Key, NativeState>> = RefCell::default();
     static CAPACITY: RefCell<[usize; 2]> = const { RefCell::new([2, 1]) };
     static ACTIONS: RefCell<Option<(Key, u64, Vec<NativeDashboardAction>)>> = const { RefCell::new(None) };
@@ -251,10 +260,37 @@ fn run_action(index: i32) {
             if action.kind == "open_chat" {
                 crate::updates_view::open_chat(&app, &window, &session);
             } else if !action.text.is_empty() {
-                app.engine
-                    .borrow_mut()
-                    .send_to(&session, &action.text, true);
-                pump_now(&app);
+                let engine = app.engine.borrow();
+                let Some(canvas) = engine.native_canvas() else {
+                    return;
+                };
+                let Some(item) = canvas.artifact.as_ref() else {
+                    return;
+                };
+                let Some(who) = engine.roster().find(&session) else {
+                    return;
+                };
+                let Some(key) = key(&engine, true) else {
+                    return;
+                };
+                let target = format!(
+                    "{} · {} ({})",
+                    canvas.host_name,
+                    engine.chat_name(&session),
+                    action.session
+                );
+                let bridge = window.global::<NativeBridge>();
+                bridge.set_recipient(target.into());
+                bridge.set_prompt(action.text.as_str().into());
+                PENDING.with_borrow_mut(|p| {
+                    *p = Some(PendingSend {
+                        key,
+                        revision: item.revision,
+                        session,
+                        agent: who.agent_id.clone(),
+                        text: action.text,
+                    })
+                });
             }
         }
         "open_url" => link(action.url.trim()),
@@ -323,6 +359,42 @@ pub(super) fn suggested_id(title: &str) -> String {
     slug.trim_end_matches('-').to_owned()
 }
 
+fn answer_send(approved: bool) {
+    let pending = PENDING.with_borrow_mut(Option::take);
+    let Some(window) = crate::window() else {
+        return;
+    };
+    let b = window.global::<NativeBridge>();
+    b.set_recipient(Default::default());
+    b.set_prompt(Default::default());
+    let Some(send) = pending.filter(|_| approved) else {
+        return;
+    };
+    let Some(app) = crate::app() else {
+        return;
+    };
+    {
+        let mut engine = app.engine.borrow_mut();
+        if key(&engine, true).as_ref() != Some(&send.key)
+            || !engine.native_canvas().is_some_and(|c| {
+                !c.busy()
+                    && !c.loading()
+                    && c.artifact
+                        .as_ref()
+                        .is_some_and(|a| a.revision == send.revision)
+            })
+            || !engine
+                .roster()
+                .find(&send.session)
+                .is_some_and(|a| a.agent_id == send.agent)
+        {
+            return;
+        }
+        engine.send_to(&send.session, &send.text, true);
+    }
+    pump_now(&app);
+}
+
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<NativeBridge>();
     bridge.on_filter(|artifact, id, value| {
@@ -389,6 +461,7 @@ pub fn wire(window: &AppWindow) {
         }
     });
     bridge.on_run_action(run_action);
+    bridge.on_answer_send(answer_send);
     bridge.on_link(|url| link(&url));
     bridge.on_refresh(|| command(NativeCommand::Refresh));
     bridge.on_share(|| command(NativeCommand::Share));
@@ -454,6 +527,9 @@ pub fn clear(window: &AppWindow) {
     ACTIONS.with_borrow_mut(|a| *a = None);
     TIMER.with_borrow_mut(|t| *t = None);
     let bridge = window.global::<NativeBridge>();
+    PENDING.with_borrow_mut(|p| *p = None);
+    bridge.set_recipient(Default::default());
+    bridge.set_prompt(Default::default());
     bridge.set_keyboard(false);
     bridge.set_saving(false);
     bridge.set_type_id(Default::default());
@@ -497,6 +573,12 @@ pub fn show(app: &App, window: &AppWindow) {
         bridge.set_saving(false);
     }
     let Some(a) = &c.artifact else { return };
+    if PENDING.with_borrow(|p| {
+        p.as_ref()
+            .is_some_and(|send| send.key != k || send.revision != a.revision)
+    }) {
+        answer_send(false);
+    }
     // Unrelated feed, action and loading updates leave all native controls
     // untouched. Local edits invalidate this projection explicitly.
     if ACTIONS.with_borrow(|slot| {

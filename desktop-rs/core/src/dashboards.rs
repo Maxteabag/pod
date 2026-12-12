@@ -729,6 +729,7 @@ pub struct NativeArtifact {
     pub revision: u64,
     pub spec: NativeDashboardSpec,
     pub type_id: String,
+    pub portable_digest: String,
     pub has_action_command: bool,
     pub has_command: bool,
     pub refresh_interval_sec: u64,
@@ -753,6 +754,11 @@ pub fn native_artifact(row: &Value) -> Option<NativeArtifact> {
             .and_then(parse_native_spec)
             .or_else(|| payload.get("spec").and_then(parse_native_spec))?,
         type_id: json::string(payload, "type_id"),
+        portable_digest: if payload.get("source").and_then(Value::as_str) == Some("local") {
+            json::string(payload, "portable_digest")
+        } else {
+            String::new()
+        },
         has_action_command: json::truthy(payload.get("has_action_command")),
         has_command: json::truthy(payload.get("has_command")),
         refresh_interval_sec: payload

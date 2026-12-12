@@ -3195,7 +3195,7 @@ class Handler(BaseHTTPRequestHandler):
                 found.update(native_item(found["session"], found["revision"] + 1))
                 return self.reply(200, {"artifact": found})
         if url.path == "/artifacts/native-health/promote-type":
-            return self.reply(200, {"type_id": body["type_id"], "spec": {"schema": "pod_ui_v1"}})
+            return self.reply(200, {"type_id": body["type_id"], "portable_digest":"node-template", "spec": {"schema": "pod_ui_v1"}})
         if url.path == "/artifact-types/node-watch/share":
             return self.reply(200, {"type_id": "node-watch", "verified": True})
         if url.path.startswith("/artifacts/") and url.path.endswith("/events"):

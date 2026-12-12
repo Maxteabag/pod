@@ -131,6 +131,9 @@ export global NativeBridge {
     callback refresh();
     callback save();
     callback share();
+    in property <string> recipient;
+    in property <string> prompt;
+    callback answer-send(bool);
 }
 
 export global DashboardsBridge {
