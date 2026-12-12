@@ -25,6 +25,8 @@ mod e2e;
 mod explorer_nav;
 #[cfg(feature = "e2e")]
 mod headless;
+#[cfg(feature = "e2e")]
+mod onboarding_checks;
 mod host_down_view;
 mod keymap;
 mod keymap_view;

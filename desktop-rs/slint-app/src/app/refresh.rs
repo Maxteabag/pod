@@ -297,7 +297,6 @@ impl App {
                         } else {
                             self.auto_connection_page.get()
                                 && conn == "live"
-                                && !empty
                                 && changes.contains(&Change::Roster)
                         };
                     let should_open = overlay.is_empty()
