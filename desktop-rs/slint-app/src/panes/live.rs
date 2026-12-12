@@ -317,6 +317,12 @@ impl App {
             }
             if full_conv || (live_only && !self.try_fast_live_update(pane)) {
                 let had_images = pane.has_images;
+                // Slint and the height cache can still hold a reference to
+                // the old rows after replacement. Strip their images while
+                // the previous index still identifies those rows.
+                if rebound_images {
+                    pane.release_picture_pixels();
+                }
                 self.messages(pane);
                 sync_pictures |= had_images || pane.has_images;
             }

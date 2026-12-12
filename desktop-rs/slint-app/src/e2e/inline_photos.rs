@@ -30,9 +30,19 @@ fn enlarged(window: &AppWindow) -> u32 {
 
 fn click(window: &AppWindow, id: &str, index: i32) {
     let app = crate::app().unwrap();
-    let pane = app.active_id();
+    click_in(window, &app.active_session(), id, index);
+}
+
+fn click_in(window: &AppWindow, session: &str, id: &str, index: i32) {
+    let app = crate::app().unwrap();
+    let pane = app.pane_state.borrow().iter()
+        .find(|p| p.session == session && p.is_shown()).unwrap().id.clone();
     let block = app.picture_row(&pane, id).unwrap().blocks.row_data(0).unwrap();
-    window.global::<ArtifactBridge>().invoke_image_clicked(pane, block.key, block.image_ticket, index);
+    let before = app.active_session();
+    window.global::<ArtifactBridge>().invoke_image_clicked(pane.into(), block.key, block.image_ticket, index);
+    println!("inline-photo {id} owner={session} previous={before} active={} viewer={} mounted={}",
+        app.active_session(), enlarged(window), width(&app, session, id, index as usize));
+    check(app.active_session() == session, "the viewer follows the tapped pane");
     check(window.get_overlay() == "image", "the image block opened");
 }
 
@@ -216,11 +226,14 @@ pub(super) fn run(out: String) {
             app.engine.borrow_mut().with_panes(|p| p.focus_pane(&pane));
             crate::pump();
             click(window, "n2", 0);
+            let old_images = app.picture_row(&pane, "n2").unwrap().blocks.row_data(0).unwrap().images;
             let base = app.engine.borrow().base_url().to_owned();
             app.engine.borrow_mut().connect_to_server(&base, "cld_probe_paired_device");
             crate::pump();
             check(window.get_overlay() != "image" && width(app, "rachel", "n2", 0) != 280,
                 "neither model carries old pixels across a same-URL credential change");
+            check(old_images.row_data(0).is_none_or(|item| !item.loaded && item.image.size().width == 0),
+                "a retained row has released the retired pairing's image");
             true
         })),
         ("replacement credentials", Box::new(|app, window, _| {
@@ -229,7 +242,9 @@ pub(super) fn run(out: String) {
             check(reads.len() == 2 && reads[0]["authorization"] == "Bearer probe-token"
                 && reads[1]["authorization"] == "Bearer cld_probe_paired_device",
                 "one read per primary credential under the same URL");
-            click(window, "n2", 0);
+            // The reconnect can restore a split whose other pane also has
+            // an n2. Send this row's own pane, exactly as its button does.
+            click_in(window, "rachel", "n2", 0);
             check(enlarged(window) == 710, "only replacement pixels can be enlarged");
             publish("revoke", "![Revoked](/media/inline-early?revision=retired)");
             true
@@ -242,6 +257,8 @@ pub(super) fn run(out: String) {
                 "the replacement viewer is active when the delayed read starts");
             app.engine.borrow_mut().forget_credential();
             crate::pump();
+            println!("inline-photo revoked: active={} overlay={} viewer={} row={}",
+                app.active_session(), window.get_overlay(), enlarged(window), width(app, "rachel", "n2", 0));
             check(window.get_overlay() != "image" && width(app, "rachel", "n2", 0) == 0,
                 "forgetting the credential retires row and viewer");
             true
