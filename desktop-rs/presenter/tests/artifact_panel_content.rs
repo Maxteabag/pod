@@ -218,3 +218,85 @@ fn file_badges_check_the_first_query_boundary_and_keep_pdf_priority() {
         assert_eq!(kind_badge(&other), "PDF");
     }
 }
+
+#[test]
+fn explicit_targets_keep_punctuation_but_bare_links_trim_prose() {
+    use clarp_presenter::artifact_panel::extract_citations;
+    use clarp_presenter::updates::extract_markdown_links;
+
+    let body = "[Go]( https://example.org/a! ) [Again](https://example.org/a!) \
+                [](http://example.org/b?,.:;) [File](file:///tmp/ø!) \
+                https://example.org/a! file:///tmp/ø.";
+    let sources = extract_citations(body);
+    let targets: Vec<_> = sources.iter().map(|c| c.target.as_str()).collect();
+    assert_eq!(
+        targets,
+        [
+            "https://example.org/a!",
+            "http://example.org/b?,.:;",
+            "file:///tmp/ø!",
+            "https://example.org/a",
+            "file:///tmp/ø",
+        ]
+    );
+    assert_eq!(sources[0].title, "Go");
+    assert_eq!(extract_markdown_links(body).as_slice(), &targets[..2]);
+}
+
+#[test]
+fn dense_links_keep_first_titles_scheme_order_and_unicode_snippets() {
+    use clarp_presenter::artifact_panel::extract_citations;
+    use clarp_presenter::updates::extract_markdown_links;
+    use std::fmt::Write;
+
+    let mut body = format!("# {} file:///tmp/a http://bare.org/ ", "🎵".repeat(131));
+    let mut expected = Vec::new();
+    for i in 0..256 {
+        let scheme = if i % 2 == 0 { "http" } else { "https" };
+        let url = format!("{scheme}://example.org/{i}?next=https://inner.org/{i}");
+        write!(body, "[{i}]({url})[dup]({url}) ").unwrap();
+        expected.push(url);
+    }
+    body.push_str("[repeat](http://example.org/0?next=https://inner.org/0) https://bare.org/.");
+    assert_eq!(extract_markdown_links(&body), expected);
+    expected.extend(["https://bare.org/", "http://bare.org/", "file:///tmp/a"].map(str::to_owned));
+    let sources = extract_citations(&body);
+    let snippet = format!("{}...", "🎵".repeat(127));
+    assert_eq!(sources.len(), expected.len());
+    for (i, (source, target)) in sources.iter().zip(expected).enumerate() {
+        assert_eq!(source.target, target);
+        assert_eq!(source.snippet, snippet);
+        if i < 256 {
+            assert_eq!(source.title, i.to_string());
+        }
+    }
+}
+
+#[test]
+fn malformed_openers_preserve_fallback_and_shared_closing_delimiter() {
+    use clarp_presenter::artifact_panel::extract_citations;
+    use clarp_presenter::updates::extract_markdown_links;
+
+    assert!(extract_markdown_links("[]() [x]ø ]").is_empty());
+    let body = format!(
+        "[bad](ftp://x [ok](https://example.org/good) {}https://bare.org/!",
+        "[broken](".repeat(512)
+    );
+    assert_eq!(extract_markdown_links(&body), ["https://example.org/good"]);
+    let sources = extract_citations(&body);
+    let targets: Vec<_> = sources.iter().map(|c| c.target.as_str()).collect();
+    assert_eq!(targets, ["https://example.org/good", "https://bare.org/"]);
+}
+
+#[test]
+fn citation_snippets_keep_exactly_130_characters_and_reset_per_line() {
+    use clarp_presenter::artifact_panel::extract_citations;
+    let line = format!("{} file:///a", "ø".repeat(120));
+    assert_eq!(line.chars().count(), 130);
+    let body = format!("- {line}\n{line}b\nfile:///c");
+    let sources = extract_citations(&body);
+    assert_eq!(sources[0].snippet, line);
+    let prefix: String = line.chars().take(127).collect();
+    assert_eq!(sources[1].snippet, format!("{prefix}..."));
+    assert_eq!(sources[2].snippet, "file:///c");
+}

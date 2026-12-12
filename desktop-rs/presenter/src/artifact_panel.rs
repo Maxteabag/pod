@@ -370,14 +370,14 @@ fn trim_url_punctuation(url: &str) -> &str {
     })
 }
 
-fn clean_snippet(line: &str) -> String {
+fn clean_snippet(line: &str) -> std::borrow::Cow<'_, str> {
     let trimmed = line.trim().trim_start_matches(['-', '*', '>', '#', ' ']);
-    if trimmed.chars().count() > 130 {
+    if trimmed.len() > 130 && trimmed.chars().nth(130).is_some() {
         let mut s: String = trimmed.chars().take(127).collect();
         s.push_str("...");
-        s
+        s.into()
     } else {
-        trimmed.to_owned()
+        trimmed.into()
     }
 }
 
@@ -402,7 +402,7 @@ fn citation_from_target(target: &str, explicit_title: &str, snippet: &str) -> Op
             kind: "file".into(),
             label,
             title,
-            snippet: clean_snippet(snippet),
+            snippet: snippet.to_owned(),
             target: target.to_owned(),
         });
     }
@@ -426,7 +426,7 @@ fn citation_from_target(target: &str, explicit_title: &str, snippet: &str) -> Op
             kind: "web".into(),
             label: host.to_owned(),
             title,
-            snippet: clean_snippet(snippet),
+            snippet: snippet.to_owned(),
             target: target.to_owned(),
         });
     }
@@ -438,15 +438,14 @@ fn citation_from_target(target: &str, explicit_title: &str, snippet: &str) -> Op
 fn add_citation<'a>(
     target: &'a str,
     title: &str,
-    line: &str,
+    snippet: &str,
     seen: &mut HashSet<&'a str>,
     out: &mut Vec<Citation>,
 ) -> bool {
-    let target = trim_url_punctuation(target.trim());
     if seen.contains(target) {
         return true;
     }
-    let Some(citation) = citation_from_target(target, title, line) else { return false };
+    let Some(citation) = citation_from_target(target, title, snippet) else { return false };
     seen.insert(target);
     out.push(citation);
     true
@@ -454,7 +453,8 @@ fn add_citation<'a>(
 
 /// Extracts structured web (`https://`, `http://`) and local file (`file://`
 /// with optional `#L12-L30` line range) citations from a Markdown reply,
-/// skipping fenced code blocks and deduplicating targets in order of appearance.
+/// skipping fenced code blocks and deduplicating targets. Within a line, explicit
+/// links come first, followed by bare links in scheme order.
 pub fn extract_citations(markdown: &str) -> Vec<Citation> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -469,6 +469,7 @@ pub fn extract_citations(markdown: &str) -> Vec<Citation> {
         if in_fence || !raw_line.contains(':') {
             continue;
         }
+        let snippet = std::cell::LazyCell::new(|| clean_snippet(raw_line));
         let bytes = raw_line.as_bytes();
         let mut cursor = 0usize;
         let mut covered: Vec<(usize, usize)> = Vec::new();
@@ -489,26 +490,34 @@ pub fn extract_citations(markdown: &str) -> Vec<Citation> {
             let close_par = url_start + close_par;
             let title = &raw_line[open_br + 1..close_br];
             let target = &raw_line[url_start..close_par];
-            if add_citation(target, title, raw_line, &mut seen, &mut out) {
+            if add_citation(target.trim(), title, &snippet, &mut seen, &mut out) {
                 covered.push((url_start, close_par));
             }
             cursor = close_par + 1;
         }
         for scheme in ["https://", "http://", "file://"] {
+            // Both the covered targets and each scheme's matches are in byte order.
+            let mut ranges = covered.as_slice();
             let mut pos = 0usize;
             while let Some(rel) = raw_line[pos..].find(scheme) {
                 let start = pos + rel;
-                let in_md_link = covered.iter().any(|&(a, b)| start >= a && start <= b);
+                while ranges.first().is_some_and(|&(_, end)| end <= start) {
+                    ranges = &ranges[1..];
+                }
+                if let Some(&(begin, end)) = ranges.first()
+                    && start >= begin
+                {
+                    pos = end + 1; // Skip the closing ASCII parenthesis too.
+                    continue;
+                }
                 let end = raw_line[start..]
                     .find(|c: char| {
                         c.is_whitespace() || matches!(c, '<' | '>' | '`' | ')' | ']')
                     })
                     .map(|e| start + e)
                     .unwrap_or(raw_line.len());
-                if !in_md_link {
-                    let token = &raw_line[start..end];
-                    add_citation(token, "", raw_line, &mut seen, &mut out);
-                }
+                let token = trim_url_punctuation(&raw_line[start..end]);
+                add_citation(token, "", &snippet, &mut seen, &mut out);
                 pos = end.max(start + scheme.len());
             }
         }

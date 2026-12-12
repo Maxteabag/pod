@@ -127,16 +127,39 @@ pub fn updates_listed(values: &[Value]) -> impl Iterator<Item = &Object> {
 
 /// The web links of a Markdown body, in order, once each.
 pub fn extract_markdown_links(markdown: &str) -> Vec<String> {
-    let mut found: Vec<String> = Vec::new();
-    for (at, _) in markdown.match_indices("](") {
-        let rest = &markdown[at + 2..];
-        let Some(end) = rest.find(')') else { continue };
-        let url = rest[..end].trim();
-        if (url.starts_with("https://") || url.starts_with("http://"))
-            && !found.iter().any(|f| f == url)
-        {
-            found.push(url.to_owned());
+    // Small reports need no hash table. Once promoted, keep the set for
+    // membership only and retain first-seen order in the vector.
+    const SMALL: usize = 8;
+    let mut found = Vec::new();
+    let mut first = [""; SMALL];
+    let mut seen = None;
+    let mut close = 0;
+    for (at, _) in markdown.match_indices(']') {
+        if markdown.as_bytes().get(at + 1) != Some(&b'(') {
+            continue;
         }
+        let start = at + 2;
+        // Malformed openers may share a closing delimiter or have none.
+        if start > close {
+            let Some(end) = markdown[start..].find(')') else { break };
+            close = start + end;
+        }
+        let url = markdown[start..close].trim();
+        if !url.starts_with("https://") && !url.starts_with("http://") {
+            continue;
+        }
+        if found.len() < SMALL {
+            if first[..found.len()].contains(&url) {
+                continue;
+            }
+            first[found.len()] = url;
+        } else {
+            let seen = seen.get_or_insert_with(|| std::collections::HashSet::from(first));
+            if !seen.insert(url) {
+                continue;
+            }
+        }
+        found.push(url.to_owned());
     }
     found
 }
