@@ -404,6 +404,55 @@ def portrait_budget(binary, root, owner, relay):
         relay.check_unique()
 
 
+def choice_budget(binary, root, owner, relay):
+    """A long body must give way before any of the three complete answers."""
+    from unread_push_loopback import launch
+
+    def size(data):
+        return len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode())
+
+    with Fcm(relay) as fcm, launch(binary, root, owner, relay) as host:
+        phone, android = [Client(host.port, host.pair(n)) for n in ("Phone", "Android")]
+        key = grant(relay, "b" * 64, 1)
+        phone.register("b" * 64, key)
+        token = "android-fixture-options"
+        fcm.register(android, token)
+        session = host.request("/agents", {"name": "Orchard", "backend": "scripted"})["session"]
+        options = [{"id": f"option-{i}", "label": f"{i + 1}. " + icon * 190}
+                   for i, icon in enumerate(("🥭", "🍏", "🍒"))]
+        for n, suffix in enumerate(("", "🌳" * 430 + '"\n\\' * 15)):
+            question = "Which row should we plant? " + suffix
+            card = host.request("/decisions", {
+                "session": session, "title": "Orchard", "response_type": "single_choice",
+                "question": question, "options": options, "reference_id": f"choice-{n}",
+                "urgency": "time_sensitive", "blocks_progress": True,
+                "priority_reason": "Waiting for an answer on the disposable Host"
+            }, expected=(201,))["artifact"]["decision"]["decision_id"]
+            apple = relay.accepted_for(key, "decision_id", card)
+            data = fcm.wait(token, apple)[2]
+            aps = apple["aps"]
+            emit("choice-budget", long=bool(suffix), apple_bytes=size(apple), android_bytes=size(data),
+                 apple_buttons=len(apple.get("options", [])),
+                 android_buttons=len(json.loads(data.get("options", "[]"))))
+            for payload in (apple, data):
+                require(size(payload) <= 4096, "decision over budget")
+            for name in ("server_instance_id", "session", "agent_id", "artifact_id", "decision_id",
+                         "revision", "order_epoch", "event_seq"):
+                check(data[name], str(apple[name]), "choice identity " + name)
+            for body in (aps["alert"]["body"], data["body"]):
+                if suffix:
+                    require(body.endswith("…") and question.startswith(body[:-1])
+                            and body.startswith("Which row"), "safe visible prefix")
+                else:
+                    check(body, question.strip(), "short preview stays intact")
+            for payload in (aps, data):
+                check(payload.get("category"), "decision-choice-3", "question buttons")
+            check(apple.get("options"), options, "original Apple choices")
+            check(json.loads(data["options"]), options, "original Android choices")
+        check(relay.check_unique(), 2, "one alert per decision")
+        check(len([r for r in fcm.calls.events if r[2].get("event") == "needs_you"]), 2, "FCM copies")
+
+
 def exchange_race(binary, root, owner, relay):
     """Pause the initial authorization and each 401 refresh before the next provider frame."""
     from unread_push_loopback import launch
