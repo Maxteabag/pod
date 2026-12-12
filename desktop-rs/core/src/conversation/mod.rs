@@ -465,6 +465,16 @@ impl Conversation {
         self.emit(Signal::RowsAppended { from_current_user: true });
     }
 
+    /// Edge progress is transient. It cannot confirm a user row.
+    pub fn edge_progress(&mut self, client_id: &str, stage: &str) {
+        let Some(row) = self.index_of(&format!("u-{client_id}")) else { return };
+        if self.messages[row].pending {
+            let mut message = self.messages[row].clone();
+            message.send_state = stage.to_owned();
+            self.update(row, message, vec![Role::DeliveryFailed]);
+        }
+    }
+
     pub fn mark_delivery_failed(&mut self, client_message_id: &str) {
         self.mark_delivery_failed_because(client_message_id, "");
     }

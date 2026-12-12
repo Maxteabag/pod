@@ -9,6 +9,7 @@ impl Engine {
     pub fn pump(&mut self) -> Vec<Change> {
         while let Ok(message) = self.receiver.try_recv() {
             match message {
+                Message::Edge(update) => self.edge_update(update),
                 Message::Reply(reply) => self.handle_reply(reply),
                 Message::Sse(signal) => self.handle_sse(signal),
                 Message::Credential { base, token } => self.credential_looked_up(&base, token),

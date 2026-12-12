@@ -46,6 +46,9 @@ impl Engine {
         if session.is_empty() {
             return;
         }
+        if !text.is_empty() {
+            self.wake_chat(session);
+        }
         let cache_hit = self
             .last_draft_key
             .as_ref()
