@@ -600,6 +600,7 @@ pub fn start_check(name: &str, out: String) {
         "voice" => voice_check(out),
         "desktop" => desktop_check(out),
         "unread" => unread_checks::unread_check(out),
+        "unread-peers" => all_hosts_checks::unread_peers(out),
         #[cfg(target_os = "linux")]
         "notify-restart" => notify_checks::restart_check(),
         #[cfg(target_os = "linux")]

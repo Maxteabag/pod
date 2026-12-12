@@ -375,3 +375,236 @@ pub fn all_hosts_check(out: String) {
     ];
     run_stages(stages);
 }
+
+/// A real shortcut must carry the qualified Host, even when both lists
+/// contain a chat with exactly the same session and display name.
+pub fn unread_peers(out: String) {
+    const MIKE: &str = "@fake-host-2/mike";
+    fn open_mike(host: &'static str) -> Stage {
+        let mut typed = false;
+        (
+            host,
+            Box::new(move |_, window, elapsed| {
+                if !window.get_switcher_open() || elapsed < Duration::from_millis(200) {
+                    return false;
+                }
+                if !typed {
+                    headless::type_text("mike");
+                    typed = true;
+                    return false;
+                }
+                if window.get_switcher_query() != "mike" {
+                    return false;
+                }
+                let copies: Vec<_> = window
+                    .get_switcher_rows()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, row)| row.kind == "agent" && row.label == "Mike")
+                    .collect();
+                if copies.len() != 2 {
+                    return false;
+                }
+                let Some((index, _)) = copies.iter().find(|(_, row)| row.detail.contains(host))
+                else {
+                    check(false, &format!("the switcher names {host}"));
+                    return true;
+                };
+                match (window.get_switcher_current() as usize).cmp(index) {
+                    std::cmp::Ordering::Less => headless::press(Key::DownArrow),
+                    std::cmp::Ordering::Greater => headless::press(Key::UpArrow),
+                    std::cmp::Ordering::Equal => {
+                        check(true, &format!("Ctrl+K distinguishes Mike on {host}"));
+                        headless::press(Key::Return);
+                        return true;
+                    }
+                }
+                false
+            }),
+        )
+    }
+    fn pending(owner: &str, label: &str) {
+        check(
+            peer_control(
+                "/__control/attention",
+                &json!({"items":[{
+                    "id":label, "decision_id":label, "session":"mike","agent_id":owner,
+                    "kind":"decision","title":"Review","revision":1
+                }]}),
+            )
+            .is_ok(),
+            "load the peer's question",
+        );
+    }
+    let stages: Vec<Stage> = vec![
+        (
+            "two paired Hosts",
+            Box::new(|app, window, _| {
+                if peer_url().is_empty()
+                    || app.engine.borrow().selected_session() != "rachel"
+                    || !app.engine.borrow().connected()
+                {
+                    return false;
+                }
+                check(
+                    super::control("/__control/attention", &json!({"items":[]})).is_ok(),
+                    "clear unrelated primary questions",
+                );
+                check(
+                    peer_control(
+                        "/__control/add-agent",
+                        &json!({"session":"mike","persona":"Mike"}),
+                    )
+                    .is_ok(),
+                    "the peer also has a Mike",
+                );
+                // The primary's id must not be interpreted as the peer's.
+                pending("a2", "old-peer-card");
+                let primary = app.engine.borrow().base_url().to_owned();
+                app.engine.borrow_mut().settings_mut().set(clarp_core::hosts::KEY,
+                json!([{"url":primary,"name":"Fake Host"},{"url":peer_url(),"name":"Peer Host"}]));
+                check(
+                    crate::look::step_setting(&app_now(), window, "all-hosts", 1),
+                    "show both Hosts",
+                );
+                app.engine.borrow_mut().load_updates();
+                true
+            }),
+        ),
+        (
+            "stale peer question",
+            Box::new(|app, _, _| {
+                let engine = app.engine.borrow();
+                if engine.roster().find(MIKE).is_none()
+                    || engine.attention_items().len() != 1
+                    || engine.attention_items()[0]["id"] != "old-peer-card"
+                {
+                    return false;
+                }
+                check(
+                    engine.pending_attention_sessions().next().is_none(),
+                    "a different Host owns that id",
+                );
+                drop(engine);
+                headless::press_with(&[Key::Control], "j");
+                true
+            }),
+        ),
+        (
+            "old peer skipped",
+            Box::new(|app, _, _| {
+                check(
+                    app.engine.borrow().selected_session() == "rachel",
+                    "Ctrl+J skips the stale peer question",
+                );
+                headless::press_with(&[Key::Control], "k");
+                true
+            }),
+        ),
+        open_mike("Peer Host"),
+        (
+            "local filter on the peer",
+            Box::new(|app, window, _| {
+                if window.get_switcher_open() || app.engine.borrow().selected_session() != MIKE {
+                    return false;
+                }
+                crate::triage::set(app, MIKE, "hour");
+                {
+                    let engine = app.engine.borrow();
+                    check(
+                        crate::triage::is_snoozed(&engine, MIKE)
+                            && !crate::triage::is_snoozed(&engine, "mike"),
+                        "the same name on the primary stays awake",
+                    );
+                }
+                app.engine.borrow_mut().select("rachel");
+                crate::pump_now(&app_now());
+                check(
+                    peer_control(
+                        "/__control/agent",
+                        &json!({"session":"mike","set":{
+                            "agent_id":"replacement","conversation_id":"replacement-log",
+                            "chat_cursor":{"latest":0,"read_through":0}
+                        }}),
+                    )
+                    .is_ok(),
+                    "replace just the peer's Mike",
+                );
+                pending("replacement", "replacement-card");
+                true
+            }),
+        ),
+        (
+            "new peer question",
+            Box::new(|app, _, _| {
+                let engine = app.engine.borrow();
+                if !engine
+                    .roster()
+                    .find(MIKE)
+                    .is_some_and(|agent| agent.agent_id == "@fake-host-2/replacement")
+                    || !engine
+                        .attention_items()
+                        .iter()
+                        .any(|item| item["id"] == "replacement-card")
+                {
+                    return false;
+                }
+                check(
+                    !crate::triage::is_snoozed(&engine, MIKE),
+                    "the old owner's snooze stays with it",
+                );
+                check(
+                    crate::triage::attention_queue(&engine) == [MIKE],
+                    "only the peer's new chat needs attention",
+                );
+                drop(engine);
+                headless::press_with(&[Key::Control], "j");
+                true
+            }),
+        ),
+        (
+            "peer keyboard navigation",
+            Box::new(move |app, _, _| {
+                if app.engine.borrow().selected_session() != MIKE
+                    || peer_requests("POST", "/select")
+                        .iter()
+                        .filter(|r| r["body"] == json!({"session":"mike","read":false}))
+                        .count()
+                        < 2
+                {
+                    return false;
+                }
+                check(
+                    posts("/select")
+                        .iter()
+                        .all(|r| r["body"]["session"] != "mike"),
+                    "keyboard navigation addressed the peer alone",
+                );
+                shot(&out, "peer-keyboard");
+                headless::press_with(&[Key::Control], "k");
+                true
+            }),
+        ),
+        open_mike("Fake Host"),
+        (
+            "primary keyboard navigation",
+            Box::new(|app, window, _| {
+                if window.get_switcher_open()
+                    || app.engine.borrow().selected_session() != "mike"
+                    || !posts("/select")
+                        .iter()
+                        .any(|r| r["body"] == json!({"session":"mike","read":false}))
+                {
+                    return false;
+                }
+                check(
+                    posts("/chat-read").is_empty()
+                        && peer_requests("POST", "/chat-read").is_empty(),
+                    "switching across equal names posts no blanket read",
+                );
+                true
+            }),
+        ),
+    ];
+    run_stages(stages);
+}
