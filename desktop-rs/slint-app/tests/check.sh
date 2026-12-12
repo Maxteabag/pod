@@ -31,7 +31,9 @@ print(max(120, 60 + 15 * count))
 PY
         ) || exit 1
         ;;
-    artifacts|artifact-open|scroll-jump|live|row-overlap|frame-budget) limit=300 ;;
+    # The full scroll walk spans hundreds of rows and multiple slow
+    # pages. Each individual stage keeps its 15-second deadline.
+    artifacts|artifact-open|scroll|scroll-jump|live|row-overlap|frame-budget) limit=300 ;;
     artifact-keys|scrollbar) limit=600 ;;
     *) limit=120 ;;
 esac
