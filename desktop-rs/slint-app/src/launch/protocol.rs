@@ -23,15 +23,7 @@ pub fn parse(args: &[String]) -> Option<Link<'_>> {
     match url.host_str()?.to_ascii_lowercase().as_str() {
         "org-join" => {
             let parsed = clarp_core::org_client::parse_org_join_link(raw);
-            let mut endpoints = 0;
-            let mut codes = 0;
-            for (key, _) in url.query_pairs() {
-                match key.as_ref() {
-                    "code" | "invite" => codes += 1,
-                    "url" | "server" | "base_url" | "baseUrl" => endpoints += 1,
-                    _ => {}
-                }
-            }
+            let (codes, endpoints) = clarp_core::org_client::org_join_field_counts(&url);
             if codes != 1
                 || parsed.code.is_empty()
                 || endpoints > 1
@@ -65,12 +57,17 @@ mod tests {
         let invite = "pod://org-join?code=a%2Bb%26c&url=https%3A%2F%2Fexample.org";
         let args = |url: &str| vec!["--pod-url".to_owned(), url.to_owned()];
         assert!(matches!(parse(&args(invite)), Some(Link::Join(s)) if s == invite));
+        let alternate = "pod://org-join?invite_code=x&org_url=https%3A%2F%2Fexample.org";
+        assert!(matches!(parse(&args(alternate)), Some(Link::Join(s)) if s == alternate));
         assert!(matches!(parse(&args("pod://sso")), Some(Link::SignIn)));
         for url in [
             "pod://sso?url=https://evil.example",
             "pod://org-join",
             "pod://org-join?code=x&url=file:///a",
             "pod://org-join?code=x&invite=y",
+            "pod://org-join?code=x&invite_code=y",
+            "pod://org-join?code=x&org_url=http://example.org",
+            "pod://org-join?code=x&url=https://example.org&org_url=https://other.example",
             "pod://user@org-join?code=x",
             "pod://pair?code=x",
             "--pair",

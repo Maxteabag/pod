@@ -196,8 +196,25 @@ pub struct OrgJoinLink {
     pub server_url: Option<String>,
 }
 
-/// Accepts either a raw invite code (`code_...`) or a `pod://org-join?...` or legacy
-/// `clarp://org-join?...` deep link and extracts `code`, optional `org_id`, and optional server URL (`url`/`server`/`base_url`).
+const INVITE_CODES: &[&str] = &["code", "invite", "invite_code"];
+const INVITE_ADDRESSES: &[&str] = &["url", "org_url", "server", "base_url", "baseUrl"];
+
+/// Count explicit codes and team addresses, including empty values. Both the
+/// protocol handler and the review form must recognize every name we parse.
+pub fn org_join_field_counts(link: &Url) -> (usize, usize) {
+    let (mut codes, mut addresses) = (0, 0);
+    for (key, _) in link.query_pairs() {
+        if INVITE_CODES.contains(&key.as_ref()) {
+            codes += 1;
+        } else if INVITE_ADDRESSES.contains(&key.as_ref()) {
+            addresses += 1;
+        }
+    }
+    (codes, addresses)
+}
+
+/// Accepts a raw invite code or a `pod://org-join` or legacy `clarp://org-join`
+/// link with an optional organization ID and server address.
 pub fn parse_org_join_link(input: &str) -> OrgJoinLink {
     let trimmed = input.trim();
     if trimmed.is_empty() {
@@ -214,9 +231,9 @@ pub fn parse_org_join_link(input: &str) -> OrgJoinLink {
                 continue;
             }
             match k.as_ref() {
-                "code" | "invite" | "invite_code" => out.code = val.to_owned(),
+                key if INVITE_CODES.contains(&key) => out.code = val.to_owned(),
                 "org_id" | "org" => out.org_id = Some(val.to_owned()),
-                "url" | "org_url" | "server" | "base_url" | "baseUrl" => {
+                key if INVITE_ADDRESSES.contains(&key) => {
                     let candidate = normalize_org_base_url(val);
                     if let Ok(u) = Url::parse(&candidate)
                         && matches!(u.scheme(), "http" | "https")
