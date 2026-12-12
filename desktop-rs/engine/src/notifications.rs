@@ -33,8 +33,7 @@ pub const ANSWERED: &str = "answered";
 const UNDO: &str = "undo";
 /// The questions kept to show again after an Undo.
 const QUESTIONS_KEPT: usize = 32;
-/// A newly opened desktop can receive up to five minutes of Host history.
-const REPLAY_MS: i64 = 5 * 60 * 1000;
+mod decisions;
 const SETTINGS_PATH: &str = "/notification-settings";
 
 #[derive(PartialEq, Eq, Hash)]
@@ -49,6 +48,7 @@ pub(crate) struct Notifications {
     cursors: cursors::Book,
     generation: u64,
     refresh: Option<u64>,
+    probing: bool,
     attempts: u32,
     action_targets: bool,
     storage_host: String,
@@ -64,7 +64,7 @@ pub(crate) struct Notifications {
     /// The last notification ids that popped up (or were dropped).
     recent: Recent,
     // Session and decision, separately from the per-chat reply counter.
-    decisions: HashMap<(String, String), i64>,
+    decisions: decisions::Notices,
     /// The Host lists `decision_undo`.
     undo: bool,
     /// Questions that popped up, newest last, to show again after Undo.
@@ -224,7 +224,10 @@ impl Engine {
 
     fn answer_local_notification(&mut self, decision_id: &str, displayed: Option<i64>, response_type: &str, option: &str) -> bool {
         if response_type == ANSWERED {
-            return option == UNDO && self.undo_from_notification(decision_id);
+            let held = self.notifications.answers.get(decision_id).and_then(|(_, revision)| *revision);
+            return (displayed.is_none() || displayed == held)
+                && option == UNDO
+                && self.undo_from_notification(decision_id);
         }
         let undo_ms = self.notifications.undo.then_some(UNDO_MS);
         let words = self
@@ -324,6 +327,7 @@ impl Engine {
         let mut notification = question.notification.clone();
         notification.event = ANSWERED.into();
         notification.response_type = ANSWERED.into();
+        notification.revision = Some(revision);
         notification.notification_id.clear();
         notification.options = vec![Choice { id: UNDO.into(), label: notify_events::text("notify.action.undo") }];
         let body = notify_events::you_answered(&words);
@@ -373,11 +377,22 @@ impl Engine {
         if object.get("undone").and_then(Value::as_bool) != Some(true) {
             return;
         }
-        // Pending again: the question as it popped up, its answers back.
-        if let Some(mut question) = self.question(decision_id) {
-            question.notification.notification_id.clear();
-            question.selected = false;
-            self.changes.push(Change::Notification(question));
+        // The undo creates a new pending revision. The original buttons
+        // must stay stale, including before the attention refresh arrives.
+        if let Some(decision) = object.get("artifact").and_then(|a| a.get("decision")).and_then(Value::as_object)
+            && json::string(decision, "decision_id") == decision_id
+            && json::string(decision, "status") == "pending"
+            && let Some(revision) = decision.get("revision").and_then(Value::as_i64)
+            && revision > 0
+            && let Some(question) = self.notifications.questions.iter_mut().rev()
+                .find(|q| q.notification.decision_id == decision_id)
+            && question.notification.revision.is_none_or(|previous| revision > previous)
+        {
+            question.notification.revision = Some(revision);
+            let mut popup = question.clone();
+            popup.notification.notification_id.clear();
+            popup.selected = false;
+            self.changes.push(Change::Notification(popup));
         }
         self.load_updates();
     }
@@ -408,6 +423,7 @@ impl Engine {
     /// `/server-info` answered: whether the Host keeps settings per event.
     pub(crate) fn notifications_server_info(&mut self, info: &Object) {
         self.notifications.refresh = None;
+        self.notifications.probing = false;
         self.notifications.attempts = 0;
         self.notifications.action_targets = info.get("capabilities")
             .and_then(|c| c.get("features")).and_then(Value::as_array)
@@ -465,20 +481,12 @@ impl Engine {
         self.notifications.boundaries.clear();
         self.notifications.cursors.clear();
         self.notifications.recent = Recent::default();
-        self.notifications.decisions.clear();
+        self.notifications.decisions = decisions::Notices::default();
         self.notifications.unread.clear();
         let Some(cache) = self.notification_cache() else { return };
         let saved = cache.load(&self.server_id, "reads");
         self.notifications.cursors.restore(&saved);
-        let now = chrono::Utc::now().timestamp_millis();
-        for entry in json::array(&saved, "decision_notices") {
-            if let Ok((session, decision, at)) = serde_json::from_value::<(String, String, i64)>(entry.clone())
-                && !session.is_empty() && !decision.is_empty()
-                && now.saturating_sub(at) <= REPLAY_MS
-            {
-                self.notifications.decisions.insert((session, decision), at);
-            }
-        }
+        self.notifications.decisions.restore(&saved);
         let boundaries = saved.get("boundaries").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
         for row in boundaries {
             if let Ok((host, session, epoch, position)) = serde_json::from_value(row.clone()) {
@@ -508,8 +516,7 @@ impl Engine {
         snapshot.insert("boundaries".into(), json!(boundaries));
         snapshot.insert("unread".into(), json!(unread));
         snapshot.insert("chat_cursors".into(), state.cursors.save());
-        let decisions: Vec<_> = state.decisions.iter().map(|((session, id), at)| (session, id, at)).collect();
-        snapshot.insert("decision_notices".into(), json!(decisions));
+        snapshot.insert("decision_notices".into(), state.decisions.save());
         if let Err(error) = cache.save(&state.storage_host, "reads", &snapshot) {
             eprintln!("Engine: saving notification reads: {error}");
         }
@@ -664,7 +671,7 @@ impl Engine {
             return;
         }
         let decision = json::string(event, "decision_id");
-        if decision.is_empty() && self.has_chat_cursors() && event.contains_key("chat_cursor") {
+        if decision.is_empty() && self.accepts_cursor_events() && event.contains_key("chat_cursor") {
             if !self.valid_chat_cursor(event) {
                 return;
             }
@@ -683,10 +690,7 @@ impl Engine {
     }
 
     fn remember_decision(&mut self, session: &str, decision: &str) -> bool {
-        let now = chrono::Utc::now().timestamp_millis();
-        let seen = &mut self.notifications.decisions;
-        seen.retain(|_, at| now.saturating_sub(*at) <= REPLAY_MS);
-        seen.insert((session.to_owned(), decision.to_owned()), now).is_none()
+        self.notifications.decisions.remember(session, decision)
     }
 
     fn apply_read(&mut self, session: &str, host: String, target: ReadTarget) {
@@ -722,7 +726,7 @@ impl Engine {
 
     pub(crate) fn notification_event(&mut self, event: &Object) {
         let mut incoming = Incoming::parse(event);
-        if self.has_chat_cursors() {
+        if self.accepts_cursor_events() {
             let held = self.roster.find(&incoming.session);
             let supplied = json::string(event, "agent_id");
             if !self.notification_host_matches(event)

@@ -245,6 +245,7 @@ pub fn pump() {
             ),
         );
     }
+    platform::desktop::resume_notification_clicks();
 }
 
 /// Runs `act` with the app and its window, when both are there.
@@ -268,4 +269,5 @@ pub fn pump_now(app: &Rc<App>) {
     changes.extend(sessions.into_iter().map(Change::Conversation));
     app.refresh(&changes);
     perf::woke(started, || format!("command: {}", change_names(&changes)));
+    platform::desktop::resume_notification_clicks();
 }

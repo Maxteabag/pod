@@ -76,12 +76,20 @@ impl Engine {
                 }
             }
             SseSignal::Error(message) => {
+                // The first failed open is offline to offline. No
+                // Connected(false) transition precedes that error.
+                if self.sse.running() && !self.notification_features_stale() {
+                    self.invalidate_notification_features();
+                }
                 // On the way to the Host: quiet for the grace, then the
                 // calm out-of-reach treatment; never the raw words.
                 eprintln!("Engine: event stream: {message}");
                 self.outage_failed(&message);
             }
             SseSignal::Rejected { status, message } => {
+                if self.sse.running() && !self.notification_features_stale() {
+                    self.invalidate_notification_features();
+                }
                 // The Host itself refused (a token it no longer knows): stop
                 // spinning on 401/403 until re-authentication.
                 if matches!(status, 401 | 403) {
@@ -91,7 +99,10 @@ impl Engine {
                 self.error_is_transport = true;
             }
             SseSignal::Event(event) => self.handle_event(&event),
-            SseSignal::Resubscribed => self.live_resubscribed(),
+            SseSignal::Resubscribed => {
+                self.refresh_notification_features();
+                self.live_resubscribed();
+            }
         }
     }
 

@@ -224,6 +224,13 @@ impl Engine {
         self.server_info_loaded && !self.server_id.is_empty() && self.notifications.cursors.enabled
     }
 
+    /// A reply can arrive before a reconnect confirms an upgraded Host.
+    /// Persist its order, while the handshake still gates reads and focus.
+    pub(super) fn accepts_cursor_events(&self) -> bool {
+        self.has_chat_cursors()
+            || (self.notification_features_stale() && self.server_info_loaded && !self.server_id.is_empty())
+    }
+
     pub(crate) fn chat_cursor_unread(&self, session: &str) -> Option<bool> {
         if !self.has_chat_cursors() {
             return None;
@@ -298,7 +305,7 @@ impl Engine {
     /// Returns whether the event is already covered, or None for a legacy
     /// event. Ignore foreign or malformed cursor-bearing inputs completely.
     pub(crate) fn merge_chat_cursor(&mut self, row: &Object) -> Option<bool> {
-        if !self.has_chat_cursors() || !row.contains_key("chat_cursor") {
+        if !self.accepts_cursor_events() || !row.contains_key("chat_cursor") {
             return None;
         }
         let session = json::string(row, "session");

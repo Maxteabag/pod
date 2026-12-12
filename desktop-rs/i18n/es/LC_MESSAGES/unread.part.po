@@ -7,3 +7,7 @@ msgid "{n} unread conversation"
 msgid_plural "{n} unread conversations"
 msgstr[0] "{n} conversación sin leer"
 msgstr[1] "{n} conversaciones sin leer"
+
+#. Notification action interrupted by a change of Host or chat identity
+msgid "Pod could not verify this chat. Open the chat and try again."
+msgstr "Pod no ha podido verificar este chat. Abre el chat e inténtalo de nuevo."
