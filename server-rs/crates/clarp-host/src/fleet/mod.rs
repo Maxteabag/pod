@@ -19,6 +19,7 @@ mod lifecycle;
 mod personas;
 pub(crate) mod portrait_jobs;
 mod records;
+mod reminders;
 mod settings_devices;
 mod voice_migration;
 
@@ -78,6 +79,7 @@ const LAUNCH_USAGE: &str = "launch-path-usage";
 /// What this desk keeps, declared once (`kept.rs`: the registry walks it at every start).
 pub(crate) const KEPT: &[crate::kept::Kind] = &[
     chat_cursor::KEPT,
+    reminders::KEPT,
     crate::kept::Kind::table(
         handoffs::TABLE,
         crate::kept::Policy::Book,
@@ -261,6 +263,7 @@ struct Fleet {
     /// The register of push devices.
     push: PushBook,
     cursors: Arc<HashMap<String, clarp_push::ChatCursor>>,
+    reminders: reminders::Reminders,
     /// Older Rust Hosts kept peers in the fleet table, before peers.json.
     legacy_peers: Arc<BTreeMap<String, Peer>>,
     /// The owner's settings, by key.
@@ -411,6 +414,12 @@ impl Fleet {
                 }
                 Ask::Remove { session, answer } => {
                     let _ = answer.send(self.remove(&session));
+                }
+                Ask::DeferDecision { reminder, order, answer } => {
+                    let _ = answer.send(self.defer_decision(reminder, order));
+                }
+                Ask::TakeReminder { key, answer } => {
+                    let _ = answer.send(self.take_reminder(&key));
                 }
                 Ask::ChatRead { session, expected, answer } => {
                     let _ = answer.send(self.chat_read(&session, expected.as_ref()));

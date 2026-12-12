@@ -319,8 +319,11 @@ While a desk is present the phones get no pushes, as before, with one
 exception. A request goes to the desk at once (the event above). If it is still
 pending three minutes later and its chat was not opened or read on any device in
 the meantime (`agent-focus`, `chat-read`), the phones get it after all, desk or
-no desk. The wait is a timer on the Host's runtime, not a poll. It does not
-outlive a Host restart: a request held across one stays at the desk.
+no desk. The Host saves a reminder with the decision ID, agent, revision and due
+time. It restores outstanding timers after a restart and regenerates the
+notification from the current card and privacy settings. Reading the chat
+cancels outstanding reminders in the same transaction. Only a still-pending
+card at the same revision can reach a phone.
 
 `chat-read`: `{"type": "chat-read", "session": "vera", "agent_id": "a1", "at_ms": 1795010000000}`.
 
@@ -467,3 +470,19 @@ order is at or below that boundary. Preserve it if either order is missing or ma
 the epochs differ. Use the sequence to break ties within a millisecond. Thus reading A,
 displaying B and then receiving A's delayed read leaves B visible. A read with `decision_id`
 clears only the matching card and leaves the chat boundary unchanged.
+
+### Delivery after a refusal
+
+The Host retries a refused reply, note, failure, question or read on the
+affected phone. The six delays are 1, 2, 4, 8, 16 and 32 seconds. A longer
+`Retry-After` wins. A provider 5xx waits at least 15 minutes as specified in
+[Apple's APNs response guidance](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns).
+A 503 `RelayNotSent` describes a request the relay did not hand over.
+A timeout after submission, an ambiguous gateway error or a
+`RelayDeliveryFailed` result provides no safe basis for another send.
+
+Only decision retries and desk reminders are durable. The Host claims
+each timer before network submission. A crash between the claim and an
+acknowledgment leaves the outcome unknown. A read can suppress a pending
+alert but cannot recall one already handed to the provider. The badge
+recovers from the next snapshot even when a background push goes missing.

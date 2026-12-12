@@ -33,7 +33,7 @@ pub(crate) async fn asked_of(
     let asked = ask_agent(member, Want::Request(Box::new(ask_of(data))))
         .await?
         .artifact;
-    push_request(app, &asked);
+    push_request(app, &asked).await;
     Ok(asked)
 }
 
@@ -65,17 +65,33 @@ pub(super) fn ask_of(data: &Map<String, Value>) -> Ask {
 /// Tells the phones of a request that was just made. A request is the one thing an agent
 /// cannot finish without its user, and an agent that asks in the middle of a turn goes on
 /// working: without this the request would sit unseen until the user opened that chat.
-pub(super) fn push_request(app: &App, artifact: &Value) {
+async fn push_request(app: &App, artifact: &Value) {
+    let now = app.clock.now_ms();
+    let Some((mut told, mut asked)) = decision_notice(&app.fleet.directory(), artifact, now) else {
+        return;
+    };
+    asked.order = crate::pusher::observe_order(app.clock.as_ref());
+    crate::pusher::stamp_order_event(asked.order, &mut told);
+    app.hub.publish(told, now);
+    app.pusher.offer_decision(app, asked).await;
+}
+
+/// Build from current settings and privacy both on creation and on recovery.
+/// Only the initial announcement publishes an SSE event.
+pub(crate) fn decision_notice(
+    directory: &Directory,
+    artifact: &Value,
+    now: i64,
+) -> Option<(Value, Requested)> {
     let decision = &artifact["decision"];
     let text = |value: &Value| value.as_str().unwrap_or("").to_string();
     let decision_id = text(&decision["decision_id"]);
     if decision_id.is_empty() || decision["status"].as_str().unwrap_or("pending") != "pending" {
-        return;
+        return None;
     }
     // An agent the user muted pages nobody, also when it asks. The request waits in the
     // inbox like any other. A quiet agent (a janitor: the Quota keeper's card) pages nobody
     // either, as the Python Host's push of a request is suppressed for it (`quiet-agent`).
-    let directory = app.fleet.directory();
     let asker = artifact["agent_id"].as_str().unwrap_or("");
     let muted = directory
         .members
@@ -87,7 +103,7 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
         .iter()
         .any(|janitor| janitor.record.agent_id == asker && janitor.record.is_quiet());
     if muted || quiet {
-        return;
+        return None;
     }
     // A push goes through the phone maker's service: of an agent bound to a model provider of
     // its own it says that it asks, not what.
@@ -131,8 +147,8 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
     // The owner's choice of questions (`needs_you`). Where it is on, the apps are told at
     // once, so a desk shows it while the phones wait (`crate::pusher::ESCALATE_AFTER`).
     let event = clarp_kernel::notify_events::Event::NeedsYou;
-    if !crate::notify_settings::settings(&directory).alerts(event, asker, false, true) {
-        return;
+    if !crate::notify_settings::settings(directory).alerts(event, asker, false, true) {
+        return None;
     }
     let session = text(&artifact["session"]);
     let persona = or(text(&artifact["agent_name"]), "Clarp".to_string());
@@ -166,7 +182,7 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
         "preview": question,
         "cause_message_id": "",
         "source_message_id": "",
-        "done_ts": app.clock.now_ms(),
+        "done_ts": now,
         "badge": false,
         "unread": false,
         "push": true,
@@ -181,12 +197,7 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
         told["body_loc_key"] = serde_json::json!(loc.key);
         told["body_loc_args"] = serde_json::json!(loc.args);
     }
-    let now = app.clock.now_ms();
-    let order = crate::pusher::observe_order(app.clock.as_ref());
-    crate::pusher::stamp_order_event(order, &mut told);
-    app.hub.publish(told, now);
-    app.pusher.requested(Requested {
-        order,
+    let asked = Requested {
         agent_id: asker.to_string(),
         response_type,
         options,
@@ -206,7 +217,8 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
         revision: decision["revision"].as_i64().unwrap_or(1),
         expires_at: decision["expires_at"].as_i64(),
         ..Requested::default()
-    });
+    };
+    Some((told, asked))
 }
 
 /// The two answers of an approval, as a notification's buttons: the card's own words for yes

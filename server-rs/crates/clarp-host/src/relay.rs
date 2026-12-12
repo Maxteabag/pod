@@ -15,7 +15,7 @@
 //!
 //! What is said here of a failure never holds a grant, a credential or what the push says.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -76,7 +76,7 @@ pub struct Relay {
     limited: Option<UnboundedSender<Limited>>,
     /// The tokens this Host has bound to its credential since it started, with the side of
     /// the push service each belongs to. Binding again is harmless.
-    bound: Mutex<HashSet<(String, String)>>,
+    bound: Mutex<HashMap<String, String>>,
 }
 
 /// What the relay says went wrong, by its code.
@@ -102,7 +102,12 @@ fn delivered(answer: &Value) -> Outcome {
         .as_u64()
         .and_then(|status| u16::try_from(status).ok())
         .unwrap_or(0);
-    let reason = result["reason"].as_str().unwrap_or("").to_string();
+    let reason = result["reason"]
+        .as_str()
+        .unwrap_or("")
+        .chars()
+        .take(64)
+        .collect::<String>();
     if reason == "RelayDeliveryFailed" {
         // The relay is there and could not reach the push service: nothing about the token.
         return Outcome::Down("the relay could not reach the push service".to_string());
@@ -120,49 +125,190 @@ fn delivered(answer: &Value) -> Outcome {
     }
 }
 
+/// The relay status and the provider result have different meanings. In
+/// particular, losing a reply after /send cannot authorize a second route.
+pub(crate) struct Attempt {
+    pub(crate) outcome: Outcome,
+    retry_after: Option<Duration>,
+    uncertain: bool,
+}
+
+impl Attempt {
+    fn final_result(outcome: Outcome) -> Self {
+        Self {
+            outcome,
+            retry_after: None,
+            uncertain: false,
+        }
+    }
+
+    fn unknown() -> Self {
+        Self {
+            outcome: Outcome::Down("the relay could not confirm delivery".to_owned()),
+            retry_after: None,
+            uncertain: true,
+        }
+    }
+
+    fn retry(outcome: Outcome, after: Duration) -> Self {
+        Self {
+            outcome,
+            retry_after: Some(after),
+            uncertain: false,
+        }
+    }
+
+    pub(crate) fn alert(self, wait: &mut Option<Duration>) -> Outcome {
+        *wait = self.retry_after;
+        if self.uncertain {
+            // Routes::send falls back to a direct push on Down.
+            Outcome::Refused {
+                status: 0,
+                reason: "RelayOutcomeUnknown".to_owned(),
+            }
+        } else {
+            self.outcome
+        }
+    }
+}
+
+struct Response {
+    status: u16,
+    answer: Value,
+    wait: Duration,
+}
+
+impl Response {
+    fn rejected(self, binding: bool) -> Attempt {
+        let status = self.status;
+        let code = error_code(&self.answer);
+        let down = || Outcome::Down(format!("the relay answered {status}"));
+        // Only known pre-delivery failures can switch transports. A gateway
+        // error with an unknown commit point is not a provider refusal.
+        if (500..600).contains(&status) {
+            return if binding
+                || matches!(
+                    code.as_str(),
+                    "push_unconfigured" | "push_key_invalid" | "push_authorization_unavailable"
+                ) {
+                Attempt::retry(down(), self.wait)
+            } else {
+                Attempt::unknown()
+            };
+        }
+        if status == 404 || status == 405 {
+            return Attempt::final_result(down());
+        }
+        let reason = if code.is_empty() {
+            format!("Relay{status}")
+        } else {
+            code
+        };
+        let outcome = Outcome::Refused { status, reason };
+        if status == 429 {
+            Attempt::retry(outcome, self.wait)
+        } else {
+            Attempt::final_result(outcome)
+        }
+    }
+
+    fn sent(self, token: Option<&str>) -> Attempt {
+        if self.status != 200 {
+            return self.rejected(false);
+        }
+        let Some([item]) = self.answer["results"].as_array().map(Vec::as_slice) else {
+            return Attempt::unknown();
+        };
+        if let Some(echo) = item.get("deviceToken")
+            && echo.as_str().is_none_or(|echo| Some(echo) != token)
+        {
+            return Attempt::unknown();
+        }
+        let outcome = delivered(&self.answer);
+        match &outcome {
+            Outcome::Down(_) | Outcome::Refused { status: 0, .. } => Attempt::unknown(),
+            Outcome::Refused {
+                status: 503,
+                reason,
+            } if reason == "RelayNotSent" => Attempt::retry(outcome, self.wait),
+            Outcome::Refused { status, reason } => match provider_retry(*status, reason) {
+                Some(delay) => Attempt::retry(outcome, self.wait.max(delay)),
+                None => Attempt::final_result(outcome),
+            },
+            _ => Attempt::final_result(outcome),
+        }
+    }
+}
+
+/// A confirmed 5xx from APNs has a fifteen-minute minimum wait. A
+/// relay-local rejection never impersonates a provider response.
+pub(crate) fn provider_retry(status: u16, reason: &str) -> Option<Duration> {
+    if matches!(
+        reason,
+        "BadDeviceToken"
+            | "DeviceTokenNotForTopic"
+            | "Forbidden"
+            | "ExpiredToken"
+            | "Unregistered"
+            | "PayloadTooLarge"
+            | "RelayDeliveryFailed"
+    ) {
+        return None;
+    }
+    match status {
+        429 if reason == "TooManyRequests" || reason.is_empty() => Some(Duration::ZERO),
+        500..=599 => Some(Duration::from_secs(15 * 60)),
+        _ => None,
+    }
+}
+
 impl Relay {
-    /// The relay at `base`, with this Host's credential there when it has one. `limited`
-    /// is told each time the relay says that it is asked too much.
+    /// The relay at `base`, with this Host's credential there when it has one.
     pub fn new(base: &str, credential: &str, limited: Option<UnboundedSender<Limited>>) -> Self {
-        // Longer than the relay's own wait for the push service, so that the relay answers
-        // before this gives up.
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(20)))
             .http_status_as_error(false)
+            .max_redirects(0)
             .build();
         Self {
             base: base.trim_end_matches('/').to_string(),
             credential: credential.to_string(),
             agent: config.into(),
             limited,
-            bound: Mutex::new(HashSet::new()),
+            bound: Mutex::new(HashMap::new()),
         }
     }
 
-    /// Whether this Host has an account of its own at the relay: the way to a token no
-    /// phone gave a grant for.
     pub fn has_credential(&self) -> bool {
         !self.credential.is_empty()
     }
 
-    /// One request to the relay: the status it answered with and what it said. The error is
-    /// that it did not answer.
-    fn post(&self, path: &str, bearer: &str, body: &Value) -> Result<(u16, Value), (String, bool)> {
+    fn post(&self, path: &str, bearer: &str, body: &Value) -> Result<Response, Attempt> {
         let mut response = self
             .agent
             .post(format!("{}{path}", self.base))
             .header("Authorization", format!("Bearer {bearer}"))
             .send_json(body)
-            // Only that it failed: never what the request held.
-            .map_err(|_| {
-                (
-                    format!("the relay did not answer {path}"),
-                    path == "/v1/push/send",
-                )
+            .map_err(|error| {
+                // Registration is idempotent and cannot have sent a push.
+                // A refused connection never got as far as the request.
+                if path == "/v1/push/devices"
+                    || matches!(&error,
+                        ureq::Error::Io(e) if e.kind() == std::io::ErrorKind::ConnectionRefused
+                    )
+                {
+                    Attempt::retry(
+                        Outcome::Down("relay unavailable".to_owned()),
+                        Duration::ZERO,
+                    )
+                } else {
+                    Attempt::unknown()
+                }
             })?;
         let status = response.status().as_u16();
-        let wait = response.headers().get("retry-after");
-        let wait = wait
+        let wait = response
+            .headers()
+            .get("retry-after")
             .and_then(|wait| wait.to_str().ok())
             .unwrap_or("")
             .to_string();
@@ -170,147 +316,90 @@ impl Relay {
             .body_mut()
             .read_json::<Value>()
             .unwrap_or(Value::Null);
+        let limit = limited(&wait, &answer);
         if let (429, Some(told)) = (status, &self.limited) {
-            let _ = told.send(limited(&wait, &answer));
+            let _ = told.send(limit);
         }
-        match status {
-            404 | 405 | 500.. => Err((
-                format!("the relay answered {status} to {path}"),
-                status >= 500 && path == "/v1/push/send",
-            )),
-            _ => Ok((status, answer)),
-        }
-    }
-
-    fn by_grant(&self, grant: &str, notification: &Value) -> Outcome {
-        let body = json!({ "notifications": [notification] });
-        match self.post("/v1/push/send", grant, &body) {
-            Err((why, _)) => Outcome::Down(why),
-            // The phone revoked this Host's grant.
-            Ok((401, _)) => Outcome::GrantRevoked,
-            Ok((200, answer)) => delivered(&answer),
-            Ok((status, answer)) => Outcome::Refused {
-                status,
-                reason: match error_code(&answer) {
-                    code if code.is_empty() => format!("Relay{status}"),
-                    code => code,
-                },
-            },
-        }
+        Ok(Response {
+            status,
+            answer,
+            wait: Duration::try_from_secs_f64(limit.retry_after).unwrap_or(Duration::MAX),
+        })
     }
 
     fn forget(&self, token: &str) {
         if let Ok(mut bound) = self.bound.lock() {
-            bound.retain(|(known, _)| known != token);
+            bound.remove(token);
         }
     }
 
-    /// Binds a token to this Host's credential, once. `Ok(false)`: the relay refused.
-    fn bind(&self, token: &str, environment: &str) -> Result<bool, String> {
-        let key = (token.to_string(), environment.to_string());
-        if self.bound.lock().is_ok_and(|bound| bound.contains(&key)) {
-            return Ok(true);
+    fn bind(&self, token: &str, environment: &str) -> Result<(), Attempt> {
+        if self
+            .bound
+            .lock()
+            .is_ok_and(|bound| bound.get(token).is_some_and(|e| e == environment))
+        {
+            return Ok(());
         }
         let body = json!({ "devices": [{ "deviceToken": token, "environment": environment }] });
-        let (status, _) = self
-            .post("/v1/push/devices", &self.credential, &body)
-            .map_err(|(why, _)| why)?;
-        if status != 200 {
-            return Ok(false);
+        let response = self.post("/v1/push/devices", &self.credential, &body)?;
+        if response.status != 200 {
+            return Err(response.rejected(true));
         }
         if let Ok(mut bound) = self.bound.lock() {
-            bound.insert(key);
+            // Only the latest environment is bound. A -> B -> A needs three binds.
+            bound.insert(token.to_owned(), environment.to_owned());
         }
-        Ok(true)
+        Ok(())
     }
 
-    fn by_credential(
-        &self,
-        (token, environment): (&str, &str),
-        notification: &Value,
-        uncertain: &mut bool,
-    ) -> Outcome {
+    pub(crate) fn to_token(&self, token: &str, environment: &str, push: &Push<'_>) -> Attempt {
+        if self.credential.is_empty() {
+            return Attempt::final_result(Outcome::NoPath);
+        }
         let environment = if environment.eq_ignore_ascii_case("sandbox") {
             "sandbox"
         } else {
             "production"
         };
-        let mut addressed = json!({ "deviceToken": token });
-        if let (Some(addressed), Some(fields)) =
-            (addressed.as_object_mut(), notification.as_object())
-        {
-            addressed.extend(fields.clone());
-        }
+        let mut addressed = notification(push);
+        addressed["deviceToken"] = json!(token);
         let body = json!({ "notifications": [addressed] });
         for attempt in 0..2 {
-            match self.bind(token, environment) {
-                Err(why) => return Outcome::Down(why),
-                Ok(false) => {
-                    return Outcome::Refused {
-                        status: 401,
-                        reason: "RelayRegistrationRejected".to_string(),
-                    };
-                }
-                Ok(true) => {}
+            if let Err(failure) = self.bind(token, environment) {
+                return failure;
             }
-            let outcome = match self.post("/v1/push/send", &self.credential, &body) {
-                Err((why, may_have_sent)) => {
-                    *uncertain = may_have_sent;
-                    return Outcome::Down(why);
-                }
-                Ok((200, answer)) => {
-                    let outcome = delivered(&answer);
-                    *uncertain = matches!(outcome, Outcome::Down(_));
-                    outcome
-                }
-                Ok((status, answer)) => {
-                    if status == 401 {
-                        // A credential that was revoked: what it bound is gone with it.
-                        self.forget(token);
-                    }
-                    return Outcome::Refused {
-                        status,
-                        reason: match error_code(&answer) {
-                            code if code.is_empty() => format!("Relay{status}"),
-                            code => code,
-                        },
-                    };
-                }
+            let response = match self.post("/v1/push/send", &self.credential, &body) {
+                Ok(response) => response,
+                Err(failure) => return failure,
             };
-            // The relay dropped the binding: bind again, and try once more.
-            let dropped = matches!(&outcome, Outcome::Refused { reason, .. } if reason == "DeviceNotRegistered");
-            if dropped && attempt == 0 {
-                self.forget(token);
-                continue;
-            }
-            if matches!(outcome, Outcome::Dead(_)) {
+            if response.status == 401 {
                 self.forget(token);
             }
-            return outcome;
+            let result = response.sent(Some(token));
+            let dropped = matches!(&result.outcome, Outcome::Refused { status: 403, reason } if reason == "DeviceNotRegistered");
+            if dropped || matches!(result.outcome, Outcome::Dead(_)) {
+                self.forget(token);
+            }
+            if !dropped || attempt == 1 {
+                return result;
+            }
         }
-        Outcome::Refused {
-            status: 403,
-            reason: "DeviceNotRegistered".to_string(),
-        }
-    }
-
-    /// Sends one push to a token no phone gave a grant for (the activity a phone shows the
-    /// fleet's work in), by this Host's own account at the relay.
-    pub fn to_token(&self, token: &str, environment: &str, push: &Push<'_>) -> Outcome {
-        self.to_activity(token, environment, push).0
+        Attempt::final_result(Outcome::NoPath)
     }
 
     pub fn to_activity(&self, token: &str, environment: &str, push: &Push<'_>) -> (Outcome, bool) {
-        if self.credential.is_empty() {
-            return (Outcome::NoPath, false);
-        }
-        let mut uncertain = false;
-        let outcome = self.by_credential((token, environment), &notification(push), &mut uncertain);
-        (outcome, uncertain)
+        let result = self.to_token(token, environment, push);
+        (result.outcome, result.uncertain)
     }
 
-    pub fn to_grant(&self, grant: &str, push: &Push<'_>) -> Outcome {
-        self.by_grant(grant, &notification(push))
+    pub(crate) fn to_grant(&self, grant: &str, push: &Push<'_>) -> Attempt {
+        let body = json!({ "notifications": [notification(push)] });
+        match self.post("/v1/push/send", grant, &body) {
+            Err(failure) => failure,
+            Ok(reply) if reply.status == 401 => Attempt::final_result(Outcome::GrantRevoked),
+            Ok(reply) => reply.sent(None),
+        }
     }
 }
 
@@ -368,6 +457,61 @@ mod tests {
             delivered(&json!("not what a relay says")),
             Outcome::Refused { status: 502, .. }
         ));
+    }
+
+    fn attempt(status: u16, answer: Value) -> Attempt {
+        Response {
+            status,
+            answer,
+            wait: Duration::from_secs(8),
+        }
+        .sent(Some("phone"))
+    }
+
+    #[test]
+    fn retry_requires_a_rejection_for_the_one_expected_device() {
+        let refused = |status, reason| json!({"results":[{"status":status,"reason":reason}]});
+        for result in [
+            attempt(502, Value::Null),
+            attempt(500, json!({"error":{"code":"internal_error"}})),
+            attempt(200, refused(502, "RelayDeliveryFailed")),
+            attempt(200, json!({"results":[]})),
+            attempt(200, json!({"results":[{"status":200},{"status":410}]})),
+            attempt(
+                200,
+                json!({"results":[{"status":410,"deviceToken":"other"}]}),
+            ),
+            attempt(200, json!({"results":[{"status":"200"}]})),
+        ] {
+            let mut wait = None;
+            assert!(result.uncertain);
+            assert!(matches!(
+                result.alert(&mut wait),
+                Outcome::Refused { status: 0, .. }
+            ));
+            assert!(wait.is_none());
+        }
+        for result in [
+            attempt(429, json!({"error":{"code":"push_rate_limited"}})),
+            attempt(503, json!({"error":{"code":"push_unconfigured"}})),
+            attempt(200, refused(503, "RelayNotSent")),
+            attempt(200, refused(429, "TooManyRequests")),
+        ] {
+            assert!(!result.uncertain);
+            assert_eq!(result.retry_after, Some(Duration::from_secs(8)));
+        }
+        assert_eq!(
+            attempt(200, refused(503, "ServiceUnavailable")).retry_after,
+            Some(Duration::from_secs(900))
+        );
+        for reason in [
+            "PayloadTooLarge",
+            "Unregistered",
+            "Forbidden",
+            "BadDeviceToken",
+        ] {
+            assert!(attempt(200, refused(400, reason)).retry_after.is_none());
+        }
     }
 
     #[test]
