@@ -6,6 +6,7 @@
 //! run in milliseconds.
 
 pub mod framing;
+pub mod payload;
 pub mod policy;
 pub mod types;
 
