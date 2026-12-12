@@ -142,20 +142,25 @@ impl Fleet {
     /// Claim before network admission. A crash after this point leaves the
     /// result unknown, which cannot authorize a duplicate delivery.
     pub(super) fn take_reminder(&mut self, key: &str) -> Result<Option<Reminder>, Unavailable> {
-        if !self.reminders.pending.contains_key(key) {
+        let Some((reminder, timer)) = self.reminders.pending.get_mut(key) else {
             return Ok(None);
+        };
+        match self.store.delete(TABLE, key) {
+            Ok(claimed) => {
+                // A missing key cannot authorize a send, including after
+                // a write whose result the store could not confirm.
+                let pending = self.reminders.pending.remove(key);
+                Ok(pending.filter(|_| claimed).map(|(reminder, _)| reminder))
+            }
+            Err(error) => {
+                let now = self.works.clock.now_ms();
+                reminder.retry_claim(now);
+                *timer =
+                    self.works
+                        .pusher
+                        .arm(&self.works.runtime, key.to_owned(), reminder, now, None);
+                Err(Unavailable::new(error.to_string()))
+            }
         }
-        if !self
-            .store
-            .delete(TABLE, key)
-            .map_err(|e| Unavailable::new(e.to_string()))?
-        {
-            return Ok(None);
-        }
-        Ok(self
-            .reminders
-            .pending
-            .remove(key)
-            .map(|(reminder, _)| reminder))
     }
 }

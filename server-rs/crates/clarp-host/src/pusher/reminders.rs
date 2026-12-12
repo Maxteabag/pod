@@ -13,6 +13,8 @@ pub(crate) struct Reminder {
     decision_id: String,
     revision: i64,
     pub(crate) due_ms: i64,
+    #[serde(skip)]
+    claim_failures: u32,
     escalated: bool,
     target: Option<retry::Ticket>,
 }
@@ -30,9 +32,18 @@ impl Reminder {
             decision_id: asked.decision_id.clone(),
             revision: asked.revision,
             due_ms: now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX)),
+            claim_failures: 0,
             escalated: asked.escalated || target.is_none(),
             target,
         }
+    }
+
+    /// A failed local delete made no network attempt. Keep the original
+    /// recipient and provider backoff intact while the store recovers.
+    pub(crate) fn retry_claim(&mut self, now: i64) {
+        let delay = (1_000_i64 << self.claim_failures.min(6)).min(60_000);
+        self.claim_failures = self.claim_failures.saturating_add(1);
+        self.due_ms = now.saturating_add(delay);
     }
 
     fn current(self, works: &Works, order: Order) -> Option<Dispatch> {
