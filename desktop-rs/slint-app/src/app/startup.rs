@@ -116,7 +116,12 @@ pub(crate) fn run() {
     #[cfg(feature = "e2e")]
     let scale = {
         let (width, height, scale) = crate::headless::size_from_env();
-        if headless && let Err(error) = crate::headless::install(width, height, scale) {
+        // The WebKit fixture runs with the normal window adapter inside
+        // its own X server, while keeping test settings and instance isolation.
+        let native_preview = check.as_deref() == Some("web-timings")
+            && std::env::var("CLARP_TEST_PRIVATE_X11").as_deref() == Ok("1")
+            && std::env::var_os("DISPLAY").is_some();
+        if headless && !native_preview && let Err(error) = crate::headless::install(width, height, scale) {
             eprintln!("clarp-slint: {error}");
             std::process::exit(1);
         }
