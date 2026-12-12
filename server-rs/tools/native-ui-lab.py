@@ -341,15 +341,13 @@ def stream_readings(host, path, second, display):
     current = host.api("GET", path)["artifact"]
     assert current["revision"] == rev == 26
     assert current["payload"]["data"]["nodes"] == rows
-    record(
-        "live_readings",
-        writes=24,
-        revision=rev,
-        latency=rows[0][2],
-        patch_series_ms=round((stored - started) / 1_000_000, 2),
-        series_to_viewer_marker_ms=round((observed - started) / 1_000_000, 2),
-    )
-    return rev
+    return {
+        "writes": 24,
+        "revision": rev,
+        "latency": rows[0][2],
+        "patch_series_ms": round((stored - started) / 1_000_000, 2),
+        "series_to_viewer_marker_ms": round((observed - started) / 1_000_000, 2),
+    }
 
 
 def verify(stack, owner, member, ui):
@@ -547,9 +545,14 @@ def verify(stack, owner, member, ui):
     race_start = 2
     if ui:
         (OUT / "instantiated").touch()
-        race_start = stream_readings(host, path, second, display)
+        readings = stream_readings(host, path, second, display)
         assert display.wait(timeout=60) == 0
-        assert "E2E_PASS" in (OUT / "desktop.log").read_text()
+        checks = (OUT / "desktop.log").read_text().splitlines()
+        assert "E2E_PASS" in checks and not any(
+            line.startswith(("FAIL", "E2E_FAIL")) for line in checks
+        )
+        race_start = readings["revision"]
+        record("live_readings", **readings)
         # The real Slint timer ran exactly once while the generator was
         # open. A second interval elapsed with the window still running.
         assert ticks.read_text() == "x"

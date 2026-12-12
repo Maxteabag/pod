@@ -185,9 +185,12 @@ export component NativeTable inherits VerticalLayout {
                     : hit-row.has-hover ? Palette.hover : Math.mod(index,2) == 0 ? Palette.raised : Palette.sunken;
                 HorizontalLayout {
                     alignment: start;
-                    for value in row.cells: Rectangle {
+                    for value[cell-index] in row.cells: Rectangle {
                         width: root.cell;
                         Text {
+                            accessible-role: text;
+                            accessible-id: "native-cell:" + root.block.key + ":" + index + ":" + cell-index;
+                            accessible-label: value;
                             x: 8px;
                             width: parent.width - 16px;
                             text: value;

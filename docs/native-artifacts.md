@@ -234,15 +234,19 @@ and an Org service on an isolated loopback network. It accepts no existing
 Host address, membership credential or data directory. `--host-only` skips
 Slint and drives the lifecycle from the CLI instead.
 
-The live window records its selected tab, row filter, sort and table
-position before the outside driver edits the instance. A successful run
+The live window filters to Oslo, sorts in descending order and uses End
+to scroll its nine-row table to the sixteenth match. It scrolls the
+canvas too. The check measures the table relative to the canvas viewport
+and the selected cell relative to the table before the outside driver
+edits the instance. A successful run
 writes `steps.jsonl`, `desktop.log`, the hashes and four screenshots.
 The driver checks the updated value in the window, invokes a local
 action, promotes the layout, creates another instance, shares it, and
 fetches and instantiates it through a second member's Host. With the
 first window still open after sharing, the driver submits 24 consecutive
-readings. Slint checks the selected worker, filter, sort and scroll at
-revision 26 and checks them again after a delay. The timing includes
+readings. Slint compares the selected worker, filter, sort and both
+positions against the original measurements after the first revision,
+promotion, sharing, revision 26 and again after a delay. The timing includes
 polling for the Slint marker and does not measure display latency.
 A final race submits eight edits against one revision and expects one winner.
 In the Slint run a second canvas opens a scheduled reading. The driver
