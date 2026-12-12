@@ -6,6 +6,10 @@ msgstr "已接受"
 msgid "Access changed. Check your connection or sign in again."
 msgstr "访问权限已更改。请检查连接或重新登录。"
 
+#. Members, access has ended but shutdown is unconfirmed. Keep Host as a product name.
+msgid "Access revoked. Host shutdown is pending."
+msgstr "访问权限已撤销。Host 关闭尚待确认。"
+
 #. Members, badge for an enabled account
 msgid "Active"
 msgstr "已启用"
@@ -37,6 +41,10 @@ msgstr "请立即复制。列表中不会显示此代码。"
 #. Members, the invitation could not be copied to the clipboard
 msgid "Could not copy the invitation"
 msgstr "无法复制邀请"
+
+#. Members, the access change succeeded but reloading the directory failed.
+msgid "Could not refresh members and invitations."
+msgstr "无法刷新成员和邀请列表。"
 
 #. Members, button issues a single-use code and link
 msgid "Create invite"

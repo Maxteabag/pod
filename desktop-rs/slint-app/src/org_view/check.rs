@@ -86,6 +86,15 @@ fn verify_warning(c: &OrgConsole<'_>, action: &str) {
     }
 }
 
+fn verify_busy(c: &OrgConsole<'_>) {
+    assert!(c.get_loading() && !c.get_editable());
+    c.invoke_offboard("sky".into());
+    c.invoke_toggle_active("sky".into());
+    assert!(c.get_question().is_empty());
+    c.invoke_confirm(true);
+    assert!(c.get_loading());
+}
+
 fn cleared(w: &AppWindow) {
     state_cleared(w);
     assert!(item(w, "org-members").is_none() && item(w, "org-budgets").is_none());
@@ -95,6 +104,9 @@ fn state_cleared(w: &AppWindow) {
     let b = w.global::<OrgBridge>();
     let c = w.global::<OrgConsole>();
     assert!(!c.get_allowed() && b.get_active_tab() == "connect");
+    assert!(
+        c.get_access_notice().is_empty() && c.get_notice().is_empty() && c.get_error().is_empty()
+    );
     assert!(b.get_created_invite_code().is_empty() && b.get_created_invite_url().is_empty());
     assert!(b.get_invite_email().is_empty() && c.get_query().is_empty());
     assert_eq!(
@@ -159,6 +171,24 @@ impl Check {
     fn shot(&self, name: &str) {
         headless::save_frame(&format!("{}/{name}.png", self.out)).unwrap();
     }
+    fn verify_revocation(&self, w: &AppWindow, normal: &str) {
+        let expected = if self.control.join("pending").exists()
+            || self.control.join("reload-failure").exists()
+        {
+            "Access revoked. Host shutdown is pending."
+        } else {
+            normal
+        };
+        let c = w.global::<OrgConsole>();
+        assert_eq!(c.get_access_notice(), expected);
+        assert!(c.get_notice().is_empty());
+        center(w, "org-access-notice");
+        let label = item(w, "org-access-notice")
+            .unwrap()
+            .accessible_string_property(AccessibleStringProperty::Label)
+            .unwrap();
+        assert_eq!(label, expected);
+    }
     fn tick(&mut self) {
         let w = crate::window().unwrap();
         let b = w.global::<OrgBridge>();
@@ -170,6 +200,16 @@ impl Check {
             b.get_error_message(),
             c.get_error()
         );
+        if self.stage == 14
+            && self.control.join("reloading").exists()
+            && !self.control.join("checked-reload").exists()
+        {
+            self.verify_revocation(&w, "Member offboarded");
+            assert_eq!(c.get_people().row_count(), 0);
+            verify_busy(&c);
+            self.mark("checked-reload");
+            return;
+        }
         if c.get_loading() && self.stage != 23 || b.get_busy() {
             return;
         }
@@ -238,6 +278,9 @@ impl Check {
                 super::refresh_active(&w);
             }
             4 => {
+                if let Ok(email) = std::fs::read_to_string(self.control.join("device-email")) {
+                    b.set_invite_email(email.into());
+                }
                 click(&w, "invite-create");
                 assert!(c.get_loading());
                 b.invoke_submit_create_invite();
@@ -257,7 +300,53 @@ impl Check {
                     crate::platform::clipboard::text().as_deref(),
                     Some(url.as_str())
                 );
-                super::refresh_active(&w);
+                if self.control.join("device-email").exists() {
+                    // The invite was issued, but its automatic GET failed.
+                    assert!(!c.get_error().is_empty() && sky().active);
+                    assert!(c.get_people().iter().all(|row| row.id != "fresh"));
+                    if self.control.join("stale-disable").exists() {
+                        c.invoke_toggle_active("sky".into());
+                        verify_warning(&c, "Disable");
+                    } else {
+                        c.invoke_offboard("sky".into());
+                        verify_warning(&c, "Offboard");
+                    }
+                    c.invoke_confirm(true);
+                    verify_busy(&c);
+                } else {
+                    super::refresh_active(&w);
+                }
+            }
+            6 if self.control.join("device-email").exists() => {
+                assert_eq!(c.get_error(), "Could not refresh members and invitations.");
+                assert_eq!(
+                    c.get_access_notice(),
+                    "Access revoked. Host shutdown is pending."
+                );
+                assert_eq!(c.get_people().row_count(), 0);
+                let keep = self.control.join("stale-other").exists();
+                let url = crate::platform::clipboard::text().unwrap();
+                assert!(url.starts_with("pod://org-join?"));
+                let code = if keep { "once+&" } else { "" };
+                let link = if keep { url.as_str() } else { "" };
+                assert_eq!(b.get_created_invite_code(), code);
+                assert_eq!(b.get_created_invite_url(), link);
+                assert_eq!(item(&w, "invite-copy").is_some(), keep);
+                crate::platform::clipboard::copy("unchanged").unwrap();
+                c.invoke_copy_link(false);
+                assert_eq!(
+                    crate::platform::clipboard::text().as_deref(),
+                    Some(if keep { code } else { "unchanged" })
+                );
+                c.invoke_copy_link(true);
+                assert_eq!(
+                    crate::platform::clipboard::text().as_deref(),
+                    Some(if keep { link } else { "unchanged" })
+                );
+                println!("ok  only an unrelated receipt stays copyable after two failed reads");
+                println!("E2E_PASS");
+                slint::quit_event_loop().unwrap();
+                return;
             }
             6 => {
                 assert_eq!(b.get_created_invite_code(), "once+&");
@@ -287,12 +376,17 @@ impl Check {
             }
             9 => {
                 assert_eq!(sky().role, "Group admin");
+                assert_eq!(c.get_notice(), "Member updated");
+                assert!(c.get_access_notice().is_empty());
                 c.invoke_toggle_active("sky".into());
                 verify_warning(&c, "Disable");
                 c.invoke_confirm(true);
+                verify_busy(&c);
             }
             10 => {
                 assert!(!sky().active);
+                self.verify_revocation(&w, "Member updated");
+                self.shot("disabled");
                 assert!(item(&w, "org-offboard:sky").is_none());
                 c.invoke_offboard("sky".into());
                 assert!(c.get_question().is_empty());
@@ -301,6 +395,8 @@ impl Check {
             }
             11 => {
                 assert!(sky().active);
+                assert_eq!(c.get_notice(), "Member updated");
+                assert!(c.get_access_notice().is_empty());
                 self.shot("filtered");
                 click(&w, "org-offboard:sky");
             }
@@ -314,10 +410,28 @@ impl Check {
             13 => {
                 verify_warning(&c, "Offboard");
                 click(&w, "org-confirm");
-                assert!(c.get_loading());
-                c.invoke_confirm(true);
+                verify_busy(&c);
             }
             14 => {
+                if !self.control.join("retried").exists() {
+                    self.verify_revocation(&w, "Member offboarded");
+                    if self.control.join("reload-failure").exists() {
+                        assert_eq!(c.get_error(), "Could not refresh members and invitations.");
+                        assert_eq!(
+                            c.get_people().row_count() + b.get_directory_users().row_count(),
+                            0
+                        );
+                        c.invoke_offboard("sky".into());
+                        c.invoke_toggle_active("sky".into());
+                        assert!(c.get_question().is_empty());
+                        self.shot("pending-reload");
+                        self.mark("retried");
+                        click(&w, "org-retry");
+                        assert!(c.get_loading());
+                        return;
+                    }
+                }
+                assert!(c.get_error().is_empty());
                 assert!(!sky().active && sky().detail.contains("No Host assigned"));
                 assert!(
                     c.get_people()
@@ -330,6 +444,7 @@ impl Check {
             }
             15 => {
                 assert_eq!(b.get_active_tab(), "budgets");
+                assert!(c.get_access_notice().is_empty());
                 assert_eq!(c.get_usage().row_count(), 4);
                 assert_eq!(c.get_total(), "1.00 USD · 10.00 NOK");
                 for service in [

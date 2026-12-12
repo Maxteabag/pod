@@ -6,6 +6,10 @@ msgstr "स्वीकृत"
 msgid "Access changed. Check your connection or sign in again."
 msgstr "पहुँच बदल गई है। कनेक्शन जाँचें या फिर से साइन इन करें।"
 
+#. Members, access has ended but shutdown is unconfirmed. Keep Host as a product name.
+msgid "Access revoked. Host shutdown is pending."
+msgstr "पहुँच वापस ले ली गई है। Host बंद होने की पुष्टि अभी बाकी है।"
+
 #. Members, badge for an enabled account
 msgid "Active"
 msgstr "सक्रिय"
@@ -37,6 +41,10 @@ msgstr "इसे अभी कॉपी करें। कोड सूची 
 #. Members, the invitation could not be copied to the clipboard
 msgid "Could not copy the invitation"
 msgstr "आमंत्रण कॉपी नहीं हो सका"
+
+#. Members, the access change succeeded but reloading the directory failed.
+msgid "Could not refresh members and invitations."
+msgstr "सदस्यों और आमंत्रणों की सूची रीफ़्रेश नहीं हो सकी।"
 
 #. Members, button issues a single-use code and link
 msgid "Create invite"
