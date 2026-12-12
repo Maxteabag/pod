@@ -16,7 +16,7 @@ use axum::{
 use evaluate::assess;
 use observations::Observations;
 use org_core::{canonical_json_bytes, control, record_audit, sha256_hex, ApiError, AppState};
-use profile::{Profile, Update, PACKS};
+use profile::{Object, Profile, Update, PACKS};
 use rusqlite::{params, Connection, TransactionBehavior};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -40,20 +40,29 @@ async fn blocking<T: Send + 'static>(
 }
 
 async fn snapshot(state: AppState, bearer: Bearer) -> Result<(Value, String), ApiError> {
-    blocking(move || transaction(&state, TransactionBehavior::Deferred, |conn,now| {
-        signed_admin(conn,&bearer)?;
-        let profile=Profile::read(conn)?;
-        let observed=Observations::load(&state.org_id,now);
-        let report=assess(conn,&profile,observed.as_ref(),now)?;
-        let (revision,etag)=control::revision(conn)?;
-        Ok((json!({
-            "schema":"pod.compliance/1", "org_id":state.org_id, "as_of_ms":now,
-            "revision":revision,"etag":etag, "available_frameworks":PACKS,
-            "profile":profile, "diagnostics":report.findings, "audit_chain":report.audit_chain,
-            "collector":report.collector,
-            "scope":"Selected control checks and recorded reviews only. No legal certification."
-        }),etag))
-    })).await
+    blocking(move || {
+        transaction(&state, TransactionBehavior::Deferred, |conn, now| {
+            signed_admin(conn, &bearer)?;
+            let profile = Profile::read(conn)?;
+            let observed = Observations::load(&state.org_id, now);
+            let report = assess(conn, &profile, observed.as_ref(), now)?;
+            let (revision, etag) = control::revision(conn)?;
+            let body = json!({
+                "schema": "pod.compliance/1",
+                "org_id": state.org_id,
+                "as_of_ms": now,
+                "revision": revision,
+                "etag": etag,
+                "available_frameworks": PACKS,
+                "profile": profile,
+                "diagnostics": report.findings,
+                "audit_chain": report.audit_chain,
+                "collector": report.collector,
+                "scope": "Selected control checks and recorded reviews only. No legal certification."
+            });
+            Ok((body, etag))
+        })
+    }).await
 }
 
 async fn posture(
@@ -107,25 +116,44 @@ async fn frameworks(
     State(state): State<AppState>,
     bearer: Bearer,
     headers: HeaderMap,
-    Json(update): Json<Update>,
+    Json(Object(update)): Json<Object<Update>>,
 ) -> Result<Json<Value>, ApiError> {
-    write(state,bearer,headers,move |conn,old,actor,_| {
-        let next=old.updated(update)?;
-        if *old==next {return Ok(());}
-        let gates=next.gates();
+    write(state, bearer, headers, move |conn, old, actor, _| {
+        let next = old.updated(update)?;
+        if *old == next {
+            return Ok(());
+        }
+        let gates = next.gates();
         // A changed clause under a reused ID cannot inherit the prior review.
-        for (id,clause) in old.gates() {
-            if !gates.iter().any(|(k,c)| k==&id && *c==clause) {
-                conn.execute("DELETE FROM compliance_attestations WHERE setting_key=?1",[id])?;
+        for (id, clause) in old.gates() {
+            if gates.get(&id) != Some(&clause) {
+                conn.execute(
+                    "DELETE FROM compliance_attestations WHERE setting_key=?1",
+                    [id],
+                )?;
             }
         }
-        let serialized=serde_json::to_string(&next)?;
-        conn.execute("INSERT INTO compliance_profile VALUES (1,?1)
-            ON CONFLICT(singleton) DO UPDATE SET profile_json=excluded.profile_json",[&serialized])?;
-        record_audit(conn,Some(actor),"compliance.frameworks","org","success",
-            &json!({"frameworks":next.frameworks,"profile_sha256":sha256_hex(serialized.as_bytes())}))?;
+        let serialized = serde_json::to_string(&next)?;
+        conn.execute(
+            "INSERT INTO compliance_profile VALUES (1,?1)
+             ON CONFLICT(singleton) DO UPDATE SET profile_json=excluded.profile_json",
+            [&serialized],
+        )?;
+        let metadata = json!({
+            "frameworks": next.frameworks,
+            "profile_sha256": sha256_hex(serialized.as_bytes())
+        });
+        record_audit(
+            conn,
+            Some(actor),
+            "compliance.frameworks",
+            "org",
+            "success",
+            &metadata,
+        )?;
         Ok(())
-    }).await
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -141,27 +169,61 @@ async fn attest(
     State(state): State<AppState>,
     bearer: Bearer,
     headers: HeaderMap,
-    Json(body): Json<Attestation>,
+    Json(Object(body)): Json<Object<Attestation>>,
 ) -> Result<Json<Value>, ApiError> {
-    write(state,bearer,headers,move |conn,p,actor,now|{
-        let Some((key,(_,clause)))=p.gates().into_iter().find(|(k,_)| k==&body.setting_key) else {
-            return Err(ApiError::bad_request("unknown_gate","select an active organizational review"));
+    write(state, bearer, headers, move |conn, p, actor, now| {
+        let key = &body.setting_key;
+        let gates = p.gates();
+        let Some((_, clause)) = gates.get(key) else {
+            return Err(ApiError::bad_request(
+                "unknown_gate",
+                "select an active organizational review",
+            ));
         };
-        if !profile::label(&body.owner) || body.reviewed_at_ms<=0 || body.reviewed_at_ms>now || body.expires_at_ms<=now {
-            return Err(ApiError::bad_request("invalid_review","provide owner, completed review date and future expiry"));
+        if !profile::label(&body.owner)
+            || body.reviewed_at_ms <= 0
+            || body.reviewed_at_ms > now
+            || body.expires_at_ms <= now
+        {
+            return Err(ApiError::bad_request(
+                "invalid_review",
+                "provide owner, completed review date and future expiry",
+            ));
         }
-        conn.execute("INSERT INTO compliance_attestations
-            (setting_key,clause,owner,reviewed_at_ms,expires_at_ms,recorded_by,recorded_at_ms)
-            VALUES (?1,?2,?3,?4,?5,?6,?7)
-            ON CONFLICT(setting_key) DO UPDATE SET clause=excluded.clause,owner=excluded.owner,
-            reviewed_at_ms=excluded.reviewed_at_ms, expires_at_ms=excluded.expires_at_ms,
-            recorded_by=excluded.recorded_by, recorded_at_ms=excluded.recorded_at_ms",
-            params![key,clause,body.owner,body.reviewed_at_ms,body.expires_at_ms,actor,now])?;
-        record_audit(conn,Some(actor),"compliance.attest",&key,"success",
-            &json!({"reviewed_at_ms":body.reviewed_at_ms,"expires_at_ms":body.expires_at_ms,
-                "owner_sha256":sha256_hex(body.owner.as_bytes()),"clause_sha256":sha256_hex(clause.as_bytes())}))?;
+        conn.execute(
+            "INSERT INTO compliance_attestations
+             (setting_key,clause,owner,reviewed_at_ms,expires_at_ms,recorded_by,recorded_at_ms)
+             VALUES (?1,?2,?3,?4,?5,?6,?7)
+             ON CONFLICT(setting_key) DO UPDATE SET clause=excluded.clause,owner=excluded.owner,
+             reviewed_at_ms=excluded.reviewed_at_ms, expires_at_ms=excluded.expires_at_ms,
+             recorded_by=excluded.recorded_by, recorded_at_ms=excluded.recorded_at_ms",
+            params![
+                key,
+                clause,
+                body.owner,
+                body.reviewed_at_ms,
+                body.expires_at_ms,
+                actor,
+                now
+            ],
+        )?;
+        let metadata = json!({
+            "reviewed_at_ms": body.reviewed_at_ms,
+            "expires_at_ms": body.expires_at_ms,
+            "owner_sha256": sha256_hex(body.owner.as_bytes()),
+            "clause_sha256": sha256_hex(clause.as_bytes())
+        });
+        record_audit(
+            conn,
+            Some(actor),
+            "compliance.attest",
+            key,
+            "success",
+            &metadata,
+        )?;
         Ok(())
-    }).await
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -174,7 +236,7 @@ async fn remediate(
     State(state): State<AppState>,
     bearer: Bearer,
     headers: HeaderMap,
-    Json(body): Json<Remediation>,
+    Json(Object(body)): Json<Object<Remediation>>,
 ) -> Result<Json<Value>, ApiError> {
     write(state, bearer, headers, move |conn, p, actor, now| {
         // Only direct configuration observations have fixes. Recompute under the writer lock.
