@@ -45,7 +45,33 @@ fn the_catalogue_of_voices_is_the_python_hosts() {
         let live: &[Value] = if has_key("cartesia") { live } else { &[] };
         let current = case["session"].as_str().unwrap();
         let ours = told(&owners, &agents, current, &has_key, live);
-        assert_eq!(ours, case["answer"], "{}", case["name"]);
+        let mut expected = case["answer"].clone();
+        // Historical snapshots list only Norwegian Chirp choices. Keep
+        // comparing every provider and every field, including new US IDs.
+        let google = expected["providers"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|provider| provider["id"] == "google")
+            .unwrap();
+        let rows = google["voices"].as_array_mut().unwrap();
+        assert_eq!(rows.len(), 30);
+        for row in rows.iter_mut() {
+            row["description"] = json!("nb-NO");
+        }
+        for mut row in rows.clone() {
+            let id = format!("en-US-Chirp3-HD-{}", row["name"].as_str().unwrap());
+            row["id"] = json!(id);
+            row["language"] = json!("en-US");
+            row["description"] = json!("en-US");
+            row["preview_url"] = json!(format!("/voice-preview?provider=google&id={id}"));
+            row["current"] = json!(false);
+            row["taken_by"] = Value::Null;
+            // No historical case assigned an English ID.
+            assert!(agents.iter().all(|agent| !agent.voice_id.contains(&id)));
+            rows.push(row);
+        }
+        assert_eq!(ours, expected, "{}", case["name"]);
         // And the engines as the old settings screen reads them.
         assert_eq!(
             engines(&owners, &has_key),

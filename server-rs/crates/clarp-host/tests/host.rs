@@ -199,6 +199,8 @@ mod opencode_chat_lane;
 mod opencode_usage;
 #[path = "host/oracle_eleven.rs"]
 mod oracle_eleven;
+#[path = "host/oracle_openai_realtime.rs"]
+mod oracle_openai_realtime;
 #[path = "host/oracle_internal_primary.rs"]
 mod oracle_internal_primary;
 #[path = "host/outside_signal.rs"]
@@ -43246,9 +43248,44 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
     assert_eq!(status()["voice_providers"], json!(["openai", "gemini"]));
     let open = || End::of_a_phone(socket_at(&host, &phone, "/oracle/v2").unwrap());
     let end = || opened.recv_timeout(Duration::from_secs(30)).unwrap();
+    acknowledge.store(false, Ordering::SeqCst);
     let normal = open();
     let normal_voice = end();
+    wait_for("initial Gemini setup", || {
+        normal_voice.told().iter().any(|v| v["setup"].is_object())
+    });
+    // A preference round trip proves the Host consumed the early mic frame
+    // before we allow the provider to acknowledge the setup.
+    normal.says(&json!({"type":"session.input_audio.append","audio":loud()}));
+    normal.says(&json!({"type":"oracle_v2.preferences","earcons":false}));
+    normal.told_of("oracle_v2.preferences", 1);
+    assert!(normal.of_kind("session.started").is_empty());
+    assert_eq!(normal_voice.told().len(), 1);
+    normal_voice.says(&json!({"setupComplete":{}}));
     normal.told_of("session.started", 1);
+    acknowledge.store(true, Ordering::SeqCst);
+    // The mic can be held immediately after the last syllable. Verify the
+    // real call loop closes each stream exactly once, then admits new audio.
+    for count in 1..=2 {
+        normal.says(&json!({"type":"session.input_audio.append","audio":loud()}));
+        wait_for("Gemini input ended after the mic went quiet", || {
+            normal_voice
+                .told()
+                .iter()
+                .filter(|event| event["realtimeInput"]["audioStreamEnd"] == true)
+                .count()
+                >= count
+        });
+    }
+    let inputs: Vec<_> = normal_voice
+        .told()
+        .into_iter()
+        .filter(|event| event["realtimeInput"].is_object())
+        .map(|event| event["realtimeInput"].clone())
+        .collect();
+    let pcm = json!({"audio":{"data":loud(),"mimeType":"audio/pcm;rate=24000"}});
+    let end_input = json!({"audioStreamEnd":true});
+    assert_eq!(inputs, [pcm.clone(), end_input.clone(), pcm, end_input]);
     normal_voice.sends(
         json!({"usageMetadata":{"thoughtsTokenCount":100}})
             .to_string()
@@ -43320,26 +43357,39 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
         })
     });
     router.wants(
-        json!([{"type":"message","content":[{"type":"output_text","text":"The recalled reply."}]}]),
+        json!([{"type":"message","content":[{"type":"output_text","text":"The fresh reply."}]}]),
     );
+    let recalled = json!({"serverContent":{"inputTranscription":{"text":"Look again."}},
+        "toolCall":{"functionCalls":[{"id":"recalled","name":"delegate_to_agent"}]}});
+    let mut withdrawn = recalled.clone();
+    withdrawn["toolCallCancellation"] = json!({"ids":["recalled"]});
+    first.says(&withdrawn);
+    first.says(&recalled);
     first.says(
-        &json!({"serverContent":{"inputTranscription":{"text":"Look again."}},
-        "toolCall":{"functionCalls":[{"id":"recalled","name":"delegate_to_agent"}]},
-        "toolCallCancellation":{"ids":["recalled"]}}),
+        &json!({"serverContent":{"inputTranscription":{"text":"Check the filter instead."}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"filter"}]}}),
     );
-    wait_for("recalled route returned as ordinary commentary", || {
+    wait_for("Gemini receives only the fresh answer", || {
         first.told().iter().any(|v| {
-            v["clientContent"]["turns"][0]["parts"][0]["text"]
-                .as_str()
-                .is_some_and(|s| s.contains("[Host, speak] The recalled reply."))
+            let r = &v["toolResponse"]["functionResponses"][0];
+            r["id"] == "filter"
+                && r["response"]["result"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("The fresh reply."))
         })
     });
-    assert!(
-        !first
-            .told()
-            .iter()
-            .any(|v| v["toolResponse"]["functionResponses"][0]["id"] == "recalled")
-    );
+    let (_, question) = router.question(1);
+    let input: Value = serde_json::from_str(question["input"].as_str().unwrap()).unwrap();
+    let latest = input["current_user_requests"].as_array().unwrap();
+    assert_eq!(latest.len(), 1);
+    assert_eq!(latest[0]["text"], "Check the filter instead.");
+    assert_eq!(router.asked.lock().unwrap().len(), 2);
+    assert!(!first.told().iter().any(|v| {
+        v["toolResponse"]["functionResponses"][0]["id"] == "recalled"
+            || v["clientContent"]["turns"][0]["parts"][0]["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("[Host, speak] The fresh reply."))
+    }));
     first.says(
         &json!({"sessionResumptionUpdate":{"resumable":true,"newHandle":"resume-1"},"goAway":{}}),
     );

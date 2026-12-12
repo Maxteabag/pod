@@ -74,9 +74,20 @@ fn in_address(text: &str) -> String {
     out
 }
 
+/// Match the speech engine's legacy bare Google IDs when checking ownership
+/// and editing a provider assignment. Preserve unknown and custom IDs verbatim.
+pub fn assignment_map(stored: &str) -> std::borrow::Cow<'_, str> {
+    let id = stored.trim();
+    if id.contains("-Chirp3-HD-") && google_has(id) {
+        std::borrow::Cow::Owned(crate::said::canonical_voice(id))
+    } else {
+        std::borrow::Cow::Borrowed(stored)
+    }
+}
+
 /// The voice an agent was given for an engine.
 fn stored(agent: &Agent<'_>, provider: &str) -> Option<String> {
-    let given = voice_map(Some(agent.voice_id)).into_iter();
+    let given = voice_map(Some(assignment_map(agent.voice_id).as_ref())).into_iter();
     let found = given.rev().find(|(known, _)| known == provider);
     found
         .map(|(_, voice)| voice)
@@ -94,7 +105,7 @@ fn all_owners<'a>(
         if agent.voice_id.is_empty() {
             continue;
         }
-        let pairs = voice_map(Some(agent.voice_id));
+        let pairs = voice_map(Some(assignment_map(agent.voice_id).as_ref()));
         if pairs.is_empty() {
             continue;
         }
@@ -272,14 +283,11 @@ pub fn catalog(agents: &[Agent<'_>], current: &str, speech: &Speech<'_>) -> Valu
         .collect();
     let mut deepgram = listed("flux");
     deepgram.extend(listed("aura2"));
-    let google: Vec<(String, String, String)> = lists()["google"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
+    let google: Vec<_> = google_ids()
+        .iter()
         .map(|voice| {
-            let name = voice.rsplit('-').next().unwrap_or(voice);
-            (voice.to_string(), name.to_string(), String::new())
+            let (language, name) = voice.rsplit_once("-Chirp3-HD-").unwrap_or(("", voice));
+            (voice.clone(), name.to_string(), language.to_string())
         })
         .collect();
     let current_gemini =
@@ -504,47 +512,112 @@ pub fn shipped_labels()
         rows.filter_map(|row| Some((row[0].as_str()?.to_string(), row[1].as_str()?.to_string())))
     });
     named.insert("deepgram".to_string(), deepgram.collect());
-    let google = lists["google"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str);
-    let mut google_named = std::collections::BTreeMap::new();
-    for voice in google {
-        let name = voice.rsplit_once('-').map_or(voice, |(_, name)| name);
-        google_named.insert(voice.to_string(), name.to_string());
-        if let Some((_, suffix)) = voice.rsplit_once("-Chirp3-HD-") {
-            google_named.insert(format!("en-US-Chirp3-HD-{suffix}"), name.to_string());
-        }
-    }
+    let google_named = google_ids()
+        .iter()
+        .map(|id| {
+            let name = id.rsplit_once('-').map_or(id.as_str(), |(_, name)| name);
+            (id.clone(), name.to_string())
+        })
+        .collect();
     named.insert("google".to_string(), google_named);
     named
 }
 
-/// Whether an engine has a voice with this id for an agent to be given: for Google, whose
-/// voices are a closed list (accepting both `en-US` and listed locale prefixes for the
-/// shipped Chirp 3 HD voice names).
+// Keep the shipped locale first. Both locale variants were already valid
+// assignments. A picker needs their exact IDs to preview a saved choice.
+fn google_ids() -> &'static [String] {
+    static IDS: OnceLock<Vec<String>> = OnceLock::new();
+    IDS.get_or_init(|| {
+        let mut ids: Vec<_> = lists()["google"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        for i in 0..ids.len() {
+            if let Some((_, name)) = ids[i].rsplit_once("-Chirp3-HD-") {
+                let english = format!("en-US-Chirp3-HD-{name}");
+                if !ids.contains(&english) {
+                    ids.push(english);
+                }
+            }
+        }
+        ids
+    })
+}
+
+/// Only the exact IDs offered by the built-in Google catalogue are assignable.
 pub fn google_has(voice: &str) -> bool {
-    let voices = lists()["google"].as_array().into_iter().flatten();
-    if voices
-        .clone()
-        .filter_map(Value::as_str)
-        .any(|known| known == voice)
-    {
-        return true;
-    }
-    let Some(suffix) = voice.strip_prefix("en-US-Chirp3-HD-") else {
-        return false;
-    };
-    voices
-        .filter_map(Value::as_str)
-        .filter_map(|known| known.rsplit_once("-Chirp3-HD-").map(|(_, name)| name))
-        .any(|name| name == suffix)
+    google_ids().iter().any(|id| id == voice)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chirp_catalogue_preserves_ownership_and_preview_per_locale() {
+        let voices = Voices::default();
+        let speech = Speech {
+            provider: "google",
+            fallback: "none",
+            has_key: &|_| false,
+            google_error: None,
+            voices: &voices,
+            cartesia: &[],
+        };
+        let agents = [
+            Agent {
+                session: "me",
+                name: "Me",
+                persona: "",
+                voice_id: " en-US-Chirp3-HD-Kore ",
+            },
+            Agent {
+                session: "other",
+                name: "Other",
+                persona: "",
+                voice_id: r#"{"google":"nb-NO-Chirp3-HD-Kore"}"#,
+            },
+            Agent {
+                session: "bare",
+                name: "Bare",
+                persona: "",
+                voice_id: "en-US-Chirp3-HD-Aoede",
+            },
+        ];
+        let data = catalog(&agents, "me", &speech);
+        let Some(google) = data["providers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|p| p["id"] == "google")
+        else {
+            panic!("missing built-in provider")
+        };
+        let Some(rows) = google["voices"].as_array() else {
+            panic!("missing choices")
+        };
+        assert_eq!(rows.len(), 60);
+        for row in rows {
+            let id = row["id"].as_str().unwrap_or_default();
+            assert!(google_has(id));
+            assert_eq!(
+                row["preview_url"],
+                format!("/voice-preview?provider=google&id={id}")
+            );
+            assert_eq!(row["current"], id == GOOGLE_DEFAULT_VOICE);
+            assert_eq!(row["taken_by"] == "Other", id == "nb-NO-Chirp3-HD-Kore");
+            assert_eq!(row["taken_by"] == "Bare", id == "en-US-Chirp3-HD-Aoede");
+            assert!(id.starts_with(&format!(
+                "{}-",
+                row["language"].as_str().unwrap_or_default()
+            )));
+        }
+        assert_eq!(rows.iter().filter(|row| row["current"] == true).count(), 1);
+        assert!(!google_has("en-US-Chirp3-HD-Nobody"));
+    }
 
     #[test]
     fn the_lists_the_python_host_ships_with_are_carried_whole() {

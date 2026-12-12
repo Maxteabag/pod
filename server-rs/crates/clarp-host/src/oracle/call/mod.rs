@@ -15,6 +15,7 @@
 //! asked over the web. In a test both are stand-ins on this machine. The socket answers as
 //! the Python Host's does (`oracle_live_stable.serve`).
 
+mod input;
 mod session;
 
 use session::carried;
