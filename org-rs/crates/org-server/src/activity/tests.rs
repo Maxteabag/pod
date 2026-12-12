@@ -909,3 +909,44 @@ async fn enrolled_static_workspace_activates_its_own_ingress_without_provisioner
     f.no_charges();
     manager.abort();
 }
+
+#[tokio::test]
+async fn intent_retires_only_the_activity_lease_observed_before_startup() {
+    for overlapping in [false, true] {
+        let mut f = Fixture::new().await;
+        f.report(true).await;
+        let manager = tokio::spawn(run(f.state.clone()));
+        let (status, _) = post(f.app.clone(), INTENT, &f.member, json!({"host_id":"mine"})).await;
+        assert_eq!(status, 200);
+        let pending = f.incoming().await;
+        if overlapping {
+            f.report(false).await;
+            f.report(true).await;
+        }
+        let due = f.due().unwrap();
+        pending.send(Json(work(false)).into_response()).unwrap();
+        timeout(Duration::from_secs(5), async {
+            while !f
+                .state
+                .db
+                .with_conn(|c| {
+                    Ok(c.query_row(
+                        "SELECT ready IS NOT NULL FROM edge_wakes WHERE host='mine'",
+                        [],
+                        |r| r.get::<_, bool>(0),
+                    )?)
+                })
+                .unwrap()
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(f.due(), overlapping.then_some(due));
+        let (_, response) = post(f.app.clone(), INTENT, &f.member, json!({"host_id":"mine"})).await;
+        assert_eq!(response["status"], "warm");
+        f.no_charges();
+        manager.abort();
+    }
+}

@@ -1,7 +1,7 @@
 //! SQLite owns work and ordering. Notify only shortens the local wait.
 //! Never hold the database over DNS, a hook, readiness, or a Host reply.
 use super::*;
-use crate::activity::probe;
+use crate::activity::{leases, probe};
 use crate::managed_hosts::hooks;
 use org_core::resolve_and_pin_outbound_url;
 use std::time::Duration;
@@ -25,7 +25,10 @@ struct Send {
 }
 
 enum Outcome {
-    Ready,
+    Ready {
+        revision: Option<String>,
+        active: bool,
+    },
     Delivered(Value),
     Retry,
     Rejected(&'static str),
@@ -156,8 +159,16 @@ impl Claim {
                 return Outcome::Gone;
             }
         }
+        // An idle observation can retire an old heartbeat, never a report
+        // that arrived while this probe was in flight.
+        let Ok(revision) = state.db.with_conn(|c| leases::revision(c, &self.host)) else {
+            return Outcome::Retry;
+        };
         match probe::read(state, &self.host, |c| self.current(c, state)).await {
-            Ok(_) => Outcome::Ready,
+            Ok(activity) => Outcome::Ready {
+                revision,
+                active: activity.keep_awake,
+            },
             Err(probe::Failure::Retry) => Outcome::Retry,
             Err(probe::Failure::Stop) => Outcome::Rejected("host_unavailable"),
         }
@@ -251,7 +262,12 @@ impl Claim {
             let mut failures = 0;
             let mut again = false;
             match result {
-                Outcome::Ready => ready = Some(now),
+                Outcome::Ready { revision, active } => {
+                    if let Some(revision) = revision {
+                        leases::observe(c, id, &revision, active, now)?;
+                    }
+                    ready = Some(now);
+                }
                 Outcome::Delivered(reply) => {
                     if let Some(send) = &self.send {
                         let receipt = state.signing_key.seal_secret(&reply.to_string())?;
