@@ -687,3 +687,56 @@ def cold_card(binary, root, owner, relay):
         check(sum(item["payload"].get("decision_id") == pending and item["pushType"] == "alert"
                   for _, item in relay.accepted.events), 0, "withdrawn card alerted")
         relay.check_unique()
+
+
+def card_clear_restart(binary, root, owner, relay):
+    """A withdrawal and a chat read must survive independently behind a slow recipient."""
+    from unread_push_loopback import launch
+    pause = threading.Event()
+    try:
+        with launch(binary, root, owner, relay) as host:
+            keys = [host.pair(n) for n in ("Desktop", "Phone", "Tablet", "Later phone")]
+            desk, phone, tablet, later = [Client(host.port, key) for key in keys]
+            targets = [grant(relay, c * 64, n) for n, c in enumerate("abc", 1)]
+            for client, c, token in zip((phone, tablet), "ab", targets[:2]):
+                client.register(c * 64, token)
+            session, slow = [host.request("/agents", {"name": n, "backend": "scripted"})["session"]
+                             for n in ("Card", "Busy")]
+            card = ask(host, session, "dismissed elsewhere")
+            for token in targets[:2]:
+                expected_alert(relay, token, card, 40)
+            relay.configure(targets[0], "reply", (0, 0, "", pause))
+            with contextlib.closing(Stream(tablet)) as live:
+                notice = desk.notice(live, slow, "hold-apple")
+                relay.requests.wait(lambda r: r[1] == targets[0] and r[3] == 0 and
+                                    r[2]["payload"].get("notification_id") == notice["notification_id"],
+                                    "block Apple submissions")
+                withdraw(host, session, card)
+                receipt = desk.mark(session)
+                later.register("c" * 64, targets[2])
+                with contextlib.closing(sqlite3.connect((root / "data" / "fleet.db").as_uri()+"?mode=ro",
+                                                       uri=True)) as db:
+                    rows = db.execute("SELECT count(*) FROM kv WHERE tbl='push-clear'").fetchone()[0]
+                require(not any(r[2]["payload"].get("kind") == "read" for r in relay.requests.events),
+                        "fixture lost its hold before restart")
+    finally:
+        pause.set()
+    with launch(binary, root, owner, relay) as host:
+        # A final marker on the same sender orders all the boot claims.
+        marker = host.mark(slow)
+        for token in targets:
+            relay.accepted_read(token, marker)
+        if rows:
+            for token in targets[:2]:
+                relay.accepted_read(token, receipt)
+        sent = [(token, item["payload"]) for token, item in relay.accepted.events
+                if item["payload"].get("kind") == "read" and item["payload"]["session"] == session]
+        cards = [t for t, p in sent if p.get("decision_id") == card]
+        chats = [t for t, p in sent if p.get("chat_cursor") == receipt["chat_cursor"]]
+        emit("card-clear-restart", pending=rows, decisions=len(cards), chats=len(chats),
+             unrelated=sum(t == targets[2] for t, _ in sent))
+        check((rows, len(sent), len(cards), len(chats)), (4, 4, 2, 2), "both kinds of dismissal must recover")
+        require(set(cards) == set(chats) == set(targets[:2]), "wrong original dismissal recipients")
+        require(all("read_through_seq" not in p for _, p in sent if p.get("decision_id") == card),
+                "decision dismissal became a chat read")
+        relay.check_unique()
