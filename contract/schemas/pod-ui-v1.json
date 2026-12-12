@@ -112,6 +112,10 @@
           {"if": {"required": ["type"], "properties": {"type": {"enum": ["actions", "buttons"]}}}, "then": {
             "properties": {"items": {"items": {"required": ["label", "action"]}}}
           }},
+          {"if": {"required": ["type"], "properties": {"type": {"enum": ["kv", "key_value"]}}}, "then": {
+            "properties": {"items": {"items": {"required": ["value"], "not": {"required": ["action"]},
+              "anyOf": [{"required": ["label"]}, {"required": ["title"]}]}}}
+          }},
           {"if": {"required": ["type"], "properties": {"type": {"enum": ["metrics", "kpi", "stats", "progress", "gauges", "chart", "bars", "sparkline", "pills", "tags", "status", "actions", "buttons", "kv", "key_value"]}}},
            "then": {"required": ["items"], "properties": {"items": {"$ref": "#/$defs/itemArray"}}}}
         ]

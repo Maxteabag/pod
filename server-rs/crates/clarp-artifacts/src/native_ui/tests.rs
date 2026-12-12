@@ -20,6 +20,57 @@ fn data() -> Fields {
 }
 
 #[test]
+fn desktop_only_authorizes_just_its_effective_controls() {
+    let layout = json!({"blocks":[{"type":"actions","items":[
+        {"label":"Inspect","action":{"id":"inspect"}}
+    ]}]});
+    let overrides = json!({"blocks":[{"type":"card","body":"No action"}]});
+    for (raw, allowed) in [
+        (
+            json!({"desktop_only":true,"spec":layout,"desktop_layout":overrides}),
+            false,
+        ),
+        (json!({"desktop_only":true,"desktop":layout}), true),
+        (
+            json!({"desktop_only":true,"spec":overrides,"desktop":layout}),
+            true,
+        ),
+        (json!({"spec":layout,"desktop_layout":overrides}), true),
+    ] {
+        let payload = Definition::parse(raw)
+            .unwrap()
+            .instance(Fields::new(), 1)
+            .unwrap();
+        assert_eq!(offers_action(&payload, "inspect", &json!({})), allowed);
+    }
+}
+
+#[test]
+fn key_value_aliases_have_one_inert_wire_format_after_binding() {
+    let def = Definition::parse(json!({"spec":{"blocks":[
+        {"type":"key_value","items":[{"title":"Workers","value":3}]},
+        {"type":"kv","items":"{{rows}}"}
+    ]}}))
+    .unwrap();
+    let rows = json!([{"title":"City","value":"Oslo"}]);
+    let data = json!({"rows":rows}).as_object().unwrap().clone();
+    let bound = def.instance(data, 1).unwrap();
+    assert_eq!(
+        bound["spec"]["blocks"],
+        json!([
+            {"type":"kv","items":[{"label":"Workers","value":3}]},
+            {"type":"kv","items":[{"label":"City","value":"Oslo"}]}
+        ])
+    );
+    let mut bad = rows;
+    bad[0]["action"] = json!({"id":"inspect"});
+    assert!(
+        def.instance(json!({"rows":bad}).as_object().unwrap().clone(), 2)
+            .is_err()
+    );
+}
+
+#[test]
 fn bind_panes_once_and_change_only_this_instance() {
     let def = sample();
     let first = def.instance(data(), 1).unwrap();

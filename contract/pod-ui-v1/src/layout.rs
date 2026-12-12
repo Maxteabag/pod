@@ -41,6 +41,18 @@ pub(super) fn normalize(spec: &mut Value) -> Check {
         for block in nodes.as_array_mut().ok_or("expected blocks")? {
             let obj = block.as_object_mut().ok_or("expected block")?;
             let alias = match obj.get("type").and_then(Value::as_str) {
+                Some("kv" | "key_value") => {
+                    obj.insert("type".into(), Value::String("kv".into()));
+                    if let Some(items) = obj.get_mut("items").and_then(Value::as_array_mut) {
+                        for item in items {
+                            let row = item.as_object_mut().ok_or("expected key/value item")?;
+                            if let Some(title) = row.remove("title") {
+                                row.entry("label").or_insert(title);
+                            }
+                        }
+                    }
+                    None
+                }
                 Some("table") => {
                     // Both viewers get the same defaults even if their
                     // older dashboard-only implementations differ.
@@ -289,9 +301,6 @@ fn check_item(kind: &str, item: &Value, template: bool) -> Check {
         "list" | "rows" | "timeline" => {
             text(&item["title"])?;
         }
-        "kv" | "key_value" if item.get("title").is_some() => {
-            text(&item["title"])?;
-        }
         _ => {
             text(&item["label"])?;
         }
@@ -303,6 +312,9 @@ fn check_item(kind: &str, item: &Value, template: bool) -> Check {
         return Err("expected numeric chart or progress value".into());
     }
     if let Some(action) = item.get("action") {
+        if matches!(kind, "kv" | "key_value") {
+            return Err("key/value rows are read-only, use a list for row actions".into());
+        }
         check_action(action, template)?;
     } else if matches!(kind, "actions" | "buttons") {
         return Err("missing button action".into());

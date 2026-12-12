@@ -83,7 +83,9 @@ Leave a mobile layout in `spec` for universal artifacts.
   `sparkline`, `rows`, `tags`, `status` and `buttons` remain aliases.
   Chart styles include `bar`, `line` and `sparkline`.
 - `header` uses the same title, subtitle, badge and badge tone as the root.
-  `kv` has label/value items. `timeline` uses list items. `code`, `diff` and
+  `kv` has read-only label/value items. The Host accepts `key_value`
+  and converts a row's `title` to `label`. Use a list for actionable rows.
+  `timeline` uses list items. `code`, `diff` and
   `markdown` have a text `body`.
 - `tabs`, `split` and `columns` have `items:[{id,title,blocks}]`.
   `collapsible` holds `blocks` and optional `expanded`.
@@ -139,6 +141,9 @@ Leave a mobile layout in `spec` for universal artifacts.
   Each ID belongs to one kind of template. Reusing a field schema ID for a
   native template or the reverse returns 409. A concurrent edit through
   a redacted copy cannot remove a newly installed local hook.
+  An existing field template named `native_ui` remains readable. To edit
+  it, save its spec under a new ID. Agent-token writes and deletions of
+  native types require a signed publishing turn.
 - `GET /artifact-types?capabilities=1` returns `org_connected` and `can_publish`
   without transferring the registry. Only a local instance or local save
   supplies `portable_digest`. Send this value as `expected_digest` to
