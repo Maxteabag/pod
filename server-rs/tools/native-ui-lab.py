@@ -323,20 +323,9 @@ def verify(stack, owner, member, ui):
     host = Host(stack, 7799, owner, "Lab")
     reader = member["host_token"]
     sample = json.loads((ROOT / "pod-labs-command.json").read_text())
-    sample["data"]["nodes"] = [
-        [f"{city} {i:02d}", "Ready" if i % 4 else "Busy", f"{18 + i} ms"]
-        for city, n in (("Oslo", 16), ("Bergen", 8))
-        for i in range(1, n + 1)
-    ]
-    sample["data"]["nodes"][0][1] = "Busy"
+    assert len(sample["data"]["nodes"]) == 24
     assert sum(row[1] == "Ready" for row in sample["data"]["nodes"]) == 17
-    sample["desktop_layout"]["blocks"].append(
-        {
-            "type": "code",
-            "title": "Recent checks",
-            "body": "\n".join(f"Run {i:02d}   queue accepted" for i in range(1, 13)),
-        }
-    )
+    assert sample["data"]["nodes"][0] == ["Oslo 01", "Busy", "19 ms"]
     layout = json.dumps(sample)
     args = ("create-ui", host.session, "Pod Labs Command", layout)
     assert host.cli(*args, "--validate-only", ctl=True)["valid"]
@@ -456,6 +445,9 @@ def verify(stack, owner, member, ui):
     saved = host.cli("list-types", ctl=True)["artifact_types"][0]
     assert saved["type_id"] == "labs-command" and saved["has_action_command"]
     assert "data" not in saved["spec"] and "{{headline}}" in json.dumps(saved)
+    assert "{{check_log}}" in json.dumps(
+        saved
+    ) and "Opened the worker pool" not in json.dumps(saved)
     assert (host.home / "data/artifact-types/labs-command.json").is_file()
     data = {
         **sample["data"],
