@@ -140,7 +140,9 @@ scripts/pod-ctl compliance attest attestations.custom.supplier_review \
   --owner "$review_owner" --reviewed-at-ms "$reviewed_ms" --expires-at-ms "$expires_ms"
 ```
 
-Preview before applying. The CLI can enable managed routing when a secure
+Preview before applying. Use `--setting-key KEY` to limit a preview or
+application to one offered change. Pass `--etag "$quoted_etag"` from the
+preview to reject a changed configuration. The CLI can enable managed routing when a secure
 gateway and default tier exist, turn off unrestricted model selection,
 require local transcription, enforce existing monthly caps and expand
 approval coverage on explicit HTTP tool allowlists. These choices can
