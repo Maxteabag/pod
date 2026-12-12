@@ -382,7 +382,7 @@ impl Worker {
                     let directory = self.setup.hub.queue_directory();
                     let event = clarp_kernel::notify_events::Event::Update;
                     let alert =
-                        crate::notify_settings::alerts_in(directory.as_deref(), event, record);
+                        crate::notify_settings::alerts_in(directory.as_deref(), event, record, now);
                     told["event"] = json!(event.id());
                     told["alert"] = json!(alert);
                     told["message_id"] = told["source_message_id"].clone();

@@ -10,7 +10,7 @@ from unread_push_loopback import Client, Stream, check, emit, grant, presence, r
 
 def ask(host, session, which):
     card = {"session": session, "title": "Synthetic choice", "question": "Reply to " + which,
-            "reference_id": which, "urgency": "time_sensitive",
+            "reference_id": which, "urgency": "time_sensitive", "blocks_progress": True,
             "priority_reason": "Waiting for disposable host experiment"}
     return host.request("/decisions", card, expected=(201,))["artifact"]["decision"]["decision_id"]
 
@@ -86,6 +86,8 @@ def arm_reminders(host, root, relay, target, keys, session, second, provider_bac
         check(read_reply["read_through_seq"], reply["event_seq"], "no later card dismissed")
         relay.accepted_read(target, read_reply)
     wait_for_timer(root, relay, due, escalated=True)
+    # No request for this chat after restart may warm its empty books.
+    host.request("/agent-archive", {"session": second, "archived": True})
     rotated = grant(relay, "ee"*32, 7)
     phone.register("ee"*32, rotated, "sandbox")
     emit("desk-wait", pending=2, controls=2, minimum_s=180, phone_rotated=True)
@@ -106,6 +108,7 @@ def check_reminders(host, relay, target, reminders, session, second):
     expected_alert(relay, rotated, due, 30)
     elapsed = time.monotonic() - started
     require(elapsed >= 179.9, "desk hold shortened")
+    require(host.row(second).get("archived_at") is not None, "reminder restored archived chat")
     relay.accepted_read(target, host.mark(session))
     relay.accepted_read(rotated, host.mark(second))
     sent = [(t, i["payload"].get("decision_id")) for t, i in relay.accepted.events
@@ -118,7 +121,7 @@ def check_reminders(host, relay, target, reminders, session, second):
     withdraw(host, second, due)
     withdraw(host, session, partial)
     withdraw(host, second, read)
-    emit("desk-reminder", delivered=4, cancelled=2, partial_retry=1, elapsed_s=round(elapsed, 2))
+    emit("desk-reminder", delivered=4, cancelled=2, partial_retry=1, archived=True, elapsed_s=round(elapsed, 2))
     if provider:
         began, where, card = provider
         expected_alert(relay, rotated, card, 960)

@@ -35,18 +35,27 @@ pub(crate) fn settings(directory: &Directory) -> Settings {
 /// a desk. A helper reports to the agent that made it and pages nobody, as a muted agent.
 /// The ring switch for every agent is held where a ring is placed, so a ring that is placed
 /// is not held by it here.
-pub(crate) fn alerts(directory: &Directory, event: Event, record: &AgentRecord) -> bool {
-    let muted = event != Event::Call && (record.muted || record.is_helper());
+pub(crate) fn alerts(directory: &Directory, event: Event, record: &AgentRecord, now: i64) -> bool {
+    let muted = event != Event::Call
+        && (record.muted || record.is_helper() || record.active_snoozed_until(now).is_some());
     settings(directory).alerts(event, &record.agent_id, muted, true)
 }
 
 /// The same, where the agent's thread may not reach the fleet's settings: then the catalog's
 /// default decides.
-pub(crate) fn alerts_in(directory: Option<&Directory>, event: Event, record: &AgentRecord) -> bool {
+pub(crate) fn alerts_in(
+    directory: Option<&Directory>,
+    event: Event,
+    record: &AgentRecord,
+    now: i64,
+) -> bool {
     match directory {
-        Some(directory) => alerts(directory, event, record),
+        Some(directory) => {
+            let current = directory.by_id(&record.agent_id).map_or(record, |m| &m.record);
+            alerts(directory, event, current, now)
+        }
         None => {
-            let muted = record.muted || record.is_helper();
+            let muted = record.muted || record.is_helper() || record.active_snoozed_until(now).is_some();
             Settings::default().alerts(event, &record.agent_id, muted, true)
         }
     }

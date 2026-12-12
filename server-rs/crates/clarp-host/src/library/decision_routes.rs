@@ -97,7 +97,8 @@ pub(crate) fn decision_notice(
         .members
         .iter()
         .any(|member| member.record.agent_id == asker
-            && (member.record.muted || member.record.is_helper()));
+            && (member.record.muted || member.record.is_helper()
+                || member.record.active_snoozed_until(now).is_some()));
     let quiet = directory
         .janitors
         .iter()

@@ -112,11 +112,12 @@ wording:
   `artifacts.has_pending_decision`, live at classification time, not frozen in
   the stored row).
 
-`decision_payload` separately narrows interruption-level with
-`decision_needs_interruption` (`blocks_progress` or `urgency=="time_sensitive"`
-only), so a non-blocking question still gets the sound but does not break
-through Focus. Both fields ride the same `aps` payload built by
-`apns.turn_done_payload`.
+A question requests a sound. Its interruption level is `time-sensitive`
+only when `blocks_progress` is true and `urgency` is `time_sensitive`.
+Each other combination uses `active`. Muted, snoozed, helper and quiet
+agents never page a phone with a question. An archived chat can still hold
+a pending question. The Host checks it when its reminder is due without
+restoring the chat to the active list.
 
 ## Client Contract
 

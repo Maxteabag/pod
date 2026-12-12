@@ -16,7 +16,7 @@ pub(super) const KEPT: crate::kept::Kind = crate::kept::Kind::table(
 
 #[derive(Default)]
 pub(super) struct Reminders {
-    pending: HashMap<String, Reminder>,
+    pending: HashMap<String, (Reminder, tokio::task::AbortHandle)>,
 }
 
 impl Reminders {
@@ -31,14 +31,14 @@ impl Reminders {
                 .iter()
                 .find(|m| m.record.agent_id == reminder.agent_id)
                 .map(|m| m.agent.clone());
-            works.pusher.arm(
+            let timer = works.pusher.arm(
                 &works.runtime,
                 key.clone(),
                 reminder.due_ms,
                 works.clock.now_ms(),
                 agent,
             );
-            this.pending.insert(key, reminder);
+            this.pending.insert(key, (reminder, timer));
         }
         this
     }
@@ -50,7 +50,7 @@ impl Reminders {
         writes: &mut Vec<clarp_ports::kv::Write>,
     ) -> Vec<String> {
         let mut cancelled = Vec::new();
-        for (key, reminder) in &self.pending {
+        for (key, (reminder, _)) in &self.pending {
             if reminder.agent_id == agent && through.is_none_or(|s| s.covers(&reminder.issued)) {
                 writes.push((TABLE.into(), key.clone(), None));
                 cancelled.push(key.clone());
@@ -61,7 +61,9 @@ impl Reminders {
 
     pub(super) fn read(&mut self, cancelled: Vec<String>) {
         for key in cancelled {
-            self.pending.remove(&key);
+            if let Some((_, timer)) = self.pending.remove(&key) {
+                timer.abort();
+            }
         }
     }
 }
@@ -104,10 +106,11 @@ impl Fleet {
             .put(TABLE, &key, &bytes)
             .map_err(|e| Unavailable::new(e.to_string()))?;
         let due = reminder.due_ms;
-        self.reminders.pending.insert(key.clone(), reminder);
-        self.works
-            .pusher
-            .arm(&self.works.runtime, key, due, self.now_ms(), None);
+        let timer =
+            self.works
+                .pusher
+                .arm(&self.works.runtime, key.clone(), due, self.now_ms(), None);
+        self.reminders.pending.insert(key, (reminder, timer));
         Ok(())
     }
 
@@ -124,6 +127,10 @@ impl Fleet {
         {
             return Ok(None);
         }
-        Ok(self.reminders.pending.remove(key))
+        Ok(self
+            .reminders
+            .pending
+            .remove(key)
+            .map(|(reminder, _)| reminder))
     }
 }

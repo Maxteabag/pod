@@ -224,7 +224,7 @@ pub(super) fn live_rings(rx: mpsc::Receiver<Rung>, works: &Works) {
 /// can be reused by a different agent. A newer read can cover a queued reply.
 fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> bool {
     let (session, agent_id, event) = match job {
-        Job::Turn(done, _) if done.unread => {
+        Job::Turn(done, _) if done.unread || done.event == Event::JobDone => {
             let covered = done
                 .extra
                 .get("chat_cursor")
@@ -250,7 +250,7 @@ fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> b
     if record.session != *session
         || record.is_quiet()
         || record.is_helper()
-        || !crate::notify_settings::alerts(directory, event, record)
+        || !crate::notify_settings::alerts(directory, event, record, now)
     {
         return false;
     }
@@ -272,6 +272,7 @@ fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> b
             .is_some_and(|d| waits((&d.status, d.revision, d.expires_at), asked.revision, now));
     }
     if let Job::Turn(done, _) = job
+        && done.unread
         && record.bound()
         && !done
             .body_loc
@@ -280,7 +281,7 @@ fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> b
     {
         return false;
     }
-    record.active_snoozed_until(now).is_none()
+    true
 }
 
 #[derive(Clone, Copy)]
