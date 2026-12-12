@@ -137,10 +137,11 @@ impl Definition {
     /// A viewer may share only the exact local template it opened or saved.
     /// Locally executable bytes do not participate in this identity.
     pub fn portable_digest(&self) -> String {
-        format!(
-            "{:x}",
-            Sha256::digest(json!(self.portable()).to_string().as_bytes())
-        )
+        let mut value = json!(self.portable());
+        // Hosts and Org may serialize maps in different orders. Keep array
+        // order significant while using a deterministic object ordering.
+        value.sort_all_objects();
+        format!("{:x}", Sha256::digest(value.to_string().as_bytes()))
     }
 
     pub fn instance(&self, data: Fields, revision: u64) -> Result<Fields, String> {

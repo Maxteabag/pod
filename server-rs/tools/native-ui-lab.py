@@ -247,6 +247,7 @@ class Host:
         response = conn.getresponse()
         assert response.status == 200
         event = threading.Event()
+        when = []
 
         def listen():
             try:
@@ -259,13 +260,14 @@ class Host:
                         and row.get("artifact_id") == artifact_id
                         and row.get("revision") == 2
                     ):
+                        when.append(time.monotonic_ns())
                         event.set()
                         return
             finally:
                 conn.close()
 
         threading.Thread(target=listen, daemon=True).start()
-        return event
+        return event, when
 
 
 def verify(stack, owner, member, ui):
@@ -299,7 +301,7 @@ def verify(stack, owner, member, ui):
         assert preview["spec"]["blocks"][0]["items"][0]["value"] == "17 / 24"
         assert "CLARP_ACTION" not in json.dumps(preview)
     record("opened", artifact_id=artifact_id, revision=1, desktop=ui)
-    event = host.events(artifact_id)
+    event, when = host.events(artifact_id)
     if ui:
         display = service(
             stack,
@@ -329,6 +331,7 @@ def verify(stack, owner, member, ui):
         "nodes": nodes,
         "headline": "Two runs are waiting for a worker.",
     }
+    started = time.monotonic_ns()
     changed = host.cli(
         "update-ui",
         artifact_id,
@@ -338,6 +341,7 @@ def verify(stack, owner, member, ui):
         ctl=True,
     )
     assert changed["artifact"]["payload"]["revision"] == 2 and event.wait(5)
+    latency = round((when[0] - started) / 1_000_000, 2)
     second = host.api("GET", path)["artifact"]
     assert (
         second["artifact_id"] == artifact_id
@@ -349,7 +353,12 @@ def verify(stack, owner, member, ui):
     host.api("PATCH", path, {"data": {"ready": 19}, "expected_revision": 1}, 409)
     host.api("POST", path + "/action", {"action": "forged"}, 409)
     record(
-        "sse", type="artifact_updated", revision=2, stale_write=409, forged_action=409
+        "sse",
+        type="artifact_updated",
+        revision=2,
+        stale_write=409,
+        forged_action=409,
+        cli_start_to_event_ms=latency,
     )
     if ui:
         wait_for(
@@ -386,7 +395,20 @@ def verify(stack, owner, member, ui):
     )
     assert host.api("GET", path)["artifact"]["payload"]["data"]["ready"] == 18
     assert typed["payload"]["has_action_command"]
-    record("promoted_and_reused", type_id="labs-command", first=18, second=21)
+    assert typed["payload"]["source"] == "local"
+    assert typed["payload"]["portable_digest"] == saved["portable_digest"]
+    assert host.api("GET", "/artifact-types?capabilities=1")["can_publish"]
+    host.api(
+        "POST", "/artifact-types/labs-command/share", {"expected_digest": "stale"}, 409
+    )
+    assert not request(ORG, member, "GET", "/v1/org/artifact-types")["artifact_types"]
+    record(
+        "promoted_and_reused",
+        type_id="labs-command",
+        first=18,
+        second=21,
+        stale_share=409,
+    )
     if ui:
         (OUT / "instantiated").touch()
         assert display.wait(timeout=35) == 0
@@ -413,6 +435,11 @@ def verify(stack, owner, member, ui):
     )["artifact"]
     assert remote["payload"]["spec"] == typed["payload"]["spec"]
     assert not remote["payload"]["has_action_command"]
+    assert (
+        remote["payload"]["source"] == "org"
+        and "portable_digest" not in remote["payload"]
+    )
+    assert not peer.api("GET", "/artifact-types?capabilities=1")["can_publish"]
     record(
         "org_second_member",
         type_id=shared["type_id"],
@@ -461,7 +488,9 @@ def verify(stack, owner, member, ui):
 
 
 def main():
-    assert __debug__ and Path("/.dockerenv").exists() and os.getuid() != 0
+    if not __debug__:
+        raise RuntimeError("fixture checks require Python assertions")
+    assert Path("/.dockerenv").exists() and os.getuid() != 0
     assert {p.name for p in Path("/sys/class/net").iterdir()} == {"lo"}
     assert not any(Path("/data").iterdir()) and ROOT.is_dir()
     os.umask(0o077)

@@ -53,7 +53,7 @@ with the stated type. Additional data keys are allowed. Keys in bindings are
 lowercase snake case. An exact `{{key}}` keeps the JSON value's type, including
 a whole array of items or table rows. Embedded tokens insert scalars in a
 string. Substitution is single-pass. Neither shell commands nor keys undergo
-substitution.
+substitution. In code samples, write `\\{{key}}` in a JSON string to display a literal `{{key}}`.
 
 ```json
 {

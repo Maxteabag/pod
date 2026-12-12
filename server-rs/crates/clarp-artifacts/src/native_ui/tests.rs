@@ -121,3 +121,25 @@ fn native_ui_sharing_identifies_the_exact_local_snapshot_and_never_an_org_copy()
     def.spec["header"]["title"] = json!("Replacement");
     assert_ne!(local["portable_digest"], def.portable_digest());
 }
+
+#[test]
+fn native_ui_digest_is_order_independent_and_code_samples_escape_tokens() {
+    let first = Definition::parse(
+        json!({"spec":{"blocks":[{"type":"code","body":r"\{{example}} {{caption}}"}]}}),
+    )
+    .unwrap();
+    let second = Definition::parse(
+        json!({"spec":{"blocks":[{"body":r"\{{example}} {{caption}}","type":"code"}]}}),
+    )
+    .unwrap();
+    assert_eq!(first.portable_digest(), second.portable_digest());
+    let fields = json!({"caption":"{{this_is_data}}"})
+        .as_object()
+        .unwrap()
+        .clone();
+    let result = first.instance(fields, 1).unwrap();
+    assert_eq!(
+        result["spec"]["blocks"][0]["body"],
+        "{{example}} {{this_is_data}}"
+    );
+}

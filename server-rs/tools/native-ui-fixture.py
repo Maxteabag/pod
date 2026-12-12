@@ -35,7 +35,9 @@ def docker(*args):
 
 
 def verify_vm(args):
-    assert __debug__ and socket.gethostname() == args.machine
+    if not __debug__:
+        raise RuntimeError("fixture checks require Python assertions")
+    assert socket.gethostname() == args.machine
     assert Path("/etc/machine-id").read_text().strip() == args.machine_id
     assert Path("/var/run/docker.sock").is_socket()
     assert (
