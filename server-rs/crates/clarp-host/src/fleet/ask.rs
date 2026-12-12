@@ -99,7 +99,7 @@ pub(super) enum Ask {
         session: String,
         answer: Answer<bool>,
     },
-    DeferDecision {
+    DeferDelivery {
         reminders: Vec<crate::pusher::Reminder>,
         order: crate::pusher::Order,
         answer: Answer<()>,
@@ -317,7 +317,7 @@ impl Ask {
             Self::StoredAgent { .. } => "StoredAgent",
             Self::PastLedger { .. } => "PastLedger",
             Self::Remove { .. } => "Remove",
-            Self::DeferDecision { .. } => "DeferDecision",
+            Self::DeferDelivery { .. } => "DeferDelivery",
             Self::TakeReminder { .. } => "TakeReminder",
             Self::ChatNotice { .. } => "ChatNotice",
             Self::ChatRead { .. } => "ChatRead",

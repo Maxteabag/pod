@@ -44,13 +44,13 @@ impl Pending {
 enum Entry {
     Ready(Box<Pending>),
     // Retain the durable key until this chat's lane can actually send.
-    Decision(String),
+    Due(String),
 }
 
 impl Entry {
     fn protected(&self) -> bool {
         match self {
-            Self::Decision(_) => true,
+            Self::Due(_) => true,
             Self::Ready(p) => match &p.job {
                 Job::Request(_) | Job::Read(_) => true,
                 Job::Turn(turn, _) => matches!(turn.event, Event::NeedsYou | Event::Update),
@@ -65,7 +65,7 @@ impl Entry {
                 let count = deliver(works, &next.job, Targets::Android(&next.rows, timers));
                 next.finish(count);
             }
-            Self::Decision(key) => {
+            Self::Due(key) => {
                 let Some(Dispatch::Again(job, ticket)) = reminders::claim(works, key) else {
                     return;
                 };
@@ -140,6 +140,10 @@ pub(super) fn route(
     let mut reads = Reads::default();
     for dispatch in incoming {
         match dispatch {
+            Dispatch::ReadBoundary(read) => {
+                reads.due(&read);
+                let _ = apple.send(Dispatch::ReadBoundary(read));
+            }
             Dispatch::Expiring(key) => {
                 let sender = works.clone();
                 let timers = timers.clone();
@@ -163,7 +167,7 @@ pub(super) fn route(
                     lanes.enqueue(
                         works.clone(),
                         member.record.session.clone(),
-                        Entry::Decision(key),
+                        Entry::Due(key),
                         &timers,
                     );
                 } else {
@@ -271,7 +275,7 @@ mod tests {
     #[test]
     fn a_slow_conversation_cannot_drop_another_decision_or_read() {
         let mut lane = Lane {
-            queue: (0..4).map(|i| Entry::Decision(i.to_string())).collect(),
+            queue: (0..4).map(|i| Entry::Due(i.to_string())).collect(),
             since: Some(Instant::now() - std::time::Duration::from_secs(10)),
         };
         let ready = |job| {

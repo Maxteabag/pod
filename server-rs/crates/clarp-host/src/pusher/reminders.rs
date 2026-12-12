@@ -1,4 +1,4 @@
-//! A queued decision, desk hold or confirmed delivery refusal can outlive
+//! A queued clear, decision, desk hold or confirmed refusal can outlive
 //! the Host. No user text, device token or authorization grant is stored.
 
 use super::{Dispatch, ESCALATE_AFTER, Job, Order, Pusher, Requested, Works, retry, waits};
@@ -10,6 +10,8 @@ use std::time::Duration;
 pub(crate) struct Reminder {
     pub(crate) agent_id: String,
     pub(crate) issued: crate::fleet::chat_cursor::Stamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) clear: Option<super::Read>,
     decision_id: String,
     revision: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -36,6 +38,7 @@ impl Reminder {
                 .issued
                 .clone()
                 .unwrap_or_else(|| crate::fleet::chat_cursor::Stamp::current(asked.order)),
+            clear: None,
             decision_id: asked.decision_id.clone(),
             revision: asked.revision,
             expires_at: asked.expires_at,
@@ -44,6 +47,35 @@ impl Reminder {
             claim_failures: 0,
             escalated: asked.escalated || target.is_none(),
             target,
+        }
+    }
+
+    pub(crate) fn first_clear(
+        read: &super::Read,
+        now: i64,
+        recipient: &clarp_kernel::devices::PushRow,
+    ) -> Self {
+        Self::clear_after(read, now, Duration::ZERO, retry::Ticket::new(recipient, 0))
+    }
+
+    pub(super) fn clear_after(
+        read: &super::Read,
+        now: i64,
+        wait: Duration,
+        target: retry::Ticket,
+    ) -> Self {
+        Self {
+            agent_id: read.agent_id.clone(),
+            issued: crate::fleet::chat_cursor::Stamp::for_clear(read),
+            clear: Some(read.clone()),
+            decision_id: String::new(),
+            revision: 0,
+            expires_at: None,
+            time_sensitive: false,
+            due_ms: now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX)),
+            claim_failures: 0,
+            escalated: false,
+            target: Some(target),
         }
     }
 
@@ -59,6 +91,12 @@ impl Reminder {
         let now = works.clock.now_ms();
         let directory = works.fleet.directory();
         let member = directory.by_id(&self.agent_id)?;
+        if let Some(read) = self.clear {
+            if read.agent_id != self.agent_id || member.record.session != read.session {
+                return None;
+            }
+            return Some(Dispatch::Again(Job::Read(read), self.target?));
+        }
         let view = member.agent.view();
         let artifact = view.books.artifacts.of_decision(&self.decision_id)?;
         let decision = artifact.decision.as_ref()?;
@@ -112,7 +150,7 @@ impl Pusher {
         if pending.is_empty() {
             return;
         }
-        if let Err(why) = app.fleet.defer_decisions(pending, asked.order).await {
+        if let Err(why) = app.fleet.defer_deliveries(pending, asked.order).await {
             app.fleet.unkept("push-reminder", &why.0);
             // Keep the ordinary in-memory fallback and its desk policy.
             asked.escalated = false;

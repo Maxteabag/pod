@@ -223,6 +223,12 @@ pub(super) fn live_rings(rx: mpsc::Receiver<Rung>, works: &Works) {
 /// Revalidate after a slow previous device and on every retry. A session
 /// can be reused by a different agent. A newer read can cover a queued reply.
 fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> bool {
+    if let Job::Read(read) = job {
+        return !directory
+            .cursors
+            .get(&read.agent_id)
+            .is_some_and(|row| row.supersedes(read));
+    }
     let (session, agent_id, event) = match job {
         Job::Turn(done, _)
             if done.unread || matches!(done.event, Event::JobDone | Event::HelperReport) =>

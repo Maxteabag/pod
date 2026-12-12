@@ -306,6 +306,14 @@ impl Pusher {
         let _ = self.tx.send(Dispatch::First(Job::Read(read)));
     }
 
+    /// Update the in-process suppression boundary without sending a
+    /// second copy of the clear already queued by the fleet writer.
+    pub(crate) fn observe_read(&self, read: Read) {
+        if retry::current_epoch(&read) {
+            let _ = self.tx.send(Dispatch::ReadBoundary(read));
+        }
+    }
+
     /// The phone's local unread list may count this chat differently now.
     pub(crate) fn refresh_badge(&self) {
         self.badge_wake.send_modify(|_| {});
@@ -426,6 +434,10 @@ impl Waiting {
                             deliver(&works, &job, Targets::Apple(&escalations, Some(&ticket)));
                             continue;
                         }
+                        Dispatch::ReadBoundary(read) => {
+                            reads.due(&read);
+                            continue;
+                        }
                         Dispatch::First(job) => job,
                         Dispatch::Due(_)
                         | Dispatch::Expiring(_)
@@ -544,7 +556,7 @@ fn escalate_later(
         ..asked.clone()
     };
     let reminder = Reminder::new(&later, works.clock.now_ms(), ESCALATE_AFTER, target.clone());
-    match works.runtime.block_on(works.fleet.defer_decision(reminder, asked.order)) {
+    match works.runtime.block_on(works.fleet.defer_delivery(reminder, asked.order)) {
         Ok(()) => return,
         Err(why) => works.fleet.unkept("push-reminder", &why.0),
     }

@@ -56,6 +56,14 @@ impl Stamp {
         }
     }
 
+    pub(crate) fn for_clear(read: &Read) -> Self {
+        Self {
+            epoch: read.order_epoch.clone(),
+            order: read.order,
+            boot: 0,
+        }
+    }
+
     pub(super) fn on_boot(mut self, boot: u64) -> Self {
         if self.epoch == pusher::order_epoch() {
             self.boot = boot;
@@ -105,6 +113,16 @@ impl Stored {
         self.receipt
             .as_ref()
             .is_some_and(|receipt| receipt.epoch == pusher::order_epoch() && receipt.order >= order)
+    }
+
+    /// Different popup epochs and individual decisions need their own
+    /// dismissal even when the chat counters have already converged.
+    pub(crate) fn supersedes(&self, clear: &Read) -> bool {
+        clear.decision_id.is_empty()
+            && self
+                .receipt
+                .as_ref()
+                .is_some_and(|stamp| stamp.epoch == clear.order_epoch && stamp.order > clear.order)
     }
 
     pub(crate) fn covers_issue(&self, issue: &Stamp) -> bool {
@@ -344,13 +362,23 @@ impl Fleet {
             ..cursor
         };
         let mut writes = Vec::new();
-        let cancelled = self
-            .reminders
-            .read_writes(id, through.as_ref(), &mut writes);
+        let automatic = through.is_some();
         let stamp = through.unwrap_or_else(|| {
             Stamp::current(pusher::observe_order(self.works.clock.as_ref())).on_boot(self.chat_boot)
         });
         let order = stamp.order;
+        let read = Read {
+            order,
+            order_epoch: stamp.epoch.clone(),
+            session: record.session.clone(),
+            agent_id: id.clone(),
+            chat_cursor: Some(after),
+            decision_id: String::new(),
+        };
+        let cancelled = self
+            .reminders
+            .read_writes(&read, automatic.then_some(&stamp), &mut writes);
+        let pending = self.clear_writes(&read, &mut writes)?;
         let row = Stored {
             cursor: after,
             receipt: Some(stamp.clone()),
@@ -378,14 +406,8 @@ impl Fleet {
         order.stamp_boundary(&stamp.epoch, &mut event);
         event["chat_cursor"] = json!(after);
         self.works.hub.publish(event.clone(), self.now_ms());
-        self.works.pusher.read(Read {
-            order,
-            order_epoch: stamp.epoch,
-            session: record.session.clone(),
-            agent_id: id.clone(),
-            chat_cursor: Some(after),
-            decision_id: String::new(),
-        });
+        self.works.pusher.observe_read(read);
+        self.arm_saved(pending);
         Ok(event)
     }
 }
@@ -418,6 +440,28 @@ mod tests {
         row.receipt.as_mut().unwrap().epoch = "prior-process".into();
         assert!(!row.opened_since(order));
         assert!(serde_json::from_value::<Stored>(json!({"latest":1,"read_through":2})).is_err());
+    }
+
+    #[test]
+    fn only_an_older_clear_in_the_same_popup_epoch_can_be_retired_by_a_chat_read() {
+        let mut pending = Read {
+            order: pusher::Order::new(400, 3),
+            order_epoch: pusher::order_epoch().into(),
+            ..Read::default()
+        };
+        let row = Stored {
+            receipt: Some(Stamp::current(pusher::Order::new(400, 4)).on_boot(3)),
+            ..Stored::default()
+        };
+        assert!(row.supersedes(&pending));
+        pending.decision_id = "another-card".into();
+        assert!(!row.supersedes(&pending));
+        pending.decision_id.clear();
+        pending.order_epoch = "an-earlier-process".into();
+        assert!(!row.supersedes(&pending));
+        pending.order_epoch = pusher::order_epoch().into();
+        pending.order = pusher::Order::new(400, 4);
+        assert!(!row.supersedes(&pending));
     }
 
     #[test]
