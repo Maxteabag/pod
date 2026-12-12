@@ -658,3 +658,44 @@ async fn stale_foreign_host_assignments_and_stops_cannot_enter_this_organization
         .await;
     assert!(!envelope.to_string().contains("foreign-marker"));
 }
+
+#[tokio::test]
+async fn shared_configuration_does_not_publish_personal_skills_or_grant_desk_consent() {
+    let org = Org::new();
+    org.state
+        .db
+        .with_conn(|c| {
+            c.execute(
+                "INSERT INTO skills(id,name,version,scope,content,sha256,created_at)
+             VALUES ('personal-marker','private','1','personal:'||?1,'private', 'invalid',1)",
+                [&org.id],
+            )?;
+            c.execute(
+                "INSERT INTO front_desks(id,group_id,owner_user_id,accepted)
+             SELECT 'help',group_id,user_id,0 FROM group_members WHERE user_id=?1",
+                [&org.id],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let p = org.select(json!({"frameworks":["iso_27001"]})).await;
+    assert!(!p.to_string().contains("personal-marker"));
+    let owner = row(&p, "front_desks.help.owner");
+    assert_eq!(owner["status"], "warning");
+    assert!(owner["remediation_action"].is_null());
+    org.state
+        .db
+        .with_conn(|c| {
+            c.execute("UPDATE front_desks SET accepted=1 WHERE id='help'", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let report = org
+        .request(&org.token, "audit", Value::Null, None, 200)
+        .await;
+    assert_eq!(
+        row(&report["payload"], "front_desks.help.owner")["status"],
+        "compliant"
+    );
+    assert!(!report.to_string().contains("personal-marker"));
+}
