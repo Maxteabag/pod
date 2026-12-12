@@ -27,11 +27,63 @@ const REPORT_CACHE_CAP: usize = 16;
 
 type CachedReportBody = (Vec<MessageBlock>, Vec<String>);
 
+/// Parsed blocks can be shared when their text is equal. An interactive
+/// page also depends on which submission, policy and Host it represents.
+#[derive(PartialEq)]
+struct FormContext {
+    version: Value,
+    interactive: bool,
+    origins: Vec<String>,
+    session: String,
+    owner: String,
+    events: bool,
+}
+
+impl FormContext {
+    fn from_row(row: &Value, owner: String, events: bool) -> Self {
+        Self {
+            version: row.get("version").cloned().unwrap_or_default(),
+            interactive: !clarp_presenter::artifacts::is_report(row),
+            origins: row.get("connect_origins")
+                .map(crate::form_server::validated_origins).unwrap_or_default(),
+            session: row.get("session").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            owner,
+            events,
+        }
+    }
+}
+
+#[derive(PartialEq)]
+struct MountedReport {
+    displayed: ReportFingerprint,
+    form: Option<FormContext>,
+    converted: bool,
+}
+
+/// Compare the borrowed raw page before converting or allocating its text.
+/// A header-only grant or version change still refreshes the mounted page.
+fn form_context(app: &App, id: &str, mounted: bool) -> (Option<FormContext>, bool) {
+    let engine = app.engine.borrow();
+    let Some(row) = engine.artifact_row(id) else { return (None, false) };
+    if row.get("type").and_then(Value::as_str) != Some("html_form") { return (None, false); }
+    let context = FormContext::from_row(&row, engine.form_event_origin(), engine.form_events_supported());
+    let unchanged = mounted && LAST_REPORT.with(|last| {
+        let last = last.borrow();
+        let Some(last) = last.as_ref() else { return false };
+        let saved = &last.displayed;
+        last.converted && last.form.as_ref() == Some(&context) && saved.id == id
+            && row.get("title").and_then(Value::as_str) == Some(saved.title.as_str())
+            && row.get("summary").and_then(Value::as_str) == Some(saved.summary.as_str())
+            && row.get("content").and_then(Value::as_str) == Some(saved.raw_source.as_str())
+    });
+    (Some(context), unchanged)
+}
+
 thread_local! {
     static REPORT: RefCell<String> = const { RefCell::new(String::new()) };
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
     static ARMED_DELETE: RefCell<Option<String>> = const { RefCell::new(None) };
-    static LAST_REPORT: RefCell<Option<Rc<ReportFingerprint>>> = const { RefCell::new(None) };
+    static LAST_REPORT: RefCell<Option<Rc<MountedReport>>> = const { RefCell::new(None) };
     static REPORT_BLOCKS_CACHE: RefCell<crate::model_sync::LruCache<ReportCacheKey, CachedReportBody>> =
         RefCell::new(crate::model_sync::LruCache::new(REPORT_CACHE_CAP));
     static REPORT_LINKS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -343,6 +395,10 @@ fn show_report(app: &App, window: &AppWindow) {
     if !report_body_in(app, window, &id) {
         return;
     }
+    let panel = window.global::<crate::ArtifactPanelBridge>();
+    let mounted = panel.get_open() && panel.get_mode() == "report";
+    let (form, unchanged) = form_context(app, &id, mounted);
+    if unchanged { return; }
     let mut report = crate::artifacts_view::detail(app, &id)
         .or_else(|| crate::artifacts_view::html_report(app, &id))
         .or_else(|| app.engine.borrow().report_for_artifact(&id))
@@ -374,11 +430,13 @@ fn show_report(app: &App, window: &AppWindow) {
         raw_source,
         body,
     };
-    let panel_open = window.global::<crate::ArtifactPanelBridge>().get_open();
-    if panel_open && LAST_REPORT.with(|r| r.borrow().as_deref() == Some(&fingerprint)) {
+    let converted = json::boolean(&report, "converted");
+    let rendered = MountedReport { displayed: fingerprint, form, converted };
+    if mounted && LAST_REPORT.with(|r| r.borrow().as_deref() == Some(&rendered)) {
         return;
     }
-    let convert_html = html_flag && !json::boolean(&report, "converted");
+    let fingerprint = &rendered.displayed;
+    let convert_html = html_flag && !converted;
     let cache_key = report_cache_key(&id, convert_html, &fingerprint.body);
     let (blocks, found) = REPORT_BLOCKS_CACHE
         .with(|cache| cache.borrow_mut().get_cloned(&cache_key))
@@ -427,8 +485,8 @@ fn show_report(app: &App, window: &AppWindow) {
     if report.get_kind() != kind.as_str() {
         report.set_kind(kind.clone().into());
     }
-    let fingerprint = Rc::new(fingerprint);
-    LAST_REPORT.with(|r| *r.borrow_mut() = Some(Rc::clone(&fingerprint)));
+    let mounted = Rc::new(rendered);
+    LAST_REPORT.with(|r| *r.borrow_mut() = Some(Rc::clone(&mounted)));
     crate::artifact_panel::show_report(
         app,
         window,
@@ -440,7 +498,7 @@ fn show_report(app: &App, window: &AppWindow) {
         html,
         link_count,
         blocks_model,
-        &fingerprint.raw_source,
+        &mounted.displayed.raw_source,
     );
 }
 
@@ -496,4 +554,34 @@ fn report_body_in(app: &App, window: &AppWindow, id: &str) -> bool {
         "",
     );
     false
+}
+
+#[cfg(test)]
+mod report_identity_tests {
+    use super::FormContext;
+    use serde_json::json;
+
+    #[test]
+    fn identical_html_can_have_a_different_owner_version_or_bridge() {
+        let row = json!({
+            "session":"agent", "version":"one", "type":"html_form", "content":"<p>Same</p>",
+            "connect_origins":["https://one.example.org"],
+            "answer_schema": {"properties": {"field": {"type":"string"}}}
+        });
+        let form = FormContext::from_row(&row, "first".to_owned(), true);
+        assert!(form == FormContext::from_row(&row, "first".to_owned(), true));
+        assert!(form != FormContext::from_row(&row, "second".to_owned(), true));
+        assert!(form != FormContext::from_row(&row, "first".to_owned(), false));
+        for (field, value) in [
+            ("version", json!("two")),
+            ("session", json!("other")),
+            ("connect_origins", json!(["https://two.example.org"])),
+            ("answer_schema", json!({"properties":{}})),
+            ("read_only", json!(true)),
+        ] {
+            let mut changed = row.clone();
+            changed[field] = value;
+            assert!(form != FormContext::from_row(&changed, "first".to_owned(), true), "{field}");
+        }
+    }
 }

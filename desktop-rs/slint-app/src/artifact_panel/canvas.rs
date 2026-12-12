@@ -330,14 +330,7 @@ fn export_dir() -> PathBuf {
 pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str) {
     let bridge = window.global::<ArtifactPanelBridge>();
     let title = bridge.get_title().to_string();
-    let raw = {
-        let draft = CURRENT_DRAFT_TEXT.with(|d| d.borrow().clone());
-        if !draft.is_empty() {
-            draft
-        } else {
-            bridge.get_copy_text().to_string()
-        }
-    };
+    let raw = bridge.get_export_text().to_string();
     match action {
         "copy" => {
             if !raw.is_empty() {

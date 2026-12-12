@@ -128,15 +128,19 @@ pub(super) fn find_artifact(app: &App, id: &str) -> Option<Value> {
 }
 
 pub(crate) fn open_artifact_item(app: &App, window: &AppWindow, id: &str) {
-    let Some(artifact) = find_artifact(app, id) else { return };
-    // The report viewer resolves the current body, hydration and policy on
-    // open. Avoid projecting a second, throwaway report just to pick a route.
-    let has_detail = !id.is_empty() && clarp_presenter::artifacts::has_artifact_detail(&artifact);
-    match panel_route_for_artifact(&artifact, has_detail) {
+    let route = {
+        let engine = app.engine.borrow();
+        let Some(artifact) = engine.artifact_row(id) else { return };
+        let has_detail = clarp_presenter::artifacts::has_artifact_detail(&artifact);
+        panel_route_for_artifact(&artifact, has_detail)
+    };
+    match route {
         PanelRoute::Pdf => open_pdf(app, window, id),
         PanelRoute::ImageFile => open_image_file(app, window, id),
         PanelRoute::Report => crate::updates_view::open_report(app, window, id),
-        PanelRoute::Summary => show_inline_summary(app, window, &artifact),
+        PanelRoute::Summary => {
+            if let Some(row) = find_artifact(app, id) { show_inline_summary(app, window, &row); }
+        }
     }
 }
 
@@ -180,21 +184,17 @@ pub fn show_report(
     if !is_message {
         CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     }
-    let artifact = (!artifact_id.is_empty())
-        .then(|| find_artifact(app, artifact_id))
-        .flatten();
-    let is_read_only = html
-        || artifact.as_ref().is_some_and(|a| {
+    let (is_read_only, network_access_info) = {
+        let engine = app.engine.borrow();
+        let artifact = engine.artifact_row(artifact_id);
+        let read_only = html || artifact.as_ref().is_some_and(|a| {
             clarp_presenter::artifacts::is_report(a)
                 || a.get("type").and_then(Value::as_str) == Some("html_form")
         });
-    let network_access_info = artifact
-        .as_ref()
-        .and_then(|a| a.get("connect_origins"))
-        .map(crate::form_server::validated_origins)
-        .filter(|origins| !origins.is_empty())
-        .map(|origins| origins.join(", "))
-        .unwrap_or_default();
+        let origins = artifact.as_ref().and_then(|a| a.get("connect_origins"))
+            .map(crate::form_server::validated_origins).unwrap_or_default();
+        (read_only, origins.join(", "))
+    };
     let badge = if !kind.is_empty() {
         kind.to_ascii_uppercase()
     } else if html {
@@ -347,6 +347,7 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
     let Some(raw) = crate::select_text::message_text(app, pane_id, message_id) else {
         return;
     };
+    crate::updates_view::clear_current_report();
     let title = app.engine.borrow().chat_name(&session);
     let blocks: Vec<MessageBlock> = crate::view::coalesce_plain_prose(
         clarp_engine::blocks::blocks(&raw)

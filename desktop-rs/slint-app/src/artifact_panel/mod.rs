@@ -442,6 +442,11 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     let open = bridge.get_open();
     let is_report_mode = bridge.get_mode() == "report";
+    let on_preview_tab =
+        bridge.get_aux_tab() == "canvas" && bridge.get_tab() == "preview" && !bridge.get_editing();
+    if !open || !is_report_mode || !on_preview_tab {
+        reader::reset(&bridge);
+    }
     let is_html = CURRENT_IS_HTML.with(|h| h.get());
     let artifact_id = CURRENT_ID.with(|c| c.borrow().clone());
     let enabled = clarp_core::prefs::in_panel_webview_enabled(app.engine.borrow().settings());
@@ -458,8 +463,6 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
         return;
     }
 
-    let on_preview_tab =
-        bridge.get_aux_tab() == "canvas" && bridge.get_tab() == "preview" && !bridge.get_editing();
     let overlay = app.overlay.borrow().clone();
     let covered = panel_webview::is_covered(
         &overlay,
@@ -483,6 +486,7 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
         MountOutcome::Hidden | MountOutcome::TornDown => (false, ""),
         MountOutcome::Fallback(hint) => (false, hint),
     };
+    if next_active { reader::reset(&bridge); }
     if bridge.get_webview_active() != next_active {
         bridge.set_webview_active(next_active);
     }

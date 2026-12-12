@@ -430,6 +430,14 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
         crate::platform::keyboard::sync_clipboard_for_paste(window.window());
     }
     let Some(chord) = keymap::chord(text, control, alt, shift) else { return false };
+    // While editing a report query the field owns movement, deletion,
+    // digits, Enter and Escape. Do not open an adjacent artifact instead.
+    let panel = window.global::<crate::ArtifactPanelBridge>();
+    if panel.get_reader_active() && panel.get_reader_typing() && !app.switcher.borrow().open
+        && chord != "Ctrl+F"
+    {
+        return false;
+    }
     // Cmd+C, Cmd+V, Cmd+Q... on a Mac are the text field's and the system's.
     if crate::platform::keyboard::left_to_the_system(&chord, held) {
         return false;
