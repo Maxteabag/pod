@@ -546,3 +546,75 @@ def clear_restart(binary, root, owner, relay):
                   "only the newest read survives, with the rotated registration")
             check(sum(data.get("kind") == "read" for _,_,data,_ in fcm.calls.events), 4,
                   "two original attempts and two recovered clears")
+
+
+def deleted_clear(binary, root, owner, relay):
+    """A refused clear has its own identity even after the original chat is deleted."""
+    import sqlite3
+    from unread_push_loopback import assert_cursor, launch
+    path = root / "data" / "fleet.db"
+
+    def pending():
+        with contextlib.closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True)) as db:
+            return db.execute("SELECT key,value FROM kv WHERE tbl='push-clear'").fetchall()
+
+    with Fcm(relay) as fcm:
+        with launch(binary, root, owner, relay) as host, contextlib.closing(Stream(host)) as live:
+            keys = [host.pair(n) for n in ("Desktop", "Phone", "Android")]
+            desk, phone, tablet = [Client(host.port, key) for key in keys]
+            token, apple = "android-deletion-token", grant(relay, "a"*64, 1)
+            fcm.register(tablet, token)
+            phone.register("a"*64, apple)
+            def new_chat():
+                return host.request("/agents", {"backend":"scripted", "name":"Lotus"})["session"]
+            session = new_chat()
+            first = desk.notice(live, session, "old-owner")
+            relay.accepted_for(apple, "notification_id", first["notification_id"])
+            fcm.wait(token, first)
+            relay.configure(apple, "read", (200, 503, "ServiceUnavailable", None))
+            fcm.configure(token, "read", (429, 900))
+            read = desk.mark(session, agent_id=first["agent_id"], if_latest=1)
+            relay.requests.wait(lambda r:r[1] == apple and r[4] == 503, "refused APNs clear")
+            fcm.wait(token, read, 429)
+            horizon = time.monotonic()+30
+            while time.monotonic() < horizon:
+                rows = pending()
+                if len(rows) == 2 and all(json.loads(value)["target"]["attempt"] == 1 for _, value in rows):
+                    break
+                time.sleep(.05)
+            require(len(rows)==2 and all(json.loads(value)["target"]["attempt"] == 1 for _,value in rows),
+                    "refused clears were not durable")
+            host.request("/agents/" + session, method="DELETE")
+            check(new_chat(), session, "replacement name")
+            replacement = desk.notice(live, session, "new-owner")
+            require(replacement["agent_id"] != first["agent_id"], "new owner required")
+            relay.accepted_for(apple,"notification_id",replacement["notification_id"])
+            fcm.wait(token, replacement)
+        # Advance only the two confirmed refusal timers in the stopped fixture.
+        check(len(pending()),2,"deletion discarded an outstanding read")
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            for key, value in pending():
+                item=json.loads(value)
+                check(item["agent_id"], first["agent_id"], "clear owner changed on disk")
+                item["due_ms"]=1
+                db.execute("UPDATE kv SET value=? WHERE tbl='push-clear' AND key=?", (json.dumps(item).encode(), key))
+            db.commit()
+        with launch(binary, root, owner, relay) as host, contextlib.closing(Stream(host)) as live:
+            # New alerts in the same addressable chat must not be dismissed.
+            barrier = host.notice(live, session, "delivery-barrier")
+            relay.accepted_for(apple, "notification_id", barrier["notification_id"])
+            fcm.wait(token, barrier)
+            old = first["agent_id"]
+            clears = [item["payload"] for t,item in relay.accepted.events
+                      if t == apple and item["payload"].get("kind") == "read"]
+            android = [frame for _,t,frame,status in fcm.calls.events
+                       if t == token and frame.get("kind") == "read" and status == 200]
+            emit("deleted-clear", apple=len(clears), android=len(android), pending=len(pending()),
+                 new_unread=host.row(session)["chat_cursor"]["latest"])
+            check((len(clears),len(android)), (1,1), "the two phones still need the original clear")
+            for delivered in clears + android:
+                check(delivered["agent_id"],old,"old agent only")
+                check(delivered["order_epoch"],read["order_epoch"],"original epoch only")
+            assert_cursor(host.row(session),2,0)
+            check(len(pending()),0,"orphaned clear")
+            relay.check_unique()
