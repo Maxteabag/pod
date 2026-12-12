@@ -634,7 +634,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--race", choices=("archive", "claims", "epochs", "helpers", "handoff", "portrait",
-                                            "actions", "covered", "exchange", "cold-card", "generations", "atomic-read", "clear-restart"),
+                                            "actions", "covered", "exchange", "cold-card", "generations", "atomic-read", "clear-restart", "android-clear"),
                         help="Run one isolated dispatch regression")
     parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--multi-host", action="store_true", help="Pair one simulated phone to two Hosts")
@@ -711,12 +711,12 @@ def run_once(args, binary):
             if args.race:
                 from unread_push_delays import (archive_recovery, epoch_retries, helper_snooze, store_recovery,
                                                 covered_refusal, cold_card, intervening_restarts, read_transaction, clear_restart)
-                from unread_push_fcm import exchange_race, portrait_budget, transport_handoff
+                from unread_push_fcm import clear_restart as android_clear, exchange_race, portrait_budget, transport_handoff
                 from unread_push_clients import notification_actions
                 races = {"exchange": exchange_race, "covered": covered_refusal, "cold-card": cold_card,
                          "actions": notification_actions, "generations": intervening_restarts,
                          "archive": archive_recovery, "epochs": epoch_retries, "claims": store_recovery,
-                         "atomic-read": read_transaction, "clear-restart": clear_restart,
+                         "atomic-read": read_transaction, "clear-restart": clear_restart, "android-clear": android_clear,
                          "helpers": helper_snooze, "portrait": portrait_budget, "handoff": transport_handoff}
                 return races[args.race](binary, root, owner, relay)
             if args.queue_restart:

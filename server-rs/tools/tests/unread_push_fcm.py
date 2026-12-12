@@ -483,3 +483,59 @@ def exchange_race(binary, root, owner, relay):
              after_revocation=stale, after_snooze=slept, exchanges=fcm.exchanges)
         check(rotation, [True, True], "rotation during initial exchange and refresh")
         check((covered, withdrew, stale, slept), (0, 0, 0, 0), "eligibility changed during token exchange")
+
+
+def clear_restart(binary, root, owner, relay):
+    """A newer read overtakes a refused clear on an Android lane held across a crash."""
+    import sqlite3
+    from unread_push_loopback import launch
+    with Fcm(relay) as fcm:
+        left, right, moved, joined = [f"badge-android-{i}-token" for i in range(4)]
+        release = threading.Event()
+        try:
+            with launch(binary, root, owner, relay) as host, contextlib.closing(Stream(host)) as live:
+                keys = [host.pair(n) for n in ("Desktop", "Phone", "Tablet")]
+                desk, phone, tablet = [Client(host.port, key) for key in keys]
+                fcm.register(phone, left)
+                fcm.register(tablet, right)
+                name = host.request("/agents", {"backend":"scripted","name":"Orchid"})["session"]
+                event = desk.notice(live, name, "before-android-stall")
+                for token in (left, right):
+                    fcm.wait(token, event)
+                fcm.configure(left, "read", (429, 12))
+                fcm.configure(right, "read", (0, release))
+                first = desk.mark(name, agent_id=event["agent_id"], if_latest=1)
+                fcm.wait(left, first, 429)
+                fcm.wait(right, first, 0)
+                second = desk.notice(live, name, "queued-on-android")
+                queued = desk.mark(name, agent_id=second["agent_id"], if_latest=2)
+                fcm.register(tablet, moved)
+                fcm.register(Client(host.port, host.pair("Unrelated registration")), joined)
+                with contextlib.closing(sqlite3.connect((root / "data" / "fleet.db").as_uri()+"?mode=ro",
+                                                       uri=True)) as db:
+                    rows = db.execute("SELECT value FROM kv WHERE tbl='push-clear'").fetchall()
+                    for data, in rows:
+                        require(not any(t.encode() in data for t in (left,right,moved,joined)), "stored FCM token")
+        finally:
+            release.set()
+        with launch(binary, root, owner, relay) as host, contextlib.closing(Stream(host)) as live:
+            desk = Client(host.port, keys[0])
+            check(desk.row(name)["chat_cursor"], {"latest":2, "read_through":2}, "restored cursor")
+            if rows:
+                for token in (left, moved):
+                    data = fcm.wait(token, queued)[2]
+                    check(json.loads(data["chat_cursor"]), queued["chat_cursor"], "same restored position")
+            end = desk.notice(live, name, "android-restarted")
+            for token in (left, moved, joined):
+                fcm.wait(token, end)
+            cleared = [(token, data["read_through_seq"]) for _,token,data,status in fcm.calls.events
+                       if data.get("kind") == "read" and status == 200]
+            emit("android-clear-restart", pending=len(rows), recovered=len(cleared),
+                 old_attempts=sum(data.get("read_through_seq")==str(first["read_through_seq"])
+                                  for _,_,data,_ in fcm.calls.events),
+                 excluded_joiner=not any(token == joined for token, _ in cleared))
+            check(len(rows), 2, "one clear per original recipient")
+            check(sorted(cleared), [(token,str(queued["read_through_seq"])) for token in (left,moved)],
+                  "only the newest read survives, with the rotated registration")
+            check(sum(data.get("kind") == "read" for _,_,data,_ in fcm.calls.events), 4,
+                  "two original attempts and two recovered clears")

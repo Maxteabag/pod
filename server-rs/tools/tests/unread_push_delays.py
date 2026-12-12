@@ -377,7 +377,7 @@ def read_transaction(binary, root, owner, relay):
             def rows():
                 return db.execute("""
                     SELECT tbl, key, value FROM kv WHERE (tbl='setting' AND key='focus')
-                    OR (tbl='chat-cursor' AND key=?) OR tbl='push-reminder' ORDER BY tbl,key
+                    OR (tbl='chat-cursor' AND key=?) OR tbl IN ('push-reminder','push-clear') ORDER BY tbl,key
                     """, (agent,)).fetchall()
 
             original = rows()
