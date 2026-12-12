@@ -198,3 +198,7 @@ The driver checks the updated value in the window, invokes a local
 action, promotes the layout, creates another instance, shares it, and
 fetches and instantiates it through a second member's Host. A final
 race submits eight edits against one revision and expects one winner.
+In the Slint run a second canvas opens a scheduled reading. The driver
+checks for one generator invocation while visible, none during another
+five-second interval after closing and no new revision on an unchanged
+manual refresh.
