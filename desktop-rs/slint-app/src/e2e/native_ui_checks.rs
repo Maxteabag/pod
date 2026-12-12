@@ -246,8 +246,41 @@ pub(super) fn run(out: String) {
             }),
         ),
         preserved(1),
+        button("Ask lab"),
+        (
+            "inspect prompt",
+            Box::new(|_, window, _| {
+                let bridge = window.global::<NativeBridge>();
+                check(
+                    bridge.get_recipient().contains("native-lab")
+                        && bridge.get_prompt() == "Inspect the current reading before responding.",
+                    "show the destination and complete prompt before sending",
+                );
+                check(
+                    posts("/send").is_empty(),
+                    "a button label alone never sends a prompt",
+                );
+                true
+            }),
+        ),
         push(2, "artifact_updated"),
         preserved(2),
+        (
+            "stale prompt",
+            Box::new(|_, window, _| {
+                let bridge = window.global::<NativeBridge>();
+                check(
+                    bridge.get_prompt().is_empty(),
+                    "a newer revision retires stale consent",
+                );
+                bridge.invoke_answer_send(true);
+                check(
+                    posts("/send").is_empty(),
+                    "an expired prompt cannot be sent",
+                );
+                true
+            }),
+        ),
         push(3, "artifact-updated"),
         preserved(3),
         (

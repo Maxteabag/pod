@@ -1343,7 +1343,9 @@ def native_spec(revision):
                         {"type": "table", "id": "nodes", "headers": ["Zone", "Load"], "dense": True,
                          "sortable": True, "filterable": True, "rows": [["West", 10], ["West", 2], ["East", 3]]},
                         {"type": "buttons", "items": [{"label": "Probe node", "style": "primary",
-                            "action": {"type": "action", "id": "probe", "payload": {"node": 2}}}]},
+                            "action": {"type": "action", "id": "probe", "payload": {"node": 2}}},
+                            {"label": "Ask lab", "action": {"type": "send_agent", "session": "native-lab",
+                             "text": "Inspect the current reading before responding."}}]},
                         {"type": "diff", "body": "-timeout = 5\n+timeout = 10"},
                         {"type": "code", "body": "node_status(2)"}]}]}]}]}
 
