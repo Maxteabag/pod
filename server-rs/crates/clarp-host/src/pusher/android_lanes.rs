@@ -1,21 +1,37 @@
 //! Per-conversation FCM ordering. A slow Google response never owns the APNs
 //! sender. Under pressure older replies are dropped before a waiting decision.
-use super::{Counted, Dispatch, Event, Job, Rang, Targets, Works, deliver, reminders};
+use super::{
+    Counted, Dispatch, Event, Job, Rang, Reads, Targets, Works, deliver, reminders, retry,
+};
+use retry::Ticket;
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 use tokio::sync::oneshot;
 
-struct Pending {
+pub(super) struct Pending {
     job: Job,
-    rows: Vec<(String, String)>,
-    ticket: Option<super::retry::Ticket>,
+    rows: Vec<Ticket>,
     rang: Rang,
     told: Option<oneshot::Sender<Rang>>,
 }
 
 impl Pending {
+    pub(super) fn counted(
+        job: Job,
+        rows: Vec<Ticket>,
+        rang: Rang,
+        told: Option<oneshot::Sender<Rang>>,
+    ) -> Self {
+        Self {
+            job,
+            rows,
+            rang,
+            told,
+        }
+    }
+
     fn finish(mut self, android: Counted) {
         let total = self.rang.alert.get_or_insert_with(Counted::default);
         total.merge(android);
@@ -46,28 +62,18 @@ impl Entry {
     fn send(self, works: &Works, timers: &mpsc::Sender<Dispatch>) {
         match self {
             Self::Ready(next) => {
-                let count = deliver(
-                    works,
-                    &next.job,
-                    Targets::Android(&next.rows, timers, next.ticket.as_ref()),
-                );
+                let count = deliver(works, &next.job, Targets::Android(&next.rows, timers));
                 next.finish(count);
             }
             Self::Decision(key) => {
                 let Some(Dispatch::Again(job, ticket)) = reminders::claim(works, key) else {
                     return;
                 };
-                let rows: Vec<_> = works
-                    .fleet
-                    .directory()
-                    .push
-                    .active()
-                    .filter(|row| ticket.targets(row))
-                    .map(|row| (row.token.clone(), row.principal.clone()))
-                    .collect();
-                if !rows.is_empty() && works.android.configured() {
-                    deliver(works, &job, Targets::Android(&rows, timers, Some(&ticket)));
-                }
+                deliver(
+                    works,
+                    &job,
+                    Targets::Android(std::slice::from_ref(&ticket), timers),
+                );
             }
         }
     }
@@ -103,20 +109,94 @@ impl Lane {
     }
 }
 
+/// The counted account message and fallback ring must wait for their
+/// Apple results. Normal chat work can enter the Android lane immediately.
+pub(super) fn independent(job: &Job) -> bool {
+    matches!(job, Job::Turn(_, None) | Job::Read(_))
+}
+
+pub(super) fn targets(works: &Works) -> Vec<Ticket> {
+    if !works.android.configured() {
+        return Vec::new();
+    }
+    let directory = works.fleet.directory();
+    directory
+        .push
+        .active()
+        .filter(|r| r.provider == "fcm" && directory.can_receive(&r.principal))
+        .map(|r| Ticket::new(r, 0))
+        .collect()
+}
+
+/// Route Android jobs before any blocking Apple I/O. All jobs for one
+/// Android conversation still share one FIFO, including durable claims.
+pub(super) fn route(
+    works: Arc<Works>,
+    incoming: mpsc::Receiver<Dispatch>,
+    apple: mpsc::Sender<Dispatch>,
+    timers: mpsc::Sender<Dispatch>,
+) {
+    let mut lanes = Lanes::default();
+    let mut reads = Reads::default();
+    for dispatch in incoming {
+        match dispatch {
+            Dispatch::AndroidDue { key, agent_id } => {
+                let directory = works.fleet.directory();
+                if let Some(member) = directory.by_id(&agent_id) {
+                    lanes.enqueue(
+                        works.clone(),
+                        member.record.session.clone(),
+                        Entry::Decision(key),
+                        &timers,
+                    );
+                } else {
+                    let _ = reminders::claim(&works, key);
+                }
+            }
+            Dispatch::AndroidReady(pending) => lanes.submit(works.clone(), pending, &timers),
+            Dispatch::Again(job, ticket) if ticket.android() => {
+                if retry::relevant(&job, &reads, &works) {
+                    let pending = Pending::counted(job, vec![ticket], Rang::default(), None);
+                    lanes.submit(works.clone(), Box::new(pending), &timers);
+                }
+            }
+            Dispatch::First(job) if independent(&job) => {
+                if let Job::Read(read) = &job
+                    && retry::current_epoch(read)
+                    && !reads.due(read)
+                {
+                    continue;
+                }
+                let rows = targets(&works);
+                if !rows.is_empty() {
+                    let copy = match &job {
+                        Job::Turn(done, _) => Job::Turn(done.clone(), None),
+                        Job::Read(read) => Job::Read(read.clone()),
+                        _ => unreachable!(),
+                    };
+                    let pending = Pending::counted(copy, rows, Rang::default(), None);
+                    lanes.submit(works.clone(), Box::new(pending), &timers);
+                }
+                let _ = apple.send(Dispatch::First(job));
+            }
+            other => {
+                let _ = apple.send(other);
+            }
+        }
+    }
+}
+
 #[derive(Default)]
-pub(super) struct Lanes(HashMap<String, Weak<Mutex<Lane>>>);
+struct Lanes(HashMap<String, Weak<Mutex<Lane>>>);
 
 impl Lanes {
-    pub(super) fn submit(
+    fn submit(
         &mut self,
         works: Arc<Works>,
-        job: Job,
-        targets: (Vec<(String, String)>, Option<super::retry::Ticket>),
-        rang: Rang,
-        told: Option<oneshot::Sender<Rang>>,
-        timers: &std::sync::mpsc::Sender<super::Dispatch>,
+        pending: Box<Pending>,
+        timers: &mpsc::Sender<Dispatch>,
     ) {
-        let session = match &job {
+        let session = match &pending.job {
             Job::Turn(t, _) => &t.session,
             Job::Request(r) => &r.session,
             Job::Ring(r, _) => &r.ring.session,
@@ -124,24 +204,7 @@ impl Lanes {
             Job::BadgeWake => return,
         }
         .clone();
-        let pending = Pending {
-            job,
-            rows: targets.0,
-            ticket: targets.1,
-            rang,
-            told,
-        };
-        self.enqueue(works, session, Entry::Ready(Box::new(pending)), timers);
-    }
-
-    pub(super) fn due(
-        &mut self,
-        works: Arc<Works>,
-        session: String,
-        key: String,
-        timers: &mpsc::Sender<Dispatch>,
-    ) {
-        self.enqueue(works, session, Entry::Decision(key), timers);
+        self.enqueue(works, session, Entry::Ready(pending), timers);
     }
 
     fn enqueue(
@@ -198,7 +261,6 @@ mod tests {
             Entry::Ready(Box::new(Pending {
                 job,
                 rows: Vec::new(),
-                ticket: None,
                 rang: Rang::default(),
                 told: None,
             }))

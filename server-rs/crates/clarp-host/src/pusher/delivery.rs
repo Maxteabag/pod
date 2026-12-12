@@ -224,7 +224,9 @@ pub(super) fn live_rings(rx: mpsc::Receiver<Rung>, works: &Works) {
 /// can be reused by a different agent. A newer read can cover a queued reply.
 fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> bool {
     let (session, agent_id, event) = match job {
-        Job::Turn(done, _) if done.unread || done.event == Event::JobDone => {
+        Job::Turn(done, _)
+            if done.unread || matches!(done.event, Event::JobDone | Event::HelperReport) =>
+        {
             let covered = done
                 .extra
                 .get("chat_cursor")
@@ -290,12 +292,26 @@ fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> b
 #[derive(Clone, Copy)]
 pub(super) enum Targets<'a> {
     Apple(&'a mpsc::Sender<Dispatch>, Option<&'a retry::Ticket>),
-    Android(
-        &'a [(String, String)],
-        &'a mpsc::Sender<Dispatch>,
-        Option<&'a retry::Ticket>,
-    ),
+    Android(&'a [retry::Ticket], &'a mpsc::Sender<Dispatch>),
     Live(&'a [String]),
+}
+
+impl<'a> Targets<'a> {
+    /// The per-phone attempt travels with an Android registration even
+    /// if its address changes while this conversation was queued.
+    fn retry_for(
+        self,
+        row: &PushRow,
+    ) -> Option<(&'a mpsc::Sender<Dispatch>, Option<&'a retry::Ticket>)> {
+        match self {
+            Self::Apple(timers, prior) => Some((timers, prior)),
+            Self::Android(tickets, timers) => tickets
+                .iter()
+                .find(|ticket| ticket.targets(row))
+                .map(|ticket| (timers, Some(ticket))),
+            Self::Live(_) => None,
+        }
+    }
 }
 
 pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted {
@@ -402,13 +418,8 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
                     && row.provider != "fcm"
                     && (!matches!(job, Job::BadgeWake | Job::Read(_)) || row.platform == "ios")
             }
-            Targets::Android(named, _, ticket) => {
-                android
-                    && ticket.is_none_or(|t| t.targets(row))
-                    && row.provider == "fcm"
-                    && named
-                        .iter()
-                        .any(|(t, o)| t == &row.token && o == &row.principal)
+            Targets::Android(named, _) => {
+                android && row.provider == "fcm" && named.iter().any(|ticket| ticket.targets(row))
             }
             Targets::Live(named) => android && row.provider == "fcm" && named.contains(&row.token),
         })
@@ -426,13 +437,10 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         // A registration may change behind a slow send to a different phone.
         // Use the current address for this pairing, never the new owner of
         // its old token. A live ring has a separate frozen target list.
+        let recipient = retry::Ticket::new(original, 0);
         let Some(row) = current.push.active().find(|row| {
-            row.principal == original.principal
-                && row.provider == original.provider
-                && row.environment == original.environment
-                && row.platform == original.platform
-                && (row.token == original.token
-                    || (!original.principal.is_empty() && !matches!(targets, Targets::Live(_))))
+            recipient.targets(row)
+                && (row.token == original.token || !matches!(targets, Targets::Live(_)))
         }) else {
             continue;
         };
@@ -449,11 +457,8 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             // Re-arm only the unsent recipient. Escalating to everyone here
             // would give an already successful phone the same card twice.
             if let Job::Request(asked) = job {
-                let (timers, prior) = match targets {
-                    Targets::Apple(timers, prior) | Targets::Android(_, timers, prior) => {
-                        (timers, prior)
-                    }
-                    Targets::Live(_) => continue,
+                let Some((timers, prior)) = targets.retry_for(row) else {
+                    continue;
                 };
                 let target = prior.cloned().unwrap_or_else(|| retry::Ticket::new(row, 0));
                 escalate_later(works, timers, asked, Some(target));
@@ -483,6 +488,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
                 &read.agent_id,
                 &read.session,
                 &read.decision_id,
+                payload["order_epoch"].as_str().unwrap_or_default(),
             ),
             _ => push::collapse_id(&payload),
         };
@@ -569,7 +575,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             works.fleet.pushed(row, Pushed::GrantRevoked);
         }
         if let Some(wait) = retry_after
-            && let Targets::Apple(jobs, prior) | Targets::Android(_, jobs, prior) = targets
+            && let Some((jobs, prior)) = targets.retry_for(row)
             && retry::schedule(jobs, prior, works, job, row, wait)
         {
             eprintln!("clarp-host: push {name}: retry scheduled for one registration");
