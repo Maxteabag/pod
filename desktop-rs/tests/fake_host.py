@@ -2686,8 +2686,9 @@ class Handler(BaseHTTPRequestHandler):
                 child = f"fork-{len(agents)}"
                 source = {key: body[key] for key in ("agent_id", "conversation_id", "message_id", "message_revision")}
                 rows = [dict(m, id=f"{child}-{i}") for i, m in enumerate(messages[:cut + 1])]
-                row = {"agent_id": child + "-id", "session": child, "persona": "Atlas · Fork", "role": "agent",
-                       "backend": parent["backend"], "latest_state": "idle", "alive": True, "last_activity": 3000,
+                row = {"agent_id": child + "-id", "session": child, "persona": parent["persona"] + " · Fork", "role": "agent",
+                       "backend": parent["backend"], "latest_state": "idle", "alive": True,
+                       "last_message": rows[-1]["text"], "last_activity": parent["last_activity"] + 1000,
                        "conversation_id": "c-" + child, "head_revision": rows[-1]["revision"], "branch_from": source}
                 agents.append(row)
                 turns[child] = rows
@@ -3608,10 +3609,24 @@ def main():
     parser.add_argument("--without-notification-events", action="store_true")
     parser.add_argument("--timed-row", action="store_true", help="show an ongoing turn for elapsed-time layout review")
     parser.add_argument("--rich", action="store_true")
+    parser.add_argument("--branch-example", action="store_true")
     args = parser.parse_args()
     global notification_events_offered
     notification_events_offered = not args.without_notification_events
     log_path = args.log
+    if args.branch_example:
+        # A question with a later decision. The fork can explore a different
+        # answer without inheriting the later instruction.
+        turns["rachel"] = [
+            {"id": "r1", "role": "user", "revision": 1, "text": "Can the importer run overnight?"},
+            {"id": "r2", "role": "assistant", "revision": 2,
+             "text": "Yes. We can run once at midnight or process each batch as it arrives."},
+            {"id": "r3", "role": "user", "revision": 3, "text": "Keep midnight. Check the logs tomorrow."},
+            {"id": "r4", "role": "assistant", "revision": 4, "text": "I’ll check which batches finished and flag any failures."},
+        ]
+        now = int(time.time() * 1000)
+        agents[0].update(last_message=turns["rachel"][-1]["text"], head_revision=4, last_activity=now - 60000)
+        agents[1].update(last_message=turns["mike"][0]["text"], last_activity=now - 1260000)
     if args.peer:
         become_peer()
     if args.timed_row:
