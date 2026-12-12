@@ -1,18 +1,21 @@
 //! Organization-wide native templates, separate from member artifact instances.
 mod validation;
 
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
 use axum::{Json, Router};
-use org_core::{auth, control, record_audit, sha256_hex, ApiError, AppState, Principal};
-use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
-use serde_json::{json, Value};
+use org_core::{ApiError, AppState, Principal, auth, control, record_audit, sha256_hex};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
-        .route("/v1/org/artifact-types", get(list))
+        .route(
+            "/v1/org/artifact-types",
+            get(list).put(publish_named).delete(remove_named),
+        )
         .route(
             "/v1/org/artifact-types/{type_id}",
             get(fetch).put(publish).delete(remove),
@@ -108,6 +111,32 @@ fn require_publisher(principal: &Principal) -> Result<(), ApiError> {
         ));
     }
     Ok(())
+}
+
+// Collection mutations use the same handlers and authorization as the
+// named routes. DELETE is deliberately scoped to one explicit type_id.
+#[derive(Deserialize)]
+struct Named {
+    type_id: String,
+}
+
+async fn publish_named(
+    state: State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    body: Json<Value>,
+) -> Result<Json<Entry>, ApiError> {
+    let id = body["type_id"].as_str().unwrap_or_default().to_owned();
+    publish(state, principal, headers, Path(id), body).await
+}
+
+async fn remove_named(
+    state: State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Query(named): Query<Named>,
+) -> Result<Json<Value>, ApiError> {
+    remove(state, principal, headers, Path(named.type_id)).await
 }
 
 async fn publish(
