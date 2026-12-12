@@ -66,7 +66,7 @@ pub fn validate(mut spec: Object) -> Result<Verified, String> {
     let grammar = check(&spec).map_err(|e| format!("theme ‘{id}’ · {e}"))?;
     Ok(Verified {
         grammar,
-        paint: paint::Paint::compile(&spec),
+        paint: paint::Paint::compile(&spec).map_err(|e| format!("theme ‘{id}’ · {e}"))?,
         spec,
     })
 }

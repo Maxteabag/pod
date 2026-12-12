@@ -37,7 +37,7 @@ component RailButton inherits Rectangle {
     in property <bool> selected;
     in property <bool> show-indicator: true;
     in property <int> badge;
-    in property <bool> passive-badge;
+    in property <bool> alert-badge;
     in property <string> tip;
     callback clicked();
     width: Grid.u24;
@@ -78,12 +78,12 @@ component RailButton inherits Rectangle {
         width: Grid.u8;
         height: Grid.u8;
         border-radius: Design.control;
-        background: root.passive-badge ? Palette.raised : Palette.accent;
-        border-width: root.passive-badge ? Grid.pixel : 0px;
-        border-color: Palette.border;
+        background: root.alert-badge ? Palette.alert-surface : Palette.count-surface;
         Text {
             text: root.badge;
-            color: root.passive-badge ? Palette.muted : Palette.accent-text;
+            color: root.alert-badge ? Palette.alert-text : Palette.count-text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
             font-size: ChromeText.micro;
         }
     }
@@ -223,7 +223,8 @@ export component NavRail inherits Rectangle {
                 tip: item.tip;
                 show-indicator: false;
                 accessible-id: item.accessible-id;
-                passive-badge: item.badge-kind == "artifacts";
+                // Unclassified and future counts are passive by default.
+                alert-badge: item.badge-kind == "attention" || item.badge-kind == "intentions";
                 badge: item.badge-kind == "artifacts" ? root.artifacts-count
                     : item.badge-kind == "attention" ? root.attention
                     : item.badge-kind == "intentions" ? root.intentions-attention

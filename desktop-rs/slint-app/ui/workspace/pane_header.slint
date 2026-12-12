@@ -238,12 +238,10 @@ export component PaneHeader inherits Rectangle {
           height: Grid.u8;
           width: Math.max(Grid.u8, art-badge.preferred-width + Grid.u4);
           border-radius: Design.control;
-          background: Palette.control;
-          border-width: Grid.pixel;
-          border-color: Palette.rule;
+          background: Palette.count-surface;
           art-badge := Text {
             text: root.pane.artifact-count;
-            color: Palette.muted;
+            color: Palette.count-text;
             font-size: ChromeText.micro;
             font-weight: 600;
             horizontal-alignment: center;

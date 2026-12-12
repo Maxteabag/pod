@@ -18,6 +18,9 @@ mod slint_theme;
 
 slint::include_modules!();
 
+#[cfg(test)]
+mod rail_counts;
+
 struct LabPlatform {
     window: Rc<MinimalSoftwareWindow>,
 }
@@ -395,14 +398,20 @@ fn render_story(
                 icon_key: icon.into(),
                 tip: tip.into(),
                 accessible_id: format!("rail-{icon}").into(),
-                badge_kind: "".into(),
+                badge_kind: match icon {
+                    "artifacts" => "artifacts",
+                    "updates" => "attention",
+                    "intentions" => "intentions",
+                    _ => "",
+                }.into(),
                 badge,
                 selected,
             };
             window.set_rail_primary(ModelRc::new(VecModel::from(vec![
                 item("nav.chats", "chats", "Chats", 0, true),
                 item("nav.search", "search", "Search", 0, false),
-                item("nav.updates", "updates", "Updates", 3, false),
+                item("nav.artifacts", "artifacts", "Artifacts", 0, false),
+                item("nav.updates", "updates", "Updates", 0, false),
                 item("nav.dashboards", "dashboards", "Dashboards", 0, false),
                 item("nav.teams", "teams", "Teams", 0, false),
             ])));

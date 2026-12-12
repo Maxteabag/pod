@@ -17,6 +17,8 @@ and grammar together. Use the schema and limits in
 `desktop-rs/docs/theme-engine.md`. A document contains exactly one object,
 in JSON or TOML. Supply opaque sRGB hex or [lightness, chroma, hue] in OKLCH.
 Only the scrim accepts alpha. The outer radius equals inner radius plus inset.
+Passive counts derive neutral colors from sunken, raised and mutedText.
+Only attention feeds use the accent pair. No count fields are accepted.
 
 The editor validates a draft before applying it. Report the diagnostic and
 adjust the source if validation fails. A preview is not a saved change.
