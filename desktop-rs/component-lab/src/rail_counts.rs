@@ -22,6 +22,12 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
         let id = spec["id"].as_str().unwrap();
         apply_theme(&window, id);
         let p = paint(id);
+        let palette = window.global::<Palette>();
+        let tint = |[a, r, g, b]: [u8; 4]| slint::Color::from_argb_u8(a, r, g, b);
+        assert_eq!(palette.get_count_surface(), tint(p.count_surface));
+        assert_eq!(palette.get_count_text(), tint(p.count_text));
+        assert_eq!(palette.get_alert_surface(), tint(p.accent));
+        assert_eq!(palette.get_alert_text(), tint(p.accent_text));
         let image = render_image(&sw, 140, 440, 2.);
         let header = window.global::<Look>().get_header_height().round() as u32;
         for (index, feed) in feeds.iter().enumerate() {
@@ -34,16 +40,20 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
             let top = 16 + header + 4 + index as u32 * 44 + 4;
             let mut paper = 0;
             let mut digits = 0;
-            for y in (top + 2) * 2..(top + 14) * 2 {
-                for x in 78 * 2..90 * 2 {
+            for y in (top + 3) * 2..(top + 13) * 2 {
+                for x in 79 * 2..89 * 2 {
                     let [r, g, b, a] = image.get_pixel(x, y).0;
                     let pixel = [a, r, g, b];
                     paper += usize::from(pixel == fill);
-                    digits += usize::from(pixel == ink);
+                    // Small curved glyphs may have no fully covered pixel.
+                    // Match the matrix ink tolerance after checking exact tokens.
+                    if pixel.into_iter().zip(ink).all(|(a, b)| a.abs_diff(b) <= 24) {
+                        digits += 1;
+                    }
                 }
             }
             assert!(paper > 250, "{id}/{feed}: {paper} surface pixels");
-            assert!(digits > 0, "{id}/{feed}: missing digit ink");
+            assert!(digits >= 3, "{id}/{feed}: missing digit ink");
         }
     }
 
