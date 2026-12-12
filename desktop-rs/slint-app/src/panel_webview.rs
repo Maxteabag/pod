@@ -420,6 +420,10 @@ mod imp {
         webview.set_bounds(to_rect(phys)).map_err(|e| e.to_string())
     }
 
+    pub fn displays(url: &str) -> bool {
+        LIVE.with(|slot| slot.borrow().as_ref().is_some_and(|page| page.url == url))
+    }
+
     pub fn is_alive() -> bool {
         LIVE.with(|l| l.borrow().is_some())
     }
@@ -662,6 +666,10 @@ mod imp {
         false
     }
 
+    pub fn displays(_url: &str) -> bool {
+        false
+    }
+
     pub fn is_alive() -> bool {
         false
     }
@@ -692,7 +700,7 @@ mod imp {
     }
 }
 
-pub use imp::{is_alive, is_supported, reclaim_host_focus, set_bounds, set_zoom, sync, teardown};
+pub use imp::{displays, is_alive, is_supported, reclaim_host_focus, set_bounds, set_zoom, sync, teardown};
 
 /// Pure decision helper for whether an overlay/surface is covering the side
 /// panel and must hide any native child WebView.

@@ -195,7 +195,10 @@ fn page_url(app: &App, id: &str, embedded: bool) -> Option<String> {
         }
         let context = crate::form_server::FormContext::for_artifact(&engine, id, &row)?;
         if context.interactive {
-            if embedded && let Some(url) = crate::form_server::cached_url(id, row["content"].as_str()?, &context) {
+            if embedded && crate::panel_webview::is_alive()
+                && let Some(url) = crate::form_server::cached_url(id, row["content"].as_str()?, &context)
+                && crate::panel_webview::displays(&url)
+            {
                 return Some(url);
             }
             // Opening a journal mutates the engine. Do not hold the row or a
