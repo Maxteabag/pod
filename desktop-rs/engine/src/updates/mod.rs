@@ -439,6 +439,19 @@ impl Engine {
         self.artifact_host(session).filter(|owner| !owner.updates.identifying).map(Engine::native_scope)
     }
 
+    /// A report can share its ID with a native artifact or another report
+    /// on a paired Host. Resolve all three inputs on the selected Host.
+    pub fn selected_report_row(&self, session: &str, id: &str) -> Option<(&Value, crate::Hydration, &str)> {
+        let (owner, local) = match self.peer_ref(session) {
+            Some(peer) => peer?,
+            None => (self, session),
+        };
+        let row = owner.updates.artifacts().iter()
+            .find(|a| a["artifact_id"] == id && a["session"].as_str().unwrap_or_default() == local)
+            .or_else(|| owner.publication_row(id, local))?;
+        Some((row, owner.local_hydration(id), &owner.base_url))
+    }
+
     pub fn library_artifact_status(&self, session: &str, id: &str) -> &str {
         self.artifact_host(session)
             .and_then(|owner| owner.updates.artifact_status.get(id))
@@ -514,6 +527,19 @@ impl Engine {
 
     fn set_artifact_status_in(&mut self, artifact_id: &str, status: &str, tone: StatusTone) {
         on_peer!(self.owner_mut(artifact_id), |engine, _local| engine.set_artifact_status_in(artifact_id, status, tone));
+        self.set_local_artifact_status(artifact_id, status, tone);
+    }
+
+    pub fn set_selected_artifact_status(&mut self, session: &str, id: &str, status: &str, failed: bool) {
+        let tone = if failed { StatusTone::Danger } else { StatusTone::Plain };
+        match self.peer_mut(session) {
+            Some(Some((peer, _))) => peer.set_local_artifact_status(id, status, tone),
+            Some(None) => {},
+            None => self.set_local_artifact_status(id, status, tone),
+        }
+    }
+
+    fn set_local_artifact_status(&mut self, artifact_id: &str, status: &str, tone: StatusTone) {
         self.updates.put_artifact_status(artifact_id.to_owned(), (status.to_owned(), tone));
         self.changes.push(Change::Updates);
     }

@@ -99,7 +99,11 @@ impl Engine {
     /// set_endpoint invalidates every outstanding tag, even on a reconnect
     /// to the same Host. A write with a lost receipt must never be repeated.
     pub(crate) fn suspend_native(&mut self) {
-        if self.native_canvas.as_ref().is_some_and(|c| !c.reconnecting && c.scope != self.native_scope()) {
+        if self
+            .native_canvas
+            .as_ref()
+            .is_some_and(|c| !c.reconnecting && c.scope != self.native_scope())
+        {
             self.native_canvas = None;
             self.changes.push(Change::Updates);
             return;
@@ -123,7 +127,9 @@ impl Engine {
     /// reset_form_events clears server_id until server-info answers. Only
     /// now can the old canvas be compared to the newly identified Host.
     pub(crate) fn reconnect_native(&mut self) {
-        let Some(c) = self.native_canvas.as_ref().filter(|c| c.reconnecting) else { return };
+        let Some(c) = self.native_canvas.as_ref().filter(|c| c.reconnecting) else {
+            return;
+        };
         if c.scope != self.native_scope() {
             self.native_canvas = None;
             self.changes.push(Change::Updates);
@@ -132,7 +138,8 @@ impl Engine {
         if let Some(c) = &mut self.native_canvas {
             c.reconnecting = false;
             c.types = request("types");
-            self.api.get(&c.types, "/artifact-types", &[("capabilities", "1")]);
+            self.api
+                .get(&c.types, "/artifact-types", &[("capabilities", "1")]);
         }
         self.read_native();
     }
@@ -257,6 +264,7 @@ impl Engine {
             *item = previous.clone();
             return;
         }
+        self.update_native_publication(id, item);
         // A chat sample can be ahead of the detail without being a usable
         // canvas. Ask for the full tree and never mount a sample as a page.
         if payload.get("preview_only") == Some(&Value::Bool(true)) {
@@ -289,7 +297,10 @@ impl Engine {
     }
 
     fn visible_native(&self) -> Option<&NativeCanvas> {
-        self.native_canvas.as_ref().filter(|c| c.reconnecting).or_else(|| self.current_native())
+        self.native_canvas
+            .as_ref()
+            .filter(|c| c.reconnecting)
+            .or_else(|| self.current_native())
     }
 
     pub fn native_canvas(&self) -> Option<&NativeCanvas> {

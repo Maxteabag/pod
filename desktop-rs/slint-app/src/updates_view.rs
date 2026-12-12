@@ -28,8 +28,15 @@ const REPORT_CACHE_CAP: usize = 16;
 
 type CachedReportBody = (Vec<MessageBlock>, Vec<String>);
 
+#[derive(Clone)]
+struct ReportTarget {
+    id: String,
+    session: String,
+    scope: String,
+}
+
 thread_local! {
-    static REPORT: RefCell<String> = const { RefCell::new(String::new()) };
+    static REPORT: RefCell<Option<ReportTarget>> = const { RefCell::new(None) };
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
     static ARMED_DELETE: RefCell<Option<DeleteTarget>> = const { RefCell::new(None) };
     static LAST_REPORT: RefCell<Option<ReportFingerprint>> = const { RefCell::new(None) };
@@ -40,7 +47,7 @@ thread_local! {
 
 /// Drops cached parsed report blocks when no report is open and the window is hidden or occluded.
 pub(crate) fn trim_caches() {
-    if REPORT.with(|r| r.borrow().is_empty()) {
+    if REPORT.with_borrow(Option::is_none) {
         REPORT_BLOCKS_CACHE.with(|cache| cache.borrow_mut().clear());
     }
 }
@@ -240,7 +247,7 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
         show(app, window);
         crate::artifacts_view::settle_hydration(app);
         crate::artifact_panel::settle_inline_fetches(app, window);
-        if *app.overlay.borrow() == "report" && !REPORT.with(|r| r.borrow().is_empty()) {
+        if *app.overlay.borrow() == "report" && REPORT.with_borrow(Option::is_some) {
             show_report(app, window);
         }
         commands::show_hints(app, window);
@@ -308,16 +315,18 @@ fn open_update(app: &App, window: &AppWindow, id: &str, session: &str) {
     if let Some(row) = native {
         crate::artifact_panel::open_artifact_row(app, window, id, row);
     } else {
-        open_report(app, window, id);
+        open_report(app, window, id, session);
     }
 }
 
-pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str) {
-    REPORT.with(|r| *r.borrow_mut() = artifact_id.to_owned());
+pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str, session: &str) {
+    let Some(scope) = app.engine.borrow().artifact_host_scope(session) else { return };
+    let target = ReportTarget { id: artifact_id.to_owned(), session: session.to_owned(), scope };
+    REPORT.with_borrow_mut(|r| *r = Some(target));
     commands::open_overlay(app, window, "report");
     app.engine
         .borrow_mut()
-        .set_artifact_in_view(Some(artifact_id));
+        .set_report_in_view(Some(artifact_id), Some(session));
     let started = std::time::Instant::now();
     show_report(app, window);
     eprintln!(
@@ -329,11 +338,25 @@ pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str) {
 }
 
 pub fn current_report() -> String {
-    REPORT.with(|r| r.borrow().clone())
+    REPORT.with_borrow(|r| r.as_ref().map(|v| v.id.clone()).unwrap_or_default())
+}
+
+/// Keep the panel metadata, body and external reader on the same connection.
+pub(crate) fn current_report_row(app: &App, id: &str) -> Option<Value> {
+    REPORT.with_borrow(|r| {
+        let target = r.as_ref().filter(|t| t.id == id)?;
+        let engine = app.engine.borrow();
+        if engine.artifact_host_scope(&target.session)? != target.scope {
+            return None;
+        }
+        let mut row = engine.selected_report_row(&target.session, id)?.0.clone();
+        row["session"] = Value::from(target.session.as_str());
+        Some(row)
+    })
 }
 
 pub fn clear_current_report() {
-    REPORT.with(|r| r.borrow_mut().clear());
+    REPORT.with_borrow_mut(|r| *r = None);
     LAST_REPORT.with(|r| *r.borrow_mut() = None);
 }
 
@@ -346,13 +369,24 @@ pub fn open_report_link(index: i32) {
 }
 
 fn show_report(app: &App, window: &AppWindow) {
-    let id = REPORT.with(|r| r.borrow().clone());
-    if !report_body_in(app, window, &id) {
+    let Some(target) = REPORT.with_borrow(Clone::clone) else { return };
+    let id = target.id;
+    let selected = {
+        let engine = app.engine.borrow();
+        engine.artifact_host_scope(&target.session)
+            .filter(|scope| scope == &target.scope)
+            .and_then(|_| engine.selected_report_row(&target.session, &id))
+            .map(|(row, hydration, origin)| (row.clone(), hydration, origin.to_owned()))
+    };
+    let Some((row, hydration, origin)) = selected else {
+        commands::close_overlay(app, window);
+        return;
+    };
+    if !report_body_in(app, window, &id, &row, &hydration) {
         return;
     }
-    let report = crate::artifacts_view::detail(app, &id)
-        .or_else(|| crate::artifacts_view::html_report(app, &id))
-        .or_else(|| app.engine.borrow().report_for_artifact(&id))
+    let report = crate::artifacts_view::html_report(&row, &id)
+        .or_else(|| crate::artifacts_view::report_detail(&row, &id, hydration, &origin))
         .unwrap_or_default();
     let html_flag = json::boolean(&report, "isHtml");
     let body = text(&report, "body");
@@ -444,26 +478,17 @@ fn show_report(app: &App, window: &AppWindow) {
     );
 }
 
-fn report_body_in(app: &App, window: &AppWindow, id: &str) -> bool {
+fn report_body_in(app: &App, window: &AppWindow, id: &str, row: &Value, state: &clarp_engine::Hydration) -> bool {
     use clarp_engine::Hydration;
-    let state = app.engine.borrow().artifact_hydration(id);
-    if state == Hydration::Gone {
+    if *state == Hydration::Gone {
         commands::close_overlay(app, window);
         return false;
     }
-    let row = app
-        .engine
-        .borrow()
-        .update_artifacts()
-        .iter()
-        .find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(id))
-        .cloned();
-    let Some(row) = row else { return true };
     let missing_form = row.get("type").and_then(Value::as_str) == Some("html_form")
         && row.get("content").is_none()
         && row.get("content_omitted").is_some();
-    let missing_plan = clarp_core::artifact_summary::plan_marker(&row).is_some()
-        && clarp_core::artifact_summary::plan_object(&row).is_none();
+    let missing_plan = clarp_core::artifact_summary::plan_marker(row).is_some()
+        && clarp_core::artifact_summary::plan_object(row).is_none();
     if !missing_form && !missing_plan {
         return true;
     }

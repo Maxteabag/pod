@@ -119,11 +119,11 @@ pub(super) fn mark_panel_open(app: &App, window: &AppWindow) {
 
 pub(super) fn find_artifact(app: &App, id: &str) -> Option<Value> {
     let engine = app.engine.borrow();
-    // Artifact IDs are local to a Host. Resolve native chat cards against
+    // Artifact IDs are local to a Host. Resolve chat cards against
     // their qualified session before consulting the merged library.
     let session = app.active_session();
     if let Some(a) = engine.update_artifacts().iter().find(|a|
-        a["type"] == "native_ui" && a["artifact_id"] == id && a["session"] == session)
+        a["artifact_id"] == id && a["session"] == session)
     {
         return Some(a.clone());
     }
@@ -157,6 +157,7 @@ pub(crate) fn open_artifact_row(app: &App, window: &AppWindow, id: &str, artifac
         panel_webview::teardown();
         crate::commands::open_overlay(app, window, "report");
         crate::native_ui::clear(window);
+        app.engine.borrow_mut().set_artifact_in_view(None);
         app.engine.borrow_mut().open_native_canvas(&artifact);
         let title = artifact.get("title").and_then(Value::as_str).unwrap_or_default();
         let ui = window.global::<crate::NativeBridge>();
@@ -166,11 +167,13 @@ pub(crate) fn open_artifact_row(app: &App, window: &AppWindow, id: &str, artifac
         crate::native_ui::show(app, window);
         return;
     }
-    let has_detail = crate::artifacts_view::detail(app, id).is_some();
+    let has_detail = matches!(artifact["type"].as_str(), Some("plan" | "code_change" | "data" | "release"))
+        && crate::artifacts_view::row_detail(app, id, &artifact).is_some();
+    let session = artifact.get("session").and_then(Value::as_str).unwrap_or_default();
     match panel_route_for_artifact(&artifact, has_detail) {
         PanelRoute::Pdf => open_pdf(app, window, id),
         PanelRoute::ImageFile => open_image_file(app, window, id),
-        PanelRoute::Report => crate::updates_view::open_report(app, window, id),
+        PanelRoute::Report => crate::updates_view::open_report(app, window, id, session),
         PanelRoute::Summary => show_inline_summary(app, window, &artifact),
     }
 }
@@ -216,9 +219,13 @@ pub fn show_report(
         CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     }
     let native = kind == "native_ui";
-    let artifact = (!native && !artifact_id.is_empty())
-        .then(|| find_artifact(app, artifact_id))
-        .flatten();
+    let artifact = if native || artifact_id.is_empty() {
+        None
+    } else if crate::updates_view::current_report() == artifact_id {
+        crate::updates_view::current_report_row(app, artifact_id)
+    } else {
+        find_artifact(app, artifact_id)
+    };
     let is_read_only = html
         || artifact.as_ref().is_some_and(|a| {
             clarp_presenter::artifacts::is_report(a)

@@ -7,7 +7,9 @@ use super::{
     native_ui_checks::button,
     posts, requests, run_stages, shot,
 };
-use crate::{AppWindow, ArtifactPanelBridge, NativeBridge, PublicationsBridge, UpdatesBridge, headless};
+use crate::{
+    AppWindow, ArtifactPanelBridge, NativeBridge, PublicationsBridge, UpdatesBridge, headless,
+};
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model, platform::Key};
 
@@ -58,7 +60,8 @@ fn peer_action(path: &str, revision: u64) -> Stage {
                 posts(&path).is_empty()
                     && calls.len() == 1
                     && calls[0]["authorization"] == "Bearer cld_probe_paired_device"
-                    && calls[0]["body"] == json!({"action":"probe","payload":{"node":2},"expected_revision":revision}),
+                    && calls[0]["body"]
+                        == json!({"action":"probe","payload":{"node":2},"expected_revision":revision}),
                 "the control sends one action on its own Host at the displayed revision",
             );
             true
@@ -85,10 +88,19 @@ pub(super) fn run(out: String) {
                 let other = card("native-health", "nova", "p-nova", 7, 19);
                 let other_old = card("native-archive", "nova", "p-nova", 4, 6);
                 check(
-                    control("/__control/stream", &json!({"seed":[home, home_old],"attention":[]})).is_ok()
+                    control(
+                        "/__control/stream",
+                        &json!({"seed":[home, home_old],"attention":[]}),
+                    )
+                    .is_ok()
                         && peer_control("/__control/stream", &json!({"seed":[other]})).is_ok()
-                        && control("/__control/gallery", &json!({"artifacts":[home, home_old]})).is_ok()
-                        && peer_control("/__control/gallery", &json!({"artifacts":[other, other_old]})).is_ok(),
+                        && control("/__control/gallery", &json!({"artifacts":[home, home_old]}))
+                            .is_ok()
+                        && peer_control(
+                            "/__control/gallery",
+                            &json!({"artifacts":[other, other_old]}),
+                        )
+                        .is_ok(),
                     "same timestamp on two Hosts and an older publication outside the feed",
                 );
                 let mut engine = app.engine.borrow_mut();
@@ -115,12 +127,17 @@ pub(super) fn run(out: String) {
                 let rows = updates.get_artifacts();
                 if !window.get_updates_focused()
                     || rows.row_count() != 3
-                    || !rows.row_data(2).is_some_and(|a| a.session == NOVA && a.readable)
+                    || !rows
+                        .row_data(2)
+                        .is_some_and(|a| a.session == NOVA && a.readable)
                 {
                     return false;
                 }
                 headless::press(Key::End);
-                check(updates.get_selected_artifact() == 2, "End selects the peer card in Updates");
+                check(
+                    updates.get_selected_artifact() == 2,
+                    "End selects the peer card in Updates",
+                );
                 headless::press(Key::Return);
                 true
             }),
@@ -204,11 +221,9 @@ pub(super) fn run(out: String) {
                 headless::press(Key::Home);
                 headless::press(Key::Delete);
                 check(
-                    updates
-                        .get_artifacts()
-                        .iter()
-                        .all(|a| a.confirm_delete == (a.session == "rachel" && a.id == "native-health"))
-                        && posts(DISCARD).is_empty()
+                    updates.get_artifacts().iter().all(|a| {
+                        a.confirm_delete == (a.session == "rachel" && a.id == "native-health")
+                    }) && posts(DISCARD).is_empty()
                         && peer_requests("POST", DISCARD).is_empty(),
                     "pressing Delete on the primary copy arms it separately",
                 );
@@ -232,7 +247,11 @@ pub(super) fn run(out: String) {
             "new timestamp",
             Box::new(|_, window, _| {
                 let updates = window.global::<UpdatesBridge>();
-                if !updates.get_artifacts().iter().any(|a| a.title == "Updated watch") {
+                if !updates
+                    .get_artifacts()
+                    .iter()
+                    .any(|a| a.title == "Updated watch")
+                {
                     return false;
                 }
                 check(
@@ -279,6 +298,17 @@ pub(super) fn run(out: String) {
                     control(HOLD, &json!({"kind":"discard"})).is_ok(),
                     "release the primary receipt",
                 );
+                check(
+                    peer_control(
+                        "/__control/event",
+                        &json!({
+                            "type":"artifact_updated","artifact_type":"native_ui",
+                            "artifact_id":"native-archive","revision":4,"session":"nova"
+                        }),
+                    )
+                    .is_ok(),
+                    "publish the colliding native row into the peer's recent feed",
+                );
                 true
             }),
         ),
@@ -286,7 +316,10 @@ pub(super) fn run(out: String) {
             "ordinary document in Updates",
             Box::new(|_, window, elapsed| {
                 let rows = window.global::<UpdatesBridge>().get_artifacts();
-                if rows.row_count() != 2 || elapsed.as_millis() < 200 {
+                if rows.row_count() != 3
+                    || elapsed.as_millis() < 200
+                    || rows.iter().filter(|a| a.id == "native-archive").count() != 2
+                {
                     return false;
                 }
                 let Some((x, y, width, height)) = labelled("Read Primary notes") else {
@@ -311,22 +344,34 @@ pub(super) fn run(out: String) {
                 check(
                     viewer.get_mode() == "report"
                         && viewer.get_title() == "Primary notes"
+                        && crate::updates_view::current_report_row(app, "native-archive")
+                            .is_some_and(|r| {
+                                r["session"] == "rachel" && r["content"] == "Primary document."
+                            })
                         && app.engine.borrow().native_canvas().is_none(),
-                    "the ordinary document keeps its reader",
+                    "the ordinary document keeps its own body despite the peer's native row",
                 );
                 viewer.invoke_close();
-                window.global::<PublicationsBridge>().invoke_open("rachel".into());
+                window.global::<UpdatesBridge>().invoke_refresh();
+                window
+                    .global::<PublicationsBridge>()
+                    .invoke_open("rachel".into());
                 true
             }),
         ),
         (
             "switch publishers",
             Box::new(|_, window, _| {
-                let Some(i) = archive(window) else { return false };
+                let Some(i) = archive(window) else {
+                    return false;
+                };
                 let panel = window.global::<PublicationsBridge>();
                 panel.invoke_delete(i);
                 check(
-                    panel.get_rows().row_data(i as usize).is_some_and(|r| r.confirm_delete),
+                    panel
+                        .get_rows()
+                        .row_data(i as usize)
+                        .is_some_and(|r| r.confirm_delete),
                     "the primary publication is armed",
                 );
                 panel.invoke_open(NOVA.into());
@@ -336,7 +381,9 @@ pub(super) fn run(out: String) {
         (
             "open the older peer row",
             Box::new(move |app, window, _| {
-                let Some(i) = archive(window) else { return false };
+                let Some(i) = archive(window) else {
+                    return false;
+                };
                 let panel = window.global::<PublicationsBridge>();
                 if !panel
                     .get_rows()
@@ -345,9 +392,16 @@ pub(super) fn run(out: String) {
                 {
                     return false;
                 }
+                if app
+                    .engine
+                    .borrow()
+                    .library_artifact("native-archive", NOVA)
+                    .is_some()
+                {
+                    return false;
+                }
                 check(
-                    !panel.get_rows().iter().any(|r| r.confirm_delete)
-                        && app.engine.borrow().library_artifact("native-archive", NOVA).is_none(),
+                    !panel.get_rows().iter().any(|r| r.confirm_delete),
                     "a new book inherits no confirmation and can open an unlisted row",
                 );
                 shot(&publications, "native-peer-publications");
@@ -363,7 +417,10 @@ pub(super) fn run(out: String) {
                     return false;
                 }
                 check(
-                    app.engine.borrow().native_canvas().is_some_and(|c| c.session == NOVA)
+                    app.engine
+                        .borrow()
+                        .native_canvas()
+                        .is_some_and(|c| c.session == NOVA)
                         && requests("GET", "/artifacts/native-archive").is_empty()
                         && !peer_requests("GET", "/artifacts/native-archive").is_empty(),
                     "the publication detail came from the book's Host",
@@ -374,8 +431,39 @@ pub(super) fn run(out: String) {
         button("Probe"),
         peer_action("/artifacts/native-archive/action", 4),
         (
+            "update the open peer publication",
+            Box::new(|_, _, _| {
+                let newer = card("native-archive", "nova", "p-nova", 5, 21);
+                check(
+                    peer_control("/__control/gallery", &json!({"artifacts":[newer]})).is_ok()
+                        && peer_control(
+                            "/__control/event",
+                            &json!({
+                                "type":"artifact_updated","artifact_id":"native-archive",
+                                "artifact_type":"native_ui","revision":5,"session":"nova"
+                            }),
+                        )
+                        .is_ok(),
+                    "the peer publishes a new reading while its canvas is open",
+                );
+                true
+            }),
+        ),
+        (
             "return from the viewer",
-            Box::new(|_, window, _| {
+            Box::new(|app, window, _| {
+                let ui = window.global::<NativeBridge>();
+                if ui.get_loading() || ui.get_revision() != "Revision 5" {
+                    return false;
+                }
+                check(
+                    app.engine
+                        .borrow()
+                        .publications(NOVA)
+                        .iter()
+                        .any(|item| item.artifact_id == "native-archive" && item.updated_at == 21),
+                    "the cached publication carries the refreshed discard timestamp",
+                );
                 window.global::<ArtifactPanelBridge>().invoke_close();
                 window.global::<UpdatesBridge>().invoke_refresh();
                 true
@@ -384,16 +472,25 @@ pub(super) fn run(out: String) {
         (
             "delete outside the feed",
             Box::new(|app, window, _| {
-                let Some(i) = archive(window) else { return false };
+                let Some(i) = archive(window) else {
+                    return false;
+                };
                 if window.get_overlay() != "publications"
-                    || app.engine.borrow().library_artifact("native-archive", NOVA).is_some()
+                    || app
+                        .engine
+                        .borrow()
+                        .library_artifact("native-archive", NOVA)
+                        .is_some()
                 {
                     return false;
                 }
                 let panel = window.global::<PublicationsBridge>();
                 panel.invoke_delete(i);
                 check(
-                    panel.get_rows().row_data(i as usize).is_some_and(|r| r.confirm_delete),
+                    panel
+                        .get_rows()
+                        .row_data(i as usize)
+                        .is_some_and(|r| r.confirm_delete),
                     "the peer publication needs its own confirmation",
                 );
                 check(
@@ -419,8 +516,10 @@ pub(super) fn run(out: String) {
                 }
                 let sent = peer_requests("POST", OLD_DISCARD);
                 check(
-                    posts(OLD_DISCARD).is_empty() && sent.len() == 1 && sent[0]["body"] == json!({"expected_updated_at":6}),
-                    "Publications uses the peer book's timestamp",
+                    posts(OLD_DISCARD).is_empty()
+                        && sent.len() == 1
+                        && sent[0]["body"] == json!({"expected_updated_at":21}),
+                    "Publications uses the peer book's new timestamp after live refresh",
                 );
                 check(
                     peer_control(HOLD, &json!({"kind":"discard"})).is_ok(),
