@@ -216,3 +216,63 @@ fn a_rejected_address_retains_only_a_recoverable_grant_until_rotation_or_explici
     assert!(!refreshed.grant_only);
     assert!(!book.current(&token, disabled.registration));
 }
+
+#[test]
+fn a_token_only_registration_supersedes_a_grant_only_route_across_environments() {
+    let first = "a".repeat(64);
+    let next = "b".repeat(64);
+    let independent = "c".repeat(64);
+    let grant = format!(
+        "pg1.{}.{}.{}",
+        "1".repeat(64),
+        "2".repeat(16),
+        "3".repeat(64)
+    );
+    let registration = Registration {
+        owner: "phone",
+        token: &first,
+        environment: "sandbox",
+        push_grant: &grant,
+        ..Registration::default()
+    };
+    for disabled_at in [None, Some(2)] {
+        let mut book = PushBook::new();
+        book.apply(&book.register(&registration, 1).unwrap());
+        book.apply(
+            &book
+                .register(
+                    &Registration {
+                        owner: "other",
+                        token: &independent,
+                        ..registration
+                    },
+                    1,
+                )
+                .unwrap(),
+        );
+        let changed = book.grant_route(&first, disabled_at).unwrap();
+        let persisted: PushRow =
+            serde_json::from_slice(&serde_json::to_vec(&changed).unwrap()).unwrap();
+        assert!(persisted.grant_only);
+        book.apply(&[persisted]);
+        book.apply(
+            &book
+                .register(
+                    &Registration {
+                        token: &next,
+                        environment: "production",
+                        push_grant: "",
+                        ..registration
+                    },
+                    3,
+                )
+                .unwrap(),
+        );
+        assert!(!book.current(&first, 0));
+        assert!(book.row(&first).unwrap().push_grant.is_empty());
+        assert_eq!(book.alert_routes().count(), 2);
+        book.apply(&book.disable(&next, "", Some("phone"), 4).unwrap());
+        assert_eq!(book.alert_routes().count(), 1);
+        assert_eq!(book.alert_routes().next().unwrap().principal, "other");
+    }
+}

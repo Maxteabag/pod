@@ -163,13 +163,8 @@ pub(super) fn route(
             }
             Dispatch::AndroidDue { key, agent_id } => {
                 let directory = works.fleet.directory();
-                if let Some(member) = directory.by_id(&agent_id) {
-                    lanes.enqueue(
-                        works.clone(),
-                        member.record.session.clone(),
-                        Entry::Due(key),
-                        &timers,
-                    );
+                if let Some((_, session)) = directory.shown_as(&agent_id) {
+                    lanes.enqueue(works.clone(), session, Entry::Due(key), &timers);
                 } else {
                     let _ = reminders::claim(&works, key);
                 }

@@ -231,10 +231,10 @@ impl Response {
         let changed = self.answer["results"][0]["grantBindingChanged"] == true;
         let original_wait = self.wait;
         let mut result = self.sent(None);
-        if changed
+        if (changed || cleared)
             && matches!(&result.outcome, Outcome::Refused { status: 503, reason } if reason == "RelayNotSent")
         {
-            result.grant_binding = Some(true);
+            result.grant_binding = Some(changed && !cleared);
         }
         if !cleared || !matches!(result.outcome, Outcome::Dead(_)) {
             return result;
@@ -677,6 +677,35 @@ mod tests {
         ));
         assert!(!result.grant_revoked);
         assert_eq!(wait, Some(Duration::from_secs(3)));
+    }
+
+    #[test]
+    fn a_claim_race_still_blocks_direct_delivery_on_a_later_connection_refusal() {
+        use clarp_kernel::alert_routes::{Path, Routes};
+        for (field, bound) in [
+            ("grantBindingChanged", true),
+            ("grantBindingCleared", false),
+        ] {
+            let mut answer = json!({"results":[{"status":503,"reason":"RelayNotSent"}]});
+            answer["results"][0][field] = json!(true);
+            let probe = Response {
+                status: 200,
+                wait: Duration::ZERO,
+                answer,
+            }
+            .grant_result(|| unreachable!());
+            assert_eq!(probe.grant_binding, Some(bound));
+            assert_eq!(probe.retry_after, Some(Duration::ZERO));
+            let mut paths = Vec::new();
+            let result = Routes::new("auto", true, true, true)
+                .grant_only()
+                .send(true, |path| {
+                    paths.push(path);
+                    Outcome::Down("connection refused before send".into())
+                });
+            assert_eq!(paths, [Path::Grant]);
+            assert!(matches!(result.outcome, Outcome::Down(_)));
+        }
     }
 
     #[test]

@@ -520,6 +520,9 @@ timer can check once more, and a later alert can find a renewed grant.
 No message goes to that address while the binding is absent. A changed
 binding uses only the grant until the app registers again on this Host.
 Unregistering, revoking the pairing or replacing the route ends recovery.
+A token-only registration on that same pairing also supersedes a
+grant-only route from its previous APNs environment. Independent pairings
+retain their own registrations.
 
 Before submitting after a slow account bind, a fallback or an Android
 token exchange, the sender checks the current recipient and eligibility
@@ -537,6 +540,10 @@ Each eligible phone gets a separate delivery record. An unattempted clear
 or a confirmed refusal can survive a restart. If a later read covers the
 same chat in the same popup epoch, only the newest pending clear is needed.
 Clearing an individual decision or a separate epoch remains independent.
+The Host records a decision dismissal for the original recipients before
+confirming the answer or withdrawal. A deleted chat’s stored identity can
+still authorize its earlier clear, even if the session now names a new
+agent. It cannot authorize a new alert.
 The sender claims a record before network submission, so a lost response
 cannot authorize a duplicate.
 
