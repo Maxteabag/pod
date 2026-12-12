@@ -95,7 +95,8 @@ Checks include active ownership, configured identity endpoints and issuer,
 outstanding access after offboarding, pending Host stops, invitation
 issuers, routing defaults and group overrides, raw-model exceptions,
 classification and effective local transcription, Host transport,
-MCP tool approvals, budgets and enabled skills. The credential scan compares
+MCP tool approvals, budgets, accepted desk ownership and enabled shared
+skills. Personal skills, subscription choices and draft text stay private. The credential scan compares
 current gateway credentials to member-visible configuration. It cannot
 detect arbitrary historical exposure. Only applicable checks produce rows.
 A routing label cannot establish actual residency. A matching skill hash

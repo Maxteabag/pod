@@ -32,6 +32,8 @@ pub(super) fn exposure(conn: &Connection, keys: Option<&[String]>) -> Result<Val
              UNION ALL SELECT value FROM org_meta WHERE key='org_policy'
              UNION ALL SELECT slug||name||policy_json FROM groups
              UNION ALL SELECT id||name||version||scope||description||content||tags_json FROM skills
+             WHERE scope='org' OR scope LIKE 'group:%'
+             UNION ALL SELECT id FROM front_desks
              UNION ALL SELECT id||name||description||scope||coalesce(url,'')||coalesce(command,'')||
                 args_json||allowed_tools_json||requires_approval_tools_json FROM mcp_servers
              UNION ALL SELECT id||host_name||host_url FROM managed_hosts
@@ -46,7 +48,7 @@ pub(super) fn exposure(conn: &Connection, keys: Option<&[String]>) -> Result<Val
         }
     }
     Ok(
-        json!({"scope":"current gateway bearers in routing, Org and group policies, skill and MCP public configuration and managed Host names and URLs",
+        json!({"scope":"current gateway bearers in routing, Org and group policies, shared skills, desk IDs, public MCP settings and managed Host identifiers and URLs",
         "credentials_checked":keys.map(<[String]>::len),"matches":keys.map(|_|hits),
         "verified":keys.is_some_and(|k|!k.is_empty() && hits==0)}),
     )
@@ -137,6 +139,8 @@ mod tests {
                 INSERT INTO mcp_servers(id,name,scope,policy,transport,requires_approval_tools_json,created_at)
                 VALUES('sample','tools','org','approved','streamable_http','["fixture-marker"]',1);
             "#)?;
+            conn.execute("INSERT INTO skills(id,name,version,scope,content,sha256,created_at)
+                          VALUES ('private','local','1','personal:owner','fixture-marker','x',0)",[])?;
             let report=exposure(conn,Some(&keys))?;
             assert_eq!(report["verified"],false);
             assert_eq!(report["matches"],3);

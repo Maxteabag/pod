@@ -106,6 +106,32 @@ fn identities(
             "Revoke the provisioning credential and reissue from an active owner.",
         ));
     }
+    // Report only administrative registration properties. Keep questions,
+    // publications, personal subscriptions and drafts out of the assessment.
+    let mut desks = conn.prepare(
+        "SELECT d.id,d.accepted,u.active=1 AND u.role!='external_guest'
+             AND EXISTS(SELECT 1 FROM group_members m
+                        WHERE m.group_id=d.group_id AND m.user_id=d.owner_user_id)
+         FROM front_desks d JOIN users u ON d.owner_user_id=u.id ORDER BY d.id",
+    )?;
+    let mut rows = desks.query([])?;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let accepted: bool = row.get(1)?;
+        let eligible: bool = row.get(2)?;
+        out.push(Finding::technical(
+            format!("front_desks.{id}.owner"),
+            json!({"active_member":eligible,"accepted":accepted}),
+            json!({"active_member":true,"accepted":true}),
+            if eligible {
+                accepted.then_some(true)
+            } else {
+                Some(false)
+            },
+            refs,
+            "Confirm the desk owner is an active team member and has accepted responsibility.",
+        ));
+    }
     let mut stmt = conn.prepare(
         "SELECT u.id,
          (SELECT count(*) FROM devices WHERE user_id=u.id AND revoked=0) +
@@ -556,7 +582,9 @@ fn integrity(conn: &Connection, p: &Profile, out: &mut Vec<Finding>) -> Result<(
         return Ok(());
     }
     let mut stmt = conn.prepare(
-        "SELECT id,content,sha256 FROM skills WHERE enabled=1 AND policy!='denied' ORDER BY id",
+        "SELECT id,content,sha256 FROM skills
+         WHERE enabled=1 AND policy!='denied' AND (scope='org' OR scope LIKE 'group:%')
+         ORDER BY id",
     )?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
