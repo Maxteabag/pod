@@ -149,6 +149,7 @@ export global ArtifactPanelBridge {
     in property <[MessageBlock]> blocks;
     in property <bool> reader-active;
     in property <bool> reader-busy;
+    in property <bool> reader-unavailable;
     in-out property <bool> reader-typing;
     in-out property <int> reader-enter;
     in property <int> reader-focus;
@@ -172,6 +173,10 @@ export global ArtifactPanelBridge {
     in property <string> pdf-status;
     in property <string> pdf-error;
     in property <bool> pdf-truncated;
+    // i18n: a renderer stopped before finishing the inline PDF preview
+    out property <string> pdf-summary: ArtifactPanelBridge.pdf-error != "" ? @tr("Incomplete PDF preview")
+        // i18n: only this many pages of the PDF are in the preview
+        : @tr("Showing {} of {} pages", ArtifactPanelBridge.pdf-pages.length, ArtifactPanelBridge.pdf-page-count);
 
     // Actions
     callback close();

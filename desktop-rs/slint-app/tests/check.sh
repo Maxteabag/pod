@@ -97,9 +97,19 @@ PY
 #!/bin/sh
 for url; do :; done
 page="$CLARP_TEST_BROWSER_LOG.page$$"
-/usr/bin/python3 -c 'import sys, urllib.request as u
-r = u.build_opener(u.ProxyHandler({})).open(sys.argv[1], timeout=5)
-open(sys.argv[2], "w").write("HTTP/1.1 %d\r\n%s\r\n%s" % (r.status, r.headers, r.read().decode()))' "$url" "$page"
+# Keep the original HTTP framing. Printing a parsed header collection
+# converts CRLF to LF and can hide a malformed response.
+/usr/bin/python3 - "$url" "$page" <<'PY' || exit 1
+import shutil, socket, sys, urllib.parse
+u = urllib.parse.urlsplit(sys.argv[1])
+if u.scheme != "http" or u.hostname != "127.0.0.1" or u.port is None:
+    raise SystemExit("Expected the private report server")
+path = urllib.parse.urlunsplit(("", "", u.path, u.query, ""))
+with socket.create_connection((u.hostname, u.port), timeout=5) as sock:
+    sock.sendall(f"GET {path} HTTP/1.1\r\nHost: {u.netloc}\r\nConnection: close\r\n\r\n".encode("ascii"))
+    with sock.makefile("rb") as response, open(sys.argv[2], "wb") as out:
+        shutil.copyfileobj(response, out)
+PY
 # A page that reaches the third-party web is also rendered by a real,
 # headless Chrome (its own profile), *.example.com pointing at the fake web.
 if grep -q 'chart.js?from=' "$page" && [ -n "$CLARP_TEST_CHROME" ]; then

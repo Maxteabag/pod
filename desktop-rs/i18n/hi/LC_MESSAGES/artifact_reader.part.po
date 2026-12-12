@@ -9,3 +9,25 @@ msgstr "रिपोर्ट में खोजें"
 #. Report navigation and heading search
 msgid "No headings. Type to search."
 msgstr "कोई शीर्षक नहीं है। खोजने के लिए लिखें।"
+
+#. PDF preview navigation
+msgid "Find in PDF preview"
+msgstr "PDF के पूर्वावलोकन में खोजें"
+
+msgid "Page {}"
+msgstr "पृष्ठ {}"
+
+msgid "Page {} of {}"
+msgstr "कुल {1} में से पृष्ठ {0}"
+
+msgid "Showing {} of {} pages"
+msgstr "कुल {1} में से {0} पृष्ठ दिख रहे हैं"
+
+msgid "Incomplete PDF preview"
+msgstr "PDF का पूर्वावलोकन अधूरा है"
+
+msgid "Text search unavailable"
+msgstr "टेक्स्ट खोज उपलब्ध नहीं है"
+
+msgid "No matches in preview text"
+msgstr "पूर्वावलोकन के टेक्स्ट में कोई मिलान नहीं मिला"

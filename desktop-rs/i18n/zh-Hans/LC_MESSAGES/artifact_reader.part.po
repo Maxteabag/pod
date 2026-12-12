@@ -9,3 +9,25 @@ msgstr "在报告中查找"
 #. Report navigation and heading search
 msgid "No headings. Type to search."
 msgstr "没有标题。输入文字以搜索。"
+
+#. PDF preview navigation
+msgid "Find in PDF preview"
+msgstr "在 PDF 预览中查找"
+
+msgid "Page {}"
+msgstr "第 {} 页"
+
+msgid "Page {} of {}"
+msgstr "第 {} 页，共 {} 页"
+
+msgid "Showing {} of {} pages"
+msgstr "已显示 {} 页，共 {} 页"
+
+msgid "Incomplete PDF preview"
+msgstr "PDF 预览不完整"
+
+msgid "Text search unavailable"
+msgstr "无法搜索文本"
+
+msgid "No matches in preview text"
+msgstr "预览文本中没有匹配项"

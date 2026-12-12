@@ -34,6 +34,9 @@ export component ArtifactPanelPdfViewer inherits Rectangle {
     max-height: self.visible ? 100000px : 0px;
     background: Palette.sunken;
     clip: true;
+    accessible-role: groupbox;
+    accessible-id: root.active-body && root.visible ? "reader-pdf-viewport" : "";
+    accessible-label: ArtifactPanelBridge.title;
 
     if ArtifactPanelBridge.pdf-status != "" && ArtifactPanelBridge.pdf-pages.length == 0: VerticalLayout {
         alignment: center;
@@ -107,7 +110,7 @@ export component ArtifactPanelPdfViewer inherits Rectangle {
             padding: 16px;
             spacing: 16px;
             alignment: start;
-            for page in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "pdf" && !root.show-source-view && !root.show-diff-view ? ArtifactPanelBridge.pdf-pages : root.empty-pdf-pages: VerticalLayout {
+            for page[index] in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "pdf" && !root.show-source-view && !root.show-diff-view ? ArtifactPanelBridge.pdf-pages : root.empty-pdf-pages: VerticalLayout {
                 spacing: 6px;
                 alignment: center;
                 property <length> page-w: pdf-scroll.scaled-page-w;
@@ -127,10 +130,22 @@ export component ArtifactPanelPdfViewer inherits Rectangle {
                             height: parent.height;
                             source: page.image;
                             image-fit: contain;
+                            accessible-role: image;
+                            accessible-id: "reader-pdf:" + page.number;
+                            accessible-label: caption.text;
+                            // Measure the mounted image once per jump. Its position
+                            // includes all earlier page heights, captions and zoom.
+                            property <int> jump: ArtifactPanelBridge.reader-active
+                                && index == ArtifactPanelBridge.reader-target ? ArtifactPanelBridge.reader-jump : 0;
+                            changed jump => {
+                                if (self.jump != 0 && root.active-body && root.visible) {
+                                    root.scroll-by(self.absolute-position.y - pdf-scroll.absolute-position.y - 16px);
+                                }
+                            }
                         }
                     }
                 }
-                Text {
+                caption := Text {
                     // i18n: inline PDF viewer, page counter beneath each page
                     text: @tr("Page {} of {}", page.number, Math.max(page.number, ArtifactPanelBridge.pdf-page-count));
                     color: Palette.muted;
@@ -142,8 +157,7 @@ export component ArtifactPanelPdfViewer inherits Rectangle {
                 alignment: center;
                 spacing: 10px;
                 Text {
-                    // i18n: inline PDF viewer, summary when only a prefix of pages was rasterized
-                    text: @tr("Showing {} of {} pages", ArtifactPanelBridge.pdf-pages.length, ArtifactPanelBridge.pdf-page-count);
+                    text: ArtifactPanelBridge.pdf-summary;
                     color: Palette.muted;
                     font-size: 11 * Look.unit;
                     vertical-alignment: center;

@@ -4,16 +4,21 @@ import { Field } from "../fields.slint";
 import { BlockIcon } from "../transcript.slint";
 import { ArtifactPanelBridge } from "models.slint";
 
-// An empty field is the document outline. Choosing a row moves the original
-// report, retaining its links, selection model and current zoom.
+// An empty field lists the headings or mounted PDF pages. Choosing a row
+// moves the original document at its current zoom.
 export component ReportNavigator inherits Rectangle {
+    property <bool> pdf: ArtifactPanelBridge.mode == "pdf";
+    property <string> scope: !root.pdf ? "" : ArtifactPanelBridge.pdf-status != ""
+        ? ArtifactPanelBridge.pdf-status
+        : ArtifactPanelBridge.pdf-truncated ? ArtifactPanelBridge.pdf-summary : "";
+    property <length> list-y: root.scope == "" ? 44px : 64px;
     property <int> requested: ArtifactPanelBridge.reader-focus;
     property <int> total: ArtifactPanelBridge.reader-results.length;
     property <int> selected: ArtifactPanelBridge.reader-selected;
     property <bool> expanded: true;
     property <bool> results: root.expanded && !ArtifactPanelBridge.reader-busy;
     property <length> list-height: root.results ? Math.min(5, Math.max(1, root.total)) * 30px : 0px;
-    height: 44px + root.list-height;
+    height: root.list-y + root.list-height;
     vertical-stretch: 0;
     background: Palette.raised;
     clip: true;
@@ -48,7 +53,12 @@ export component ReportNavigator inherits Rectangle {
         }
     }
     function step(by: int) {
-        if (root.total <= 0 || ArtifactPanelBridge.reader-busy) { return; }
+        // A button or arrow can supersede a queued Return during extraction.
+        if (ArtifactPanelBridge.reader-busy) {
+            ArtifactPanelBridge.reader-enter = by;
+            return;
+        }
+        if (root.total <= 0) { return; }
         let index = root.selected < 0
             ? (by < 0 ? root.total - 1 : 0)
             : Math.mod(root.selected + root.total + by, root.total);
@@ -82,8 +92,8 @@ export component ReportNavigator inherits Rectangle {
             field := Field {
                 input-id: "artifact-reader-query";
                 text <=> ArtifactPanelBridge.reader-text;
-                // i18n: report navigation field. Empty shows the contents, entered words search the report.
-                placeholder-text: @tr("Find in report");
+                // i18n: search the text on the pages shown in the PDF preview
+                placeholder-text: root.pdf ? @tr("Find in PDF preview") : @tr("Find in report");
                 accessible-label: self.placeholder-text;
                 horizontal-stretch: 1;
                 min-width: 0px;
@@ -96,7 +106,8 @@ export component ReportNavigator inherits Rectangle {
                 accepted => { root.accept-match(1); }
             }
             Text {
-                text: ArtifactPanelBridge.reader-busy ? "…" : (root.selected + 1) + "/" + root.total;
+                text: ArtifactPanelBridge.reader-busy ? "…" : ArtifactPanelBridge.reader-unavailable
+                    ? "—" : (root.selected + 1) + "/" + root.total;
                 vertical-alignment: center;
                 color: Palette.muted;
                 font-size: 11 * Look.unit;
@@ -122,10 +133,20 @@ export component ReportNavigator inherits Rectangle {
         }
     }
 
+    if root.scope != "": Text {
+        x: 12px;
+        y: 44px;
+        width: parent.width - 24px;
+        height: 20px;
+        color: Palette.muted;
+        font-size: 11 * Look.unit;
+        text: root.scope;
+        overflow: elide;
+    }
     choices := ListView {
         visible: root.results && root.total > 0;
         x: 6px;
-        y: 44px;
+        y: root.list-y;
         width: parent.width - 12px;
         height: root.list-height;
         for label[i] in ArtifactPanelBridge.reader-results: Rectangle {
@@ -133,6 +154,7 @@ export component ReportNavigator inherits Rectangle {
             border-radius: Look.r-control;
             background: root.selected == i ? Palette.selection : tap.has-hover ? Palette.hover : transparent;
             accessible-role: button;
+            accessible-id: "artifact-reader-choice:" + i;
             accessible-label: label;
             accessible-action-default => { ArtifactPanelBridge.reader-choose(i); root.expanded = false; }
             Text {
@@ -152,13 +174,19 @@ export component ReportNavigator inherits Rectangle {
     }
     if root.results && root.total == 0: Text {
         x: 12px;
-        y: 44px;
+        y: root.list-y;
         width: parent.width - 24px;
         height: 30px;
         color: Palette.muted;
         font-size: 12 * Look.unit;
         vertical-alignment: center;
-        text: ArtifactPanelBridge.reader-text == ""
+        overflow: elide;
+        text: ArtifactPanelBridge.reader-unavailable
+            // i18n: text could not be extracted. Clearing Find still lists the pages.
+            ? @tr("Text search unavailable")
+            // i18n: only text on pages in the inline preview was searched
+            : root.pdf ? @tr("No matches in preview text")
+            : ArtifactPanelBridge.reader-text == ""
             // i18n: report without headings. Its text can still be searched.
             ? @tr("No headings. Type to search.")
             // i18n: find bar in a chat, line under the field when no message of the chat holds the words

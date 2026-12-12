@@ -9,3 +9,25 @@ msgstr "Rechercher dans le rapport"
 #. Report navigation and heading search
 msgid "No headings. Type to search."
 msgstr "Aucun titre. Saisissez votre recherche."
+
+#. PDF preview navigation
+msgid "Find in PDF preview"
+msgstr "Rechercher dans l’aperçu du PDF"
+
+msgid "Page {}"
+msgstr "Page {}"
+
+msgid "Page {} of {}"
+msgstr "Page {} sur {}"
+
+msgid "Showing {} of {} pages"
+msgstr "{} pages affichées sur {}"
+
+msgid "Incomplete PDF preview"
+msgstr "Aperçu du PDF incomplet"
+
+msgid "Text search unavailable"
+msgstr "Recherche de texte indisponible"
+
+msgid "No matches in preview text"
+msgstr "Aucun résultat dans le texte de l’aperçu"

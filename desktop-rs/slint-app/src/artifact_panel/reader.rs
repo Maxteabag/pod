@@ -10,7 +10,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use clarp_core::text::ReportFind;
 use slint::{ComponentHandle, Model, ModelRc, SharedString};
 
+use super::pdf;
 use crate::ArtifactPanelBridge;
+
+enum Snapshot {
+    Report(Vec<Block>),
+    Pdf(pdf::PreviewText),
+}
 
 enum Block {
     Ordinary(i32, SharedString),
@@ -26,7 +32,7 @@ struct Target {
 }
 
 struct Session {
-    snapshot: Arc<Vec<Block>>,
+    snapshot: Arc<Snapshot>,
     request: Arc<AtomicBool>,
     results: Option<Rc<Results>>,
 }
@@ -73,7 +79,7 @@ pub(super) fn install(bridge: &ArtifactPanelBridge<'_>) {
         if let Some(row) = target
             && bridge.get_reader_active()
             && !bridge.get_reader_busy()
-            && (row.block as usize) < bridge.get_blocks().row_count()
+            && (row.block as usize) < target_count(&bridge)
         {
             bridge.set_reader_selected(index);
             bridge.set_reader_target(row.block);
@@ -95,6 +101,7 @@ pub(super) fn reset(bridge: &ArtifactPanelBridge<'_>) {
     bridge.set_reader_typing(false);
     bridge.set_reader_active(false);
     bridge.set_reader_busy(false);
+    bridge.set_reader_unavailable(false);
     bridge.set_reader_results(ModelRc::default());
     bridge.set_reader_text(SharedString::new());
     bridge.set_reader_target(-1);
@@ -119,28 +126,49 @@ fn sync_embedded_page() {
     }
 }
 
+// Revalidate the pairing, revision and selected file before using any PDF
+// results, even ones already in memory. Validation can retire the reader.
+fn target_count(bridge: &ArtifactPanelBridge<'_>) -> usize {
+    match bridge.get_mode().as_str() {
+        "report" => bridge.get_blocks().row_count(),
+        "pdf" => {
+            let Some(app) = crate::app() else { return 0 };
+            pdf::validate(&app, bridge);
+            bridge.get_pdf_pages().row_count()
+        }
+        _ => 0,
+    }
+}
+
 pub(super) fn show(bridge: &ArtifactPanelBridge<'_>) -> bool {
-    if bridge.get_mode() != "report"
+    if !bridge.get_open()
         || bridge.get_tab() != "preview"
         || bridge.get_aux_tab() != "canvas"
         || bridge.get_editing()
+        || target_count(bridge) == 0
     {
         return false;
     }
     if !bridge.get_reader_active() {
-        let blocks = bridge.get_blocks();
-        if blocks.row_count() == 0 {
-            return false;
-        }
-        let snapshot = blocks
-            .iter()
-            .map(|block| match block.kind.as_str() {
-                "code" => Block::Code(block.text),
-                "table" => Block::Table(block.source),
-                "heading" => Block::Ordinary(block.level.max(1), block.text),
-                _ => Block::Ordinary(0, block.text),
-            })
-            .collect();
+        let snapshot = if bridge.get_mode() == "pdf" {
+            let Some(text) = pdf::PreviewText::new() else {
+                return false;
+            };
+            Snapshot::Pdf(text)
+        } else {
+            Snapshot::Report(
+                bridge
+                    .get_blocks()
+                    .iter()
+                    .map(|block| match block.kind.as_str() {
+                        "code" => Block::Code(block.text),
+                        "table" => Block::Table(block.source),
+                        "heading" => Block::Ordinary(block.level.max(1), block.text),
+                        _ => Block::Ordinary(0, block.text),
+                    })
+                    .collect(),
+            )
+        };
         SEARCH.with(|slot| {
             *slot.borrow_mut() = Some(Session {
                 snapshot: Arc::new(snapshot),
@@ -157,56 +185,124 @@ pub(super) fn show(bridge: &ArtifactPanelBridge<'_>) -> bool {
 }
 
 fn search(bridge: &ArtifactPanelBridge<'_>, text: SharedString) {
-    let Some((snapshot, cancelled)) = SEARCH.with(|slot| {
-        let mut slot = slot.borrow_mut();
-        let state = slot.as_mut()?;
+    if !bridge.get_reader_active() {
+        return;
+    }
+    // Coalesce edits behind one extraction/scan. The latest query wins.
+    // Clearing the field always cancels immediately, even mid-extraction.
+    let pending = bridge.get_mode() == "pdf" && bridge.get_reader_busy() && !text.trim().is_empty();
+    bridge.set_reader_enter(0);
+    bridge.set_reader_text(text);
+    if pending {
+        return;
+    }
+    SEARCH.with_borrow_mut(|slot| {
+        let Some(state) = slot.as_mut() else { return };
         state.request.store(true, Ordering::Release);
         state.request = Arc::new(AtomicBool::new(false));
         state.results = None;
-        Some((state.snapshot.clone(), state.request.clone()))
-    }) else {
-        return;
-    };
-    bridge.set_reader_enter(0);
-    bridge.set_reader_text(text.clone());
+    });
     bridge.set_reader_target(-1);
     bridge.set_reader_line(-1);
     bridge.set_reader_lines(0);
     bridge.set_reader_selected(-1);
     bridge.set_reader_results(ModelRc::default());
+    bridge.set_reader_unavailable(false);
     bridge.set_reader_busy(true);
+    run_query(bridge);
+}
+
+// Page one can already be mounted while the renderer works. Offer the
+// mounted pages immediately, but wait for the final range before extracting.
+pub(super) fn run_query(bridge: &ArtifactPanelBridge<'_>) {
+    let count = target_count(bridge);
+    let text = bridge.get_reader_text();
+    if bridge.get_mode() == "pdf" {
+        if count == 0 {
+            return;
+        }
+        if text.trim().is_empty() {
+            let pages = page_results((0..count).map(|i| (i, String::new())));
+            publish(bridge, Some(pages));
+            return;
+        }
+        if !bridge.get_pdf_status().is_empty() {
+            return;
+        }
+    }
+    let Some((snapshot, cancelled)) = SEARCH.with_borrow(|slot| {
+        let state = slot.as_ref()?;
+        Some((state.snapshot.clone(), state.request.clone()))
+    }) else {
+        return;
+    };
     crate::platform::runtime::handle().spawn_blocking(move || {
         if cancelled.load(Ordering::Acquire) {
             return;
         }
-        let Some(results) = find(&snapshot, text.as_str(), &cancelled) else {
-            return;
+        let results = match snapshot.as_ref() {
+            Snapshot::Report(blocks) => find(blocks, text.as_str(), &cancelled),
+            Snapshot::Pdf(pdf) => pdf.find(count, text.as_str(), &cancelled).map(page_results),
         };
+        if cancelled.load(Ordering::Acquire) {
+            return;
+        }
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = crate::window() else {
                 return;
             };
             let bridge = window.global::<ArtifactPanelBridge>();
-            if cancelled.load(Ordering::Acquire) || !bridge.get_reader_active() {
+            if cancelled.load(Ordering::Acquire)
+                || !bridge.get_reader_active()
+                || (bridge.get_mode() == "pdf" && target_count(&bridge) != count)
+            {
                 return;
             }
-            let count = i32::try_from(results.row_count()).unwrap_or(i32::MAX);
-            let results = Rc::new(results);
-            SEARCH.with(|slot| {
-                if let Some(state) = slot.borrow_mut().as_mut() {
-                    state.results = Some(results.clone());
-                }
-            });
-            bridge.set_reader_results(ModelRc::from(results));
-            bridge.set_reader_busy(false);
-            let enter = bridge.get_reader_enter();
-            if enter != 0 && count > 0 {
-                bridge.invoke_reader_choose(if enter < 0 { count - 1 } else { 0 });
+            if bridge.get_reader_text() != text {
+                run_query(&bridge);
             } else {
-                bridge.set_reader_enter(0);
+                publish(&bridge, results);
             }
         });
     });
+}
+
+fn publish(bridge: &ArtifactPanelBridge<'_>, results: Option<Results>) {
+    bridge.set_reader_unavailable(results.is_none());
+    let results = Rc::new(results.unwrap_or_default());
+    let count = i32::try_from(results.row_count()).unwrap_or(i32::MAX);
+    SEARCH.with_borrow_mut(|slot| {
+        if let Some(state) = slot {
+            state.results = Some(results.clone());
+        }
+    });
+    bridge.set_reader_results(ModelRc::from(results));
+    bridge.set_reader_busy(false);
+    let enter = bridge.get_reader_enter();
+    if enter != 0 && count > 0 {
+        bridge.invoke_reader_choose(if enter < 0 { count - 1 } else { 0 });
+    } else {
+        bridge.set_reader_enter(0);
+    }
+}
+
+fn page_results(rows: impl IntoIterator<Item = (usize, String)>) -> Results {
+    let mut results = Results::default();
+    for (index, excerpt) in rows {
+        // i18n: PDF preview, page number in the contents or a search result
+        let mut label = clarp_core::tr!("Page {}", index + 1);
+        if !excerpt.is_empty() {
+            label.push_str(" · ");
+            label.push_str(&excerpt);
+        }
+        results.groups.push(Group {
+            first: results.total,
+            block: index as i32,
+            contents: Contents::Label(label.into()),
+        });
+        results.total += 1;
+    }
+    results
 }
 
 /// A long fence needs one line number and one byte offset per matching
@@ -340,6 +436,17 @@ fn find(snapshot: &[Block], text: &str, cancelled: &AtomicBool) -> Option<Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_filtered_page_row_targets_its_original_preview_index() {
+        let pages = page_results([(2, "first".into()), (39, "last".into())]);
+        assert_eq!(pages.row_count(), 2);
+        assert_eq!(pages.target(0).unwrap().block, 2);
+        let last = pages.target(1).unwrap();
+        assert_eq!((last.block, last.line, last.lines), (39, -1, 0));
+        assert!(pages.row_data(1).unwrap().ends_with(" · last"));
+        assert!(pages.target(2).is_none());
+    }
 
     #[test]
     fn dense_code_cannot_hide_later_rows_or_the_outline() {
