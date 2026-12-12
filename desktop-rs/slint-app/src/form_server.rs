@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -34,19 +34,14 @@ pub struct Events {
     pub store: clarp_engine::FormEventStore,
     pub key: String,
     pub origin: String,
-    pub artifact: String,
-}
-
-fn lock_events(store: &clarp_engine::FormEventStore) -> std::sync::MutexGuard<'_, clarp_engine::FormEvents> {
-    store.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The engine sends what the page queued (it is on disk either way).
 fn events_changed(events: &Events) {
-    let (artifact, origin, key) = (events.artifact.clone(), events.origin.clone(), events.key.clone());
+    let (store, origin, key) = (events.store.clone(), events.origin.clone(), events.key.clone());
     let handed = slint::invoke_from_event_loop(move || {
         if let Some(app) = crate::app() {
-            app.engine.borrow_mut().owned_form_events_changed(&artifact, &origin, &key);
+            app.engine.borrow_mut().scoped_form_events_changed(&store, &origin, &key);
             crate::pump_now(&app);
         }
     });
@@ -212,11 +207,8 @@ fn handle(stream: TcpStream, port: u16) {
             let (Some(event_id), Some(event)) = (body["request_id"].as_str(), body.get("event")) else {
                 return respond(&stream, 400, "application/json", r#"{"error":"a log needs a request_id and an event"}"#);
             };
-            let logged = {
-                let mut log = lock_events(&events.store);
-                if !form.active() { drop(log); return expired(&stream); }
-                log.log(&events.key, event, event_id, &events.origin)
-            };
+            if !form.active() { return expired(&stream); }
+            let logged = clarp_engine::FormEvents::log_to(&events.store, &events.key, event, event_id, &events.origin);
             match logged {
                 Ok(()) => {
                     events_changed(events);
@@ -240,10 +232,7 @@ fn handle(stream: TcpStream, port: u16) {
                 if !form.active() { drop(draft); return expired(&stream); }
                 *draft = Arc::new(answers.clone());
                 if let Some(events) = &form.events {
-                    let mut log = lock_events(&events.store);
-                    if !form.active() { drop(log); drop(draft); return expired(&stream); }
-                    let imported = log.draft(&events.key, &answers, &events.origin);
-                    drop(log);
+                    let imported = clarp_engine::FormEvents::draft_to(&events.store, &events.key, &answers, &events.origin);
                     match imported {
                         Ok(0) => {}
                         Ok(_) => events_changed(events),

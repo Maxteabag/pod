@@ -30,7 +30,9 @@ impl ApiClient {
             if let Some(etag) = cached_etag.take() {
                 headers.insert(IF_NONE_MATCH, etag);
             }
-            let mut request = self.api.get(url.clone()).headers(headers);
+            // A form's capture policy must come from the recorded origin.
+            let client = if tag.starts_with("form-events-config:") { &self.media } else { &self.api };
+            let mut request = client.get(url.clone()).headers(headers);
             if let Some(timeout) = timeout {
                 request = request.timeout(timeout);
             }
@@ -128,7 +130,11 @@ impl ApiClient {
         body: Body,
         timeout: Option<Duration>,
     ) -> ApiReply {
-        let mut request = self.api.request(method, url).headers(auth_headers_with_value(auth.as_ref(), JSON_ACCEPT));
+        // Submissions and journal batches belong only to their original Host.
+        let form = tag.starts_with("form-events:")
+            || (url.path().contains("/artifacts/") && url.path().ends_with("/submit"));
+        let client = if form { &self.media } else { &self.api };
+        let mut request = client.request(method, url).headers(auth_headers_with_value(auth.as_ref(), JSON_ACCEPT));
         request = match body {
             Body::None => request,
             Body::Json(value) => request
