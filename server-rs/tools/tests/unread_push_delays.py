@@ -517,27 +517,40 @@ def cold_card(binary, root, owner, relay):
         desk, phone = [Client(host.port, key) for key in keys]
         target = grant(relay, "a"*64, 1)
         phone.register("a"*64, target)
-        active, held = [host.request("/agents", {"backend": "scripted", "name": name})["session"]
-                        for name in ("Delivered", "Withdrawn")]
+        active, held, typed = [host.request("/agents", {"backend": "scripted", "name": name})["session"]
+                               for name in ("Delivered", "Withdrawn", "Typed")]
         delivered = ask(host, active, "decision")
         notice = relay.accepted_for(target, "decision_id", delivered)
+        approval = ask(host, typed, "typed")
+        prompt = relay.accepted_for(target, "decision_id", approval)
         require(presence(desk, 1, True), "desk before archive")
         pending = ask(host, held, "pending")
         wait_for_timer(root, relay, pending, escalated=True)
-        for session in (active, held):
+        for session in (active, held, typed):
             host.request("/agent-archive", {"session": session, "archived": True})
     with launch(binary, root, owner, relay) as host:
         desk, phone = [Client(host.port, key) for key in keys]
-        # Both calls are the first access to their archived holder since boot.
+        # Each action is the first access to its archived book since boot.
         choice = {"choice": "accepted", "expected_revision": notice["revision"]}
         answer = phone.request("/decisions/" + delivered + "/resolve", choice, expected=(200, 409))
         taken = host.request("/decisions/" + pending + "/withdraw", {"session": held}, expected=(200, 409))
-        emit("cold-actions", resolved=bool(answer.get("changed")), withdrawn=bool(taken.get("changed")))
+        # Android verifies the recipient and matches typed text before resolving.
+        check(phone.request("/server-info")["server_id"], relay.host, "notification Host")
+        check(phone.request("/agents/" + typed)["agent_id"], prompt["agent_id"], "notification owner")
+        typed_path = "/decisions/" + approval
+        match = phone.request(typed_path + "/match", {"text": "Yes"}, expected=(200, 409))
+        emit("cold-actions", resolved=bool(answer.get("changed")), withdrawn=bool(taken.get("changed")),
+             matched=match.get("choice") == "accepted")
         require(answer.get("changed") and taken.get("changed"), "cold archived card not found")
+        check(match, {"kind": "approval", "choice": "accepted"}, "cold approval match")
+        result = phone.request(typed_path + "/resolve",
+                               {"choice": match["choice"], "expected_revision": prompt["revision"]})
+        require(result["changed"], "typed answer did not reach the archived agent")
         check(answer["artifact"]["decision"]["status"], "accepted", "one approval")
+        phone.request("/decisions/unrelated/match", {"text": "Yes"}, expected=(409,))
         phone.request("/decisions/" + delivered + "/resolve", choice | {"expected_revision": 12}, expected=(409,))
         phone.request("/decisions/unrelated/resolve", choice, expected=(409,))
-        require(all(desk.row(session).get("archived_at") is not None for session in (active, held)),
+        require(all(desk.row(session).get("archived_at") is not None for session in (active, held, typed)),
                 "notification action restored a chat")
         relay.accepted_for(target, "decision_id", pending)
         check(sum(item["payload"].get("decision_id") == pending and item["pushType"] == "alert"
