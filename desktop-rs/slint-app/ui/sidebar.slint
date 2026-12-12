@@ -11,7 +11,7 @@ import { HostDownBridge, HostDownListRow } from "host_down.slint";
 import { Chip } from "kit/chips.slint";
 import { RailItem } from "navrail.slint";
 
-import { ChatRow, RowChoice, RowMenu, ScopePill, ListSwitch, Row } from "sidebar/row.slint";
+import { ChatRow, RowChoice, RowMenu, ScopeBar, ListSwitch, Row } from "sidebar/row.slint";
 import { SidebarFooterStrip, WorkspacePopover } from "sidebar/workspace_menu.slint";
 
 export { ChatRow, RowChoice, RowMenu }
@@ -326,6 +326,8 @@ export component Sidebar inherits Surface {
                 search := Field {
                     width: parent.width;
                     height: parent.height;
+                    input-id: "sidebar-search";
+                    accessible-label: self.placeholder-text;
                     search-icon: true;
                     clearable: true;
                     placeholder-text: root.compact

@@ -11,3 +11,23 @@ msgstr[1] "{n} बिना पढ़ी बातचीतें"
 #. Notification action interrupted by a change of Host or chat identity
 msgid "Pod could not verify this chat. Open the chat and try again."
 msgstr "Pod इस चैट की पुष्टि नहीं कर सका। चैट खोलें और फिर से कोशिश करें।"
+
+#. Chat list, button to start a new chat
+msgid "New chat"
+msgstr "नई चैट"
+
+#. Navigation rail, accessible name of the new chat keyboard shortcut
+msgid "New chat (Ctrl+N)"
+msgstr "नई चैट (Ctrl+N)"
+
+#. Chat list, search field placeholder and accessible name
+msgid "Search chats…"
+msgstr "चैट खोजें…"
+
+#. Composer, placeholder for a message to the named agent
+msgid "Message {}…"
+msgstr "{} को मैसेज भेजें…"
+
+#. Composer, reply placeholder when the agent has no name
+msgid "Reply…"
+msgstr "जवाब दें…"

@@ -1,6 +1,9 @@
 //! The rendered chat, keyboard and accessibility tree share the same unread state.
 //! The Host intentionally refuses the first read while its event stream stays up.
-use super::{Stage, app_now, check, control, posts, report, run_stages, scroll_checks, shot};
+use super::{
+    Rect, Stage, app_now, check, control, posts, rect, report, run_stages, scroll_checks, shot,
+    within,
+};
 use crate::headless;
 use i_slint_backend_testing::{AccessibleRole, ElementQuery};
 use serde_json::json;
@@ -43,12 +46,67 @@ fn row_description(window: &crate::AppWindow) -> Option<String> {
         .map(|e| e.accessible_description().unwrap_or_default().to_string())
 }
 
+fn check_controls(window: &crate::AppWindow, tag: &str, labels: [&str; 7]) {
+    let element = |id: &'static str| {
+        ElementQuery::from_root(window)
+            .match_predicate(move |e| {
+                e.size().width > 0.0
+                    && e.size().height > 0.0
+                    && e.accessible_id().is_some_and(|s| s == id)
+            })
+            .find_first()
+    };
+    let Some(strip) = element("explorer-scopes") else {
+        check(false, "the chat filters are drawn");
+        return;
+    };
+    let mut buttons = Vec::<Rect>::new();
+    let ids = [
+        "sidebar-new-chat",
+        "sidebar-search",
+        "composer-editor",
+        "scope-all",
+        "scope-working",
+        "scope-needs-you",
+        "scope-snoozed",
+    ];
+    for (id, expected) in ids.into_iter().zip(labels) {
+        let Some(item) = element(id) else {
+            check(false, &format!("{tag} exposes {id}"));
+            continue;
+        };
+        let label = item.accessible_label().unwrap_or_default();
+        let pill = id.starts_with("scope-");
+        let count = label
+            .strip_prefix(expected)
+            .and_then(|s| s.strip_prefix(' '))
+            .and_then(|s| s.parse::<usize>().ok());
+        check(
+            label.as_str() == expected || (pill && count.is_some_and(|n| n > 0)),
+            &format!("{tag} {id} says {label}"),
+        );
+        if pill {
+            let bounds = rect(&item);
+            let (x, y, w, h) = bounds;
+            let clear = buttons
+                .iter()
+                .all(|&(a, b, c, d)| x >= a + c || y >= b + d || x + w <= a || y + h <= b);
+            check(
+                clear && w >= 33.0 && h >= 24.0 && within(&bounds, &rect(&strip)),
+                &format!("{tag} {id} has a separate target at {bounds:?}"),
+            );
+            buttons.push(bounds);
+        }
+    }
+}
+
 fn translated(
     out: &str,
     tag: &'static str,
     label: &'static str,
     one: &'static str,
     many: &'static str,
+    controls: [&'static str; 7],
 ) -> Stage {
     let out = out.to_owned();
     let mut chosen = false;
@@ -73,6 +131,7 @@ fn translated(
                 posts("/chat-read").is_empty(),
                 "changing language or layout never reads the chat",
             );
+            check_controls(window, tag, controls);
             let rooms = ElementQuery::from_root(window)
                 .match_predicate(|e| e.accessible_id().is_some_and(|id| id == "list-rooms"))
                 .find_first();
@@ -183,40 +242,99 @@ pub(super) fn unread_check(out: String) {
             }),
         ),
     ];
-    for (tag, label, one, many) in [
+    for (tag, label, one, many, controls) in [
         (
             "en",
             "Unread messages",
             "1 unread conversation",
             "123 unread conversations",
+            [
+                "New chat",
+                "Search chats…",
+                "Message to Rachel",
+                "All",
+                "Working",
+                "Needs you",
+                "Snoozed",
+            ],
         ),
         (
             "nb",
             "Uleste meldinger",
             "1 ulest samtale",
             "123 uleste samtaler",
+            [
+                "Ny chat",
+                "Søk i chatter…",
+                "Melding til Rachel",
+                "Alle",
+                "Jobber",
+                "Trenger deg",
+                "Slumrer",
+            ],
         ),
         (
             "es",
             "Mensajes sin leer",
             "1 conversación sin leer",
             "123 conversaciones sin leer",
+            [
+                "Nuevo chat",
+                "Buscar chats…",
+                "Mensaje para Rachel",
+                "Todos",
+                "Trabajando",
+                "Te necesitan",
+                "Pospuestos",
+            ],
         ),
         (
             "fr",
             "Messages non lus",
             "1 conversation non lue",
             "123 conversations non lues",
+            [
+                "Nouvelle discussion",
+                "Rechercher…",
+                "Message à Rachel",
+                "Toutes",
+                "En cours",
+                "À traiter",
+                "Reportées",
+            ],
         ),
         (
             "hi",
             "बिना पढ़े मैसेज",
             "1 बिना पढ़ी बातचीत",
             "123 बिना पढ़ी बातचीतें",
+            [
+                "नई चैट",
+                "चैट खोजें…",
+                "Rachel को मैसेज",
+                "सभी",
+                "काम कर रहा है",
+                "आपके लिए",
+                "स्नूज़ की गई",
+            ],
         ),
-        ("zh-Hans", "未读消息", "1 个未读会话", "123 个未读会话"),
+        (
+            "zh-Hans",
+            "未读消息",
+            "1 个未读会话",
+            "123 个未读会话",
+            [
+                "新建聊天",
+                "搜索聊天…",
+                "发给 Rachel 的消息",
+                "全部",
+                "工作中",
+                "待你处理",
+                "免打扰",
+            ],
+        ),
     ] {
-        stages.push(translated(&out, tag, label, one, many));
+        stages.push(translated(&out, tag, label, one, many, controls));
     }
     stages.push((
         "end key",

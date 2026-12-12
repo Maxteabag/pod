@@ -122,6 +122,79 @@ export component ScopePill inherits Button {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+// Reserve the measured width of each translated label and its count.
+// At larger sizes, wrap in reading order before a button becomes just "…".
+export component ScopeBar inherits Rectangle {
+    in property <string> scope;
+    in property <int> working;
+    in property <int> needs;
+    in property <int> snoozed;
+    callback choose(string);
+    min-width: 0px;
+    clip: true;
+    border-radius: Look.keyboard-focus ? 4px : 9px;
+    background: Palette.sunken;
+    border-width: 1px;
+    border-color: Palette.rule;
+    accessible-role: AccessibleRole.list;
+    accessible-id: "explorer-scopes";
+    property <length> available: Math.max(0px, self.width - 4px);
+    property <length> first: all-pill.fit-width + 2px + working-pill.fit-width;
+    property <length> second: needs-pill.fit-width + 2px + snoozed-pill.fit-width;
+    property <bool> split: self.first + 2px + self.second > self.available;
+    property <bool> stacked: Math.max(self.first, self.second) > self.available;
+    property <length> step: all-pill.height + 2px;
+    height: 2px + self.step * (self.stacked ? 4 : self.split ? 2 : 1);
+    pure function fitted(natural: length, pair: length) -> length {
+        root.stacked ? root.available : natural + (root.split
+            ? (root.available - pair) / 2
+            : (root.available - root.first - root.second - 2px) / 4)
+    }
+    all-pill := ScopePill {
+        x: 2px;
+        y: 2px;
+        width: root.fitted(self.fit-width, root.first);
+        accessible-id: "scope-all";
+        // i18n: chat list, filter showing every chat
+        label: @tr("All");
+        on: root.scope == "all";
+        clicked => { root.choose("all"); }
+    }
+    working-pill := ScopePill {
+        x: root.stacked ? 2px : all-pill.x + all-pill.width + 2px;
+        y: root.stacked ? 2px + root.step : 2px;
+        width: root.fitted(self.fit-width, root.first);
+        accessible-id: "scope-working";
+        // i18n: chat list, filter for busy agents
+        label: @tr("Working");
+        count: root.working;
+        on: root.scope == "working";
+        clicked => { root.choose("working"); }
+    }
+    needs-pill := ScopePill {
+        x: root.split ? 2px : working-pill.x + working-pill.width + 2px;
+        y: root.split ? working-pill.y + root.step : 2px;
+        width: root.fitted(self.fit-width, root.second);
+        accessible-id: "scope-needs-you";
+        // i18n: chat list, filter for chats waiting for the user's attention
+        label: @tr("Needs you");
+        count: root.needs;
+        on: root.scope == "needs-you";
+        clicked => { root.choose("needs-you"); }
+    }
+    snoozed-pill := ScopePill {
+        x: root.stacked ? 2px : needs-pill.x + needs-pill.width + 2px;
+        y: root.stacked ? needs-pill.y + root.step : needs-pill.y;
+        width: root.fitted(self.fit-width, root.second);
+        accessible-id: "scope-snoozed";
+        // i18n: chat list, filter for chats set aside for later
+        label: @tr("Snoozed");
+        count: root.snoozed;
+        on: root.scope == "snoozed";
+        clicked => { root.choose("snoozed"); }
+    }
+}
+
 // One entry row ("Agent conversations", "Archived") that swaps the list.
 export component ListSwitch inherits SelectableRow {
     in property <string> glyph;
