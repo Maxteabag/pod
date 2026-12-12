@@ -88,11 +88,16 @@ fn create(main: &AppWindow, generation: u64) -> Result<FloatingPlayer, slint::Pl
     target.set_waveform(source.get_waveform());
     target.set_has_waveform(source.get_has_waveform());
     sync_state(&source, &target);
+    let closing = pip.as_weak();
     pip.window().on_close_requested(move || {
         // Hiding and releasing the component must not re-enter its own
         // close handler. A replacement player owns a new generation.
+        let closing = closing.clone();
         let _ = slint::invoke_from_event_loop(move || {
-            if current(generation) && window().is_some() {
+            if current(generation)
+                && let (Some(expected), Some(active)) = (closing.upgrade(), window())
+                && std::ptr::eq(expected.window(), active.window())
+            {
                 super::close();
             }
         });
@@ -162,20 +167,11 @@ pub(super) fn escape() -> bool {
     }
 }
 
-/// Verify the authority of a peer clip even when the main window is now
-/// showing a different chat and the publications panel has been closed.
+/// A closed viewer may still own cached playback ranges. Re-check it on
+/// route changes, as well as when either player window is visible.
 pub fn check_route(app: &crate::App) {
-    let session = NOW.with(|slot| {
-        slot.borrow()
-            .as_ref()
-            .filter(|p| p.video.is_some())
-            .map(|p| p.session.clone())
-    });
-    if let Some(session) = session {
-        let endpoint = app.engine.borrow().endpoint_for(&session);
-        if !endpoint.is_some_and(|(base, token)| client::matches(base.as_str(), &token)) {
-            super::endpoint_changed();
-        }
+    if !client::current(app) {
+        super::endpoint_changed();
     }
 }
 

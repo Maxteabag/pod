@@ -80,7 +80,7 @@ pub struct Media {
     rate: f64,
     pub since: Option<std::time::Instant>,
     tag: String,
-    generation: u64,
+    pub(crate) generation: u64,
 }
 
 impl Media {
@@ -544,7 +544,7 @@ impl Audio {
                 if let Some(media) = self.media.as_mut() {
                     media.tag.clear();
                     media.generation = generation;
-                    crate::playback::audio_downloaded(&media.artifact, &bytes);
+                    crate::playback::audio_downloaded(&media.artifact, generation, &bytes);
                 }
                 let events = std::sync::Arc::new(move |event: OutputEvent| later(move |audio| audio.media_event(generation, event)));
                 let rate = self.media.as_ref().map_or(1.0, |m| m.rate);

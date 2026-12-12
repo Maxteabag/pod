@@ -90,6 +90,8 @@ export component PublicationsPanel inherits Rectangle {
     changed visible => {
         if (self.visible) { keys.focus(); }
     }
+    property <bool> in-player: PublicationsBridge.playing;
+    changed in-player => { if (!root.in-player && root.visible) { keys.focus(); } }
     function reveal() {
         if (root.selected < 0) { return; }
         if (root.selected * root.row-h < -list.viewport-y) {

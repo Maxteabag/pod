@@ -40,7 +40,8 @@ cp slint-app/docs/screens/markdown-paper.png "$scratch/photo.png"
 mkdir -p "$scratch/home" && mkdir -m 700 "$scratch/run"
 # The video is long enough for a five-second seek without hitting EOF.
 # A separate audio clip gives us time to observe playback and pause it.
-if [[ "$name" == playback || "$name" == playback-audio || "$name" == playback-timings || "$name" == playback-floating ]]; then
+if [ "$name" = playback-fallback ]; then export CLARP_NO_LIBMPV=1 CLARP_TEST_SILENT_CLIP_MS=10000; fi
+if [[ "$name" == playback || "$name" == playback-audio || "$name" == playback-fallback || "$name" == playback-timings || "$name" == playback-floating ]]; then
     ffmpeg -loglevel error -y -f lavfi -i sine=frequency=660:sample_rate=48000 -t 6 "$scratch/audio.mp3" || exit 1
     export CLARP_TEST_AUDIO="$scratch/audio.mp3"
     if [[ "$name" == playback || "$name" == playback-timings || "$name" == playback-floating ]]; then

@@ -22,55 +22,89 @@ pub fn release_idle() {
     mpv::release_idle(&platform::runtime::handle());
 }
 
-pub(super) fn resident_clip(path: &str, limit: usize) -> Option<Vec<std::sync::Arc<Vec<u8>>>> {
-    MEDIA_CLIENT.with(|slot| {
-        let borrowed = slot.borrow();
-        let (base, _, api) = borrowed.as_ref()?;
-        mpv::resident_clip(api, base, path, limit)
-    })
+struct Pool {
+    session: String,
+    pairing: clarp_engine::MediaPairing,
+    base: String,
+    api: Option<clarp_net::ApiClient>,
+}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        if let Some(api) = self.api.take() {
+            mpv::retire_media(&platform::runtime::handle(), &api);
+        }
+    }
 }
 
 thread_local! {
-    /// Pooled HTTP/2 + TLS client reused across video/audio opens on the same
-    /// Host + token so opening or replaying media skips cold handshakes.
-    static MEDIA_CLIENT: RefCell<Option<(String, String, clarp_net::ApiClient)>> = const { RefCell::new(None) };
+    // The playback connection is separate from the engine's HTTP client,
+    // but both must still represent the very same pairing on a replay.
+    static POOL: RefCell<Option<Pool>> = const { RefCell::new(None) };
 }
 
-pub(super) fn matches(base: &str, token: &str) -> bool {
-    MEDIA_CLIENT.with(|slot| {
-        slot.borrow()
-            .as_ref()
-            .is_some_and(|(b, t, _)| b == base && t == token)
+pub(super) fn resident_clip(path: &str, limit: usize) -> Option<Vec<std::sync::Arc<Vec<u8>>>> {
+    POOL.with(|slot| {
+        let borrowed = slot.borrow();
+        let current = borrowed.as_ref()?;
+        mpv::resident_clip(current.api.as_ref()?, &current.base, path, limit)
     })
 }
 
-/// Retire the old media client's caches.
+pub(super) fn current(app: &crate::App) -> bool {
+    POOL.with(|slot| {
+        let borrowed = slot.borrow();
+        let Some(active) = borrowed.as_ref() else {
+            return true;
+        };
+        app.engine
+            .borrow()
+            .media_pairing_for(&active.session)
+            .as_ref()
+            == Some(&active.pairing)
+    })
+}
+
 pub(super) fn retire() {
-    MEDIA_CLIENT.with(|slot| {
-        if let Some((_, _, client)) = slot.borrow_mut().take() {
-            mpv::retire_media(&platform::runtime::handle(), &client);
-        }
+    POOL.with(|slot| {
+        slot.borrow_mut().take();
     });
 }
 
-pub(super) fn pooled_media_client(
-    base: String,
-    token: &str,
-    make: impl FnOnce() -> clarp_net::ApiClient,
-) -> clarp_net::ApiClient {
-    MEDIA_CLIENT.with(|slot| {
-        let mut cached = slot.borrow_mut();
-        if let Some((cached_base, cached_token, client)) = cached.as_ref()
-            && *cached_base == base
-            && cached_token == token
+pub(super) fn select(app: &crate::App, session: &str) -> Option<(url::Url, String)> {
+    let engine = app.engine.borrow();
+    let endpoint = engine.endpoint_for(session)?;
+    let pairing = engine.media_pairing_for(session)?;
+    POOL.with(|slot| {
+        let mut pool = slot.borrow_mut();
+        if let Some(previous) = pool.as_mut()
+            && previous.pairing == pairing
+            && previous.base == endpoint.0.as_str()
         {
-            return client.clone();
+            previous.session = session.to_owned();
+        } else {
+            *pool = Some(Pool {
+                session: session.to_owned(),
+                pairing,
+                base: endpoint.0.as_str().to_owned(),
+                api: None,
+            });
         }
-        if let Some((_, _, client)) = cached.take() {
-            mpv::retire_media(&platform::runtime::handle(), &client);
-        }
-        let client = make();
-        *cached = Some((base, token.to_owned(), client.clone()));
-        client
+    });
+    Some(endpoint)
+}
+
+pub(super) fn transport(base: url::Url, token: &str) -> clarp_net::ApiClient {
+    POOL.with(|slot| {
+        let mut borrowed = slot.borrow_mut();
+        let active = borrowed.as_mut().expect("selected media pairing");
+        active
+            .api
+            .get_or_insert_with(|| {
+                let api = clarp_net::ApiClient::new(platform::runtime::handle(), |_| {});
+                api.set_endpoint(base, token);
+                api
+            })
+            .clone()
     })
 }

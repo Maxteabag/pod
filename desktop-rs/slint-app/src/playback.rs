@@ -148,6 +148,15 @@ pub fn active_key() -> Option<String> {
 pub fn endpoint_changed() {
     close();
     client::retire();
+    if let Some(window) = crate::window() {
+        let gallery = window.global::<crate::PublicationsBridge>();
+        if gallery.get_playing() {
+            gallery.set_playing(false);
+            if let Some(app) = crate::app() && crate::publications_view::is_open(&app) {
+                crate::commands::show_hints(&app, &window);
+            }
+        }
+    }
 }
 
 pub fn shutdown() {
@@ -204,7 +213,7 @@ pub fn open(app: &crate::App, request: Request) {
         ticker: None,
         was_fullscreen: window.window().is_fullscreen(),
     };
-    let endpoint = app.engine.borrow().endpoint_for(&request.session);
+    let endpoint = client::select(app, &request.session);
     let primary = endpoint.is_some() && endpoint == app.engine.borrow().endpoint();
     let missing = mpv::unavailable();
     match (request.kind, missing) {
@@ -218,24 +227,12 @@ pub fn open(app: &crate::App, request: Request) {
             }
             .into(),
         ),
-        (Kind::Audio, Some(_)) if primary => {
-            if request.autoplay {
-                let id = request.key.clone();
-                platform::audio::with(|audio| audio.toggle_media(&id, &path));
-            }
-            let ticker = slint::Timer::default();
-            ticker.start(slint::TimerMode::Repeated, Duration::from_millis(200), follow_audio);
-            playing.ticker = Some(ticker);
-        }
+        (Kind::Audio, Some(_)) if primary => start_audio_fallback(&mut playing, request.autoplay),
         (_, Some(why)) => bridge.set_message(why.into()),
         (_, None) => {
             if let Some((base, token)) = endpoint {
                 let base_str = base.as_str().to_owned();
-                let api = client::pooled_media_client(base_str.clone(), &token, || {
-                    let client = clarp_net::ApiClient::new(platform::runtime::handle(), |_| {});
-                    client.set_endpoint(base, &token);
-                    client
-                });
+                let api = client::transport(base, &token);
                 if request.autoplay {
                     quiet_other_sound();
                 }
@@ -244,6 +241,10 @@ pub fn open(app: &crate::App, request: Request) {
                     Ok(player) => {
                         playing.video = Some(player);
                         bridge.set_has_volume(true);
+                    }
+                    Err(error) if request.kind == Kind::Audio && primary => {
+                        eprintln!("clarp-slint audio: decoder setup failed: {error}");
+                        start_audio_fallback(&mut playing, request.autoplay);
                     }
                     Err(error) => {
                         eprintln!("clarp-slint video: {error}");
@@ -264,6 +265,15 @@ pub fn open(app: &crate::App, request: Request) {
     if rodio {
         follow_audio();
     }
+}
+
+fn start_audio_fallback(playing: &mut Playing, autoplay: bool) {
+    if autoplay {
+        platform::audio::with(|audio| audio.toggle_media(&playing.artifact, &playing.path));
+    }
+    let ticker = slint::Timer::default();
+    ticker.start(slint::TimerMode::Repeated, Duration::from_millis(200), follow_audio);
+    playing.ticker = Some(ticker);
 }
 
 /// Ends the open item: its sound stops at once, the player is torn down,
@@ -430,9 +440,12 @@ fn follow_audio() {
     let Some(window) = crate::window() else { return };
     let Some((artifact, length)) = NOW.with(|now| now.borrow().as_ref().filter(|p| p.ticker.is_some()).map(|p| (p.artifact.clone(), p.length))) else { return };
     use platform::audio::MediaState;
-    let media = platform::audio::with(|audio| audio.media().filter(|m| m.artifact == artifact).map(|m| (m.state.clone(), m.position().as_secs_f64()))).flatten();
+    let media = platform::audio::with(|audio| audio.media().filter(|m| m.artifact == artifact).map(|m| (m.state.clone(), m.position().as_secs_f64(), m.generation))).flatten();
     let bridge = window.global::<PlaybackBridge>();
-    let (playing, preparing, message, at) = match media {
+    waveform::follow_download(media.as_ref().and_then(|(state, _, id)| {
+        (!matches!(state, MediaState::Failed(_))).then_some(*id)
+    }), &bridge);
+    let (playing, preparing, message, at) = match media.map(|(state, position, _)| (state, position)) {
         Some((MediaState::Playing, at)) => (true, false, String::new(), at),
         Some((MediaState::Paused, at)) => (false, false, String::new(), at),
         Some((MediaState::Preparing, _)) => (false, true, String::new(), 0.0),

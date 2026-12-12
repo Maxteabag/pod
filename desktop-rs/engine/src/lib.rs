@@ -32,6 +32,7 @@ pub mod lanes;
 mod form_events;
 pub use form_events::{FormEventStore, FormEvents};
 mod voice;
+pub use voice::MediaPairing;
 mod narrator;
 mod outage;
 mod host_status;
