@@ -51,8 +51,14 @@ def outcome(host, f):
 def delegate(primary, profile=None, refusal=None):
     with patch.object(live, "Proxy", Org), live.launch(org=True, policy=POLICY) as (host, f):
         f.turns = []
+        initial = host.request("/oracle/primary")
+        assert initial["backend"] == "gateway" and initial["model"] == "europe"
+        assert initial["anonymous"] and initial["supported"]
         if primary:
-            host.request("/oracle/primary", primary)
+            updated = host.request("/oracle/primary", primary)
+            assert updated == host.request("/oracle/primary")
+            if profile:
+                assert updated["backend"] == "gateway" and updated["model"] == profile
         f.turn = {"toolCall": {"functionCalls": [
             {"id": "call-1", "name": "delegate_to_agent", "args": {"request": REQUEST}}
         ]}}
@@ -83,5 +89,6 @@ def delegate(primary, profile=None, refusal=None):
 if __name__ == "__main__":
     delegate(None, profile="europe")
     delegate({"backend": "gateway", "model": "alternate"}, profile="alternate")
+    delegate({"model": "alternate"}, profile="alternate")
     delegate({"backend": "claude"}, refusal="managed_profile_required")
     delegate({"backend": "gateway", "model": "withdrawn"}, refusal="unknown_model")
