@@ -444,6 +444,16 @@ mod imp {
         LIVE.with(|slot| slot.borrow().as_ref().is_some_and(|page| page.url == url))
     }
 
+    #[cfg(feature = "e2e")]
+    pub(crate) fn test_visit() -> Option<std::sync::Arc<str>> {
+        LIVE.with(|slot| {
+            let live = slot.borrow();
+            let page = live.as_ref()?;
+            let url = page.allowed_url.lock().ok()?.clone();
+            Some(url)
+        })
+    }
+
     pub fn is_alive() -> bool {
         LIVE.with(|l| l.borrow().is_some())
     }
@@ -708,6 +718,9 @@ mod imp {
         false
     }
 
+    #[cfg(feature = "e2e")]
+    pub(crate) fn test_visit() -> Option<std::sync::Arc<str>> { None }
+
     pub fn is_alive() -> bool {
         false
     }
@@ -739,7 +752,7 @@ mod imp {
 }
 
 #[cfg(feature = "e2e")]
-pub(crate) use imp::prepare_test_child;
+pub(crate) use imp::{prepare_test_child, test_visit};
 
 pub use imp::{displays, is_alive, is_supported, reclaim_host_focus, set_bounds, set_zoom, sync, teardown};
 

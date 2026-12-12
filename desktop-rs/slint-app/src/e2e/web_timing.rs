@@ -145,6 +145,18 @@ fn visit(stages: &mut Vec<Stage>, id: &'static str, round: usize, prepared: bool
             check(if first {v.details["saved"].is_null()} else {v.details["saved"]=="Bergen"},"form drafts belong to the same page");
         }
         println!("perf web_ready {}",json!({"case":id,"round":round,"prepared":prepared,"open_ms":v.opening,"render_ms":v.elapsed,"details":v.details}));
+        if id == "planner" && first && ready {
+            let initial = panel_webview::test_visit();
+            b.invoke_reader_toggle();
+            check(b.get_reader_active() && !b.get_webview_active() && panel_webview::is_alive(),
+                "Find hides the form without discarding it");
+            b.invoke_reader_search("destination".into());
+            b.invoke_reader_toggle();
+            let same = initial.zip(panel_webview::test_visit())
+                .is_some_and(|(a, b)| std::sync::Arc::ptr_eq(&a, &b));
+            check(same && b.get_webview_active() && !b.get_reader_active(),
+                "closing Find restores the same form without navigating");
+        }
         artifact_panel::close(app,window);
         true
     })));

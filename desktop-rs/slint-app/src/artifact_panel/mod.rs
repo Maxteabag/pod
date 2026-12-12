@@ -411,11 +411,11 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
         window.global::<PlaybackBridge>().get_fullscreen(),
         window.global::<LinkHints>().get_active(),
     );
-    let visible = on_preview_tab && !covered;
+    let visible = on_preview_tab && !covered && !bridge.get_reader_active();
 
     // A software display (including a headless viewer) cannot embed a
     // native child. Avoid opening a journal just to present a fallback.
-    if visible && !panel_webview::is_alive() && !panel_webview::is_supported(window) {
+    if on_preview_tab && !covered && !panel_webview::is_alive() && !panel_webview::is_supported(window) {
         bridge.set_webview_active(false);
         if bridge.get_webview_hint() != panel_webview::UNAVAILABLE_HINT {
             bridge.set_webview_hint(panel_webview::UNAVAILABLE_HINT.into());
