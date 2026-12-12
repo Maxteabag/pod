@@ -59,6 +59,32 @@ Host's agent setting; C in the chat shows the other one); Settings › Clean cha
 puts every chat without its own choice in Conversation. `--check
 conversation-view` exercises it.
 
+## Native artifacts and dashboards
+
+Open a `native_ui` chat card or select it in Artifacts to see the full
+canvas. The Host binds the `pod_ui_v1` layout. Desktop prefers
+`desktop_layout`, falls back to `spec`, and uses the same Slint controls
+for native dashboards. Narrow panes stack columns. The chat preview is
+read-only.
+
+Type in a table filter and press Enter to select its first matching row.
+Use Up, Down, Home, End and Page Up or Page Down to navigate. Left and
+Right select a column. Enter or Space sorts that column and a second
+press reverses it. Clicking a sortable heading does the same thing.
+A `filter_bar` applies to subsequent lists and tables in its group.
+Give interactive blocks and tabs stable IDs so updates can preserve their
+state when blocks move.
+
+**Save as Type** asks for an ID and display name. **Share with Org**
+appears for a saved type when the publishing Host reports an Org
+connection. Sharing sends an empty request body to the Host for that type.
+Only an explicit interaction dispatches an action. Stream events and
+intervals reload the current bound artifact with a GET.
+
+The `native-ui` headless check uses the fake Host, drives the Slint
+controls, inspects outgoing requests and captures the chat, canvas, table,
+saved type and dashboard.
+
 ## Build and run
 
 ```sh
