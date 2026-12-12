@@ -21,8 +21,9 @@ server. On older clients use the CLI. An older Org server's
    This replaces the framework list and keeps the custom rules. For an
    organization manifest preview `pod-ctl apply -f desired.json --dry-run`
    before applying. See `org-rs/docs/compliance.md` for the JSON/YAML schema.
-3. Inspect `pod-ctl compliance apply-fixes --dry-run`. Only use `--apply`
-   for approved changes. It can change routing, tool approvals and service
+3. Save and inspect `pod-ctl compliance apply-fixes --dry-run > preview.json`.
+   For approved changes use `pod-ctl compliance apply-fixes --apply --plan preview.json`.
+   The CLI rejects changed previews before writing. It can change routing, tool approvals and service
    availability. Recheck outstanding findings. A stale revision requires
    a fresh preview. Never invent an owner, approval, date or infrastructure
    observation to clear a warning.

@@ -1,4 +1,5 @@
 use super::{fix::Fix, observations::Observations, profile::Profile};
+use crate::usage::evidence::safe_label;
 use org_core::{sha256_hex, verify_audit_chain, ApiError};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
@@ -66,8 +67,17 @@ impl Finding {
             || self.setting_key.starts_with("mcps.")
             || self.setting_key.starts_with("managed_hosts.")
             || self.setting_key.starts_with("skills.");
-        if dynamic && keys.is_none_or(|ks| ks.iter().any(|k| self.setting_key.contains(k))) {
+        let hidden_id = dynamic && !safe_label(&self.setting_key, keys);
+        let hidden_group = self.current_value["group_slug"]
+            .as_str()
+            .is_some_and(|slug| !safe_label(slug, keys));
+        if hidden_id {
             self.setting_key = format!("redacted.{}", sha256_hex(self.setting_key.as_bytes()));
+        }
+        if hidden_group {
+            self.current_value["group_slug"] = Value::Null;
+        }
+        if hidden_id || hidden_group {
             self.remediation_action = None;
             self.fix = None;
             self.remediation_hint = "Review this identifier privately. Gateway credentials are unavailable or match the identifier.";
