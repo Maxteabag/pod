@@ -59,7 +59,7 @@ pub(super) fn init_canvas_content(bridge: &ArtifactPanelBridge<'_>, canvas_key: 
         }
         let history = map.entry(canvas_key.to_owned()).or_default();
         if history.is_empty() {
-            history.push(CanvasRevision {
+            Rc::make_mut(history).push(CanvasRevision {
                 version: 1,
                 label: "v1".into(),
                 // i18n: Canvas revision history, label for the initial version of the document
@@ -69,7 +69,7 @@ pub(super) fn init_canvas_content(bridge: &ArtifactPanelBridge<'_>, canvas_key: 
             });
         } else if history.last().is_some_and(|last| last.text != text) {
             let next_num = history.len() as i32 + 1;
-            history.push(CanvasRevision {
+            Rc::make_mut(history).push(CanvasRevision {
                 version: next_num,
                 label: format!("v{next_num}"),
                 // i18n: Canvas revision history, label for the revised version used in comparison
@@ -170,8 +170,7 @@ pub(super) fn toggle_canvas_edit(app: &App, window: &AppWindow) {
 
 pub(super) fn on_canvas_edit_changed(window: &AppWindow, text: &str) {
     CURRENT_DRAFT_TEXT.with(|d| *d.borrow_mut() = text.to_owned());
-    let clean = CURRENT_CLEAN_TEXT.with(|c| c.borrow().clone());
-    let dirty = text != clean;
+    let dirty = CURRENT_CLEAN_TEXT.with(|c| text != c.borrow().as_str());
     let bridge = window.global::<ArtifactPanelBridge>();
     if bridge.get_dirty() != dirty {
         bridge.set_dirty(dirty);
@@ -215,7 +214,7 @@ pub(super) fn save_canvas_edit(app: &App, window: &AppWindow) {
         let history = map.entry(key.clone()).or_default();
         let next_num = history.len() as i32 + 1;
         let label = format!("v{next_num}");
-        history.push(CanvasRevision {
+        Rc::make_mut(history).push(CanvasRevision {
             version: next_num,
             label: label.clone(),
             // i18n: Canvas revision history, description applied to a manually edited version
