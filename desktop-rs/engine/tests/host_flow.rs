@@ -107,6 +107,27 @@ fn connects_loads_the_roster_and_opens_the_first_chat() {
 }
 
 #[test]
+fn the_first_roster_cannot_replace_an_open_artifact_or_mark_its_neighbor_read() {
+    let host = Host::start("reader-startup");
+    let mut d = Driver::new(&host.base);
+    d.engine.start();
+    // The driver hasn't pumped even if the Host has already replied.
+    let reader = d.engine.with_panes(|p| p.open_artifact_pane(""));
+    d.until("chat alongside the reader", |e| {
+        e.connection_state() == "live" && e.panes().visible_sessions().contains(&"rachel")
+    });
+    assert_eq!(d.engine.panes().active_pane_id(), reader);
+    assert!(d.engine.panes().active_is_artifact());
+    assert!(d.engine.selected_session().is_empty());
+    assert!(host.requests("POST", "/select").is_empty());
+    assert!(d.engine.with_panes(|p| p.close_artifact_panes()));
+    d.until("the companion actually takes focus", |e| {
+        e.selected_session() == "rachel" && !host.requests("POST", "/select").is_empty()
+    });
+    assert_eq!(host.requests("POST", "/select")[0]["body"]["session"], "rachel");
+}
+
+#[test]
 fn a_send_shows_at_once_and_is_confirmed_by_the_log() {
     let host = Host::start("send");
     let mut d = Driver::new(&host.base);
