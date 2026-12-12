@@ -34,6 +34,17 @@ if [[ ${1:-} = --mobile ]]; then
     args+=(--mobile /fixture/unread-ios)
     shift 2
 fi
+if [[ ${1:-} = --worker ]]; then
+    worker=$(realpath -e "$2")
+    [[ ${args[2]:-} = --mobile && -f $worker/scripts/push-lab/paired-peer.mjs ]]
+    [[ -f $worker/package.json && -d $worker/migrations && -d $worker/node_modules ]]
+    for part in package.json wrangler.jsonc tsconfig.json src test scripts/push-lab scripts/voice-lab migrations node_modules; do
+        entry=$(realpath -e "$worker/$part")
+        ro+=(--mount "type=bind,src=$entry,dst=/worker/$part,readonly")
+    done
+    args+=(--worker /worker)
+    shift 2
+fi
 # No command-line override may introduce a network endpoint or a real credential.
 while (( $# )); do
     case "$1" in
