@@ -3,7 +3,7 @@
 //! `fixtures/device-vectors.json` is written by `server-rs/tools/device-vectors.py` from
 //! `server/lib/apns.py`: sequences of registrations and the small writes beside them, each
 //! with what it answered and the whole register as it then stood. The same calls must leave
-//! the same register here.
+//! the same register here except for the documented pairing boundary below.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -20,11 +20,48 @@ fn sorted(mut rows: Vec<Value>) -> Vec<Value> {
     rows
 }
 
+/// The historical fixture lets a full pairing inherit an unowned grant.
+/// Contract 247 keeps that authority with its original registration. Check
+/// the exact four affected snapshots, including the active send list, while
+/// preserving the generated reference file and every other comparison.
+fn pairing_boundary(scenario: &mut Value, phone: &Value) {
+    if scenario["name"] != "registrations_without_a_device" {
+        return;
+    }
+    let calls = scenario["calls"].as_array_mut().unwrap();
+    let (earlier, later) = calls.split_at_mut(6);
+    let prior = &earlier.last().unwrap()["args"];
+    let claim = &later[0]["args"];
+    assert_eq!(prior["owner"], Value::Null);
+    assert_eq!(claim["owner"], *phone);
+    assert_eq!(claim["token"], prior["token"]);
+    assert_eq!(claim["push_grant"], Value::Null);
+    assert!(!text(prior, "push_grant").is_empty());
+    assert_eq!(later.len(), 4);
+    for call in later {
+        for (list, owner) in [("register", "principal"), ("active", "owner")] {
+            let claimed = call[list]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|row| row["token"] == prior["token"])
+                .unwrap();
+            assert_eq!(claimed[owner], *phone);
+            assert_eq!(claimed["push_grant"], prior["push_grant"]);
+            claimed["push_grant"] = json!("");
+        }
+    }
+}
+
 #[test]
-fn the_register_of_push_devices_is_kept_as_the_python_host_keeps_it() {
-    let vectors: Value =
+fn push_registrations_match_the_recorded_calls_and_pairing_boundary() {
+    let mut vectors: Value =
         serde_json::from_str(include_str!("fixtures/device-vectors.json")).unwrap();
-    let phone = vectors["phone"].as_str().unwrap();
+    let phone = vectors["phone"].clone();
+    for scenario in vectors["scenarios"].as_array_mut().unwrap() {
+        pairing_boundary(scenario, &phone);
+    }
+    let phone = phone.as_str().unwrap();
     let mut wrong: Vec<String> = Vec::new();
     let (mut calls, mut refusals) = (0, 0);
     for scenario in vectors["scenarios"].as_array().unwrap() {

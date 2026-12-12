@@ -58,6 +58,7 @@ Pass one `--race` name per invocation. The `handoff` and `portrait` cases use th
 - `--race generations` puts a Host restart between a question and a reply. The opposite order runs in another chat. A third process acknowledges both replies and a fourth delivers the timers. Only the question asked after its reply should reach the phone.
 - `--race cold-card` archives three questions and restarts. A phone resolves one delivered card, matches a typed approval before resolving another, and its desk withdraws a third before the first reminder. Each operation must find the archived agent without restoring the chat.
 - `--race exchange` uses the FCM image. It changes registration and eligibility while the stand-in holds both the initial access token exchange and a refresh after a 401. The fixture also snoozes a helper’s parent during a credential refresh. No withdrawn, read, snoozed or revoked notification may be submitted after the wait.
+- `--race pairing` verifies that the first pairing of an unowned token cannot inherit the previous push grant. The control phone remains reachable. A fresh grant from the new owner survives a renewal that omits it.
 - `--race actions` replaces a chat under a still visible notification and checks that the old Reply, Mute and Retry buttons cannot operate on the new agent.
 
 ## Android app on a disposable tablet

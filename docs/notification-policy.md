@@ -484,6 +484,11 @@ before the Worker could confirm the rejection for the original registration.
 A timeout after submission, an ambiguous gateway error or a
 `RelayDeliveryFailed` result provides no safe basis for another send.
 
+A full pairing that takes over an existing device token supplies its own
+grant and base URL. This includes previously unowned tokens. Renewing
+that token from the same pairing can omit those values. A result arriving
+late from an earlier registration cannot disable the new one.
+
 A signed grant may outlive a rejected APNs address. On a relay that reports
 `grantBindingCleared` the Host checks whether another pairing has rebound
 the phone. A negative check disables the address immediately. The retry
