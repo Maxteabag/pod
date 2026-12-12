@@ -71,6 +71,17 @@ struct Sample {
     scroll: Vec<(f64, f32)>,
 }
 
+fn painted(window: &crate::AppWindow) -> bool {
+    i_slint_backend_testing::ElementQuery::from_root(window)
+        .match_predicate(|e| {
+            e.accessible_id().as_deref() == Some("reader-viewport") && e.size().height > 0.
+        })
+        .find_first()
+        .is_some_and(|viewport| {
+            headless::has_text_contrast(super::rect(&viewport), window.window().scale_factor())
+        })
+}
+
 fn open(stages: &mut Vec<Stage>, id: &'static str, visit: usize, out: &str, hz: u32) {
     let sample = Rc::new(RefCell::new(Sample::default()));
     let begin = sample.clone();
@@ -92,18 +103,7 @@ fn open(stages: &mut Vec<Stage>, id: &'static str, visit: usize, out: &str, hz: 
                 let Some(window) = crate::window() else {
                     return;
                 };
-                let viewport = i_slint_backend_testing::ElementQuery::from_root(&window)
-                    .match_predicate(|e| {
-                        e.accessible_id().as_deref() == Some("reader-viewport")
-                            && e.size().height > 0.
-                    })
-                    .find_first();
-                if let Some(viewport) = viewport
-                    && headless::has_text_contrast(
-                        super::rect(&viewport),
-                        window.window().scale_factor(),
-                    )
-                {
+                if painted(&window) {
                     rendered.borrow_mut().visible =
                         Some(headless::frames_drawn().saturating_sub(1) as usize);
                 }
@@ -158,7 +158,7 @@ fn open(stages: &mut Vec<Stage>, id: &'static str, visit: usize, out: &str, hz: 
             true
         }),
     ));
-    if visit == 1 && matches!(id, "document" | "research" | "outline") {
+    if visit == 1 {
         let moving = sample.clone();
         stages.push((
             "start moving reader",
@@ -198,7 +198,7 @@ fn open(stages: &mut Vec<Stage>, id: &'static str, visit: usize, out: &str, hz: 
         let dir = out.to_owned();
         stages.push((
             "measure scroll frames",
-            Box::new(move |_, _, elapsed| {
+            Box::new(move |_, window, elapsed| {
                 if sample.borrow().scroll.len() < 60 && elapsed < Duration::from_secs(9) {
                     return false;
                 }
@@ -220,6 +220,10 @@ fn open(stages: &mut Vec<Stage>, id: &'static str, visit: usize, out: &str, hz: 
                 check(
                     movement > 40 && s.scroll.len() == 60,
                     &format!("{id} reader scrolled in {movement} frames"),
+                );
+                check(
+                    painted(window),
+                    &format!("{id} still has visible body pixels after scrolling"),
                 );
                 println!(
                     "perf artifact_scroll {}",
