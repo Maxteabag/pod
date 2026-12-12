@@ -29,6 +29,8 @@ pub(super) async fn run(
                 "--replace",
                 "--layout",
                 "--desktop-layout",
+                "--desktop-only",
+                "--universal",
                 "--json",
                 "--validate-only",
             ],
@@ -130,6 +132,15 @@ pub(super) async fn run(
         _ => return Err("choose only one of --replace, --layout and --desktop-layout".into()),
     };
     change[key] = argument(call, &args.positional[1])?;
+    match (
+        args.flags.contains("--desktop-only"),
+        args.flags.contains("--universal"),
+    ) {
+        (true, true) => return Err("choose only one of --desktop-only and --universal".into()),
+        (true, false) => change["desktop_only"] = json!(true),
+        (false, true) => change["desktop_only"] = json!(false),
+        (false, false) => {}
+    }
     if let Some(revision) = args.whole("--expected-revision")? {
         change["expected_revision"] = json!(revision);
     }

@@ -25,7 +25,9 @@ publishing agent. Edits patch top-level data keys. Use `--replace` for a
 complete replacement. To change a fleeting view that has literal text and
 no data bindings, pass an entire spec, for example
 `update-ui "$id" '{"blocks":[{"type":"card","body":"Done"}]}' --layout`.
-Use `--desktop-layout` for the wide-screen override. Read `GET /artifacts/{id}` after a conflict. A view
+Use `--desktop-layout` for the wide-screen override. On a fleeting view
+add `--desktop-only` for a mobile notice or `--universal` to restore the
+mobile view. Read `GET /artifacts/{id}` after a conflict. A view
 already open refreshes on the Host event. Give interactive blocks stable
 unique IDs so filters, tabs and selection survive.
 
