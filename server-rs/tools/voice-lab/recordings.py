@@ -1,0 +1,263 @@
+"""Prepare optional published vehicle sounds and read speech in private scratch.
+
+Only fetch URLs from the pinned source list. Verify a file before decoding
+it, and never extract paths supplied by an archive. The speech selections
+exclude repeated prompts within each language across both cohorts.
+"""
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import wave
+import zipfile
+from pathlib import Path
+
+SOURCES = json.loads(Path(__file__).with_suffix(".json").read_text())
+RATE = 16_000
+
+
+def check(path, expected):
+    with path.open("rb") as f:
+        actual = hashlib.file_digest(f, "sha256").hexdigest()
+    if actual != expected:
+        raise ValueError(f"{path} has SHA256 {actual}, expected {expected}")
+
+
+def acquire(path, url, expected, offline):
+    if not path.exists():
+        if offline:
+            raise FileNotFoundError(path)
+        with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+            tmp = Path(folder) / "download"
+            subprocess.run(
+                [
+                    "curl",
+                    "--proto",
+                    "=https",
+                    "--proto-redir",
+                    "=https",
+                    "-fsSL",
+                    "--retry",
+                    "2",
+                    "--max-filesize",
+                    "300000000",
+                    url,
+                    "-o",
+                    tmp,
+                ],
+                check=True,
+            )
+            check(tmp, expected)
+            os.link(tmp, path)
+    else:
+        check(path, expected)
+
+
+def check_samples(path, expected):
+    with wave.open(str(path)) as audio:
+        if (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) != (
+            1,
+            2,
+            RATE,
+        ):
+            raise ValueError(f"unexpected sample format in {path}")
+        raw = audio.readframes(audio.getnframes())
+        if (
+            len(raw) != 2 * audio.getnframes()
+            or hashlib.sha256(raw).hexdigest() != expected
+        ):
+            raise ValueError(f"sample digest changed for {path}, check decoder version")
+
+
+def ambient(root, offline):
+    for name, record in SOURCES["ambient"].items():
+        archive = name == "cabin"
+        source = root / (name + (".zip" if archive else ".mp3"))
+        acquire(source, record["source"], record["sha256"], offline)
+        wav = root / (name + ".wav")
+        if not wav.exists():
+            with tempfile.TemporaryDirectory(dir=root) as folder:
+                tmp = Path(folder) / "audio.wav"
+                if archive:
+                    with zipfile.ZipFile(source) as file:
+                        item = file.getinfo("TCAR/ch01.wav")
+                        if item.file_size > 20_000_000:
+                            raise ValueError("unexpected channel length")
+                        with file.open(item) as src, tmp.open("xb") as dest:
+                            shutil.copyfileobj(src, dest)
+                else:
+                    subprocess.run(
+                        [
+                            "ffmpeg",
+                            "-nostdin",
+                            "-n",
+                            "-loglevel",
+                            "error",
+                            "-threads",
+                            "1",
+                            "-i",
+                            source,
+                            "-map",
+                            "0:a:0",
+                            "-ar",
+                            str(RATE),
+                            "-ac",
+                            "1",
+                            "-c:a",
+                            "pcm_s16le",
+                            tmp,
+                        ],
+                        check=True,
+                    )
+                check_samples(tmp, record["samples"])
+                os.link(tmp, wav)
+        else:
+            check_samples(wav, record["samples"])
+        print(wav.name, record["credit"], record["license"])
+
+
+def select(path, locale, salt, excluded, strata):
+    with path.open(encoding="utf-8", newline="") as f:
+        rows = list(csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
+    if any(len(row) != 7 for row in rows):
+        raise ValueError(f"unexpected columns in {path}")
+    rows.sort(key=lambda row: hashlib.sha256((salt + "/" + row[1]).encode()).digest())
+    for lo, hi, size in strata:
+        for label in ["MALE", "FEMALE"]:
+            taken = 0
+            for row in rows:
+                count = int(row[5])
+                if (
+                    not lo * RATE <= count < hi * RATE
+                    or row[6] != label
+                    or row[0] in excluded
+                ):
+                    continue
+                if not re.fullmatch(r"[0-9]+[.]wav", row[1]):
+                    raise ValueError("unexpected speech filename")
+                yield {
+                    "language": locale,
+                    "file": row[1],
+                    "prompt": row[0],
+                    "samples": count,
+                    "bin": [lo, hi],
+                    "label": label,
+                }
+                excluded.add(row[0])
+                taken += 1
+                if taken == size:
+                    break
+            if taken != size:
+                raise ValueError(f"incomplete duration stratum in {path}")
+
+
+def extract(archive, output, selected):
+    output.mkdir(exist_ok=True)
+    wanted = {record["file"]: record["samples"] for record in selected}
+    if len(wanted) != len(selected):
+        raise ValueError("repeated speech file")
+    with tarfile.open(archive, "r|gz") as file:
+        for item in file:
+            name = Path(item.name).name
+            if name not in wanted:
+                continue
+            samples = wanted.pop(name)
+            if not item.isfile() or item.size > samples * 4 + 4096:
+                raise ValueError(f"unexpected member for {name}")
+            with file.extractfile(item) as src:
+                raw = src.read()
+            if len(raw) != item.size or raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
+                raise ValueError(f"invalid WAV for {name}")
+            path = output / name
+            if path.exists():
+                if path.read_bytes() != raw:
+                    raise ValueError(f"recording changed at {path}")
+            else:
+                with path.open("xb") as dest:
+                    dest.write(raw)
+    if wanted:
+        raise ValueError(f"{len(wanted)} missing recordings")
+
+
+def independent(root, offline):
+    """An additional split with no prompt shared between its two languages."""
+    revision = SOURCES["fleursRevision"]
+    rows = []
+    excluded = set()
+    for locale, checksums in SOURCES["additionalSpeech"].items():
+        url = f"https://huggingface.co/datasets/google/fleurs/resolve/{revision}/data/{locale}"
+        labels = root / (locale + "-dev.tsv")
+        archive = root / (locale + "-dev.tar.gz")
+        acquire(labels, url + "/dev.tsv", checksums["tsv"], offline)
+        acquire(archive, url + "/audio/dev.tar.gz", checksums["archive"], offline)
+        selected = list(
+            select(labels, locale, "voice-independent-53", excluded, [(3, 16, 12)])
+        )
+        extract(archive, root / locale, selected)
+        rows.extend(selected)
+    dst = root / "independent.json"
+    if not dst.exists():
+        with dst.open("x") as manifest:
+            json.dump(rows, manifest, indent=2)
+    check(dst, "0cfa2631e6f474e5ed0c4a9d7adc4ab47e5c83da41afec2c903f14304566ee66")
+    print(len(rows), "verified FLEURS development recordings")
+
+
+def speech(root, offline):
+    revision = SOURCES["fleursRevision"]
+    cohorts = {"discovery": "voice-holdout-36", "validation": "voice-validation-40"}
+    manifests = {name: [] for name in cohorts}
+    for locale, checksums in SOURCES["speech"].items():
+        url = f"https://huggingface.co/datasets/google/fleurs/resolve/{revision}/data/{locale}"
+        labels = root / (locale + "-test.tsv")
+        archive = root / (locale + "-test.tar.gz")
+        acquire(labels, url + "/test.tsv", checksums["tsv"], offline)
+        acquire(archive, url + "/audio/test.tar.gz", checksums["archive"], offline)
+        excluded = set()
+        subset = []
+        for name, salt in cohorts.items():
+            # The discovery set balances duration as well as language and
+            # the two corpus labels. Few long Norwegian male clips remain.
+            # Preserve disjoint prompts, with a single 3–16 s validation bin.
+            strata = (
+                [(3, 7, 4), (7, 11, 4), (11, 16, 4)]
+                if name == "discovery"
+                else [(3, 16, 12)]
+            )
+            selected = list(select(labels, locale, salt, excluded, strata))
+            manifests[name].extend(selected)
+            subset.extend(selected)
+        extract(archive, root / locale, subset)
+    for name, rows in manifests.items():
+        path = root / f"{name}.json"
+        encoded = json.dumps(rows, indent=2).encode()
+        if not path.exists():
+            with path.open("xb") as f:
+                f.write(encoded)
+        check(path, hashlib.sha256(encoded).hexdigest())
+        print(name, len(rows), "FLEURS clips", hashlib.sha256(encoded).hexdigest())
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("source", choices=["speech", "ambient", "both", "independent"])
+    parser.add_argument(
+        "--offline", action="store_true", help="use verified local archives only"
+    )
+    args = parser.parse_args()
+    os.umask(0o077)
+    args.root.mkdir(exist_ok=True)
+    if args.source in ("ambient", "both"):
+        ambient(args.root, args.offline)
+    if args.source in ("speech", "both"):
+        speech(args.root, args.offline)
+    if args.source == "independent":
+        independent(args.root, args.offline)

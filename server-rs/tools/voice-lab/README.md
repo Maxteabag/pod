@@ -1,0 +1,682 @@
+# Offline cabin voice replay
+
+This directory scores the Host's shared `clarp-heard` DSP and the iOS
+`CabinVoiceDetector` on identical audio. It makes no production calls. A
+separate optional experiment transcribes each completed clip locally and
+synthesizes a rule-based reply into a timed PCM sink. There is no chargeable
+provider, human subject, speaker or microphone in that experiment.
+
+## Prepare the lab
+
+Run on the build VM. Keep generated speech, models and logs in a private
+scratch directory outside both repositories. Use Python 3.12 on x86-64 Linux.
+The development set uses an offline formant synthesizer. A second synthesizer
+and two sets of text provide a check against tuning for one voice. The neural
+set has three familiar phrases (0–2) and three unseen phrases (6–8). Break
+these out separately when reporting generalization to unseen text. Models are
+downloaded once and are not redistributed. Record their hashes.
+
+Build the example on the VM through the workstation wrapper, from
+`server-rs/`. Always run the drop step at closeout after copying the example
+from the VM workspace into the lab directory.
+
+```sh
+BUILDBOX_SEED=0 buildbox-cargo . build --locked --release -p clarp-heard --example acoustic
+# VM binary in server-rs/target/release/examples/acoustic
+# After finishing all work with this VM workspace:
+BUILDBOX_SEED=0 buildbox-cargo drop .
+```
+
+The commands below run from the scratch folder on the VM, with this directory's
+scripts, the example binary named `acoustic`, and iOS
+`ClarpVoice/CabinVoiceDetector.swift` and `ManualTests/Voice/main.swift`
+copied there. Use the iOS feature branch matching the detector under test.
+
+```sh
+set -eu
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+python3 -m venv env
+env/bin/pip install -r requirements.txt
+env/bin/pip install --no-deps silero-vad==6.3
+mkdir -p voices
+env/bin/python -m piper_tts.download_voices --download-dir voices no_NO-talesyntese-medium en_US-lessac-medium
+sha256sum voices/*
+docker run --rm --network none -u "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD:/lab" -w /lab swift:6.2 swiftc -package-name Clarp -O CabinVoiceDetector.swift main.swift -o native
+env/bin/python fixtures.py dev
+env/bin/python fixtures.py tuning --seeds 23 41 --phrases 0 1 2 3 4 5
+env/bin/python natural.py natural
+env/bin/python audit.py dev tuning natural
+for set in dev tuning natural; do
+    env/bin/python neural.py "$set"
+    env/bin/python score.py "$set" ./acoustic candidate
+    env/bin/python parity.py "$set" candidate ./native-replay
+    env/bin/python claims.py "$set" candidate
+done
+```
+
+Use relative paths inside the scratch directory for the containerized Swift
+replay. The Python reference model uses only ONNX Runtime. The model package
+is installed without its training dependencies. The listening mixes from
+`audit.py natural --export` and the matching negatives from
+`audit.py natural --controls` also need ffmpeg. They write level-adjusted MP3
+copies. These are never used for scoring.
+
+## Measurement contract
+
+- Each case is 16 kHz mono. The two columns of little-endian Float32 are the
+  mic and an optional synchronous far end. Byte offsets and clean utterance
+  boundaries (samples, end exclusive) are in `cases.jsonl`. A positive and
+  matched negative share the same noise, gain and timing. Check SNR over
+  the entire trimmed utterance, pauses included, after subtracting its
+  matching control. The sweep uses 20, 15, 10, 5 and 0 dB. The echo sweep is
+  speech relative to the delayed, band-limited reflection. Synthetic rain,
+  gusts, clicks, road and radio are models, not recordings of a vehicle.
+- False trigger rate counts negative clips with one or more starts divided by
+  all negative clips. The raw count of starts and total seconds allow a
+  per-hour rate too. A hit requires a new start inside the labelled utterance.
+  Earlier activity gets no credit. Count splits before the true end, including
+  an early final close. Onset and endpoint use decision times, never backdated
+  timestamps. The endpoint distribution is conditional on an in-window hit
+  and a corresponding last close at or after the end. Always show the coverage
+  alongside percentiles. The decision at the exact start sample consumed no
+  speech and is an early edge. A split can have a valid later endpoint.
+- The vehicle group excludes radio and echo. Background speech is speech to
+  both detectors. Unreferenced radio remains a hard negative. Only the echo
+  replay has the synchronized far end, giving it more information than the
+  microphone-only neural proxy. The live speaker policy remains half duplex.
+- The offline neural model produces 32 ms posteriors. Use every eighth posterior
+  to mimic 4096-sample decisions with start 0.55, negative threshold 0.4 and
+  800 ms silence. These thresholds follow the pinned iOS segmentation code
+  (0.4 plus its default 0.15 offset). It is a cadence proxy, not the CoreML
+  graph. Neither detector's sample-clock latency includes device I/O, Smart
+  Turn, retraction, recognition, model response, synthesis or network time.
+- Playback claim timing uses the same neural events in both arms and models
+  the default 405 ms hold. Three prior quiet neural decisions, an inactive
+  acoustic gate at chunk entry, a start probability of at least 0.75 and
+  three high-periodicity frames in the current chunk are required for
+  credit. At least one of the last three 20 ms frames needs speech-band
+  first-difference energy above 0.045 of the band energy. On telephone
+  input, an alternative is periodicity of at least 0.8 above 740 Hz
+  with more than a tenth of the energy in those upper harmonics. A
+  steady low note keeps the normal wait. Capture still begins at the
+  original threshold. A radio or second speaker can still qualify. This is a scheduled reversible pause, not an
+  assertion that the speaker has gone silent. The app uses the user's actual
+  sensitivity and rechecks the echo policy on expiry. Always report controls
+  whose pauses move earlier, as well as changes to the trigger count.
+  The simulation censors starts whose baseline deadline falls beyond EOF.
+  It counts false events and clips with accelerated false events separately.
+  Under these settings the earliest possible neural close is 1280 ms after
+  onset. Both waits expire first by construction. These paired schedules
+  quantify lead time only. They cannot demonstrate cancellation or unchanged
+  real-world false-trigger risk after a route change or mute.
+- The datasets reuse signals across levels. Increasing the number of mixes
+  does not increase the number of independent people or rooms. Never report
+  confidence intervals based on independent clip assumptions.
+
+## Paced measurements
+
+A continuous run passes whole cases back-to-back through one process with no
+detector reset, applying a seeded gain from −9 to +4 dB. Use an absolute UTC
+expiry. The exclusive output file prevents overwriting a prior run. The log
+includes lag beyond the 20 ms frame budget and resident pages. The scheduler
+can catch up after stalls. Frame count is not a claim of real-time reliability.
+
+```sh
+env/bin/python soak.py ./acoustic run.jsonl dev tuning natural --until "$END_UNIX_SECONDS"
+```
+
+To compare a second detector with a completed run, reproduce the original
+input order and full-precision gains from the original seed. The defaults
+use seed 732. Preserve the order of input directories and their PCM.
+
+```sh
+env/bin/python soak_replay.py ./acoustic run.jsonl dev tuning natural > comparison.json
+```
+
+The comparison uses a single detector process without resets. It rejects
+changed metadata, gains or invalid edges, and reports the input, trace and
+executable hashes with the number of changed cases and up to five examples.
+Check the reported frame and case counts against the terminal soak record.
+An interrupted trace can contain a valid prefix. Only the original run
+measures pacing, memory use and wall-clock stalls.
+
+For the response experiment, create a second environment so the recognizer
+cannot change the DSP dependencies. Acquire the multilingual tiny model
+before timing. Keep all outputs local. The warm model uses CPU int8,
+single-threaded greedy decoding, no hotword or language hint. No answer is
+credited to an empty transcript, early endpoint, missed or open turn.
+The measured first buffer contains synthesized speech, including the real
+synthesizer's leading silence. Check the recognized text and reply separately
+for usefulness. The timing field "timed" counts any nonempty synthesized reply. The separate
+intentMatch flag compares a response class against the fixture label. It is
+not a word error rate or proof of fulfilling a command. A generic request to
+repeat never matches a command.
+
+```sh
+python3 -m venv stt
+stt/bin/pip install faster-whisper==1.2.1
+stt/bin/python -c 'from faster_whisper import WhisperModel; WhisperModel("tiny", device="cpu", compute_type="int8", cpu_threads=1, download_root="asr")'
+HF_HUB_OFFLINE=1 env/bin/python conversation.py natural ./acoustic stt/bin/python > response.jsonl
+```
+
+The iOS branch has separate manual replays for microphone ownership and
+the short-reply playback ring. Run those in their documented Swift environment.
+Neither Linux replay exercises a phone's audio session or Bluetooth route.
+
+## Narrowband comparison
+
+An 8 kHz source can hide the high-frequency energy of wind. This replay
+compares the normal detector with the narrowband profile on an identical
+microphone stream. The iOS app uses the profile only when its actual input
+rate is at most 8 kHz. All downstream samples are still 16 kHz mono.
+
+```sh
+env/bin/python narrowband.py
+env/bin/python score.py hfp ./acoustic standard
+env/bin/python score.py hfp ./acoustic telephone --narrowband
+env/bin/python parity.py hfp telephone ./native-replay --narrowband
+```
+
+This separate experiment uses different phrases and seeds, a variable
+passband, an 8 kHz round trip and alternating companded and linear paths.
+Its SNRs are target levels before the nonlinear stage. This models a narrow
+speech channel without emulating a specific device or Bluetooth codec.
+`audit.py` requires additive, sample-aligned stems. Only run it on the main
+linear fixtures, not the nonlinear or resampled stressors.
+
+### Narrowband traffic and speech
+
+Use the same two neural voices as the main set. A second narrowband group
+adds nine different prompts spoken by both synthesizers, moving traffic,
+double horns and horns with overtones. Each waveform is filtered, sampled
+at 8 kHz and converted back to 16 kHz. The mixer chooses a companded or
+linear signal path independently for each scene. Paired positive and
+negative observations use the same path.
+
+```sh
+env/bin/python telephone.py telephone
+env/bin/python neural.py telephone
+env/bin/python score.py telephone ./acoustic candidate --narrowband
+env/bin/python parity.py telephone candidate ./native-replay --narrowband
+env/bin/python claims.py telephone candidate
+```
+
+The built-in audit checks the PCM layout and matched controls, allowing
+the interpolation filter's 20-sample support on either side of the
+speech window. The reported minimum, median and maximum SNR error include
+nonlinear distortion. The speech-band targets are 20, 10 and 0 dB.
+A start inside a labelled window is ambiguous when the same sound also
+makes its paired control fire. Inspect first-start errors separately.
+
+## Delayed competitors and changing conditions
+
+A quiet startup can hide a false pause that would appear later in the call.
+Use the independent speech set from above as the source. Run each group in a
+fresh process, from a scratch directory with no previous group of that name.
+
+```sh
+for group in challenge late extra; do
+    env/bin/python stress.py "$group" --natural natural
+    env/bin/python neural.py "$group"
+    env/bin/python score.py "$group" ./acoustic candidate
+    env/bin/python claims.py "$group" candidate
+done
+```
+
+- `challenge` contains 288 pairs. It mixes a delayed radio or echo with the
+  intended voice, steady road noise, a tunnel gain change, narrowband input,
+  engine harmonics, door-like impacts or −48 dBFS speech. The plain detector
+  in this replay shows why rate selection matters on telephone inputs.
+- `late` contains 120 controls with a delayed radio or echo under changing
+  road, cabin or rain noise. It has no intended speaker.
+- `extra` contains 48 nearby utterances and 96 filtered versions as unwanted
+  broadcasts or reflections. It changes the seed, start times and paths but
+  shares the source voices and phrases. These groups have no matched
+  negative, so use per-scene counts instead of paired SNR subtraction.
+
+All three groups withhold the far end. Their echo tests model unintended
+leakage on a route that appeared isolated. Report the number of controls with
+an earlier pause separately from the total number of false starts. A later
+voice can pass both gates. No detector here recognizes the speaker.
+
+## Word timing and recognition overlap
+
+Both timed runners record `firstMs`, when the first 20 ms output block with
+audible energy inside the first synthesized word has been delivered. They
+also record `throughWordMs`, through its last active sample. Use the
+synthesizer's WORD events and a threshold of 1.2% of the utterance peak.
+The next word marker bounds the first word. For a one-word reply use the
+end of the audio, excluding trailing silence. These are software output
+times. The sink cannot establish intelligibility through a device.
+
+For a paired test on English utterances, install the optional decoder into
+its own directory. Run the following in the VM scratch directory after
+generating the independent speech set above. The model is downloaded once.
+
+```sh
+env/bin/pip install --target=decoder vosk==0.3.45
+name=vosk-model-small-en-us-0.15
+curl -fsSL "https://alphacephei.com/vosk/models/$name.zip" -o english.zip
+echo '30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  english.zip' | sha256sum --check -
+env/bin/python -m zipfile -e english.zip .
+PYTHONPATH=decoder env/bin/python overlap.py natural ./acoustic "$name" > pairs.jsonl
+```
+
+In one arm a decoder receives the utterance at the end. In the other it
+starts with one second of preroll when the detector opens and continues
+as microphone packets arrive. Both arms feed 20 ms packets, require the same
+PCM digest for a valid turn, and wait for the endpoint and final transcript
+before synthesis. The model is warm, with no grammar or transcript hints.
+Alternate which arm runs first. Use the paired distribution of first-sound
+differences, report the count of faster and slower pairs, and count
+`intentMatch` with each timing threshold over **all** attempts.
+
+Compare actual returned words with the literal source prompts in the
+main speech sets. Report both exact utterances and token error rate.
+The scorer normalizes case and apostrophes, ignores bracketed sound
+annotations and uses word-level edit distance. Failed attempts count as
+all reference words deleted. The timed-only subset is reported separately.
+Pass a single output from the same fixture group to each invocation.
+
+```sh
+env/bin/python accuracy.py response.jsonl
+env/bin/python accuracy.py pairs.jsonl --mode batch
+env/bin/python accuracy.py pairs.jsonl --mode stream
+```
+
+This set covers 64 English turns using only two commands. It cannot validate
+multilingual recognition. Do not compare its ASR times directly with those of
+the multilingual experiment. In both timing traces `asrMs` measures the
+wall time after the end decision through transcript delivery, including
+detector teardown and any IPC. Streaming can do some recognition earlier.
+
+## Harmonics and passing vehicles
+
+```sh
+env/bin/python motor.py motor
+env/bin/python audit.py motor
+env/bin/python neural.py motor
+env/bin/python score.py motor ./acoustic candidate
+env/bin/python claims.py motor candidate
+```
+
+These 240 pairs have six additional phrases, two voice settings, five SNRs
+and four disturbances. An idling motor and a changing engine note have
+moving fundamentals and several harmonics. A fan combines periodic blades
+and broadband air. A short two-note horn can resemble a voice even to the
+neural model. These are deliberately hard challenges. Keep them separate
+from the main group and disclose the negative results. Speech claims only
+move the deadline of a reversible pause after an existing neural decision.
+
+### Unseen engine notes and immediate speech
+
+Generate the six validation phrases at seeds 3131 and 8933 separately
+from the original motor set. Start a new process for each group. The cold
+start test uses the independent neural voices with the initial noise removed
+up to the last complete frame before the first word.
+
+```sh
+env/bin/python motor.py holdengine --validation
+env/bin/python stress.py cold --natural natural
+for group in holdengine cold; do
+    env/bin/python audit.py "$group"
+    env/bin/python score.py "$group" ./acoustic candidate
+    env/bin/python parity.py "$group" candidate ./native-replay
+done
+```
+
+The two groups contain 240 and 132 matched pairs. A decline in aggregate
+misses alone can mask a different speaker being lost. Compare each
+previously detected utterance for lost or later starts, extra splits and
+unfinished or later ends. Preserve unwanted earlier playback pauses as
+errors. Compare against a fixed baseline on identical microphone samples.
+
+### Delayed playback and changing traffic
+
+The playback comparison varies the start of the far end independently
+of the microphone. It tests the microphone history before the first
+nonzero playback frame. Quiet loudspeaker input still advances time.
+The 216 cases include playback alone, repeat tones and two different
+frequencies. A pure echo is never allowed to cause a start.
+
+```sh
+env/bin/python delayed.py ./acoustic ./native-replay --make
+```
+
+Omit `--make` on later runs to reuse the same two-channel fixture. Each
+implementation returns events and onset credit for every 20 ms frame.
+
+To challenge the harmonic detector, synthesize nine new phrases using
+the two neural voices, at two seeded rates, with three signal-to-noise
+levels. This set has 270 matched pairs. Each simulated source changes
+over time. The examples include a gear change, a speeding fan, a passing
+vehicle, a compressor switching in and two short horn sounds.
+
+```sh
+env/bin/python traffic.py traffic
+env/bin/python audit.py traffic
+env/bin/python neural.py traffic
+env/bin/python score.py traffic ./acoustic candidate
+env/bin/python parity.py traffic candidate ./native-replay
+env/bin/python claims.py traffic candidate
+```
+
+Run the detector with a separate label for each version on the same
+fixtures. Keep hits that started within the phrase separate from early
+starts. Inspect the two times for each previously detected phrase and
+the exposure to newly accelerated unwanted interruptions, even when
+the overall counts improve.
+
+### Silence before the first close
+
+```sh
+env/bin/python hold.py natural ./acoustic > first-close.json
+```
+
+The replay requests `--continuous` from the Rust example. Its final
+diagnostic column then contains the raw continuous evidence, before the
+extra high-frequency test for interruption credit. A zero during speech
+means the silence counter advanced. In the ordinary output the last column
+is eligible credit, which can be zero even on a strongly periodic note.
+Keep the two outputs separate.
+
+For a fixed first valid start, `hold.py` measures when one through 24
+consecutive weak frames would complete. Each output delay is relative to
+the labelled end. Negative values cut speech short. A null means that
+no eligible first start or close was observed. The values are a replay
+of the first decision only. Later re-entry and the effect on a conversation
+require independent measurements. Compare 480 ms with shorter holds by
+counting newly premature closes as well as median delay on intact turns.
+
+### Same-frame controls and individual regressions
+
+Score the same data directory twice with distinct labels. Compare the two
+frame traces before interpreting their aggregate rates.
+
+```sh
+env/bin/python score.py traffic ./baseline prior
+env/bin/python score.py traffic ./acoustic selected
+env/bin/python compare.py traffic prior selected > traffic-change.json
+```
+
+The comparison records lost and recovered detections, changes in splits
+and early starts, later or missing endpoints, and changes to negative clips.
+It also counts first in-window starts occurring on the same frame as a
+start on the matched control. A coincidence is an attribution warning.
+The `negativeActiveSeconds` pair measures how long the detector was open
+on controls. Each edge takes effect at its frame's end. An activation
+which never closes counts only through the actual end of input.
+Both hits stay in the original accuracy and timing distributions.
+
+### Native endpoint traces
+
+The iOS repository's `ManualTests/Voice/Endpoint` produces newline-delimited
+model results. Use the same PCM and manifest for its input and the scorer.
+Concatenate neither partial generations nor different observation lengths.
+Supply one or more disjoint traces that together cover every clip exactly
+once. Keep stdout free of build messages and use unique output filenames.
+
+```sh
+env/bin/python native.py natural apple/*.jsonl > apple-summary.json
+```
+
+The scorer checks the sample clocks, labels, edge order, posteriors,
+confirmation delays and aggregate coverage. The optional twelve-chunk
+silent continuation contributes only to the separate extended timing
+measurements. The original exposure time stays unchanged. A detected
+end, a speculative transcription and an irrevocable turn are different
+events. Report how many utterances reached each before quoting latency.
+
+### mSBC codec
+
+This optional comparison uses the [mSBC mode of the SBC encoder](https://ffmpeg.org/doxygen/trunk/sbcenc_8c_source.html)
+in the offline audio library. Use a separate environment for PyAV. Its
+codec build must include the SBC encoder and decoder.
+
+```sh
+python3 -m venv codec
+codec/bin/pip install av==19.1.0 numpy==2.5.5
+codec/bin/python msbc.py natural coded
+cmp natural/cases.jsonl coded/cases.jsonl
+env/bin/python neural.py coded
+env/bin/python score.py coded ./acoustic coded
+env/bin/python parity.py coded coded ./native-replay
+env/bin/python claims.py coded coded
+```
+
+Each microphone clip goes through a fresh 16 kHz mono encoder and decoder.
+The tool checks 120 samples per packet and verifies every encoded frame.
+Three calibration signals measure delay by correlation. The original
+timestamps stay fixed so the delay counts against the detector. The far
+end, when present, is left untouched. `codec.json` records the number
+of samples at the PCM rails, input configuration, versions, output digest
+and distribution of changes to the paired difference. That difference
+includes coding artifacts. The SNR label remains the original mix level.
+No radio transport or physical headset participates.
+
+### Timing a synthesized reply through the speech buffer
+
+Use the English decoder setup above. Prepare the production Swift speaker
+worker as described in the matching iOS repository under
+`ManualTests/Voice/RoundTrip`. Run both processes on the same Linux VM.
+
+```sh
+PYTHONPATH=decoder env/bin/python rendered.py natural ./acoustic "$name" ./native-speaker --control
+PYTHONPATH=decoder env/bin/python rendered.py natural ./acoustic "$name" ./native-speaker > rendered.jsonl
+```
+
+The first command checks the pipe, the clock and a partial last packet
+with two tones. Only the first lies inside the test word. The second
+command streams microphone packets to the local decoder and renders
+each completed answer twice. One queue receives all audio immediately.
+A second receives 40 ms at a time, starting at time zero. Neither queue
+receives its end signal until the last packet. The pre-roll, rebuffering
+and drain behavior are from the production Swift implementation.
+The worker compares every rendered sample and both active boundaries
+of the first word. The two timing objects are `burst` and `paced`.
+Both share the same input, recognition, reply and synthesis times.
+Their difference isolates the packet schedule under the sampled load.
+These timings use 10 ms output blocks, unlike the simpler 20 ms sink.
+
+## Recorded vehicle backgrounds and read speech
+
+These optional inputs include human speech. Keep the source files and
+mixes in private scratch storage. Only numerical results and attribution
+are needed for reporting. `recordings.json` pins sources, download hashes,
+credit and decoded sample hashes. The preparation step fetches the
+public previews, an archive and two language test sets. It verifies the
+files before decoding. Use `--offline` for a second run with cached inputs.
+The samples here were decoded with FFmpeg 9.0.2. Container metadata can
+vary, so compare raw sample digests if a WAV file hash changes.
+
+- [DEMAND](https://zenodo.org/records/1227121) by Joachim Thiemann,
+  Nobutaka Ito and Emmanuel Vincent supplies TCAR channel 1 under
+  [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+  The first experiment uses excerpts of that single channel.
+- The Freesound recordings are CC0. The manifest links to the individual
+  authors. We downmix each public MP3 preview to 16 kHz mono PCM16.
+  `window` and `desert` are separate drives by the same recordist.
+- [FLEURS](https://huggingface.co/datasets/google/fleurs) from Google
+  supplies the Norwegian Bokmål and US English read utterances under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  We select whole test recordings, estimate their active interval, trim
+  and scale, then mix with selected backgrounds. No speaker IDs are used.
+
+Run the source step on a network-enabled machine with curl and FFmpeg.
+Transfer just the verified files and manifests needed for offline scoring.
+Keep generated sets outside the checkout. Allow several GB per cohort.
+
+```sh
+env/bin/python recordings.py sources both
+env/bin/python recorded.py known --natural natural --tuning tuning --seed 65131 \
+  --recording passenger sources/cabin.wav --recording open-window sources/window.wav
+env/bin/python recorded.py vehicles --voices voices --seed 50893 \
+  --recording highwind sources/highwind.wav --recording mountain sources/mountain.wav \
+  --recording highway sources/highway.wav --recording van sources/van.wav
+env/bin/python recorded.py drives --controls-only \
+  --recording wipers sources/wipers.wav --recording street sources/street.wav \
+  --recording desert sources/desert.wav --recording series sources/series.wav \
+  --recording honk sources/honk.wav --recording twice sources/twice.wav
+env/bin/python human.py discovery sources/discovery.json --seed 381143 \
+  --recording open-window sources/window.wav --recording highwind sources/highwind.wav \
+  --recording highway sources/highway.wav
+env/bin/python human.py validation sources/validation.json --seed 94607 \
+  --recording wipers sources/wipers.wav --recording street sources/street.wav \
+  --recording desert sources/desert.wav
+for g in known/paired known/unscaled vehicles/paired vehicles/unscaled drives/unscaled discovery validation; do
+  env/bin/python score.py "$g" ./baseline before
+  env/bin/python score.py "$g" ./acoustic after
+  env/bin/python parity.py "$g" after ./native-replay
+  env/bin/python compare.py "$g" before after > "$g/changes.json"
+done
+for g in discovery validation; do
+  env/bin/python prompt_effects.py "$g" before after > "$g/effects.json"
+done
+```
+
+The speech manifests are deterministic across runs. Per language the first
+cohort has four recordings from each duration range of 3–7, 7–11 and
+11–16 seconds and each of the two corpus labels. The next has twelve of
+each label across 3–16 seconds and no repeated sentence ID within the
+language across cohorts. A new prompt can still share a reader with
+another prompt. Treat validation as a development set for any rule chosen
+after seeing its scores. Do not generalize these estimates to all drivers.
+
+The speech labels use three above-threshold 10 ms bins in a five-bin
+window, with a 10 ms margin. The local threshold is three times the
+10th-percentile amplitude, bounded between 2% and 10% of the 95th-percentile
+amplitude. The SNR is measured over the complete trimmed span including
+internal pauses. Each utterance supplies one clean pair and one pair at
+20, 15, 10, 5 and 0 dB on each background. The same crop serves all five
+levels. The reference digests for discovery and validation are
+`38323db5eb8ddaab54aec42267a372d8bdf75e437560e3727c4e2197c422f6b7`
+and `c84391c1ac4c7991a26bcb5511a6d7c24d2edc7a8187bb964074f255a40675e1`.
+
+A single complete capture starts inside the speech interval, reaches its
+end and has no other start. A new split can follow a recovered start.
+Report affected controls, total control starts, time active, missed and
+early starts, splits, observed closes and single complete captures together.
+The bootstrap draws whole recordings with replacement within language,
+keeping each prompt's mixes and controls together for 2,000 draws. Its
+intervals describe variation across these prompts at the measured noise
+levels. Only the unscaled recordings count toward unique drive duration.
+Incidental sound, including possible distant speech, remains in the beds.
+
+### Independent check on three more drives
+
+The first two sets use the published test partition. Reserve a separate
+set from the development partition until a candidate is fixed. This set
+uses 48 other sentence IDs, no shared ID across languages, and the same
+language and sex-label counts as validation. The three additional drives
+include an open passenger window on gravel, passing wind and wet pavement.
+The order below fixes the offsets. Keep all observations including any
+increase on a previously unaffected recording.
+
+```sh
+env/bin/python recordings.py sources independent
+env/bin/python human.py independent sources/independent.json --seed 53447 \
+  --recording airflow sources/airflow.wav --recording wetroad sources/wetroad.wav \
+  --recording gravel sources/gravel.wav
+env/bin/python score.py independent ./baseline before
+env/bin/python score.py independent ./acoustic after
+env/bin/python parity.py independent after ./native-replay
+env/bin/python compare.py independent before after > independent/changes.json
+env/bin/python prompt_effects.py independent before after > independent/effects.json
+```
+
+## Wind, hesitation and two requests
+
+```sh
+env/bin/python gusts.py wind-a --seed 20401
+env/bin/python gusts.py wind-b --seed 30803
+for g in wind-a wind-b; do
+  env/bin/python score.py "$g" ./acoustic current
+  env/bin/python parity.py "$g" current ./native-replay
+done
+env/bin/python dialogues.py conversations --voices voices --seed 28663
+env/bin/python score.py conversations ./acoustic current
+```
+
+Each wind group contains 180 independent twenty-second clips. Each
+conversation includes a pause inside a sentence, a fading final word, or
+two distinct requests. Use the iOS Endpoint replay for the same cases,
+in manifest order, once per silence setting. Use the 800 ms default first
+and keep 500 and 250 ms traces in separate folders. Pass zero-padded,
+ordered JSONL files with no logging on stdout.
+
+```sh
+for ms in 800 500 250; do
+  env/bin/python dialogue_score.py conversations apple-dialogues/"$ms"/*.jsonl \
+    --trace current --output "dialogues-$ms.jsonl"
+done
+```
+
+A span needs an in-window first-clause onset and a close after the last
+word but before the next request. The score distinguishes neural
+segmentation, eligibility for speculative transcription and the final
+local decision. An unfinished recording at EOF is counted separately.
+The `under700` field is about release of a capture. It excludes the reply.
+For a single-utterance manifest replayed with `--silence-tail`, pass
+`--tail-chunks 12` to the scorer. This adds 3.072 seconds of digital
+silence. Count finalizations after the original file separately and keep
+that artificial tail out of recorded exposure.
+
+## Timing through the Realtime adapter
+
+The `turn_exchange` example runs the Host's Realtime state machine over
+anonymous pipes. Use only synthetic test material. The stand-in sends
+scripted setup, speech, commit and output events. The local decoder
+recognizes the actual PCM forwarded by the adapter. A rule-based response
+goes through speech synthesis, the same adapter and the portable Swift
+renderer. No external provider is contacted. This exercises the protocol
+and output code without WebSocket latency, network inference, a phone,
+a loudspeaker or a microphone. The live provider owns its own endpointing.
+
+```sh
+# From the workstation's server-rs directory. Copy the VM example out before cleanup.
+BUILDBOX_SEED=0 buildbox-cargo . build --release --locked -p clarp-oracle --example turn_exchange
+BUILDBOX_SEED=0 buildbox-cargo drop .
+# On the offline analysis VM with the English decoder and Swift speaker above.
+PYTHONPATH=decoder env/bin/python turn_exchange.py natural ./acoustic ./turn_exchange \
+  ./native-speaker "$name" --limit 64 > exchange.jsonl
+```
+
+A silent control, a mismatched response, a late packet, partial last
+packet and unscored spoken warm-up run before the timed cases. Each 20 ms
+microphone packet crosses the 24 kHz PCM16 boundary with packet-local
+linear interpolation. The decoder sees the returned 16 kHz samples only.
+Both directions require byte-exact wire payloads. Replies are exchanged in
+40 ms packets before the two renderer simulations. Report `firstMs` and
+`throughWordMs` for both burst and paced delivery, together with the valid
+endpoint count, exact transcript and command accuracy, max scheduler delay
+and missed render deadlines. The paired renderer clocks overlap. Do not
+sum the two times or credit a generic request for repetition as a success.
+
+## Continuous drives
+
+A background that keeps the detector open can hide a whole request.
+Use twelve complete road recordings, paired with the same audio and
+gain without the requests. Each recording starts with fresh state.
+There are no resets between requests on a drive. Use the clean rows
+from the two synthetic voice families generated above.
+
+```sh
+env/bin/python recordings.py sources ambient
+env/bin/python drive.py generate drives sources natural tuning --seed 259351
+env/bin/python drive.py score drives ./baseline before
+env/bin/python drive.py score drives ./acoustic after
+env/bin/python parity.py drives after ./native-replay
+```
+
+The reference mix has 436 requests in 24 files with 2,664.58 seconds
+of control exposure. The generator checks each label, reconstructs the
+speech by subtraction, verifies SNR within 0.001 dB and hashes the PCM.
+Its 0 to 20 dB cycle uses the background level during the request.
+An intact turn needs a new start inside the request, one close after
+its end but before the next request, and no open capture at onset.
+A missing new start and an already open capture can coincide. A
+`collision` marks a start at the very same frame on the paired control.
+Inspect those separately before attributing a start to speech. Compare
+both time open and the number of false starts. Count an unclosed span
+through the last sample only. Keep scores by drive as well as totals.
