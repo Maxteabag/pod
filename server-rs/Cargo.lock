@@ -593,6 +593,7 @@ name = "clarp-store-files"
 version = "0.0.1"
 dependencies = [
  "clarp-ports",
+ "sha2",
 ]
 
 [[package]]

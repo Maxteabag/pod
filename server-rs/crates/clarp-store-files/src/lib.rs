@@ -8,9 +8,7 @@
 
 use std::collections::HashSet;
 use std::fs::{self, File};
-#[cfg(not(unix))]
-use std::io::Read;
-use std::io::{self, ErrorKind, Seek, SeekFrom, Write};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 #[cfg(unix)]
 use std::os::unix::fs::FileExt as _;
 use std::path::{Path, PathBuf};
@@ -19,6 +17,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use clarp_ports::blobs::{BlobEngine, Blobs, is_name, not_a_name};
 use clarp_ports::kv::StoreError;
+use sha2::{Digest, Sha256};
 
 /// How a file that is still being written ends. No name a store takes begins with a dot,
 /// and every file in the making does.
@@ -201,20 +200,74 @@ impl Directory {
     fn write(&self, name: &str, bytes: &[u8], place: &Path) -> io::Result<()> {
         let no_parent = || io::Error::new(ErrorKind::InvalidInput, "a file has a directory");
         let dir = place.parent().ok_or_else(no_parent)?;
-        self.ensure_shard(Self::shard_prefix(name), dir)?;
-        let part = dir.join(self.in_the_making(name));
-        let moved = (|| {
-            let mut file = File::create(&part)?;
-            file.write_all(bytes)?;
-            file.sync_data()?;
-            fs::rename(&part, place)?;
-            File::open(dir)?.sync_all()
-        })();
-        if moved.is_err() {
+        let shard = Self::shard_prefix(name);
+        self.ensure_shard(shard, dir)?;
+        let mut recreated = false;
+        let (part, mut file) = loop {
+            let part = dir.join(self.in_the_making(name));
+            match File::create_new(&part) {
+                Ok(file) => break (part, file),
+                // Independently opened stores in one process share a PID.
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                Err(e) if e.kind() == ErrorKind::NotFound && !recreated => {
+                    // The shard may have been removed since the directory scan.
+                    self.known_shards
+                        .write()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .remove(shard);
+                    self.ensure_shard(shard, dir)?;
+                    recreated = true;
+                }
+                Err(e) => return Err(e),
+            }
+        };
+        let written = file.write_all(bytes).and_then(|()| file.sync_data());
+        drop(file);
+        if let Err(error) = written.and_then(|()| fs::rename(&part, place)) {
             let _ = fs::remove_file(&part);
+            return Err(error);
         }
-        moved
+        // The staging name is available to other writers after the rename.
+        // A failed directory sync no longer gives us anything to unlink.
+        File::open(dir)?.sync_all()
     }
+}
+
+/// Repair a damaged content-addressed file only from bytes that prove their
+/// name. Ordinary named blobs keep their original first-write semantics.
+/// Check HTML in full even when sizes agree. Large media only needs a stat
+/// on the normal duplicate-upload path.
+fn needs_write(place: &Path, name: &str, bytes: &[u8]) -> io::Result<bool> {
+    let metadata = match fs::metadata(place) {
+        Ok(metadata) => metadata,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(true),
+        Err(e) => return Err(e),
+    };
+    if !metadata.is_file() {
+        return Err(io::Error::new(ErrorKind::InvalidData, "expected a file"));
+    }
+    let digest = name.split_once('.').map_or(name, |(prefix, _)| prefix);
+    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(false);
+    }
+    if metadata.len() == bytes.len() as u64
+        && (!name.ends_with(".html") || same_bytes(File::open(place)?, bytes)?)
+    {
+        return Ok(false);
+    }
+    Ok(format!("{:x}", Sha256::digest(bytes)) == digest)
+}
+
+fn same_bytes(mut file: File, bytes: &[u8]) -> io::Result<bool> {
+    let mut buffer = [0_u8; 16 * 1024];
+    for chunk in bytes.chunks(buffer.len()) {
+        let part = &mut buffer[..chunk.len()];
+        file.read_exact(part)?;
+        if part != chunk {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 impl Blobs for Directory {
@@ -258,7 +311,7 @@ impl Blobs for Directory {
             return Err(not_a_name(name));
         }
         let place = self.place(name);
-        if place.is_file() {
+        if !needs_write(&place, name, bytes).map_err(|error| failed(&place, &error))? {
             return Ok(());
         }
         self.write(name, bytes, &place)
