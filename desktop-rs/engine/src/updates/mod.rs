@@ -356,28 +356,34 @@ impl Engine {
         self.api.take_traffic()
     }
 
+    // Peer items have a qualified session and an unqualified agent id.
+    // Look up the owner on its own Host. Legacy items omit this field.
+    fn matches_item_owner(&self, session: &str, item: &Value) -> bool {
+        let Some(owner) = item.get("agent_id").filter(|id| !id.is_null()) else {
+            return true;
+        };
+        let Some(owner) = owner.as_str() else {
+            return false;
+        };
+        if owner.is_empty() {
+            return true;
+        }
+        on_peer!(self.peer_ref(session), |engine, local| engine
+            .matches_item_owner(local, item));
+        self.roster
+            .find(session)
+            .or_else(|| self.archived.find(session))
+            .is_some_and(|row| row.agent_id == owner)
+    }
+
     /// The Updates list and roster refresh independently. A stale question
     /// cannot light up a replacement chat or direct Ctrl+J there.
     pub fn pending_attention_sessions(&self) -> impl Iterator<Item = &str> {
         let roster = self.roster();
         self.attention_items().iter().filter_map(move |item| {
             let session = item.get("session")?.as_str()?;
-            let agent = roster.find(session)?;
-            if let Some(owner) = item.get("agent_id").filter(|id| !id.is_null()) {
-                let owner = owner.as_str()?;
-                // Peer sessions and roster ids are qualified. The item's
-                // agent_id is still the raw id from that Host.
-                let matches = match clarp_core::all_hosts::split(session) {
-                    Some((host, _)) => {
-                        clarp_core::all_hosts::split(&agent.agent_id) == Some((host, owner))
-                    }
-                    None => agent.agent_id == owner,
-                };
-                if !owner.is_empty() && !matches {
-                    return None;
-                }
-            }
-            Some(session)
+            roster.find(session)?;
+            self.matches_item_owner(session, item).then_some(session)
         })
     }
 
@@ -399,19 +405,26 @@ impl Engine {
         self.roster().attention_queue(&self.selected, &pending)
     }
 
+    fn session_artifacts<'a>(&'a self, session: &'a str) -> impl Iterator<Item = &'a Value> {
+        self.update_artifacts().iter().filter(move |item| {
+            item.get("session").and_then(Value::as_str) == Some(session)
+                && self.matches_item_owner(session, item)
+        })
+    }
+
     /// The artifacts one agent produced (profile panel).
     pub fn artifacts_for_session(&self, session: &str) -> Vec<Value> {
-        self.update_artifacts().iter().filter(|a| a.get("session").and_then(Value::as_str) == Some(session)).cloned().collect()
+        self.session_artifacts(session).cloned().collect()
     }
 
     /// Count of artifacts with non-empty `artifact_id` belonging to `session`,
     /// without cloning `serde_json::Value` rows.
     pub fn artifact_count_for_session(&self, session: &str) -> usize {
-        self.update_artifacts()
-            .iter()
+        self.session_artifacts(session)
             .filter(|a| {
-                a.get("session").and_then(Value::as_str) == Some(session)
-                    && a.get("artifact_id").and_then(Value::as_str).is_some_and(|id| !id.is_empty())
+                a.get("artifact_id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| !id.is_empty())
             })
             .count()
     }
@@ -419,10 +432,8 @@ impl Engine {
     /// Visits every artifact belonging to `session` by reference without
     /// cloning `serde_json::Value` rows.
     pub fn for_each_session_artifact(&self, session: &str, mut visit: impl FnMut(&Value)) {
-        for artifact in self.update_artifacts() {
-            if artifact.get("session").and_then(Value::as_str) == Some(session) {
-                visit(artifact);
-            }
+        for artifact in self.session_artifacts(session) {
+            visit(artifact);
         }
     }
 
