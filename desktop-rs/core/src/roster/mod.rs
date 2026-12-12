@@ -295,6 +295,10 @@ impl Roster {
     }
 
     pub fn apply_snapshot(&mut self, snapshot: &Object) {
+        self.reconcile(snapshot, self.suppress_ops);
+    }
+
+    fn reconcile(&mut self, snapshot: &Object, replace_once: bool) {
         let was_live = self.transport_available;
         self.transport_available = true;
         // A snapshot never says the Host is updating: read after the
@@ -334,6 +338,25 @@ impl Roster {
                 .then_with(|| left.session.cmp(&right.session))
         });
 
+        // The engine consumes one change bit, not a sequence of moves.
+        // Publish the sorted snapshot at once. Repeated row moves and index
+        // shifts were quadratic when many workers changed rank together.
+        if replace_once {
+            if self.agents != next {
+                let order_changed = self.agents.len() != next.len()
+                    || self.agents.iter().zip(&next).any(|(a,b)| a.session != b.session);
+                self.running_helpers_by_parent = Self::running_map(&next);
+                self.agents = next;
+                if order_changed {
+                    self.rebuild_index();
+                    self.outgoing_ranks.retain(|s, _| self.by_session.contains_key(s));
+                }
+                self.changed = true;
+            } else if !self.agents.is_empty() && (!was_live || cleared_host_updating) {
+                self.changed = true;
+            }
+            return;
+        }
         let desired: HashSet<&str> = next.iter().map(|a| a.session.as_str()).collect();
         self.outgoing_ranks.retain(|session, _| desired.contains(session.as_str()));
         let mut structure_changed = false;
@@ -762,10 +785,11 @@ impl Roster {
         }
         // An unknown current starts the scan at the first row.
         let start = self.index_of_session(current).unwrap_or(count - 1);
+        let pending: HashSet<&str> = pending.iter().map(String::as_str).collect();
         (1..=count)
             .map(|offset| &self.agents[(start + offset) % count])
             .filter(|agent| {
-                let wants = agent.unread || agent.latest_state == "waiting" || pending.contains(&agent.session);
+                let wants = agent.unread || agent.latest_state == "waiting" || pending.contains(agent.session.as_str());
                 agent.session != current && !agent.archived && !agent.quiet && !agent.is_helper() && wants
             })
             .map(|agent| agent.session.clone())

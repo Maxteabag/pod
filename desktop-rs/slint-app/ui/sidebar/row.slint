@@ -39,6 +39,8 @@ export struct ChatRow {
     // A working agent's name, letter by letter, for the shimmer.
     letters: [string],
     // Sub-agents under this row, and whether they are folded away.
+    watch: string,
+    needs-decision: bool,
     fold-count: int,
     folded: bool,
     // An archived agent: Restore instead of opening.
@@ -220,7 +222,25 @@ export component Row inherits Rectangle {
     HorizontalLayout {
         min-width: 0px;
         height: root.height;
-        padding-left: 10px + root.chat.depth * 18px;
+        padding-left: 10px + Math.min(root.chat.depth, 4) * 14px;
+        if root.chat.fold-count > 0: Rectangle {
+            width: 21px;
+            height: 26px;
+            y: (root.top-height - self.height) / 2 + Look.density-pad;
+            border-radius: 5px;
+            background: fold.has-hover ? Palette.hover : transparent;
+            accessible-role: button;
+            accessible-id: "fold-helpers:" + root.chat.session;
+            // i18n: expand or collapse helpers under an agent in the chat list
+            accessible-label: root.chat.folded ? @tr("Show helpers") : @tr("Hide helpers");
+            accessible-action-default => { root.fold-toggled(); }
+            Image {
+                width: 15px; height: 15px;
+                source: root.chat.folded ? @image-url("../icons/chevron-right.svg") : @image-url("../icons/chevron-down.svg");
+                colorize: fold.has-hover ? Palette.accent : Palette.muted;
+            }
+            fold := TouchArea { mouse-cursor: pointer; clicked => { root.fold-toggled(); } }
+        }
         padding-right: 10px;
         spacing: 10px;
         // Made round at its device size in Rust (a pair room's two in one).
@@ -252,6 +272,20 @@ export component Row inherits Rectangle {
             HorizontalLayout {
                 min-width: 0px;
                 spacing: 6px;
+                if root.chat.watch != "" || root.chat.needs-decision: Text {
+                    min-width: 0px;
+                    max-width: root.width * 0.32;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    // i18n: a decision card is pending on this agent
+                    text: root.chat.needs-decision ? @tr("Decision") : root.chat.watch;
+                    color: root.chat.needs-decision ? Palette.accent : Palette.warning;
+                    font-size: 11 * Look.unit;
+                    font-weight: 600;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    accessible-id: "fleet-issue:" + root.chat.session;
+                }
                 // The attention queue: 1 is where Ctrl+J goes next.
                 if Look.show-attention-numbers && root.chat.queue > 0: Rectangle {
                     width: Math.max(16px, number.preferred-width + 8px);
@@ -482,6 +516,7 @@ export component Row inherits Rectangle {
                     color: done-touch.has-hover ? Palette.muted : Palette.faint;
                     font-size: 11 * Look.unit;
                 }
+                accessible-action-default => { root.done-toggled(root.chat.done-parent); }
                 done-touch := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { root.done-toggled(root.chat.done-parent); }

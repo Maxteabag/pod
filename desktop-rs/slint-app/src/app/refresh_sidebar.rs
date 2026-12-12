@@ -150,12 +150,25 @@ impl App {
         sidebar.rebuild(&trees);
         laps.lap("sidebar rebuild");
         let selected = engine.selected_session();
-        let tree_active = sidebar.tree_active();
+        let brief = clarp_presenter::fleet_brief::Brief::read(engine.roster(), engine.attention_items());
+        let focus = engine.settings().boolean(clarp_presenter::fleet_brief::DECISIONS_ONLY, false);
+        window.set_brief_line(brief.line().into());
+        window.set_brief_watch(brief.watch.len() as i32);
+        window.set_brief_decisions(brief.decisions as i32);
+        window.set_brief_quiet(focus);
+        let watching = window.get_scope() == "watch";
+        // A watch result must always lead directly to the actual worker,
+        // even under a folded or already finished helper.
+        let tree_active = sidebar.tree_active() && !watching;
         // Triage (Working, Needs you, Done, Snoozed): the top chats where
         // they stand, sub-agents left to their parents.
         let scope = window.get_scope().to_string();
         let pending = triage::pending(engine);
         let snoozes = triage::active_snoozes(engine, &rows);
+        let include = |row: &clarp_core::roster::AgentRow| {
+            if watching { brief.watch.contains_key(row.session.as_str()) }
+            else { triage::in_scope(&scope, row, &pending, snoozes.contains_key(&row.session)) }
+        };
         let mut by_agent_id: std::collections::HashMap<&str, &clarp_core::roster::AgentRow> =
             std::collections::HashMap::with_capacity(rows.len());
         for row in &rows {
@@ -168,7 +181,7 @@ impl App {
                 .filter(|(_, row)| {
                     !(tree_active && sidebar.tree.hidden.contains(&row.session))
                         && !(sidebar.unread_only && !row.unread)
-                        && triage::in_scope(&scope, row, &pending, snoozes.contains_key(&row.session))
+                        && include(row)
                 })
                 .map(|(i, row)| (sidebar.position(&row.session, i), i, row))
                 .collect();
@@ -192,9 +205,7 @@ impl App {
                 .visible(&trees, &filters)
                 .into_iter()
                 .filter_map(|session| by_session.get(session).copied())
-                .filter(|row| {
-                    triage::in_scope(&scope, row, &pending, snoozes.contains_key(&row.session))
-                })
+                .filter(|row| include(row))
                 .collect()
         };
         let (working, needs, snoozed) = triage::counts_from(&rows, &pending, &snoozes);
@@ -277,11 +288,15 @@ impl App {
                 let mut chat = crate::view::session_row(
                     engine,
                     row,
-                    sidebar.depth(&row.session),
+                    if tree_active { sidebar.depth(&row.session) } else { 0 },
                     selected,
                     engine.host_clock_offset_ms(&row.session),
                 );
                 chat.host = engine.host_badge(&row.session).into();
+                if let Some(issue) = brief.watch.get(row.session.as_str()) {
+                    chat.watch = issue.label().into();
+                }
+                chat.needs_decision = brief.ask.contains(row.session.as_str());
                 chat.fold_count = folded_under.get(row.session.as_str()).copied().unwrap_or(0);
                 (chat.running_helpers, chat.running_processes) = view::running_work(
                     &chat,
@@ -300,7 +315,7 @@ impl App {
                 if let Some(line) = sidebar
                     .footers(&row.session)
                     .first()
-                    .filter(|_| !chat.folded)
+                    .filter(|_| tree_active && (!chat.folded || chat.fold_count == 0))
                 {
                     chat.done_parent = line.parent_agent_id.clone().into();
                     chat.done_count = line.count as i32;
