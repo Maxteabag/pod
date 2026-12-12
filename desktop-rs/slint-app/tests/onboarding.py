@@ -32,7 +32,7 @@ def run(out, lang, size):
     with tempfile.TemporaryDirectory() as temp, socket.socket() as closed, \
             ThreadingHTTPServer(("127.0.0.1", 0), Handler) as team:
         closed.bind(("127.0.0.1", 0))
-        team.fixture = Team(Path(temp))
+        team.fixture = Team(Path(temp), mode="pending")
         worker = Thread(target=team.serve_forever)
         worker.start()
         try:
