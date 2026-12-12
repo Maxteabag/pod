@@ -31,7 +31,7 @@ pub(crate) fn initialize(state: &AppState) -> Result<(), ApiError> {
     // schema first, including hosts upgraded from prior versions.
     state.db.write(|conn| {
         conn.execute_batch(include_str!("activity/schema.sql"))?;
-        Ok(())
+        crate::managed_hosts::retire::displaced(conn, &state.org_id)
     })
 }
 
