@@ -1443,8 +1443,11 @@ The [notification policy](notification-policy.md#durable-chat-reads) defines
 notifications. The Host records reads before publishing them. A client can
 recover missed changes from `GET /agents/snapshot` or `GET /agents/{session}`.
 For a read at the bottom of a visible chat, use the latest counter the app
-actually saw and the immutable agent ID in `POST /chat-read`. The original
-session-only request still marks the whole chat read.
+actually saw and the immutable agent ID in `POST /chat-read`. When the Host
+identifies the row and its `chat_cursor_message_revision`, check the revision
+of that exact displayed row. A notification button may send `if_agent_id`
+with the session to mark the whole chat read only for its original owner.
+The original session-only request still marks the whole chat read.
 
 #### Host-side chat snooze (feature `chat_snooze`, Rust Host contract 234)
 
