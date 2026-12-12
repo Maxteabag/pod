@@ -283,12 +283,14 @@ pub(super) fn run(out: String) {
         "generator initial snapshot",
         Box::new(move |_, window, _| {
             let b = window.global::<NativeBridge>();
-            if b.get_loading() || b.get_title() != "Scheduled reading" {
+            if b.get_loading() || b.get_revision().is_empty() {
                 return false;
             }
             check(
-                b.get_subtitle() == "first" && b.get_revision().ends_with('1'),
-                "opening a generator reads its stored snapshot",
+                b.get_bands().row_count() == 0
+                    && b.get_revision().ends_with('1')
+                    && b.get_error().is_empty(),
+                "opening a generator reads its empty stored snapshot",
             );
             true
         }),
@@ -297,12 +299,15 @@ pub(super) fn run(out: String) {
         "automatic refresh while visible",
         Box::new(move |app, window, _| {
             let b = window.global::<NativeBridge>();
-            if b.get_busy() || b.get_loading() || b.get_subtitle() != "fresh" {
+            if b.get_busy() || b.get_loading() || !b.get_revision().ends_with('2') {
                 return false;
             }
             check(
-                b.get_revision().ends_with('2') && b.get_error().is_empty(),
-                "viewer timer ran the local generator and displayed revision 2",
+                block(window, "list")
+                    .and_then(|list| list.rows.row_data(0))
+                    .is_some_and(|row| row.title == "Fresh reading")
+                    && b.get_error().is_empty(),
+                "viewer timer populated the empty list and displayed revision 2",
             );
             crate::artifact_panel::close(app, window);
             true

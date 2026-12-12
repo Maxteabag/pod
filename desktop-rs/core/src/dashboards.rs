@@ -745,14 +745,20 @@ pub fn native_payload(row: &Value) -> Option<&Value> {
 
 pub fn native_artifact(row: &Value) -> Option<NativeArtifact> {
     let payload = native_payload(row)?.as_object()?;
+    // An empty reading is an authoritative revision. An empty desktop
+    // override also replaces every control in the base layout.
+    let layout = payload
+        .get("desktop_layout")
+        .or_else(|| payload.get("spec"))?;
+    let spec = parse_native_spec(layout).or_else(|| {
+        (layout["blocks"].is_array() || layout["sections"].is_array())
+            .then(NativeDashboardSpec::default)
+    })?;
     Some(NativeArtifact {
         id: opt_string(row.as_object()?, "artifact_id")?,
         title: json::string(row.as_object()?, "title"),
         revision: payload.get("revision")?.as_u64()?,
-        spec: payload
-            .get("desktop_layout")
-            .and_then(parse_native_spec)
-            .or_else(|| payload.get("spec").and_then(parse_native_spec))?,
+        spec,
         type_id: json::string(payload, "type_id"),
         portable_digest: if payload.get("source").and_then(Value::as_str) == Some("local") {
             json::string(payload, "portable_digest")
@@ -892,6 +898,31 @@ mod tests {
         assert!(list.dashboards[0].has_command);
         assert_eq!(list.dashboards[1].id, "z-board");
         assert_eq!(list.dashboards[1].kind, DashboardKind::Html);
+    }
+
+    #[test]
+    fn native_ui_empty_reading_replaces_controls_without_losing_the_generator() {
+        let mut row = json!({"artifact_id":"a","type":"native_ui","payload":{
+            "schema":"pod_ui_v1","revision":1,"has_command":true,"refresh_interval_sec":5,
+            "spec":{"blocks":[{"type":"list","items":[]}]}
+        }});
+        let first = native_artifact(&row).unwrap();
+        assert!(first.spec.is_empty() && first.has_command);
+        assert_eq!(first.refresh_interval_sec, 5);
+        row["payload"]["spec"]["blocks"][0]["items"] = json!([
+            {"title":"Details","action":{"type":"open_chat","session":"demo"}}
+        ]);
+        row["payload"]["revision"] = json!(2);
+        assert!(!native_artifact(&row).unwrap().spec.is_empty());
+        row["payload"]["desktop_layout"] = json!({"blocks":[{"type":"list","items":[]}]});
+        row["payload"]["revision"] = json!(3);
+        let empty = native_artifact(&row).unwrap();
+        assert_eq!(empty.revision, 3);
+        assert!(empty.spec.is_empty());
+        row["payload"]["desktop_layout"] = json!({"sections":[]});
+        assert!(native_artifact(&row).unwrap().spec.is_empty());
+        row["payload"]["desktop_layout"] = json!({"unexpected":true});
+        assert!(native_artifact(&row).is_none());
     }
 
     #[test]
