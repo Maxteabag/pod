@@ -296,6 +296,62 @@ def epoch_retries(binary, root, owner, relay):
         relay.check_unique()
 
 
+def clear_restart(binary, root, owner, relay):
+    """Restore a refused clear and two queued clears without repeating an unknown send."""
+    from unread_push_loopback import assert_cursor, launch
+    release = threading.Event()
+    try:
+        with launch(binary, root, owner, relay) as host:
+            keys = [host.pair(n) for n in ("Desktop", "Phone", "Tablet")]
+            desk, phone, tablet = [Client(host.port, key) for key in keys]
+            left, right = grant(relay, "a"*64, 1), grant(relay, "b"*64, 2)
+            phone.register("a"*64, left)
+            tablet.register("b"*64, right)
+            first, second, marker = [host.request("/agents", {"backend": "scripted", "name": name})["session"]
+                                     for name in ("Early", "Later", "Barrier")]
+            with contextlib.closing(Stream(tablet)) as stream:
+                events = [desk.notice(stream, name, name) for name in (first, second)]
+                for event in events:
+                    for token in (left, right):
+                        relay.accepted_for(token, "notification_id", event["notification_id"])
+            relay.configure(left, "read", (429, 0, "push_rate_limited", None))
+            relay.configure(right, "read", (0, 0, "", release))
+            read = desk.mark(first, agent_id=events[0]["agent_id"], if_latest=1)
+            relay.requests.wait(lambda r: r[1] == left and r[3] == 429, "first read refused")
+            relay.requests.wait(lambda r: r[1] == right and r[3] == 0, "second acknowledgement held")
+            queued = desk.mark(second, agent_id=events[1]["agent_id"], if_latest=1)
+            assert_cursor(tablet.row(second), 1, 1)
+            with contextlib.closing(sqlite3.connect((root / "data" / "fleet.db").as_uri() + "?mode=ro",
+                                                   uri=True)) as db:
+                pending = [value for value, in db.execute("SELECT value FROM kv WHERE tbl='push-clear'")]
+                for blob in pending:
+                    require(all(k.encode() not in blob and v.encode() not in blob for k,v in relay.grants.items()),
+                            "clear retained a token or grant")
+                    require(b"reply " not in blob, "clear retained a preview")
+    finally:
+        release.set()
+    with launch(binary, root, owner, relay) as host:
+        desk, phone, tablet = [Client(host.port, key) for key in keys]
+        for session, receipt, event in [(first,read,events[0]), (second,queued,events[1])]:
+            assert_cursor(phone.row(session), 1, 1)
+            check(tablet.mark(session, agent_id=event["agent_id"], if_latest=1), receipt, "original receipt")
+        if pending:
+            relay.accepted_read(left, read)
+            for token in (left, right):
+                relay.accepted_read(token, queued)
+        barrier = desk.mark(marker)
+        for token in (left, right):
+            relay.accepted_read(token, barrier)
+        cells = [(key, item["payload"]["session"]) for key,item in relay.accepted.events
+                 if item["payload"].get("kind") == "read" and item["payload"]["session"] != marker]
+        unknown = sum(r[1] == right and r[2]["payload"].get("kind") == "read"
+                      and r[2]["payload"]["session"] == first for r in relay.requests.events)
+        emit("clear-restart", pending=len(pending), recovered=len(cells), uncertain_attempts=unknown)
+        check((len(pending), len(cells), unknown), (3, 3, 1), "unconfirmed and unattempted read recovery")
+        require(set(cells) == {(left,first), (left,second), (right,second)}, "wrong restored clear recipient")
+        relay.check_unique()
+
+
 def read_transaction(binary, root, owner, relay):
     """A read must commit its counter, focus and covered reminders together."""
     from unread_push_loopback import assert_cursor, launch
