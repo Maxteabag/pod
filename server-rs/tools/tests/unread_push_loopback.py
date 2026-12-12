@@ -642,19 +642,38 @@ def main():
     parser.add_argument("--reminders", action="store_true", help="Exercise real 180s hold across restart")
     parser.add_argument("--provider-backoff", action="store_true",
                         help="Also exercise a real 15-minute APNs refusal across restart")
+    parser.add_argument("--soak-until", type=int, help="Start fresh timed runs until this Unix timestamp")
     parser.add_argument("--rounds", type=int, default=0)
     parser.add_argument("--seed", type=int, default=246)
     args = parser.parse_args()
     require(Path("/.dockerenv").exists() and os.getuid() != 0, "unprivileged Docker fixture required")
     check({name for _, name in socket.if_nameindex()}, {"lo"}, "only loopback is permitted")
     require(os.statvfs("/").f_flag & os.ST_RDONLY, "fixture root must be read-only")
-    if args.rounds or args.desktop:
-        from unread_push_clients import paired_engine, stress
-    if args.reminders or args.provider_backoff:
-        args.reminders = True
-        from unread_push_delays import arm_reminders, check_reminders
+    if args.soak_until is not None:
+        require(not args.baseline and args.soak_until > time.time(), "soak needs a candidate and future end")
+        if not args.reminders:
+            args.provider_backoff = True
+    args.reminders = args.reminders or args.provider_backoff
     binary = args.binary.resolve()
     emit("fixture", transport="loopback", binary=hashlib.sha256(binary.read_bytes()).hexdigest())
+    cycle = 0
+    began = time.monotonic()
+    while True:
+        cycle += 1
+        emit("cycle", cycle=cycle, seed=args.seed, start_utc=time.strftime("%FT%TZ", time.gmtime()))
+        run_once(args, binary)
+        if not args.soak_until or time.time() >= args.soak_until:
+            break
+        args.seed += 1
+    emit("finished", cycles=cycle, elapsed_s=round(time.monotonic() - began, 2),
+         end_utc=time.strftime("%FT%TZ", time.gmtime()))
+
+
+def run_once(args, binary):
+    if args.rounds or args.desktop:
+        from unread_push_clients import paired_engine, stress
+    if args.reminders:
+        from unread_push_delays import arm_reminders, check_reminders
     with tempfile.TemporaryDirectory() as tmp, Relay() as relay:
         root, owner = Path(tmp), secrets.token_hex(24)
         worker = threading.Thread(target=relay.serve_forever, daemon=True)
@@ -679,7 +698,8 @@ def main():
                     with launch(binary, root, owner, relay) as host:
                         check_reminders(host, relay, target, held, *state[:2])
             emit("complete", baseline=args.baseline, unique_alerts=relay.check_unique(),
-                 attempts=len(relay.requests.events))
+                 silent=sum(item["pushType"] == "background" for _, item in relay.accepted.events),
+                 attempts=len(relay.requests.events), host_processes=1 if args.baseline else 2 + int(args.reminders))
         finally:
             relay.shutdown()
             worker.join(5)

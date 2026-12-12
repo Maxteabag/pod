@@ -1,0 +1,34 @@
+# Unread and push regression lab
+
+This fixture starts the actual Host executable with a private home, fresh database, loopback listener, three new full-scope pairings and no accounts or peers. A scripted backend answers prompts. A held local stand-in supplies the active turn for a single explicit note. The only push destination is an in-memory loopback relay. Docker must have a read-only root, an unprivileged user and only a loopback network interface. The runner mounts the named binaries and test scripts read-only. It accepts neither a running Host nor an external endpoint.
+
+## Run from an isolated checkout
+
+Compile on the build VM. From the checkout root the command is
+
+```sh
+BUILDBOX_SEED=0 buildbox-cargo . build --locked --manifest-path server-rs/Cargo.toml \
+  -p clarp-host -p clarp-shim --config profile.dev.debug=0
+```
+
+Run the following from the corresponding checkout copy on the VM. Supply a local image with Python 3.12 or later and libc compatible with the binary. The launcher resolves the local image to its digest and cannot pull an image.
+
+```sh
+bash server-rs/tools/tests/run-unread-push server-rs/target/debug/clarp-host \
+  python:3.12-slim --rounds 40 --seed 246 --reminders
+```
+
+After testing, drop the checkout copy from its original worktree with `BUILDBOX_SEED=0 buildbox-cargo drop .`. Use the same `BUILDBOX_COPY_DIR` as for the build when overriding the default.
+
+## What to look for
+
+A successful process exits zero and prints one `finished` record. Each `complete` describes a new disposable database. An attempt includes refusals and simulated lost acknowledgements. The accepted alert count excludes silent events and counts each device separately. The relay rejects a duplicate accepted alert across two grants bound to one device. Synthetic credentials stay out of the summary.
+
+- The default run covers same-token renewal, changed APNs environment, visible and stale reads, dismissed decision cards, quiet chats, hard restart, a replaying event-stream client, rotated and dead tokens, backoff, ambiguous delivery and an explicit note in a coordination turn. The production roster stream is Server-Sent Events at `/events`. One client resumes by event ID and another recovers from a truncated history. A separate reference fold reorders a snapshot, SSE and phone messages in all 720 possible orders.
+- `--rounds N --seed S` chooses a repeatable sequence of sessions and read races. Two clients acknowledge the same observed end while a third submits an old counter. The order of replies, duplicate echoes and snapshots differs on each client.
+- `--reminders` exercises the actual three-minute hold, including a desk appearing during backoff, a later question surviving an earlier reply's read, a read or withdrawn question, a token rotation and an archived pending chat. The fixture waits for the durable timer rows before killing the Host.
+- `--provider-backoff` adds a real fifteen-minute wait for a simulated provider 503 across restart. It includes the desk cases. `--soak-until UNIX_SECONDS` repeats on fresh homes with incrementing seeds until a round finishes on or after that timestamp. It uses the longer timer unless only `--reminders` was selected.
+- Place `--desktop /absolute/path/to/chat_cursor-HASH` directly after the image name to drive the production desktop engine with its integration-test binary. The driver reads its disposable pairing over a private pipe. Its stage handshake distinguishes selection, a loaded transcript, an incoming unread reply and the visible end. The separate Slint check named `unread` drives actual wheel and keyboard events, reads the accessibility tree in six languages, saves screenshots at 22px text and 130% interface scale, and simulates a transient read refusal.
+- `--baseline` is a diagnostic for the Host before contract 246. It emits the observations even when that Host accepts a stale read, retains an obsolete grant or counts a muted reply. Its exit status describes the probe itself.
+
+This test observes the Host wire protocol and the simulated relay's acceptance. The Worker integration lab separately exercises its HTTP/2 encoder, signing, grants and provider responses. A provider acceptance cannot prove a phone displayed the alert. A read restored from the next roster can repair a dropped silent push.
