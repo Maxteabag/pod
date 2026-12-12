@@ -362,6 +362,14 @@ pub(super) fn run(out: String) {
                     "all headings are available",
                 );
                 shot(&first, "reader-outline");
+                let field = bounds(window, "artifact-reader-query".into());
+                let first_row = bounds(window, "artifact-reader-choice:0".into());
+                check(
+                    field
+                        .zip(first_row)
+                        .is_some_and(|((y, h), (top, _))| y + h <= top),
+                    &format!("Find {field:?} is above the first heading {first_row:?}"),
+                );
                 check(b.get_reader_typing(), "the report field has focus");
                 headless::type_text("æøå.*b1");
                 headless::press(slint::platform::Key::Backspace);

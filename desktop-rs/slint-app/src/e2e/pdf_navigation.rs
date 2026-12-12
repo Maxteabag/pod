@@ -201,6 +201,23 @@ pub(super) fn run(out: String) {
             );
             true
         }),
+        step("PDF contents layout", |_, window, _| {
+            let (Some(field), Some(scope), Some(first)) = (
+                element(window, "artifact-reader-query"),
+                element(window, "artifact-reader-scope"),
+                element(window, "artifact-reader-choice:0"),
+            ) else {
+                return false;
+            };
+            let (field, scope, first) = (rect(&field), rect(&scope), rect(&first));
+            check(
+                field.1 + field.3 <= scope.1 && scope.1 + scope.3 <= first.1,
+                &format!(
+                    "Find {field:?}, preview scope {scope:?} and first page {first:?} are separate"
+                ),
+            );
+            true
+        }),
         jump("cold-search", 37, 1, search),
         step("clear for jump", |_, _, b| {
             headless::press_with(&[Key::Control], "a");
