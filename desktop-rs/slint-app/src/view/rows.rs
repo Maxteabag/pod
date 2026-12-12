@@ -390,6 +390,7 @@ pub(crate) struct RowCache {
     rows: std::collections::HashMap<String, (RowSource, MessageRow)>,
     image_host: Option<String>,
     image_session: String,
+    image_agent: String,
     image_pairing: Option<clarp_engine::MediaPairing>,
     pub(crate) image_revision: u64,
     /// Indices in the final (spliced) model, never copies of the pictures.
@@ -414,8 +415,17 @@ impl RowCache {
         self.image_revision = self.image_revision.wrapping_add(1);
     }
 
+    pub(crate) fn bind_image_agent(&mut self, engine: &clarp_engine::Engine, session: &str) {
+        let agent = engine.transcript_image_agent(session);
+        if self.image_agent != agent {
+            self.release_images();
+            self.image_agent = agent.to_owned();
+        }
+    }
+
     pub(crate) fn images_current(&self, engine: &clarp_engine::Engine, session: &str) -> bool {
         self.image_session == session
+            && self.image_agent == engine.transcript_image_agent(session)
             && self.image_host.as_deref() == engine.transcript_image_host(session)
             && self.image_pairing == engine.transcript_image_pairing(session)
     }

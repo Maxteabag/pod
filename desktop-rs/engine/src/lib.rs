@@ -514,6 +514,9 @@ pub struct Engine {
 
     // panels
     updates: updates::Updates,
+    // Connection-owned requests survive an artifact-only scope reset.
+    transcript_images: std::collections::HashMap<String, Option<updates::ImageResult>>,
+    media_identity: u64,
     stories: stories::Stories,
     artifact_summary: artifact_summary::ArtifactSummary,
     render_specs: render_spec::RenderSpecs,
@@ -708,6 +711,8 @@ impl Engine {
             send_while_working: send_while_working::SendWhileWorking::default(),
             // panels
             updates: Default::default(),
+            transcript_images: Default::default(),
+            media_identity: 0,
             stories,
             artifact_summary: Default::default(),
             render_specs: Default::default(),

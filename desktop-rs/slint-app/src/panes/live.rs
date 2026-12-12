@@ -7,6 +7,37 @@ use crate::{App, AppWindow, PaneView, SplitView, WorkspaceTab};
 
 use super::*;
 
+impl PaneState {
+    pub(crate) fn pictures_current(&self, engine: &clarp_engine::Engine) -> bool {
+        self.view.shown && self.has_images && self.rows.images_current(engine, &self.session)
+            && engine.panes().pane_layout().iter().any(|row| {
+                row.get("id").and_then(|v| v.as_str()) == Some(self.id.as_str())
+                    && row.get("session").and_then(|v| v.as_str()) == Some(self.session.as_str())
+            })
+    }
+
+    pub(crate) fn picture_rows(&self) -> &[usize] {
+        &self.rows.image_rows
+    }
+
+    /// The height book also retains these models across a chat switch.
+    /// Clear their buffers before stashing or hiding the pane.
+    pub(crate) fn release_picture_pixels(&self) {
+        for &index in self.picture_rows() {
+            let Some(row) = self.messages.row_data(index) else { continue };
+            for block in row.blocks.iter().filter(|block| block.kind == "images") {
+                for (at, mut item) in block.images.iter().enumerate() {
+                    if item.loaded {
+                        item.image = Default::default();
+                        item.loaded = false;
+                        block.images.set_row_data(at, item);
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl App {
     pub fn tick_live(&self) {
         let mut running = false;
@@ -98,29 +129,15 @@ impl App {
         }
     }
 
-    /// Only inspect image blocks that survived folding, in visible panes
-    /// still bound to the connection that built their rows.
-    pub(crate) fn visit_picture_blocks(
-        &self,
-        mut visit: impl FnMut(&str, &str, &clarp_engine::MediaPairing, crate::MessageBlock),
-    ) {
+    /// Check the engine's layout too. A focus callback can pump a queued
+    /// rebind between the pointer press and opening the viewer.
+    pub(crate) fn picture_row(&self, pane_id: &str, id: &str) -> Option<crate::MessageRow> {
         let engine = self.engine.borrow();
-        let visible = engine.panes().visible_sessions();
-        for pane in self.pane_state.borrow().iter() {
-            if !pane.view.shown || !pane.has_images || !visible.contains(&pane.session.as_str())
-                || !pane.rows.images_current(&engine, &pane.session)
-            {
-                continue;
-            }
-            let Some(pairing) = engine.transcript_image_pairing(&pane.session) else { continue };
-            let Some(host) = engine.transcript_image_host(&pane.session) else { continue };
-            for &index in &pane.rows.image_rows {
-                let Some(row) = pane.messages.row_data(index) else { continue };
-                for block in row.blocks.iter().filter(|block| block.kind == "images") {
-                    visit(&pane.session, host, &pairing, block);
-                }
-            }
-        }
+        let panes = self.pane_state.borrow();
+        let pane = panes.iter().find(|pane| pane.id == pane_id)?;
+        if !pane.pictures_current(&engine) { return None; }
+        let at = pane.rows.image_rows.iter().copied().find(|&at| pane.shown.get(at).is_some_and(|row| row.3 == id))?;
+        pane.messages.row_data(at).filter(|r| r.id == id)
     }
 
     pub(crate) fn active_picture_pairing(&self) -> Option<clarp_engine::MediaPairing> {
@@ -138,6 +155,10 @@ impl App {
 
     /// Brings the panes up to date with the engine after `changes`.
     pub fn refresh_panes(&self, window: &AppWindow, changes: &[Change]) {
+        if changes == [Change::Media] && !self.pane_state.borrow().is_empty() {
+            self.settle_inline_pictures(window);
+            return;
+        }
         let layout_changed = changes.iter().any(|c| matches!(c, Change::Panes | Change::Selection));
         let mut rebound = Vec::new();
         if layout_changed || self.pane_state.borrow().is_empty() {
@@ -163,6 +184,7 @@ impl App {
                     crate::scroll_journal::reset(&pane.id, "chat", prev_count);
                     if !previous.is_empty() && prev_count > 0 {
                         if pane.has_images {
+                            pane.release_picture_pixels();
                             pane.rows.release_images();
                         }
                         let stashed = StashedChat {
@@ -279,19 +301,7 @@ impl App {
             // to their workspace tab (`pane.view.shown` becomes true).
             if !pane.view.shown {
                 if pane.has_images && !pane.rows.image_rows.is_empty() {
-                    // Do not pin decoded pixels through a hidden workspace.
-                    for &index in &pane.rows.image_rows {
-                        let Some(row) = pane.messages.row_data(index) else { continue };
-                        for block in row.blocks.iter().filter(|b| b.kind == "images") {
-                            for (at, mut item) in block.images.iter().enumerate() {
-                                if item.loaded {
-                                    item.image = Default::default();
-                                    item.loaded = false;
-                                    block.images.set_row_data(at, item);
-                                }
-                            }
-                        }
-                    }
+                    pane.release_picture_pixels();
                     pane.rows.release_images();
                     pane.dirty_messages = true;
                     sync_pictures = true;
@@ -354,8 +364,10 @@ impl App {
                 self.panes.push(view);
             }
         }
-        if sync_pictures || window.get_overlay() == "image" {
+        if sync_pictures {
             self.sync_pictures(window);
+        } else if changes.contains(&Change::Media) {
+            self.settle_inline_pictures(window);
         }
         if let Some(window) = crate::window() && crate::artifact_panel::is_open(&window) {
             crate::artifact_panel::sync_aux_tabs(self, &window);

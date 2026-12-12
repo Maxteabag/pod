@@ -118,6 +118,9 @@ component ReaderMark inherits Rectangle {
 
 export component Block inherits VerticalLayout {
     in property <MessageBlock> block;
+    in property <string> pane-id;
+    in property <bool> pane-active;
+    in property <int> picture-anchor;
     in property <int> reader-line: -1;
     in property <int> reader-lines;
     in property <int> reader-request;
@@ -129,7 +132,7 @@ export component Block inherits VerticalLayout {
     in property <length> view-top;
     in property <length> view-bottom;
     in property <bool> measuring;
-    property <bool> selected: root.block.key != "" && ArtifactBridge.cursor == root.block.key;
+    property <bool> selected: root.pane-active && root.block.key != "" && ArtifactBridge.cursor == root.block.key;
     in property <length> body-size;
     in property <brush> body-color;
     // A click on a code block's header/Expand, or a wide table's expand icon,
@@ -673,9 +676,23 @@ export component Block inherits VerticalLayout {
     if root.block.kind == "images": images := HorizontalLayout {
         spacing: 6px;
         alignment: start;
+        // Report transitions only. The list can recycle this widget for
+        // another row without moving it.
+        property <int> ticket: root.measuring ? 0 : root.block.image-ticket;
+        property <bool> in-view: self.ticket != 0 && self.absolute-position.y < root.view-bottom
+            && self.absolute-position.y + self.height > root.view-top;
+        // Dropping a virtualized row need not send a final leave event.
+        // Scope its report to the top row of this viewport.
+        property <int> visible-at: self.in-view ? root.picture-anchor : -1;
+        function report-image() {
+            if (self.ticket != 0) { ArtifactBridge.image-visible(self.ticket, self.visible-at); }
+        }
+        init => { self.report-image(); }
+        changed ticket => { self.report-image(); }
+        changed visible-at => { self.report-image(); }
         Timer {
             interval: 150ms;
-            running: root.block.key != "" && !root.measuring && ArtifactBridge.tracking-cards && ChatLook.window-shown;
+            running: root.pane-active && root.block.key != "" && !root.measuring && ArtifactBridge.tracking-cards && ChatLook.window-shown;
             triggered => { ArtifactBridge.card-shown(root.block.key, images.absolute-position.x, images.absolute-position.y, images.width, images.height, root.view-top, root.view-bottom); }
         }
         for picture[index] in root.block.images: Rectangle {
@@ -690,6 +707,7 @@ export component Block inherits VerticalLayout {
             background: Palette.sunken;
             accessible-role: image;
             accessible-label: picture.alt;
+            accessible-id: root.measuring ? "" : "photo:" + root.pane-id + ":" + root.block.key + ":" + index;
             // The keyboard's tile (a single image is its own).
             property <bool> on-tile: root.selected && (!root.block.gallery || ArtifactBridge.tile == index);
             border-width: self.on-tile ? 2px : 0px;
@@ -703,7 +721,7 @@ export component Block inherits VerticalLayout {
             // A click enlarges it, as Enter does.
             if root.block.key != "": TouchArea {
                 mouse-cursor: pointer;
-                clicked => { ArtifactBridge.image-clicked(root.block.key, index); }
+                clicked => { ArtifactBridge.image-clicked(root.pane-id, root.block.key, root.block.image-ticket, index); }
             }
             // Its keys only while they work: the chat has the keyboard.
             if self.on-tile && Focus.mode == "pane": Rectangle {
@@ -725,7 +743,7 @@ export component Block inherits VerticalLayout {
                             // i18n: chat, image in a message, keyboard hint beside the key O (verb): shows the image large; keep it short, the tile is narrow
                             : @tr("Enlarge");
                         emphasised: true;
-                        clicked => { ArtifactBridge.image-clicked(root.block.key, index); }
+                        clicked => { ArtifactBridge.image-clicked(root.pane-id, root.block.key, root.block.image-ticket, index); }
                     }
                     if root.block.gallery: KeyHint { key: "←/→"; label: ""; emphasised: true; }
                 }

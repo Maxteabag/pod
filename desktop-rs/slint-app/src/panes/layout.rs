@@ -380,6 +380,9 @@ impl App {
             return true;
         };
         let old = std::mem::replace(&mut panes[index].report, report);
+        if panes[index].has_images && (old.top != report.top || old.reading_the_end() != report.reading_the_end()) {
+            crate::artifacts_view::picture_viewport_changed();
+        }
         // Back at the end, the news is read.
         if report.reading_the_end() && panes[index].view.news {
             panes[index].view.news = false;

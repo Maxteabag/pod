@@ -35,6 +35,7 @@ export component Transcript inherits FocusScope {
     in property <string> pane-id;
     in property <string> backend;
     in property <bool> pane-shown: true;
+    in property <bool> pane-active;
     in property <[MeasureRow]> measure;
     in property <[float]> before;
     in-out property <bool> follow: true;
@@ -144,6 +145,8 @@ export component Transcript inherits FocusScope {
         for row[index] in root.rows: TranscriptRow {
             message: row;
             pane-id: root.pane-id;
+            pane-active: root.pane-active;
+            picture-anchor: root.top-index;
             backend: root.backend;
             marked: row.id == root.marked;
             reveal: row.id == root.flight-id ? root.flight-reveal : row.id == root.fade-id ? root.fade-reveal : 1;

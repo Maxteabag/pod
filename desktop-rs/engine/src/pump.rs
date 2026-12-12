@@ -92,6 +92,9 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        // A removed peer shares the primary runtime. Its socket tasks can
+        // outlive the last UI route to the peer unless detached here.
+        self.reset_transcript_images();
         self.retire_form_events();
         self.sse.stop();
         self.flush_drafts();

@@ -48,7 +48,9 @@ pub use navigation::{card_heights, selectables};
 #[cfg(test)]
 pub(crate) use navigation::work_target;
 pub use pictures::{pictures_landed, with_images};
-pub(crate) use pictures::{give_back_freed_memory, matches_media_path, trim_caches};
+#[cfg(feature = "e2e")]
+pub(crate) use pictures::evict_reusable_pictures;
+pub(crate) use pictures::{give_back_freed_memory, trim_caches, viewport_changed as picture_viewport_changed};
 
 use browser::opens_in_browser;
 use navigation::{SEEK, card_shown, hint_clicked};
@@ -532,9 +534,10 @@ pub fn bind(window: &AppWindow) {
             hint_clicked(&app, &window, &id, &action);
         }
     });
-    bridge.on_image_clicked(|key, index| {
+    bridge.on_image_visible(pictures::image_visible);
+    bridge.on_image_clicked(|pane, key, ticket, index| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            open_image(&app, &window, &key, index);
+            navigation::click_image(&app, &window, &pane, &key, ticket, index);
         }
     });
     bridge.on_reader_moved(|| {

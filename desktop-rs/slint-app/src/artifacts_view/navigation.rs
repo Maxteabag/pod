@@ -98,23 +98,37 @@ pub fn image_key(row: &str, index: usize) -> String {
 }
 
 /// The pictures of the image block `key` in the open chat.
-fn image_block(app: &App, key: &str) -> Option<Vec<crate::MessageImage>> {
+fn image_block(app: &App, pane: &str, key: &str) -> Option<crate::MessageBlock> {
     let (row, index) = key.strip_prefix("img:")?.rsplit_once(':')?;
-    let index: usize = index.parse().ok()?;
-    let rows = app.active_messages()?;
-    let found = rows.iter().find(|r| r.id == row)?;
-    let block = found.blocks.row_data(index)?;
-    if block.kind != "images" || block.key != key || block.images.row_count() == 0 {
-        return None;
-    }
-    Some(block.images.iter().collect())
+    let block = app.picture_row(pane, row)?.blocks.row_data(index.parse().ok()?)?;
+    (block.kind == "images" && block.key == key && block.images.row_count() != 0).then_some(block)
 }
 
 struct Lightbox {
     pane: slint::SharedString,
     session: String,
     pairing: clarp_engine::MediaPairing,
+    agent: String,
     key: String,
+    ticket: i32,
+    // Set only by an exact full-size hit (including a native small
+    // picture). Never infer completion from the displayed thumbnail.
+    completed: Option<(i32, slint::Image)>,
+}
+
+pub(super) fn completed_frame(index: i32) -> Option<slint::Image> {
+    LIGHTBOX.with_borrow(|binding| {
+        let (at, image) = binding.as_ref()?.completed.as_ref()?;
+        (*at == index).then(|| image.clone())
+    })
+}
+
+pub(super) fn set_completed_frame(frame: Option<(i32, slint::Image)>) {
+    LIGHTBOX.with_borrow_mut(|binding| {
+        if let Some(binding) = binding {
+            binding.completed = frame;
+        }
+    });
 }
 
 thread_local! {
@@ -162,7 +176,13 @@ pub(super) fn lightbox_images(app: &App, window: &AppWindow) -> Option<Vec<crate
         {
             return None;
         }
-        let images = image_block(app, &binding.key)?;
+        let block = image_block(app, &binding.pane, &binding.key)?;
+        if block.image_ticket != binding.ticket
+            || binding.agent != app.engine.borrow().transcript_image_agent(&binding.session)
+        {
+            return None;
+        }
+        let images: Vec<_> = block.images.iter().collect();
         let shown = window.global::<crate::ReportBridge>().get_image_view_images();
         (images.len() == shown.row_count() && images.iter().zip(shown.iter()).all(|(a, b)| {
             a.url == b.url && a.alt == b.alt && a.foreign == b.foreign
@@ -316,13 +336,29 @@ pub fn activate(app: &App, window: &AppWindow, id: &str) {
     }
 }
 
+/// Focus may pump queued edits or even replace the pane. Check the exact
+/// clicked model both before activation and after that synchronous pump.
+pub(super) fn click_image(app: &App, window: &AppWindow, pane: &str, key: &str, ticket: i32, index: i32) {
+    let current = || image_block(app, pane, key).is_some_and(|block| {
+        block.image_ticket == ticket && block.images.row_data(index as usize).is_some()
+    });
+    if !current() { return; }
+    if app.active_id() != pane {
+        window.invoke_pane_activated(pane.into());
+    }
+    if app.active_id() == pane && current() {
+        open_image(app, window, key, index);
+    }
+}
+
 /// Enlarges the image block `key` at picture `index`.
 pub fn open_image(app: &App, window: &AppWindow, key: &str, index: i32) {
     let Some(pairing) = app.active_picture_pairing() else { return };
-    let Some(images) = image_block(app, key) else {
+    let Some(block) = image_block(app, &app.active_id(), key) else {
         eprintln!("clarp-slint: no image block {key}");
         return;
     };
+    let images: Vec<_> = block.images.iter().collect();
     let index = index.clamp(0, images.len().saturating_sub(1) as i32);
     let previous = app.artifact_cursor.replace(key.to_owned());
     TILE.with(|t| t.set(index));
@@ -333,6 +369,9 @@ pub fn open_image(app: &App, window: &AppWindow, key: &str, index: i32) {
         pane: app.active_id(),
         session: app.active_session(),
         pairing,
+        agent: app.engine.borrow().transcript_image_agent(&app.active_session()).to_owned(),
+        ticket: block.image_ticket,
+        completed: None,
         key: key.to_owned(),
     }));
     crate::model_sync::sync_model_rc(&report.get_image_view_images(), images, |m| report.set_image_view_images(m));
@@ -356,8 +395,12 @@ pub fn open_image(app: &App, window: &AppWindow, key: &str, index: i32) {
 /// Left/Right in the enlarged image: the gallery's next or previous picture
 /// (the gallery's tile follows).
 pub fn image_view_moved(app: &App, window: &AppWindow, delta: i32) {
+    if window.get_overlay() != "image" || !LIGHTBOX.with_borrow(Option::is_some) { return; }
     let report = window.global::<crate::ReportBridge>();
     let index = (report.get_image_view_index() + delta).clamp(0, (report.get_image_view_count() - 1).max(0));
+    if index != report.get_image_view_index() {
+        set_completed_frame(None);
+    }
     report.set_image_view_index(index);
     TILE.with(|t| t.set(index));
     window.global::<ArtifactBridge>().set_tile(index);
@@ -369,7 +412,7 @@ pub fn image_view_moved(app: &App, window: &AppWindow, delta: i32) {
 pub fn nudge(app: &App, window: &AppWindow, direction: i32) -> bool {
     let Some(id) = selected(app) else { return false };
     if id.starts_with("img:") {
-        let count = image_block(app, &id).map_or(0, |i| i.len() as i32);
+        let count = image_block(app, &app.active_id(), &id).map_or(0, |b| b.images.row_count() as i32);
         if count < 2 {
             return false;
         }
@@ -444,7 +487,7 @@ pub fn selected_hints(app: &App) -> Option<Vec<(String, String)>> {
         return Some(vec![(key("artifact-open"), if open { tr!("Collapse") } else { tr!("Expand") })]);
     }
     if id.starts_with("img:") {
-        let gallery = image_block(app, &id).is_some_and(|i| i.len() > 1);
+        let gallery = image_block(app, &app.active_id(), &id).is_some_and(|b| b.images.row_count() > 1);
         // i18n: chat, key hint on a selected picture: show it large (imperative verb)
         let mut hints = vec![(key("artifact-open"), tr!("Enlarge"))];
         if gallery {
