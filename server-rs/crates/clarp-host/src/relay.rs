@@ -229,6 +229,16 @@ impl Response {
             return Attempt::unknown();
         }
         let outcome = delivered(&self.answer);
+        // Computer credentials name a token in every result. A missing
+        // echo cannot authorize retiring a local registration. A grant
+        // intentionally never echoes the current phone token.
+        if token.is_some()
+            && item.get("deviceToken").is_none()
+            && (matches!(outcome, Outcome::Dead(_))
+                || matches!(&outcome, Outcome::Refused { status: 403, reason } if reason == "DeviceNotRegistered"))
+        {
+            return Attempt::unknown();
+        }
         // One batch may include independently throttled tokens. The wait
         // belongs to this provider result, separate from the relay's quota.
         let wait = item["retryAfter"]
@@ -477,6 +487,21 @@ mod tests {
             wait: Duration::from_secs(8),
         }
         .sent(Some("phone"))
+    }
+
+    #[test]
+    fn only_the_registered_recipient_can_be_retired() {
+        let mut dead = json!({"results":[{"status":410,"reason":"Unregistered"}]});
+        assert!(attempt(200, dead.clone()).uncertain);
+        let grant = Response {
+            status: 200,
+            answer: dead.clone(),
+            wait: Duration::ZERO,
+        }
+        .sent(None);
+        assert!(matches!(grant.outcome, Outcome::Dead(_)));
+        dead["results"][0]["deviceToken"] = json!("phone");
+        assert!(matches!(attempt(200, dead).outcome, Outcome::Dead(_)));
     }
 
     #[test]
