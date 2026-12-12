@@ -132,6 +132,63 @@ fn concurrent_live_retries_cross_hard_limit_once() {
 }
 
 #[test]
+fn clock_rollback_cannot_reopen_a_month_or_hide_the_last_receipt() {
+    let (state, id) = fixture();
+    let (_, owner) = create_test_user_and_token(
+        &state,
+        "owner@example.invalid",
+        "Owner",
+        Role::OrgOwner,
+        &[],
+        &[],
+    )
+    .unwrap();
+    cap(&state, json!({"group_slug":"team"}), "hard", "0.000001");
+    let january = 1_735_689_600_000;
+    let february = january + 31 * 86_400_000_i64;
+    let event = |key| ledger::Event {
+        event_id: key,
+        user_id: &id,
+        group_slug: None,
+        service: "llm",
+        input_units: 1,
+        output_units: 0,
+        cached_units: 0,
+        usd: 1,
+        nok: 2,
+    };
+    state
+        .db
+        .write(|conn| {
+            assert_eq!(receipt_time(conn, january)?, january);
+            event("first").record(conn, Source::Host, january)?;
+            Ok(())
+        })
+        .unwrap();
+    state
+        .db
+        .write(|conn| {
+            let now = receipt_time(conn, january - 1)?;
+            assert_eq!(check_budget_at(conn, &id, now).unwrap_err().status, 429);
+            assert!(matches!(
+                event("second").record(conn, Source::Host, now)?,
+                Outcome::Denied
+            ));
+            let principal = authenticate_token(conn, &owner)?;
+            let summary = summary::read(conn, now, &principal, serde_json::from_str("{}")?)?;
+            assert_eq!(serde_json::to_value(summary)?["rows"][0]["input_units"], 1);
+            let now = receipt_time(conn, february)?;
+            check_budget_at(conn, &id, now)?;
+            assert!(matches!(
+                event("second").record(conn, Source::Host, now)?,
+                Outcome::Accepted(_)
+            ));
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
 fn utc_month_reset_and_instant_window_have_distinct_boundaries() {
     let (state, id) = fixture();
     let now = 1_735_689_600_000_i64; // 2025-01-01T00:00:00Z
@@ -234,4 +291,139 @@ fn ledger_projection_and_audit_roll_back_together() {
             Ok(())
         })
         .unwrap();
+}
+
+#[test]
+fn independent_connections_compete_for_one_shared_reservation() {
+    let dir = std::env::temp_dir().join(format!("org-reserve-{}", uuid::Uuid::new_v4()));
+    let (state, _) = AppState::open(&dir, Some("budget test"), None).unwrap();
+    let (a, _) = create_test_user_and_token(
+        &state,
+        "a@example.invalid",
+        "A",
+        Role::Member,
+        &["team"],
+        &[],
+    )
+    .unwrap();
+    let (b, _) = create_test_user_and_token(
+        &state,
+        "b@example.invalid",
+        "B",
+        Role::Member,
+        &["team"],
+        &[],
+    )
+    .unwrap();
+    cap(&state, json!({"group_slug":"team"}), "hard", "0.000001");
+    cap(&state, json!({"user_id":a}), "hard", "0.000001");
+    let gate = Arc::new(Barrier::new(8));
+    let mut threads = Vec::new();
+    for i in 0..8 {
+        let db = org_core::Db::open(&dir.join("org.db")).unwrap();
+        let gate = gate.clone();
+        let user = if i % 2 == 0 { a.clone() } else { b.clone() };
+        threads.push(std::thread::spawn(move || {
+            gate.wait();
+            Reservation::acquire(&db, &user, std::time::Duration::from_secs(120))
+        }));
+    }
+    let mut winners = Vec::new();
+    for thread in threads {
+        match thread.join().unwrap() {
+            Ok(hold) => winners.push(hold),
+            Err(error) => assert_eq!(error.status, 429),
+        }
+    }
+    assert_eq!(winners.len(), 1);
+    let submit = || {
+        transaction(&state, TransactionBehavior::Immediate, |conn, now| {
+            Event {
+                event_id: "direct",
+                user_id: &a,
+                group_slug: None,
+                service: "tts",
+                input_units: 1,
+                output_units: 0,
+                cached_units: 0,
+                usd: 1,
+                nok: 1,
+            }
+            .record(conn, Source::Host, now)
+        })
+        .unwrap()
+    };
+    assert!(matches!(submit(), Outcome::Denied));
+    drop(winners);
+    assert!(matches!(submit(), Outcome::Accepted(_)));
+    assert!(matches!(
+        submit(),
+        Outcome::Accepted(ledger::Receipt {
+            duplicate: true,
+            ..
+        })
+    ));
+    assert!(
+        matches!(Reservation::acquire(&state.db, &b, std::time::Duration::from_secs(120)), Err(e) if e.status == 429)
+    );
+    drop(state);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn future_receipt_does_not_expire_a_live_provider_reservation() {
+    let (state, user) = fixture();
+    cap(&state, json!({"user_id":user}), "hard", "1");
+    let hold = Reservation::acquire(&state.db, &user, std::time::Duration::from_secs(120)).unwrap();
+    let charge = |event_id| Event {
+        event_id,
+        user_id: &user,
+        group_slug: None,
+        service: "llm",
+        input_units: 1,
+        output_units: 0,
+        cached_units: 0,
+        usd: 1,
+        nok: 1,
+    };
+    state
+        .db
+        .write(|conn| {
+            charge("earlier").record(conn, Source::Http, now_ms() + 600_000)?;
+            Ok(())
+        })
+        .unwrap();
+    let submit = || {
+        transaction(&state, TransactionBehavior::Immediate, |conn, now| {
+            charge("next").record(conn, Source::Host, now)
+        })
+        .unwrap()
+    };
+    assert!(matches!(submit(), Outcome::Denied));
+    drop(hold);
+    assert!(matches!(submit(), Outcome::Accepted(_)));
+}
+
+#[test]
+fn soft_holds_do_not_serialize_and_new_hard_caps_see_pending_bills() {
+    let (state, user) = fixture();
+    let reserve = || Reservation::acquire(&state.db, &user, std::time::Duration::from_secs(120));
+    cap(&state, json!({"user_id":user}), "soft", "0");
+    let first = reserve().unwrap();
+    let second = reserve().unwrap();
+    cap(&state, json!({"user_id":user}), "hard", "1");
+    drop(first);
+    assert!(matches!(reserve(), Err(e) if e.status == 429));
+    state
+        .db
+        .write(|conn| {
+            conn.execute("UPDATE usage_inflight SET expires_ms=0", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let current = reserve().unwrap();
+    drop(second);
+    assert!(matches!(reserve(), Err(e) if e.status == 429));
+    drop(current);
+    reserve().unwrap();
 }

@@ -22,15 +22,19 @@ use nix::sys::signal::Signal;
 /// The word that selects this mode.
 pub(crate) const MODE: &str = "tool-child";
 
-/// The command a lane starts its tool `program` with, through this shim. `/proc/self/exe` names
-/// the shim's own image in the child, also after its file was replaced by an update.
-pub(crate) fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+/// Both the lane and the per-turn launch gate must re-enter the same shim
+/// image on Linux, even if an update has replaced the file on disk.
+pub(super) fn shim_command() -> std::process::Command {
     #[cfg(target_os = "linux")]
-    let mut command = std::process::Command::new("/proc/self/exe");
+    let image = "/proc/self/exe";
     #[cfg(not(target_os = "linux"))]
-    let mut command = std::process::Command::new(
-        std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("clarp-shim")),
-    );
+    let image = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("clarp-shim"));
+    std::process::Command::new(image)
+}
+
+/// The command a lane starts its tool `program` with, through this shim.
+pub(crate) fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    let mut command = shim_command();
     command
         .arg(MODE)
         .arg(std::process::id().to_string())

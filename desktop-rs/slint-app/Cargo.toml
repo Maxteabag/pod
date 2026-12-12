@@ -16,6 +16,7 @@ embedded-webview = ["dep:wry", "dep:raw-window-handle", "dep:gtk"]
 e2e = ["dep:i-slint-backend-testing", "clarp-engine/e2e"]
 
 [dependencies]
+beauty-compiler = { path = "../beauty-compiler" }
 clarp-core = { path = "../core" }
 clarp-net = { path = "../net" }
 # io-std, signal and sync: the agent terminal (`--agent-terminal`).
@@ -26,10 +27,8 @@ rodio = "0.22"
 tempfile = "3"
 serde = "1"
 futures-util = { version = "0.3", default-features = false }
-libc = "0.2"
 arboard = { version = "3", default-features = false, features = ["image-data"] }
-backtrace = { version = "0.3", features = ["cpp_demangle"] }
-zbus = { version = "5", default-features = false, features = ["tokio"] }
+libloading = "0.8"
 clarp-engine = { path = "../engine" }
 clarp-input = { path = "../input" }
 clarp-presenter = { path = "../presenter" }
@@ -60,14 +59,24 @@ raw-window-handle = { version = "0.6", optional = true }
 # tray, the clipboard's data-control protocol and the portal file chooser.
 [target.'cfg(target_os = "linux")'.dependencies]
 slint = { version = "1.19.1", default-features = false, features = ["backend-winit-wayland", "backend-winit-x11"] }
+zbus = { version = "5", default-features = false, features = ["tokio"] }
 ksni = { version = "0.3", default-features = false, features = ["tokio"] }
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 gtk = { version = "0.18", optional = true }
 
 # macOS has no fc-list: the font picker scans the system's fonts instead.
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs"] }
 
 [build-dependencies]
+beauty-compiler = { path = "../beauty-compiler", features = ["slint-audit"] }
 slint-build = "1.19.1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+backtrace = { version = "0.3", features = ["cpp_demangle"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_System_Console", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Data_Xml_Dom", "UI_Notifications"] }

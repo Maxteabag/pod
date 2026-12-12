@@ -77,6 +77,24 @@ fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
     }
 }
 
+fn first_spawn(records: &[Record]) -> &Entry {
+    #[cfg(target_os = "linux")]
+    {
+        let Entry::Shim(ShimEvent::Prepared { pid, owner }) = &records[0].entry else {
+            panic!("missing process identity");
+        };
+        assert!(owner.shim_pid > 0 && owner.pid_namespace > 0);
+        assert!(
+            matches!(&records[1].entry, Entry::Shim(ShimEvent::Spawned { pid: tool }) if tool == pid)
+        );
+        &records[1].entry
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        &records[0].entry
+    }
+}
+
 fn records(spool: &Path) -> Vec<Record> {
     SpoolReader::new(spool).read_from(0).unwrap().records
 }
@@ -266,10 +284,7 @@ fn it_records_output_relays_input_and_reports_the_end() {
 
     let all = records(&running.spool);
     assert!(
-        matches!(
-            all.first().unwrap().entry,
-            Entry::Shim(ShimEvent::Spawned { .. })
-        ),
+        matches!(first_spawn(&all), Entry::Shim(ShimEvent::Spawned { .. })),
         "the first record is the spawn"
     );
     assert_eq!(outs(&all), vec!["one", "got:hello"]);
@@ -483,10 +498,7 @@ fn the_message_is_given_to_the_tool_after_its_start_is_on_record() {
     assert_eq!(running.shim.wait().unwrap().code(), Some(0));
     let all = records(&running.spool);
     assert!(
-        matches!(
-            all.first().unwrap().entry,
-            Entry::Shim(ShimEvent::Spawned { .. })
-        ),
+        matches!(first_spawn(&all), Entry::Shim(ShimEvent::Spawned { .. })),
         "the start is the first thing in the spool"
     );
     assert_eq!(
@@ -623,7 +635,7 @@ fn a_shim_says_ready_when_the_turn_is_taken_and_the_tool_is_up() {
     assert_eq!(said, "ready\n");
     // By then the start is on record and the socket answers.
     assert!(matches!(
-        records(&spool).first().unwrap().entry,
+        first_spawn(&records(&spool)),
         Entry::Shim(ShimEvent::Spawned { .. })
     ));
     assert!(ask(&socket, &Request::CloseStdin).ok);
@@ -2076,4 +2088,56 @@ fn a_tool_is_not_started_for_a_lane_that_is_not_its_parent() {
     assert_eq!(status.code(), Some(1));
     assert!(!ran.exists());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Restrict only the starter process and its children. A zero-length marker
+/// remains possible even though the spool cannot commit its first byte.
+#[cfg(target_os = "linux")]
+#[test]
+fn no_prompt_is_released_when_the_launch_receipt_cannot_be_written() {
+    for mode in ["stdin", "argument", "file"] {
+        let dir = std::env::temp_dir().join(format!("failed-start-{mode}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("tmp")).unwrap();
+        let spool = dir.join("turn.jsonl");
+        let socket = dir.join("control");
+        let input = dir.join("message");
+        let effect = dir.join("executed");
+        std::fs::write(&input, if mode == "argument" { "" } else { "work\n" }).unwrap();
+        let env = clarp_sealed::sealed(&clarp_sealed::runner(), &dir, &[], &[]);
+        let mut shim = clarp_sealed::command("/bin/sh", env);
+        shim.args([
+            "-c",
+            r#"trap '' XFSZ && ulimit -f 0 && exec "$@""#,
+            "fixture",
+        ])
+        .arg(env!("CARGO_BIN_EXE_clarp-shim"))
+        .arg("--spool")
+        .arg(&spool)
+        .arg("--socket")
+        .arg(&socket)
+        .arg("--cwd")
+        .arg(&dir)
+        .arg("--stdin-file")
+        .arg(&input);
+        if mode == "file" {
+            shim.arg("--prompt-as-file");
+        }
+        let operation = match mode {
+            "file" => r#"test -s "$1" && : > executed"#,
+            "argument" => r#"test "$1" = work && : > executed"#,
+            _ => "read -r input && : > executed",
+        };
+        shim.args(["--", "/bin/sh", "-c", operation, "fixture"]);
+        if mode == "argument" {
+            shim.arg("work");
+        }
+        let result = shim.output().unwrap();
+        assert!(String::from_utf8_lossy(&result.stderr).contains("cannot write the spool"));
+        assert!(!result.status.success(), "{mode}");
+        assert!(result.stdout.is_empty(), "{mode}");
+        assert!(!effect.exists(), "{mode}");
+        assert!(!socket.exists());
+        assert_eq!(std::fs::metadata(&spool).unwrap().len(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

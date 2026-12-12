@@ -258,6 +258,7 @@ async fn create_managed_host(
             ],
         )?;
 
+        retire::displaced(conn, &state.org_id)?;
         record_audit(
             conn,
             Some(&principal.user_id),

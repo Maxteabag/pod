@@ -278,6 +278,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         &log,
         &[
             SETTINGS,
+            super::handoffs::TABLE,
             &launch_table,
             AGENTS,
             DEVICES,
@@ -327,6 +328,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
     let mut unopened = Vec::new();
     let mut gone = BTreeMap::new();
     let agents = read!(AgentRecord, AGENTS);
+    let handoffs = read!(Vec<super::handoffs::Pending>, super::handoffs::TABLE);
     let mut held: Vec<crate::kept::Name> = agents.names;
     let deleted: HashSet<String> = agents
         .read
@@ -494,7 +496,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         log.clone(),
     ));
     let epochs = Arc::new(FleetEpochs::default());
-    let fleet = Fleet {
+    let mut fleet = Fleet {
         versions,
         launch_usage,
         cwd_owners,
@@ -502,6 +504,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         works,
         store,
         members,
+        unfinished_handoffs: super::handoffs::interrupted(handoffs.read),
         gone,
         closing: BTreeMap::new(),
         focus,
@@ -517,6 +520,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         held,
         _alive: alive,
     };
+    fleet.retry_handoffs();
     std::thread::Builder::new()
         .name("fleet".to_string())
         .spawn(move || fleet.run(&rx))

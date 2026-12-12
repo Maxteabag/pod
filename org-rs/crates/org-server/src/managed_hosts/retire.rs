@@ -1,8 +1,39 @@
 //! Stop requests target immutable Host IDs. No retry can touch a replacement
 //! assignment or grant access, including after an account is re-enabled.
-use super::hooks;
-use org_core::{now_ms, ApiError, AppState};
+use super::{hooks, Assignments};
+use org_core::{load_user_groups, now_ms, ApiError, AppState};
 use rusqlite::{params, Connection};
+
+/// A provisioner may already have started this Host, even if its response
+/// was lost. Revocation and the stop request must survive the same crash.
+pub(super) fn pending(conn: &Connection, org: &str, user: &str) -> Result<usize, ApiError> {
+    Ok(conn.execute(
+        "UPDATE host_jobs SET phase='stopping',pending_secret=NULL,lease_until=0
+         WHERE org_id=?1 AND user_id=?2 AND phase='pending'",
+        params![org, user],
+    )?)
+}
+
+/// Reconcile on directory changes and at startup, including databases from
+/// before displacement was recorded. Nothing here contacts a provisioner.
+pub(crate) fn displaced(conn: &Connection, org: &str) -> Result<(), ApiError> {
+    let mut stmt =
+        conn.prepare("SELECT user_id FROM host_jobs WHERE org_id=?1 AND phase='pending'")?;
+    let users = stmt
+        .query_map([org], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if users.is_empty() {
+        return Ok(());
+    }
+    let assignments = Assignments::load(conn, org)?;
+    for user in users {
+        let (groups, _) = load_user_groups(conn, &user)?;
+        if assignments.resolve(&user, &groups).is_some() {
+            pending(conn, org, &user)?;
+        }
+    }
+    Ok(())
+}
 
 pub(crate) fn suspend(
     conn: &Connection,
@@ -10,11 +41,7 @@ pub(crate) fn suspend(
     user: &str,
 ) -> Result<(usize, usize), ApiError> {
     let args = params![state.org_id, user];
-    let pending = conn.execute(
-        "UPDATE host_jobs SET phase='stopping', pending_secret=NULL
-         WHERE org_id=?1 AND user_id=?2 AND phase='pending'",
-        args,
-    )?;
+    let pending = pending(conn, &state.org_id, user)?;
     // Never ask a hook to stop an endpoint shared by another assignment.
     // Existing direct rows may predate the automatic provisioner.
     if state.host_hooks.deprovision.is_some() {

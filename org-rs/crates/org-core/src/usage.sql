@@ -31,3 +31,30 @@ CREATE TABLE IF NOT EXISTS usage_monthly_spend (
     spent_usd_micros INTEGER NOT NULL CHECK (spent_usd_micros >= 0),
     PRIMARY KEY (month, kind, target_id)
 ) STRICT;
+
+-- One optional member estimate per metered event. Attribution and currency
+-- always come from the immutable ledger.
+CREATE TABLE IF NOT EXISTS usage_feedback (
+    event_id TEXT PRIMARY KEY REFERENCES usage_ledger(event_id) ON DELETE CASCADE,
+    minutes_saved INTEGER NOT NULL CHECK(minutes_saved BETWEEN 0 AND 1440),
+    submitted_ms INTEGER NOT NULL
+) STRICT;
+
+-- A provider call has no trustworthy price until its usage report arrives.
+-- Track the payer so membership and cap changes use the same targets as settlement.
+CREATE TABLE IF NOT EXISTS usage_inflight (
+    reservation_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_ms INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS usage_inflight_user ON usage_inflight(user_id, expires_ms);
+CREATE INDEX IF NOT EXISTS usage_inflight_expiry ON usage_inflight(expires_ms);
+
+-- Same-boot monotonic deadlines supplement existing wall deadlines. Keep
+-- older holds readable and remove the companion row on settlement.
+CREATE TABLE IF NOT EXISTS usage_inflight_clock (
+    reservation_id TEXT PRIMARY KEY REFERENCES usage_inflight(reservation_id) ON DELETE CASCADE,
+    clock_id TEXT NOT NULL,
+    deadline_ms INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS usage_inflight_deadline ON usage_inflight_clock(clock_id, deadline_ms);

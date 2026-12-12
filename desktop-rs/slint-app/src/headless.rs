@@ -23,6 +23,7 @@ struct Queue {
 }
 
 struct Headless {
+    clipboard: RefCell<Option<String>>,
     window: Rc<MinimalSoftwareWindow>,
     queue: Arc<Queue>,
     size: (u32, u32),
@@ -101,7 +102,7 @@ pub fn after_draw(hook: Option<Box<dyn Fn()>>) {
 
 /// A partial frame that differs from a whole repaint of the same state:
 /// what the screen showed was not what the window holds.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Stale {
     /// The frame's number (`frames_drawn`).
     pub frame: u64,
@@ -109,6 +110,16 @@ pub struct Stale {
     /// height, in physical pixels).
     pub pixels: u64,
     pub rect: [usize; 4],
+}
+
+impl std::fmt::Debug for Stale {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Stale")
+            .field("frame", &self.frame)
+            .field("pixels", &self.pixels)
+            .field("rect", &self.rect)
+            .finish()
+    }
 }
 
 /// What the paint check found so far: partial frames compared, and those
@@ -222,6 +233,21 @@ pub(crate) fn save_secondary(path: &str) -> Result<(), String> {
 }
 
 impl Platform for Headless {
+    // A private clipboard lets focused TextInput controls handle real
+    // Ctrl+C/V events without reading the machine's desktop clipboard.
+    fn set_clipboard_text(&self, text: &str, kind: i_slint_core::platform::Clipboard) {
+        if matches!(kind, i_slint_core::platform::Clipboard::DefaultClipboard) {
+            self.clipboard.replace(Some(text.to_owned()));
+        }
+    }
+
+    fn clipboard_text(&self, kind: i_slint_core::platform::Clipboard) -> Option<String> {
+        match kind {
+            i_slint_core::platform::Clipboard::DefaultClipboard => self.clipboard.borrow().clone(),
+            _ => None,
+        }
+    }
+
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
         if BUILDING_SECONDARY.with(|flag| flag.replace(false)) {
             let player = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
@@ -354,7 +380,7 @@ pub fn install(width: u32, height: u32, scale: f32) -> Result<(), String> {
     window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
     WINDOW.with(|w| *w.borrow_mut() = Some(window.clone()));
     let size = ((width as f32 * scale) as u32, (height as f32 * scale) as u32);
-    slint::platform::set_platform(Box::new(Headless { window, queue: Arc::new(Queue::default()), size }))
+    slint::platform::set_platform(Box::new(Headless { clipboard: RefCell::default(), window, queue: Arc::new(Queue::default()), size }))
         .map_err(|e| format!("cannot install the headless platform: {e}"))
 }
 

@@ -11,6 +11,24 @@ use serde_json::Value;
 
 use super::{lock, now_ms};
 
+/// All writers to a journal or the repair index lock a stable object.
+/// Windows cannot open a directory as a regular file. Keep the lock
+/// file in that directory, independent of all replaceable data files.
+pub(super) fn writer_handle(dir: &Path) -> std::io::Result<File> {
+    #[cfg(unix)]
+    {
+        File::open(dir)
+    }
+    #[cfg(not(unix))]
+    {
+        clarp_core::dirs::private_options()
+            .read(true)
+            .create(true)
+            .truncate(false)
+            .open(dir.join(".writer.lock"))
+    }
+}
+
 /// Keep the one-level journal layout used by desktop diagnostics. The
 /// prefix is the same origin hash older peers used for their subdirectory.
 pub(super) fn hash(id: &str, version: &Value) -> String {
@@ -154,7 +172,7 @@ impl Journal {
             std::fs::create_dir_all(&dir)
                 .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         }
-        let writer = File::open(&dir).map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
+        let writer = writer_handle(&dir).map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
         writer
             .try_lock()
             .map_err(|e| format!("cannot lock {}: {e}", dir.display()))?;

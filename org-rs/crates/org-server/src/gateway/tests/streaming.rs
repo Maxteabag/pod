@@ -99,6 +99,7 @@ async fn streams_immediately_preserves_tools_and_meters_split_and_replayed_usage
     )
     .await;
     let (feed, response) = begin(&mut lab).await;
+    lab.denied(lab.stt(), 429).await;
     feed.data(&json!({"choices":[{"delta":{"tool_calls":[
         {"index":0,"id":"call_0","type":"function","function":{"name":"lookup","arguments":"{}"}}
     ]}}]}))
@@ -168,7 +169,7 @@ async fn completion_after_the_client_disconnects_is_still_settled() {
 #[tokio::test]
 async fn revoked_stream_stops_delivery_but_accounts_for_the_final_provider_report() {
     let mut lab = Lab::new().await;
-    let (feed, response) = begin(&mut lab).await;
+    let (feed, mut response) = begin(&mut lab).await;
     lab.state
         .db
         .write(|conn| {
@@ -178,9 +179,79 @@ async fn revoked_stream_stops_delivery_but_accounts_for_the_final_provider_repor
         .unwrap();
     feed.data(&json!({"choices":[{"delta":{"content":"withheld"}}]}))
         .await;
-    expect_incomplete(response).await;
+    // begin drained the first event. Reading the entire remaining body would
+    // discard any bytes delivered before a later transport error.
+    let next = timeout(WAIT, response.chunk()).await.unwrap();
+    assert!(
+        next.is_err(),
+        "expected an immediate stream error after revocation"
+    );
     feed.data(&report()).await;
     feed.done().await;
     lab.wait_for_charge().await;
     lab.denied(lab.stt(), 401).await;
+}
+
+#[tokio::test]
+async fn offboard_discards_already_queued_chat_and_success_without_losing_the_bill() {
+    use tower::ServiceExt;
+    let mut lab = Lab::new().await;
+    let raw = settings(&lab.provider, lab.file.to_str().unwrap()).to_string();
+    let router = routes(Some(Config::parse(&raw).unwrap())).with_state(lab.state.clone());
+    let request = Request::builder()
+        .method("POST")
+        .uri("/v1/chat/completions")
+        .header(header::AUTHORIZATION, format!("Bearer {}", lab.alice))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(chat("europe", true).to_string()))
+        .unwrap();
+    let task = tokio::spawn(router.oneshot(request));
+    let observed = timeout(WAIT, lab.observed.recv()).await.unwrap().unwrap();
+    let feed = Feed::connect(observed);
+    let response = timeout(WAIT, task).await.unwrap().unwrap().unwrap();
+    assert_eq!(response.status(), 200);
+    // Deliberately do not poll the response body until after revocation.
+    feed.data(&json!({"choices":[{"delta":{"content":"queued"}}]}))
+        .await;
+    feed.data(&report()).await;
+    feed.done().await;
+    drop(feed);
+    lab.wait_for_charge().await;
+    // The provider must release the hold even for a stalled downstream consumer.
+    timeout(WAIT, async {
+        loop {
+            let pending: i64 = lab
+                .state
+                .db
+                .with_conn(|db| {
+                    Ok(db.query_row("SELECT count(*) FROM usage_inflight", [], |row| row.get(0))?)
+                })
+                .unwrap();
+            if pending == 0 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    lab.state
+        .http_client
+        .post(format!("{}/v1/users/{}/offboard", lab.org, lab.a))
+        .bearer_auth(&lab.owner)
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    let mut stream = response.into_body().into_data_stream();
+    assert!(
+        matches!(
+            futures_util::StreamExt::next(&mut stream).await,
+            Some(Err(_))
+        ),
+        "queued output escaped after the member was offboarded"
+    );
+    assert_eq!(lab.count(), 1);
 }

@@ -72,6 +72,142 @@ async fn parallel_servers_persist_one_scoped_host_and_retry_lost_response() {
 }
 
 #[tokio::test]
+async fn retry_after_restart_retires_pending_work_displaced_by_an_assignment() {
+    let disk = Disk::new();
+    let hooks = Hooks::new().await;
+    let server = disk.server(&hooks).await;
+    let (_, owner) = server.account("owner", Role::OrgOwner);
+    let (member_id, member) = server.account("member", Role::Member);
+    let (_, other) = server.account("other", Role::Member);
+    hooks.mode("preparing");
+    server.provision(&member, 503).await;
+    server.provision(&other, 503).await;
+    let pending = hooks.calls().remove(0);
+    drop(server);
+
+    let server = disk.server(&hooks).await;
+    server
+        .call(
+            Method::POST,
+            "/v1/managed-hosts",
+            &owner,
+            json!({"id":"assigned","user_id":member_id,
+                "host_name":"assigned","host_url":"https://assigned.example.test"}),
+            201,
+        )
+        .await;
+    hooks.mode("");
+    // No member request or late callback is needed to deliver the stop.
+    assert_eq!(
+        server.count(
+            "SELECT count(*) FROM host_jobs WHERE phase='stopping' AND pending_secret IS NULL"
+        ),
+        1
+    );
+    drop(server);
+    let server = disk.server(&hooks).await;
+    let worker = tokio::spawn(org_server::activity::run(server.state.clone()));
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while server.count("SELECT count(*) FROM host_jobs WHERE phase='stopped'") == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("displaced Host was not retired");
+    worker.abort();
+    for _ in 0..2 {
+        assert_eq!(server.provision(&member, 200).await["host_id"], "assigned");
+    }
+    assert_eq!(hooks.calls().len(), 2);
+    assert_eq!(hooks.stops().len(), 1);
+    assert_eq!(hooks.stops()[0]["host_id"], pending["host_id"]);
+    assert_eq!(
+        server.count(
+            "SELECT count(*) FROM host_jobs WHERE phase='stopped' AND pending_secret IS NULL"
+        ),
+        1
+    );
+    assert_eq!(
+        server.count(
+            "SELECT count(*) FROM host_jobs WHERE phase='pending' AND pending_secret IS NOT NULL"
+        ),
+        1
+    );
+    server.bundle(string(&pending, "org_token"), 401).await;
+    server.audit();
+}
+
+#[tokio::test]
+async fn startup_reconciles_an_older_pending_job_without_a_member_retry() {
+    let hooks = Hooks::new().await;
+    let disk = Disk::new();
+    let server = disk.server(&hooks).await;
+    let (_, member) = server.account("member", Role::Member);
+    hooks.mode("preparing");
+    server.provision(&member, 503).await;
+    // Model a default persisted by a previous build while the request was pending.
+    server.sql(
+        "INSERT INTO managed_hosts(id,org_id,host_name,host_url,created_at_ms,updated_at_ms)
+         SELECT 'default',value,'default','https://assigned.example.test',1,1
+         FROM org_meta WHERE key='org_id'",
+    );
+    drop(server);
+    let server = disk.server(&hooks).await;
+    assert_eq!(
+        server.count(
+            "SELECT count(*) FROM host_jobs WHERE phase='stopping' AND pending_secret IS NULL"
+        ),
+        1
+    );
+    assert_eq!(
+        server.count("SELECT count(*) FROM tokens WHERE kind='host' AND revoked=0"),
+        0
+    );
+    assert_eq!(server.provision(&member, 200).await["host_id"], "default");
+    assert_eq!(hooks.calls().len(), 1);
+}
+
+#[tokio::test]
+async fn joining_an_assigned_group_retires_a_pending_personal_host_on_retry() {
+    let hooks = Hooks::new().await;
+    let server = hooks.serve().await;
+    let (_, owner) = server.account("owner", Role::OrgOwner);
+    let (user, member) = server.account("member", Role::Member);
+    hooks.mode("preparing");
+    server.provision(&member, 503).await;
+    server.sql("INSERT INTO groups(id,slug,name,created_at) VALUES('g','team','Team',1)");
+    server
+        .call(
+            Method::POST,
+            "/v1/managed-hosts",
+            &owner,
+            json!({"id":"shared","group_slug":"team",
+                   "host_name":"shared","host_url":"https://assigned.example.test"}),
+            201,
+        )
+        .await;
+    assert_eq!(
+        server.count("SELECT count(*) FROM host_jobs WHERE phase='pending'"),
+        1
+    );
+    server
+        .state
+        .db
+        .write(|conn| {
+            conn.execute(
+                "INSERT INTO group_members(group_id,user_id) VALUES('g',?1)",
+                [&user],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    hooks.mode("");
+    assert_eq!(server.provision(&member, 200).await["host_id"], "shared");
+    assert_eq!(hooks.stops().len(), 1);
+    assert_eq!(hooks.stops()[0]["host_id"], hooks.calls()[0]["host_id"]);
+}
+
+#[tokio::test]
 async fn auth_changes_during_provision_never_publish_or_enable_tokens() {
     for change in ["device", "host", "offboard", "grant", "role", "assignment"] {
         let hooks = Hooks::new().await;
@@ -179,8 +315,8 @@ async fn stop_failure_does_not_roll_back_disable_and_retry_survives_restart() {
     let result = s.offboard(&owner, &id, 200).await;
     assert_eq!(result["pending_stops"], 1);
     assert_eq!(result["user"]["active"], false);
-    s.bundle(&user, 401).await;
-    s.bundle(host, 401).await;
+    s.bundle(&user, 403).await;
+    s.bundle(host, 403).await;
     s.usage(host, &id, 401).await;
     drop(s);
     let s = disk.server(&hooks).await;
@@ -195,7 +331,7 @@ async fn stop_failure_does_not_roll_back_disable_and_retry_survives_restart() {
     }
     assert_eq!(hooks.stops().len(), 1);
     hooks.owner_access(&s, &reply, 401).await;
-    s.bundle(host, 401).await;
+    s.bundle(host, 403).await;
     s.audit();
 }
 
@@ -292,4 +428,62 @@ async fn initial_activity_retries_only_during_registration() {
     assert_eq!(s.count("SELECT count(*) FROM host_activity"), 0);
     s.call(Method::POST, path, &token, activity(true), 401)
         .await;
+}
+
+#[tokio::test]
+async fn offboard_chain_includes_the_concurrent_standalone_append_once() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    // Hold the writer on the first connection until the second attempts to write.
+    // The second must not have read a stale predecessor before that attempt.
+    static WAITING: AtomicBool = AtomicBool::new(false);
+    let disk = Disk::new();
+    let hooks = Hooks::new().await;
+    let s = disk.server(&hooks).await;
+    let other = disk.server(&hooks).await;
+    other
+        .state
+        .db
+        .with_conn(|db| {
+            db.busy_handler(Some(|_| {
+                WAITING.store(true, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(1));
+                true
+            }))?;
+            Ok(())
+        })
+        .unwrap();
+    let worker = s
+        .state
+        .db
+        .write(|db| {
+            org_core::record_audit(
+                db,
+                Some("actor"),
+                "user_offboarded",
+                "member",
+                "success",
+                &json!({}),
+            )?;
+            let publisher = other.state.db.clone();
+            let thread = std::thread::spawn(move || {
+                publisher.audit(None, "service.finished", "other", "success", json!({}))
+            });
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !WAITING.load(Ordering::SeqCst) {
+                assert!(Instant::now() < deadline, "second writer did not start");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Ok(thread)
+        })
+        .unwrap();
+    worker.join().unwrap().unwrap();
+    assert_eq!(
+        s.count(
+            "SELECT count(*) FROM audit_log WHERE action IN ('service.finished','user_offboarded')"
+        ),
+        2
+    );
+    s.audit();
 }

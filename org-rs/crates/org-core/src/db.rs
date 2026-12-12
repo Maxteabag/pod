@@ -304,6 +304,7 @@ impl Db {
         conn.execute_batch(SCHEMA_SQL)?;
         run_migrations(&conn)?;
         conn.execute_batch(include_str!("usage.sql"))?;
+        crate::control::install(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -318,6 +319,7 @@ impl Db {
         conn.execute_batch(SCHEMA_SQL)?;
         run_migrations(&conn)?;
         conn.execute_batch(include_str!("usage.sql"))?;
+        crate::control::install(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -372,11 +374,8 @@ impl Db {
 
 pub fn get_meta_conn(conn: &Connection, key: &str) -> Result<Option<String>, ApiError> {
     let val = conn
-        .query_row(
-            "SELECT value FROM org_meta WHERE key = ?1",
-            params![key],
-            |row| row.get(0),
-        )
+        .prepare_cached("SELECT value FROM org_meta WHERE key = ?1")?
+        .query_row(params![key], |row| row.get(0))
         .optional()?;
     Ok(val)
 }
@@ -457,6 +456,8 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         )?;
     }
     tx.execute_batch(include_str!("lifecycle.sql"))?;
+    tx.execute_batch(include_str!("promotion.sql"))?;
+    tx.execute_batch(include_str!("front_desk.sql"))?;
     tx.commit()?;
     Ok(())
 }

@@ -1,7 +1,9 @@
 pub mod audit;
 pub mod auth;
+pub mod control;
 pub mod crypto;
 pub mod db;
+pub mod desk_cards;
 pub mod error;
 pub mod hub;
 pub mod models;
@@ -77,7 +79,10 @@ impl AppState {
     ) -> Result<(Self, Option<String>), ApiError> {
         std::fs::create_dir_all(data_dir)?;
         let db = Db::open(&data_dir.join("org.db"))?;
-        let signing_key = Arc::new(OrgSigningKey::load_or_generate(&data_dir.join("org.key"))?);
+        let signing_key = Arc::new(db.write(|_| {
+            crypto::clear_staging(data_dir)?;
+            OrgSigningKey::load_or_generate(&data_dir.join("org.key"))
+        })?);
         Self::init_with_db(db, signing_key, org_name, bootstrap_token)
     }
 
@@ -108,7 +113,8 @@ impl AppState {
         org_name_opt: Option<&str>,
         bootstrap_token_opt: Option<&str>,
     ) -> Result<(Self, Option<String>), ApiError> {
-        let (org_id, org_name, plain_bootstrap) = db.with_conn(|conn| {
+        // Concurrent first starts must agree on one durable organization ID.
+        let (org_id, org_name, plain_bootstrap) = db.write(|conn| {
             let org_id = match get_meta_conn(conn, "org_id")? {
                 Some(existing) => existing,
                 None => {

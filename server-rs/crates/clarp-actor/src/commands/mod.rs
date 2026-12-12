@@ -56,6 +56,10 @@ impl Actor {
                 return Ok(Err(TraceTaken));
             }
         }
+        // A duplicate admission writes neither a message nor another receipt.
+        if let Some(key) = &marks.helper_receipt {
+            with.push(NewItem::new(kind::HELPER_RECEIPT, now_ms, Vec::new()).keyed(key.clone()));
+        }
         // Show this turn for good if it cannot leave a note at acceptance, even if
         // a later key or backend change allows notes from new turns.
         let marks = Marks {
@@ -67,6 +71,7 @@ impl Actor {
             trace_named: marks.trace_named,
             user_word: marks.user_word,
             wait_for_turn: marks.wait_for_turn,
+            helper_receipt: None,
         };
         let (sent, mut out) = self.take(message, admission, with, reservation, &marks, now_ms)?;
         if !sent.duplicate

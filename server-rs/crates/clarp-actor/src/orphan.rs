@@ -1,4 +1,4 @@
-//! Stop a streaming process only after its own shim has gone.
+//! Stop a turn's process only after its own shim has gone.
 //!
 //! The tool is the leader of a separate group in the shim's session. A group can
 //! survive the shim. Signal its members through pidfds so a recycled numeric PID
@@ -26,13 +26,15 @@ struct Process {
 
 #[cfg(target_os = "linux")]
 fn process(pid: u32) -> io::Result<Option<Process>> {
-    let stat = match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+    let stat = match std::fs::read(format!("/proc/{pid}/stat")) {
         Ok(stat) => stat,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
     let parsed = || {
-        let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
+        // An unrelated process name can contain non-UTF-8 bytes.
+        let suffix = &stat[stat.iter().rposition(|&byte| byte == b')')? + 1..];
+        let mut fields = std::str::from_utf8(suffix).ok()?.split_whitespace();
         let ended = matches!(fields.next()?, "Z" | "X");
         let group = fields.nth(1)?.parse().ok()?;
         let session = fields.next()?.parse().ok()?;
@@ -105,6 +107,24 @@ fn members(owner: &InputOwner, tool_start: u64) -> io::Result<Vec<Process>> {
         }
     }
     Ok(found)
+}
+
+/// A spawn receipt is valid only in the original PID namespace. Other
+/// namespaces can share a boot ID and allocate the same numerical PIDs.
+#[cfg(target_os = "linux")]
+pub(super) fn process_ended(pid: u32, owner: &clarp_spool::ProcessOwner) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    if std::fs::metadata("/proc/self/ns/pid")?.ino() != owner.pid_namespace {
+        return Ok(true);
+    }
+    ended(&InputOwner {
+        shim_pid: owner.shim_pid,
+        shim_start: owner.shim_start.clone(),
+        tool_pid: pid,
+        tool_start: owner.tool_start.clone(),
+        group: pid,
+        projects: Default::default(),
+    })
 }
 
 /// True once the old tool cannot read the pipe. False means the recorded shim still owns it.
@@ -226,6 +246,18 @@ mod tests {
         };
         assert!(ended(&stale).unwrap());
         assert!(process(tool_pid).unwrap().is_some_and(|seen| !seen.ended));
+        use std::os::unix::fs::MetadataExt;
+        let namespace = std::fs::metadata("/proc/self/ns/pid").unwrap().ino();
+        let mut receipt = clarp_spool::ProcessOwner {
+            shim_pid,
+            shim_start: owner.shim_start.clone(),
+            tool_start: owner.tool_start.clone(),
+            pid_namespace: namespace.wrapping_add(1),
+        };
+        assert!(process_ended(tool_pid, &receipt).unwrap());
+        assert!(process(tool_pid).unwrap().is_some_and(|seen| !seen.ended));
+        receipt.pid_namespace = namespace;
+        assert!(process_ended(tool_pid, &receipt).unwrap());
         assert!(ended(&owner).unwrap());
         assert!(process(tool_pid).unwrap().is_none_or(|seen| seen.ended));
     }

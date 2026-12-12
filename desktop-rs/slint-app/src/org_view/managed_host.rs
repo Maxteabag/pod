@@ -4,7 +4,6 @@
 //! 3. Calls `POST /v1/me/host` to provision the user's assigned Managed Host
 //! 4. Connects Desktop to the provisioned Host with `host_mode = "managed"`
 
-use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::rc::Rc;
 use std::time::Duration;
@@ -14,7 +13,6 @@ use clarp_core::org_client::{
 };
 use clarp_net::org::OrgHttpClient;
 use slint::{ComponentHandle, SharedString};
-use url::Url;
 
 use crate::{App, AppWindow, ConnectionBridge, OrgBridge, OrgGovBridge, pump_now};
 
@@ -77,7 +75,8 @@ fn apply_discovery(window: &AppWindow, base_url: &str, disc: &OrgDiscovery) {
 
 fn connect_provisioned_host(app: &Rc<App>, window: &AppWindow, prov: ProvisionedManagedHost) {
     if prov.host_url.trim().is_empty() {
-        set_managed_error(window, "Organization returned an empty managed host URL.");
+        // i18n: Organization, team setup has not assigned a computer
+        set_managed_error(window, clarp_core::tr!("Ask your team to check which computer is assigned to you."));
         return;
     }
     let display_name = if prov.host_name.trim().is_empty() {
@@ -99,7 +98,8 @@ fn connect_provisioned_host(app: &Rc<App>, window: &AppWindow, prov: Provisioned
     }
     set_managed_status(
         window,
-        format!("Connected to managed host {} ({}).", display_name, prov.org_name),
+        // i18n: Organization, starting the connection after selecting a work computer
+        clarp_core::tr!("Connecting to {}…", display_name),
     );
 }
 
@@ -121,6 +121,9 @@ pub(super) fn cancel_provision(window: &AppWindow) {
 fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, client: OrgHttpClient) {
     cancel_provision(window);
     set_managed_busy(window, true);
+    // i18n: Organization, waiting for a computer to be assigned
+    let waiting = clarp_core::tr!("Getting your work computer ready…");
+    window.global::<OrgGovBridge>().set_managed_host_status(waiting.into());
     let id = uuid::Uuid::new_v4();
     let task = runtime.spawn(async move {
         let res = client.provision_my_host().await;
@@ -137,59 +140,6 @@ fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, client: 
         });
     });
     ASSIGNMENT.set(Some((id, task)));
-}
-
-/// Waits for a single OAuth/OIDC redirect request on `listener` and extracts `(code, state)`.
-fn wait_for_oidc_callback(listener: TcpListener) -> Result<(String, String), String> {
-    listener
-        .set_nonblocking(false)
-        .map_err(|e| format!("Callback listener error: {e}"))?;
-    let (mut stream, _) = listener
-        .accept()
-        .map_err(|e| format!("OIDC callback listener failed: {e}"))?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-    let mut buf = [0u8; 4096];
-    let n = stream
-        .read(&mut buf)
-        .map_err(|e| format!("Could not read OIDC callback request: {e}"))?;
-    let req = String::from_utf8_lossy(&buf[..n]);
-    let target = req
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .unwrap_or("/");
-    let parsed = Url::parse(&format!("http://127.0.0.1{target}"))
-        .map_err(|_| "Malformed OIDC callback URL".to_owned())?;
-    let mut code = String::new();
-    let mut state = String::new();
-    let mut error = String::new();
-    for (k, v) in parsed.query_pairs() {
-        match k.as_ref() {
-            "code" => code = v.into_owned(),
-            "state" => state = v.into_owned(),
-            "error" => error = v.into_owned(),
-            _ => {}
-        }
-    }
-    let body = if !error.is_empty() || code.is_empty() {
-        "<html><body><h3>Sign-in was not completed.</h3><p>You can close this tab and return to Pod Desktop.</p></body></html>"
-    } else {
-        "<html><body><h3>Signed in to Pod.</h3><p>You can close this tab and return to Pod Desktop.</p></body></html>"
-    };
-    let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    let _ = stream.write_all(response.as_bytes());
-    let _ = stream.flush();
-    if !error.is_empty() {
-        return Err(format!("Identity provider returned error: {error}"));
-    }
-    if code.is_empty() || state.is_empty() {
-        return Err("OIDC callback did not include authorization code and state.".to_owned());
-    }
-    Ok((code, state))
 }
 
 /// Launches OIDC/PKCE sign-in against `base_url` and, on completion, saves the
@@ -223,7 +173,8 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
     set_managed_busy(window, true);
     window
         .global::<OrgGovBridge>()
-        .set_managed_host_status("Opening browser for organization SSO sign-in…".into());
+        // i18n: Organization, user must finish sign-in in the browser
+        .set_managed_host_status(clarp_core::tr!("Sign in using your browser, then return to Pod.").into());
 
     let generation = super::console::epoch();
     runtime.spawn(async move {
@@ -246,24 +197,16 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
 
         let callback_res = tokio::time::timeout(
             Duration::from_secs(180),
-            tokio::task::spawn_blocking(move || wait_for_oidc_callback(listener)),
+            super::oidc_callback::receive(listener, &expected_state),
         )
         .await;
 
         let (code, state) = match callback_res {
-            Ok(Ok(Ok(pair))) => pair,
-            Ok(Ok(Err(err))) => {
+            Ok(Ok(pair)) => pair,
+            Ok(Err(err)) => {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(window) = crate::window() {
                         set_managed_error(&window, err);
-                    }
-                });
-                return;
-            }
-            Ok(Err(_)) => {
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(window) = crate::window() {
-                        set_managed_error(&window, "SSO sign-in task was interrupted.");
                     }
                 });
                 return;
@@ -277,15 +220,6 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
                 return;
             }
         };
-
-        if !expected_state.is_empty() && state != expected_state {
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(window) = crate::window() {
-                    set_managed_error(&window, "SSO state mismatch; sign-in aborted.");
-                }
-            });
-            return;
-        }
 
         let session_res = client.oidc_callback(&state, &code, &verifier).await;
         let _ = slint::invoke_from_event_loop(move || {
@@ -321,6 +255,9 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
 /// Runs the complete Add Managed Host flow:
 /// `GET /.well-known/pod-org.json` -> existing session or OIDC -> `POST /v1/me/host` -> connect.
 pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
+    if window.global::<OrgGovBridge>().get_managed_host_busy() {
+        return;
+    }
     let base_url = normalize_org_domain_or_url(raw_domain);
     if base_url.is_empty() {
         set_managed_error(window, "Enter your organization domain or URL (e.g. acme.com).");
@@ -340,7 +277,8 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
     set_managed_busy(window, true);
     window
         .global::<OrgGovBridge>()
-        .set_managed_host_status(format!("Discovering organization at {base_url}…").into());
+        // i18n: Organization, looking up the company address
+        .set_managed_host_status(clarp_core::tr!("Finding your team…").into());
 
     let client = OrgHttpClient::new(base_url.clone(), "");
     let generation = super::console::epoch();
@@ -364,10 +302,8 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
                     } else {
                         set_managed_status(
                             &window,
-                            format!(
-                                "Discovered {}. Sign in with an invite or owner token, then click Provision My Host.",
-                                disc.org_name
-                            ),
+                            // i18n: Organization, invite sign-in after looking up a company address
+                            clarp_core::tr!("Found {}. Use your invite to join, then choose Connect my computer.", disc.org_name),
                         );
                         if window.get_surface() != "organization" {
                             crate::commands::close_overlay(&app, &window);
@@ -376,7 +312,8 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
                         }
                     }
                 }
-                Err(err) => set_managed_error(&window, err),
+                // i18n: Organization, failed company address lookup
+                Err(_) => set_managed_error(&window, clarp_core::tr!("Check your team’s address and your connection, then try again.")),
             }
         });
     });
@@ -384,6 +321,21 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
 
 /// Entrypoint from the Connection / Host dialog (`ConnectionBridge.add-managed-host`).
 pub fn add_managed_host_from_connection(app: &Rc<App>, window: &AppWindow, domain: &str) {
+    // An invitation pasted into the company address box is still an
+    // invitation. Only show it for review, never redeem it on paste.
+    if clarp_core::endpoint::is_pairing_link_scheme(domain) {
+        let invite = org_client::parse_org_join_link(domain);
+        if app.features.borrow().is_command_allowed("organization")
+            && !invite.code.is_empty() && invite.code != domain.trim()
+        {
+            window.global::<crate::HostDownBridge>().invoke_open_invite();
+            window.global::<OrgBridge>().set_join_input(domain.trim().into());
+        } else {
+            // i18n: Connection dialog, a link was pasted in the company address field
+            set_managed_error(window, clarp_core::tr!("Enter your company address or use the pairing field for a computer link."));
+        }
+        return;
+    }
     window.global::<OrgGovBridge>().set_managed_domain(domain.into());
     // Ensure OrgConfig is loaded in STATE so an active Org session can be reused directly.
     let cfg = org_client::OrgConfig::load(app.engine.borrow().settings());

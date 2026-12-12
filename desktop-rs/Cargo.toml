@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core", "net", "engine", "input", "presenter", "slint-app", "component-lab"]
+members = ["beauty-compiler", "core", "net", "engine", "input", "presenter", "slint-app", "component-lab"]
 
 # Debug builds decode and scale images (portraits, attachments) with the
 # image crates optimised, as release does: unoptimised, a hundred portraits
@@ -17,3 +17,10 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.simd-adler32]
 opt-level = 3
+
+# The presenter tests exercise the actual per-keystroke and frame budgets.
+# Optimize these paths on all platforms, keeping test assertions enabled.
+[profile.test.package.clarp-presenter]
+opt-level = 2
+[profile.test.package.clarp-input]
+opt-level = 2

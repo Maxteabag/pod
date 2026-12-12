@@ -2,9 +2,8 @@
 //! identity. Both come from the current connection's server-info reply.
 
 use std::collections::HashMap;
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::Weak;
 
@@ -64,10 +63,10 @@ fn read(root: &Path) -> io::Result<Moves> {
     }
 }
 
-// Other desktop windows share the root. Serialize read-modify-rename on
-// the directory itself so a rename cannot move the lock out from under us.
+// Other desktop windows share the root. Keep the writer lock across
+// read-modify-rename, independent of the index being replaced.
 fn update(root: &Path, edit: impl FnOnce(&mut Moves) -> bool) -> io::Result<Moves> {
-    let dir = File::open(root)?;
+    let dir = super::journal::writer_handle(root)?;
     dir.try_lock().map_err(io::Error::other)?;
     let mut moves = read(root)?;
     if !edit(&mut moves) {
@@ -79,10 +78,8 @@ fn update(root: &Path, edit: impl FnOnce(&mut Moves) -> bool) -> io::Result<Move
     } else {
         let bytes = serde_json::to_vec(&moves).map_err(io::Error::other)?;
         let temp = path.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
-        let mut file = File::options()
-            .write(true)
+        let mut file = clarp_core::dirs::private_options()
             .create_new(true)
-            .mode(0o600)
             .open(&temp)?;
         let written = file
             .write_all(&bytes)
@@ -95,6 +92,7 @@ fn update(root: &Path, edit: impl FnOnce(&mut Moves) -> bool) -> io::Result<Move
     }
     // The rename is already visible. A filesystem that cannot sync a
     // directory must not make the caller roll back an accepted repair.
+    #[cfg(unix)]
     if let Err(error) = dir.sync_all() {
         eprintln!("Engine: cannot sync the form event repair directory: {error}");
     }

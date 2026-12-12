@@ -369,11 +369,12 @@ pub(crate) fn published(
         .unwrap_or("")
         .to_string();
     let mut artifact = book.placed(maker, new, opening, light(&payload), ctx)?;
-    artifact.page = Some(Page::of(&content));
+    let page = Page::of(&content);
+    artifact.page = Some(page.clone());
     artifact.remember();
     Ok(Made {
         artifact,
-        page: Some(content),
+        page: Some((page, content)),
         changed: true,
     })
 }
@@ -445,12 +446,12 @@ pub(crate) fn revised(
                 "report version already used for different content; choose a new version",
             );
         }
-        // An answer that was lost is asked for again: the report as it stands, whatever
-        // has come after.
+        // Replaying an identical version can restore a lost page. The upload
+        // never changes the current version, its timestamp or the journal.
         if version != before || (as_it_is(&payload) && published_again) {
             return Ok(Made {
                 artifact: current.clone(),
-                page: None,
+                page: Some((page, content)),
                 changed: false,
             });
         }
@@ -464,11 +465,11 @@ pub(crate) fn revised(
     }
     let status = status_asked(current, data)?;
     let mut artifact = applied(current, data, status, kept, ctx.now_ms)?;
-    artifact.page = Some(page);
+    artifact.page = Some(page.clone());
     artifact.remember();
     Ok(Made {
         artifact,
-        page: Some(content),
+        page: Some((page, content)),
         changed: true,
     })
 }

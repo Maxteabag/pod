@@ -73,6 +73,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         // The font picker: Escape puts the font back.
         "escape" if crate::font_view::is_open() => crate::font_view::act(app, window, "cancel"),
         "choose-font" => crate::font_view::open(app, window),
+        "theme-studio" => crate::settings_view::change(app, window, action, 0),
         "reset-font" => {
             let theme = app.engine.borrow().reading_theme();
             app.engine.borrow_mut().set_font_override(&theme, None);
@@ -449,7 +450,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             }
             let agent = !selected.is_empty() && !selected.starts_with("pair:");
             let recording = crate::platform::audio::with(|audio| audio.recording()).unwrap_or(false);
-            if agent || recording {
+            if recording || (agent && !crate::launch_view::is_instant_open()) {
                 crate::platform::audio::with(|audio| audio.toggle_recording_for_session(&selected));
             }
         }
