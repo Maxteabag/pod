@@ -74,12 +74,18 @@ fn chats() -> Vec<Setting> {
             |app, _, on| app.engine.borrow_mut().set_show_when_ready(on),
         )
         .default("off"),
-        Setting::stored_toggle(
+        Setting::toggle(
             entry::REDUCED_MOTION,
             "APPEARANCE",
-            "appearance/reducedMotion",
-            false,
-        ),
+            crate::profile_view::reduced_motion,
+            |app, _, on| {
+                store(app, "appearance/reducedMotion", on);
+                // Apply the new clock policy even if the Host is quiet
+                // and there will be no engine update to redraw the view.
+                app.refresh(&[Change::Preferences]);
+            },
+        )
+        .default("off"),
         Setting::choice(
             entry::ACTIVITY,
             "CHATS",
