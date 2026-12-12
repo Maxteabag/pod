@@ -326,8 +326,12 @@ def verify(stack, owner, member, ui):
     assert len(sample["data"]["nodes"]) == 24
     assert sum(row[1] == "Ready" for row in sample["data"]["nodes"]) == 17
     assert sample["data"]["nodes"][0] == ["Oslo 01", "Busy", "19 ms"]
-    layout = json.dumps(sample)
-    args = ("create-ui", host.session, "Pod Labs Command", layout)
+    args = (
+        "create-ui",
+        host.session,
+        "Pod Labs Command",
+        f"@{ROOT / 'pod-labs-command.json'}",
+    )
     assert host.cli(*args, "--validate-only", ctl=True)["valid"]
     assert not host.api("GET", "/artifacts?type=native_ui")["artifacts"]
     created = host.cli(*args)["artifact"]
@@ -393,6 +397,15 @@ def verify(stack, owner, member, ui):
         "nodes": nodes,
         "headline": "Two runs are waiting for a worker.",
     }
+    assert host.cli(
+        "update-ui",
+        artifact_id,
+        json.dumps(change),
+        "--expected-revision",
+        "1",
+        "--validate-only",
+    )["valid"]
+    assert host.api("GET", path)["artifact"]["payload"]["revision"] == 1
     started = time.monotonic_ns()
     changed = host.cli(
         "update-ui",
@@ -440,14 +453,19 @@ def verify(stack, owner, member, ui):
         )
         assert result["message"] == "Worker check complete"
         host.cli(
-            "promote-type", artifact_id, "labs-command", "--name", "Pod Labs Command"
+            "promote-type",
+            artifact_id,
+            "labs-command",
+            "--name",
+            "Pod Labs Command",
+            "--expected-revision",
+            "2",
         )
     saved = host.cli("list-types", ctl=True)["artifact_types"][0]
     assert saved["type_id"] == "labs-command" and saved["has_action_command"]
-    assert "data" not in saved["spec"] and "{{headline}}" in json.dumps(saved)
-    assert "{{check_log}}" in json.dumps(
-        saved
-    ) and "Opened the worker pool" not in json.dumps(saved)
+    template = json.dumps(saved["spec"])
+    assert "data" not in saved["spec"] and "{{headline}}" in template
+    assert "{{check_log}}" in template and "Opened the worker pool" not in template
     assert (host.home / "data/artifact-types/labs-command.json").is_file()
     data = {
         **sample["data"],
@@ -479,6 +497,9 @@ def verify(stack, owner, member, ui):
     host.api(
         "POST", "/artifact-types/labs-command/share", {"expected_digest": "stale"}, 409
     )
+    preview = host.cli("share-type", "labs-command", "--validate-only", ctl=True)
+    assert preview["valid"] and preview["spec"] == saved["spec"]
+    assert preview["portable_digest"] == saved["portable_digest"]
     assert not request(ORG, reader, "GET", "/v1/org/artifact-types")["artifact_types"]
     record(
         "promoted_and_reused",
@@ -495,7 +516,13 @@ def verify(stack, owner, member, ui):
         # open. A second interval elapsed with the window still running.
         assert ticks.read_text() == "x"
     else:
-        assert host.cli("share-type", "labs-command", ctl=True)["verified"]
+        assert host.cli(
+            "share-type",
+            "labs-command",
+            "--expected-digest",
+            preview["portable_digest"],
+            ctl=True,
+        )["verified"]
     shared = request(ORG, reader, "GET", "/v1/org/artifact-types/labs-command")
     assert shared["spec"] == saved["spec"] and "action_command" not in shared["spec"]
     request(
