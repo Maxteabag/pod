@@ -49,7 +49,7 @@ export component NativeCanvas inherits VerticalLayout {
         if root.width > 500px: Rectangle { horizontal-stretch: 1; }
     }
     if !NativeBridge.saving && NativeBridge.shareable != "": Text {
-        text: @tr("Sharing includes the template text in {}. Live data and commands stay here.", NativeBridge.shareable);
+        text: @tr("Sharing {} includes template text and action arguments. Live data and commands stay here.", NativeBridge.shareable);
         font-size: 11.5 * Look.unit;
         color: Palette.muted;
         wrap: word-wrap;
