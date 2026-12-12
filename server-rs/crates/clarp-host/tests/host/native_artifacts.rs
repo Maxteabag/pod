@@ -309,3 +309,46 @@ fn native_ui_promote_and_share_check_displayed_identity_before_external_effects(
     assert_eq!(host.ask("POST", share, Some(&body)).0, 409);
     assert_eq!(host.ask("POST", &check, Some(&body)).0, 409);
 }
+
+#[test]
+fn native_ui_a_bare_card_can_become_a_split_view_in_place() {
+    let place = Place::new("native-fleeting");
+    let host = place.start_with("test-token", &["--launcher", "direct"]);
+    assert_eq!(host.get("/peers"), json!([]));
+    let session = host.new_agent("One off");
+    let id = publish(
+        &host,
+        &session,
+        json!({"blocks":[{"type":"card","body":"Waiting"}]}),
+    );
+    let args = [
+        "pod-agent-artifacts",
+        "update-ui",
+        &id,
+        r#"{"blocks":[{"type":"card","body":"Ready"}]}"#,
+        "--layout",
+        "--expected-revision",
+        "1",
+    ];
+    let (code, out, err) = tool(&host, &place.root, None, &args);
+    assert_eq!(code, 0, "{out} {err}");
+    let wide = json!({"blocks":[{"type":"split","items":[{"blocks":[{"type":"card","body":"Left"}]},{"blocks":[{"type":"card","body":"Right"}]}]}]});
+    let (code, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "pod-agent-artifacts",
+            "update-ui",
+            &id,
+            &wide.to_string(),
+            "--desktop-layout",
+        ],
+    );
+    assert_eq!(code, 0, "{out} {err}");
+    let latest = host.get(&format!("/artifacts/{id}"));
+    let payload = &latest["artifact"]["payload"];
+    assert_eq!(payload["spec"]["blocks"][0]["body"], "Ready");
+    assert_eq!(payload["desktop_layout"], wide);
+    assert_eq!(payload["revision"], 3);
+}

@@ -22,7 +22,10 @@ pod-agent-artifacts update-ui "$id" '{"ready":18}' --expected-revision 1
 
 Use `@file.json` for large inputs. Update the same artifact ID from its
 publishing agent. Edits patch top-level data keys. Use `--replace` for a
-complete replacement. Read `GET /artifacts/{id}` after a conflict. A view
+complete replacement. To change a fleeting view that has literal text and
+no data bindings, pass an entire spec, for example
+`update-ui "$id" '{"blocks":[{"type":"card","body":"Done"}]}' --layout`.
+Use `--desktop-layout` for the wide-screen override. Read `GET /artifacts/{id}` after a conflict. A view
 already open refreshes on the Host event. Give interactive blocks stable
 unique IDs so filters, tabs and selection survive.
 
