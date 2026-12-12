@@ -47,14 +47,19 @@ pub fn branch_check(out: String) {
             Box::new(move |app, _, elapsed| {
                 if app.engine.borrow().panes().pane_count() != 2
                     || view().branch_links.row_count() != 1
+                    || view().session == SESSION
+                    || app.engine.borrow().log_waiting(&view().session)
+                    || frame("row:fork-2-0").is_none()
                     || elapsed < Duration::from_millis(500)
                 {
                     return false;
                 }
                 let requests = posts("/agents/rachel/branch");
                 check(
-                    requests.len() == 1 && requests[0]["body"]["message_id"] == "r1",
-                    "exactly one branch at r1",
+                    requests.len() == 1
+                        && requests[0]["body"]["message_id"] == "r1"
+                        && requests[0]["body"]["message_revision"] == 1,
+                    "exactly one branch at r1, with the displayed revision",
                 );
                 check(posts("/send").is_empty(), "no task sent");
                 check(

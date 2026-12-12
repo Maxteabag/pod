@@ -157,7 +157,11 @@ export component Pane inherits Rectangle {
         interval: 1ms;
         running: root.pending-focus != "";
         triggered => {
-            if (root.pending-focus == "composer") { composer.focus(); } else { transcript.focus(); }
+            // A jump can already have selected the other pane before this
+            // deferred request runs. Never let the old editor steal it back.
+            if (root.pane.active && root.pane.shown) {
+                if (root.pending-focus == "composer") { composer.focus(); } else { transcript.focus(); }
+            }
             root.pending-focus = "";
         }
     }
@@ -484,7 +488,8 @@ export component Pane inherits Rectangle {
                     wrap: word-wrap;
                 }
                 Text {
-                    text: root.pane.session != ""
+                    // i18n: a new fork is reading its copied messages
+                    text: root.pane.loading-fork ? @tr("Loading…") : root.pane.session != ""
                         // i18n: empty chat welcome prompt; {} is the agent's name
                         ? @tr("Start a conversation with {}", root.pane.name)
                         // i18n: empty chat pane welcome subtitle

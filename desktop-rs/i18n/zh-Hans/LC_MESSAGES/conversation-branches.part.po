@@ -215,8 +215,8 @@ msgid "Watch stalled and limited agents"
 msgstr "关注停滞和配额"
 
 #. live worker count includes its busy helpers, with unread chats counted separately
-msgid "Working {0} · Helpers {1} · Unread {2}"
-msgstr "工作中 {0} · 助手 {1} · 未读 {2}"
+msgid "Total active {0} · Helpers {1} · Unread {2}"
+msgstr "活跃总数 {0} · 助手 {1} · 未读 {2}"
 
 #. [chat.live] The active reply is a temporary fork. The original turn is still working.
 msgid "Temporary fork · Main working"
