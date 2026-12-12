@@ -98,6 +98,30 @@ impl Engine {
         if self.server_id.is_empty() { self.base_url.clone() } else { format!("{}|{}", self.server_id, self.base_url) }
     }
 
+    /// A merged library can display a peer's form. Keep the page, its
+    /// event log and the callback that drains it with the same owner.
+    pub fn form_owner_origin(&self, artifact: &str) -> Option<String> {
+        match self.owner_ref(artifact) {
+            Some(peer) => peer.map(|(engine, _)| engine.form_event_origin()),
+            None => Some(self.form_event_origin()),
+        }
+    }
+
+    pub fn open_owned_form_events(&mut self, artifact: &str, version: &Value) -> Result<Option<(FormEventStore, String)>, String> {
+        let owner = self.form_owner_mut(artifact).ok_or("the form's Host is unavailable")?;
+        if !owner.form_events_supported() { return Ok(None); }
+        let key = owner.open_form_events(artifact, version)?;
+        Ok(Some((owner.form_event_store(), key)))
+    }
+
+    pub fn owned_form_events_changed(&mut self, artifact: &str, origin: &str, key: &str) {
+        if let Some(owner) = self.form_owner_mut(artifact)
+            && owner.form_event_origin() == origin
+        {
+            owner.form_events_changed(key);
+        }
+    }
+
     /// The connected Host keeps form events (`html_form_events`).
     pub fn form_events_supported(&self) -> bool {
         self.form_events_supported
@@ -175,9 +199,29 @@ impl Engine {
             .and_then(Value::as_array)
             .is_some_and(|features| features.iter().any(|f| f.as_str() == Some("html_form_events")));
         self.server_id = json::string(info, "server_id");
-        if !self.form_events_supported {
+        // Wait for the parent to accept this peer before touching its
+        // journal. A connection being repaired can answer server-info too.
+        if !self.form_events_supported || self.peer {
             return;
         }
+        self.resume_form_events();
+    }
+
+    pub(crate) fn attach_peer_form_events(&mut self, primary: &FormEventStore) {
+        if !self.form_events_supported || self.server_id.is_empty() {
+            return;
+        }
+        let Some(root) = lock(primary).root.clone() else { return };
+        // Two Hosts can use the same artifact id and version. Each gets its
+        // own root under the user's configured journal directory.
+        let scoped = directory(&root.join("peers"), &self.form_event_origin(), &Value::Null);
+        if lock(&self.form_events).root.as_ref() != Some(&scoped) {
+            self.form_events = store(Some(scoped));
+        }
+        self.resume_form_events();
+    }
+
+    fn resume_form_events(&mut self) {
         let keys: Vec<String> = {
             let mut store = lock(&self.form_events);
             if let Some(root) = store.root.clone() {

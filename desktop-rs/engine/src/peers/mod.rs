@@ -27,6 +27,8 @@ use crate::{Change, Config, Engine, Message};
 
 /// A peer that could not be reached is tried again this often.
 mod merge;
+#[cfg(test)]
+mod form_tests;
 
 const PEER_RETRY: Duration = Duration::from_secs(20);
 
@@ -101,6 +103,12 @@ impl Engine {
     pub(crate) fn owner_ref(&self, id: &str) -> Option<Option<(&Engine, &str)>> {
         let server_id = self.owner_server(id)?;
         Some(self.peers.list.iter().find(|p| p.server_id == server_id).map(|p| (&*p.engine, "")))
+    }
+
+    /// A missing peer cannot fall back to the primary's form journal.
+    pub(crate) fn form_owner_mut(&mut self, id: &str) -> Option<&mut Engine> {
+        let Some(server_id) = self.owner_server(id) else { return Some(self) };
+        self.peers.list.iter_mut().find(|p| p.server_id == server_id).map(|p| &mut *p.engine)
     }
 
     fn owner_server(&self, id: &str) -> Option<String> {
