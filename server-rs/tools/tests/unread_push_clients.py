@@ -15,10 +15,85 @@ import time
 from unread_push_loopback import Client, Replica, Stream, assert_cursor, check, emit, require
 
 
-def stress(host, keys, relay, target, sessions, rounds, seed):
+class MixedDelivery:
+    """Compare both wire representations and rotate one recipient mid-run."""
+
+    def __init__(self, fcm, client, seed):
+        self.fcm = fcm
+        self.client = client
+        self.prefix = f"android-mixed-{seed}-"
+        self.issued = []
+        self.alerts = {}
+        self.reads = {}
+        self.refusal = None
+        self.retry_ms = None
+        self.rotate()
+
+    def rotate(self):
+        self.token = self.prefix + str(len(self.issued))
+        self.fcm.register(self.client, self.token)
+        self.issued.append(self.token)
+        check(len(self.client.live_tokens()), 1, "one active Android address")
+
+    @staticmethod
+    def identity(frame):
+        if frame.get("kind") == "read":
+            return tuple(str(frame[k]) for k in ("session", "agent_id", "order_epoch", "read_through_seq"))
+        return frame["notification_id"]
+
+    def deliver(self, apple, rotate=False):
+        if rotate:
+            # The Apple handset has its reply. Rotate the Android address
+            # only once the provider has refused this specific delivery.
+            self.refusal = self.fcm.wait(self.token, apple, 429)
+            self.rotate()
+        when, _, data, _ = self.fcm.wait(self.token, apple)
+        if rotate:
+            self.retry_ms = round((when - self.refusal[0]) * 1000)
+            require(self.retry_ms >= 11950, "registration change bypassed Retry-After")
+        fields = ["kind", "session", "agent_id", "server_instance_id", "order_epoch"]
+        if apple["kind"] == "read":
+            fields += ["read_through_ms", "read_through_seq"]
+            expected = self.reads
+        else:
+            fields += ["notification_id", "message_id", "event_at_ms", "event_seq", "chat_cursor_message_revision"]
+            expected = self.alerts
+        for field in fields:
+            check(data[field], str(apple[field]), "provider mismatch " + field)
+        cursor = json.loads(data["chat_cursor"])
+        check(cursor, apple["chat_cursor"], "identical cross-platform cursor")
+        expected[self.identity(apple)] = self.token
+        return {"agent_id": data["agent_id"], "chat_cursor": cursor}
+
+    def finish(self, rounds, host, relay, target, session):
+        self.client.request("/devices", {"token": self.token}, method="DELETE")
+        check(self.client.live_tokens(), [], "unregistered Android address")
+        with contextlib.closing(Stream(host)) as live:
+            later = host.notice(live, session, self.prefix + "after-unregister")
+            relay.accepted_for(target, "notification_id", later["notification_id"])
+            relay.accepted_read(target, host.mark(session))
+        check(len(self.alerts), rounds, "all reply ids distinct")
+        check(len(self.issued), 2, "one Android rotation")
+        failures = [r for r in self.fcm.calls.events if r[1] in self.issued and r[3] != 200]
+        check(failures, [self.refusal], "one refusal before registration changed")
+        check(sum(r[2].get("notification_id") == later["notification_id"] for r in self.fcm.calls.events),
+              0, "post-unregister delivery")
+        for kind, expected in (("user-notification", self.alerts), ("read", self.reads)):
+            received = [(self.identity(data), token) for _, token, data, status in self.fcm.calls.events
+                        if token in self.issued and data["kind"] == kind and status == 200]
+            check(len(received), len(expected), f"exact FCM count for {kind}")
+            check(dict(received), expected, f"FCM owners for {kind}")
+        emit("mixed-delivery", alerts=len(self.alerts), reads=len(self.reads), rotations=1,
+             retry_ms=self.retry_ms, refusals=len(failures), after_unregister=0, duplicate_acceptances=0)
+
+
+def stress(host, keys, relay, target, sessions, rounds, seed, fcm=None):
     """Exercise HTTP and SSE against the real writer on concurrent device reads."""
     rng = random.Random(seed)
     clients = [Client(host.port, key) for key in keys]
+    # The first phone's Apple registration was disabled by the definitive
+    # rejection in run_delivery. The other handset still receives APNs.
+    mixed = MixedDelivery(fcm, clients[1], seed) if fcm else None
     replicas = [Replica() for _ in clients]
     expected = {}
     for session in sessions:
@@ -30,6 +105,9 @@ def stress(host, keys, relay, target, sessions, rounds, seed):
     conflicts = 0
     with contextlib.closing(Stream(clients[0])) as stream, concurrent.futures.ThreadPoolExecutor(3) as pool:
         for n in range(rounds):
+            rotate = mixed is not None and n == rounds // 2
+            if rotate:
+                fcm.configure(mixed.token, "reply", (429, 12))
             name = rng.choice(sessions)
             agent, latest, seen = expected[name]
             previous = clients[2].row(name)
@@ -40,6 +118,8 @@ def stress(host, keys, relay, target, sessions, rounds, seed):
             pushed = relay.accepted_for(target, "notification_id", notice["notification_id"], start)
             assert_cursor(pushed, latest, seen)
             frames = [previous, notice, pushed, notice]
+            if mixed:
+                frames.append(mixed.deliver(pushed, rotate))
             if rng.randrange(3):
                 # Two simultaneous guarded reads of the same visible end,
                 # plus one stale tablet. Exactly one silent read is owed.
@@ -54,6 +134,8 @@ def stress(host, keys, relay, target, sessions, rounds, seed):
                 silent = relay.accepted_read(target, receipt, start)
                 assert_cursor(silent, latest, seen)
                 frames.extend([receipt, twin, silent])
+                if mixed:
+                    frames.append(mixed.deliver(silent))
             expected[name] = [agent, latest, seen]
             current = clients[2].row(name)
             assert_cursor(current, latest, seen)
@@ -65,7 +147,11 @@ def stress(host, keys, relay, target, sessions, rounds, seed):
                 check(replica.count(agent), latest-seen, "replica count")
                 check(replica.badge(), sum(a > b for _, a, b in expected.values()), "app badge")
     for session in sessions:
-        relay.accepted_read(target, host.mark(session))
+        clear = relay.accepted_read(target, host.mark(session))
+        if mixed:
+            mixed.deliver(clear)
+    if mixed:
+        mixed.finish(rounds, host, relay, target, sessions[0])
     emit("client-stress", seed=seed, rounds=rounds, stale_reads=conflicts,
          accepted=relay.check_unique(), devices=len(replicas))
 

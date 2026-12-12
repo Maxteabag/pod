@@ -641,6 +641,8 @@ def main():
     parser.add_argument("--multi-host", action="store_true", help="Pair one simulated phone to two Hosts")
     parser.add_argument("--queue-restart", action="store_true", help="Restart behind a held decision push")
     parser.add_argument("--fcm", action="store_true", help="Compare APNs and FCM delivery and recovery")
+    parser.add_argument("--mixed-push", action="store_true",
+                        help="Require matched APNs and FCM frames for every concurrent read race")
     parser.add_argument("--worker", type=Path, help="Local push Worker fixture with --mobile")
     parser.add_argument("--mobile", type=Path, help="Paired portable iOS peer, together with --desktop")
     parser.add_argument("--desktop", type=Path, help="Optional chat_cursor integration test binary")
@@ -654,6 +656,8 @@ def main():
     require(Path("/.dockerenv").exists() and os.getuid() != 0, "unprivileged Docker fixture required")
     check({name for _, name in socket.if_nameindex()}, {"lo"}, "only loopback is permitted")
     require(os.statvfs("/").f_flag & os.ST_RDONLY, "fixture root must be read-only")
+    if args.mixed_push:
+        require(args.rounds >= 2 and not args.baseline, "mixed delivery needs at least two client races")
     if args.worker:
         require(args.mobile and args.worker == Path("/worker"), "expected an isolated Worker mount")
     if args.mobile:
@@ -739,14 +743,19 @@ def run_once(args, binary):
                 keys = [host.pair(name) for name in ("Desktop", "Phone", "Tablet")]
                 state = run_devices(host, relay, keys, args.baseline)
             if not args.baseline:
-                with launch(binary, root, owner, relay) as host:
+                with contextlib.ExitStack() as stack:
+                    fcm = None
+                    if args.mixed_push:
+                        from unread_push_fcm import Fcm
+                        fcm = stack.enter_context(Fcm(relay))
+                    host = stack.enter_context(launch(binary, root, owner, relay))
                     target = run_delivery(host, relay, keys, state)
                     with contextlib.closing(Stream(host)) as stream:
                         exercise_coordination(host, stream, relay, target, root, state[0])
                     if args.desktop:
                         paired_engine(args.desktop.resolve(), host, relay, target, keys)
                     if args.rounds:
-                        stress(host, keys, relay, target, state[:2], args.rounds, args.seed)
+                        stress(host, keys, relay, target, state[:2], args.rounds, args.seed, fcm)
                     if args.reminders:
                         held = arm_reminders(host, root, relay, target, keys, *state[:2],
                                              args.provider_backoff)
