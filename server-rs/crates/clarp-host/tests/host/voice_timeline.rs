@@ -122,6 +122,8 @@ print(json.dumps({"metrics":{"bytes":len(data),"content_type":sys.argv[1],"durat
         ))["events"]
             .clone()
     };
+    // Producers enqueue records independently of their HTTP responses.
+    wait_for("voice transcript recorded", || !timeline("transcript")[0].is_null());
     let transcript = timeline("transcript");
     assert_eq!(transcript.as_array().unwrap().len(), 1);
     assert_eq!(transcript[0]["text"], reply["text"]);
@@ -148,12 +150,13 @@ print(json.dumps({"metrics":{"bytes":len(data),"content_type":sys.argv[1],"durat
     let cached = hear();
     assert_eq!(cached.status, 200);
     assert_eq!(requests.lock().unwrap().len(), 1);
+    wait_for("voice retry recorded", || !timeline("retry")[0].is_null());
     let retry = timeline("retry");
+    assert_eq!(retry.as_array().unwrap().len(), 1);
     assert_eq!(retry[0]["text"], reply["text"]);
     assert_eq!(retry[0]["trace_id"], trace);
     let sent=host.post("/send",json!({"session":session,"text":"synthetic fixture.","trace_id":trace,
         "utterance_id":"utterance-fixture","client_msg_id":"voice-timeline-send","synthesize_audio":false}));
-    // The Host queues timeline records independently of the send response.
     wait_for("voice send recorded", || !timeline("send")[0].is_null());
     let send = timeline("send");
     assert_eq!(send.as_array().unwrap().len(), 1);
@@ -165,11 +168,11 @@ print(json.dumps({"metrics":{"bytes":len(data),"content_type":sys.argv[1],"durat
         "/clips/ack",
         json!({"clip_id":776655,"trace_id":trace,"status":"play-fail","error":"fixture"}),
     );
-    assert_eq!(
-        host.get(&format!("/voice-events?trace_id={trace}&event=play_fail"))["events"][0]["detail"]
-            ["error"],
-        "fixture"
-    );
+    let playback = format!("/voice-events?trace_id={trace}&event=play_fail");
+    wait_for("failed playback recorded", || {
+        !host.get(&playback)["events"][0].is_null()
+    });
+    assert_eq!(host.get(&playback)["events"][0]["detail"]["error"], "fixture");
     assert_eq!(
         host.get("/voice-events/utterances")["utterances"][0]["events"],
         6
@@ -183,10 +186,13 @@ print(json.dumps({"metrics":{"bytes":len(data),"content_type":sys.argv[1],"durat
         b"",
     );
     assert_eq!(bad.status, 400);
-    assert_eq!(
-        host.get("/voice-events?utterance_id=bad-fixture")["events"][0]["detail"]["reasons"],
-        json!(["bad_size"])
-    );
+    let rejected = "/voice-events?utterance_id=bad-fixture";
+    wait_for("invalid audio recorded", || {
+        !host.get(rejected)["events"][0].is_null()
+    });
+    let events = &host.get(rejected)["events"];
+    assert_eq!(events.as_array().unwrap().len(), 1);
+    assert_eq!(events[0]["detail"]["reasons"], json!(["bad_size"]));
 }
 
 #[test]
