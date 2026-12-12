@@ -43,6 +43,7 @@ This test observes the Host wire protocol and the simulated relay's acceptance. 
 Pass one `--race` name per invocation. The `handoff` and `portrait` cases use the FCM fixture image described above. Every case uses new synthetic pairings and a fresh disposable database.
 
 - `--race archive` aligns the due times of 16 committed reminders after stopping the Host. Eight archived chats each have two waiting recipients. A later marker orders the check after all claims. Only this focused case advances the due times. The longer `--reminders` case verifies the real interval.
+- `--race atomic-read` refuses a read during its cursor write, then a full selection during the final focus write. Both transactions must leave the stored cursor and reminder intact without telling other devices the chat was read. A retry after restart must produce one clear.
 - `--race claims` injects a transient SQLite delete failure on the reminder table. The read and withdrawn controls must remain silent after recovery. The outstanding question must reach its recipient once without a restart.
 - `--race epochs` refuses a silent clear through a reply from the previous process. A newer clear after restart cannot suppress its retry. The corresponding same-process control must suppress it.
 - `--race helpers` enables helper reports, queues one behind a delayed response, and snoozes its parent before a third report. Only the first report can reach the phone.
