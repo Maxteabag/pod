@@ -475,6 +475,9 @@ pub(super) fn show_list(app: &App, window: &AppWindow, session: &str) {
 /// pane from which the artifact was opened).
 pub(super) fn mark_panel_open(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
+    if !bridge.get_open() || !matches!(bridge.get_mode().as_str(), "pdf" | "image") {
+        super::pdf::cancel_open();
+    }
     if bridge.get_aux_tab() == "canvas" {
         let engine = app.engine.borrow();
         let id = CURRENT_ID.with(|c| c.borrow().clone());

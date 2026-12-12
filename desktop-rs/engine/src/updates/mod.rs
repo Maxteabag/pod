@@ -516,6 +516,45 @@ impl Engine {
         self.updates.take_artifact_bytes(&format!("{purpose}:{artifact_id}"))
     }
 
+    /// A library file can have no chat. Its unambiguous artifact owner
+    /// chooses the connection. A supplied chat must agree with that owner.
+    pub fn artifact_preview_source(&self, id: &str) -> Option<(MediaPairing, Option<&str>)> {
+        let (row, owner) = self.artifact_with_owner(id)?;
+        let session = match &row["session"] {
+            Value::Null => "",
+            Value::String(s) => s.as_str(),
+            _ => return None,
+        };
+        let pairing = owner.transcript_image_pairing("")?;
+        if owner.artifact_gone(id) || !row["deleted_at"].is_null()
+            || (!session.is_empty() && self.transcript_image_pairing(session)? != pairing)
+        {
+            return None;
+        }
+        Some((pairing, owner.verified_artifact_scope()))
+    }
+
+    /// Keep the consumable tag local to the issuing engine, even for a
+    /// sessionless peer. Never retry a missing owner against the primary.
+    pub fn fetch_artifact_preview(&mut self, id: &str, pairing: &MediaPairing, path: &str) -> Option<TranscriptImageRequest> {
+        if &self.artifact_preview_source(id)?.0 != pairing {
+            return None;
+        }
+        let owner = self.form_owner_mut(id)?;
+        let host = owner.base_url().to_owned();
+        owner.fetch_transcript_image("", &host, path)
+    }
+
+    pub fn take_artifact_preview(&mut self, id: &str, request: &TranscriptImageRequest) -> TranscriptImageReply {
+        if self.artifact_preview_source(id).is_some_and(|(p, _)| p == request.pairing)
+            && let Some(owner) = self.form_owner_mut(id)
+        {
+            return owner.take_transcript_image(request);
+        }
+        self.abandon_transcript_image(request);
+        TranscriptImageReply::Abandoned
+    }
+
     /// The displayed roster already qualifies peer sessions.
     pub fn transcript_image_agent(&self, session: &str) -> &str {
         self.roster().find(session).or_else(|| self.archived().find(session))

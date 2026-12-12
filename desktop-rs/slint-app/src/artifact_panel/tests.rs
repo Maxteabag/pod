@@ -214,7 +214,7 @@ fn materialize_external_file_validates_id_and_contains_path() {
 }
 
 #[test]
-fn resolve_external_open_action_dispatches_html_cached_host_and_inline() {
+fn resolve_external_open_action_dispatches_html_preview_host_and_inline() {
     use super::external::{
         CopySource, DisplayedCopy, ExternalOpenAction, ExternalOpenInput,
         resolve_external_open_action, synthetic_panel_id,
@@ -237,26 +237,26 @@ fn resolve_external_open_action_dispatches_html_cached_host_and_inline() {
         }
     );
 
-    // 2. Cached PDF file -> opens cached local path directly
-    let dir = std::env::temp_dir().join(format!("clarp-ext-dispatch-{}", uuid::Uuid::new_v4().simple()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let _guard = TempDirGuard(dir.clone());
-    let cached_pdf = dir.join("brief.pdf");
-    std::fs::write(&cached_pdf, b"%PDF-1.4").unwrap();
-    let pdf_action = resolve_external_open_action(&ExternalOpenInput {
-        artifact_id: "pdf-1",
-        artifact_type: Some("file"),
-        cached_path: Some(&cached_pdf),
-        mode: "pdf",
-        ..Default::default()
-    });
-    assert_eq!(pdf_action, ExternalOpenAction::OpenCachedFile { path: cached_pdf });
+    // A preview always goes through its own visit and owner checks,
+    // including while downloading or after a renderer failed.
+    for mode in ["pdf", "image"] {
+        assert_eq!(
+            resolve_external_open_action(&ExternalOpenInput {
+                artifact_id: "file-1",
+                artifact_type: Some("file"),
+                mode,
+                content: "A summary must never become the file",
+                ..Default::default()
+            }),
+            ExternalOpenAction::OpenPreview
+        );
+    }
 
     // 3. Uncached binary file artifact -> routes to host artifact opener
     let uncached_file = resolve_external_open_action(&ExternalOpenInput {
         artifact_id: "file-9",
         artifact_type: Some("file"),
-        mode: "pdf",
+        mode: "report",
         content: "A file's summary must never become the file",
         ..Default::default()
     });

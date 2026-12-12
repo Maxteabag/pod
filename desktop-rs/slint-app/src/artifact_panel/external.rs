@@ -15,7 +15,7 @@ use slint::{ComponentHandle, SharedString};
 use crate::{App, AppWindow, ArtifactPanelBridge};
 
 use super::{
-    CURRENT_CANVAS_KEY, CURRENT_EXTERNAL_PATH, CURRENT_ID, CURRENT_IS_HTML, CURRENT_MESSAGE,
+    CURRENT_CANVAS_KEY, CURRENT_ID, CURRENT_IS_HTML, CURRENT_MESSAGE,
     canvas::CanvasKey, show_save_toast,
     viewer::{self, ReportOpen, host_action},
 };
@@ -35,9 +35,7 @@ pub(crate) enum ExternalOpenAction {
     OpenHtmlInBrowser {
         artifact_id: String,
     },
-    OpenCachedFile {
-        path: PathBuf,
-    },
+    OpenPreview,
     OpenHostArtifact {
         artifact_id: String,
     },
@@ -53,7 +51,6 @@ pub(crate) struct ExternalOpenInput<'a> {
     pub artifact_type: Option<&'a str>,
     pub is_html: bool,
     pub browser: bool,
-    pub cached_path: Option<&'a Path>,
     pub mode: &'a str,
     pub content: &'a str,
 }
@@ -201,7 +198,7 @@ pub(super) struct StagedCopy {
 }
 
 impl StagedCopy {
-    fn write(
+    pub(super) fn write(
         root: &Path,
         owner: &str,
         id: &str,
@@ -220,7 +217,7 @@ impl StagedCopy {
     }
 
     // Publish only a complete, closed file, in one same-directory rename.
-    fn publish(self) -> Result<PathBuf, String> {
+    pub(super) fn publish(self) -> Result<PathBuf, String> {
         self.temporary
             .persist(&self.path)
             .map_err(|e| e.error.to_string())?;
@@ -243,16 +240,14 @@ pub(crate) fn resolve_external_open_action(input: &ExternalOpenInput<'_>) -> Ext
     if input.mode == "list" {
         return ExternalOpenAction::None;
     }
+    if matches!(input.mode, "pdf" | "image") {
+        return ExternalOpenAction::OpenPreview;
+    }
     if (input.is_html || input.browser || input.artifact_type == Some("html_form"))
         && !input.artifact_id.is_empty()
     {
         return ExternalOpenAction::OpenHtmlInBrowser {
             artifact_id: input.artifact_id.to_owned(),
-        };
-    }
-    if let Some(path) = input.cached_path.filter(|p| p.exists()) {
-        return ExternalOpenAction::OpenCachedFile {
-            path: path.to_path_buf(),
         };
     }
     if !input.artifact_id.is_empty()
@@ -276,7 +271,7 @@ pub(crate) fn resolve_external_open_action(input: &ExternalOpenInput<'_>) -> Ext
     ExternalOpenAction::None
 }
 
-fn unavailable(window: &AppWindow) {
+pub(super) fn unavailable(window: &AppWindow) {
     // i18n: Artifact panel, the displayed page is no longer available
     show_save_toast(window, &clarp_core::tr!("Could not open this artifact"));
 }
@@ -502,13 +497,11 @@ pub fn open_external(app: &App, window: &AppWindow) {
             .then(|| engine.artifact_row(&artifact_id))
             .flatten();
         let field = |key: &str| artifact.as_ref()?.get(key).and_then(Value::as_str);
-        let cached_path = CURRENT_EXTERNAL_PATH.with_borrow(Clone::clone);
         let action = resolve_external_open_action(&ExternalOpenInput {
             artifact_id: &artifact_id,
             artifact_type: field("type"),
             is_html: copy.is_html,
             browser: bridge.get_browser(),
-            cached_path: cached_path.as_deref(),
             mode: &copy.mode,
             content: &copy.content,
         });
@@ -523,11 +516,7 @@ pub fn open_external(app: &App, window: &AppWindow) {
         ExternalOpenAction::OpenHtmlInBrowser { artifact_id } => {
             open_host_page(app, window, &artifact_id);
         }
-        ExternalOpenAction::OpenCachedFile { path } => {
-            if let Err(err) = crate::platform::opener::open_path(&path) {
-                eprintln!("clarp-slint: could not open cached artifact externally: {err}");
-            }
-        }
+        ExternalOpenAction::OpenPreview => super::pdf::open_external(app, window),
         ExternalOpenAction::OpenHostArtifact { artifact_id } => {
             crate::artifacts_view::open_artifact_externally(app, &artifact_id);
         }
