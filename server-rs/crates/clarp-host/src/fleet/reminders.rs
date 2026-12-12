@@ -16,7 +16,7 @@ pub(super) const KEPT: crate::kept::Kind = crate::kept::Kind::table(
 
 #[derive(Default)]
 pub(super) struct Reminders {
-    pending: HashMap<String, (Reminder, tokio::task::AbortHandle)>,
+    pending: HashMap<String, (Reminder, Option<tokio::task::AbortHandle>)>,
 }
 
 impl Reminders {
@@ -34,7 +34,7 @@ impl Reminders {
             let timer = works.pusher.arm(
                 &works.runtime,
                 key.clone(),
-                reminder.due_ms,
+                &reminder,
                 works.clock.now_ms(),
                 agent,
             );
@@ -61,7 +61,7 @@ impl Reminders {
 
     pub(super) fn read(&mut self, cancelled: Vec<String>) {
         for key in cancelled {
-            if let Some((_, timer)) = self.pending.remove(&key) {
+            if let Some((_, Some(timer))) = self.pending.remove(&key) {
                 timer.abort();
             }
         }
@@ -74,8 +74,16 @@ impl FleetHandle {
         reminder: Reminder,
         order: Order,
     ) -> Result<(), Unavailable> {
+        self.defer_decisions(vec![reminder], order).await
+    }
+
+    pub(crate) async fn defer_decisions(
+        &self,
+        reminders: Vec<Reminder>,
+        order: Order,
+    ) -> Result<(), Unavailable> {
         self.ask(|answer| Ask::DeferDecision {
-            reminder,
+            reminders,
             order,
             answer,
         })
@@ -88,29 +96,46 @@ impl FleetHandle {
 }
 
 impl Fleet {
-    pub(super) fn defer_decision(
+    /// Publish the keys only after the whole delivery list is durable.
+    /// A read and this insert run on the same writer. A send that had
+    /// already begun before the read cannot put the reminder back.
+    pub(super) fn defer_decisions(
         &mut self,
-        reminder: Reminder,
+        reminders: Vec<Reminder>,
         order: Order,
     ) -> Result<(), Unavailable> {
-        if self
-            .cursors
-            .get(&reminder.agent_id)
-            .is_some_and(|row| row.opened_since(order))
-        {
+        let mut writes = Vec::with_capacity(reminders.len());
+        let mut accepted = Vec::with_capacity(reminders.len());
+        for reminder in reminders {
+            if self
+                .cursors
+                .get(&reminder.agent_id)
+                .is_some_and(|row| row.opened_since(order))
+            {
+                continue;
+            }
+            let key = crate::ids::hex(16);
+            let bytes =
+                serde_json::to_vec(&reminder).map_err(|e| Unavailable::new(e.to_string()))?;
+            writes.push((TABLE.to_owned(), key.clone(), Some(bytes)));
+            accepted.push((key, reminder));
+        }
+        if writes.is_empty() {
             return Ok(());
         }
-        let key = crate::ids::hex(16);
-        let bytes = serde_json::to_vec(&reminder).map_err(|e| Unavailable::new(e.to_string()))?;
         self.store
-            .put(TABLE, &key, &bytes)
+            .put_together(&writes)
             .map_err(|e| Unavailable::new(e.to_string()))?;
-        let due = reminder.due_ms;
-        let timer =
-            self.works
-                .pusher
-                .arm(&self.works.runtime, key.clone(), due, self.now_ms(), None);
-        self.reminders.pending.insert(key, (reminder, timer));
+        for (key, reminder) in accepted {
+            let timer = self.works.pusher.arm(
+                &self.works.runtime,
+                key.clone(),
+                &reminder,
+                self.now_ms(),
+                None,
+            );
+            self.reminders.pending.insert(key, (reminder, timer));
+        }
         Ok(())
     }
 

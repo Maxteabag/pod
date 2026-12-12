@@ -100,7 +100,7 @@ pub(super) enum Ask {
         answer: Answer<bool>,
     },
     DeferDecision {
-        reminder: crate::pusher::Reminder,
+        reminders: Vec<crate::pusher::Reminder>,
         order: crate::pusher::Order,
         answer: Answer<()>,
     },

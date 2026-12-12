@@ -55,6 +55,8 @@ class Handler(BaseHTTPRequestHandler):
         status, wait = rules.popleft() if rules else (200, None)
         self.server.calls.record((time.monotonic(), token, data, status))
         if status == 0:
+            if isinstance(wait, threading.Event):
+                require(wait.wait(30), "FCM response held beyond restart")
             # The peer accepted a complete frame but lost the acknowledgement.
             self.close_connection = True
         elif status == 200:
@@ -195,3 +197,40 @@ def compare(host, relay, keys, fcm, baseline):
             time.sleep(.05)
         emit("android-recovery", early_silent_read=True, cancelled_retries=1,
              refreshed_credentials=1, removed_dead_tokens=1)
+
+def queued_decisions(binary, root, owner, relay, baseline):
+    """A blocked Android chat lane must keep its later question durable."""
+    from unread_push_loopback import launch
+    from unread_push_delays import ask, expected_alert
+    release = threading.Event()
+    with Fcm(relay) as fcm:
+        token = "fixture-android-phone-001"
+        try:
+            with launch(binary, root, owner, relay) as host:
+                _, phone, android = [Client(host.port, host.pair(n)) for n in ("Desktop", "Phone", "Android")]
+                apple = grant(relay, "aa"*32, 1)
+                phone.register("aa"*32, apple)
+                fcm.register(android, token)
+                session = host.request("/agents", {"backend": "scripted", "name": "Holly"})["session"]
+                fcm.configure(token, "needs_you", (0, release))
+                first = ask(host, session, "held-android")
+                fcm.wait(token, {"notification_id": "decision-"+first}, 0)
+                expected_alert(relay, apple, first, 20)
+                second = ask(host, session, "queued-android")
+                expected_alert(relay, apple, second, 20)
+                require(not any(c[2].get("decision_id") == second for c in fcm.calls.events),
+                        "Android lane did not hold the later card")
+        finally:
+            release.set()
+        with launch(binary, root, owner, relay) as host:
+            if not baseline:
+                fcm.wait(token, {"notification_id": "decision-"+second})
+            marker = ask(host, session, "android-barrier")
+            expected_alert(relay, apple, marker, 40)
+            fcm.wait(token, {"notification_id": "decision-"+marker})
+            ids = [c[2].get("decision_id") for c in fcm.calls.events]
+            check(ids.count(first), 1, "unknown Android submission repeated")
+            emit("android-queue", unknown_attempts=ids.count(first), recovered=ids.count(second),
+                 apple_accepted=relay.check_unique())
+            if not baseline:
+                check(ids.count(second), 1, "queued decision after Android restart")

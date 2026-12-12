@@ -19,7 +19,7 @@ def withdraw(host, session, card):
     host.request("/decisions/" + card + "/withdraw", {"session": session})
 
 
-def wait_for_timer(root, relay, card, *, escalated):
+def wait_for_timer(root, relay, card, *, escalated, attempt=None):
     """Wait for the actual durable commit before killing the Host."""
     path = root / "data" / "fleet.db"
     with contextlib.closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
@@ -29,6 +29,8 @@ def wait_for_timer(root, relay, card, *, escalated):
             for value, in rows:
                 row = json.loads(value)
                 if row["decision_id"] != card or row["escalated"] != escalated:
+                    continue
+                if attempt is not None and row["target"]["attempt"] != attempt:
                     continue
                 require(not any(k.encode() in value or t.encode() in value for k, t in relay.grants.items()),
                         "timer contains a grant or phone token")
@@ -51,7 +53,7 @@ def arm_reminders(host, root, relay, target, keys, session, second, provider_bac
         started = time.monotonic()
         card = ask(host, where, "provider")
         relay.accepted_for(target, "decision_id", card)
-        row = wait_for_timer(root, relay, card, escalated=False)
+        row = wait_for_timer(root, relay, card, escalated=False, attempt=1)
         check(row["target"]["attempt"], 1, "first provider retry")
         provider = (started, where, card)
         emit("provider-wait", committed=True, minimum_s=900)
@@ -132,3 +134,52 @@ def check_reminders(host, relay, target, reminders, session, second):
         require(calls[-1][0] - calls[1][0] >= 899.9, "provider retry too early")
         withdraw(host, where, card)
         emit("provider-backoff", refusals=1, accepted=2, elapsed_s=round(elapsed, 2))
+
+
+def queued_decisions(binary, root, owner, relay, baseline):
+    """Kill a Host while one recipient's response blocks three unattempted sends."""
+    from unread_push_loopback import launch
+    release = threading.Event()
+    try:
+        with launch(binary, root, owner, relay) as host:
+            desktop, first, second = [Client(host.port, host.pair(n)) for n in ("Desktop", "Phone", "Tablet")]
+            left, right = grant(relay, "aa"*32, 8), grant(relay, "bb"*32, 9)
+            for client, key in [(first, left), (second, right)]:
+                client.register(relay.grants[key], key)
+                relay.configure(key, "needs_you", (0, None, "", release))
+            session = host.request("/agents", {"backend": "scripted", "name": "Holly"})["session"]
+            card = ask(host, session, "in-flight")
+            _, recipient, _, _, _ = relay.requests.wait(
+                lambda r: r[2]["payload"].get("decision_id") == card, "unacknowledged submission")
+            next_card = ask(host, session, "queued")
+            # The sender is blocked until after the crash. These requests
+            # have been accepted by the HTTP API and have never been handed off.
+            path = root / "data" / "fleet.db"
+            with contextlib.closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+                pending = [json.loads(row[0]) for row in db.execute(
+                    "SELECT value FROM kv WHERE tbl = 'push-reminder'")]
+            require(not any(r[2]["payload"].get("decision_id") == next_card for r in relay.requests.events),
+                    "second card was submitted before the crash")
+            check(desktop.row(session)["agent_id"], host.row(session)["agent_id"], "paired reader identity")
+    finally:
+        relay.responses.clear()
+        release.set()
+    with launch(binary, root, owner, relay) as host:
+        other = right if recipient == left else left
+        if not baseline:
+            check(len(pending), 3, "unattempted recipients at crash")
+            check(sum(r["decision_id"] == card for r in pending), 1, "remaining first card")
+            check(sum(r["decision_id"] == next_card for r in pending), 2, "entire queued card")
+            for target, item in [(other, card), (left, next_card), (right, next_card)]:
+                expected_alert(relay, target, item, 40)
+        # Both phones accept a new decision, proving the sender recovered.
+        marker = ask(host, session, "barrier")
+        for target in (left, right):
+            expected_alert(relay, target, marker, 40)
+        hits = [row for row in relay.requests.events if row[2]["payload"].get("decision_id") in (card, next_card)]
+        recovered = sum(r[3] == 200 and r[4] == 200 for r in hits)
+        unknown_attempts = sum(r[1] == recipient and r[2]["payload"].get("decision_id") == card for r in hits)
+        emit("decision-queue", committed=len(pending), recovered=recovered, unknown_attempts=unknown_attempts)
+        if not baseline:
+            check((recovered, unknown_attempts), (3, 1), "recover unsent work only")
+        relay.check_unique()

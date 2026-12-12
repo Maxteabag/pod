@@ -1,4 +1,4 @@
-//! A decision held for the desk or refused before delivery can outlive
+//! A queued decision, desk hold or confirmed delivery refusal can outlive
 //! the Host. No user text, device token or authorization grant is stored.
 
 use super::{Dispatch, ESCALATE_AFTER, Job, Order, Pusher, Requested, Works, retry, waits};
@@ -51,7 +51,9 @@ impl Reminder {
         }
         let body = artifact.public(&member.record.persona, &view.books.goals, now);
         let (_, mut asked) = crate::library::decision_notice(&directory, &body, now)?;
-        asked.order = order;
+        // In this process use the exact boundary the desktop saw on SSE.
+        // On recovery, old and new process orders are incomparable.
+        asked.order = self.issued.in_this_process().unwrap_or(order);
         asked.escalated = self.escalated;
         let job = Job::Request(asked);
         Some(match self.target {
@@ -62,55 +64,81 @@ impl Reminder {
 }
 
 impl Pusher {
-    /// Persist a desk hold before acknowledging the question to the caller.
-    pub(crate) async fn offer_decision(&self, app: &App, asked: Requested) {
+    /// Save each still-unattempted target before acknowledging the question.
+    /// A blocked first phone must not make a later phone or question vanish
+    /// on restart. No provider call is made on the request's thread.
+    pub(crate) async fn offer_decision(&self, app: &App, mut asked: Requested) {
         let directory = app.fleet.directory();
         let now = app.clock.now_ms();
         let at_desk = app
             .desks
             .lock()
             .is_ok_and(|d| d.active(now, &|id| directory.can_receive(id)));
-        if at_desk
-            && directory
-                .push
-                .active()
-                .any(|row| directory.can_receive(&row.principal))
-        {
-            let reminder = Reminder::new(&asked, now, ESCALATE_AFTER, None);
-            match app.fleet.defer_decision(reminder, asked.order).await {
-                Ok(()) => return,
-                Err(why) => app.fleet.unkept("push-reminder", &why.0),
-            }
+        let wait = if at_desk {
+            ESCALATE_AFTER
+        } else {
+            Duration::ZERO
+        };
+        asked.escalated = at_desk;
+        let pending: Vec<_> = directory
+            .push
+            .active()
+            .filter(|row| directory.can_receive(&row.principal))
+            .map(|row| Reminder::new(&asked, now, wait, Some(retry::Ticket::new(row, 0))))
+            .collect();
+        if pending.is_empty() {
+            return;
         }
-        self.requested(asked);
+        if let Err(why) = app.fleet.defer_decisions(pending, asked.order).await {
+            app.fleet.unkept("push-reminder", &why.0);
+            // Keep the ordinary in-memory fallback and its desk policy.
+            asked.escalated = false;
+            self.requested(asked);
+        }
     }
 
     pub(crate) fn arm(
         &self,
         runtime: &tokio::runtime::Handle,
         key: String,
-        due_ms: i64,
+        reminder: &Reminder,
         now_ms: i64,
         opening: Option<crate::agent::AgentHandle>,
-    ) -> tokio::task::AbortHandle {
+    ) -> Option<tokio::task::AbortHandle> {
+        let due_ms = reminder.due_ms;
+        let dispatch = if reminder.target.as_ref().is_some_and(retry::Ticket::android) {
+            Dispatch::AndroidDue {
+                key,
+                agent_id: reminder.agent_id.clone(),
+            }
+        } else {
+            Dispatch::Due(key)
+        };
+        if due_ms <= now_ms && opening.is_none() {
+            // Preserve recipient order when queuing an immediate decision.
+            let _ = self.tx.send(dispatch);
+            return None;
+        }
         let tx = self.tx.clone();
         let delay =
             Duration::from_millis(u64::try_from(due_ms.saturating_sub(now_ms)).unwrap_or(0));
-        runtime
-            .spawn(async move {
-                tokio::time::sleep(delay).await;
-                if let Some(agent) = opening {
-                    // An archived agent starts with empty books after a restart.
-                    // Hydrate only a due reminder through a read-only actor request.
-                    // Neither restore the chat nor claim the timer before it opens.
-                    if agent.is_dormant() && agent.books_if_loaded().is_none() {
-                        let _ = agent.shown().await;
+        Some(
+            runtime
+                .spawn(async move {
+                    tokio::time::sleep(delay).await;
+                    if let Some(agent) = opening {
+                        // An archived agent starts with empty books after a restart.
+                        // Hydrate only a due reminder through a read-only actor request.
+                        // Neither restore the chat nor claim the timer before it opens.
+                        if agent.is_dormant() && agent.books_if_loaded().is_none() {
+                            let _ = agent.shown().await;
+                        }
+                        agent.opened().await;
                     }
-                    agent.opened().await;
-                }
-                let _ = tx.send(Dispatch::Due(key));
-            })
-            .abort_handle()
+                    let _ = tx.send(dispatch);
+                })
+                .abort_handle(),
+        )
     }
 }
 
