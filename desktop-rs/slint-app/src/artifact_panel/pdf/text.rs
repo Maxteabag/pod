@@ -4,14 +4,18 @@ use std::fs::File;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak, mpsc};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 
 use clarp_core::text::ReportFind;
 
 use super::{ACTIVE, Kind, LocalFile, MAX_INLINE_PDF_PAGES, Ticket};
 
+#[cfg(windows)]
+mod windows;
+
 const MAX_TEXT: usize = 2 * 1024 * 1024;
+const EXTRACT_TIMEOUT: Duration = Duration::from_secs(8);
 
 enum Cache {
     Unread,
@@ -137,7 +141,7 @@ fn extract(file: &LocalFile, count: usize, retired: impl Fn() -> bool) -> Option
         return None;
     }
     // A renderer wrapper can return while a descendant still holds
-    // stdout. Use a stream that the supervisor can shut down on timeout.
+    // stdout. On Unix the supervisor can shut down the reader on timeout.
     #[cfg(unix)]
     let (reader, writer) = std::os::unix::net::UnixStream::pair().ok()?;
     #[cfg(unix)]
@@ -156,8 +160,15 @@ fn extract(file: &LocalFile, count: usize, retired: impl Fn() -> bool) -> Option
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let start = Instant::now();
+    #[cfg(windows)]
+    return windows::collect(&mut child, count, retired, EXTRACT_TIMEOUT)
+        .filter(|_| unchanged(snapshot, &input));
+
+    #[cfg(not(windows))]
     std::thread::scope(|scope| {
+        use std::sync::mpsc;
+
+        let start = std::time::Instant::now();
         // Supervise the process even while a silent child blocks the pipe.
         let (send, receive) = mpsc::sync_channel(1);
         #[cfg(not(unix))]
@@ -168,7 +179,7 @@ fn extract(file: &LocalFile, count: usize, retired: impl Fn() -> bool) -> Option
             }
         });
         let mut pages = None;
-        while !retired() && start.elapsed() < Duration::from_secs(8) {
+        while !retired() && start.elapsed() < EXTRACT_TIMEOUT {
             if pages.is_none() {
                 match receive.recv_timeout(Duration::from_millis(15)) {
                     Ok(text) => pages = Some(text),
