@@ -244,6 +244,11 @@ pub(in crate::e2e) fn scroll_check(out: String) {
                     }
                     return false;
                 }
+                // The final notch can land at the edge before the list
+                // reports a settled scroll. Let it finish without new input.
+                if report().at_end && !report().follows {
+                    return false;
+                }
                 let (visible, numbers) = last_row_visible();
                 check(visible && report().at_end, &format!("wheeling down reaches the end (at end {}, offset {}): {numbers}", report().at_end, report().offset));
                 check(report().follows, "reaching the end by wheel follows again");
@@ -288,11 +293,16 @@ pub(in crate::e2e) fn scroll_check(out: String) {
                 st.since = None;
                 st.step += 1;
                 let next = st.step;
-                if next <= streams {
+                // Include another code block and paragraph. At a wide
+                // measure five updates can still fit in a single viewport.
+                if next <= streams + 2 {
                     upsert("scroll", json!([{"id": "stream-2", "role": "assistant", "text": streamed(next - 1)}]));
                     return false;
                 }
-                check(st.still == 1, &format!("a reply {:.0}px tall in a {:.0}px view stops being followed at its first line", row_height("stream-2"), { let g = geometry(); g.bottom - g.top }));
+                let g = geometry();
+                let height = row_height("stream-2");
+                let viewport = g.bottom - g.top;
+                check(height > viewport && st.still == 1, &format!("a reply {height:.0}px tall in a {viewport:.0}px view stops being followed at its first line"));
                 shot(&out4, "scroll-03-stopped-at-first-line");
                 st.step = 0;
                 st.still = 0;
