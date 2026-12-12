@@ -222,6 +222,8 @@ pub struct State {
     pub duration: f64,
     pub volume: f64,
     pub muted: bool,
+    pub seeking: bool,
+    pub speed: f64,
     pub failed: Option<String>,
 }
 
@@ -380,7 +382,7 @@ impl Player {
             // i18n: video player error: the video drawing did not start
             return Err(fail(&clarp_core::tr!("Couldn't start the video renderer"), code));
         }
-        for (id, name, format) in [(1, "pause", FORMAT_FLAG), (2, "time-pos", FORMAT_DOUBLE), (3, "duration", FORMAT_DOUBLE), (4, "paused-for-cache", FORMAT_FLAG), (5, "volume", FORMAT_DOUBLE), (6, "mute", FORMAT_FLAG), (7, "eof-reached", FORMAT_FLAG), (8, "seeking", FORMAT_FLAG)] {
+        for (id, name, format) in [(1, "pause", FORMAT_FLAG), (2, "time-pos", FORMAT_DOUBLE), (3, "duration", FORMAT_DOUBLE), (4, "paused-for-cache", FORMAT_FLAG), (5, "volume", FORMAT_DOUBLE), (6, "mute", FORMAT_FLAG), (7, "eof-reached", FORMAT_FLAG), (8, "seeking", FORMAT_FLAG), (9, "speed", FORMAT_DOUBLE)] {
             let n = CString::new(name).expect("property");
             // SAFETY: an initialized handle.
             unsafe { (lib.observe_property)(mpv, id, n.as_ptr(), format) };
@@ -489,6 +491,16 @@ impl Player {
         self.command(&[seek.as_c_str(), to.as_c_str(), absolute.as_c_str()]);
     }
 
+    /// A scrubbing preview can use the nearest keyframe. Release still uses seek_to.
+    pub fn preview_at(&self, seconds: f64) {
+        let Ok(to) = CString::new(format!("{:.3}", seconds.max(0.0))) else { return };
+        self.command(&[c"seek", to.as_c_str(), c"absolute+keyframes"]);
+    }
+
+    pub fn set_speed(&self, rate: f64) {
+        self.set_double("speed", rate);
+    }
+
     pub fn set_volume(&self, volume: f64) {
         self.set_double("volume", volume.clamp(0.0, 100.0));
     }
@@ -589,7 +601,7 @@ fn render_loop(lib: &'static Lib, render: Ptr, wake: &Wake, stopping: &AtomicBoo
 }
 
 fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, deliver: &(dyn Fn(Update) + Send + Sync)) {
-    let mut state = State { paused: true, volume: 100.0, ..State::default() };
+    let mut state = State { paused: true, volume: 100.0, speed: 1.0, ..State::default() };
     let mut sent = state.clone();
     let mut last_sent = Instant::now() - Duration::from_secs(1);
     while !stopping.load(Ordering::SeqCst) {
@@ -625,6 +637,8 @@ fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, deliver: &(dyn
                     5 => state.volume = double().unwrap_or(state.volume),
                     6 => state.muted = flag().unwrap_or(state.muted),
                     7 => state.ended = flag().unwrap_or(false),
+                    8 => state.seeking = flag().unwrap_or(false),
+                    9 => state.speed = double().unwrap_or(state.speed),
                     _ => {}
                 }
             }
@@ -632,7 +646,7 @@ fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, deliver: &(dyn
         }
         // Position alone goes out ten times a second; anything else at once.
         let only_moved = State { position: sent.position, ..state.clone() } == sent;
-        if state != sent && (!only_moved || last_sent.elapsed() >= Duration::from_millis(100)) {
+        if state != sent && (!only_moved || state.paused || last_sent.elapsed() >= Duration::from_millis(100)) {
             deliver(Update::State(state.clone()));
             sent = state.clone();
             last_sent = Instant::now();

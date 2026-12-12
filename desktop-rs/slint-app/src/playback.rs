@@ -12,11 +12,14 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use clarp_core::video_checkpoint::VideoCheckpointStore;
+use checkpoints::with_checkpoints;
 use slint::{ComponentHandle, SharedString};
 
 use crate::platform::{self, mpv};
 use crate::{AppWindow, PlaybackBridge};
+
+mod checkpoints;
+mod controls;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -60,6 +63,8 @@ struct Playing {
     length: f64,
     video: Option<mpv::Player>,
     state: mpv::State,
+    drag: Option<controls::Drag>,
+    rate: f64,
     /// Last position flushed to disk for this video (seconds).
     last_persisted_pos: f64,
     /// Tells this item's late updates from a newer one's.
@@ -73,22 +78,10 @@ struct Playing {
 thread_local! {
     static NOW: RefCell<Option<Playing>> = const { RefCell::new(None) };
     static GENERATION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    static CHECKPOINTS: RefCell<Option<VideoCheckpointStore>> = const { RefCell::new(None) };
 }
 
 fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
-}
-
-fn with_checkpoints<R>(act: impl FnOnce(&mut VideoCheckpointStore) -> R) -> R {
-    CHECKPOINTS.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        let store = slot.get_or_insert_with(|| match VideoCheckpointStore::default_path() {
-            Some(path) => VideoCheckpointStore::load_or_create(path),
-            None => VideoCheckpointStore::in_memory(),
-        });
-        act(store)
-    })
 }
 
 /// Persisted resume position (seconds) for a video key, if any.
@@ -100,6 +93,7 @@ pub fn saved_position(key: &str) -> Option<f64> {
 pub fn install(window: &AppWindow) {
     let bridge = window.global::<PlaybackBridge>();
     bridge.on_toggle(toggle);
+    controls::install(&bridge);
     bridge.on_seek_to(|seconds| seek_to(f64::from(seconds)));
     bridge.on_seek_by(|seconds| seek_by(f64::from(seconds)));
     bridge.on_toggle_mute(toggle_mute);
@@ -174,6 +168,8 @@ pub fn open(app: &crate::App, request: Request) {
     bridge.set_duration(length as f32);
     bridge.set_message(SharedString::new());
     bridge.set_has_volume(false);
+    bridge.set_rate(1.0);
+    bridge.set_item_generation(generation as i32);
     bridge.set_fullscreen(false);
     // Only the Host's own media plays.
     let path = request.path.trim().to_owned();
@@ -185,7 +181,9 @@ pub fn open(app: &crate::App, request: Request) {
         path: path.clone(),
         length,
         video: None,
-        state: mpv::State { paused: true, volume: 100.0, position: resume_at.unwrap_or(0.0), ..mpv::State::default() },
+        drag: None,
+        rate: 1.0,
+        state: mpv::State { paused: true, speed: 1.0, volume: 100.0, position: resume_at.unwrap_or(0.0), ..mpv::State::default() },
         last_persisted_pos: resume_at.unwrap_or(0.0),
         generation,
         ticker: None,
@@ -245,6 +243,7 @@ pub fn open(app: &crate::App, request: Request) {
         }
     }
     let rodio = playing.ticker.is_some();
+    bridge.set_has_rate(playing.video.is_some() || rodio);
     NOW.with(|now| *now.borrow_mut() = Some(playing));
     refresh_overlays(app);
     if rodio {
@@ -259,10 +258,10 @@ pub fn close() {
     if playing.kind == Kind::Video {
         let duration = if playing.state.duration > 0.0 { playing.state.duration } else { playing.length };
         with_checkpoints(|store| {
-            let changed = if playing.state.ended {
+            let changed = if playing.state.ended && playing.drag.is_none() {
                 store.clear(&playing.artifact)
             } else {
-                store.record(&playing.artifact, playing.state.position, duration, now_ms())
+                store.record(&playing.artifact, controls::closing_position(&playing), duration, now_ms())
             };
             if changed {
                 store.persist();
@@ -280,6 +279,7 @@ pub fn close() {
         }
         bridge.set_fullscreen(false);
         bridge.set_kind(SharedString::new());
+        bridge.set_has_rate(false);
         bridge.set_frame(slint::Image::default());
         bridge.set_has_frame(false);
         bridge.set_playing(false);
@@ -311,6 +311,7 @@ pub fn key_pressed(key: &str, shift: bool) -> bool {
         "j" | "J" => seek_by(-JUMP),
         "l" | "L" => seek_by(JUMP),
         "m" | "M" if sound => toggle_mute(),
+        "s" | "S" => return controls::cycle_rate(),
         "f" | "F" if video => toggle_fullscreen(),
         _ if is(Key::LeftArrow) => seek_by(if shift { -LONG_STEP } else { -STEP }),
         _ if is(Key::RightArrow) => seek_by(if shift { LONG_STEP } else { STEP }),
@@ -325,6 +326,7 @@ pub fn key_pressed(key: &str, shift: bool) -> bool {
 
 /// Play or pause.
 pub fn toggle() {
+    if controls::toggle_during_drag() { return; }
     let Some((rodio, artifact, path)) = NOW.with(|now| now.borrow().as_ref().map(|p| (p.ticker.is_some(), p.artifact.clone(), p.path.clone()))) else { return };
     match rodio {
         false => {
@@ -344,10 +346,19 @@ pub fn toggle() {
             }
         }
         true => {
-            platform::audio::with(|audio| audio.toggle_media(&artifact, &path));
+            let rate = NOW.with(|now| now.borrow().as_ref().map_or(1.0, |p| p.rate));
+            platform::audio::with(|audio| {
+                audio.toggle_media(&artifact, &path);
+                audio.set_media_rate(&artifact, rate);
+            });
             follow_audio();
         }
     }
+}
+
+#[cfg(feature = "e2e")]
+pub fn observed_rate() -> Option<f64> {
+    NOW.with(|now| now.borrow().as_ref().map(|p| p.state.speed))
 }
 
 /// Moves to `seconds` from the start (the end for anything past it).
@@ -370,10 +381,9 @@ pub fn seek_to(seconds: f64) {
             Some(video) => video.seek_to(to),
             None if playing.ticker.is_none() => {}
             None => {
-                let at = audio_position(&playing.artifact).unwrap_or(0.0);
-                let delta = (to - at).round() as i64;
-                let length = (length > 0.0).then(|| Duration::from_secs_f64(length));
-                platform::audio::with(|audio| audio.seek_media(&playing.artifact, delta, length));
+                if let Ok(target) = Duration::try_from_secs_f64(to) {
+                    platform::audio::with(|audio| audio.seek_media_to(&playing.artifact, target));
+                }
             }
         }
     });
@@ -511,7 +521,7 @@ fn take_state(generation: u64, state: mpv::State) {
         let was_paused = playing.state.paused;
         playing.state = state.clone();
         let duration = if state.duration > 0.0 { state.duration } else { playing.length };
-        if playing.kind == Kind::Video && state.loaded {
+        if playing.kind == Kind::Video && state.loaded && !state.seeking && playing.drag.is_none() {
             if state.ended {
                 playing.last_persisted_pos = 0.0;
                 with_checkpoints(|store| {
@@ -542,6 +552,7 @@ fn take_state(generation: u64, state: mpv::State) {
     bridge.set_duration((if state.duration > 0.0 { state.duration } else { length }) as f32);
     bridge.set_volume(state.volume as f32);
     bridge.set_muted(state.muted);
+    bridge.set_rate(state.speed as f32);
     bridge.set_message(state.failed.unwrap_or_default().into());
 }
 
