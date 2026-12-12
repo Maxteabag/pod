@@ -50,6 +50,7 @@ export global PlaybackBridge {
     callback toggle-mute();
     callback set-volume(float);
     callback toggle-fullscreen();
+    callback toggle-floating();
     callback silence-audio-queue();
     // The picture's surface in physical pixels.
     callback surface-resized(int, int);
@@ -152,10 +153,11 @@ component Track inherits Rectangle {
 // The player: the picture (or, for audio, its title), and below it play or
 // pause, the time to seek along, sound and fullscreen. Space plays and
 // pauses, ←/→ seek 5 s (Shift 30 s), J/L 10 s, Home/End, ↑/↓ volume,
-// M mute, S playback speed, F fullscreen; Escape leaves fullscreen, else closes the viewer.
+// M mute, S playback speed, P floating player, F fullscreen; Escape leaves fullscreen, else closes the viewer.
 export component MediaPlayer inherits Rectangle {
     // The instance that covers the window in fullscreen (app.slint).
     in property <bool> fills-window;
+    in property <bool> floating;
     in property <bool> reduced-motion;
     public function focus-keys() { keys.focus(); }
     property <bool> video: PlaybackBridge.kind == "video";
@@ -451,7 +453,7 @@ export component MediaPlayer inherits Rectangle {
                         : @tr("Mute (M)");
                     clicked => { root.focus-keys(); PlaybackBridge.toggle-mute(); }
                 }
-                if PlaybackBridge.has-volume: Track {
+                if PlaybackBridge.has-volume && root.width >= 490px: Track {
                     y: (parent.height - self.height) / 2;
                     width: Math.clamp(root.width - 360px, 32px, 72px);
                     // i18n: media player, accessibility label of the volume slider (noun)
@@ -459,6 +461,16 @@ export component MediaPlayer inherits Rectangle {
                     value: PlaybackBridge.muted ? 0 : PlaybackBridge.volume;
                     maximum: 100;
                     moved(to) => { root.focus-keys(); PlaybackBridge.set-volume(to); }
+                }
+                if PlaybackBridge.has-rate: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.floating ? @image-url("icons/dock-player.svg") : @image-url("icons/float-player.svg");
+                    tip: root.floating
+                        // i18n: media player, move playback back to the main window. P is the key.
+                        ? @tr("Return to player (P)")
+                        // i18n: media player, open an always-on-top window. P is the key.
+                        : @tr("Float player (P)");
+                    clicked => { PlaybackBridge.toggle-floating(); }
                 }
                 if root.video: IconButton {
                     y: (parent.height - self.height) / 2;
@@ -473,4 +485,21 @@ export component MediaPlayer inherits Rectangle {
             }
         }
     }
+}
+
+
+// Both windows use the same controls and the same current playback owner.
+export component FloatingPlayer inherits Window {
+    title: PlaybackBridge.title;
+    always-on-top: true;
+    min-width: 350px;
+    min-height: 160px;
+    preferred-width: 444px;
+    preferred-height: PlaybackBridge.kind == "audio" ? 176px : 290px;
+    background: #000;
+    player := MediaPlayer {
+        floating: true;
+        fills-window: PlaybackBridge.fullscreen;
+    }
+    init => { player.focus-keys(); }
 }

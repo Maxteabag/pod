@@ -5,3 +5,15 @@ msgstr "播放速度"
 #. Media player. S cycles the playback rate. {} is the current speed.
 msgid "Playback speed {} (S)"
 msgstr "播放速度 {} (S)"
+
+#. Media player. Switch between the main and floating windows. P is the key.
+msgid "Float player"
+msgstr "悬浮播放"
+
+#. Media player. Switch between the main and floating windows. P is the key.
+msgid "Float player (P)"
+msgstr "悬浮播放 (P)"
+
+#. Media player. Switch between the main and floating windows. P is the key.
+msgid "Return to player (P)"
+msgstr "返回播放器 (P)"

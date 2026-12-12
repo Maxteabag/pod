@@ -30,7 +30,15 @@ thread_local! {
     static MEDIA_CLIENT: RefCell<Option<(String, String, clarp_net::ApiClient)>> = const { RefCell::new(None) };
 }
 
-/// Stop even a paused player and retire the old media client's caches.
+pub(super) fn matches(base: &str, token: &str) -> bool {
+    MEDIA_CLIENT.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .is_some_and(|(b, t, _)| b == base && t == token)
+    })
+}
+
+/// Retire the old media client's caches.
 pub(super) fn retire() {
     MEDIA_CLIENT.with(|slot| {
         if let Some((_, _, client)) = slot.borrow_mut().take() {
