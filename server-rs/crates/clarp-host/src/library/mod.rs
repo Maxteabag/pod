@@ -77,6 +77,7 @@ pub(crate) use cache::{
     ArtifactsCacheHint, ArtifactsCacheKey, BookWatch, cached_library_response,
     lookup_scoped_artifacts, parse_artifacts_cache_key, store_scoped_artifacts,
 };
+pub(crate) use decision_routes::KEPT as DECISION_OWNERS;
 pub(crate) use decision_routes::{asked_of, decide, decision_notice, request};
 pub(crate) use pages::shown;
 pub use port::{ArtifactsPort, routes_for};
