@@ -219,9 +219,17 @@ pub fn start(name: &str, out: String) {
         move || {
             let Some(w) = crate::window() else { return };
             let mut walk = state.borrow_mut();
+            // The event loop services timers before painting. A slow first
+            // layout can therefore leave the first tick with no frame to save.
+            let painted = headless::frames_drawn() != 0;
             if walk.start.elapsed() >= Duration::from_secs(45) {
-                walk.shot("timeout");
+                if painted {
+                    walk.shot("timeout");
+                }
                 panic!("first-run stage {} timed out", walk.stage);
+            }
+            if !painted {
+                return;
             }
             if if welcome {
                 walk.welcome(&w)
