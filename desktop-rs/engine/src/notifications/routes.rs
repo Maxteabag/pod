@@ -20,7 +20,33 @@ pub enum ClickState {
 struct Lookup {
     session: String,
     agent: String,
+    full_list: bool,
     result: Option<Result<Object, ()>>,
+}
+
+impl Lookup {
+    fn row<'a>(&self, reply: &'a Object) -> Option<&'a Object> {
+        let row = if self.full_list {
+            let mut matches = reply
+                .get("agents")?
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_object)
+                .filter(|r| {
+                    r.get("session").and_then(Value::as_str) == Some(self.session.as_str())
+                });
+            let first = matches.next()?;
+            if matches.next().is_some() {
+                return None;
+            }
+            first
+        } else {
+            reply
+        };
+        (row.get("session").and_then(Value::as_str) == Some(self.session.as_str())
+            && row.get("agent_id").and_then(Value::as_str) == Some(self.agent.as_str()))
+        .then_some(row)
+    }
 }
 
 #[derive(Default)]
@@ -42,8 +68,8 @@ impl Routes {
 }
 
 impl Engine {
-    /// The verified row only keeps an already open archive selection
-    /// alive. A later click always requires independent verification.
+    /// Keep the selected archive and a popup answer awaiting feedback
+    /// across list refreshes. Every subsequent click gets a fresh lookup.
     pub(crate) fn verified_route(&self, session: &str) -> Option<&Agent> {
         self.notifications.routes.verified.get(session)
     }
@@ -80,10 +106,27 @@ impl Engine {
     }
 
     pub(crate) fn prune_notification_routes(&mut self) {
+        let questions = &self.notifications.last_question;
+        let answers = &self.notifications.answers;
         self.notifications.routes.verified.retain(|session, row| {
-            session == &self.selected
-                && self.roster.find(session).is_none()
-                && (!row.archived || self.archived_count != Some(0))
+            let answering = questions
+                .get(session)
+                .is_some_and(|id| answers.contains_key(id));
+            if session != &self.selected && !answering {
+                return false;
+            }
+            if let Some(active) = self.roster.find(session) {
+                // An older, in-flight snapshot may still list this archived
+                // owner as active. The next one will omit the row entirely.
+                return row.archived && active.agent_id == row.agent_id;
+            }
+            match self.archived_count {
+                Some(count) => !row.archived || count > 0,
+                None => self
+                    .archived
+                    .find(session)
+                    .is_some_and(|a| a.agent_id == row.agent_id),
+            }
         });
     }
 
@@ -118,23 +161,21 @@ impl Engine {
         let Ok(id) = suffix.parse::<u64>() else {
             return;
         };
-        let confirmed = reply.filter(|row| self.notification_host_matches(row));
-        let Some(target) = self.notifications.routes.lookups.get_mut(&id) else {
+        let Some(target) = self.notifications.routes.lookups.get(&id) else {
             return;
         };
         if target.result.is_some() {
             return;
         }
-        target.result = Some(
-            confirmed
-                .filter(|row| {
-                    row.get("session").and_then(Value::as_str) == Some(target.session.as_str())
-                        && row.get("agent_id").and_then(Value::as_str)
-                            == Some(target.agent.as_str())
-                })
-                .cloned()
-                .ok_or(()),
-        );
+        let result = reply
+            .filter(|body| self.notification_host_matches(body))
+            .and_then(|body| target.row(body))
+            .filter(|row| self.notification_host_matches(row))
+            .cloned()
+            .ok_or(());
+        if let Some(target) = self.notifications.routes.lookups.get_mut(&id) {
+            target.result = Some(result);
+        }
     }
 
     pub fn check_notification_click(
@@ -164,7 +205,7 @@ impl Engine {
         {
             return Rejected;
         }
-        if !self.notifications.action_targets || !self.roster_rows.row {
+        if !self.notifications.action_targets {
             return if self.notification_target_matches(session, host, agent) {
                 Ready
             } else {
@@ -195,11 +236,12 @@ impl Engine {
             if conflicts {
                 return Rejected;
             }
-            if self.roster.find(session).is_none() {
-                routes
-                    .verified
-                    .insert(session.to_owned(), Agent::from_json(&row));
+            let current = Agent::from_json(&row);
+            if current.archived || self.roster.find(session).is_none() {
+                routes.verified.insert(session.to_owned(), current);
                 self.accept_verified_cursor(&row);
+            } else {
+                routes.verified.remove(session);
             }
             return Ready;
         }
@@ -208,20 +250,29 @@ impl Engine {
         }
         routes.next = routes.next.wrapping_add(1);
         let id = routes.next;
+        // Fixed routes take priority over the parameterized agent path.
+        // These are legal names, so check the complete, uncached roster.
+        let full_list =
+            !self.roster_rows.row || matches!(session, "snapshot" | "archived" | "import");
         routes.lookups.insert(
             id,
             Lookup {
                 session: session.to_owned(),
                 agent: agent.to_owned(),
+                full_list,
                 result: None,
             },
         );
-        let path = format!(
-            "/agents/{}",
-            clarp_core::endpoint::percent_encode_segment(session)
-        );
+        let path = if full_list {
+            crate::SNAPSHOT_PATH.to_owned()
+        } else {
+            format!(
+                "/agents/{}",
+                clarp_core::endpoint::percent_encode_segment(session)
+            )
+        };
         self.api
-            .get_with_timeout(&format!("{TAG}{id}"), &path, self.snapshot_timeout);
+            .get_fresh_with_timeout(&format!("{TAG}{id}"), &path, self.snapshot_timeout);
         CheckingOwner(generation, id)
     }
 }

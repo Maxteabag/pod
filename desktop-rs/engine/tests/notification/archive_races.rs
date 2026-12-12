@@ -131,8 +131,9 @@ fn answer_offscreen(deleted: bool) {
         d.changes
             .iter()
             .filter(|c| {
-                matches!(c,Change::Notification(p)
-        if p.notification.response_type=="answered" && p.notification.decision_id=="waiting")
+                matches!(c, Change::Notification(p)
+                    if p.notification.response_type == "answered"
+                        && p.notification.decision_id == "waiting")
             })
             .count()
     };
@@ -177,6 +178,58 @@ fn an_unselected_archived_answer_keeps_undo_through_same_host_catchup() {
 #[test]
 fn deleting_the_unselected_archived_owner_withdraws_undo() {
     answer_offscreen(true);
+}
+
+#[test]
+fn a_second_open_looks_up_its_owner_after_the_click_even_with_a_list_in_flight() {
+    let (host, mut d) = active_only("overlapping-archive-clicks");
+    for name in ["snapshot", "import"] {
+        host.control("/__control/add-agent", json!({"session":name}));
+    }
+    d.until("both fixed names active", |e| {
+        ["snapshot", "import"]
+            .iter()
+            .all(|s| e.roster().find(s).is_some())
+    });
+    let path = "/agents/snapshot";
+    host.control(RELEASE, json!({"path":path}));
+    let first = d
+        .engine
+        .check_notification_click("snapshot", HOME, "snapshot-id", None);
+    d.until("first click captured the active list", |_| {
+        host.requests("HELD", path).len() == 1
+    });
+    // The other device has archived the chat but the list nudge is delayed.
+    host.control(
+        "/__control/agent",
+        json!({
+            "session":"import","announce":false,"set":{"archived_at":1700000000}
+        }),
+    );
+    let second = d
+        .engine
+        .check_notification_click("import", HOME, "import-id", None);
+    d.until("the second click initiated a separate read", |_| {
+        host.requests("HELD", path).len() == 2
+    });
+    host.control(RELEASE, json!({}));
+    assert_eq!(
+        verify_click(&mut d, "snapshot", HOME, "snapshot-id", first),
+        ClickState::Ready
+    );
+    assert_eq!(
+        verify_click(&mut d, "import", HOME, "import-id", second),
+        ClickState::Ready
+    );
+    d.engine.select("import");
+    barrier(&mut d, &host);
+    assert_eq!(d.engine.archived_count(), 2);
+    assert!(d.engine.roster().find("import").is_none());
+    assert_eq!(d.engine.selected_session(), "import");
+    assert!(
+        d.engine
+            .notification_target_matches("import", HOME, "import-id")
+    );
 }
 
 #[test]

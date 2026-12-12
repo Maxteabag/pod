@@ -7,7 +7,7 @@ use serde_json::Value;
 use url::Url;
 
 use super::{
-    ApiClient, ApiReply, Body, JSON_ACCEPT, auth_headers_with_value, http_status_text,
+    ApiClient, ApiReply, Body, JSON_ACCEPT, JsonMode, auth_headers_with_value, http_status_text,
     queue_chip_error, request_error,
 };
 
@@ -22,7 +22,7 @@ impl ApiClient {
         mut cached_etag: Option<HeaderValue>,
         route: Option<&'static str>,
         timeout: Option<Duration>,
-        tag_only: bool,
+        mode: JsonMode,
     ) -> ApiReply {
         let mut retried_miss = false;
         loop {
@@ -46,9 +46,9 @@ impl ApiClient {
             };
             let status = response.status();
             let etag = response.headers().get(ETAG).cloned();
-            if status == StatusCode::NOT_MODIFIED {
+            if status == StatusCode::NOT_MODIFIED && mode != JsonMode::Fresh {
                 self.record_traffic(route, 0);
-                if tag_only {
+                if mode == JsonMode::TagOnly {
                     let _ = self.conditional_etags.lock().expect("etag lock").hit(cache_key, etag);
                     return ApiReply::NotModified { tag: tag.to_owned() };
                 }
@@ -84,8 +84,8 @@ impl ApiClient {
                 },
                 Ok(body) => match serde_json::from_slice::<Value>(&body) {
                     Ok(Value::Object(object)) => {
-                        if let Some(etag) = etag {
-                            if tag_only {
+                        if let Some(etag) = etag.filter(|_| mode != JsonMode::Fresh) {
+                            if mode == JsonMode::TagOnly {
                                 let size = etag.as_bytes().len();
                                 self.conditional_etags.lock().expect("etag lock").insert(
                                     cache_key.to_owned(),

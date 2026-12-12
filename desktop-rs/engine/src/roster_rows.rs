@@ -131,6 +131,23 @@ impl Engine {
     pub(crate) fn roster_event(&mut self, event: &Object) {
         self.invalidate_notification_route(event);
         if event.get("kind").and_then(Value::as_str) == Some("preview") {
+            // A hidden chat's preview can arrive before the snapshot that
+            // replaces its owner. Never put the new conversation ID on the
+            // old row, even briefly: it would authenticate the wrong log.
+            let Some(session) = event
+                .get("session")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            else {
+                return;
+            };
+            let id = event.get("agent_id").and_then(Value::as_str);
+            if (event.contains_key("agent_id") || self.accepts_cursor_events())
+                && !id.is_some_and(|id| self.row_owner(session) == Some(id))
+            {
+                self.request_snapshot();
+                return;
+            }
             // The chat list's row only (viewport.rs): never history, and a
             // snapshot on its way keeps what is newer by revision and time.
             self.preview_event(event);

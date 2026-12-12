@@ -1986,7 +1986,12 @@ class Handler(BaseHTTPRequestHandler):
                 if roster_rows["active_only"] and query.get("include_archived") == "false":
                     snapshot["agents"] = [a for a in agents if a.get("archived_at") is None]
                     snapshot["archived_count"] = len(agents) - len(snapshot["agents"])
-                return self.reply(200, snapshot)
+                    return self.reply(200, snapshot)
+                if url.path != notification_route or notification_release.is_set():
+                    return self.reply(200, snapshot)
+                captured = copy.deepcopy(snapshot)
+            # Another click can read a different list while this reply waits.
+            return self.notification_reply(200, captured)
         if url.path == "/agents/archived" and roster_rows["active_only"]:
             with state_lock:
                 page = [a for a in agents if a.get("archived_at") is not None]
@@ -2719,7 +2724,8 @@ class Handler(BaseHTTPRequestHandler):
                 for agent in agents:
                     if agent["session"] == body.get("session"):
                         agent.update(body.get("set", {}))
-            broadcast({"type": "agent-roster", "session": body.get("session"), "kind": "updated"})
+            if body.get("announce", True):
+                broadcast({"type": "agent-roster", "session": body.get("session"), "kind": "updated"})
             return self.reply(200, {"ok": True})
         if url.path == "/__control/rooms-gone":
             global rooms_gone
