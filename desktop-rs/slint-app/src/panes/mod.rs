@@ -176,7 +176,7 @@ pub struct PaneState {
     pub mention_dismissed: Option<usize>,
     /// One more than where the cursor goes with the next `draft_set`.
     draft_cursor: i32,
-    /// What `scroll_amount` counts: px (""), "pages" or a "row" to go to.
+    /// Pixels, pages, a row to go to or a reading row to preserve on reflow.
     scroll_kind: &'static str,
     view: PaneView,
     /// Each reply's artifact cards, updated in place: a card is never

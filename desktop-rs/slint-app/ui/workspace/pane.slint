@@ -130,6 +130,8 @@ export component Pane inherits Rectangle {
             root.scroll-request-seen = root.pane.scroll-request;
             if (root.pane.scroll-kind == "row") {
                 transcript.go-to-row(Math.round(root.pane.scroll-amount));
+            } else if (root.pane.scroll-kind == "preserve") {
+                transcript.keep-row(Math.round(root.pane.scroll-amount));
             } else if (root.pane.scroll-kind == "pages") {
                 transcript.scroll-pages(root.pane.scroll-amount);
             } else {

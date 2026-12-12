@@ -86,8 +86,8 @@ fn translated(
                         &format!("{tag} count {count} announced as {actual}"),
                     );
                 }
-                shot(&out, &format!("unread-{tag}"));
                 window.set_unread_rooms(original);
+                shot(&out, &format!("unread-{tag}"));
             } else {
                 check(false, "agent conversation counter is accessible");
             }
@@ -248,7 +248,7 @@ pub(super) fn unread_check(out: String) {
             let expected = json!({"session":"rachel","agent_id":"a1","if_latest":1});
             check(
                 reads.len() == 2 && reads.iter().all(|r| r["body"] == expected),
-                "one guarded retry after the 503, without a blanket read",
+                &format!("one guarded retry after the 503, {} total reads", reads.len()),
             );
             shot(&out, "read");
             true

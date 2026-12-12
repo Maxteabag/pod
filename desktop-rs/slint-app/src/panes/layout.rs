@@ -8,6 +8,21 @@ use crate::{App, MessageRow, PaneView};
 
 use super::*;
 
+impl PaneState {
+    /// Reflow must not turn a setting change into an End key. Remember the
+    /// top row before layout can replace the old measurements.
+    fn keep_reading_row(&mut self) {
+        let top = self.report.top;
+        if self.view.shown && !self.report.follows && self.report.offset < 0.0
+            && top >= 0 && (top as usize) < self.messages.row_count()
+        {
+            self.scroll_request += 1;
+            self.scroll_kind = "preserve";
+            self.scroll_amount = top as f32;
+        }
+    }
+}
+
 impl App {
     /// Brings every visible pane's scroll book up to its rows; true while rows
     /// remain to be measured. A pane busy elsewhere or in a hidden workspace
@@ -106,26 +121,31 @@ impl App {
         self.active_index().map(|i| self.pane_state.borrow()[i].messages.clone())
     }
 
+    pub fn keep_reading_rows(&self) {
+        for pane in self.pane_state.borrow_mut().iter_mut() {
+            pane.keep_reading_row();
+        }
+    }
+
     /// Rebuilds every transcript from scratch: a view setting (timestamps)
     /// changes rows their source rows do not.
     pub fn rebuild_transcripts(&self) {
         self.chat_stash.borrow_mut().clear();
         for pane in self.pane_state.borrow_mut().iter_mut() {
-            crate::scroll_journal::reset(&pane.id, "rebuild", pane.messages.row_count());
-            pane.shown.clear();
+            // Keep the mounted list and its row IDs. Emptying it briefly
+            // exposes a false bottom before the new strings are measured.
+            pane.keep_reading_row();
             pane.rows.clear();
             pane.presented_with = None;
             pane.cards.clear();
             pane.slots.clear();
-            pane.messages.set_vec(Vec::new());
             pane.has_shimmer = false;
             pane.has_clock_artifact = false;
             pane.has_images = false;
             pane.dirty_messages = !pane.view.shown;
             pane.last_live_shape = None;
             pane.had_live_error = false;
-            pane.book.clear();
-            pane.to_latest += 1;
+            pane.book.relayout();
         }
         crate::scroll_book::measure_soon();
     }

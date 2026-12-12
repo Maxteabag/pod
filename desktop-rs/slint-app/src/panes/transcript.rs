@@ -425,6 +425,7 @@ impl App {
         let seen_pending = self.artifact_seen_pending.borrow().clone();
         let state = crate::artifacts_view::CardState { cursor: &cursor, choices: &choices, drafts: &drafts, editing: &editing, seen_pending: &seen_pending };
         let overrides = crate::commands::overrides_of(&self.engine.borrow());
+        let reformat = pane.presented_with.is_none();
         pane.presented_with = Some(self.presentation_key(&pane.session));
         let image_host = self.engine.borrow().transcript_image_host(&pane.session).map(str::to_owned);
         // The find bar's words, marked in the rows holding them all.
@@ -638,7 +639,9 @@ impl App {
         pane.has_shimmer = rows.iter().any(|row| !row.live.shimmer.is_empty());
         pane.has_clock_artifact = rows.iter().any(|row| row.artifacts.iter().any(|a| a.kind == "countdown" || a.media_started >= 0));
         pane.has_images = rows.iter().any(|row| row.blocks.iter().any(|b| b.kind == "images"));
-        let (removed, inserted, updated) = sync_rows(&pane.messages, &mut pane.shown, fresh, rows, |id| pane.book.invalidate(id));
+        let (removed, inserted, updated) = sync_rows(
+            &pane.messages, &mut pane.shown, fresh, rows, reformat, |id| pane.book.invalidate(id),
+        );
         // The latest row changed while the reader does not follow the end
         // (scrolled up, whether or not the end shows for a frame): news.
         // Older rows read in at the top leave the latest row as it was.
