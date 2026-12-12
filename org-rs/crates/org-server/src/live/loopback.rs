@@ -225,6 +225,40 @@ async fn closed(stream: &mut (impl StreamExt<Item = Result<Message, Error>> + Un
 }
 
 #[tokio::test]
+async fn replayed_partial_final_counts_once_even_after_other_modalities() {
+    let lab = Lab::new(60).await;
+    let (mut client, mut vertex) = lab.connected().await;
+    let prompt = json!({"usageMetadata":{
+        "promptTokensDetails":[{"modality":"TEXT","tokenCount":1}]
+    }});
+    let end = json!({"serverContent":{"turnComplete":true},"usageMetadata":{
+        "responseTokensDetails":[{"modality":"AUDIO","tokenCount":2}]
+    }});
+    for frame in [&prompt, &end, &end, &end] {
+        vertex.send(Message::text(frame.to_string())).await.unwrap();
+        assert_eq!(receive(&mut client).await, *frame);
+    }
+    let summary = lab
+        .usage(Request::get("/v1/usage/summary"), Value::Null)
+        .await;
+    let row = &summary["rows"][0];
+    assert_eq!(row["input_units"], 1);
+    assert_eq!(row["output_units"], 2);
+    assert_eq!(row["cost_usd"].as_f64(), Some(9.0));
+    assert_eq!(row["cost_nok"].as_f64(), Some(18.0));
+    let charges = lab
+        .state
+        .db
+        .with_conn(|db| {
+            Ok(db.query_row("SELECT count(*) FROM usage_ledger", [], |r| {
+                r.get::<_, i64>(0)
+            })?)
+        })
+        .unwrap();
+    assert_eq!(charges, 2);
+}
+
+#[tokio::test]
 async fn charges_provider_only_and_closes_both_on_crossing() {
     let lab = Lab::new(60).await;
     lab.cap(21).await;

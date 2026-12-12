@@ -79,6 +79,56 @@ fn repeats_and_cumulative_reports_inside_one_turn_then_rebilled_history() {
 }
 
 #[test]
+fn empty_end_marker_then_standalone_usage_and_its_final_do_not_charge_twice() {
+    let prices = Config::parse(&settings().to_string()).unwrap().prices;
+    let mut meter = Meter::new();
+    let earlier = json!({"usageMetadata":{
+        "promptTokensDetails":[{"modality":"TEXT","tokenCount":3}]
+    }});
+    assert_eq!(meter.observe(&earlier, &prices).unwrap().unwrap().input, 3);
+    let marker = json!({"serverContent":{"turnComplete":true}});
+    assert!(meter.observe(&marker, &prices).unwrap().is_none());
+    let mut frame = json!({"usageMetadata":{
+        "responseTokensDetails":[{"modality":"AUDIO","tokenCount":2}]
+    }});
+    assert_eq!(meter.observe(&frame, &prices).unwrap().unwrap().output, 2);
+    frame["serverContent"] = marker["serverContent"].clone();
+    assert!(meter.observe(&frame, &prices).unwrap().is_none());
+}
+
+#[test]
+fn repeated_final_below_a_high_water_mark_preserves_the_next_turn() {
+    let prices = Config::parse(&settings().to_string()).unwrap().prices;
+    let mut meter = Meter::new();
+    let end = |count| {
+        json!({"serverContent":{"turnComplete":true},"usageMetadata":{
+            "responseTokensDetails":[{"modality":"AUDIO","tokenCount":count}]
+        }})
+    };
+    let first = meter.observe(&snapshot(), &prices).unwrap().unwrap();
+    assert_eq!(first.output, 2);
+    // The last frame carries only one of the audio tokens already seen.
+    for frame in [
+        end(1),
+        json!({"serverContent":{"turnComplete":true}}),
+        json!({"server_content":{"turn_complete":true},"usage_metadata":{
+            "candidates_tokens_details":[{"modality":"AUDIO","token_count":1}]
+        }}),
+    ] {
+        assert!(meter.observe(&frame, &prices).unwrap().is_none());
+    }
+    // A distinct final report can equal an older high. A new input starts
+    // another turn even when the final counts then repeat exactly.
+    let next = meter.observe(&end(2), &prices).unwrap().unwrap();
+    assert_eq!((next.input, next.output, next.usd), (0, 2, 8));
+    let input = json!({"serverContent":{"inputTranscription":{"text":"hello"}}});
+    assert!(meter.observe(&input, &prices).unwrap().is_none());
+    let last = meter.observe(&end(2), &prices).unwrap().unwrap();
+    assert_eq!((last.input, last.output, last.usd), (0, 2, 8));
+    assert_ne!(next.event_id, last.event_id);
+}
+
+#[test]
 fn carry_over_fractional_micros_and_count_audio_cache_once() {
     let prices = Config::parse(&settings().to_string()).unwrap().prices;
     let mut meter = Meter::new();
