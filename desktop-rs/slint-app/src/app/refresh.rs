@@ -36,6 +36,9 @@ impl App {
         if route_changed || changes.contains(&Change::Updates) {
             crate::form_server::reconcile(&self.engine.borrow());
         }
+        if route_changed || changes.contains(&Change::Updates) || changes.contains(&Change::Connection) {
+            crate::artifacts_view::settle_files(self);
+        }
         if route_changed {
             crate::artifacts_view::settle_hydration(self);
             if !changes.contains(&Change::Updates) {
