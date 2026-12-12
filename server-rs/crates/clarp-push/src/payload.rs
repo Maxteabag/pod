@@ -17,6 +17,36 @@ fn remove(value: &mut Value, keys: &[&str]) {
     }
 }
 
+/// Keep the longest UTF-8 prefix that fits after JSON escaping. Leave the
+/// original intact when even an ellipsis would exceed the remaining space.
+fn fit_preview(payload: &mut Value) -> bool {
+    let size = payload.to_string().len();
+    if size <= MAX_BYTES {
+        return true;
+    }
+    let original = &payload["aps"]["alert"]["body"];
+    let Some(body) = original.as_str().filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let fixed = size - original.to_string().len();
+    if fixed + "\"…\"".len() > MAX_BYTES {
+        return false;
+    }
+    let mut lo = 0;
+    let mut hi = body.len().min(MAX_BYTES);
+    while lo < hi {
+        let mid = lo + (hi - lo).div_ceil(2);
+        let prefix = &body[..body.floor_char_boundary(mid)];
+        if fixed + json!(prefix).to_string().len() + '…'.len_utf8() <= MAX_BYTES {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    payload["aps"]["alert"]["body"] = json!(format!("{}…", &body[..body.floor_char_boundary(lo)]));
+    true
+}
+
 /// Keep the original alert whenever possible. If labels do not fit, open
 /// the card without buttons rather than offer a truncated choice as an
 /// instruction. Routing, revision and ordering fields must remain exact.
@@ -31,7 +61,7 @@ pub fn fit_alert(payload: &mut Value) -> bool {
         return true;
     }
     remove(payload, &["avatar_url", "avatar_custom", "preview_parts"]);
-    if fits(payload) {
+    if fit_preview(payload) {
         return true;
     }
     remove(&mut payload["aps"]["alert"], &["subtitle"]);
@@ -44,33 +74,19 @@ pub fn fit_alert(payload: &mut Value) -> bool {
             "body_loc_args",
         ],
     );
-    if fits(payload) {
+    if fit_preview(payload) {
         return true;
     }
     if payload.get("options").is_some() {
         remove(payload, &["options", "response_type"]);
         remove(&mut payload["aps"], &["category"]);
-        if fits(payload) {
+        if fit_preview(payload) {
             return true;
         }
     }
     remove(payload, &["persona"]);
     remove(&mut payload["aps"]["alert"], &["title"]);
-    // A short, non-empty suffix also handles strings full of escaped
-    // control characters. Reduce the preview, never the target identity.
-    let body = payload["aps"]["alert"]["body"]
-        .as_str()
-        .unwrap_or("")
-        .to_owned();
-    let mut end = body.len();
-    while end != 0 {
-        end = body.floor_char_boundary(end / 2);
-        payload["aps"]["alert"]["body"] = json!(format!("{}…", &body[..end]));
-        if fits(payload) {
-            return true;
-        }
-    }
-    false
+    fit_preview(payload)
 }
 
 #[cfg(test)]
@@ -96,6 +112,32 @@ mod tests {
         alert["avatar_custom"] = json!(true);
         assert!(fit_alert(&mut alert));
         assert_eq!(alert, original);
+    }
+
+    #[test]
+    fn a_preview_gives_way_before_complete_choices_and_keeps_the_longest_safe_prefix() {
+        for unit in ["🌿", "🪴\"\n\\", "पौधा", "\t", "\u{000b}"] {
+            let mut alert = question();
+            let body = format!("Which row? {}", unit.repeat(4096));
+            alert["aps"]["alert"]["body"] = json!(body);
+            let original = alert.clone();
+            assert!(fit_alert(&mut alert));
+            assert!(fits(&alert));
+            let prefix = alert["aps"]["alert"]["body"]
+                .as_str()
+                .and_then(|s| s.strip_suffix('…'));
+            assert!(prefix.is_some_and(|p| p.starts_with("Which row?") && body.starts_with(p)));
+            let end = prefix.unwrap_or_default().len();
+            let next = body.ceil_char_boundary(end + 1);
+            let mut longer = alert.clone();
+            longer["aps"]["alert"]["body"] = json!(format!("{}…", &body[..next]));
+            assert!(!fits(&longer));
+            let saved = alert.clone();
+            assert!(fit_alert(&mut alert));
+            assert_eq!(saved, alert);
+            alert["aps"]["alert"]["body"] = json!(body);
+            assert_eq!(alert, original);
+        }
     }
 
     #[test]
