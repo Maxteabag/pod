@@ -212,19 +212,36 @@ class PairedRelay:
         keys = ("session", "agent_id", "order_epoch", "read_through_seq")
         return self.match(grant, lambda p: p.get("kind") == "read" and all(p.get(k) == receipt[k] for k in keys))
 
-    def finish(self):
-        rows = self.history()
+    def check_unique(self, rows=None):
+        if rows is None:
+            rows = self.history()
         alerts = [item["payload"]["notification_id"] for item in rows if item["pushType"] == "alert"]
-        clears = [item for item in rows if item["payload"].get("kind") == "read"]
         check(len(alerts), len(set(alerts)), "unique signed alerts")
-        check((len(alerts), len(clears)), (5, 4), "five alerts and four clears")
+        return len(alerts)
+
+    def finish(self, expected=(5, 4), label="signed-mobile"):
+        rows = self.history()
+        alerts = self.check_unique(rows)
+        clears = sum(item["payload"].get("kind") == "read" for item in rows)
+        check((alerts, clears), expected, "signed alerts and read clears")
         sync = sum(item["payload"].get("kind") == "sync" for item in rows)
-        check(len(rows), len(alerts)+len(clears)+sync, "unclassified signed push")
+        check(len(rows), alerts+clears+sync, "unclassified signed push")
         self.channel.sendall(b"close\n")
         check(self.process.wait(timeout=30), 0, "Worker fixture exit")
-        emit("signed-mobile", frames=len(rows), distinct_alerts=len(alerts), cleared=len(clears),
+        emit(label, frames=len(rows), distinct_alerts=alerts, cleared=clears,
              ephemeral_install=True, duplicates=0, sync_hints=sync)
         return len(rows)
+
+
+def signed_budget(binary, worker, case):
+    """Compare the signed Apple frame after the Worker with the actual FCM map."""
+    from unread_push_fcm import choice_budget, grouping_budget
+    probe = {"choices": choice_budget, "grouping": grouping_budget}[case]
+    with contextlib.ExitStack() as stack:
+        root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        relay = PairedRelay(worker, stack)
+        probe(binary, root, secrets.token_hex(24), relay, signed=True)
+        relay.finish((2, 0), "signed-" + case)
 
 
 def signed_clients(binary, desktop, mobile, worker):

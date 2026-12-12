@@ -404,7 +404,16 @@ def portrait_budget(binary, root, owner, relay):
         relay.check_unique()
 
 
-def choice_budget(binary, root, owner, relay):
+def budget_phones(host, relay, fcm, signed):
+    phone, android = [Client(host.port, host.pair(n)) for n in ("Phone", "Android")]
+    key = relay.target if signed else grant(relay, "a" * 64, 1)
+    phone.register("a" * 64, key, "sandbox")
+    token = "android-fixture-options"
+    fcm.register(android, token)
+    return key, token
+
+
+def choice_budget(binary, root, owner, relay, signed=False):
     """A long body must give way before any of the three complete answers."""
     from unread_push_loopback import launch
 
@@ -412,11 +421,7 @@ def choice_budget(binary, root, owner, relay):
         return len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode())
 
     with Fcm(relay) as fcm, launch(binary, root, owner, relay) as host:
-        phone, android = [Client(host.port, host.pair(n)) for n in ("Phone", "Android")]
-        key = grant(relay, "b" * 64, 1)
-        phone.register("b" * 64, key)
-        token = "android-fixture-options"
-        fcm.register(android, token)
+        key, token = budget_phones(host, relay, fcm, signed)
         session = host.request("/agents", {"name": "Orchard", "backend": "scripted"})["session"]
         options = [{"id": f"option-{i}", "label": f"{i + 1}. " + icon * 190}
                    for i, icon in enumerate(("🥭", "🍏", "🍒"))]
@@ -431,6 +436,8 @@ def choice_budget(binary, root, owner, relay):
             apple = relay.accepted_for(key, "decision_id", card)
             data = fcm.wait(token, apple)[2]
             aps = apple["aps"]
+            check(aps["interruption-level"], "time-sensitive", "signed Apple urgency")
+            check(data["interruption_level"], "time-sensitive", "Android urgency")
             emit("choice-budget", long=bool(suffix), apple_bytes=size(apple), android_bytes=size(data),
                  apple_buttons=len(apple.get("options", [])),
                  android_buttons=len(json.loads(data.get("options", "[]"))))
@@ -453,15 +460,11 @@ def choice_budget(binary, root, owner, relay):
         check(len([r for r in fcm.calls.events if r[2].get("event") == "needs_you"]), 2, "FCM copies")
 
 
-def grouping_budget(binary, root, owner, relay):
+def grouping_budget(binary, root, owner, relay, signed=False):
     """A second copy of the session name is optional. The route itself is exact."""
     from unread_push_loopback import launch
     with Fcm(relay) as fcm, launch(binary, root, owner, relay) as host:
-        phone, android = [Client(host.port, host.pair(n)) for n in ("Phone", "Android")]
-        key = grant(relay, "a" * 64, 1)
-        phone.register("a" * 64, key)
-        token = "android-fixture-group"
-        fcm.register(android, token)
+        key, token = budget_phones(host, relay, fcm, signed)
         results = []
         for width, name in ((250, "Plum"), (700, "Pear")):
             session = "界" * width
@@ -490,6 +493,8 @@ def grouping_budget(binary, root, owner, relay):
         for apple, sent in results:
             check(len(sent), 1, "Android accepted each critical decision once")
             data = sent[0]
+            check(apple["aps"]["interruption-level"], "time-sensitive", "Apple urgency")
+            check(data["interruption_level"], "time-sensitive", "Android urgency")
             for field in ("session", "agent_id", "server_instance_id", "decision_id", "artifact_id", "revision"):
                 check(data[field], str(apple[field]), "same destination " + field)
             require("thread_id" not in data, "redundant Android grouping field exceeded the budget")

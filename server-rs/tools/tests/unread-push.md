@@ -57,6 +57,12 @@ Use the desktop's headless check runner with a debug build that has the
 
 Pass one `--race` name per invocation. The `handoff`, `portrait`, `choices` and `grouping` cases use the FCM fixture image described above. Every case uses new synthetic pairings and a fresh disposable database.
 
+For the actual relay acceptance limit, supply `--worker /path/to/worker`
+directly after the image, followed by `--race choices` or `--race grouping`.
+These two cases use the local Worker dependencies described above, a test
+installation and its signed frames. They do not require the mobile binary.
+Each checks the complete decision labels, priority and identity against FCM.
+
 - `--race archive` aligns the due times of 16 committed reminders after stopping the Host. Eight archived chats each have two waiting recipients. A later marker orders the check after all claims. Only this focused case advances the due times. The longer `--reminders` case verifies the real interval.
 - `--race card-clear` withdraws a delivered decision and reads its chat while Apple submissions are blocked. After restart the two original phones must each get both distinct dismissals. The third phone joined later.
 - `--race deleted-clear` uses the FCM fixture image. Refuse both phones’ silent clears, remove the chat, assign its name to a new agent and advance the two retry deadlines while the Host is stopped. Each phone must get one clear for the original owner, and the two new replies must remain unread.
