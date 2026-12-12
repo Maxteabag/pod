@@ -496,7 +496,7 @@ mod tests {
 
     #[test]
     fn native_ui_bound_layout_and_stable_controls() {
-        let mut row = json!({
+        let mut row: serde_json::Value = serde_json::from_str(r#"{
             "type":"native_ui", "artifact_id":"a", "title":"Hosts",
             "payload":{"schema":"pod_ui_v1","revision":5,
                 "definition":{"spec":{"blocks":[{"body":"{{secret}}"}]}},
@@ -520,7 +520,7 @@ mod tests {
                     ]}
                 ]}
             }
-        });
+        }"#).unwrap();
         let full = native_artifact(&row).unwrap();
         update_feeds::flatten(&mut row);
         assert_eq!(native_artifact(&row).unwrap(), full);
