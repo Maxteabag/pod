@@ -43,17 +43,26 @@ impl Reminders {
         this
     }
 
-    pub(super) fn read_writes(&self, agent: &str, writes: &mut Vec<clarp_ports::kv::Write>) {
+    pub(super) fn read_writes(
+        &self,
+        agent: &str,
+        through: Option<&super::chat_cursor::Stamp>,
+        writes: &mut Vec<clarp_ports::kv::Write>,
+    ) -> Vec<String> {
+        let mut cancelled = Vec::new();
         for (key, reminder) in &self.pending {
-            if reminder.agent_id == agent {
+            if reminder.agent_id == agent && through.is_none_or(|s| s.covers(&reminder.issued)) {
                 writes.push((TABLE.into(), key.clone(), None));
+                cancelled.push(key.clone());
             }
         }
+        cancelled
     }
 
-    pub(super) fn read(&mut self, agent: &str) {
-        self.pending
-            .retain(|_, reminder| reminder.agent_id != agent);
+    pub(super) fn read(&mut self, cancelled: Vec<String>) {
+        for key in cancelled {
+            self.pending.remove(&key);
+        }
     }
 }
 

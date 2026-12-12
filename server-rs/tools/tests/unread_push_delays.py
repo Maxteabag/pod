@@ -5,7 +5,7 @@ import sqlite3
 import threading
 import time
 
-from unread_push_loopback import Client, check, emit, grant, presence, require
+from unread_push_loopback import Client, Stream, check, emit, grant, presence, require
 
 
 def ask(host, session, which):
@@ -76,7 +76,15 @@ def arm_reminders(host, root, relay, target, keys, session, second, provider_bac
     desktop.mark(second)
     closed = ask(host, second, "withdrawn")
     withdraw(host, second, closed)
-    due = ask(host, second, "pending")
+    with contextlib.closing(Stream(desktop)) as stream:
+        reply = desktop.notice(stream, second, "delayed-guard")
+        # Hold a first automatic read while a later, blocking question
+        # appears. The two share a chat and unchanged unread count.
+        due = ask(host, second, "pending")
+        read_reply = desktop.mark(second, agent_id=reply["agent_id"],
+                                  if_latest=reply["chat_cursor"]["latest"])
+        check(read_reply["read_through_seq"], reply["event_seq"], "no later card dismissed")
+        relay.accepted_read(target, read_reply)
     wait_for_timer(root, relay, due, escalated=True)
     rotated = grant(relay, "ee"*32, 7)
     phone.register("ee"*32, rotated, "sandbox")

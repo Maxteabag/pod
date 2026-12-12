@@ -34,10 +34,9 @@ impl Engine {
             // The chat left takes its "not spoken" banner with it.
             self.with_conversation(&left, |c| c.set_voice_error(""));
         }
-        // /select causes a Host focus event with the authoritative read boundary.
-        // Also clear local unread immediately so opening a chat always clears
-        // stale-epoch or positionless unread badges right away.
-        if !restoring {
+        // A new Host can focus the conversation without acknowledging
+        // a reply the user has not seen. The visible transcript owns that read.
+        if !restoring && !self.has_chat_cursors() {
             self.clear_local_unread(session);
         }
         if changed {
@@ -60,10 +59,14 @@ impl Engine {
         }
         let janitor = self.roster.find(session).is_some_and(|a| a.janitor);
         if !janitor {
-            if restoring {
+            if restoring || !self.server_info_loaded {
                 self.restored_chat(session);
             } else {
-                self.api.post_json(&format!("select:{session}"), "/select", json!({"session": session}), None);
+                let mut body = json!({"session": session});
+                if self.has_chat_cursors() {
+                    body["read"] = json!(false);
+                }
+                self.api.post_json(&format!("select:{session}"), "/select", body, None);
             }
         }
         self.open_log(session);

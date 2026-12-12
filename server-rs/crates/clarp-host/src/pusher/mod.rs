@@ -453,7 +453,10 @@ impl Waiting {
                         continue;
                     }
                     match &job {
-                        Job::Read(read) if !reads.due(read) => continue,
+                        // A receipt through the last reply of an earlier Host
+                        // cannot cover a question in this process.
+                        Job::Read(read) if (read.order_epoch.is_empty() || read.order_epoch == order_epoch())
+                            && !reads.due(read) => continue,
                         _ => {}
                     }
                     let (job, told) = match job {

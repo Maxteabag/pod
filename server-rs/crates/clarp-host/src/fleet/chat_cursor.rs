@@ -26,15 +26,38 @@ pub(crate) struct Stored {
     pub(crate) cursor: ChatCursor,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     receipt: Option<Stamp>,
+    #[serde(default)]
+    read_at_ms: Option<i64>,
+    #[serde(default)]
+    notice: Option<Stamp>,
+    #[serde(default)]
+    message_id: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Stamp {
+pub(crate) struct Stamp {
     epoch: String,
     order: pusher::Order,
 }
 
+impl Stamp {
+    pub(crate) fn current(order: pusher::Order) -> Self {
+        Self {
+            epoch: pusher::order_epoch().to_owned(),
+            order,
+        }
+    }
+
+    pub(crate) fn covers(&self, other: &Self) -> bool {
+        self.epoch == other.epoch && self.order >= other.order
+    }
+}
+
 impl Stored {
+    pub(crate) fn source(&self) -> Option<String> {
+        self.message_id.clone()
+    }
+
     pub(crate) fn opened_since(&self, order: pusher::Order) -> bool {
         self.receipt
             .as_ref()
@@ -108,29 +131,29 @@ impl Fleet {
 
     /// Publish the roster before the event so even a conditional snapshot fetched
     /// immediately in response to a notification contains the same or newer count.
-    fn store_cursor(&mut self, id: &str, cursor: ChatCursor) -> Result<(), Unavailable> {
-        if self.cursors.get(id).map(|row| row.cursor) != Some(cursor) {
-            let row = Stored {
-                cursor,
-                receipt: self.cursors.get(id).and_then(|row| row.receipt.clone()),
-            };
-            let stored = serde_json::to_vec(&row).map_err(|e| Unavailable::new(e.to_string()))?;
-            self.store
-                .put(TABLE, id, &stored)
-                .map_err(|e| Unavailable::new(e.to_string()))?;
-            Arc::make_mut(&mut self.cursors).insert(id.to_owned(), row);
-            self.publish();
-        }
-        Ok(())
-    }
-
-    fn increment(&mut self, id: &str) -> Result<ChatCursor, Unavailable> {
+    fn increment(
+        &mut self,
+        id: &str,
+        order: pusher::Order,
+        message_id: Option<&str>,
+    ) -> Result<ChatCursor, Unavailable> {
         let mut cursor = self.cursor(id)?;
         cursor.latest = cursor
             .latest
             .checked_add(1)
             .ok_or_else(|| Unavailable::new("chat cursor overflow".to_owned()))?;
-        self.store_cursor(id, cursor)?;
+        let row = Stored {
+            cursor,
+            notice: Some(Stamp::current(order)),
+            message_id: message_id.filter(|id| !id.is_empty()).map(str::to_owned),
+            ..self.cursors.get(id).cloned().unwrap_or_default()
+        };
+        let stored = serde_json::to_vec(&row).map_err(|e| Unavailable::new(e.to_string()))?;
+        self.store
+            .put(TABLE, id, &stored)
+            .map_err(|e| Unavailable::new(e.to_string()))?;
+        Arc::make_mut(&mut self.cursors).insert(id.to_owned(), row);
+        self.publish();
         Ok(cursor)
     }
 
@@ -147,6 +170,9 @@ impl Fleet {
         }
         let now = self.now_ms();
         let snoozed = record.active_snoozed_until(now).is_some();
+        // Count the exact reply that the fleet publishes, even when the
+        // agent's transcript view is still on the previous revision.
+        let order = pusher::observe_order(self.works.clock.as_ref());
         let silent = record.muted || record.is_helper() || snoozed || event["muted"] == true;
         if silent {
             for field in ["alert", "push", "badge", "unread"] {
@@ -154,7 +180,7 @@ impl Fleet {
             }
             push = None;
         } else if event["unread"] == true {
-            match self.increment(&record.agent_id) {
+            match self.increment(&record.agent_id, order, event["source_message_id"].as_str()) {
                 Ok(cursor) => {
                     event["chat_cursor"] = json!(cursor);
                     if let Some(done) = &mut push {
@@ -167,7 +193,6 @@ impl Fleet {
             }
         }
         // Failures with alerts turned off are ordered too (chat-unread).
-        let order = pusher::observe_order(self.works.clock.as_ref());
         pusher::stamp_order_event(order, &mut event);
         let wakes = snoozed && event["event"] != "failed";
         self.works.hub.publish(event, now);
@@ -206,13 +231,32 @@ impl Fleet {
             && row.cursor.latest == row.cursor.read_through
             && let Some(stamp) = &row.receipt
         {
-            let mut event = crate::notify_settings::chat_read_event(record, stamp.order.at_ms);
+            let mut event = crate::notify_settings::chat_read_event(
+                record,
+                row.read_at_ms.unwrap_or(stamp.order.at_ms),
+            );
             stamp.order.stamp_boundary(&stamp.epoch, &mut event);
             event["chat_cursor"] = json!(row.cursor);
             return Ok(Receipt::Read(event));
         }
+        // A later decision does not advance the unread counter. A guarded
+        // read dismisses popups through the observed reply, never through
+        // the time this HTTP request happened to reach the writer.
+        let through = if expected.is_some() {
+            let Some(stamp) = self
+                .cursors
+                .get(&record.agent_id)
+                .and_then(|r| r.notice.clone())
+            else {
+                return Ok(Receipt::Changed);
+            };
+            Some(stamp)
+        } else {
+            None
+        };
         let event = crate::notify_settings::chat_read_event(record, self.now_ms());
-        self.read_receipt(record, event, false).map(Receipt::Read)
+        self.read_receipt(record, event, false, through)
+            .map(Receipt::Read)
     }
 
     /// A focus and its read must reach storage together. No failed write
@@ -222,6 +266,7 @@ impl Fleet {
         record: &AgentRecord,
         mut event: Value,
         select: bool,
+        through: Option<Stamp>,
     ) -> Result<Value, Unavailable> {
         let id = &record.agent_id;
         let cursor = self.cursor(id)?;
@@ -230,14 +275,17 @@ impl Fleet {
             ..cursor
         };
         let mut writes = Vec::new();
-        self.reminders.read_writes(id, &mut writes);
-        let order = pusher::observe_order(self.works.clock.as_ref());
+        let cancelled = self
+            .reminders
+            .read_writes(id, through.as_ref(), &mut writes);
+        let stamp = through
+            .unwrap_or_else(|| Stamp::current(pusher::observe_order(self.works.clock.as_ref())));
+        let order = stamp.order;
         let row = Stored {
             cursor: after,
-            receipt: Some(Stamp {
-                epoch: pusher::order_epoch().to_owned(),
-                order,
-            }),
+            receipt: Some(stamp.clone()),
+            read_at_ms: event["at_ms"].as_i64(),
+            ..Stored::default()
         };
         let stored = serde_json::to_vec(&row).map_err(|e| Unavailable::new(e.to_string()))?;
         writes.push((TABLE.to_owned(), id.clone(), Some(stored)));
@@ -255,13 +303,14 @@ impl Fleet {
         if select {
             self.focus = Some(id.clone());
         }
-        self.reminders.read(id);
+        self.reminders.read(cancelled);
         self.publish();
-        pusher::stamp_order_boundary(order, &mut event);
+        order.stamp_boundary(&stamp.epoch, &mut event);
         event["chat_cursor"] = json!(after);
         self.works.hub.publish(event.clone(), self.now_ms());
         self.works.pusher.read(Read {
             order,
+            order_epoch: stamp.epoch,
             session: record.session.clone(),
             agent_id: id.clone(),
             chat_cursor: Some(after),
@@ -288,6 +337,7 @@ mod tests {
                 epoch: pusher::order_epoch().into(),
                 order,
             }),
+            ..Stored::default()
         };
         let bytes = serde_json::to_vec(&row).unwrap();
         row = serde_json::from_slice(&bytes).unwrap();

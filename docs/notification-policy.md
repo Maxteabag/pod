@@ -139,13 +139,23 @@ clears carry no chat cursor.
 - Keep the maximum of each counter independently. The example has two unread
   messages in one chat, so the icon counts one chat. A repeated event, an
   earlier snapshot or a delayed read cannot reverse either counter.
+- To open the conversation without reading it, post `{"session":"oak","read":false}`
+  to `/select`. This stores focus without publishing a read. A regular selection
+  keeps the earlier behavior. With this feature an unread row may also include
+  `chat_cursor_message_id`. When present, require the matching message in the
+  displayed transcript. A snapshot head can still refer to an earlier turn.
 - `POST /chat-read` with `{"session":"oak"}` still reads everything now.
   A client reading automatically at the visible end of a chat sends
   `{"session":"oak","agent_id":"a1","if_latest":7}` on a supporting Host.
   The writer checks both values before it updates anything. A stale counter or
   foreign ID returns HTTP 409 `chat_cursor_changed`. Refresh and check what is
   visible again. Never retry a conflict as an unconditional read. An incomplete
-  or invalid pair returns HTTP 400.
+  or invalid pair returns HTTP 400. A position for which no notification or
+  receipt was stored has no safe automatic boundary and returns HTTP 409.
+- A guarded read takes its dismissal boundary from the observed reply. An
+  intervening question keeps its popup and reminder. Repeating an acknowledged
+  position returns its original receipt, even across a Host restart. Neither
+  case broadens the read to include a later message.
 - The read or selection is saved before the event, silent push and HTTP
   receipt. The counters survive a Host restart. A storage failure during a
   read fails the request. An alert whose counter cannot be stored continues

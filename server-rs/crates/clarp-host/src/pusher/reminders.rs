@@ -9,6 +9,7 @@ use std::time::Duration;
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Reminder {
     pub(crate) agent_id: String,
+    pub(crate) issued: crate::fleet::chat_cursor::Stamp,
     decision_id: String,
     revision: i64,
     pub(crate) due_ms: i64,
@@ -25,6 +26,7 @@ impl Reminder {
     ) -> Self {
         Self {
             agent_id: asked.agent_id.clone(),
+            issued: crate::fleet::chat_cursor::Stamp::current(asked.order),
             decision_id: asked.decision_id.clone(),
             revision: asked.revision,
             due_ms: now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX)),

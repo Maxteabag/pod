@@ -373,6 +373,12 @@ def run_devices(host, relay, keys, baseline):
         require(target == new, "new grant ignored")
         assert_cursor(first, 1, 0)
         assert_cursor(stale, 1, 0)
+        check(stale["chat_cursor_message_id"], first["source_message_id"], "snapshot source")
+        desktop.request("/select", {"session": session, "read": False})
+        desktop.request("/select", {"session": session, "read": "false"}, expected=(400,))
+        single = phone.request("/agents/" + session)
+        assert_cursor(single, 1, 0)
+        check(single["chat_cursor_message_id"], first["source_message_id"], "passive focus")
         push = relay.accepted_for(new, "notification_id", first["notification_id"])
         assert_cursor(push, 1, 0)
         check(push["event_seq"], first["event_seq"], "SSE and APNs alert order")
@@ -387,6 +393,7 @@ def run_devices(host, relay, keys, baseline):
         pushed = relay.accepted_read(new, receipt, before)
         seen = live.wait(lambda e: e.get("read_through_seq") == receipt["read_through_seq"], "SSE read")
         check(seen["type"], "chat-read", "read event")
+        check(receipt["read_through_seq"], first["event_seq"], "observed reply boundary")
         for key in ("agent_id", "order_epoch", "read_through_ms", "read_through_seq", "chat_cursor"):
             check(seen[key], receipt[key], "SSE receipt " + key)
             check(pushed[key], receipt[key], "silent read " + key)
@@ -470,17 +477,26 @@ def run_devices(host, relay, keys, baseline):
         final_read = desktop.mark(session)
         relay.accepted_read(other, final_read)
         emit("decision", targeted_read=True, priority="time-sensitive")
-        return session, second, aid, latest, rotated, other, final_read
+        pending = desktop.notice(live, second, "before-restart")
+        relay.accepted_for(rotated, "notification_id", pending["notification_id"])
+        relay.accepted_for(other, "notification_id", pending["notification_id"])
+        return session, second, aid, latest, rotated, other, final_read, pending
 
 
 def run_delivery(host, relay, keys, state):
-    session, second, aid, prior, rotated, other, prior_read = state
+    session, second, aid, prior, rotated, other, prior_read, pending = state
     desktop, phone, tablet = [Client(host.port, key) for key in keys]
     # The offline client missed a read and then lost the old SSE buffer in a restart.
     snapshot = tablet.row(session)
     assert_cursor(snapshot, 3, 3)
     with contextlib.closing(Stream(tablet, prior["event_id"])) as stream:
         require(stream.events[0]["truncated"], "restart replay was not marked truncated")
+        row = tablet.row(second)
+        check(row["chat_cursor_message_id"], pending["source_message_id"], "source after restart")
+        delayed = tablet.mark(second, agent_id=row["agent_id"], if_latest=row["chat_cursor"]["latest"])
+        check(delayed["order_epoch"], pending["order_epoch"], "read through prior epoch")
+        check(delayed["read_through_seq"], pending["event_seq"], "prior message boundary")
+        relay.accepted_read(other, delayed)
         # The auto-read response may itself have been lost in the restart.
         # Retrying it after a new card cannot advance the popup boundary.
         release = threading.Event()

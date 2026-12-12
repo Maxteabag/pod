@@ -334,6 +334,9 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
     row["availability"] = crate::availability::of_member(member, &view, at);
     if let Some(cursor) = directory.cursors.get(&member.record.agent_id) {
         row["chat_cursor"] = json!(cursor.cursor);
+        if let Some(source) = cursor.source() {
+            row["chat_cursor_message_id"] = json!(source);
+        }
     }
     if let Some(until) = member.record.active_snoozed_until(at.now_ms) {
         row["snoozed_until"] = json!(until);

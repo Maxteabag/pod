@@ -644,7 +644,14 @@ pub(in crate::edge) async fn select(
     {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "bad session name"));
     }
-    match app.fleet.select(session.to_owned()).await? {
+    // A client that has not displayed the new tail may focus the chat
+    // without acknowledging it. Older clients keep the full read.
+    let selected = match data.get("read") {
+        None | Some(Value::Bool(true)) => app.fleet.select(session.to_owned()).await?,
+        Some(Value::Bool(false)) => app.fleet.open(session.to_owned()).await?,
+        Some(_) => return Err(ApiError::new(StatusCode::BAD_REQUEST, "read must be boolean")),
+    };
+    match selected {
         Some(record) => {
             // The chat this client opened, for what it records next.
             opened_by(&app, &principal, session).await;

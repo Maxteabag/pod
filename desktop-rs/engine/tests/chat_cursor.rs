@@ -191,8 +191,20 @@ fn paired_desktop_against_fixture() {
     assert_eq!(lines.next().unwrap().unwrap(), "open");
     driver.changes.clear();
     driver.engine.select(&session);
-    driver.until_within("selection and initial transcript", Duration::from_secs(40), |e, changes| {
-        !is_unread(e) && e.conversation(&session).is_some_and(|c| !c.is_empty())
+    driver.until_within(
+        "selection and initial transcript",
+        Duration::from_secs(40),
+        |e, _| {
+            is_unread(e)
+                && e.conversation(&session)
+                    .is_some_and(|c| !c.loading() && !c.is_empty())
+        },
+    );
+    signal("loaded");
+    assert_eq!(lines.next().unwrap().unwrap(), "show");
+    driver.engine.read_visible_chat(&session);
+    driver.until_within("first displayed tail", Duration::from_secs(40), |e, changes| {
+        !is_unread(e)
             && changes.iter().any(|change| matches!(change, Change::NotificationRead(chat, _, _) if chat == &session))
     });
     signal("opened");
