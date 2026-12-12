@@ -227,6 +227,16 @@ fn markdown_paragraphs_become_visible_display_blocks() {
 }
 
 #[test]
+fn long_gaps_and_unfinished_fences_keep_their_display_boundaries() {
+    let many = " \t\n".repeat(12_000);
+    assert_eq!(markdown_display_blocks(&format!("1. first\n{many}2. second")), ["1. first\n\n2. second"]);
+    assert_eq!(markdown_display_blocks(&format!("a\n{many}b")), ["a", "b"]);
+    assert_eq!(markdown_display_blocks("~~~json\r{\n  \n}\n  \n\n"), ["~~~json\n{\n  \n}"]);
+    assert_eq!(markdown_display_blocks("١) one\n\n٢. two\n\n+ bullet"), ["١) one\n\n٢. two", "+ bullet"]);
+    assert_eq!(markdown_display_blocks("-\t \n\n* yes\n\n\u{2002}- no"), ["-\t ", "* yes\n\n\u{2002}- no"]);
+}
+
+#[test]
 fn tool_output_links_are_anchored_without_changing_the_text() {
     let output = "  branch pushed\n\tsee https://example.com/pr/7 (open it)\ncontact www.example.com now\n<not a tag> & \"quoted\"";
     let rich = linkified_plain_text(output);

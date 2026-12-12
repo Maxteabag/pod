@@ -1,17 +1,17 @@
 use std::sync::LazyLock;
 
-use fancy_regex::Regex;
+use regex::Regex;
 use serde_json::Value;
 
-use super::{re, starts_with_ignore_ascii_case};
+use super::starts_with_ignore_ascii_case;
 use crate::json::Object;
 
 /// True when an artifact body should be rendered as HTML rather than Markdown.
 pub fn looks_like_html_report(content: &str) -> bool {
     static MARKUP: LazyLock<Regex> = LazyLock::new(|| {
-        re(r"(?i)<(!doctype\s+html|html|head|body|div|table|h[1-6]|p|ul|ol|section|article|style)\b")
+        Regex::new(r"(?i)<(!doctype\s+html|html|head|body|div|table|h[1-6]|p|ul|ol|section|article|style)\b").expect("HTML report pattern")
     });
-    MARKUP.is_match(content).unwrap_or(false)
+    MARKUP.is_match(content)
 }
 
 /// A resource may load only if it carries its own bytes or comes from the Host
@@ -44,7 +44,6 @@ fn report_resource_allowed(reference: &str, host_origin: &str) -> bool {
 /// attribute or CSS prefix, then skip to the terminator without capturing the
 /// full resource in the regular expression engine.
 pub fn sanitized_report_html(html: &str, host_origin: &str) -> String {
-    use regex::Regex;
     static SCRIPTS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?is)<script\b[^>]*>.*?</script\s*>").expect("script pattern")
     });
@@ -78,7 +77,7 @@ fn attribute_length(text: &str) -> usize {
 
 fn filter_resources<'a>(
     input: &'a str,
-    pattern: &regex::Regex,
+    pattern: &Regex,
     host_origin: &str,
     css: bool,
 ) -> std::borrow::Cow<'a, str> {
@@ -115,71 +114,68 @@ fn filter_resources<'a>(
 /// Split markdown into the blocks the transcript renders separately: blank
 /// lines end a block, except inside a fence or between items of one list.
 pub fn markdown_display_blocks(markdown: &str) -> Vec<String> {
-    static BULLET: LazyLock<Regex> = LazyLock::new(|| re(r"^\s*[-+*]\s+\S"));
-    static ORDERED: LazyLock<Regex> = LazyLock::new(|| re(r"^\s*\d+[.)]\s+\S"));
-    let normalized = markdown.replace("\r\n", "\n").replace('\r', "\n");
-    if normalized.trim().is_empty() {
-        return Vec::new();
-    }
+    static ORDERED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^\d+[.)]\s+\S").expect("ordered list pattern")
+    });
     let list_kind = |line: &str| -> u8 {
-        if BULLET.is_match(line).unwrap_or(false) {
-            1
-        } else if ORDERED.is_match(line).unwrap_or(false) {
-            2
-        } else {
-            0
+        let text = line.trim_start();
+        match text.as_bytes().first() {
+            Some(b'-' | b'+' | b'*') if text[1..].starts_with(char::is_whitespace)
+                && !text[1..].trim_start().is_empty() => 1,
+            Some(b'0'..=b'9' | 128..=255) if ORDERED.is_match(text) => 2,
+            _ => 0,
         }
     };
-    let lines: Vec<&str> = normalized.split('\n').collect();
+
+    let converted;
+    let normalized = if markdown.contains('\r') {
+        converted = markdown.replace("\r\n", "\n").replace('\r', "\n");
+        &converted
+    } else {
+        markdown
+    };
     let mut blocks = Vec::new();
-    let mut current: Vec<String> = Vec::new();
-    let flush = |current: &mut Vec<String>, blocks: &mut Vec<String>| {
-        while current.last().is_some_and(|line| line.trim().is_empty()) {
-            current.pop();
+    let mut current = String::new();
+    let mut fence = "";
+    let mut gap = false;
+    let mut previous = "";
+    let mut keep = 0;
+    for line in normalized.split('\n') {
+        let trimmed = line.trim();
+        if fence.is_empty() && trimmed.is_empty() {
+            // Defer the decision to the next line with content. Even a long
+            // run of whitespace between list items has only one separator.
+            gap = !current.is_empty();
+            continue;
+        }
+        if gap {
+            let kind = list_kind(previous);
+            if kind != 0 && kind == list_kind(line) {
+                current.push('\n');
+            } else {
+                blocks.push(std::mem::take(&mut current));
+            }
+            gap = false;
         }
         if !current.is_empty() {
-            blocks.push(current.join("\n"));
-            current.clear();
+            current.push('\n');
         }
-    };
-    let mut fence = String::new();
-    for (index, line) in lines.iter().enumerate() {
-        let trimmed = line.trim();
-        if !fence.is_empty() {
-            current.push((*line).to_owned());
-            if trimmed.starts_with(&fence) {
-                fence.clear();
-            }
-            continue;
-        }
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fence = trimmed[..3].to_owned();
-            current.push((*line).to_owned());
-            continue;
-        }
+        current.push_str(line);
         if !trimmed.is_empty() {
-            current.push((*line).to_owned());
-            continue;
+            keep = current.len();
+            previous = line;
         }
-        let next = lines[index + 1..].iter().find(|l| !l.trim().is_empty());
-        let previous_kind = current
-            .iter()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .map_or(0, |l| list_kind(l));
-        let next_kind = next.map_or(0, |l| list_kind(l));
-        if previous_kind != 0 && previous_kind == next_kind {
-            if current.last().is_some_and(|l| !l.is_empty()) {
-                current.push(String::new());
-            }
-        } else {
-            flush(&mut current, &mut blocks);
+        if !fence.is_empty() {
+            if trimmed.starts_with(fence) { fence = ""; }
+        } else if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fence = &trimmed[..3];
         }
     }
-    flush(&mut current, &mut blocks);
+    // A partial response may end inside an unfinished code fence.
+    current.truncate(keep);
+    if !current.is_empty() { blocks.push(current); }
     blocks
 }
-
 
 /// Report artifacts whose body the desktop shows itself.
 pub fn report_type_has_body(kind: &str) -> bool {
