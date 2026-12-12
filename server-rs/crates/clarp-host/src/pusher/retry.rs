@@ -12,8 +12,8 @@ pub(super) enum Dispatch {
     Again(Job, Ticket),
 }
 
-/// The original pairing, not just the token. Follow a rotated token only
-/// within the same pairing, platform and APNs environment.
+/// Follow a rotation only within the original pairing and platform.
+/// A phone may switch APNs environments while keeping its install key.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Ticket {
     token: String,
@@ -21,6 +21,8 @@ pub(super) struct Ticket {
     environment: String,
     platform: String,
     provider: String,
+    #[serde(default)]
+    install: Option<String>,
     attempt: u32,
 }
 
@@ -33,6 +35,12 @@ fn token_key(row: &PushRow) -> String {
     }
 }
 
+fn install_key(row: &PushRow) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    clarp_kernel::devices::grant_installation(&row.push_grant)
+        .map(|key| format!("{:x}", Sha256::digest(key.as_bytes())))
+}
+
 impl Ticket {
     pub(super) fn new(row: &PushRow, attempt: u32) -> Self {
         Self {
@@ -41,6 +49,7 @@ impl Ticket {
             environment: row.environment.clone(),
             platform: row.platform.clone(),
             provider: row.provider.clone(),
+            install: install_key(row),
             attempt,
         }
     }
@@ -50,11 +59,19 @@ impl Ticket {
     }
 
     pub(super) fn targets(&self, row: &PushRow) -> bool {
-        self.owner == row.principal
-            && self.provider == row.provider
-            && self.environment == row.environment
-            && self.platform == row.platform
-            && (!self.owner.is_empty() || self.token == token_key(row))
+        if self.owner != row.principal
+            || self.provider != row.provider
+            || self.platform != row.platform
+        {
+            return false;
+        }
+        if self.owner.is_empty() {
+            return self.environment == row.environment && self.token == token_key(row);
+        }
+        match (&self.install, install_key(row)) {
+            (Some(install), Some(current)) => *install == current,
+            _ => self.environment == row.environment,
+        }
     }
 }
 
@@ -139,6 +156,42 @@ pub(super) fn schedule(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_ticket_follows_a_signed_install_across_renewals_but_never_a_different_pairing() {
+        use clarp_kernel::devices::{PushBook, Registration};
+        let row = |who: &str, install: &str, token: &str, environment: &str| {
+            let token = token.repeat(64);
+            let grant = format!(
+                "pg1.{}.{}.{}",
+                install.repeat(64),
+                &token[..16],
+                "a".repeat(64)
+            );
+            PushBook::new()
+                .register(
+                    &Registration {
+                        owner: who,
+                        token: &token,
+                        environment,
+                        push_grant: &grant,
+                        ..Registration::default()
+                    },
+                    1,
+                )
+                .unwrap()
+                .remove(0)
+        };
+        let first = row("first", "a", "1", "production");
+        let ticket = Ticket::new(&first, 2);
+        assert!(ticket.targets(&row("first", "a", "2", "sandbox")));
+        assert!(!ticket.targets(&row("first", "b", "3", "production")));
+        assert!(!ticket.targets(&row("other", "a", "1", "production")));
+        let data = serde_json::to_string(&ticket).unwrap();
+        assert!(!data.contains(&first.token));
+        assert!(!data.contains("pg1."));
+    }
 
     #[test]
     fn backoff_honors_the_service_wait_and_stops_after_the_full_curve() {

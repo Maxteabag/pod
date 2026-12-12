@@ -126,3 +126,39 @@ fn one_phone_grant_cannot_target_the_same_install_twice_across_environments() {
     assert_eq!(book.active().count(), 1);
     assert_eq!(book.active().next().unwrap().token, rotated);
 }
+
+#[test]
+fn rotating_the_grant_and_environment_for_an_install_still_leaves_one_recipient() {
+    let mut book = PushBook::new();
+    let register = |book: &mut PushBook,
+                    who: &str,
+                    token: &str,
+                    environment: &str,
+                    install: &str,
+                    grant: &str| {
+        let token = token.repeat(64);
+        let grant = format!(
+            "pg1.{}.{}.{}",
+            install.repeat(64),
+            grant.repeat(16),
+            "a".repeat(64)
+        );
+        let request = Registration {
+            owner: who,
+            token: &token,
+            environment,
+            push_grant: &grant,
+            ..Registration::default()
+        };
+        book.apply(&book.register(&request, 1).unwrap());
+    };
+    register(&mut book, "one", "1", "production", "a", "b");
+    register(&mut book, "one", "2", "sandbox", "a", "c");
+    assert_eq!(book.active().count(), 1);
+    register(&mut book, "one", "3", "production", "d", "e");
+    register(&mut book, "two", "4", "sandbox", "a", "f");
+    assert_eq!(book.active().count(), 3);
+    assert!(book.row(&"1".repeat(64)).unwrap().disabled_at.is_some());
+    assert!(book.active().any(|row| row.token == "2".repeat(64)));
+    assert_eq!(grant_installation("pg1.partial"), None);
+}

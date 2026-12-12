@@ -89,7 +89,8 @@ def arm_reminders(host, root, relay, target, keys, session, second, provider_bac
     # No request for this chat after restart may warm its empty books.
     host.request("/agent-archive", {"session": second, "archived": True})
     rotated = grant(relay, "ee"*32, 7)
-    phone.register("ee"*32, rotated, "sandbox")
+    phone.register("ee"*32, rotated, "production")
+    check(len(phone.live_tokens()), 1, "one install after grant and environment rotation")
     emit("desk-wait", pending=2, controls=2, minimum_s=180, phone_rotated=True)
     return started, read, closed, due, partial, rotated, provider
 
