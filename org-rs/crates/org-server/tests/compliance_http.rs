@@ -237,11 +237,12 @@ async fn all_packs_expiry_review_identity_and_attestation_isolation() {
     ] {
         let r = row(&p, key);
         assert_eq!(r["status"], "warning");
+        assert_eq!(r["violated_frameworks"], json!([]));
         assert!(r["current_value"].is_null());
         assert!(r["remediation_action"].is_null());
     }
     assert_eq!(
-        row(&p, "infrastructure.log_retention_days")["violated_frameworks"],
+        row(&p, "infrastructure.log_retention_days")["clauses"],
         json!(["ISO 27001 A.8.15/A.8.16", "Internal §8"])
     );
     let now = now_ms();
@@ -297,9 +298,9 @@ async fn remediation_rechecks_live_configuration_preserves_unrelated_fields_and_
              "allow_raw_models":true,"profiles":[{"id":"tier","label":"private-marker","default":true}]}).to_string()])?;
         c.execute("INSERT INTO usage_budgets(user_id,monthly_usd_micros,enforcement) VALUES (?1,1234567,'soft')",[&org.id])?;
         c.execute_batch(r#"
-            INSERT INTO mcp_servers(id,name,scope,policy,transport,allowed_tools_json,requires_approval_tools_json)
-            VALUES ('one','one','org','approved','streamable_http','["send","private-marker"]','["send","other"]'),
-                   ('open','open','org','approved','streamable_http','[]','[]');
+            INSERT INTO mcp_servers(id,name,scope,policy,transport,allowed_tools_json,requires_approval_tools_json,created_at)
+            VALUES ('one','one','org','approved','streamable_http','["send","private-marker"]','["send","other"]',0),
+                   ('open','open','org','approved','streamable_http','[]','[]',0);
             INSERT INTO org_meta(key,value) VALUES ('org_policy','{"data_classification":"internal","denied_tools":["private-marker"]}');
             INSERT INTO skills(id,name,version,scope,content,sha256,created_at)
             VALUES ('s','policy','1','org','private-marker','wrong',0);"#)?;
@@ -389,4 +390,232 @@ async fn remediation_rechecks_live_configuration_preserves_unrelated_fields_and_
     assert!(verify(&data));
     data["org_id"] = json!("another");
     assert!(!verify(&data));
+}
+
+#[tokio::test]
+async fn a_custom_threshold_does_not_enable_other_policy_changes() {
+    let org = Org::new();
+    let p = org
+        .select(json!({"frameworks":[],"custom_rules":{
+            "require_eu_residency":true,"require_offboarding_sla_ms":1000
+        }}))
+        .await;
+    for d in p["diagnostics"].as_array().unwrap() {
+        let key = d["setting_key"].as_str().unwrap();
+        assert!(key.starts_with("members.") || key == "infrastructure.eu_residency");
+        assert!(d["remediation_action"].is_null());
+    }
+    org.state
+        .db
+        .with_conn(|c| {
+            org_core::set_meta_conn(
+                c,
+                "org_policy",
+                r#"{"data_classification":"confidential_local"}"#,
+            )
+        })
+        .unwrap();
+    let p = org
+        .select(json!({"frameworks":[], "custom_rules":{"require_local_stt":true}}))
+        .await;
+    assert_eq!(row(&p, "policies.require_local_stt")["current_value"], true);
+    assert!(row(&p, "policies.require_local_stt")["remediation_action"].is_null());
+}
+
+#[tokio::test]
+async fn preserve_dormant_grants_and_withdraw_changes_that_would_stop_service() {
+    let org = Org::new();
+    org.state.db.with_conn(|c| {
+        c.execute("INSERT INTO routing_policies(scope,policy_json,updated_at_ms) VALUES ('org',?1,0)",
+            [json!({"gateway_url":"https://gateway.invalid",
+                "profiles":[{"id":"safe","label":"Safe","default":true}]}).to_string()])?;
+        c.execute("INSERT INTO raw_model_grants SELECT group_id,user_id FROM group_members WHERE user_id=?1",[&org.id])?;
+        c.execute("INSERT INTO usage_budgets(user_id,monthly_usd_micros,enforcement) VALUES (?1,100,'soft')",[&org.id])?;
+        Ok(())
+    }).unwrap();
+    let p = org
+        .select(json!({"frameworks":["iso_27001"],"custom_rules":{"require_atomic_budget":true}}))
+        .await;
+    let managed = row(&p, "routing.managed_mode");
+    assert_eq!(managed["status"], "non_compliant");
+    assert!(managed["remediation_action"].is_null());
+    org.write(
+        "remediate",
+        json!({"setting_key":"routing.managed_mode"}),
+        &p,
+        409,
+    )
+    .await;
+    let key = format!("budgets.user.{}.enforcement", org.id);
+    let action = &row(&p, &key)["remediation_action"];
+    assert!(action.is_object());
+    org.state
+        .db
+        .with_conn(|c| {
+            c.execute(
+                "INSERT INTO usage_monthly_spend VALUES (strftime('%Y-%m','now'),'user',?1,100)",
+                [&org.id],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let after = org.read().await;
+    assert_eq!(p["etag"], after["etag"]);
+    org.write("remediate", action["body"].clone(), &p, 409)
+        .await;
+    assert_eq!(row(&after, &key)["current_value"]["exhausted"], true);
+    assert!(row(&after, &key)["remediation_action"].is_null());
+    assert_eq!(row(&after, "routing.raw_model_grants")["current_value"], 1);
+    let bundle = org
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/bundle")
+                .header("authorization", format!("Bearer {}", org.token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bundle.status(), 200);
+    let payload: Value =
+        serde_json::from_slice(&to_bytes(bundle.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(payload["routing"]["allow_raw_models"], false);
+}
+
+#[tokio::test]
+async fn host_and_runner_credentials_cannot_administer_even_with_a_current_revision() {
+    let org = Org::new();
+    org.state.db.with_conn(|c| {
+        c.execute("INSERT INTO runners(id,name,enrollment_token_hash,enrolled,created_at) VALUES ('r','r','x',1,0)",[])?;
+        for (credential,kind) in [("host-token","host"),("runner-token","runner")] {
+            c.execute("INSERT INTO tokens(token_hash,kind,user_id,host_id,expires_at,created_at)
+                       VALUES (?1,?2,?3,'r',?4,1)",
+                rusqlite::params![sha256_hex(credential.as_bytes()),kind,org.id,now_ms()+60000])?;
+        }
+        Ok(())
+    }).unwrap();
+    let p = org.select(json!({"frameworks":["gdpr"]})).await;
+    let now = now_ms();
+    for token in ["host-token", "runner-token"] {
+        for (path, body) in [
+            ("posture", Value::Null),
+            ("audit", Value::Null),
+            ("frameworks", json!({"frameworks":[]})),
+            (
+                "attestations",
+                json!({"setting_key":"attestations.dpia","owner":"Owner",
+                "reviewed_at_ms":now,"expires_at_ms":now+60000}),
+            ),
+            ("remediate", json!({"setting_key":"routing.managed_mode"})),
+        ] {
+            org.request(token, path, body, p["etag"].as_str(), 403)
+                .await;
+        }
+    }
+    assert_eq!(org.read().await["etag"], p["etag"]);
+}
+
+#[tokio::test]
+async fn failure_to_record_the_audit_rolls_back_the_profile_and_revision() {
+    let org = Org::new();
+    let before = org.read().await;
+    org.state
+        .db
+        .with_conn(|c| {
+            c.execute_batch(
+                "CREATE TRIGGER reject_audit BEFORE INSERT ON audit_log
+            BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    org.write("frameworks", json!({"frameworks":["soc2"]}), &before, 500)
+        .await;
+    let after = org.read().await;
+    assert_eq!(before["etag"], after["etag"]);
+    assert_eq!(before["profile"], after["profile"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn competing_writers_on_separate_connections_cannot_both_replace_a_profile() {
+    let path = std::env::temp_dir().join(format!("compliance-{}", org_core::random_token_hex(16)));
+    let (first, _) = AppState::open(&path, Some("race"), None).unwrap();
+    let (_, token) = create_test_user_and_token(
+        &first,
+        "owner@example.org",
+        "Owner",
+        Role::OrgOwner,
+        &[],
+        &[],
+    )
+    .unwrap();
+    let tag = first.db.with_conn(org_core::control::revision).unwrap().1;
+    let (second, _) = AppState::open(&path, None, None).unwrap();
+    let replace = |state, pack: &str| {
+        let request = Request::builder()
+            .method("PUT")
+            .uri("/v1/org/compliance/frameworks")
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .header("if-match", &tag)
+            .body(Body::from(json!({"frameworks":[pack]}).to_string()))
+            .unwrap();
+        build_app(state).oneshot(request)
+    };
+    let (a, b) = tokio::join!(replace(first, "soc2"), replace(second, "gdpr"));
+    let mut statuses = [a.unwrap().status().as_u16(), b.unwrap().status().as_u16()];
+    statuses.sort();
+    assert_eq!(statuses, [200, 412]);
+    let (reopened, _) = AppState::open(&path, None, None).unwrap();
+    reopened
+        .db
+        .with_conn(|conn| {
+            let count: i64 = conn.query_row(
+                "SELECT count(*) FROM audit_log WHERE action='compliance.frameworks'",
+                [],
+                |r| r.get(0),
+            )?;
+            assert_eq!(count, 1);
+            assert!(org_core::verify_audit_chain(conn)?.0);
+            Ok(())
+        })
+        .unwrap();
+    drop(reopened);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[tokio::test]
+async fn revocation_while_request_body_is_read_prevents_the_write() {
+    let org = Org::new();
+    let before = org.read().await;
+    let db = org.state.db.clone();
+    let hash = sha256_hex(org.token.as_bytes());
+    let stream = futures_util::stream::once(async move {
+        db.with_conn(|c| {
+            c.execute("UPDATE tokens SET revoked=1 WHERE token_hash=?1", [hash])?;
+            Ok(())
+        })
+        .unwrap();
+        Ok::<_, std::io::Error>(r#"{"frameworks":["iso_27001"]}"#)
+    });
+    let request = Request::builder()
+        .method("PUT")
+        .uri("/v1/org/compliance/frameworks")
+        .header("authorization", format!("Bearer {}", org.token))
+        .header("content-type", "application/json")
+        .header("if-match", before["etag"].as_str().unwrap())
+        .body(Body::from_stream(stream))
+        .unwrap();
+    let response = org.app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), 401);
+    assert_eq!(
+        org.state
+            .db
+            .with_conn(org_core::control::revision)
+            .unwrap()
+            .1,
+        before["etag"]
+    );
 }

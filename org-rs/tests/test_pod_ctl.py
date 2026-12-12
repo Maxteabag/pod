@@ -76,6 +76,12 @@ class Control(unittest.TestCase):
                              check=True, capture_output=True).stdout
         self.env.update(POD_ORG_COMPLIANCE_EVIDENCE_FILE=str(self.collector),
                         POD_ORG_COMPLIANCE_COLLECTOR_KEY=base64.b64encode(der[-32:]).decode())
+        self.marker = "fixture-secret-" + secrets.token_hex(8)
+        token_path = self.root / "gateway-token"
+        token_path.write_text(self.marker)
+        token_path.chmod(0o600)
+        self.env["POD_ORG_GATEWAY"] = json.dumps({"stt": {"base_url": "https://example.org",
+                                                    "token_file": str(token_path), "usd": 10, "nok": 100}})
         host = subprocess.Popen([ROOT / "org-rs/target/debug/pod-org-host", "serve", "--data", self.root,
                                  "--listen", f"127.0.0.1:{self.proxy.backend}"],
                                 env=dict(self.env, POD_ORG_BOOTSTRAP_TOKEN=bootstrap), stdout=subprocess.DEVNULL)
@@ -91,6 +97,12 @@ class Control(unittest.TestCase):
                          email="owner@example.invalid", display_name="Owner"))
         self.env["POD_ORG_TOKEN"] = owner["access_token"]
         self.owner = owner["user"]["id"]
+        service = HTTPConnection("127.0.0.1", self.proxy.backend, timeout=10)
+        try:
+            service.request("GET", "/healthz")
+            self.env["POD_ORG_SIGNING_KEY"] = json.loads(service.getresponse().read())["public_key"]
+        finally:
+            service.close()
         self.proxy.hide_groups = False
         self.proxy.writes = 0
         thread = threading.Thread(target=self.proxy.serve_forever, args=(0.05,))
@@ -215,15 +227,21 @@ budgets:
         self.assertEqual(self.ctl("compliance", "apply-fixes", "--apply")["operations"], [])
         self.assertEqual(self.proxy.writes, before + 1)
         now = int(time.time() * 1000)
-        signed = self.ctl("compliance", "attest", "attestations.custom.review", "--owner", "Org <owner>",
-                          "--reviewed-at-ms", str(now), "--expires-at-ms", str(now + 3600000))
+        review = ("compliance", "attest", "attestations.custom.review", "--owner", "Org <owner>",
+                  "--reviewed-at-ms", str(now), "--expires-at-ms", str(now + 3600000))
+        before = self.proxy.writes
+        self.assertEqual(self.ctl(*review, "--etag", dry["etag"], ok=False)["error"], "stale_revision")
+        self.assertEqual(self.proxy.writes, before)
+        signed = self.ctl(*review, "--etag", done["etag"])
         self.assertEqual(next(d["status"] for d in signed["diagnostics"]
                               if d["setting_key"] == "attestations.custom.review"), "compliant")
         evidence = self.ctl("compliance", "audit", "--format", "json")
         self.assertEqual(evidence["payload"]["etag"], signed["etag"])
         snapshot = self.root / "report.json"
         snapshot.write_text(json.dumps(evidence))
-        verify = ("compliance", "verify", "-f", snapshot, "--public-key", evidence["public_key"])
+        verify = ("compliance", "verify", "-f", snapshot)
+        wrong = self.env["POD_ORG_COMPLIANCE_COLLECTOR_KEY"]
+        self.assertEqual(self.ctl(*verify, "--public-key", wrong, ok=False)["error"], "invalid_evidence")
         self.assertTrue(self.ctl(*verify)["signature_verified"])
         evidence["payload"]["profile"]["frameworks"] = []
         snapshot.write_text(json.dumps(evidence))
@@ -234,6 +252,26 @@ budgets:
         self.assertIn("&lt;review&gt;", report)
         self.assertNotIn("<owner>", report)
         self.assertNotIn(self.env["POD_ORG_TOKEN"], report)
+
+    def test_public_configuration_credential_matches_are_never_exported(self):
+        config = {"schema": "pod.apply/1", "compliance": {"frameworks": ["iso_27001"]},
+                  "groups": [{"slug": self.marker, "name": "Group"}],
+                  "mcps": [{"id": self.marker, "name": "Gateway", "scope": "org",
+                            "url": "https://tool.example.org", "auth_mode": "none",
+                            "allowed_tools": ["send"], "requires_approval_tools": [self.marker]}]}
+        self.file.write_text(json.dumps(config))
+        self.ctl("apply", "-f", self.file)
+        for op in ("status", "audit"):
+            report = self.ctl("compliance", op)
+            self.assertNotIn(self.marker, json.dumps(report))
+            data = report.get("payload", report)
+            self.assertEqual(data["credential_scan"]["matches"], 2)
+            hidden = [d for d in data["diagnostics"] if d["setting_key"].startswith("redacted.")]
+            self.assertGreaterEqual(len(hidden), 2)
+            self.assertTrue(all(d["remediation_action"] is None for d in hidden))
+        report = subprocess.run([CLI, "compliance", "audit", "--format", "html"],
+                                env=self.env, capture_output=True, check=True, text=True)
+        self.assertNotIn(self.marker, report.stdout + report.stderr)
 
     def test_signed_collector_changes_are_evaluated_on_every_read(self):
         self.file.write_text(json.dumps({"schema": "pod.apply/1", "compliance": {

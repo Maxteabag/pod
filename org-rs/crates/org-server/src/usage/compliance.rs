@@ -6,7 +6,7 @@ mod observations;
 mod profile;
 mod settings;
 
-use super::{signed_admin, transaction, Bearer};
+use super::{evidence, signed_admin, transaction, Bearer};
 use axum::{
     extract::State,
     http::{header, HeaderMap, StatusCode},
@@ -41,11 +41,16 @@ async fn blocking<T: Send + 'static>(
 
 async fn snapshot(state: AppState, bearer: Bearer) -> Result<(Value, String), ApiError> {
     blocking(move || {
+        // File I/O can block. Only read for an authorized caller and recheck
+        // the same credential in the actual configuration snapshot.
+        state.db.with_conn(|conn| signed_admin(conn,&bearer))?;
+        let keys = evidence::credentials();
+        let observed = Observations::load(&state.org_id, org_core::now_ms());
         transaction(&state, TransactionBehavior::Deferred, |conn, now| {
             signed_admin(conn, &bearer)?;
             let profile = Profile::read(conn)?;
-            let observed = Observations::load(&state.org_id, now);
-            let report = assess(conn, &profile, observed.as_ref(), now)?;
+            let fresh = observed.as_ref().filter(|o|o.observed_at_ms<=now && now<o.expires_at_ms);
+            let report = assess(conn, &profile, fresh, keys.as_deref(), now)?;
             let (revision, etag) = control::revision(conn)?;
             let body = json!({
                 "schema": "pod.compliance/1",
@@ -58,6 +63,7 @@ async fn snapshot(state: AppState, bearer: Bearer) -> Result<(Value, String), Ap
                 "diagnostics": report.findings,
                 "audit_chain": report.audit_chain,
                 "collector": report.collector,
+                "credential_scan":report.credential_scan,
                 "scope": "Selected control checks and recorded reviews only. No legal certification."
             });
             Ok((body, etag))
@@ -238,10 +244,24 @@ async fn remediate(
     headers: HeaderMap,
     Json(Object(body)): Json<Object<Remediation>>,
 ) -> Result<Json<Value>, ApiError> {
+    let keys = if body.setting_key.starts_with("mcps.") {
+        let checked = state.clone();
+        let auth = Bearer(bearer.0.clone());
+        blocking(move || {
+            checked.db.with_conn(|conn| signed_admin(conn, &auth))?;
+            Ok(evidence::credentials())
+        })
+        .await?
+    } else {
+        Some(Vec::new())
+    };
     write(state, bearer, headers, move |conn, p, actor, now| {
         // Only direct configuration observations have fixes. Recompute under the writer lock.
         let mut settings = Vec::new();
         settings::inspect(conn, p, now, &mut settings)?;
+        for row in &mut settings {
+            row.protect_identifier(keys.as_deref());
+        }
         let key = &body.setting_key;
         let fix = settings
             .into_iter()
