@@ -440,6 +440,14 @@ pub fn is_valid_bridge_token(header: Option<&str>, expected: &str) -> bool {
 
 /// Injects the `window.clarpDashboard` JS bridge script into a served HTML page.
 pub fn inject_bridge_script(html: &str, token: &str) -> String {
+    let (offset, script) = dashboard_bridge(html, token);
+    let (before, after) = html.split_at(offset);
+    [before, &script, after].concat()
+}
+
+/// The bridge goes just after the first head tag, or before a fragment.
+/// Keep the script separate so the loopback server can send borrowed slices.
+pub fn dashboard_bridge(html: &str, token: &str) -> (usize, String) {
     let script = format!(
         // ui-text: allow (injected dashboard JS bridge script, not drawn UI text)
         r#"<script>
@@ -484,15 +492,7 @@ pub fn inject_bridge_script(html: &str, token: &str) -> String {
             break;
         }
     }
-    if let Some(pos) = position {
-        let mut out = String::with_capacity(html.len() + script.len());
-        out.push_str(&html[..pos + 6]);
-        out.push_str(&script);
-        out.push_str(&html[pos + 6..]);
-        out
-    } else {
-        format!("{script}{html}")
-    }
+    (position.map_or(0, |pos| pos + 6), script)
 }
 
 #[cfg(test)]

@@ -26,7 +26,7 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
         toggle_live(app, id);
         return;
     }
-    let Some(artifact) = artifact(app, id) else { return };
+    let Some(mut artifact) = artifact(app, id) else { return };
     *app.artifact_cursor.borrow_mut() = id.to_owned();
     // A summary list left the form's body out: it opens once it is read.
     if text(&artifact, "type") == "html_form" && !clarp_core::artifact_summary::complete(&artifact) {
@@ -67,7 +67,7 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
                 }
             };
             let owner_origin = app.engine.borrow().form_event_origin();
-            match crate::form_server::serve(id, version, &text(&artifact, "content"), events, &network, interactive, &owner_origin) {
+            match crate::form_server::serve(id, version, take_content(&mut artifact), events, &network, interactive, &owner_origin) {
                 Ok(url) => {
                     let kind = if interactive { "form" } else { "report" };
                     eprintln!("clarp-slint: opening the {kind} {id} in the browser (pid {}); window {}", std::process::id(), window_state(window));
@@ -185,10 +185,23 @@ pub(super) fn opens_in_browser(artifact: &Value) -> bool {
     rich
 }
 
+/// The engine has already given this open an owned copy of the row.
+fn take_content(row: &mut Value) -> String {
+    match row.get_mut("content").map(Value::take) {
+        Some(Value::String(html)) => html,
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+pub(super) fn starts_with_svg(trimmed: &str) -> bool {
+    trimmed.as_bytes().get(..4).is_some_and(|start| start.eq_ignore_ascii_case(b"<svg"))
+}
+
 /// Serves an HTML form, HTML report, or standalone SVG artifact on the local
 /// loopback `form_server` and returns its URL (never exposing Host auth tokens).
 pub fn serve_html_url(app: &App, id: &str) -> Option<String> {
-    let artifact = artifact(app, id)?;
+    let mut artifact = artifact(app, id)?;
     let kind = text(&artifact, "type");
     if kind == "html_form" && !clarp_core::artifact_summary::complete(&artifact) {
         return None;
@@ -198,7 +211,7 @@ pub fn serve_html_url(app: &App, id: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    let is_svg = trimmed.len() >= 4 && trimmed[..4].eq_ignore_ascii_case("<svg");
+    let is_svg = starts_with_svg(trimmed);
     let is_html = match kind.as_str() {
         "html_form" => true,
         "document" | "research" | "file" => is_svg || clarp_core::text::looks_like_html_report(trimmed),
@@ -233,14 +246,12 @@ pub fn serve_html_url(app: &App, id: &str) -> Option<String> {
         }
     };
     let owner_origin = app.engine.borrow().form_event_origin();
-    let wrapped;
     let body = if is_svg && !interactive {
-        wrapped = format!(
+        format!(
             "<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{{margin:0;padding:12px;display:flex;align-items:center;justify-content:center;min-height:100vh;box-sizing:border-box;background:#ffffff;}}svg{{max-width:100%;height:auto;}}</style></head><body>{trimmed}</body></html>"
-        );
-        wrapped.as_str()
+        )
     } else {
-        content
+        take_content(&mut artifact)
     };
     match crate::form_server::serve(id, version, body, events, &network, interactive, &owner_origin) {
         Ok(url) => Some(url),
