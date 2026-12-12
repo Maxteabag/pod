@@ -26,7 +26,15 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
         toggle_live(app, id);
         return;
     }
-    let Some(artifact) = artifact(app, id) else { return };
+    let session = app.active_session();
+    let row = app.engine.borrow().library_artifact(id, &session).cloned();
+    let Some(artifact) = row.or_else(|| artifact(app, id)) else { return };
+    open_row(app, window, id, artifact);
+}
+
+/// A list already chose a particular row. A different Host can use its ID
+/// for a completely different kind, including a native canvas.
+pub(crate) fn open_row(app: &App, window: &AppWindow, id: &str, artifact: Value) {
     *app.artifact_cursor.borrow_mut() = id.to_owned();
     // A summary list left the form's body out: it opens once it is read.
     if text(&artifact, "type") == "html_form" && !clarp_core::artifact_summary::complete(&artifact) {
@@ -37,7 +45,7 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
     let network = network_grant(&artifact);
     match text(&artifact, "type").as_str() {
         "native_ui" => {
-            crate::artifact_panel::open_artifact(app, window, id);
+            crate::artifact_panel::open_artifact_row(app, window, id, artifact);
             RETURN_TO_CHAT.with(|r| r.set(true));
         }
         // When in-panel HTML preview is enabled (Standard mode by default, or

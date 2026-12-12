@@ -38,6 +38,7 @@ pub fn open_list(app: &App, window: &AppWindow, session: &str) {
 
 pub(super) fn show_list(app: &App, window: &AppWindow, session: &str) {
     crate::updates_view::clear_current_report();
+    LIST_SESSION.with_borrow_mut(|s| *s = session.to_owned());
     CURRENT_ID.with(|c| c.borrow_mut().clear());
     CURRENT_IS_HTML.with(|h| h.set(false));
     CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
@@ -143,6 +144,13 @@ pub(crate) fn open_artifact_item(app: &App, window: &AppWindow, id: &str) {
     open_artifact_row(app, window, id, artifact);
 }
 
+pub(super) fn open_list_item(app: &App, window: &AppWindow, id: &str) {
+    let row = LIST_SESSION.with_borrow(|session| app.engine.borrow().library_artifact(id, session).cloned());
+    if let Some(row) = row {
+        open_artifact_row(app, window, id, row);
+    }
+}
+
 pub(crate) fn open_artifact_row(app: &App, window: &AppWindow, id: &str, artifact: Value) {
     if artifact.get("type").and_then(Value::as_str) == Some("native_ui") {
         crate::updates_view::clear_current_report();
@@ -180,7 +188,7 @@ pub(super) fn step_item(app: &App, window: &AppWindow, delta: i32) {
         (cur + delta).rem_euclid(ids.len() as i32)
     };
     if let Some(id) = ids.get(next as usize) {
-        open_artifact_item(app, window, id);
+        open_list_item(app, window, id);
     }
 }
 
@@ -207,7 +215,8 @@ pub fn show_report(
     if !is_message {
         CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     }
-    let artifact = (!artifact_id.is_empty())
+    let native = kind == "native_ui";
+    let artifact = (!native && !artifact_id.is_empty())
         .then(|| find_artifact(app, artifact_id))
         .flatten();
     let is_read_only = html
@@ -231,7 +240,6 @@ pub fn show_report(
     };
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_aux_tab("canvas".into());
-    let native = kind == "native_ui";
     bridge.set_mode(if native { "native_ui" } else { "report" }.into());
     bridge.set_tab("preview".into());
     bridge.set_kind(if native { "NATIVE".into() } else { badge.into() });
@@ -361,7 +369,7 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
                 || matches!(a.get("type").and_then(Value::as_str), Some("native_ui" | "plan" | "code_change" | "data" | "release" | "html_form")))
     }) && let Some(id) = art.get("artifact_id").and_then(Value::as_str)
     {
-        open_artifact_item(app, window, id);
+        open_artifact_row(app, window, id, art.clone());
         return;
     }
     let Some(raw) = crate::select_text::message_text(app, pane_id, message_id) else {

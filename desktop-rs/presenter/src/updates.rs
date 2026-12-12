@@ -91,10 +91,10 @@ pub struct UpdatesSurfaceVm {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct UpdatesPresenter;
 
-impl<'a, P: UpdatesDataPort + ?Sized> Presenter<(&'a P, Option<&'a str>), UpdatesSurfaceVm>
+impl<'a, P: UpdatesDataPort + ?Sized> Presenter<(&'a P, Option<(&'a str, &'a str)>), UpdatesSurfaceVm>
     for UpdatesPresenter
 {
-    fn project(&self, (port, armed_delete): (&'a P, Option<&'a str>)) -> UpdatesSurfaceVm {
+    fn project(&self, (port, armed_delete): (&'a P, Option<(&'a str, &'a str)>)) -> UpdatesSurfaceVm {
         project_updates_surface(port, armed_delete)
     }
 }
@@ -189,7 +189,7 @@ pub fn project_update_job(port: &(impl UpdatesDataPort + ?Sized), job: &Object) 
 pub fn project_update_artifact(
     port: &(impl UpdatesDataPort + ?Sized),
     artifact: &Object,
-    armed_delete: Option<&str>,
+    armed_delete: Option<(&str, &str)>,
 ) -> UpdateArtifactVm {
     let kind = first(artifact, &["type"], "item");
     let outcome = first(artifact, &["conclusion", "status"], "unknown");
@@ -238,8 +238,9 @@ pub fn project_update_artifact(
     };
     let artifact_id = text(artifact, "artifact_id");
     let can_delete = !artifact_id.is_empty() && !matches!(kind.as_str(), "decision" | "question");
-    let confirm_delete = armed_delete == Some(artifact_id.as_str());
-    let deleting = port.update_action_pending("artifact-discard", &artifact_id);
+    let session = text(artifact, "session");
+    let deleting = port.library_discard_pending(&session, &artifact_id);
+    let confirm_delete = can_delete && !deleting && armed_delete == Some((artifact_id.as_str(), session.as_str()));
     UpdateArtifactVm {
         id: artifact_id,
         kind: card_label(&kind),
@@ -260,7 +261,7 @@ pub fn project_update_artifact(
         progress,
         countdown,
         readable: kind == "native_ui" || port.artifact_is_viewable_report(artifact),
-        session: text(artifact, "session"),
+        session,
         form: kind == "html_form",
         can_delete,
         confirm_delete,
@@ -270,7 +271,7 @@ pub fn project_update_artifact(
 
 pub fn project_updates_surface(
     port: &(impl UpdatesDataPort + ?Sized),
-    armed_delete: Option<&str>,
+    armed_delete: Option<(&str, &str)>,
 ) -> UpdatesSurfaceVm {
     let stories = port
         .story_groups()

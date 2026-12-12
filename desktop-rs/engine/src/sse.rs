@@ -20,10 +20,13 @@ impl Engine {
         if let SseSignal::Event(event) = &signal {
             let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
             if !self.features.is_sse_event_allowed(kind) {
-                // The artifact library is a core surface. A direct read of
-                // its open canvas doesn't require subscribing to the feed.
+                // The core library's open canvas follows its own Host even
+                // when the optional Updates feed is off.
+                let id = event.get("artifact_id").and_then(Value::as_str).unwrap_or("");
                 if kind == "artifact-updated" {
-                    self.native_updated(event.get("artifact_id").and_then(Value::as_str).unwrap_or(""));
+                    self.native_updated(id);
+                } else if kind == "artifact-deleted" && self.native_canvas.as_ref().is_some_and(|c| c.id == id) {
+                    self.patch_artifact(id, None);
                 }
                 return;
             }

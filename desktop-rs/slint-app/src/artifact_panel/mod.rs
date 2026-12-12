@@ -216,7 +216,7 @@ pub fn bind(window: &AppWindow) {
     });
     bridge.on_select_item(|id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            open_artifact_item(&app, &window, &id);
+            open_list_item(&app, &window, &id);
         }
     });
     bridge.on_step_item(|delta| {
@@ -226,7 +226,7 @@ pub fn bind(window: &AppWindow) {
     });
     bridge.on_show_list(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            let session = app.active_session();
+            let session = LIST_SESSION.with_borrow(Clone::clone);
             show_list(&app, &window, &session);
         }
     });
@@ -553,10 +553,15 @@ pub fn sync_chat_artifacts_if_open(app: &App, window: &AppWindow) {
     crate::model_sync::clear_model_rc(&bridge.get_items(), |m| bridge.set_items(m));
 }
 
-/// Refreshes the side panel's chat-artifacts list and switcher counts for the
-/// active session.
+/// Keep the switcher on the publishing chat when a list opens a canvas
+/// without changing the active chat.
 pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
-    let session = app.active_session();
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let session = match bridge.get_mode().as_str() {
+        "native_ui" => app.engine.borrow().native_canvas().map(|c| c.session.clone()).unwrap_or_default(),
+        "list" => LIST_SESSION.with_borrow(Clone::clone),
+        _ => app.active_session(),
+    };
     let artifacts = if session.is_empty() {
         Vec::new()
     } else {
@@ -564,7 +569,6 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     };
     let current = CURRENT_ID.with(|c| c.borrow().clone());
     let fp = clarp_presenter::artifact_panel::list_fingerprint(&session, &current, &artifacts);
-    let bridge = window.global::<ArtifactPanelBridge>();
     let cached_len = LIST_IDS.with(|l| l.borrow().len());
     if LIST_FINGERPRINT.with(|last| *last.borrow() == fp)
         && bridge.get_items().row_count() == cached_len
@@ -660,7 +664,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
                 let idx = cur.clamp(0, total - 1) as usize;
                 let id = LIST_IDS.with(|l| l.borrow().get(idx).cloned());
                 if let Some(id) = id {
-                    open_artifact_item(app, window, &id);
+                    open_list_item(app, window, &id);
                     return true;
                 }
             }
@@ -694,7 +698,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
             }
         }
         "Backspace" if total > 0 => {
-            let session = app.active_session();
+            let session = LIST_SESSION.with_borrow(Clone::clone);
             show_list(app, window, &session);
             return true;
         }
@@ -719,5 +723,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
 
 
 pub use viewer::{close, on_overlay_closed, open_list, open_message, show_block, show_report, toggle};
-pub(crate) use viewer::{open_artifact_item as open_artifact, open_artifact_row};
-use viewer::{find_artifact, mark_panel_open, open_artifact_item, show_list, step_item};
+#[cfg(feature = "e2e")]
+pub(crate) use viewer::open_artifact_item as open_artifact;
+pub(crate) use viewer::open_artifact_row;
+use viewer::{find_artifact, mark_panel_open, open_artifact_item, open_list_item, show_list, step_item};

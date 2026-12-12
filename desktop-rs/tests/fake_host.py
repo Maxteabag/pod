@@ -1312,6 +1312,17 @@ def big_report():
 
 
 native_ui = {"org_connected": True, "enabled": False}
+native_holds = {}
+
+
+def hold_native_reply(kind, path):
+    # Stop only after the item snapshot or discard is complete. Other
+    # requests, including a fresh detail read, must still be able to run.
+    with state_lock:
+        gate = native_holds.get(kind)
+    if gate is not None:
+        record({"method": "HELD", "path": path, "kind": kind})
+        gate.wait()
 
 
 def native_spec(revision):
@@ -2057,6 +2068,8 @@ class Handler(BaseHTTPRequestHandler):
                 time.sleep(artifact_summary["item_delay"])
             with state_lock:
                 found = next((a for a in artifacts if a.get("artifact_id") == artifact_id), None)
+                if found is None and gallery is not None:
+                    found = next((a for a in gallery["artifacts"] if a.get("artifact_id") == artifact_id), None)
                 if found is None:
                     return self.reply(404, {"error": "artifact not found"})
                 item = copy.deepcopy(represent(stored(found), "flat-v1" if flat_item else ""))
@@ -2064,6 +2077,8 @@ class Handler(BaseHTTPRequestHandler):
                 if artifact_summary["corrupt"].get(artifact_id, 0) > 0:
                     artifact_summary["corrupt"][artifact_id] -= 1
                     item["content"] = item.get("content", "") + "<!-- altered -->"
+            if item.get("type") == "native_ui" and query.get("representation") == "flat-v1":
+                hold_native_reply("item", url.path)
             return self.reply(200, {"artifact": item})
         if url.path.startswith("/artifacts/") and url.path.endswith("/events"):
             artifact_id = url.path.split("/")[2]
@@ -2995,6 +3010,14 @@ class Handler(BaseHTTPRequestHandler):
                 ids = gone + [a.get("artifact_id", "") for a in artifacts]
             announce(ids, body.get("session", ""))
             return self.reply(200, {"ok": True})
+        if url.path == "/__control/native-hold":
+            with state_lock:
+                gate = native_holds.pop(body["kind"], None)
+                if gate is not None:
+                    gate.set()
+                if body.get("hold"):
+                    native_holds[body["kind"]] = threading.Event()
+            return self.reply(200, {"ok": True})
         if url.path == "/__control/native-ui":
             with state_lock:
                 native_ui["org_connected"] = body.get("org_connected", True)
@@ -3187,7 +3210,20 @@ class Handler(BaseHTTPRequestHandler):
             send_while_working["value"] = value
             broadcast({"type": "send-settings-updated", "while_busy": value})
             return self.reply(200, {"while_busy": value})
-        if url.path == "/artifacts/native-health/action":
+        if url.path.startswith("/artifacts/") and url.path.endswith("/discard"):
+            artifact_id = unquote(url.path.split("/")[2])
+            with state_lock:
+                lists = [artifacts] if gallery is None else [artifacts, gallery["artifacts"]]
+                found = next((a for rows in lists for a in rows if a.get("artifact_id") == artifact_id), None)
+                if found is None:
+                    return self.reply(404, {"error": "artifact not found"})
+                if body.get("expected_updated_at") != found.get("updated_at", 0):
+                    return self.reply(409, {"error": "artifact changed"})
+                for rows in lists:
+                    rows[:] = [a for a in rows if a.get("artifact_id") != artifact_id]
+            hold_native_reply("discard", url.path)
+            return self.reply(200, {"discarded": True, "artifact_id": artifact_id})
+        if url.path in ("/artifacts/native-health/action", "/artifacts/native-archive/action"):
             return self.reply(200, {"ok": True, "message": "Probe sent"})
         if url.path == "/dashboards/health/action":
             return self.reply(200, {"ok": True, "message": "Dashboard probe sent", "refresh": False})
