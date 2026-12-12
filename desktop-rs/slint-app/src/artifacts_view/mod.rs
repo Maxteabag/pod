@@ -21,7 +21,7 @@ mod actions;
 mod browser;
 mod downloads;
 mod media;
-pub(crate) use media::{current as current_media, gallery_matches};
+pub(crate) use media::{current as current_media, expand_selected, publication_key};
 mod navigation;
 mod pictures;
 #[cfg(test)]
@@ -156,6 +156,8 @@ pub struct CardState<'a> {
 
 fn media_fields(item: &mut ArtifactItem) {
     use crate::platform::audio::MediaState;
+    item.media_started = -1;
+    item.media_played = 0;
     let state = if let Some(media) = crate::platform::audio::with(|audio| {
         audio.media().filter(|m| m.artifact == item.player_key.as_str()).cloned()
     }).flatten() {
@@ -163,6 +165,7 @@ fn media_fields(item: &mut ArtifactItem) {
         item.media_started = media.since.map_or(-1, |since| clock_now() - since.elapsed().as_secs() as i32);
         media.state
     } else if let Some(state) = crate::playback::audio_state(&item.player_key) {
+        item.media_played = state.position as i32;
         if let Some(why) = state.failed {
             MediaState::Failed(why)
         } else if !state.loaded || state.buffering {
@@ -173,6 +176,9 @@ fn media_fields(item: &mut ArtifactItem) {
             MediaState::Playing
         }
     } else {
+        item.media_state = "idle".into();
+        item.media_text = Default::default();
+        item.action = tr!("verb" => "Play").into();
         return;
     };
     let (state, said, action) = match &state {
@@ -205,12 +211,44 @@ thread_local! {
     static ARMED_DELETE: std::cell::RefCell<DeleteConfirmation> = std::cell::RefCell::default();
 }
 
-pub fn media_changed(app: &App) {
+pub fn media_changed() {
     let now = media_snapshot();
     if now.is_empty() { crate::playback::quick_ended(); }
     if MEDIA_SHOWN.with(|m| *m.borrow() != now) {
         MEDIA_SHOWN.with(|m| *m.borrow_mut() = now);
-        app.refresh(&[Change::Updates]);
+        crate::playback::follow_audio();
+        crate::playback::refresh_audio();
+    }
+}
+
+/// Playback changes only the nested card models. Keep the transcript,
+/// measurements and every unrelated card intact, including in split panes.
+pub(crate) fn refresh_audio_cards(app: &App) {
+    let overrides = crate::commands::overrides_of(&app.engine.borrow());
+    let mut hints_changed = false;
+    for pane in app.pane_state.borrow_mut().iter_mut() {
+        let mut clock = false;
+        for model in pane.card_models() {
+            for (index, mut item) in model.iter().enumerate() {
+                clock |= item.kind == "countdown";
+                if item.kind != "audio" || item.player_key.is_empty() { continue; }
+                let old = item.clone();
+                media_fields(&mut item);
+                clock |= item.media_started >= 0;
+                if old.action != item.action {
+                    item.hints = slint::ModelRc::new(slint::VecModel::from(card_hints(&item, &overrides)));
+                    hints_changed |= item.selected;
+                }
+                if item != old {
+                    model.set_row_data(index, item);
+                }
+            }
+        }
+        pane.has_clock_artifact = clock;
+    }
+    sync_clock(app);
+    if hints_changed && let Some(window) = crate::window() {
+        crate::commands::show_hints(app, &window);
     }
 }
 
@@ -230,10 +268,15 @@ pub fn card_with_overrides(
     item.status_text = engine.artifact_status(&item.id).into();
     item.status_tone = engine.artifact_status_tone(&item.id).name().into();
     if matches!(item.kind.as_str(), "audio" | "video") && !item.action.is_empty() {
-        item.player_key = media::key(engine, artifact).unwrap_or_default().into();
+        item.player_key = engine.media_card_key(artifact).unwrap_or_default().into();
     }
     if item.kind == "audio" && !item.action.is_empty() {
-        media_fields(&mut item);
+        if item.player_key.is_empty() {
+            item.action = Default::default();
+            item.media_text = tr!("Audio unavailable").into();
+        } else {
+            media_fields(&mut item);
+        }
     }
     if let Some(poster) = POSTERS.with(|p| p.borrow_mut().get_cloned(item.id.as_str())) {
         item.poster = poster;
@@ -273,6 +316,7 @@ pub fn card_with_overrides(
 fn card_key(action: &str, overrides: &crate::keymap::Overrides) -> String {
     let default = match action {
         "artifact-open" => "O",
+        "artifact-expand" => "Shift+O",
         "artifact-discard" => "Del",
         "artifact-back" => "Left",
         "artifact-forward" => "Right",
@@ -297,7 +341,7 @@ fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<
         browser: item.browser,
         armed_delete,
     };
-    presenter::project_card_hints(&input, |action| card_key(action, overrides))
+    let mut hints: Vec<_> = presenter::project_card_hints(&input, |action| card_key(action, overrides))
         .into_iter()
         .map(|h| CardHint {
             key: h.key.into(),
@@ -305,7 +349,17 @@ fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<
             action: h.action.into(),
             chosen: h.chosen,
         })
-        .collect()
+        .collect();
+    if !item.player_key.is_empty() {
+        hints.insert(1.min(hints.len()), CardHint {
+            key: card_key("artifact-expand", overrides).into(),
+            // i18n: shortcut on a selected media card
+            label: tr!("Float player").into(),
+            action: "expand".into(),
+            chosen: false,
+        });
+    }
+    hints
 }
 
 pub fn update_cards(model: &slint::VecModel<ArtifactItem>, cards: Vec<ArtifactItem>) {
@@ -520,9 +574,9 @@ pub fn bind(window: &AppWindow) {
             discard(&app, &id);
         }
     });
-    bridge.on_expand_media(|id, key| {
-        if let Some(app) = crate::app() {
-            media::expand(&app, &id, &key);
+    bridge.on_media_action(|pane, id, key, action| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            media::clicked(&app, &window, &pane, &id, &key, &action);
         }
     });
     bridge.on_open(|id| {

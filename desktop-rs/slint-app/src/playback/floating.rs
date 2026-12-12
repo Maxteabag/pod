@@ -115,12 +115,6 @@ fn create(main: &AppWindow, generation: u64) -> Result<FloatingPlayer, slint::Pl
 
 pub(super) fn toggle() -> bool {
     if window().is_some() {
-        if NOW.with_borrow(|now| {
-            now.as_ref().and_then(|p| p.card.as_ref()).is_some_and(|c| c.surface == card::Surface::Floating)
-        }) {
-            super::close();
-            return true;
-        }
         return restore();
     }
     let (Some(main), Some(app)) = (crate::window(), crate::app()) else {
@@ -129,11 +123,7 @@ pub(super) fn toggle() -> bool {
     let Some(generation) = NOW.with(|slot| {
         slot.borrow()
             .as_ref()
-            .filter(|p| {
-                p.drag.is_none()
-                    && p.state.failed.is_none()
-                    && (p.video.is_some() || p.ticker.is_some())
-            })
+            .filter(|p| p.drag.is_none() && card::reusable(&app, p))
             .map(|p| p.generation)
     }) else {
         return false;
@@ -174,32 +164,32 @@ pub(super) fn escape() -> bool {
     let Some(pip) = window() else { return false };
     if pip.global::<PlaybackBridge>().get_fullscreen() {
         toggle_fullscreen()
+    } else if NOW.with_borrow(|now| {
+        now.as_ref().and_then(|p| p.card.as_ref()).is_some_and(|c| c.surface == card::Surface::Floating)
+    }) {
+        super::close();
+        true
     } else {
-        toggle()
+        restore()
     }
 }
 
 /// A closed viewer may still own cached playback ranges. Re-check it on
 /// route changes, as well as when either player window is visible.
 pub fn check_route(app: &crate::App) {
-    if !client::current(app) {
-        super::endpoint_changed();
+    if super::active() {
+        card::reconcile_card(app);
+    } else if !client::current(app) {
+        client::retire();
     }
 }
 
-pub fn restore_if_same(session: &str, key: &str, path: &str) -> bool {
+pub fn restore_if_same(session: &str, key: &str, path: &str, kind: super::Kind) -> bool {
     let Some(app) = crate::app() else { return false };
-    let floating = window().is_some();
     let same = NOW.with_borrow(|now| {
         now.as_ref().is_some_and(|p| {
-            p.session == session && p.path == path && p.drag.is_none()
-                && if p.card.is_some() {
-                    card::valid(&app, p) && crate::artifacts_view::gallery_matches(
-                        &app.engine.borrow(), session, path, key, &p.artifact,
-                    )
-                } else {
-                    floating && p.artifact == key
-                }
+            p.session == session && p.path == path && p.artifact == key && p.kind == kind
+                && p.drag.is_none() && card::reusable(&app, p)
         })
     });
     same && restore()

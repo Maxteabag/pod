@@ -37,6 +37,7 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
         unavailable(app);
         return;
     };
+    let moved = *app.artifact_cursor.borrow() != id;
     *app.artifact_cursor.borrow_mut() = id.to_owned();
     match action {
         CardAction::Hydrate => await_whole(app, id, Then::Open),
@@ -59,7 +60,10 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
         CardAction::Download(row, kind) => download(app, &row, kind),
         CardAction::Directory(row) => open_directory(app, &row),
         CardAction::Link(url) => crate::open_link(&url),
-        CardAction::Audio => media::quick(app, id, window.get_surface() == "artifacts"),
+        CardAction::Audio => {
+            media::quick(app, id, window.get_surface() == "artifacts");
+            if !moved { return; }
+        }
         CardAction::Select => {}
     }
     app.refresh(&[Change::Updates]);
@@ -370,8 +374,6 @@ fn await_whole(app: &App, id: &str, then: Then) {
 
 pub fn settle_hydration(app: &App) {
     use clarp_engine::Hydration;
-    // This boundary sees both Host changes and replacements in Updates.
-    crate::playback::reconcile_card(app);
     let Some(pending) = AWAITING.with(|a| a.borrow().clone()) else { return; };
     if !pending.current(&app.engine.borrow()) {
         cancel_pending_open(app);

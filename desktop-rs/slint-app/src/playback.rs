@@ -19,7 +19,7 @@ use crate::platform::{self, mpv};
 use crate::{AppWindow, PlaybackBridge};
 
 mod card;
-pub(crate) use card::{audio_state, controls_card, quick_ended, reconcile_card, show_card};
+pub(crate) use card::{audio_state, controls_card, open_publication, quick_ended, refresh_audio, show_card};
 mod checkpoints;
 mod controls;
 mod seek;
@@ -44,8 +44,7 @@ pub enum Kind {
 /// An item to play.
 #[derive(Clone)]
 pub struct Request {
-    /// The item's stable key (Publications: `media:<asset_id>` or
-    /// `artifact:<id>`, cards use the owner and revision digest).
+    /// Playback and checkpoint identity, independent of the gallery selection key.
     pub key: String,
     /// The chat it was published in, as the engine knows it (a peer
     /// Host's is prefixed): its media comes from that chat's Host with that
@@ -140,11 +139,6 @@ fn wire(bridge: &PlaybackBridge<'_>) {
 /// Whether an item is open in the player.
 pub fn active() -> bool {
     NOW.with(|now| now.borrow().is_some())
-}
-
-/// The key of the item open in the player.
-pub fn active_key() -> Option<String> {
-    NOW.with(|now| now.borrow().as_ref().map(|p| p.artifact.clone()))
 }
 
 /// Stop even a paused player and retire the old media client's caches.
@@ -273,6 +267,10 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
     bridge.set_has_rate(playing.video.is_some() || rodio);
     NOW.with(|now| *now.borrow_mut() = Some(playing));
     refresh_overlays(app);
+    if request.kind == Kind::Audio {
+        card::bind_clock();
+        card::refresh_audio();
+    }
     if rodio {
         follow_audio();
     }
@@ -304,7 +302,7 @@ pub fn close() {
     if playing.ticker.is_some() {
         platform::audio::with(|audio| audio.stop_media(&playing.artifact));
     }
-    if playing.kind == Kind::Audio && playing.card.is_some() && playing.video.is_some() {
+    if playing.kind == Kind::Audio && playing.card.is_some() {
         card::refresh_audio();
     }
     drop(playing.video);
@@ -367,11 +365,11 @@ pub fn key_pressed(key: &str, shift: bool) -> bool {
 
 /// Play or pause.
 pub fn toggle() {
-    if controls::toggle_during_drag() { return; }
-    if let Some(app) = crate::app() && !reconcile_card(&app) {
+    if let Some(app) = crate::app() && !card::reconcile_card(&app) {
         crate::artifacts_view::unavailable(&app);
         return;
     }
+    if controls::toggle_during_drag() { return; }
     let Some((rodio, artifact, path)) = NOW.with(|now| now.borrow().as_ref().map(|p| (p.ticker.is_some(), p.artifact.clone(), p.path.clone()))) else { return };
     match rodio {
         false => {
@@ -391,6 +389,16 @@ pub fn toggle() {
             }
         }
         true => {
+            let retry = platform::audio::with(|audio| {
+                audio.media().is_none_or(|m| m.artifact != artifact
+                    || matches!(m.state, platform::audio::MediaState::Failed(_)))
+            }).unwrap_or(true);
+            if retry && let Some(app) = crate::app()
+                && NOW.with_borrow(|now| now.as_ref().is_some_and(|p| !card::may_retry(&app, p)))
+            {
+                crate::artifacts_view::unavailable(&app);
+                return;
+            }
             let rate = NOW.with(|now| now.borrow().as_ref().map_or(1.0, |p| p.rate));
             platform::audio::with(|audio| {
                 audio.toggle_media(&artifact, &path);
@@ -462,8 +470,12 @@ fn audio_position(artifact: &str) -> Option<f64> {
     platform::audio::with(|audio| audio.media().filter(|m| m.artifact == artifact).map(|m| m.position().as_secs_f64())).flatten()
 }
 
+pub(crate) fn quick_only() -> bool {
+    NOW.with_borrow(|now| now.as_ref().is_some_and(card::quick))
+}
+
 /// The audio item's state into the bridge.
-fn follow_audio() {
+pub(crate) fn follow_audio() {
     let Some(window) = crate::window() else { return };
     let Some((artifact, length)) = NOW.with(|now| now.borrow().as_ref().filter(|p| p.ticker.is_some()).map(|p| (p.artifact.clone(), p.length))) else { return };
     use platform::audio::MediaState;
@@ -562,9 +574,13 @@ fn take_state(generation: u64, mut state: mpv::State) {
                 });
             }
         }
-        Some(playing.length)
+        Some((playing.length, card::quick(playing)))
     });
-    let Some(length) = length else { return };
+    let Some((length, quick)) = length else { return };
+    if quick && state.ended && state.failed.is_none() {
+        close();
+        return;
+    }
     let Some(window) = crate::window() else { return };
     let bridge = window.global::<PlaybackBridge>();
     bridge.set_playing(!state.paused && !state.ended && state.failed.is_none());

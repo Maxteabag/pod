@@ -318,7 +318,7 @@ pub fn nudge(app: &App, window: &AppWindow, direction: i32) -> bool {
         return true;
     }
     let Some(card) = card_item(app, &id).filter(|c| c.kind == "audio" && !c.action.is_empty()) else { return false };
-    if media::controls(app, &card) {
+    if media::controls(app, &card, false) {
         crate::playback::seek_by(10.0 * f64::from(direction));
     }
     true
@@ -327,7 +327,7 @@ pub fn nudge(app: &App, window: &AppWindow, direction: i32) -> bool {
 /// S on an audio card: stops its clip.
 pub fn stop(app: &App) -> bool {
     let Some(card) = selected(app).and_then(|id| card_item(app, &id)).filter(|c| c.kind == "audio") else { return false };
-    if media::controls(app, &card) {
+    if media::controls(app, &card, true) {
         crate::playback::close();
     }
     true

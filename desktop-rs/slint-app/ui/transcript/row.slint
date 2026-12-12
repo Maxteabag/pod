@@ -360,6 +360,7 @@ export component TranscriptRow inherits HorizontalLayout {
                     preferred-width: Math.min(parent.card-cap, content-width);
                     alignment: start;
                     ArtifactCard {
+                        pane-id: root.pane-id;
                         artifact: artifact;
                         preferred-width: Math.min(parent.preferred-width, content-width);
                         max-width: parent.preferred-width;

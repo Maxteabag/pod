@@ -513,17 +513,24 @@ fn play(app: &App, window: &AppWindow, item: &Publication) {
         eprintln!("clarp-slint: {} names no published file to play", item.key);
         return;
     };
-    if crate::playback::restore_if_same(&session(), &item.key, &path) { return; }
+    let session = session();
+    let identity = crate::artifacts_view::publication_key(&app.engine.borrow(), &session, item);
+    let Some((key, card)) = identity else {
+        crate::artifacts_view::unavailable(app);
+        return;
+    };
     let kind = if item.kind == Kind::Video {
         crate::playback::Kind::Video
     } else {
         crate::playback::Kind::Audio
     };
-    crate::playback::open(
+    if crate::playback::restore_if_same(&session, &key, &path, kind) { return; }
+    if !crate::playback::open_publication(
         app,
+        card.as_deref(),
         crate::playback::Request {
-            key: item.key.clone(),
-            session: session(),
+            key,
+            session,
             kind,
             path,
             title: item.title.clone(),
@@ -531,7 +538,7 @@ fn play(app: &App, window: &AppWindow, item: &Publication) {
             duration_ms: item.duration_ms,
             autoplay: true,
         },
-    );
+    ) { return; }
     window.global::<PublicationsBridge>().set_playing(true);
 }
 

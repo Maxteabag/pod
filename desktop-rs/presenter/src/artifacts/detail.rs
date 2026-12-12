@@ -79,7 +79,7 @@ pub fn project_card_hints(
         // i18n: artifact card, key hint label (imperative)
         hints.push(hint(&key_for("open-in-browser"), &tr!("Open in browser"), "browser"));
     }
-    if input.kind == "audio" {
+    if input.kind == "audio" && !input.action.is_empty() {
         // i18n: audio card, key hint label: arrow keys move back or forward in the audio (imperative verb)
         hints.push(hint(
             &format!("{}/{}", key_for("artifact-back"), key_for("artifact-forward"))

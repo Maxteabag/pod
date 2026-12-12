@@ -85,6 +85,7 @@ pub(crate) struct Updates {
     attention_items: Vec<Value>,
     background_jobs: Vec<Value>,
     artifacts: Vec<Value>,
+    media: Option<media::Watch>,
     /// Attention, jobs, artifacts (`Feed` order). A busy fleet's events
     /// used to reload all three each (2026-10-09: 36 a minute, a 9.8 MB
     /// artifact list apiece; 2026-10-13: 492 lists of 1-8 MB in two days).
@@ -216,6 +217,7 @@ impl Updates {
     /// A replaced endpoint drops its outstanding reads. Keep only the
     /// demand for them until the same Host and credential answer again.
     pub(crate) fn retire_reads(&mut self) {
+        self.media = None;
         self.host_epoch += 1;
         for state in &mut self.feeds {
             if std::mem::take(&mut state.pending) || state.throttle.as_mut().is_some_and(Throttle::fire) {
@@ -700,7 +702,7 @@ impl Engine {
     // Stream events and retries already belong to this engine. Routing
     // their ids through the merged list can fetch a peer's item instead.
     fn fetch_local_artifact(&mut self, artifact_id: &str) {
-        if artifact_id.is_empty() || !self.needs_artifacts_and_attention_feed() || !self.artifact_identity_ready() {
+        if artifact_id.is_empty() || (!self.needs_artifacts_and_attention_feed() && !self.watches_media(artifact_id)) || !self.artifact_identity_ready() {
             return;
         }
         // A summary list's big form: its next list says what changed.
@@ -792,5 +794,7 @@ impl Engine {
 }
 
 mod handlers;
+mod media;
+pub use media::MediaCard;
 #[cfg(test)]
 mod tests;

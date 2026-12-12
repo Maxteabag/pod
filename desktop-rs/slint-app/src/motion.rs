@@ -279,7 +279,7 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
         || overlay_has_spinner(&overlay)
         || {
             let pb = window.global::<crate::PlaybackBridge>();
-            pb.get_preparing()
+            (pb.get_preparing() && !crate::playback::quick_only())
                 || (pb.get_kind() == "video"
                     && (pb.get_voice_recording()
                         || pb.get_voice_transcribing() > 0

@@ -8,6 +8,8 @@ import { ArtifactItem, ArtifactBridge, CardHint } from "models.slint";
 // keyboard. Another card draws nothing in their place (its height stays),
 // except a decision, whose answers stay as buttons without their keys.
 export component HintRow inherits Rectangle {
+    in property <string> pane-id;
+    in property <bool> measuring;
     in property <ArtifactItem> artifact;
     property <bool> live: root.artifact.selected && Focus.mode == "pane";
     property <bool> decision: root.artifact.kind == "decision" || root.artifact.kind == "question";
@@ -24,7 +26,15 @@ export component HintRow inherits Rectangle {
             label: hint.label;
             chosen: hint.chosen;
             emphasised: root.artifact.selected;
-            clicked => { ArtifactBridge.hint(root.artifact.id, hint.action); }
+            clicked => {
+                if (!root.measuring) {
+                    if (root.artifact.player-key != "" && hint.action != "discard") {
+                        ArtifactBridge.media-action(root.pane-id, root.artifact.id, root.artifact.player-key, hint.action);
+                    } else {
+                        ArtifactBridge.hint(root.artifact.id, hint.action);
+                    }
+                }
+            }
         }
     }
 }

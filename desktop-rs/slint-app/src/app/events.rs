@@ -56,7 +56,11 @@ impl App {
                 _ => {}
             }
         }
-        if changes.iter().any(|c| matches!(c, Change::Roster | Change::Connection | Change::HostStatus | Change::ServerInfo)) {
+        // Check mounted output even with the Updates surface disabled.
+        if changes.iter().any(|c| matches!(c,
+            Change::Roster | Change::Connection | Change::HostStatus | Change::ServerInfo
+                | Change::Publications | Change::Hosts | Change::PeerRepaired(_) | Change::Updates
+        )) {
             playback::check_route(self);
         }
         if sync_live {
@@ -178,7 +182,7 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
             }
             Notice::Changed => {
                 app.voice_state();
-                artifacts_view::media_changed(&app);
+                artifacts_view::media_changed();
                 playback::refresh_overlays(&app);
                 platform::publish_playback();
             }

@@ -91,6 +91,16 @@ impl Engine {
         Ok(selected)
     }
 
+    /// A missing id can have fallen off the page. A collision, an
+    /// unverified merge or a different owner is never a page eviction.
+    pub(crate) fn media_id_available(&self, owner: &Self, id: &str) -> bool {
+        match self.artifact_selection(id) {
+            Ok(None) => true,
+            Ok(Some(s)) => std::ptr::eq(owner, s.peer.map_or(self, |i| self.peers.list[i].engine.as_ref())),
+            Err(_) => false,
+        }
+    }
+
     /// The owner of the same row artifact_row returns. An unknown id
     /// cannot authorize opening the primary's journal.
     pub fn form_owner(&self, id: &str) -> Option<&Self> {

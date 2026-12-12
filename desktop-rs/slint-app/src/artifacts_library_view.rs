@@ -43,9 +43,9 @@ pub fn wire(window: &AppWindow) {
             show(&app, &window);
         }
     });
-    bridge.on_open_artifact(|id| {
+    bridge.on_open_artifact(|id, key| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            open_artifact(&app, &window, &id);
+            open_artifact(&app, &window, &id, &key);
         }
     });
     bridge.on_open_chat(|session| {
@@ -92,24 +92,33 @@ pub fn show(app: &App, window: &AppWindow) {
     let rows: Vec<ArtifactLibraryItem> = vm
         .items
         .into_iter()
-        .map(|a| ArtifactLibraryItem {
-            id: a.id.into(),
-            kind: a.kind.into(),
-            raw_kind: a.raw_kind.into(),
-            category: a.category.into(),
-            tone: a.tone.into(),
-            title: a.title.into(),
-            summary: a.summary.into(),
-            agent_name: a.agent_name.into(),
-            session: a.session.into(),
-            updated_label: a.updated_label.into(),
-            outcome: a.outcome.into(),
-            failed: a.failed,
-            progress: a.progress.into(),
-            can_open: a.can_open,
-            can_delete: a.can_delete,
-            confirm_delete: a.confirm_delete,
-            deleting: a.deleting,
+        .map(|a| {
+            let audio = a.raw_kind == "audio";
+            let key = if audio {
+                crate::artifacts_view::current_media(&app.engine.borrow(), &a.id).map(|r| r.key)
+            } else {
+                None
+            };
+            ArtifactLibraryItem {
+                can_open: a.can_open && (!audio || key.is_some()),
+                player_key: key.unwrap_or_default().into(),
+                id: a.id.into(),
+                kind: a.kind.into(),
+                raw_kind: a.raw_kind.into(),
+                category: a.category.into(),
+                tone: a.tone.into(),
+                title: a.title.into(),
+                summary: a.summary.into(),
+                agent_name: a.agent_name.into(),
+                session: a.session.into(),
+                updated_label: a.updated_label.into(),
+                outcome: a.outcome.into(),
+                failed: a.failed,
+                progress: a.progress.into(),
+                can_delete: a.can_delete,
+                confirm_delete: a.confirm_delete,
+                deleting: a.deleting,
+            }
         })
         .collect();
     let bridge = window.global::<ArtifactsLibraryBridge>();
@@ -189,8 +198,8 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
     }
 }
 
-fn open_artifact(app: &App, window: &AppWindow, artifact_id: &str) {
-    if artifact_id.is_empty() {
+fn open_artifact(app: &App, window: &AppWindow, artifact_id: &str, expected: &str) {
+    if artifact_id.is_empty() || window.get_surface() != "artifacts" {
         return;
     }
     let raw_kind = app
@@ -199,6 +208,13 @@ fn open_artifact(app: &App, window: &AppWindow, artifact_id: &str) {
         .artifact_by_id(artifact_id)
         .and_then(|v| v.get("type").and_then(Value::as_str).map(str::to_owned))
         .unwrap_or_default();
+    if raw_kind == "audio" || !expected.is_empty() {
+        let current = crate::artifacts_view::current_media(&app.engine.borrow(), artifact_id);
+        if !current.is_some_and(|r| r.kind == crate::playback::Kind::Audio && r.key == expected) {
+            crate::artifacts_view::unavailable(app);
+            return;
+        }
+    }
     match raw_kind.as_str() {
         "video" | "audio" | "directory" | "workflow_run" => {
             crate::artifacts_view::open(app, window, artifact_id);
