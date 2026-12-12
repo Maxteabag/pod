@@ -204,7 +204,7 @@ fn page_url(app: &App, id: &str, embedded: bool) -> Option<String> {
             drop(row);
             let events = match engine.open_owned_form_events(id, version) {
                 Ok(value) => value.map(|(store, key)| crate::form_server::Events {
-                    store, key, origin: context.owner.clone(), artifact: id.to_owned(),
+                    store, key, origin: context.owner.clone(),
                 }),
                 Err(error) => {
                     eprintln!("clarp-slint: the form's event log is unavailable: {error}");

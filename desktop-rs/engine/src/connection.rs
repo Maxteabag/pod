@@ -140,6 +140,7 @@ impl Engine {
         self.sse.stop();
         self.reset_transient_state();
         self.reset_artifact_summary();
+        self.reset_form_events();
         self.api.set_endpoint(endpoint, "");
         self.set_connecting(true);
         self.set_connection_state("pairing");
@@ -256,6 +257,8 @@ impl Engine {
         self.forget_notification_reads(&server_ids);
         self.token.clear();
         self.sse.stop();
+        self.reset_form_events();
+        self.reset_artifact_summary();
         self.api.clear_conditional_etags();
         self.snapshot_applied = false;
         self.changes.push(Change::Endpoint);

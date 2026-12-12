@@ -230,16 +230,16 @@ fn attention_aliases_cannot_redirect_the_page_journal_or_submit() {
     assert!(Arc::ptr_eq(&second, &away));
     let second_origin = app.peers.list[0].engine.form_event_origin();
     assert_ne!(home_origin, second_origin);
+    assert_ne!(home_key, second_key);
     let event = uuid::Uuid::new_v4().to_string();
     for (store, key, origin) in [
         (&home, &home_key, &home_origin),
         (&second, &second_key, &second_origin),
     ] {
-        store
-            .lock()
-            .unwrap()
-            .log(key, &json!({"origin":origin}), &event, origin)
-            .unwrap();
+        crate::FormEvents::log_to(store, key, &json!({"origin":origin}), &event, origin).unwrap();
+        let log = clarp_core::form_events::EventLog::reopen(&root.join(key)).unwrap().unwrap();
+        assert_eq!(log.origin(), Some(origin.as_str()));
+        assert_eq!(log.pending(), 1);
     }
     app.set_all_hosts(false);
     assert!(app.peer_hosts().is_empty());

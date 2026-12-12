@@ -109,6 +109,33 @@ fn read_json(path: &Path) -> Result<Option<Value>, String> {
 }
 
 impl EventLog {
+    /// A drained journal can be skipped during background recovery.
+    pub fn has_outbox(dir: &Path) -> Result<bool, String> {
+        let path = dir.join(JOURNAL);
+        match path.metadata() {
+            Ok(metadata) => Ok(metadata.len() > 0),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(io("inspect", &path, error)),
+        }
+    }
+
+    /// Checks ownership without opening the outbox. Opening can repair a
+    /// torn tail, which must only happen under the owning writer's lock.
+    /// Before the first event a legacy form may only have a cached policy.
+    pub fn recorded_origin(dir: &Path) -> Result<Option<String>, String> {
+        for name in [CHECKPOINT, CONFIG, IMPORT] {
+            if let Some(saved) = read_json(&dir.join(name))? {
+                let origin = saved["origin"].as_str().filter(|s| !s.is_empty())
+                    .ok_or_else(|| format!("the event journal in {} has no recorded Host", dir.display()))?;
+                return Ok(Some(origin.to_owned()));
+            }
+            if name == CHECKPOINT && Self::has_outbox(dir)? {
+                return Err(format!("the event journal in {} has no checkpoint", dir.display()));
+            }
+        }
+        Ok(None)
+    }
+
     /// Opens (or starts) `artifact_id`'s journal in `dir`.
     pub fn open(dir: &Path, artifact_id: &str, version: &Value) -> Result<Self, String> {
         std::fs::create_dir_all(dir).map_err(|e| io("create", dir, e))?;
@@ -322,6 +349,11 @@ impl EventLog {
             && receipts.iter().all(|r| r["seq"].as_u64().is_some_and(|seq| seq > 0));
         if !valid {
             return Err("The Host's receipt does not match the events sent.".into());
+        }
+        // A replacement connection may already have confirmed this prefix
+        // while the earlier receipt was waiting for the disk writer.
+        if batch.cursor <= self.acknowledged {
+            return Ok(());
         }
         self.save_checkpoint(batch.cursor)?;
         self.acknowledged = batch.cursor;
@@ -550,6 +582,23 @@ mod tests {
         // The sequence carries on past what was acknowledged.
         log.enqueue(&json!({"a": 4}), &id(), HOST, 4).unwrap();
         assert_eq!(EventLog::reopen(&dir).unwrap().unwrap().batch().unwrap().cursor, 4);
+    }
+
+    #[test]
+    fn a_late_receipt_cannot_rewind_the_checkpoint() {
+        let dir = scratch();
+        let version = json!(1);
+        let mut log = EventLog::open(&dir, "form-1", &version).unwrap();
+        log.enqueue(&json!({"a": 1}), &id(), HOST, 1).unwrap();
+        let first = log.batch().unwrap();
+        log.enqueue(&json!({"a": 2}), &id(), HOST, 2).unwrap();
+        let replacement = log.batch().unwrap();
+        log.acknowledge(&replacement, &receipt(&replacement, &version)).unwrap();
+        log.acknowledge(&first, &receipt(&first, &version)).unwrap();
+        let mut reopened = EventLog::reopen(&dir).unwrap().unwrap();
+        reopened.enqueue(&json!({"a": 3}), &id(), HOST, 3).unwrap();
+        assert_eq!(reopened.batch().unwrap().cursor, 3);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
