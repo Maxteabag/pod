@@ -119,6 +119,8 @@ export global NativeBridge {
     in-out property <bool> saving;
     in-out property <string> type-id;
     in-out property <string> type-name;
+    in-out property <bool> type-id-edited;
+    in-out property <bool> type-name-edited;
 
     callback link(string);
     callback filter(bool, string, string);

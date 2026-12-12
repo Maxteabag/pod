@@ -97,6 +97,7 @@ export component NativeCanvas inherits VerticalLayout {
             placeholder-text: @tr("Type ID");
             accessible-label: self.placeholder-text;
             input-id: "native-type-id";
+            edited(value) => { NativeBridge.type-id-edited = true; }
             changed has-focus => { NativeBridge.keyboard = self.has-focus; }
         }
         Field {
@@ -104,6 +105,7 @@ export component NativeCanvas inherits VerticalLayout {
             placeholder-text: @tr("Display name");
             accessible-label: self.placeholder-text;
             input-id: "native-type-name";
+            edited(value) => { NativeBridge.type-name-edited = true; }
             changed has-focus => { NativeBridge.keyboard = self.has-focus; }
         }
         NativeButton {
