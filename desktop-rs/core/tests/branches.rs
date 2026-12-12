@@ -56,6 +56,15 @@ fn conversation_branches_follow_visible_identity_not_name_or_helper_owner() {
         "@peer/branch"
     );
     assert!(roster.branch_links("@peer/worker").is_empty());
+    // A partial helper update can carry only one of the two ownership
+    // fields. Neither kind of row can be an independent fork.
+    peers[1].role = "helper".into();
+    assert!(merge(&peers).branch_links("@peer/branch").is_empty());
+    peers[1].role.clear();
+    peers[1].parent_agent_id = "a".into();
+    assert!(merge(&peers).branch_links("@peer/branch").is_empty());
+    peers[1].parent_agent_id.clear();
+    assert_eq!(merge(&peers).branch_links("@peer/branch").len(), 1);
     peers[0].conversation_id = "rotated".into();
     assert!(merge(&peers).branch_links("@peer/branch").is_empty());
     peers[1].patch(json!({"conversation_id":"new"}).as_object().unwrap());

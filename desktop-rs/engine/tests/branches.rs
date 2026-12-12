@@ -65,6 +65,159 @@ fn conversation_branches_are_gated_and_split_the_exact_message_once() {
 }
 
 #[test]
+fn conversation_branch_reselects_the_child_by_identity_when_the_list_changes() {
+    let host = Host::start("branch-choices");
+    host.control("/__control/chat-view", json!({"on":true,"branches":true}));
+    let mut d = connected(&host);
+    d.until("source ready", |e| e.branch_ready("rachel"));
+    for (row, revision, child) in [("r1", 1, "fork-2"), ("r2", 2, "fork-3")] {
+        assert!(d.engine.branch_from("rachel", Some((row, revision))));
+        d.until("child read", |e| {
+            e.selected_session() == child
+                && e.conversation(child)
+                    .is_some_and(|chat| !chat.rows().is_empty())
+        });
+        let (links, cursor) = d.engine.branch_choices("rachel");
+        assert_eq!(links[cursor].session, child);
+        assert_eq!(links[cursor].branch_from.as_ref().unwrap().message_id, row);
+        assert!(d.engine.follow_branch(child, "rachel", false));
+    }
+    let selected = |e: &clarp_engine::Engine| {
+        let (links, index) = e.branch_choices("rachel");
+        links
+            .get(index)
+            .map(|a| a.session.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(selected(&d.engine), "fork-3");
+    assert!(d.engine.next_branch("rachel"));
+    assert_eq!(selected(&d.engine), "fork-2");
+    assert!(d.engine.next_branch("rachel"));
+    // Temporarily remove the earlier sibling, then return it before the
+    // selected child in sort order. An index would point to the wrong one.
+    for (role, n) in [("helper", 1), ("agent", 2)] {
+        host.control(
+            "/__control/agent",
+            json!({"session":"fork-2","set":{"role":role}}),
+        );
+        d.until("sibling updated", |e| {
+            e.roster().branch_links("rachel").len() == n
+        });
+        assert_eq!(selected(&d.engine), "fork-3");
+    }
+    assert!(d.engine.follow_branch("fork-2", "rachel", true));
+    assert_eq!(selected(&d.engine), "fork-2");
+    assert_eq!(d.engine.panes().pane_count(), 3);
+    assert_eq!(host.requests("POST", "/agents/rachel/branch").len(), 2);
+    assert!(host.requests("POST", "/send").is_empty());
+}
+
+#[test]
+fn conversation_branch_history_failure_survives_dismiss_and_clears_only_its_own_banner() {
+    let host = Host::start("branch-history-errors");
+    host.control(
+        "/__control/chat-view",
+        json!({"on":true,"branches":true,"hold_fork_log":true}),
+    );
+    let mut d = connected(&host);
+    d.until("source ready", |e| e.branch_ready("rachel"));
+    assert!(d.engine.branch_from("rachel", Some(("r1", 1))));
+    let fork = "fork-2";
+    d.until("first read", |e| {
+        e.selected_session() == fork
+            && host
+                .requests("GET", "/log")
+                .iter()
+                .any(|r| r["query"]["session"] == fork)
+    });
+    host.control("/__control/chat-view", json!({"hold_fork_log":false}));
+    d.until("a refused first page", |e| {
+        e.conversation(fork).is_some_and(|c| c.history_failed())
+    });
+    d.engine.dismiss_error();
+    assert!(d.engine.error().is_empty());
+    let c = d.engine.conversation(fork).unwrap();
+    assert!(c.error().is_empty() && c.history_failed() && c.is_empty());
+    d.engine.report_error("A different action failed");
+    d.engine.refresh_session(fork);
+    d.until("read after dismissal", |e| {
+        e.conversation(fork)
+            .is_some_and(|c| !c.history_failed() && !c.is_empty())
+    });
+    assert_eq!(d.engine.error(), "A different action failed");
+    d.engine.clear_error();
+    assert_eq!(host.requests("POST", "/agents/rachel/branch").len(), 1);
+}
+
+#[test]
+fn conversation_branch_log_waits_through_a_gateway_retry() {
+    let host = Host::start("branch-log-backoff");
+    host.control(
+        "/__control/chat-view",
+        json!({"on":true,"branches":true,"fork_unavailable":true}),
+    );
+    let mut d = connected(&host);
+    d.until("source ready", |e| e.branch_ready("rachel"));
+    assert!(d.engine.branch_from("rachel", None));
+    let fork = "fork-2";
+    d.until("automatic retry scheduled", |e| {
+        e.selected_session() == fork
+            && e.outage_active()
+            && e.conversation(fork)
+                .is_some_and(|c| c.is_empty() && !c.loading())
+            && !e.log_pending(fork)
+    });
+    assert!(d.engine.log_waiting(fork));
+    assert!(d.engine.error().is_empty());
+    host.control("/__control/chat-view", json!({"fork_unavailable":false}));
+    d.until("self-recovered", |e| {
+        e.conversation(fork).is_some_and(|c| c.rows().len() == 2) && !e.log_waiting(fork)
+    });
+    assert_eq!(host.requests("POST", "/agents/rachel/branch").len(), 1);
+    assert!(host.requests("POST", "/send").is_empty());
+}
+
+#[test]
+fn conversation_branch_first_read_stays_deferred_until_a_pane_shows_it() {
+    let host = Host::start("branch-viewport");
+    for endpoint in ["/__control/live", "/__control/viewport"] {
+        host.control(endpoint, json!({"on":true}));
+    }
+    host.control(
+        "/__control/chat-view",
+        json!({"on":true,"branches":true,"delay_branch":true}),
+    );
+    let mut d = connected(&host);
+    d.until("viewport follows source", |e| {
+        e.branch_ready("rachel")
+            && e.viewport_effective()
+                .is_some_and(|(_, visible)| visible == ["rachel"])
+    });
+    assert!(d.engine.branch_from("rachel", Some(("r1", 1))));
+    d.engine.select("mike");
+    d.engine.select("rachel");
+    d.until("fork visible only in the roster", |e| {
+        !e.branch_pending("rachel") && e.roster().branch_links("rachel").len() == 1
+    });
+    assert_eq!(d.engine.panes().pane_count(), 1);
+    let fork = "fork-2";
+    d.engine.refresh_session(fork);
+    assert!(d.engine.log_waiting(fork) && !d.engine.log_pending(fork));
+    assert!(
+        !host
+            .requests("GET", "/log")
+            .iter()
+            .any(|r| r["query"]["session"] == fork)
+    );
+    assert!(d.engine.follow_branch("rachel", fork, true));
+    d.until("read after opening", |e| {
+        e.conversation(fork).is_some_and(|c| c.rows().len() == 1) && !e.log_waiting(fork)
+    });
+    assert_eq!(host.requests("POST", "/agents/rachel/branch").len(), 1);
+    assert!(host.requests("POST", "/send").is_empty());
+}
+
+#[test]
 fn conversation_branch_delayed_completion_or_refusal_cannot_take_focus() {
     let host = Host::start("branch-delay");
     host.control(

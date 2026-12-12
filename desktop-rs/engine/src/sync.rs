@@ -252,7 +252,7 @@ impl Engine {
         let session = self.selected.clone();
         on_peer!(self.peer_mut(&session), |engine, _local| engine.dismiss_error());
         self.with_conversation(&session, |c| {
-            c.set_error("");
+            c.dismiss_error();
             c.set_voice_error("");
         });
     }

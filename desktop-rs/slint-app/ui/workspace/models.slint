@@ -59,6 +59,7 @@ export global ChatMenu {
     in property <int> skills-count;
     callback fork-from(string, string, string);
     callback follow-branch(string, string, bool);
+    callback next-branch(string);
     callback toggle-detail(string);
     callback open-history(string);
     callback switch-history(string, string);
@@ -118,6 +119,7 @@ export struct PaneView {
     fork-pending: bool,
     branch-detached: bool,
     branch-links: [BranchLink],
+    branch-index: int,
     view-switch: bool,
     view-name: string,
     replies-only: bool,

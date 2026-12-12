@@ -30,6 +30,12 @@ affect both agents. The snapshot's `branch_from` gives the source agent ID,
 conversation ID, message ID and revision. Match all four on that Host. A helper's
 `parent_agent_id` alone does not prove that it copied a conversation.
 
+On desktop, the source marker follows the fork the reader just created or
+returned from. With several related chats, **Next related chat** cycles the
+marker and **Compare** opens the chosen chat or focuses its existing pane.
+If the new chat's first history read fails, **Retry** reads that same chat.
+Creating a second fork is a separate action.
+
 Only an owner or full device can create these branches. An agent delegating a
 task uses `pod-sub-agent fork`. For a one-off status question use
 `pod-status-fork`. The Conversation and Session views show different amounts

@@ -508,6 +508,13 @@ fn step(app: &Rc<App>) -> bool {
     if app.active_session() != jump.session {
         return jump.branch.is_none();
     }
+    if let Some(cut) = &jump.branch
+        && !app.engine.borrow().showing_branch_point(&jump.session, cut)
+    {
+        // The user is already comparing another branch. An older page
+        // landing now must not move the cursor back to the previous cut.
+        return false;
+    }
     let (loading, held, more, oldest_epoch_ms, coordination_hidden) = {
         let engine = app.engine.borrow();
         let conversation = engine.conversation(&jump.session);

@@ -179,7 +179,7 @@ impl App {
         apply(&mut panes[index]);
         let view = self.pane_view(&panes[index]);
         panes[index].view = view.clone();
-        self.panes.set_row_data(index, view);
+        self.publish_pane(index, view);
     }
 
     /// An empty pane has a composer only while starting a new chat.
@@ -225,7 +225,7 @@ impl App {
                 pane.to_latest += 1;
                 let view = self.pane_view(pane);
                 pane.view = view.clone();
-                self.panes.set_row_data(index, view);
+                self.publish_pane(index, view);
             }
         }
     }
@@ -244,7 +244,7 @@ impl App {
             pane.stopped += 1;
             let view = self.pane_view(pane);
             pane.view = view.clone();
-            self.panes.set_row_data(index, view);
+            self.publish_pane(index, view);
         }
     }
     /// Scrolls the active transcript by `delta` px (down for positive).
@@ -305,7 +305,7 @@ impl App {
         pane.reveal_index = at as i32;
         let view = self.pane_view(pane);
         pane.view = view.clone();
-        self.panes.set_row_data(index, view);
+        self.publish_pane(index, view);
         true
     }
 
@@ -331,7 +331,7 @@ impl App {
         let result = change(&mut panes[index]);
         let view = self.pane_view(&panes[index]);
         panes[index].view = view.clone();
-        self.panes.set_row_data(index, view);
+        self.publish_pane(index, view);
         Some(result)
     }
 
@@ -342,7 +342,7 @@ impl App {
         if change(&mut panes[index]) {
             let view = self.pane_view(&panes[index]);
             panes[index].view = view.clone();
-            self.panes.set_row_data(index, view);
+            self.publish_pane(index, view);
         }
     }
 
@@ -378,7 +378,7 @@ impl App {
         let view = self.pane_view(&panes[index]);
         panes[index].view = view.clone();
         if index < self.panes.row_count() {
-            self.panes.set_row_data(index, view);
+            self.publish_pane(index, view);
         }
     }
 
@@ -397,7 +397,7 @@ impl App {
             let view = self.pane_view(&panes[index]);
             panes[index].view = view.clone();
             if index < self.panes.row_count() {
-                self.panes.set_row_data(index, view);
+                self.publish_pane(index, view);
             }
         }
         Report { offset: report.offset, top: report.top, ..old } != report
@@ -449,7 +449,7 @@ impl App {
             pane.draft_set += 1;
             let view = self.pane_view(pane);
             pane.view = view.clone();
-            self.panes.set_row_data(index, view);
+            self.publish_pane(index, view);
         }
     }
 

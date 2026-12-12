@@ -91,7 +91,7 @@ pub fn branch_loading_check(out: String) {
         ),
         (
             "the same fork loaded",
-            Box::new(|app, _, _| {
+            Box::new(|app, window, _| {
                 if !has("fork-2-3") || app.engine.borrow().log_waiting("fork-2") {
                     return false;
                 }
@@ -101,6 +101,19 @@ pub fn branch_loading_check(out: String) {
                         && frame("empty-chat-retry").is_none(),
                     "loading and Retry clear after a successful read",
                 );
+                check(
+                    window.get_error().is_empty() && app.engine.borrow().error().is_empty(),
+                    "retry also clears the matching banner",
+                );
+                let reads = super::requests("GET", "/log")
+                    .into_iter()
+                    .filter(|read| {
+                        read["query"]["session"] == "fork-2"
+                            && read["query"]["before"].is_null()
+                            && read["query"]["after_revision"].is_null()
+                    })
+                    .count();
+                check(reads >= 2, "Retry fetched the fork's tail again");
                 check(
                     view().session == "fork-2"
                         && view().messages.row_count() == 4

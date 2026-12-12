@@ -91,7 +91,8 @@ fn index(agents: &[Agent]) -> Links {
             continue;
         };
         if child.archived
-            || child.is_helper()
+            || child.role == "helper"
+            || !child.parent_agent_id.is_empty()
             || !child.moved_to.is_empty()
             || child.agent_id.is_empty()
             || child.conversation_id.is_empty()
