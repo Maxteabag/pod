@@ -45,9 +45,7 @@ use std::io::{ErrorKind, Write};
 use std::os::fd::AsFd;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
-#[cfg(not(target_os = "linux"))]
-use std::process::Command;
-use std::process::{ExitCode, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -178,6 +176,16 @@ fn end_unconfirmed(child: &mut std::process::Child, proc: &Path, root: Option<Pr
     let _ = child.wait();
 }
 
+/// The Host has already scoped this shim's environment to the turn. Keep it
+/// through direct spawn and gated exec. File prompts have no tool input pipe.
+fn assigned_tool(program: &str, prompt_as_file: bool) -> Command {
+    let mut tool = Command::new(program);
+    if prompt_as_file {
+        tool.stdin(Stdio::null());
+    }
+    tool
+}
+
 fn run(args: Args) -> Result<u8, String> {
     // A session of its own: what happens to the server's terminal or process group does not
     // reach a running turn.
@@ -244,15 +252,14 @@ fn run(args: Args) -> Result<u8, String> {
         Err(error) => return not_started(format!("preparing the tool: {error}")),
     };
     #[cfg(not(target_os = "linux"))]
-    let mut command = Command::new(&args.program);
+    let mut command = assigned_tool(&args.program, args.prompt_as_file);
+    // The Linux gate reads its acknowledgement here even for a file prompt.
+    if cfg!(target_os = "linux") || !args.prompt_as_file {
+        command.stdin(Stdio::piped());
+    }
     command
         .args(&args.program_args)
         .args(prompt_path)
-        .stdin(if args.prompt_as_file && !cfg!(target_os = "linux") {
-            Stdio::null()
-        } else {
-            Stdio::piped()
-        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
