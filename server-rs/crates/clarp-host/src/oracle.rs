@@ -114,8 +114,8 @@ fn primary_config(directory: &Directory) -> clarp_oracle::PrimaryConfig {
 }
 
 /// JSON payload for `GET /oracle/primary` and `POST /oracle/primary`.
-fn primary_payload(directory: &Directory) -> Value {
-    clarp_oracle::primary_payload(&primary_config(directory))
+fn primary_payload(app: &App) -> Value {
+    clarp_oracle::primary_payload(&effective_primary(app, &app.fleet.directory()))
 }
 
 /// Derive the anonymous agent's default at provisioning time. Keeping it out of the
