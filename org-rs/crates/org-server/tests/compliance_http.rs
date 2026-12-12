@@ -699,3 +699,57 @@ async fn shared_configuration_does_not_publish_personal_skills_or_grant_desk_con
     );
     assert!(!report.to_string().contains("personal-marker"));
 }
+
+#[tokio::test]
+async fn a_future_receipt_never_authorizes_a_future_review_or_reopens_a_spent_cap() {
+    let org = Org::new();
+    let now = now_ms();
+    let future = now + 40 * 86_400_000;
+    org.state
+        .db
+        .with_conn(|c| {
+            c.execute(
+                "INSERT INTO usage_budgets(user_id,monthly_usd_micros,enforcement)
+                   VALUES (?1,100,'soft')",
+                [&org.id],
+            )?;
+            c.execute(
+                "INSERT INTO usage_ledger VALUES ('ahead',?1,NULL,'llm',1,0,0,100,1,?2)",
+                rusqlite::params![org.id, future],
+            )?;
+            c.execute(
+                "INSERT INTO usage_monthly_spend VALUES
+                   (strftime('%Y-%m',?2/1000,'unixepoch'),'user',?1,100)",
+                rusqlite::params![org.id, future],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let p = org
+        .select(json!({"frameworks":["gdpr"],"custom_rules":{"require_atomic_budget":true}}))
+        .await;
+    assert!(p["as_of_ms"].as_i64().unwrap() <= now_ms());
+    let key = format!("budgets.user.{}.enforcement", org.id);
+    assert!(row(&p, &key)["remediation_action"].is_null());
+    assert_eq!(row(&p, &key)["current_value"]["exhausted"], true);
+    org.write("remediate", json!({"setting_key":key}), &p, 409)
+        .await;
+    let gate = "attestations.dpia";
+    org.write(
+        "attestations",
+        json!({"setting_key":gate,"owner":"Owner",
+        "reviewed_at_ms":future-1,"expires_at_ms":future+1}),
+        &p,
+        400,
+    )
+    .await;
+    org.write(
+        "attestations",
+        json!({"setting_key":gate,"owner":"Owner",
+        "reviewed_at_ms":now,"expires_at_ms":now+86_400_000}),
+        &p,
+        200,
+    )
+    .await;
+    assert_eq!(row(&org.read().await, gate)["status"], "compliant");
+}
