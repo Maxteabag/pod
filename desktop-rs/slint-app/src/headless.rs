@@ -58,6 +58,22 @@ pub fn pace(pacing: Pacing) {
     PACING.with(|p| p.set(pacing));
 }
 
+/// Next display tick measured against a fixed cadence. Paint and the
+/// post-frame hook consume part of the interval. A slow paint skips ticks
+/// instead of immediately rendering a burst of catch-up frames.
+fn until_refresh(period: Duration, elapsed: Duration) -> Duration {
+    let phase = elapsed.as_nanos() % period.as_nanos();
+    period - Duration::from_nanos(phase as u64)
+}
+
+#[test]
+fn refresh_budget_includes_paint_and_skips_elapsed_ticks() {
+    let period = Duration::from_micros(8_333);
+    assert_eq!(until_refresh(period, Duration::ZERO), period);
+    assert_eq!(until_refresh(period, Duration::from_micros(3_000)), Duration::from_micros(5_333));
+    assert_eq!(until_refresh(period, 2 * period + Duration::from_micros(500)), Duration::from_micros(7_833));
+}
+
 /// The next frame repaints the whole window (and is drawn even if nothing
 /// changed): one full frame's cost.
 pub fn full_frame() {
@@ -223,6 +239,8 @@ impl Platform for Headless {
     fn run_event_loop(&self) -> Result<(), PlatformError> {
         self.window.set_size(PhysicalSize::new(self.size.0, self.size.1));
         self.window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+        let display_clock = std::env::var("CLARP_BUDGET_CLOCK").as_deref() == Ok("display");
+        let mut origin = None;
         loop {
             slint::platform::update_timers_and_animations();
             let tasks: Vec<Task> = match self.queue.tasks.lock() {
@@ -244,10 +262,15 @@ impl Platform for Headless {
             // The frame-budget check paces frames as a display does; the
             // others draw as soon as something asks.
             let pacing = PACING.with(Cell::get);
-            let interval = (pacing.hz > 0).then(|| Duration::from_secs_f64(1.0 / f64::from(pacing.hz)));
+            let interval = (pacing.hz > 0).then(|| Duration::from_secs_f64(1.0 / f64::from(pacing.hz)))
+                .filter(|period| !period.is_zero());
+            if interval.is_none() { origin = None; }
             let since = LAST_DRAWN.with(Cell::get).map(|at| at.elapsed());
-            let early = interval.zip(since).and_then(|(interval, since)| interval.checked_sub(since)).filter(|left| !left.is_zero());
+            let mut early = interval.zip(since).and_then(|(interval, since)| interval.checked_sub(since)).filter(|left| !left.is_zero());
             if early.is_none() {
+                if display_clock && interval.is_some() {
+                    origin.get_or_insert_with(std::time::Instant::now);
+                }
                 let drew = self.window.draw_if_needed(|renderer| {
                     FRAME.with(|frame| {
                         let mut frame = frame.borrow_mut();
@@ -284,7 +307,15 @@ impl Platform for Headless {
                             hook();
                         }
                     });
-                    LAST_DRAWN.with(|l| l.set(Some(std::time::Instant::now())));
+                    let finished = std::time::Instant::now();
+                    let tick = if let (Some(start), Some(period)) = (origin, interval) {
+                        let remaining = until_refresh(period, finished.duration_since(start));
+                        early = Some(remaining);
+                        finished - (period - remaining)
+                    } else {
+                        finished
+                    };
+                    LAST_DRAWN.with(|l| l.set(Some(tick)));
                 }
             }
             let wait = slint::platform::duration_until_next_timer_update()
