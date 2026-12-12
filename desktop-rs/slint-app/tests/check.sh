@@ -18,6 +18,7 @@ case $name in artifacts|artifact-open|scroll-jump|live|row-overlap|frame-budget)
 # desktop reports presence, which needs an unlocked login session: its own,
 # not the machine's (a CI runner has none).
 [ "$name" = desktop ] && export CLARP_TEST_LOGIN=unlocked
+[[ "$name" == instance || "$name" == protocol-links ]] && export CLARP_TEST_INSTANCE=1
 # notify-daemon sends popups over D-Bus to its own slow daemon on the
 # private bus, not into the notification log.
 [[ "$name" == notify-daemon || "$name" == notify-restart ]] && export CLARP_TEST_NOTIFY_DAEMON=1
@@ -149,6 +150,12 @@ passes=(once); [ "$name" = startup ] && passes=(cold warm)
 # keymap saves its bindings (fonts its font) to a scratch settings file and
 # starts again (restart) to find them; the others keep settings in memory.
 settings=off; case $name in keymap|fonts) passes=(once restart); settings="$scratch/settings.json" ;; esac
+# The voice check first verifies playback, then records a synthetic note.
+# New installations start muted. Opt this throwaway profile into playback.
+if [ "$name" = voice ]; then
+    settings="$scratch/settings.json"
+    printf '%s\n' '{"audio/muted":false}' > "$settings"
+fi
 # customize edits its settings file by hand, as a person would.
 [ "$name" = customize ] && settings="$scratch/settings.json"
 # chat-zoom zooms, then starts again (restart) to find the zoom kept.

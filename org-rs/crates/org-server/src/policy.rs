@@ -35,20 +35,17 @@ pub fn router() -> Router<AppState> {
         .route("/v1/bundle", get(get_bundle))
 }
 
-async fn get_me(
-    State(state): State<AppState>,
-    principal: Principal,
-) -> Result<Json<Value>, ApiError> {
-    let admin_group_ids: Vec<String> = state.db.with_conn(|conn| {
+async fn get_me(State(state): State<AppState>, session: Session) -> Result<Json<Value>, ApiError> {
+    let (principal, admin_group_ids) = session.read(&state.db, |conn, principal| {
         let mut stmt = conn.prepare(
             "SELECT group_id FROM group_members WHERE user_id = ?1 AND is_group_admin = 1 ORDER BY group_id ASC",
         )?;
         let mut rows = stmt.query(params![principal.user_id])?;
         let mut ids = Vec::new();
         while let Some(row) = rows.next()? {
-            ids.push(row.get(0)?);
+            ids.push(row.get::<_, String>(0)?);
         }
-        Ok(ids)
+        Ok((principal, ids))
     })?;
 
     Ok(Json(json!({
@@ -231,6 +228,7 @@ async fn add_group_member(
 async fn put_org_policy(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     Json(policy): Json<OrgPolicy>,
 ) -> Result<Json<Value>, ApiError> {
     if !principal.is_org_admin() {
@@ -247,7 +245,8 @@ async fn put_org_policy(
     }
 
     let policy_json = serde_json::to_string(&policy)?;
-    let rev = state.db.with_conn(|conn| {
+    let rev = state.db.write(|conn| {
+        org_core::control::recheck(conn, &headers, &principal)?;
         set_meta_conn(conn, "org_policy", &policy_json)?;
         let rev = bump_policy_revision_conn(conn)?;
         record_audit(
@@ -276,6 +275,7 @@ async fn put_org_policy(
 async fn put_group_policy(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     Path(slug): Path<String>,
     Json(policy): Json<GroupPolicy>,
 ) -> Result<Json<Value>, ApiError> {
@@ -286,7 +286,8 @@ async fn put_group_policy(
         ));
     }
 
-    let rev = state.db.with_conn(|conn| {
+    let rev = state.db.write(|conn| {
+        org_core::control::recheck(conn, &headers, &principal)?;
         let group_row: Option<(String, String)> = conn
             .query_row(
                 "SELECT id, data_classification FROM groups WHERE slug = ?1",
@@ -527,7 +528,7 @@ async fn get_bundle(
     ) = state.db.with_conn(|db| {
         let tx = db.unchecked_transaction()?;
         let conn = &tx;
-        let principal = session.principal(conn)?;
+        let principal = session.managed_principal(conn)?;
         if principal.is_external_guest() {
             return Err(ApiError::forbidden(
                 "forbidden",

@@ -10,6 +10,8 @@
 //! run in the system terminal without a window (see `agent_terminal.rs`).
 
 // E2E-only test-inspection hooks in runtime modules are exercised under `--features e2e`.
+// Headless checks keep stdout and stderr on the invoking console.
+#![cfg_attr(all(windows, not(feature = "e2e")), windows_subsystem = "windows")]
 #![cfg_attr(not(feature = "e2e"), allow(dead_code))]
 
 mod agent_terminal;
@@ -23,6 +25,8 @@ mod e2e;
 mod explorer_nav;
 #[cfg(feature = "e2e")]
 mod headless;
+#[cfg(feature = "e2e")]
+mod onboarding_checks;
 mod host_down_view;
 mod keymap;
 mod keymap_view;

@@ -1,7 +1,7 @@
 use crate::crypto::{now_ms, random_token_hex, sha256_hex};
 use crate::error::ApiError;
 use crate::models::Role;
-use crate::AppState;
+use crate::{AppState, Db};
 use axum::extract::FromRequestParts;
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
@@ -336,6 +336,29 @@ impl FromRequestParts<AppState> for Session {
 }
 
 impl Session {
+    /// Recheck the credential after taking the writer and before any mutation.
+    pub fn write<T>(
+        &self,
+        db: &Db,
+        write: impl FnOnce(&Connection, Principal) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        db.write(|conn| write(conn, self.principal(conn)?))
+    }
+
+    /// Read authority and protected data from the same SQLite snapshot.
+    pub fn read<T>(
+        &self,
+        db: &Db,
+        read: impl FnOnce(&Connection, Principal) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        db.with_conn(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            let result = read(&tx, self.principal(&tx)?)?;
+            tx.commit()?;
+            Ok(result)
+        })
+    }
+
     pub fn fingerprint(&self) -> String {
         sha256_hex(self.0.as_bytes())
     }
@@ -344,8 +367,33 @@ impl Session {
         authenticate_token(conn, &self.0)
     }
 
+    // These two Managed Host resources distinguish a suspended account from an
+    // ordinary sign-in failure. Never turn a stale grant back into authority.
+    pub fn managed_principal(&self, conn: &Connection) -> Result<Principal, ApiError> {
+        match self.principal(conn) {
+            Err(err) if err.status == axum::http::StatusCode::UNAUTHORIZED => {
+                let suspended: bool = conn.query_row(
+                    "SELECT EXISTS(
+                        SELECT 1 FROM tokens t JOIN users u ON u.id=t.user_id
+                        WHERE t.token_hash=?1 AND t.kind IN ('access','host')
+                          AND t.expires_at>?2 AND u.active=0)",
+                    (self.fingerprint(), now_ms()),
+                    |row| row.get(0),
+                )?;
+                if suspended {
+                    return Err(ApiError::forbidden("user_inactive", "Account is inactive"));
+                }
+                Err(err)
+            }
+            other => other,
+        }
+    }
+
     pub fn human(&self, conn: &Connection) -> Result<Principal, ApiError> {
-        let p = self.principal(conn)?;
+        Self::require_device(self.principal(conn)?)
+    }
+
+    pub fn require_device(p: Principal) -> Result<Principal, ApiError> {
         if !p.is_human() {
             return Err(ApiError::forbidden(
                 "forbidden",

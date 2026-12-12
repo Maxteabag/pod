@@ -6,6 +6,10 @@ msgstr "Aceptada"
 msgid "Access changed. Check your connection or sign in again."
 msgstr "El acceso ha cambiado. Comprueba la conexión o vuelve a iniciar sesión."
 
+#. Members, access has ended but shutdown is unconfirmed. Keep Host as a product name.
+msgid "Access revoked. Host shutdown is pending."
+msgstr "Acceso revocado. El apagado del Host sigue pendiente."
+
 #. Members, badge for an enabled account
 msgid "Active"
 msgstr "Activa"
@@ -37,6 +41,10 @@ msgstr "Cópialo ahora. El código no aparecerá en la lista."
 #. Members, the invitation could not be copied to the clipboard
 msgid "Could not copy the invitation"
 msgstr "No se pudo copiar la invitación"
+
+#. Members, the access change succeeded but reloading the directory failed.
+msgid "Could not refresh members and invitations."
+msgstr "No se pudo actualizar la lista de miembros e invitaciones."
 
 #. Members, button issues a single-use code and link
 msgid "Create invite"

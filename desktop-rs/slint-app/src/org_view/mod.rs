@@ -14,6 +14,7 @@ pub(crate) mod check;
 mod enterprise_gov;
 mod governance;
 mod managed_host;
+mod oidc_callback;
 mod rooms;
 
 pub use managed_host::add_managed_host_from_connection;
@@ -34,6 +35,7 @@ use slint::{ComponentHandle, SharedString};
 use tokio::task::JoinHandle;
 
 use crate::{App, AppWindow, OrgBridge, OrgGovBridge};
+use crate::launch::protocol::Link;
 
 use self::agents::{run_refresh_agents, run_refresh_artifacts};
 use self::auth::run_check_health;
@@ -159,7 +161,8 @@ fn sync_config_to_bridge(window: &AppWindow, cfg: &OrgConfig) {
     bridge.set_scim_users(Default::default());
     bridge.set_created_runner_info("".into());
     bridge.set_device_flow_result("".into());
-    let base = cfg.effective_base_url();
+    // Never suggest the local management address as an employee's team.
+    let base = org_client::normalize_org_base_url(&cfg.base_url);
     if bridge.get_server_url().as_str() != base.as_str() {
         bridge.set_server_url(base.into());
     }
@@ -306,6 +309,39 @@ pub fn refresh_active(window: &AppWindow) {
 
 /// Opens the Organization surface, loading persisted `OrgConfig` from Settings.
 pub fn open(app: &Rc<App>, window: &AppWindow) {
+    open_surface(app, window, false);
+}
+
+pub(crate) fn open_link(app: &Rc<App>, window: &AppWindow, link: Link<'_>) {
+    // A repeated launch must not reset the epoch of a pending sign-in.
+    if window.global::<OrgGovBridge>().get_managed_host_busy() {
+        return;
+    }
+    stop_room_stream();
+    let bridge = window.global::<OrgBridge>();
+    bridge.set_active_tab("connect".into());
+    if let Link::Join(raw) = link {
+        bridge.set_join_input(raw.into());
+    }
+    open_surface(app, window, matches!(link, Link::SignIn));
+}
+
+// Loading saved credentials resets the authorization epoch. Start SSO only
+// after that read, so a previous session cannot invalidate its own renewal.
+fn finish_open(window: &AppWindow, sign_in: bool) {
+    let base = STATE.with_borrow(|state| state.config.base_url.clone());
+    if sign_in {
+        if base.starts_with("https://") {
+            managed_host::run_oidc_login(window, base, true);
+        } else {
+            set_error(window, "Configure your organization HTTPS address before starting SSO.");
+        }
+    } else if !base.trim().is_empty() {
+        run_check_health(window);
+    }
+}
+
+fn open_surface(app: &Rc<App>, window: &AppWindow, sign_in: bool) {
     window.set_surface("organization".into());
     crate::updates_view::clear_if_hidden(window);
     crate::artifacts_library_view::clear_if_hidden(window);
@@ -358,11 +394,11 @@ pub fn open(app: &Rc<App>, window: &AppWindow) {
                         }
                     });
                 }
-                run_check_health(&window);
+                finish_open(&window, sign_in);
             });
         });
-    } else if !cfg.base_url.trim().is_empty() {
-        run_check_health(window);
+    } else {
+        finish_open(window, sign_in);
     }
     crate::motion::sync(app, window);
     window.invoke_focus_organization();
