@@ -594,6 +594,7 @@ def verify(stack, owner, member, ui):
     assert value["payload"]["spec"]["blocks"][0]["items"][0]["title"] == "Fresh reading"
     assert host.api("POST", current + "/refresh", {})["changed"] is False
     assert ticks.read_text() == "xx"
+    assert host.api("GET", current)["artifact"]["revision"] == value["revision"] == 2
     record(
         "generator",
         revision=value["revision"],
