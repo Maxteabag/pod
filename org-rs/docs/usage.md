@@ -64,6 +64,13 @@ Spend resets at midnight UTC on the first of each calendar month. Changing a cap
 
 A soft cap warns at or above the limit. A hard cap permits a charge that lands exactly on the limit, rejects charges that would cross it and blocks further admissions once exhausted. Zero is an immediate limit. The `exceeded` flag includes equality for both modes. An event reports whether any applicable limit has been reached and whether a hard limit has been reached.
 
+If an Org server's clock moves backward, accounting uses the later of wall
+time and the newest committed receipt in that organization. This keeps
+admissions, new charges, totals and rolling summaries on the same timeline
+across restarts and concurrent servers. A clock that ran ahead can hold
+accounting at that receipt until wall time catches up. Keep server clocks
+synchronized. Token expiry still uses wall time.
+
 ## Provider reservations and settlement
 
 Before an HTTP provider call or Live dial, the server takes an immediate SQLite transaction. It checks current spend and pending calls for the user and every current group, and registers the call before releasing the writer. The provider reports the price after dispatch, so a call holds the full remaining balance of each hard budget. Another call sharing any of those budgets cannot start. This includes different members of a hard-capped group. Soft caps and unrelated users allow parallel work. New direct usage events cannot consume a held hard balance. Identical retries of settled events remain idempotent.
@@ -71,6 +78,7 @@ Before an HTTP provider call or Live dial, the server takes an immediate SQLite 
 HTTP contention returns 429. Live contention after upgrade closes the socket before provider dial. A hold is not spend. It lasts through the final bill or call failure, including detached streaming work. To recover after a process crash, a hold expires after the request timeout or configured session duration plus one minute. New reservations remove expired rows. All processes sharing the database must run this version.
 
 Admission prevents simultaneous claims on the same hard balance. It cannot guarantee an invoice ceiling for a single call or usage increment without an upstream bound. Already-incurred charges remain payable even when a cap is lowered or memberships change. Reconcile missing reports and interrupted calls against provider billing.
+
 
 ## Voice settlement and persistence
 

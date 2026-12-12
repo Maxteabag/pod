@@ -17,7 +17,8 @@ impl Reservation {
             let now = now_ms();
             ledger::permitted(conn, user)?;
             conn.execute("DELETE FROM usage_inflight WHERE expires_ms <= ?1", [now])?;
-            let accounts = budgets::accounts(conn, user, &budgets::month(conn, now)?)?;
+            let month = budgets::month(conn, super::receipt_time(conn, now)?)?;
+            let accounts = budgets::accounts(conn, user, &month)?;
             if accounts.iter().any(budgets::Account::hard_exhausted) || held(conn, user, now)? {
                 return Err(exhausted());
             }

@@ -4,7 +4,7 @@ use super::config::{Adapter, Credential};
 use super::meter::Units;
 use super::{bad_upstream, forbidden, unavailable, Service};
 use crate::{routing::resolve_effective_routing_conn, usage};
-use org_core::{authenticate_token, now_ms, sha256_hex, ApiError, AppState, Principal};
+use org_core::{authenticate_token, sha256_hex, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
 use std::sync::Arc;
 use tokio::task::spawn_blocking;
@@ -50,7 +50,7 @@ impl Member {
             let user = state.db.with_conn(|conn| {
                 let tx = conn.unchecked_transaction()?;
                 let member = current(&tx, &token)?;
-                usage::check_budget(&tx, &member.user_id, now_ms())?;
+                usage::check_budget(&tx, &member.user_id)?;
                 if service != Service::Chat {
                     usage::Remote::Voice.check(&tx, &member.user_id)?;
                 }
@@ -127,7 +127,7 @@ impl Member {
                 usage::Remote::Voice.check(&tx, &self.user)?;
             }
             if admission {
-                usage::check_budget(&tx, &self.user, now_ms())?;
+                usage::check_budget(&tx, &self.user)?;
             }
             tx.commit()?;
             Ok(())
