@@ -348,7 +348,10 @@ A phone that already received the question is excluded from a partial retry.
 Reading the chat cancels covered reminders in the same transaction. Explicit
 Mark Read and a normal selection cover the whole chat. Passive focus alone
 does not acknowledge anything. An automatic read of a reply leaves later
-questions pending.
+questions pending. The Host keeps the order of stored questions and
+replies across restarts, even if its wall clock moves backwards. It uses
+this order only to retire covered reminders. Clients still compare popup
+orders within the original process epoch.
 
 ### Push payloads
 
