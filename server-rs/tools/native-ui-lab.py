@@ -356,12 +356,11 @@ def verify(stack, owner, member, ui):
     record("opened", artifact_id=artifact_id, revision=1, desktop=ui)
     generator = json.dumps(
         {
-            "header": {"title": "Scheduled reading", "subtitle": "{{reading}}"},
-            "blocks": [{"type": "card", "body": "{{reading}}"}],
-            "data": {"reading": "first"},
+            "blocks": [{"type": "list", "items": "{{readings}}"}],
+            "data": {"readings": []},
             "command": (
                 'printf x >> "$CLARP_DATA_DIR/native-ui-ticks"; '
-                'printf \'{"reading":"fresh"}\''
+                'printf \'{"readings":[{"title":"Fresh reading"}]}\''
             ),
             "refresh_interval_sec": 5,
         }
@@ -580,7 +579,7 @@ def verify(stack, owner, member, ui):
         assert host.api("POST", current + "/refresh", {})["changed"]
     value = host.api("GET", current)["artifact"]
     assert value["revision"] == 2 and ticks.read_text() == "x"
-    assert value["payload"]["spec"]["blocks"][0]["body"] == "fresh"
+    assert value["payload"]["spec"]["blocks"][0]["items"][0]["title"] == "Fresh reading"
     assert host.api("POST", current + "/refresh", {})["changed"] is False
     assert ticks.read_text() == "xx"
     record(

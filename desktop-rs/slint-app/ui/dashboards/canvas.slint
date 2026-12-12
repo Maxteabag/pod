@@ -155,6 +155,13 @@ export component NativeCanvas inherits VerticalLayout {
                 color: Palette.muted;
                 wrap: word-wrap;
             }
+            if NativeBridge.bands.length == 0 && NativeBridge.revision != "" && NativeBridge.title == "" && NativeBridge.subtitle == "": Text {
+                text: @tr("No readings yet");
+                color: Palette.muted;
+                font-size: 14 * Look.unit;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
             NativeBody { bands: NativeBridge.bands; artifact: true; }
         }
     }
