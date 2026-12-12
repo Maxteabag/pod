@@ -302,6 +302,7 @@ pub(super) fn on_canvas_edit_changed(window: &AppWindow, text: &str) {
 
 fn apply_canvas_text_to_view(window: &AppWindow, text: SharedString, html: bool, live: bool) {
     let bridge = window.global::<ArtifactPanelBridge>();
+    super::external::retire();
     super::reader::reset(&bridge);
     bridge.set_source_text(text.clone());
     bridge.set_copy_text(text.clone());
@@ -526,8 +527,8 @@ fn export_dir() -> PathBuf {
 
 pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str) {
     let bridge = window.global::<ArtifactPanelBridge>();
-    let title = bridge.get_title().to_string();
-    let raw = bridge.get_export_text().to_string();
+    let title = bridge.get_title();
+    let raw = bridge.get_export_text();
     match action {
         "copy" => {
             if !raw.is_empty() {

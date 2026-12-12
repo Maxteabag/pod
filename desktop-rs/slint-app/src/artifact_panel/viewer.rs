@@ -167,6 +167,7 @@ pub(super) fn propose_chat(engine: &Engine, session: &str) {
 }
 
 pub(super) fn clear_binding() {
+    super::external::retire();
     LOCAL_CHAT.with(|slot| slot.borrow_mut().take());
     HOST_REPORT.with(|slot| slot.borrow_mut().take());
 }
@@ -310,11 +311,50 @@ pub(super) fn host_action(app: &App, id: &str, bridge: &ArtifactPanelBridge<'_>)
         let Some(report) = slot.as_ref() else {
             return ReportOpen::Unavailable;
         };
-        let live = report.snapshot.is_none()
+        let dirty = bridge.get_dirty();
+        let live = !dirty
+            && report.snapshot.is_none()
             && report.source == bridge.get_source_text()
             && (!report.follows_updates || crate::updates_view::current_report() == id)
             && report.current(app, id);
-        report.action(live, bridge.get_dirty())
+        report.action(live, dirty)
+    })
+}
+
+/// An edit or historical version can differ from the Host at click time.
+/// Pin the issuing row *then* so a replacement during disk I/O still cancels
+/// it. Live opens also need the original mounted bytes at handoff, even if
+/// the user started editing after the click.
+pub(super) fn report_copy_marker(
+    engine: &Engine,
+    id: &str,
+    key: &CanvasKey,
+    verify_live: bool,
+) -> Option<String> {
+    let owner = engine.form_owner(id)?;
+    let row = engine.artifact_row(id)?;
+    if owner.connection_state() == "unauthorized"
+        || !row["deleted_at"].is_null()
+        || engine.artifact_hydration(id) == clarp_engine::Hydration::Gone
+        || Owner::from_engine(engine, owner, &row)
+            .key(id, &row)
+            .as_ref()
+            != Some(key)
+    {
+        return None;
+    }
+    HOST_REPORT.with_borrow(|slot| {
+        let report = slot.as_ref()?;
+        if report.key != *key
+            || (report.follows_updates && crate::updates_view::current_report() != id)
+        {
+            return None;
+        }
+        if verify_live {
+            return (report.snapshot.is_none() && report.matches(key, &row))
+                .then(|| report.marker.clone());
+        }
+        Some(HostReport::marker(&row))
     })
 }
 
