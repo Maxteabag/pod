@@ -2,8 +2,8 @@ use serde_json::json;
 
 use crate::{
     BADGE_COALESCE_MS, BADGE_SPACING_MS, BADGE_SYNC_COLLAPSE_ID, BADGE_WINDOW_MS, BadgeWakePolicy,
-    Counted, DeliveryClass, Order, PushPriority, PushType, Rang, Read, Reads, RingAlerts,
-    bound_answered_loc_key, classify_apns_status, decision_still_waits, display_name,
+    ChatCursor, Counted, DeliveryClass, Order, PushPriority, PushType, Rang, Read, Reads,
+    RingAlerts, bound_answered_loc_key, classify_apns_status, decision_still_waits, display_name,
     failed_extra_fields, frame_meta, is_live_ring_eligible_row, preview_for_agent,
     retry_backoff_ms, token_preview, validate_device_token,
 };
@@ -41,11 +41,13 @@ fn reads_dedup_tracks_session_boundaries_and_one_shot_decisions_separately() {
         order: Order::new(1_000, 1),
         session: "alpha".into(),
         decision_id: String::new(),
+        ..Read::default()
     };
     let r2 = Read {
         order: Order::new(2_000, 2),
         session: "alpha".into(),
         decision_id: String::new(),
+        ..Read::default()
     };
     assert!(reads.due(&r1));
     assert!(!reads.due(&r1));
@@ -58,6 +60,7 @@ fn reads_dedup_tracks_session_boundaries_and_one_shot_decisions_separately() {
         order: Order::new(3_000, 3),
         session: "beta".into(),
         decision_id: "dec-1".into(),
+        ..Read::default()
     };
     assert!(reads.due(&d1));
     assert!(!reads.due(&d1));
@@ -149,7 +152,10 @@ fn framing_meta_bound_previews_and_failed_extra_fields() {
 
     assert_eq!(display_name("", "sess-1"), "sess-1");
     assert_eq!(display_name("Ada", "sess-1"), "Ada");
-    assert_eq!(preview_for_agent(true, "Ada", "sess-1", "secret"), "Ada answered");
+    assert_eq!(
+        preview_for_agent(true, "Ada", "sess-1", "secret"),
+        "Ada answered"
+    );
     assert_eq!(preview_for_agent(false, "Ada", "sess-1", "hello"), "hello");
     assert_eq!(
         bound_answered_loc_key(true, "Ada", "sess-1"),
@@ -202,11 +208,46 @@ fn device_token_validation_live_ring_eligibility_and_apns_retry_policy() {
         classify_apns_status(400, "BadDeviceToken"),
         DeliveryClass::DeadToken
     );
-    assert_eq!(classify_apns_status(429, "TooManyRequests"), DeliveryClass::Retryable);
-    assert_eq!(classify_apns_status(503, "ServiceUnavailable"), DeliveryClass::Retryable);
-    assert_eq!(classify_apns_status(400, "PayloadTooLarge"), DeliveryClass::PermanentRefusal);
+    assert_eq!(
+        classify_apns_status(429, "TooManyRequests"),
+        DeliveryClass::Retryable
+    );
+    assert_eq!(
+        classify_apns_status(503, "ServiceUnavailable"),
+        DeliveryClass::Retryable
+    );
+    assert_eq!(
+        classify_apns_status(400, "PayloadTooLarge"),
+        DeliveryClass::PermanentRefusal
+    );
 
     assert_eq!(retry_backoff_ms(0), 1_000);
     assert_eq!(retry_backoff_ms(3), 8_000);
     assert_eq!(retry_backoff_ms(10), 32_000);
+}
+
+#[test]
+fn a_durable_cursor_never_reads_past_the_latest_or_invents_a_missing_counter() {
+    let cursor = ChatCursor {
+        latest: 7,
+        read_through: 5,
+    };
+    let serialized = json!(cursor);
+    assert_eq!(serialized, json!({"latest": 7, "read_through": 5}));
+    assert_eq!(
+        serde_json::from_value::<ChatCursor>(serialized).unwrap(),
+        cursor
+    );
+    for invalid in [
+        json!({"latest": 5, "read_through": 7}),
+        json!({"latest": -1, "read_through": 0}),
+        json!({"latest": 1, "read_through": true}),
+        json!({"latest": "1", "read_through": 0}),
+        json!({"latest": 4}),
+    ] {
+        assert!(
+            serde_json::from_value::<ChatCursor>(invalid.clone()).is_err(),
+            "{invalid}"
+        );
+    }
 }

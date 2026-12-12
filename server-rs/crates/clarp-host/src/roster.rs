@@ -131,7 +131,7 @@ async fn amend(app: &App, key: &str, change: Amend) -> Result<AgentRecord, Refus
 }
 
 /// `POST /agent-mute` with `{session, muted}`: whether what the agent says pages the user.
-/// What it says is marked unread either way.
+/// Existing marks stay. A muted chat acquires no new ones.
 async fn mute(State(app): State<App>, body: Bytes) -> Answered {
     let asked = object(&body)?;
     let session = edge::body_text(&asked, "session")?;

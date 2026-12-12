@@ -284,6 +284,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
             DEVICES,
             JOBS,
             PUSH,
+            super::chat_cursor::TABLE,
             PERSONAS,
             LOOKS,
             PEERS,
@@ -432,6 +433,10 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
     {
         jobs.insert(job_id, String::from_utf8_lossy(&stored).into_owned());
     }
+    let cursors = Arc::new(
+        read!(clarp_push::ChatCursor, super::chat_cursor::TABLE)
+            .read.into_iter().filter(|(id, _)| !deleted.contains(id)).collect::<HashMap<_, _>>()
+    );
     let mut push = PushBook::new();
     for (_, row) in read!(PushRow, PUSH).read {
         push.apply(&[row]);
@@ -466,6 +471,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         focus: focus.clone(),
         devices: devices.clone(),
         push: Arc::new(push.clone()),
+        cursors: cursors.clone(),
         legacy_peers: legacy_peers.clone(),
         settings: Arc::new(settings.clone()),
         coordination: crate::hidden_coordination::Roster::of(
@@ -480,6 +486,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
     if let Err(why) = works.hub.queue_roster(&read) {
         works.log.unkept("queue roster", why);
     }
+    works.hub.chat_events.attach(&tx)?;
     let log = works.log.clone();
     let delegation_view = delegation_desk.for_worker();
     let left_out = works.left_out.clone();
@@ -512,6 +519,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         jobs,
         computer_jobs,
         push,
+        cursors,
         legacy_peers,
         settings,
         book,

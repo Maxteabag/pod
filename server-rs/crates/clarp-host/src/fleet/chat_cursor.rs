@@ -1,0 +1,223 @@
+//! The fleet orders chat notifications, selections and explicit reads on one writer.
+//! The public counts survive a Host restart. Alert dismissal still uses the process
+//! epoch and order so a late popup cannot close an unrelated notification.
+
+use super::{AgentRecord, Amend, Ask, Fleet, FleetHandle};
+use crate::agent::Unavailable;
+use crate::pusher::{self, Read, TurnDone};
+use clarp_push::ChatCursor;
+use serde_json::{Value, json};
+use std::sync::{Arc, OnceLock, Weak, mpsc};
+
+pub(super) const TABLE: &str = "chat-cursor";
+pub(super) const KEPT: crate::kept::Kind = crate::kept::Kind::table(
+    TABLE,
+    crate::kept::Policy::Rows,
+    crate::kept::Key::Plain,
+    crate::kept::fits::<ChatCursor>,
+);
+
+/// Agents never wait for the fleet here. The fleet may itself be waiting for an
+/// agent to finish a command. A weak sender lets shutdown close the mailbox.
+#[derive(Default)]
+pub(crate) struct Publisher(OnceLock<Weak<mpsc::Sender<Ask>>>);
+
+impl Publisher {
+    pub(super) fn attach(&self, tx: &Arc<mpsc::Sender<Ask>>) -> Result<(), String> {
+        self.0
+            .set(Arc::downgrade(tx))
+            .map_err(|_| "chat notification writer already attached".into())
+    }
+
+    pub(crate) fn send(&self, event: Value, push: Option<TurnDone>) {
+        let sent = self.0.get().and_then(Weak::upgrade).is_some_and(|tx| {
+            tx.send(Ask::ChatNotice {
+                event,
+                push: push.map(Box::new),
+            })
+            .is_ok()
+        });
+        if !sent {
+            eprintln!("clarp-host: chat notification writer unavailable");
+        }
+    }
+}
+
+pub(crate) struct Expected {
+    pub agent_id: String,
+    pub latest: u64,
+}
+
+pub(crate) enum Receipt {
+    Unknown,
+    Changed,
+    Read(Value),
+}
+
+impl FleetHandle {
+    pub(crate) async fn chat_read(
+        &self,
+        session: String,
+        expected: Option<Expected>,
+    ) -> Result<Receipt, Unavailable> {
+        self.ask(|answer| Ask::ChatRead {
+            session,
+            expected,
+            answer,
+        })
+        .await
+    }
+}
+
+impl Fleet {
+    fn cursor(&self, id: &str) -> Result<ChatCursor, Unavailable> {
+        if self.works.left_out.is_left_out(TABLE, id) {
+            return Err(Unavailable::new("unreadable chat cursor".to_owned()));
+        }
+        Ok(self.cursors.get(id).copied().unwrap_or_default())
+    }
+
+    /// Publish the roster before the event so even a conditional snapshot fetched
+    /// immediately in response to a notification contains the same or newer count.
+    fn store_cursor(&mut self, id: &str, cursor: ChatCursor) -> Result<(), Unavailable> {
+        if self.cursors.get(id) != Some(&cursor) {
+            let stored =
+                serde_json::to_vec(&cursor).map_err(|e| Unavailable::new(e.to_string()))?;
+            self.store
+                .put(TABLE, id, &stored)
+                .map_err(|e| Unavailable::new(e.to_string()))?;
+            Arc::make_mut(&mut self.cursors).insert(id.to_owned(), cursor);
+            self.publish();
+        }
+        Ok(())
+    }
+
+    fn increment(&mut self, id: &str) -> Result<ChatCursor, Unavailable> {
+        let mut cursor = self.cursor(id)?;
+        cursor.latest = cursor
+            .latest
+            .checked_add(1)
+            .ok_or_else(|| Unavailable::new("chat cursor overflow".to_owned()))?;
+        self.store_cursor(id, cursor)?;
+        Ok(cursor)
+    }
+
+    pub(super) fn chat_notice(&mut self, mut event: Value, mut push: Option<Box<TurnDone>>) {
+        let Some(session) = event["session"].as_str() else {
+            return;
+        };
+        let Some(member) = self.directory.borrow().by_session(session).cloned() else {
+            return;
+        };
+        let record = &member.record;
+        if event["agent_id"] != record.agent_id || record.is_quiet() {
+            return;
+        }
+        let now = self.now_ms();
+        let snoozed = record.active_snoozed_until(now).is_some();
+        let silent = record.muted || record.is_helper() || snoozed || event["muted"] == true;
+        if silent {
+            for field in ["alert", "push", "badge", "unread"] {
+                event[field] = json!(false);
+            }
+            push = None;
+        } else if event["unread"] == true {
+            match self.increment(&record.agent_id) {
+                Ok(cursor) => {
+                    event["chat_cursor"] = json!(cursor);
+                    if let Some(done) = &mut push {
+                        done.extra.insert("chat_cursor".into(), json!(cursor));
+                    }
+                }
+                // A storage failure must not suppress an alert. Omit the cursor
+                // rather than publish a number that could be reused on restart.
+                Err(why) => self.works.log.unkept(TABLE, &why.0),
+            }
+        }
+        // Failures with alerts turned off are ordered too (chat-unread).
+        let order = pusher::observe_order(self.works.clock.as_ref());
+        pusher::stamp_order_event(order, &mut event);
+        let wakes = snoozed && event["event"] != "failed";
+        self.works.hub.publish(event, now);
+        if let Some(mut done) = push {
+            done.order = order;
+            self.works.pusher.turn_done(*done);
+        } else if !silent {
+            self.works.pusher.refresh_badge();
+        }
+        // The message that ends a snooze is itself silent. No queued event
+        // can wake a replacement snooze after this writer processes it.
+        if wakes && let Err(why) = self.amend(&record.session, Amend::Snooze(None), false) {
+            self.works.log.unkept("snooze", &why.0);
+        }
+    }
+
+    pub(super) fn chat_read(
+        &mut self,
+        session: &str,
+        expected: Option<&Expected>,
+    ) -> Result<Receipt, Unavailable> {
+        let Some(member) = self.directory.borrow().named(session).cloned() else {
+            return Ok(Receipt::Unknown);
+        };
+        let record = &member.record;
+        if let Some(expected) = expected
+            && (expected.agent_id != record.agent_id
+                || self.cursor(&record.agent_id)?.latest != expected.latest)
+        {
+            return Ok(Receipt::Changed);
+        }
+        let event = crate::notify_settings::chat_read_event(record, self.now_ms());
+        self.read_receipt(record, event, false).map(Receipt::Read)
+    }
+
+    /// A focus and its read must reach storage together. No failed write
+    /// advances the in-memory cursor or emits a read on any device.
+    pub(super) fn read_receipt(
+        &mut self,
+        record: &AgentRecord,
+        mut event: Value,
+        select: bool,
+    ) -> Result<Value, Unavailable> {
+        let id = &record.agent_id;
+        let cursor = self.cursor(id)?;
+        let after = ChatCursor {
+            read_through: cursor.latest,
+            ..cursor
+        };
+        let mut writes = Vec::new();
+        if after != cursor || !self.cursors.contains_key(id) {
+            let stored = serde_json::to_vec(&after).map_err(|e| Unavailable::new(e.to_string()))?;
+            writes.push((TABLE.to_owned(), id.clone(), Some(stored)));
+        }
+        if select && self.focus.as_ref() != Some(id) {
+            writes.push((
+                super::SETTINGS.to_owned(),
+                super::FOCUS.to_owned(),
+                Some(id.as_bytes().to_vec()),
+            ));
+        }
+        if !writes.is_empty() {
+            self.store
+                .put_together(&writes)
+                .map_err(|e| Unavailable::new(e.to_string()))?;
+            Arc::make_mut(&mut self.cursors).insert(id.clone(), after);
+            if select {
+                self.focus = Some(id.clone());
+            }
+            self.publish();
+        }
+        let order = pusher::observe_order(self.works.clock.as_ref());
+        pusher::stamp_order_boundary(order, &mut event);
+        event["chat_cursor"] = json!(after);
+        self.works.hub.publish(event.clone(), self.now_ms());
+        self.works.pusher.read(Read {
+            order,
+            session: record.session.clone(),
+            agent_id: id.clone(),
+            chat_cursor: Some(after),
+            decision_id: String::new(),
+        });
+        Ok(event)
+    }
+}

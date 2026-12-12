@@ -80,7 +80,8 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
     let muted = directory
         .members
         .iter()
-        .any(|member| member.record.agent_id == asker && member.record.muted);
+        .any(|member| member.record.agent_id == asker
+            && (member.record.muted || member.record.is_helper()));
     let quiet = directory
         .janitors
         .iter()
@@ -221,6 +222,7 @@ pub(super) fn push_ended(app: &App, member: &crate::fleet::Member, decision_id: 
         order: Default::default(),
         session: member.record.session.clone(),
         decision_id: decision_id.to_string(),
+        ..Default::default()
     });
 }
 

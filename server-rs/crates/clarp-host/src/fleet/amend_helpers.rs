@@ -53,6 +53,11 @@ impl Fleet {
         match change {
             Amend::Mute(muted) => record.muted = muted,
             Amend::Snooze(until) => record.snoozed_until = until,
+            Amend::ExpireSnooze(until) => {
+                if record.snoozed_until == Some(until) && until <= self.now_ms() {
+                    record.snoozed_until = None;
+                }
+            }
             Amend::Heartbeat(on) => record.heartbeat_enabled = on,
             Amend::Rename(name) => {
                 if let Some(owner) = self.owner_of_name(&name, &record.agent_id) {

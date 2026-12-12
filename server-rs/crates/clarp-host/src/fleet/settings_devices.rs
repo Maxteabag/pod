@@ -131,6 +131,7 @@ impl Fleet {
             focus: self.focus.clone(),
             devices: self.devices.clone(),
             push: Arc::new(self.push.clone()),
+            cursors: self.cursors.clone(),
             legacy_peers: self.legacy_peers.clone(),
             settings,
             coordination: crate::hidden_coordination::Roster::of(

@@ -173,11 +173,44 @@ impl Order {
     }
 }
 
+/// Durable, agent-scoped counts. The latest notice is independent of wall time
+/// and of process-local popup ordering. A read may never exceed it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "CursorFields")]
+pub struct ChatCursor {
+    pub latest: u64,
+    pub read_through: u64,
+}
+
+#[derive(Deserialize)]
+struct CursorFields {
+    latest: u64,
+    read_through: u64,
+}
+
+impl TryFrom<CursorFields> for ChatCursor {
+    type Error = &'static str;
+
+    fn try_from(fields: CursorFields) -> Result<Self, Self::Error> {
+        if fields.read_through > fields.latest {
+            return Err("read through exceeds latest");
+        }
+        Ok(Self {
+            latest: fields.latest,
+            read_through: fields.read_through,
+        })
+    }
+}
+
 /// Silent read-clear job representing a chat read or a resolved/dismissed decision.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Read {
     pub order: Order,
     pub session: String,
+    #[serde(default)]
+    pub agent_id: String,
+    #[serde(default)]
+    pub chat_cursor: Option<ChatCursor>,
     /// Non-empty when clearing a single decision; empty when clearing the whole chat.
     pub decision_id: String,
 }

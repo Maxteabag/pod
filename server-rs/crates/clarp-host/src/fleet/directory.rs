@@ -71,6 +71,7 @@ pub struct Directory {
     pub devices: HashMap<String, Arc<Device>>,
     /// The devices that are told of finished turns: who gets a push.
     pub push: Arc<PushBook>,
+    pub(crate) cursors: Arc<HashMap<String, clarp_push::ChatCursor>>,
     /// The other Hosts this one may write to, by name.
     pub(crate) legacy_peers: Arc<BTreeMap<String, Peer>>,
     /// The settings the owner makes from an app, each a text under its key

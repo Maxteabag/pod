@@ -138,6 +138,10 @@ pub(super) fn payload<'a>(job: &'a Job, server_id: &str, face: (&str, bool)) -> 
         Job::Request(asked) => stamp_order_event(asked.order, &mut value),
         Job::Read(read) if read.decision_id.is_empty() => {
             stamp_order_boundary(read.order, &mut value);
+            if let Some(cursor) = read.chat_cursor {
+                value["agent_id"] = serde_json::json!(read.agent_id);
+                value["chat_cursor"] = serde_json::json!(cursor);
+            }
         }
         _ => {}
     }

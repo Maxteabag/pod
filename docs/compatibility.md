@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `249` (Rust only) | 1 | [Durable chat reads](notification-policy.md#durable-chat-reads) | Feature `chat_read_cursor`. Chat rows, unread notifications and chat reads can carry `chat_cursor` with per-agent `latest` and `read_through` counters. `POST /chat-read` accepts an optional `agent_id` and `if_latest` together to reject stale reads. Muted, snoozed and helper messages no longer create unread marks. Silent failures carry ordering. |
 | `248` (Rust only) | 1 | [OAuth connectors](connectors.md) | Feature `oauth_connectors` adds the personal catalog, browser consent, MCP tool access, approval policy, audit and disconnect under `/connectors`. |
 | `247` (Rust only) | 1 | [Native artifact layouts](native-artifacts.md) | Feature `pod_ui_v1`. Native UI instances, revisioned PUT/PATCH and `artifact_updated` events, live hooks, promotion and Org catalog access. Older kinds and dashboard formats remain available. |
 | `246` (Rust only) | 1 | [Organization front desks](../org-rs/docs/team-sharing.md) | Features `org_front_desk` and `org_skill_content`. An enrolled Host with verified policy can send a single question to `POST /v1/front-desk/{desk_id}/ask`. The Host keeps the Org credential. `pod-admin skills show NAME --json` reads an enabled skill from the verified bundle. `GET /skills/loaded` labels personal proposals as personal. |
