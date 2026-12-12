@@ -62,6 +62,35 @@ def audit(capture):
             proof["sent"] == proof["stored"] and proof["lost"] == proof["duplicates"] == 0,
             "message conservation failed",
         )
+    if capture.get("options", {}).get("stale_path"):
+        timeout = proof["stale_path"]
+        check(
+            all(
+                timeout["after_replay"][name] - timeout["before_replay"][name]
+                == proof["counters"][name]
+                >= 0
+                for name in ("packets", "drops", "bytes")
+            ),
+            "replay counters include packets from another phase",
+        )
+        check(
+            timeout["ordered"]
+            and timeout["states"] == ["prepared", "inFlight", "unconfirmed"]
+            and timeout["initial_drops"] > 0
+            and proof["counters"]["drops"] > 0,
+            "blackout or order proof missing",
+        )
+        check(
+            proof["first"]["retryable_failures"] == 1
+            and proof["first"]["deferred"] == proof["sent"] - 1
+            and proof["replay"]["before"] == proof["replay"]["acknowledged"] == proof["sent"]
+            and proof["replay"]["remaining"]
+            == proof["verify"]["before"]
+            == proof["verify"]["remaining"]
+            == 0
+            and proof["verify"]["received"] == proof["sent"],
+            "bad replay counts after blackout",
+        )
     if "exchanges" in proof:
         check(proof["unchanged_pcm"] and proof["metadata_preserved"], "audio mismatch")
         audio = [r for r in rows if r["phase"] == "voice" and r["name"] in (1, 2)]
@@ -195,6 +224,7 @@ def read(path):
             "seconds",
             "idle",
             "loss",
+            "stale_path",
             "client",
             "frames",
             "paced",

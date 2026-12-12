@@ -9,6 +9,7 @@ import resource
 import secrets
 import socket
 import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -405,6 +406,159 @@ def client_replay(wire, args):
     return proof
 
 
+def saved_identities(items, session, count, first_state):
+    require(len(items) == count, "missing saved message")
+    ids = []
+    for i, item in enumerate(items):
+        require(
+            item["session"] == session and item["text"] == f"Saved message {i} 📨",
+            "saved route or order changed",
+        )
+        require(
+            item["deliveryDisposition"] == (first_state if i == 0 else "prepared"),
+            "another message overtook the failed send",
+        )
+        ids.append(item["clientMsgID"])
+    require(all(ids) and len(set(ids)) == count, "missing or duplicate saved identity")
+    return ids
+
+
+def replay_counters(start, end):
+    # Changing a netem rate in place can preserve the old qdisc counters.
+    # Count only packets recorded during this particular replay process.
+    result = {key: end[key] - start[key] for key in ("packets", "drops", "bytes")}
+    require(all(n >= 0 for n in result.values()), "replay counters reset mid-flight")
+    return result
+
+
+def sample_queue(items, session, ids, states):
+    require(items, "outbox disappeared during blackout")
+    state = items[0]["deliveryDisposition"]
+    require(saved_identities(items, session, len(ids), state) == ids, "saved identities changed")
+    if state != states[-1]:
+        states.append(state)
+    require(
+        states == ["prepared", "inFlight", "unconfirmed"][: len(states)],
+        "invalid blackout transition",
+    )
+
+
+def swift_process():
+    """Supervise only a single Swift child as the fixture user, without NET_ADMIN."""
+    require(
+        os.getuid() == 65534
+        and os.getgid() == 65534
+        and os.getcwd() == "/world"
+        and Path("/.dockerenv").exists()
+        and socket.if_nameindex() == [(1, "lo")],
+        "unexpected client sandbox",
+    )
+    job = json.loads(sys.stdin.readline())
+    scenario = job["scenario"]
+    stage = scenario["stage"]
+    stale = job["stale"]
+    require(
+        stage in ("admit", "send", "replay", "verify") and (not stale or stage == "send"),
+        "unexpected client stage",
+    )
+    if stale:
+        box = Path("/world/lab-outbox/durable-outbox.json")
+        session = scenario["session"]
+        ids = saved_identities(json.loads(box.read_bytes()), session, scenario["count"], "prepared")
+        states = ["prepared"]
+
+    # Only this process's Swift child contributes to RUSAGE_CHILDREN. A
+    # timeout can stop that same-uid child without granting the driver KILL.
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    started = time.monotonic()
+    with subprocess.Popen(
+        ["/opt/client/replay"],
+        env={"HOME": "/world", "PATH": "/bin:/usr/bin", "LD_LIBRARY_PATH": "/opt/client"},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as child:
+        try:
+            data = json.dumps(scenario) + "\n"
+            deadline = started + (120 if stale else 600)
+            while True:
+                remaining = deadline - time.monotonic()
+                require(remaining > 0, "Swift client timed out")
+                try:
+                    stdout, stderr = child.communicate(
+                        data, timeout=min(remaining, 0.05) if stale else remaining
+                    )
+                    break
+                except subprocess.TimeoutExpired:
+                    data = None
+                    if stale:
+                        sample_queue(json.loads(box.read_bytes()), session, ids, states)
+        finally:
+            if child.poll() is None:
+                child.kill()
+    result = subprocess.CompletedProcess(child.args, child.returncode, stdout, stderr)
+    elapsed = time.monotonic() - started
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    if result.returncode:
+        # Do not export response bodies or credentials from the fixture.
+        known = ["admission", "identity", "receipt", "isolation", "result"]
+        why = next((word for word in known if "Failure." + word in result.stderr), "process failed")
+        raise RuntimeError(f"Swift {stage}: {why}, exit {result.returncode}")
+    replies = [
+        json.loads(line[15:])
+        for line in result.stdout.splitlines()
+        if line.startswith("MOBILE_RECEIPT ")
+    ]
+    require(len(replies) == 1 and replies[0]["stage"] == stage, "missing Swift receipt")
+    replies[0]["process"] = {
+        "wall_ms": round(1000 * elapsed, 3),
+        "cpu_ms": round(
+            1000 * (after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime), 3
+        ),
+        "major_faults": after.ru_majflt - before.ru_majflt,
+        "minor_faults": after.ru_minflt - before.ru_minflt,
+        "block_inputs": after.ru_inblock - before.ru_inblock,
+        "preemptions": after.ru_nivcsw - before.ru_nivcsw,
+    }
+    if stale:
+        sample_queue(json.loads(box.read_bytes()), session, ids, states)
+        require(states == ["prepared", "inFlight", "unconfirmed"], "incomplete blackout evidence")
+        replies[0]["states"] = states
+    print(json.dumps(replies[0]))
+
+
+def stale_path(invoke, session, count):
+    """First POST under complete loss, then the same queue over an impaired route."""
+    box = Path("/world/lab-outbox/durable-outbox.json")
+    ids = saved_identities(json.loads(box.read_bytes()), session, count, "prepared")
+    first = invoke("send")
+    blocked = counters()
+    require(
+        blocked["drops"] > 0
+        and blocked["packets"] == 0
+        and first["retryable_failures"] == 1
+        and first.get("deferred") == count - 1
+        and first["remaining"] == count
+        and first["received"] == 0,
+        "client did not preserve later items behind a failed send",
+    )
+    require(
+        saved_identities(json.loads(box.read_bytes()), session, count, "unconfirmed") == ids,
+        "saved identities changed",
+    )
+    netem(20)
+    return (
+        first,
+        ids,
+        {
+            "initial_drops": blocked["drops"],
+            "states": first["states"],
+            "elapsed_ms": first["process"]["wall_ms"],
+        },
+    )
+
+
 def replay_at(wire, args, port):
     require(args.loss and 1 <= args.turns <= 80, "client replay requires --loss and 1 to 80 turns")
     identity = wire.get("/pairing/identity")["server_id"]
@@ -421,49 +575,37 @@ def replay_at(wire, args, port):
 
     def invoke(stage):
         wire.phase = stage
-        # The Host is still running. Only this stage's Swift child is reaped
-        # between the two samples. Measure the whole process separately from
-        # the app's own restore and admission timers.
-        before = resource.getrusage(resource.RUSAGE_CHILDREN)
-        started = time.monotonic()
-        result = subprocess.run(
-            ["/opt/client/replay"],
+        child = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                "-c",
+                "import sys; sys.path.insert(0, '/lab'); from probe import swift_process; swift_process()",
+            ],
             check=False,
-            input=json.dumps(dict(scenario, stage=stage)) + "\n",
-            env={"HOME": "/world", "PATH": "/bin:/usr/bin", "LD_LIBRARY_PATH": "/opt/client"},
+            input=json.dumps(
+                {
+                    "scenario": dict(scenario, stage=stage),
+                    "stale": args.stale_path and stage == "send",
+                }
+            )
+            + "\n",
+            env={"HOME": "/world", "PATH": "/bin:/usr/bin"},
             user=65534,
             group=65534,
             extra_groups=[],
             capture_output=True,
             text=True,
-            timeout=600,
         )
-        elapsed = time.monotonic() - started
-        after = resource.getrusage(resource.RUSAGE_CHILDREN)
-        if result.returncode:
-            # Do not export response bodies or credentials from the fixture.
-            known = ["admission", "identity", "receipt", "isolation", "result"]
-            why = next(
-                (word for word in known if "Failure." + word in result.stderr), "process failed"
+        if child.returncode:
+            # Never forward payloads, credentials or raw client diagnostics.
+            reason = child.stderr.strip().splitlines()[-1:] or ["no receipt"]
+            problem = (
+                reason[0] if reason[0].startswith("RuntimeError:") else "missing Swift receipt"
             )
-            raise RuntimeError(f"Swift {stage}: {why}, exit {result.returncode}")
-        replies = [
-            json.loads(line[15:])
-            for line in result.stdout.splitlines()
-            if line.startswith("MOBILE_RECEIPT ")
-        ]
-        require(len(replies) == 1 and replies[0]["stage"] == stage, "missing Swift receipt")
-        replies[0]["process"] = {
-            "wall_ms": round(1000 * elapsed, 3),
-            "cpu_ms": round(
-                1000 * (after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime), 3
-            ),
-            "major_faults": after.ru_majflt - before.ru_majflt,
-            "minor_faults": after.ru_minflt - before.ru_minflt,
-            "block_inputs": after.ru_inblock - before.ru_inblock,
-            "preemptions": after.ru_nivcsw - before.ru_nivcsw,
-        }
-        return replies[0]
+            raise RuntimeError(f"Swift {stage} failed ({child.returncode}): {problem}")
+        return json.loads(child.stdout)
 
     netem(100)
     admission = invoke("admit")
@@ -472,15 +614,32 @@ def replay_at(wire, args, port):
         admission["remaining"] == args.turns and not quiet["packets"] and not quiet["drops"],
         "offline admission touched network or failed",
     )
-    netem(20)
-    first = invoke("send")
-    loss = counters()
+    extra = {}
+    if args.stale_path:
+        first, ids, timeout = stale_path(invoke, session, args.turns)
+        previous = counters()
+        replay = invoke("replay")
+        current = counters()
+        loss = replay_counters(previous, current)
+        timeout["before_replay"] = previous
+        timeout["after_replay"] = current
+        tc("qdisc", "del", "dev", "lo", "root")
+        extra["stale_path"] = timeout
+    else:
+        netem(20)
+        first = invoke("send")
+        loss = counters()
+        tc("qdisc", "del", "dev", "lo", "root")
+        replay = invoke("replay")
     require(
         loss["drops"] and first["remaining"] and first["before"] == args.turns, "no fault exercised"
     )
-    tc("qdisc", "del", "dev", "lo", "root")
-    replay = invoke("replay")
-    require(replay["before"] == first["remaining"] and not replay["remaining"], "incomplete replay")
+    require(
+        replay["before"] == first["remaining"] == replay["acknowledged"] == replay["received"]
+        and first["acknowledged"] + replay["acknowledged"] == args.turns
+        and not replay["remaining"],
+        "incomplete replay",
+    )
     wire.phase = "verify"
     deadline = time.monotonic() + 60
     while True:
@@ -490,9 +649,13 @@ def replay_at(wire, args, port):
             break
         require(time.monotonic() < deadline, "transcript still missing messages")
         time.sleep(0.25)
+    if args.stale_path:
+        require([row["id"] for row in users] == ids, "transcript diverged from admission order")
+        extra["stale_path"]["ordered"] = True
     proof = invoke("verify")
     require(
-        len({row["id"] for row in users}) == len(users) == proof["received"] == args.turns,
+        proof["before"] == proof["remaining"] == 0
+        and len({row["id"] for row in users}) == len(users) == proof["received"] == args.turns,
         "lost or duplicate turns",
     )
     return {
@@ -506,6 +669,7 @@ def replay_at(wire, args, port):
         "replay": replay,
         "verify": proof,
         "blackout": quiet,
+        **extra,
     }
 
 
@@ -609,6 +773,11 @@ def main():
         action="store_true",
         help="Terminate the fixture client before its first accepted receipt",
     )
+    parser.add_argument(
+        "--stale-path",
+        action="store_true",
+        help="Keep the first POST offline and replay the saved queue under loss",
+    )
     parser.add_argument("--observe-client", action="store_true")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--idle", type=float, default=60)
@@ -642,6 +811,10 @@ def main():
         > 1
     ):
         parser.error("Select one measurement workload")
+    if args.stale_path and (
+        not args.client or not args.loss or args.observe_client or args.turns < 2
+    ):
+        parser.error("--stale-path needs --client --loss, at least two messages and no observer")
     if args.frames < 0 or args.seconds <= 0 or args.idle < 0:
         parser.error("Invalid duration or frame count")
     if args.frames:
