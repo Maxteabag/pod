@@ -25,7 +25,7 @@ fn conversation_branches_follow_visible_identity_not_name_or_helper_owner() {
             json!({"session":"partial","agent_id":"p","branch_from":{"agent_id":"a","conversation_id":"c"}}),
         ),
     ];
-    let merge = |agents| {
+    let merge = |agents: &[Agent]| {
         Roster::from_agents(all_hosts::merge(
             &[
                 HostRoster {
@@ -112,4 +112,44 @@ fn lineage_index_follows_patch_rotation_removal_and_ambiguous_ids() {
         roster.patch_row("child", json!({"branch_from":null}).as_object().unwrap());
         assert!(roster.branch_links("origin").is_empty());
     }
+}
+
+#[test]
+fn conversation_branch_comparison_preserves_zoomed_and_deep_workspaces() {
+    use clarp_core::panes::PaneTree;
+    let mut panes = PaneTree::new();
+    panes.set_active_session("source");
+    panes.show_related("first", true);
+    panes.toggle_zoom();
+    panes.show_related("source", false);
+    assert_eq!(panes.active_session(), "source");
+    assert_eq!(panes.pane_count(), 2);
+    panes.show_related("first", true);
+    assert_eq!(panes.visible_sessions(), ["source", "first"]);
+    for n in 1..=20 {
+        panes.show_related(&format!("sibling-{n}"), true);
+    }
+    assert_eq!(panes.active_session(), "sibling-20");
+    let mut restored = PaneTree::new();
+    assert!(restored.load_state(&panes.save_state()));
+    assert_eq!(restored.visible_sessions(), panes.visible_sessions());
+}
+
+#[test]
+fn a_reused_session_cannot_inherit_another_agents_attention_or_history() {
+    let mut roster = Roster::new();
+    roster.suppress_ops();
+    let before = json!({"session":"cut","agent_id":"old","conversation_id":"same","last_activity":300,
+        "latest_state_ts":400,"latest_state":"thinking","status_text":"Private work",
+        "last_message":"Old text","head_revision":10,"queued_turn_count":2,"queue_revision":5});
+    let after = json!({"session":"cut","agent_id":"new","conversation_id":"same","latest_state":"idle",
+        "last_activity":1,"latest_state_ts":2,"head_revision":1});
+    roster.apply_snapshot(json!({"agents":[before]}).as_object().unwrap());
+    roster.mark_unread("cut");
+    roster.apply_snapshot(json!({"agents":[after]}).as_object().unwrap());
+    let row = roster.find("cut").unwrap();
+    assert_eq!(row.agent_id, "new");
+    assert_eq!((row.last_activity, row.queued_turn_count), (1, 0));
+    assert!(row.status_text.is_empty() && row.last_message.is_empty());
+    assert!(!row.unread && !row.busy);
 }

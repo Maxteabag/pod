@@ -283,7 +283,9 @@ impl Roster {
         }
         self.transport_available = true;
         if let Some(row) = self.index_of_session(&agent.session) {
-            agent.unread = self.agents[row].unread;
+            if self.agents[row].agent_id == agent.agent_id {
+                agent.unread = self.agents[row].unread;
+            }
             self.branch_index.take();
             self.agents[row] = agent;
             self.notify_row(row, &ALL_ROLES);
@@ -410,6 +412,15 @@ impl Roster {
     /// desktop's unread mark, a later activity, revision, state or queue
     /// an event already brought.
     fn keep_newer(&mut self, agent: &mut Agent) {
+        if self.find(&agent.session).is_some_and(|old| !old.agent_id.is_empty()
+            && !agent.agent_id.is_empty() && old.agent_id != agent.agent_id)
+        {
+            // A recycled route never carries the previous owner's activity,
+            // queue or locally tracked unread state to the replacement.
+            self.outgoing_ranks.remove(&agent.session);
+            self.pending_queue_events.remove(&agent.session);
+            return;
+        }
         if let Some(old) = self.find(&agent.session) {
             agent.unread = old.unread;
             agent.last_activity = agent.last_activity.max(old.last_activity);

@@ -82,7 +82,13 @@ impl Engine {
             return false;
         };
         let row = if message_id.is_empty() {
-            chat.rows().iter().rev().find(|m| eligible(m))
+            let filtered =
+                self.chat_view_conversation(session) && clarp_core::chat_view::tagged(chat.rows());
+            chat.rows().iter().rev().find(|m| {
+                eligible(m)
+                    && m.phase != "commentary"
+                    && (!filtered || clarp_core::chat_view::in_conversation(m))
+            })
         } else {
             chat.index_of(message_id)
                 .and_then(|index| chat.rows().get(index))
@@ -228,7 +234,7 @@ impl Engine {
             {
                 continue;
             }
-            self.open_beside(&created.session);
+            self.with_panes(|tree| tree.show_related(&created.session, true));
             if created.truncated {
                 // i18n: the new chat contains recent text only
                 self.set_error(&tr!(
@@ -247,28 +253,7 @@ impl Engine {
         {
             return false;
         }
-        if compare || self.panes().visible_sessions().contains(&target) {
-            self.open_beside(target);
-        } else {
-            self.select(target);
-        }
+        self.with_panes(|tree| tree.show_related(target, compare));
         true
-    }
-
-    fn open_beside(&mut self, target: &str) {
-        self.with_panes(|tree| {
-            if !tree.zoomed_pane_id().is_empty() {
-                tree.toggle_zoom()
-            }
-            let visible = tree
-                .pane_layout()
-                .into_iter()
-                .find(|p| p.get("session").and_then(|s| s.as_str()) == Some(target));
-            if let Some(pane) = visible {
-                tree.focus_pane(&json::string(&pane, "id"));
-            } else {
-                tree.split_active("vertical", target);
-            }
-        });
     }
 }

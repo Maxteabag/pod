@@ -7,10 +7,11 @@ import { PaneView, ChatMenu } from "models.slint";
 export component BranchStrip inherits Rectangle {
     in property <PaneView> pane;
     property <int> index;
+    clip: false;
     property <int> at: root.index < root.pane.branch-links.length ? root.index : 0;
     property <bool> linked: root.pane.branch-links.length > 0;
     property <bool> lineage: root.linked || root.pane.branch-detached;
-    property <bool> narrow: self.width < 540px;
+    property <bool> narrow: self.width < 580px;
     property <string> session: root.pane.session;
     changed session => { root.index = 0; }
     background: Palette.raised.with-alpha(0.42);
@@ -19,9 +20,9 @@ export component BranchStrip inherits Rectangle {
         padding-left: 12px;
         padding-right: 10px;
         spacing: 5px;
-        if root.pane.view-switch && (!root.lineage || !root.narrow): Rectangle {
+        if root.pane.view-switch && (!root.lineage || root.width >= 320px): Rectangle {
             height: 24px;
-            width: Math.min(128px, view-name.preferred-width + 26px);
+            width: Math.min(root.lineage && root.narrow ? 100px : 128px, view-name.preferred-width + 26px);
             border-radius: 6px;
             background: change.has-hover ? Palette.hover : Palette.control;
             accessible-role: button;
@@ -124,7 +125,7 @@ export component BranchStrip inherits Rectangle {
             // i18n: current chat's pending fork
             caption: root.pane.fork-pending ? @tr("Forking…") : root.narrow && root.lineage ? "" : self.label;
             tint: Palette.accent;
-            enabled: !root.pane.fork-pending;
+            enabled: !root.pane.fork-pending && root.pane.messages.length > 0;
             accessible-id: "fork-chat:" + root.pane.id;
             // i18n: what is copied and what is shared
             tip: @tr("New chat · recent text · same folder");
