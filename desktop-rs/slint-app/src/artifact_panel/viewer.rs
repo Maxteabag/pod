@@ -118,10 +118,17 @@ pub(super) fn mark_panel_open(app: &App, window: &AppWindow) {
 
 pub(super) fn find_artifact(app: &App, id: &str) -> Option<Value> {
     let engine = app.engine.borrow();
+    // Artifact IDs are local to a Host. Resolve native chat cards against
+    // their qualified session before consulting the merged library.
+    let session = app.active_session();
+    if let Some(a) = engine.update_artifacts().iter().find(|a|
+        a["type"] == "native_ui" && a["artifact_id"] == id && a["session"] == session)
+    {
+        return Some(a.clone());
+    }
     if let Some(a) = engine.artifact_by_id(id) {
         return Some(a);
     }
-    let session = app.active_session();
     if session.is_empty() {
         return None;
     }
@@ -298,7 +305,7 @@ pub fn show_block(
         let text = block.text.clone();
         bridge.set_mode("code".into());
         bridge.set_tab("source".into());
-        bridge.set_kind(if native { "NATIVE".into() } else { badge.into() });
+        bridge.set_kind(badge.into());
         bridge.set_title(title.clone().into());
         bridge.set_subtitle(SharedString::new());
         bridge.set_has_source(false);

@@ -570,6 +570,9 @@ impl Engine {
     /// whose cache this is (another Host or credential empties it).
     pub(crate) fn artifact_summary_server_info(&mut self, info: &Object) {
         let scope = summary::scope(&json::string(info, "server_id"), &self.base_url, &self.token);
+        if !self.artifact_summary.scope.is_empty() && self.artifact_summary.scope != scope {
+            self.reset_native_host();
+        }
         let s = &mut self.artifact_summary;
         s.advertised = summary::advertised(info);
         s.refused = false;

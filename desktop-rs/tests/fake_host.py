@@ -2998,6 +2998,8 @@ class Handler(BaseHTTPRequestHandler):
                 native_ui["org_connected"] = body.get("org_connected", True)
                 found = next(a for a in artifacts if a["artifact_id"] == "native-health")
                 found.update(native_item(found["session"], body["revision"]))
+                if "type_id" in body:
+                    found["type_id"] = found["payload"]["type_id"] = body["type_id"]
                 found["updated_at"] += 1
             broadcast({"type": body["event"], "artifact_id": "native-health"})
             return self.reply(200, {"ok": True})

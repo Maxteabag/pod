@@ -21,6 +21,7 @@ pub struct NativeCanvas {
     pub saved_type: String,
     pub message: String,
     pub error: String,
+    pub read_error: String,
     read: String,
     types: String,
     write: String,
@@ -65,6 +66,13 @@ fn request(kind: &str) -> String {
 impl Engine {
     pub fn native_scope(&self) -> String {
         artifact_summary::scope(&self.server_id, &self.base_url, &self.token)
+    }
+
+    /// Another endpoint must never inherit the old Host's bound controls,
+    /// even when it issues the same artifact ID with a lower revision.
+    pub(crate) fn reset_native_host(&mut self) {
+        self.native_canvas = None;
+        self.updates.forget_native_rows();
     }
 
     pub fn close_native_canvas(&mut self) {
@@ -113,12 +121,38 @@ impl Engine {
             org_connected: false,
             message: String::new(),
             error: String::new(),
+            read_error: String::new(),
             types,
             read: String::new(),
             write: String::new(),
             again: false,
         });
         owner.read_native();
+    }
+
+    // A delayed list or generic item fetch must not roll the inline
+    // preview back behind a canvas update, even after the pane closes.
+    pub(crate) fn reconcile_native_item(&self, item: &mut Value) {
+        use clarp_core::dashboards::native_payload;
+        let Some(payload) = native_payload(item) else {
+            return;
+        };
+        let Some(id) = item.get("artifact_id").and_then(Value::as_str) else {
+            return;
+        };
+        let Some(previous) = self
+            .updates
+            .artifacts()
+            .iter()
+            .find(|a| a["artifact_id"] == id)
+        else {
+            return;
+        };
+        if native_payload(previous).and_then(|p| p["revision"].as_u64())
+            > payload["revision"].as_u64()
+        {
+            *item = previous.clone();
+        }
     }
 
     fn current_native(&self) -> Option<&NativeCanvas> {
@@ -275,6 +309,7 @@ impl Engine {
         self.changes.push(Change::Updates);
         let mut patch = None;
         match result {
+            Err(why) if reading => c.read_error = why.to_owned(),
             Err(why) => c.error = why.to_owned(),
             Ok(obj) if reading || tag.starts_with("native-ui:refresh:") => {
                 let row = obj.get("artifact");
@@ -285,10 +320,10 @@ impl Engine {
                             .is_some_and(|old| old.revision > a.revision) => {}
                     Some(a) => {
                         c.artifact = Some(a);
-                        c.error.clear();
+                        c.read_error.clear();
                         patch = row.cloned();
                     }
-                    None => c.error = tr!("Invalid native artifact"),
+                    None => c.read_error = tr!("Invalid native artifact"),
                 }
             }
             Ok(obj) if tag.starts_with("native-ui:promote:") => {
@@ -333,6 +368,28 @@ impl Engine {
         let id = c.id.clone();
         if let Some(mut row) = patch {
             update_feeds::flatten(&mut row);
+            // A detail response need not repeat the chat placement fields.
+            if let Some(old) = self
+                .updates
+                .artifacts()
+                .iter()
+                .find(|a| a["artifact_id"] == id)
+            {
+                for field in [
+                    "created_at",
+                    "updated_at",
+                    "message_id",
+                    "session",
+                    "status",
+                    "summary",
+                ] {
+                    if row.get(field).is_none()
+                        && let Some(value) = old.get(field)
+                    {
+                        row[field] = value.clone();
+                    }
+                }
+            }
             self.patch_artifact(&id, Some(row));
         }
         if reload {
@@ -399,10 +456,25 @@ mod tests {
                 .revision,
             4
         );
+        let mut late = row("a", 2);
+        e.reconcile_native_item(&mut late);
+        assert_eq!(late["revision"], 4);
         e.token = "repaired".into();
         assert!(e.native_canvas().is_none());
         e.native_command(NativeCommand::Share);
         assert!(!e.native_canvas.as_ref().unwrap().busy());
+        e.set_base_url("http://127.0.0.1:2");
+        assert!(e.native_canvas.is_none() && e.artifact_by_id("a").is_none());
+        e.open_native_canvas(&row("a", 1));
+        assert_eq!(
+            e.native_canvas()
+                .unwrap()
+                .artifact
+                .as_ref()
+                .unwrap()
+                .revision,
+            1
+        );
     }
 
     #[test]

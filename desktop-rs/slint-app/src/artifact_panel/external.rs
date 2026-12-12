@@ -296,6 +296,7 @@ pub(crate) fn resolve_external_open_action(input: &ExternalOpenInput<'_>) -> Ext
 pub fn open_external(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     let mode = bridge.get_mode().to_string();
+    if mode == "native_ui" { return; }
     let kind = bridge.get_kind().to_string();
     let title = bridge.get_title().to_string();
     let browser = bridge.get_browser();
