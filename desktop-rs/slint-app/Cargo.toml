@@ -19,6 +19,7 @@ e2e = ["dep:i-slint-backend-testing", "clarp-engine/e2e"]
 beauty-compiler = { path = "../beauty-compiler" }
 clarp-core = { path = "../core" }
 clarp-net = { path = "../net" }
+clru = "0.6"
 # io-std, signal and sync: the agent terminal (`--agent-terminal`).
 tokio = { version = "1", features = ["rt-multi-thread", "time", "io-std", "io-util", "signal", "sync"] }
 url = "2"

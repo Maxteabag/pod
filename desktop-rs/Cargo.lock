@@ -1113,6 +1113,7 @@ dependencies = [
  "clarp-input",
  "clarp-net",
  "clarp-presenter",
+ "clru",
  "fontdb",
  "futures-util",
  "gtk",

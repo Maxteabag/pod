@@ -7,20 +7,26 @@
 //! outline, a status) are soft masks made the same way, coloured by the
 //! theme in Slint.
 
+mod rows;
+#[cfg(test)]
+mod tests;
+pub(crate) use rows::{List, Rows};
+
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use clarp_core::media::{device_side, sized_portrait_path};
 use beauty_compiler::grammar::Avatar;
-use clarp_engine::Change;
+use clarp_engine::{Change, PortraitFiles};
+use clru::CLruCache;
 use slint::ComponentHandle;
 
 use crate::model_sync::LruCache;
 use crate::{App, AppWindow, AvatarArt};
 
-/// Maximum decoded portraits, avatar rings, and spinner frames kept in memory (LRU-evicted).
-/// Sized above typical large-fleet counts (~600 agents) so full-roster refreshes never thrash.
+/// History retained in addition to the pictures already held by current rows.
 const IMAGES_CAP: usize = 768;
 const RINGS_CAP: usize = 64;
 const SPINNERS_CAP: usize = 192;
@@ -117,11 +123,12 @@ fn scale() -> f32 {
 }
 
 struct State {
-    /// Shaped portraits by their sized file's path (bounded LRU).
+    displayed: rows::Displayed,
+    /// Shaped portraits by their sized file's key (bounded LRU).
     images: LruCache<String, slint::Image>,
     /// The latest one made for each portrait, by its sources: shown
     /// (scaled) while the new size is being made, not the initial.
-    latest: LruCache<String, slint::Image>,
+    latest: CLruCache<String, slint::Image>,
     /// Portraits the decoder has and has not delivered yet.
     decoding: HashSet<String>,
     /// Of those, the ones a list asked for: their arrival refreshes it.
@@ -137,8 +144,9 @@ struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            displayed: rows::Displayed::default(),
             images: LruCache::new(IMAGES_CAP),
-            latest: LruCache::new(IMAGES_CAP),
+            latest: CLruCache::new(NonZeroUsize::new(IMAGES_CAP).expect("nonempty portrait history")),
             decoding: HashSet::new(),
             wanted: HashSet::new(),
             due: false,
@@ -171,7 +179,15 @@ struct Job {
 
 impl Job {
     fn key(&self) -> String {
-        self.path.to_string_lossy().into_owned()
+        // Keep the silhouette in the size-independent part of the key.
+        // Prewarm only knows the disk path, so derive it there too.
+        let path = self.path.to_string_lossy();
+        if let Some((source, suffix)) = path.rsplit_once('@')
+            && let Some((side, shape)) = suffix.strip_suffix(".png").and_then(|s| s.split_once('.'))
+        {
+            return format!("{source}.{shape}@{side}.png");
+        }
+        path.into_owned()
     }
 
     fn of(sources: &[String], logical: f32) -> Option<Self> {
@@ -192,33 +208,29 @@ impl Job {
 /// initial shows) until it is there; its arrival refreshes the lists.
 pub fn portrait(app: &App, session: &str, logical: f32) -> slint::Image {
     let Some(url) = app.engine.borrow_mut().avatar_source(session) else { return slint::Image::default() };
-    sized(&[url], logical)
+    sized(&[url], logical, None)
 }
 
-/// A pair room's portrait: both agents' in one circle.
-pub fn pair_portrait(app: &App, left: &str, right: &str, logical: f32) -> slint::Image {
-    let urls: Vec<String> = [left, right].iter().filter_map(|s| app.engine.borrow_mut().avatar_source(s)).collect();
-    if urls.len() != 2 {
+/// A chat or ordered pair in one of the three sidebar models.
+pub(crate) fn row_portrait(app: &App, sessions: &[&str], logical: f32, rows: &mut Rows) -> slint::Image {
+    let urls: Vec<_> = sessions.iter().filter_map(|s| app.engine.borrow_mut().avatar_source(s)).collect();
+    if urls.len() != sessions.len() || urls.is_empty() {
         return slint::Image::default();
     }
-    sized(&urls, logical)
+    sized(&urls, logical, Some(rows))
 }
 
-fn sized(urls: &[String], logical: f32) -> slint::Image {
+pub(crate) fn replace_rows(list: List, rows: Rows) {
+    STATE.with(|s| s.borrow_mut().displayed.replace(list, rows));
+}
+
+fn sized(urls: &[String], logical: f32, rows: Option<&mut Rows>) -> slint::Image {
     let Some(job) = Job::of(urls, logical) else {
         eprintln!("clarp-slint: a portrait is not a local file: {urls:?}");
         return slint::Image::default();
     };
-    let (key, sources) = (job.key(), format!("{}\n{}", job.shape.token(), urls.join("\n")));
-    let found = STATE.with(|s| {
-        let mut state = s.borrow_mut();
-        if let Some(image) = state.images.get_cloned(&key) {
-            state.latest.insert(sources.clone(), image.clone());
-            return Ok(image);
-        }
-        state.wanted.insert(key.clone());
-        Err(state.latest.get_cloned(&sources).unwrap_or_default())
-    });
+    let key = job.key();
+    let found = STATE.with(|s| s.borrow_mut().lookup(&key, rows));
     found.unwrap_or_else(|meanwhile| {
         decode_later(vec![job]);
         meanwhile
@@ -239,7 +251,10 @@ pub fn portraits_due(app: &App, compact: bool) -> bool {
         sessions.iter().filter_map(|s| app.engine.borrow_mut().avatar_source(s)).filter_map(|url| Job::of(&[url], logical)).collect();
     let missing: Vec<Job> = STATE.with(|s| {
         let mut state = s.borrow_mut();
-        let missing: Vec<Job> = jobs.into_iter().filter(|j| !state.images.contains_key(&j.key())).collect();
+        let missing: Vec<Job> = jobs.into_iter().filter(|j| {
+            let key = j.key();
+            !state.images.contains_key(&key) && state.displayed.exact(&key).is_none()
+        }).collect();
         state.wanted.extend(missing.iter().map(Job::key));
         missing
     });
@@ -257,9 +272,14 @@ pub fn prewarm_portraits() {
     send_work(std::iter::once(Work::Prewarm));
 }
 
-/// Each job's key, its portrait, and whether it could have been made (a
-/// prewarmed file that cannot be read is made again when asked for).
-type Made = Vec<(String, Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>>, bool)>;
+enum Decoded {
+    Ready(slint::SharedPixelBuffer<slint::Rgba8Pixel>),
+    Failed,
+    Unavailable,
+}
+
+/// Each job's key, result, and whether the source was available.
+type Made = Vec<(String, Decoded, bool)>;
 
 /// Message sent to the background portrait decoder thread.
 enum Work {
@@ -296,21 +316,27 @@ fn send_work(items: impl IntoIterator<Item = Work>) {
     let decoder = DECODER.get_or_init(|| {
         let (sender, receiver) = mpsc::channel::<Work>();
         let spawned = std::thread::Builder::new().name("portraits".into()).spawn(move || {
+            let mut files = PortraitFiles::default();
             let mut urgent: VecDeque<Job> = VecDeque::new();
             let mut prewarm: VecDeque<Job> = VecDeque::new();
-            let mut prewarmed: HashSet<String> = HashSet::new();
+            // Only queued prewarm paths need deduplication. Keeping every
+            // urgent key here would retain the whole session's history.
+            let mut pending = HashSet::new();
+            let scan = |pending: &mut HashSet<PathBuf>, queue: &mut VecDeque<Job>| {
+                queue.extend(scan_prewarm_jobs().into_iter().filter(|job| pending.insert(job.path.clone())));
+            };
             loop {
                 if urgent.is_empty() && prewarm.is_empty() {
                     let Ok(msg) = receiver.recv() else { break };
                     match msg {
                         Work::Job(job) => urgent.push_back(job),
-                        Work::Prewarm => prewarm.extend(scan_prewarm_jobs()),
+                        Work::Prewarm => scan(&mut pending, &mut prewarm),
                     }
                 }
                 while let Ok(msg) = receiver.try_recv() {
                     match msg {
                         Work::Job(job) => urgent.push_back(job),
-                        Work::Prewarm => prewarm.extend(scan_prewarm_jobs()),
+                        Work::Prewarm => scan(&mut pending, &mut prewarm),
                     }
                 }
                 let started = std::time::Instant::now();
@@ -319,19 +345,19 @@ fn send_work(items: impl IntoIterator<Item = Work>) {
                 while batch.len() < MAX_DECODE_BATCH {
                     if let Some(job) = urgent.pop_front() {
                         let key = job.key();
-                        prewarmed.insert(key.clone());
-                        batch.push((key, make(&job), !job.sources.is_empty()));
+                        pending.remove(&job.path);
+                        batch.push((key, make(&job, &mut files), true));
                     } else if let Some(job) = prewarm.pop_front() {
                         let key = job.key();
-                        if !prewarmed.insert(key.clone()) {
+                        if !pending.remove(&job.path) {
                             continue;
                         }
-                        batch.push((key, make(&job), false));
+                        batch.push((key, make(&job, &mut files), false));
                         // Yield immediately if an urgent on-demand portrait arrived.
                         while let Ok(msg) = receiver.try_recv() {
                             match msg {
                                 Work::Job(j) => urgent.push_back(j),
-                                Work::Prewarm => prewarm.extend(scan_prewarm_jobs()),
+                                Work::Prewarm => scan(&mut pending, &mut prewarm),
                             }
                         }
                     } else {
@@ -369,7 +395,10 @@ fn send_work(items: impl IntoIterator<Item = Work>) {
 fn decode_later(jobs: Vec<Job>) {
     let jobs: Vec<Job> = STATE.with(|s| {
         let mut state = s.borrow_mut();
-        jobs.into_iter().filter(|j| !state.images.contains_key(&j.key()) && state.decoding.insert(j.key())).collect()
+        jobs.into_iter().filter(|j| {
+            let key = j.key();
+            !state.images.contains_key(&key) && state.displayed.exact(&key).is_none() && state.decoding.insert(key)
+        }).collect()
     });
     if jobs.is_empty() {
         return;
@@ -377,41 +406,111 @@ fn decode_later(jobs: Vec<Job>) {
     send_work(jobs.into_iter().map(Work::Job));
 }
 
-/// On the decoder: the cached round portrait, else one made from its
+/// The image error's source skips the underlying I/O error, losing its
+/// raw descriptor code. Pass that error directly to the file retry loop.
+fn read_image<T>(files: &mut PortraitFiles, mut read: impl FnMut() -> image::ImageResult<T>) -> std::io::Result<T> {
+    files.open(|| {
+        read().map_err(|error| match error {
+            image::ImageError::IoError(io) => io,
+            other => std::io::Error::other(other),
+        })
+    })
+}
+
+/// On the decoder: the cached shaped portrait, else one made from its
 /// sources and cached.
-fn make(job: &Job) -> Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> {
+fn make(job: &Job, files: &mut PortraitFiles) -> Decoded {
     let pixels = |image: image::RgbaImage| slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(image.as_raw(), image.width(), image.height());
     if job.path.exists() {
-        match image::open(&job.path) {
-            Ok(image) => return Some(pixels(image.to_rgba8())),
+        match read_image(files, || image::open(&job.path)) {
+            Ok(image) => return Decoded::Ready(pixels(image.to_rgba8())),
+            Err(error) if clarp_net::descriptor_exhausted(&error) => return Decoded::Unavailable,
             // Made again below, when its sources are known.
             Err(error) => eprintln!("clarp-slint: cannot load {}: {error}", job.path.display()),
         }
     }
     if job.sources.is_empty() {
-        return None;
+        return Decoded::Failed;
     }
     let mut sources = Vec::new();
     for path in &job.sources {
-        match image::open(path) {
+        match read_image(files, || image::open(path)) {
             Ok(image) => sources.push(image.to_rgba8()),
+            Err(error) if clarp_net::descriptor_exhausted(&error) => return Decoded::Unavailable,
             Err(error) => {
                 eprintln!("clarp-slint: cannot load the portrait {}: {error}", path.display());
-                return None;
+                return Decoded::Failed;
             }
         }
     }
     let portrait = match sources.as_slice() {
         [one] => clarp_core::media::shaped_portrait(one, job.side, job.shape),
         [left, right] => clarp_core::media::shaped_pair(left, right, job.side, job.shape),
-        _ => return None,
+        _ => return Decoded::Failed,
     };
-    match clarp_core::media::png(&portrait).map(|png| std::fs::write(&job.path, png)) {
+    match clarp_core::media::png(&portrait).map(|png| files.save(&job.path, &png)) {
         Some(Ok(())) => {}
         Some(Err(error)) => eprintln!("clarp-slint: cannot cache {}: {error}", job.path.display()),
         None => eprintln!("clarp-slint: cannot encode {}", job.path.display()),
     }
-    Some(pixels(portrait))
+    Decoded::Ready(pixels(portrait))
+}
+
+impl State {
+    // Drawing a long list can rotate the entire fallback history once per
+    // sweep. Keep recency in constant time, including on displayed-only hits.
+    fn remember(&mut self, source: &str, image: &slint::Image) {
+        if image.size().width == 0 {
+            return;
+        }
+        if let Some(previous) = self.latest.get_mut(source) {
+            *previous = image.clone();
+        } else {
+            self.latest.put(source.to_owned(), image.clone());
+        }
+    }
+
+    fn lookup(&mut self, key: &str, rows: Option<&mut Rows>) -> Result<slint::Image, slint::Image> {
+        let source = rows::source(key);
+        // A displayed picture can survive history eviction. Remember it
+        // again so filtering it out and changing size keeps the fallback.
+        if let Some(image) = self.images.get_cloned(key).or_else(|| self.displayed.exact(key).cloned()) {
+            if let Some(rows) = rows {
+                rows.show(key, &image);
+            }
+            self.remember(source, &image);
+            return Ok(image);
+        }
+        self.wanted.insert(key.to_owned());
+        let fallback = self.displayed.fallback(key, rows);
+        Err(fallback.or_else(|| self.latest.get(source).cloned()).unwrap_or_default())
+    }
+
+    fn accept(&mut self, key: String, result: Decoded, requested: bool) -> bool {
+        let image = match result {
+            Decoded::Ready(pixels) => slint::Image::from_rgba8(pixels),
+            // A failed prewarm must leave an overlapping real job alone.
+            _ if !requested => return false,
+            Decoded::Unavailable => {
+                // File pressure outlasted the retry budget. Keep any
+                // existing fallback and let a future draw ask again.
+                self.decoding.remove(&key);
+                self.wanted.remove(&key);
+                return false;
+            }
+            Decoded::Failed => slint::Image::default(),
+        };
+        self.decoding.remove(&key);
+        let wanted = self.wanted.remove(&key);
+        if wanted {
+            self.displayed.arrived(&key, &image);
+            // A large batch can evict this size before the next sweep.
+            // Keep the most recent fallbacks in the bounded history.
+            self.remember(rows::source(&key), &image);
+        }
+        self.images.insert(key, image);
+        wanted
+    }
 }
 
 /// On the UI thread: the decoder's batch joins the cache, and lists that
@@ -421,13 +520,8 @@ fn made(batch: Made, took: std::time::Duration) {
     let wanted = STATE.with(|s| {
         let mut state = s.borrow_mut();
         let mut wanted = false;
-        for (key, pixels, settled) in batch {
-            state.decoding.remove(&key);
-            wanted |= state.wanted.remove(&key);
-            // One that could not be made stays empty (the initial shows).
-            if pixels.is_some() || settled {
-                state.images.insert(key, pixels.map(slint::Image::from_rgba8).unwrap_or_default());
-            }
+        for (key, result, requested) in batch {
+            wanted |= state.accept(key, result, requested);
         }
         wanted
     });
@@ -455,8 +549,12 @@ fn refresh_for_portraits(why: String) {
             let started = Instant::now();
             STATE.with(|s| s.borrow_mut().due = true);
             app.refresh(&[Change::Avatars]);
-            STATE.with(|s| s.borrow_mut().due = false);
-            crate::perf::woke(started, why);
+            STATE.with(|s| {
+                let mut state = s.borrow_mut();
+                state.due = false;
+                state.displayed.refreshed();
+            });
+            crate::perf::woke(started, || why);
         }
     };
     match last.map_or(Duration::ZERO, |at| EVERY.saturating_sub(at.elapsed())) {
