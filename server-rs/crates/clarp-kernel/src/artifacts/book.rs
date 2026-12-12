@@ -218,8 +218,12 @@ impl ArtifactBook {
             let Some(data) = template.get("data").and_then(Value::as_object) else {
                 return refuse("native UI data must be an object");
             };
+            let source = template
+                .get("source")
+                .and_then(Value::as_str)
+                .unwrap_or("local");
             native_ui::definition(template)
-                .and_then(|def| def.instance(data.clone(), 1))
+                .and_then(|def| def.instance_from(data.clone(), 1,source))
                 .map_err(|message| Refused { why: Why::Value, message })?
         } else if page {
             let filled = new.payload.as_ref().map(reports::normalized).transpose()?;
@@ -308,7 +312,7 @@ impl ArtifactBook {
         }
         if current.kind == native_ui::KIND {
             let status = status_asked(current, data)?;
-            let next = native_ui::updated(&current.payload, data)
+            let next = native_ui::updated(&current.payload, &sanitized(data))
                 .map_err(|message| Refused { why: Why::Value, message })?;
             return applied(current, data, status, next, ctx.now_ms).map(Made::of);
         }

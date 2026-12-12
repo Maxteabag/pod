@@ -32,7 +32,7 @@ fn sample(layout: &Value) -> Option<Value> {
             .into_iter()
             .flatten()
         {
-            let ty = block["type"].as_str()?;
+            let ty = block["type"].as_str().unwrap_or("card");
             match ty {
                 "tabs" | "split" | "columns" => {
                     for pane in block["items"].as_array()? {
@@ -44,7 +44,7 @@ fn sample(layout: &Value) -> Option<Value> {
                         }
                     }
                 }
-                "collapsible" => {
+                "collapsible" if block["expanded"] == true => {
                     if let Some(first) = sample(block) {
                         return Some(first);
                     }

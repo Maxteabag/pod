@@ -102,3 +102,22 @@ fn native_ui_bad_bound_header_does_not_poison_a_mobile_decoder() {
     fields.insert("caption".into(), json!(42));
     assert!(def.instance(fields, 1).is_err());
 }
+
+#[test]
+fn native_ui_sharing_identifies_the_exact_local_snapshot_and_never_an_org_copy() {
+    let mut def = sample();
+    def.name = "Lab".into();
+    def.type_id = "workers".into();
+    let local = def.instance(data(), 1).unwrap();
+    let remote = def.portable().instance_from(data(), 1, "org").unwrap();
+    assert_eq!(local["portable_digest"], def.portable().portable_digest());
+    assert_eq!(remote["source"], "org");
+    for instance in [remote, imported(&local).unwrap()] {
+        assert!(instance.get("portable_digest").is_none());
+        let next = updated(&instance, &json!({"data_patch":{"ready":6}})).unwrap();
+        assert_eq!(next["source"], instance["source"]);
+        assert!(next.get("portable_digest").is_none());
+    }
+    def.spec["header"]["title"] = json!("Replacement");
+    assert_ne!(local["portable_digest"], def.portable_digest());
+}

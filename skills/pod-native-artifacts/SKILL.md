@@ -38,8 +38,9 @@ pod-agent-artifacts share-type lab-workers --validate-only
 
 Only publish to the Org when requested. Inspect the preview for private
 literal text and action arguments. Publication requires Org admin or owner
-access. Local commands are omitted. Use `share-type lab-workers` to publish,
-`list-types --org` to discover and `create-ui ... --type lab-workers --org
+access. Local commands are omitted. To publish the exact preview, pass
+its `portable_digest` to `share-type lab-workers --expected-digest DIGEST`.
+Use `list-types --org` to discover and `create-ui ... --type lab-workers --org
 --data ...` to instantiate from the catalog. Both `pod-ctl` and
 `pod-agent-artifacts` accept the same arguments. Output is JSON.
 

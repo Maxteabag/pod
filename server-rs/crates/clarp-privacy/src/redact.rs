@@ -150,7 +150,29 @@ impl Withheld {
 
     fn blanked(&self, fields: &Map<String, Value>) -> Value {
         let mut kept = Map::new();
+        let native = fields.get("type").and_then(Value::as_str) == Some("native_ui");
         for (key, value) in fields {
+            // The template, sample and data contain arbitrary user keys and
+            // readings, including numbers and strings that look like IDs.
+            if native
+                && matches!(
+                    key.as_str(),
+                    "payload"
+                        | "spec"
+                        | "desktop_layout"
+                        | "definition"
+                        | "data"
+                        | "type_id"
+                        | "portable_digest"
+                        | "source"
+                        | "desktop_only"
+                        | "has_command"
+                        | "has_action_command"
+                        | "refresh_interval_sec"
+                )
+            {
+                continue;
+            }
             if CARRIED.contains(&key.as_str()) {
                 continue;
             }

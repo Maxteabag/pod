@@ -12,6 +12,7 @@ use crate::custom_types::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 pub const SCHEMA: &str = "pod_ui_v1";
@@ -133,7 +134,25 @@ impl Definition {
         }
     }
 
+    /// A viewer may share only the exact local template it opened or saved.
+    /// Locally executable bytes do not participate in this identity.
+    pub fn portable_digest(&self) -> String {
+        format!(
+            "{:x}",
+            Sha256::digest(json!(self.portable()).to_string().as_bytes())
+        )
+    }
+
     pub fn instance(&self, data: Fields, revision: u64) -> Result<Fields, String> {
+        self.instance_from(data, revision, "local")
+    }
+
+    pub fn instance_from(
+        &self,
+        data: Fields,
+        revision: u64,
+        source: &str,
+    ) -> Result<Fields, String> {
         self.validate()?;
         if !(1..=9_007_199_254_740_991).contains(&revision) {
             return Err("invalid native UI revision".into());
@@ -163,6 +182,10 @@ impl Definition {
         }
         if !self.type_id.is_empty() {
             out["type_id"] = json!(self.type_id);
+            out["source"] = json!(source);
+            if source == "local" {
+                out["portable_digest"] = json!(self.portable_digest());
+            }
         }
         if out.to_string().len() > MAX_INSTANCE_BYTES {
             return Err("native UI instance too large".into());
@@ -195,7 +218,7 @@ pub fn imported(payload: &Fields) -> Result<Fields, String> {
         .get("data")
         .and_then(Value::as_object)
         .ok_or("missing data")?;
-    def.instance(data.clone(), revision)
+    def.instance_from(data.clone(), revision, "import")
 }
 
 pub fn redact(payload: &mut Value) {
@@ -260,7 +283,15 @@ pub fn updated(current: &Fields, change: &Value) -> Result<Fields, String> {
         (None, None) => {}
         _ => return Err("supply one object as data or data_patch".into()),
     }
-    def.instance(data, revision.checked_add(1).ok_or("revision overflow")?)
+    let source = current
+        .get("source")
+        .and_then(Value::as_str)
+        .unwrap_or("local");
+    def.instance_from(
+        data,
+        revision.checked_add(1).ok_or("revision overflow")?,
+        source,
+    )
 }
 
 pub fn offers_action(payload: &Fields, name: &str, args: &Value) -> bool {

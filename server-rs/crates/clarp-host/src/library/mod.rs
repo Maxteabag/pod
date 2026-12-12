@@ -53,6 +53,7 @@ mod artifact_routes;
 #[cfg(test)]
 pub(crate) use artifact_routes::artifact_rest_param;
 mod cache;
+pub(crate) mod claims;
 mod decision_routes;
 pub(crate) mod native_ui;
 mod pages;
@@ -122,6 +123,12 @@ pub enum Want {
     Update {
         artifact_id: String,
         data: Value,
+    },
+    /// Fence a local action against the data its user saw. The program runs
+    /// outside the actor after this acceptance, with that exact snapshot.
+    CheckNativeAction {
+        artifact_id: String,
+        revision: u64,
     },
     /// A request to the user.
     Request(Box<Ask>),

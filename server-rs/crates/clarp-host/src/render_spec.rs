@@ -417,6 +417,7 @@ async fn published(
     let fail = |refusal: Refusal| answer(&refusal, Ok(catalog));
     spec::validate(catalog, &envelope.payload).map_err(fail)?;
     let stored = spec::stored(catalog, &envelope.payload).map_err(fail)?;
+    let claim = library::claims::reserve(app, &artifact_id, &member.record.agent_id)?;
     let elsewhere = !artifact_id.is_empty()
         && app.fleet.directory().members.iter().any(|other| {
             other.record.agent_id != member.record.agent_id
@@ -446,10 +447,7 @@ async fn published(
         checked(app, &member, &asked).map_err(|why| refused(why, Ok(catalog)))?;
         return Ok(None);
     }
-    let done = member
-        .agent
-        .artifact(Want::SpecPublish(Box::new(asked)))
-        .await?;
+    let done = library::claims::publish(member, Want::SpecPublish(Box::new(asked)), claim).await?;
     let done = done.map_err(|why| refused(why, Ok(catalog)))?;
     Ok(Some(library::shown(app, done.artifact, "", capable).await))
 }

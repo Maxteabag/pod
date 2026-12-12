@@ -747,6 +747,7 @@ impl ArtifactsPort for MockArtifactsPort {
 
     fn create_artifact(
         &self,
+        _principal: Principal,
         _raw_query: Option<String>,
         _headers: HeaderMap,
         body: Bytes,
