@@ -1,5 +1,7 @@
 //! Stream-only recovery changes the contract without a manual reconnect.
 mod common;
+#[path = "notification/turnover.rs"]
+mod turnover;
 
 use clarp_engine::Change;
 use common::{Driver, Host};

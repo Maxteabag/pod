@@ -237,6 +237,11 @@ events_release = threading.Event()
 events_release.set()
 roster_release = threading.Event()
 roster_release.set()
+one_snapshot = threading.Event()
+# A response can be delayed independently of the roster and event stream.
+notification_release = threading.Event()
+notification_release.set()
+notification_route = ""
 notification_settings = {
     "events": [{"id": i, "message_key": f"notify.event.{i}", "default": d, "on": d} for i, d in NOTIFY_EVENTS],
     "agents": {},
@@ -1844,6 +1849,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def notification_reply(self, status, body):
+        path = urlparse(self.path).path
+        if path == notification_route and not notification_release.is_set():
+            record({"method": "HELD", "path": path})
+            if not notification_release.wait(30):
+                return self.reply(503, {"error": "fixture held notification response"})
+        return self.reply(status, body)
+
     def in_outage(self):
         # An outage looks like a dead Host: the connection closes unanswered.
         if time.time() < outage_until:
@@ -1953,6 +1966,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/agents/snapshot":
             if not roster_release.wait(30):
                 return self.reply(503, {"error": "fixture held roster snapshot"})
+            if one_snapshot.is_set():
+                one_snapshot.clear()
+                roster_release.clear()
             if snapshot_delay[1] > 0:
                 snapshot_delay[1] -= 1
                 time.sleep(snapshot_delay[0])
@@ -1972,7 +1988,8 @@ class Handler(BaseHTTPRequestHandler):
                 row = next((a for a in agents if a["session"] == session), None)
                 if row is None:
                     return self.reply(404, {"error": "agent_not_found", "message": f"No agent session: {session}"})
-                return self.reply(200, copy.deepcopy(row))
+                captured = copy.deepcopy(row)
+            return self.notification_reply(200, captured)
         if url.path == "/teams":
             with state_lock:
                 return self.reply(200, {"teams": teams})
@@ -2272,7 +2289,7 @@ class Handler(BaseHTTPRequestHandler):
                 answer["coordination"] = echo
                 if hidden_after and not query.get("before"):
                     answer["hidden_after"] = hidden_after
-            return self.reply(200, answer)
+            return self.notification_reply(200, answer)
         if url.path == "/search":
             if not message_search["on"]:
                 return self.reply(404, {"error": "not found"})
@@ -2989,10 +3006,20 @@ class Handler(BaseHTTPRequestHandler):
                 event.setdefault("conv", "conv-1")
             live_step(session, {"event": event}, set(body.get("skip", [])))
             return self.reply(200, {"ok": True})
+        if url.path == "/__control/hold-notification-response":
+            global notification_route
+            notification_route = body.get("path", "")
+            if notification_route:
+                notification_release.clear()
+            else:
+                notification_release.set()
+            return self.reply(200, {"ok": True})
         if url.path == "/__control/hold-roster":
             if body.get("hold"):
                 roster_release.clear()
             else:
+                if body.get("once"):
+                    one_snapshot.set()
                 roster_release.set()
             return self.reply(200, {"ok": True})
         if url.path == "/__control/hold-events":
@@ -3431,7 +3458,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(409, {"error": "too_late"})
                 attention.append(held[1])
             broadcast({"type": "attention-updated"})
-            return self.reply(200, {"undone": True, "artifact": {"decision": {"decision_id": decision, "revision": held[0] + 1, "status": "pending"}}})
+            return self.notification_reply(200, {"undone": True, "artifact": {"decision": {"decision_id": decision, "revision": held[0] + 1, "status": "pending"}}})
         if url.path.startswith("/decisions/") and (url.path.endswith("/resolve") or url.path.endswith("/dismiss")):
             # A resolved decision leaves the attention list; an artifact's
             # decision takes the answer, unless the user saw an older one.
@@ -3472,7 +3499,7 @@ class Handler(BaseHTTPRequestHandler):
             if decision in held_answers:
                 answer["artifact"] = {"decision": {"decision_id": decision, "revision": held_answers[decision][0],
                                                    "undoable": True, "undo_until": int(time.time() * 1000) + body["undo_ms"]}}
-            return self.reply(200, answer)
+            return self.notification_reply(200, answer)
         if url.path.startswith("/artifacts/") and url.path.endswith("/submit"):
             # A form's answers: a receipt echoing the submission, or 409
             # when the form changed since it was opened.
