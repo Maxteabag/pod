@@ -575,8 +575,44 @@ pub(super) fn unread_check(out: String) {
         }),
     ));
     stages.push((
+        "focus after choosing a snooze",
+        Box::new(|_, window, _| {
+            if !report().transcript_focused {
+                return false;
+            }
+            check(
+                unread() && !report().reading_the_end() && posts("/chat-read").is_empty(),
+                "the menu returned focus to the transcript without consuming the reply",
+            );
+            window
+                .global::<crate::RowMenu>()
+                .invoke_opened("mike".into());
+            true
+        }),
+    ));
+    stages.push((
+        "dismiss a snooze with Escape",
+        Box::new(|_, window, _| {
+            if window.global::<crate::RowMenu>().get_session().is_empty()
+                || report().transcript_focused
+            {
+                return false;
+            }
+            headless::press(Key::Escape);
+            true
+        }),
+    ));
+    stages.push((
         "end key",
-        Box::new(|_, _, _| {
+        Box::new(|_, window, _| {
+            let menu = window.global::<crate::RowMenu>();
+            if !report().transcript_focused || !menu.get_session().is_empty() {
+                return false;
+            }
+            check(
+                menu.get_snooze_target().is_empty() && unread() && !report().reading_the_end(),
+                "Escape drops the menu target and restores the same reading position",
+            );
             send("/__control/chat-read-receipt", json!({"fail":503}));
             send(
                 "/__control/chat-read-receipt",

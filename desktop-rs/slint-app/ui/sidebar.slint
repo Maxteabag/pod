@@ -654,15 +654,15 @@ export component Sidebar inherits Surface {
     // closes it (#910).
     if RowMenu.session != "": Rectangle {
         TouchArea {
-            clicked => { RowMenu.session = ""; }
+            clicked => { RowMenu.dismiss(); }
             pointer-event(event) => {
-                if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { RowMenu.session = ""; }
+                if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { RowMenu.dismiss(); }
             }
         }
         FocusScope {
             init => { self.focus(); }
             key-pressed(event) => {
-                if (event.text == Key.Escape) { RowMenu.session = ""; return accept; }
+                if (event.text == Key.Escape) { RowMenu.dismiss(); return accept; }
                 reject
             }
         }

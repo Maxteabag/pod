@@ -147,6 +147,22 @@ pub fn open_row_menu(app: &App, window: &crate::AppWindow, session: &str) {
     menu.set_session(session.into());
 }
 
+fn dismiss_row_menu(window: &crate::AppWindow) {
+    use slint::ComponentHandle;
+    let menu = window.global::<crate::RowMenu>();
+    menu.set_session(slint::SharedString::new());
+    menu.set_snooze_target(slint::SharedString::new());
+    // The menu's focus scope goes away on the next layout. Restore the
+    // previous keyboard region only if nothing else took focus meanwhile.
+    slint::Timer::single_shot(std::time::Duration::ZERO, || {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window())
+            && window.global::<crate::RowMenu>().get_session().is_empty()
+        {
+            crate::commands::regain_keyboard(&app, &window);
+        }
+    });
+}
+
 pub fn wire(window: &crate::AppWindow) {
     use slint::ComponentHandle;
     let menu = window.global::<crate::RowMenu>();
@@ -155,12 +171,16 @@ pub fn wire(window: &crate::AppWindow) {
             open_row_menu(&app, &window, &session);
         }
     });
+    menu.on_dismiss(|| {
+        if let Some(window) = crate::window() {
+            dismiss_row_menu(&window);
+        }
+    });
     menu.on_pick(|session, how| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let menu = window.global::<crate::RowMenu>();
             let target = menu.get_snooze_target();
-            menu.set_session(slint::SharedString::new());
-            menu.set_snooze_target(slint::SharedString::new());
+            dismiss_row_menu(&window);
             pick_snooze(&app, &session, &how, &target);
             crate::pump_now(&app);
         }
