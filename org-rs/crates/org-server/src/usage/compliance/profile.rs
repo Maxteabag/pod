@@ -1,8 +1,34 @@
 //! The desired profile contains no observations or attestation results.
 use org_core::ApiError;
 use rusqlite::{Connection, OptionalExtension};
+use serde::de::{value::MapAccessDeserializer, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
+use std::{fmt, marker::PhantomData};
+
+// Serde also accepts positional arrays for named structs. For a replacement
+// operation, accepting [] as an empty object could silently erase every rule.
+#[derive(Clone, Serialize, PartialEq)]
+#[serde(transparent)]
+pub(super) struct Object<T>(pub T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Named<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Named<T> {
+            type Value = Object<T>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an object with named fields")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                T::deserialize(MapAccessDeserializer::new(map)).map(Object)
+            }
+        }
+        d.deserialize_map(Named(PhantomData))
+    }
+}
 
 pub(super) const PACKS: &[&str] = &[
     "eu_ai_act",
@@ -26,7 +52,7 @@ pub(super) struct Profile {
 pub(super) struct Update {
     frameworks: Vec<String>,
     #[serde(default, deserialize_with = "present")]
-    custom_rules: Option<Rules>,
+    custom_rules: Option<Object<Rules>>,
 }
 
 // Explicit null is an error. Omission leaves the selected organization's rules alone.
@@ -56,7 +82,7 @@ pub(super) struct Rules {
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub require_immutable_digests: Option<bool>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub attestations: Vec<Gate>,
+    pub attestations: Vec<Object<Gate>>,
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
@@ -99,6 +125,7 @@ impl Profile {
             frameworks: update.frameworks,
             custom_rules: update
                 .custom_rules
+                .map(|o| o.0)
                 .unwrap_or_else(|| self.custom_rules.clone()),
         };
         next.validate()?;
@@ -121,7 +148,7 @@ impl Profile {
             return Err(invalid());
         }
         let mut ids = HashSet::new();
-        for gate in &r.attestations {
+        for Object(gate) in &r.attestations {
             if gate.id.is_empty()
                 || gate.id.len() > 64
                 || !gate.id.bytes().all(|b| {
@@ -140,8 +167,8 @@ impl Profile {
         self.frameworks.iter().any(|p| p == pack)
     }
 
-    pub fn gates(&self) -> Vec<(String, (&'static str, &str))> {
-        let mut gates = vec![];
+    pub fn gates(&self) -> BTreeMap<String, super::evaluate::Reference<'_>> {
+        let mut gates = BTreeMap::new();
         for (pack, key, clause) in [
             (
                 "eu_ai_act",
@@ -159,14 +186,14 @@ impl Profile {
             ("soc2", "access_review", "SOC 2 CC6.2/CC6.3"),
         ] {
             if self.has(pack) {
-                gates.push((format!("attestations.{key}"), (pack, clause)));
+                gates.insert(format!("attestations.{key}"), (pack, clause));
             }
         }
-        for gate in &self.custom_rules.attestations {
-            gates.push((
+        for Object(gate) in &self.custom_rules.attestations {
+            gates.insert(
                 format!("attestations.custom.{}", gate.id),
                 ("custom", gate.clause.as_str()),
-            ));
+            );
         }
         gates
     }
