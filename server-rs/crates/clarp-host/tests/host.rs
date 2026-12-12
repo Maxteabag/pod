@@ -6137,6 +6137,7 @@ fn a_phone_registers_its_push_token_and_a_revoked_phone_is_sent_nothing() {
     );
     assert_eq!(registered, (200, json!({ "ok": true })));
     let before_retry = rows(&host, &phone);
+    assert_eq!(before_retry[0]["environment"], "production");
     assert_eq!(
         host.ask_as(
             &phone,
@@ -6146,7 +6147,13 @@ fn a_phone_registers_its_push_token_and_a_revoked_phone_is_sent_nothing() {
         ),
         (200, json!({ "ok": true }))
     );
-    assert_eq!(rows(&host, &phone), before_retry);
+    let refreshed = rows(&host, &phone);
+    assert_eq!(refreshed[0]["environment"], "sandbox");
+    assert_eq!(
+        host.ask_as(&phone, "POST", "/devices", Some(&json!({ "token": a, "environment": "sandbox" }))).0,
+        200
+    );
+    assert_eq!(rows(&host, &phone), refreshed, "exact registration is idempotent");
     assert_eq!(
         host.ask_as(&tablet, "POST", "/devices", Some(&json!({ "token": a }))),
         (200, json!({ "ok": true }))

@@ -342,10 +342,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
     for row in rows {
         let current = works.fleet.directory();
         if !current.can_receive(&row.principal)
-            || !current
-                .push
-                .active()
-                .any(|r| r.token == row.token && r.principal == row.principal)
+            || !current.push.current(&row.token, row.registration)
         {
             continue;
         }
@@ -437,25 +434,25 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             })
         };
         if delivery.grant_revoked {
-            works.fleet.pushed(row.token.clone(), Pushed::GrantRevoked);
+            works.fleet.pushed(row, Pushed::GrantRevoked);
         }
         let shown = clarp_push::token_preview(&row.token);
         match delivery.outcome {
             Outcome::Sent => {
                 sent += 1;
-                works.fleet.pushed(row.token.clone(), Pushed::Sent);
+                works.fleet.pushed(row, Pushed::Sent);
             }
             Outcome::Dead(why) => {
                 disabled += 1;
                 eprintln!("clarp-host: push {name}: token {shown}… is gone ({why})");
-                works.fleet.pushed(row.token.clone(), Pushed::Dead);
+                works.fleet.pushed(row, Pushed::Dead);
             }
             Outcome::GrantRevoked => {
                 disabled += 1;
                 eprintln!(
                     "clarp-host: push {name}: the phone of token {shown}… took its grant back"
                 );
-                works.fleet.pushed(row.token.clone(), Pushed::Dead);
+                works.fleet.pushed(row, Pushed::Dead);
             }
             Outcome::Refused { status, reason } => {
                 failed += 1;

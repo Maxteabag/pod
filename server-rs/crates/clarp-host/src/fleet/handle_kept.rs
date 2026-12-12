@@ -363,8 +363,12 @@ impl FleetHandle {
     }
 
     /// Says what became of a push to a token. Does not wait.
-    pub fn pushed(&self, token: String, outcome: Pushed) {
-        let _ = self.tx.send(Ask::Pushed { token, outcome });
+    pub fn pushed(&self, row: &devices::PushRow, outcome: Pushed) {
+        let _ = self.tx.send(Ask::Pushed {
+            token: row.token.clone(),
+            generation: row.registration,
+            outcome,
+        });
     }
 
     pub(crate) async fn active_computer_jobs(&self) -> Result<usize, Unavailable> {

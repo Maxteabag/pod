@@ -180,6 +180,7 @@ pub(super) enum Ask {
     /// What became of a push to a token. Nobody waits for it.
     Pushed {
         token: String,
+        generation: u64,
         outcome: Pushed,
     },
     /// The owner sets settings. The inner error is a store that failed, or a key that is
