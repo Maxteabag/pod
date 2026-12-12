@@ -44,6 +44,8 @@ Send this JSON directly to `PUT /v1/org/artifact-types/team-report` with
 - `DELETE /v1/org/artifact-types/team-report` returns HTTP 200 with
   `{"ok":true,"type_id":"team-report"}`. Existing Host instances are separate.
 
+PUT to the collection uses the definition's `type_id`. DELETE on the collection
+requires `?type_id=team-report`. Neither form changes the permission check.
 The path and body IDs must match. Use 1–128 ASCII characters, starting with a
 letter or digit and continuing with letters, digits, dots, underscores or
 hyphens. The name must contain visible text. PUT accepts up to 256 KiB.

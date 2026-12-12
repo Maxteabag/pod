@@ -287,7 +287,10 @@ async fn demotion_during_put_prevents_publish() {
         .await
         .unwrap();
     let body = definition().to_string();
-    let header = format!("PUT {ONE} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {admin}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",body.len());
+    let header = format!(
+        "PUT {ONE} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {admin}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
     stream.write_all(header.as_bytes()).await.unwrap();
     let mut interim = [0; 25];
     stream.read_exact(&mut interim).await.unwrap();
@@ -362,4 +365,26 @@ async fn native_aliases_and_layouts_round_trip_in_id_order_and_stay_in_one_org()
             .await,
         json!({"artifact_types":[]})
     );
+}
+
+#[tokio::test]
+async fn named_collection_mutations_keep_the_same_role_check_and_target_one_type() {
+    let s = Server::memory().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let (_, member) = s.account("member", Role::Member);
+    let mut entry = definition();
+    entry["type_id"] = json!("command-view");
+    let delete = format!("{LIST}?type_id=command-view");
+    s.expect(Method::PUT, LIST, &member, entry.clone(), 403)
+        .await;
+    s.expect(Method::PUT, LIST, &owner, entry.clone(), 200)
+        .await;
+    s.expect(Method::PUT, ONE, &owner, definition(), 200).await;
+    s.expect(Method::DELETE, &delete, &member, Value::Null, 403)
+        .await;
+    s.expect(Method::DELETE, &delete, &owner, Value::Null, 200)
+        .await;
+    let list = s.expect(Method::GET, LIST, &member, Value::Null, 200).await;
+    assert_eq!(list["artifact_types"].as_array().unwrap().len(), 1);
+    assert_eq!(list["artifact_types"][0]["spec"], definition());
 }
