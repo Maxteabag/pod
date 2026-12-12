@@ -1,6 +1,8 @@
 //! The roster, individual row, log and notification stream can each arrive first.
 //! Use server-side barriers so no assertion depends on a race against a sleep.
 use super::{Change, Driver, Host, Value, json, popups, question};
+#[path = "verification.rs"]
+mod verification;
 
 const RELEASE: &str = "/__control/hold-notification-response";
 const ROSTER: &str = "/__control/hold-roster";
