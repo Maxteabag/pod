@@ -7,6 +7,9 @@ use clarp_core::dashboards::{
 
 use crate::ports::DashboardsDataPort;
 
+mod native;
+pub use native::{NativeState, project_with_state};
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DashMetricTileVm {
     pub label: String,
@@ -57,6 +60,19 @@ pub struct DashActionButtonVm {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DashBlockVm {
+    pub key: String,
+    pub lanes: Vec<Vec<DashBlockVm>>,
+    pub filter: String,
+    pub dense: bool,
+    pub sortable: bool,
+    pub filterable: bool,
+    pub sort_column: Option<usize>,
+    pub descending: bool,
+    pub selected_row: Option<usize>,
+    pub total: usize,
+    pub choices: Vec<(String, String)>,
+    pub active: String,
+    pub style: String,
     pub kind: String,
     pub title: String,
     pub subtitle: String,
@@ -112,145 +128,7 @@ pub fn format_number(val: f64) -> String {
 pub fn project_native_blocks(
     spec: &NativeDashboardSpec,
 ) -> (Vec<DashBlockVm>, Vec<NativeDashboardAction>) {
-    let mut out = Vec::new();
-    let mut actions = Vec::new();
-
-    for section in &spec.sections {
-        if !section.title.is_empty() || !section.subtitle.is_empty() {
-            let mut b = DashBlockVm::empty("section-header");
-            b.title = section.title.to_uppercase();
-            b.subtitle = section.subtitle.clone();
-            out.push(b);
-        }
-        for block in &section.blocks {
-            match block {
-                NativeDashboardBlock::Metrics { columns, items } => {
-                    let cols = (*columns).clamp(1, 3) as usize;
-                    for chunk in items.chunks(cols) {
-                        let mut b = DashBlockVm::empty("metrics");
-                        b.columns = cols as i32;
-                        b.metrics = chunk
-                            .iter()
-                            .map(|m| DashMetricTileVm {
-                                label: m.label.clone(),
-                                value: m.value.clone(),
-                                delta: m.delta.clone(),
-                                tone: m.tone.as_str().to_owned(),
-                            })
-                            .collect();
-                        out.push(b);
-                    }
-                }
-                NativeDashboardBlock::Progress { items } => {
-                    let mut b = DashBlockVm::empty("progress");
-                    b.progress = items
-                        .iter()
-                        .map(|p| {
-                            let r = p.ratio();
-                            DashProgressRowVm {
-                                label: p.label.clone(),
-                                detail: p.detail.clone(),
-                                ratio: r as f32,
-                                percent_label: format!("{}%", (r * 100.0).round() as i32),
-                                tone: p.tone.as_str().to_owned(),
-                            }
-                        })
-                        .collect();
-                    out.push(b);
-                }
-                NativeDashboardBlock::Chart { title, items, .. } => {
-                    let max_val = items
-                        .iter()
-                        .map(|c| c.value.abs())
-                        .fold(0.0_f64, f64::max)
-                        .max(1e-9);
-                    let mut b = DashBlockVm::empty("chart");
-                    b.title = title.clone();
-                    b.bars = items
-                        .iter()
-                        .map(|c| DashChartBarVm {
-                            label: c.label.clone(),
-                            value_label: format_number(c.value),
-                            ratio: (c.value.max(0.0) / max_val).clamp(0.0, 1.0) as f32,
-                            tone: c.tone.as_str().to_owned(),
-                        })
-                        .collect();
-                    out.push(b);
-                }
-                NativeDashboardBlock::List { items } => {
-                    let mut b = DashBlockVm::empty("list");
-                    b.rows = items
-                        .iter()
-                        .map(|item| {
-                            let action_index = if let Some(act) = &item.action {
-                                let idx = actions.len() as i32;
-                                actions.push(act.clone());
-                                idx
-                            } else {
-                                -1
-                            };
-                            DashListRowVm {
-                                title: item.title.clone(),
-                                subtitle: item.subtitle.clone(),
-                                value: item.value.clone(),
-                                badge: item.badge.clone(),
-                                tone: item.tone.as_str().to_owned(),
-                                action_index,
-                            }
-                        })
-                        .collect();
-                    out.push(b);
-                }
-                NativeDashboardBlock::Pills { items } => {
-                    let mut b = DashBlockVm::empty("pills");
-                    b.pills = items
-                        .iter()
-                        .map(|p| DashPillItemVm {
-                            label: p.label.clone(),
-                            tone: p.tone.as_str().to_owned(),
-                        })
-                        .collect();
-                    out.push(b);
-                }
-                NativeDashboardBlock::Actions { items } => {
-                    let mut b = DashBlockVm::empty("actions");
-                    b.actions = items
-                        .iter()
-                        .map(|a| {
-                            let idx = actions.len() as i32;
-                            actions.push(a.action.clone());
-                            DashActionButtonVm {
-                                label: a.label.clone(),
-                                style: a.style.clone(),
-                                action_index: idx,
-                            }
-                        })
-                        .collect();
-                    out.push(b);
-                }
-                NativeDashboardBlock::Table { headers, rows } => {
-                    let mut b = DashBlockVm::empty("table");
-                    b.table_headers = headers.clone();
-                    b.table_rows = rows.clone();
-                    out.push(b);
-                }
-                NativeDashboardBlock::Card {
-                    title, body, tone, ..
-                } => {
-                    let mut b = DashBlockVm::empty("card");
-                    b.title = title.clone();
-                    b.body = body.clone();
-                    b.tone = tone.as_str().to_owned();
-                    out.push(b);
-                }
-                NativeDashboardBlock::Divider => {
-                    out.push(DashBlockVm::empty("divider"));
-                }
-            }
-        }
-    }
-
-    (out, actions)
+    project_with_state(spec, &NativeState::default())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -303,6 +181,14 @@ pub fn project_surface(
     port: &dyn DashboardsDataPort,
     confirm_delete: bool,
 ) -> DashboardSurfaceVm {
+    project_surface_with_state(port, confirm_delete, &NativeState::default())
+}
+
+pub fn project_surface_with_state(
+    port: &dyn DashboardsDataPort,
+    confirm_delete: bool,
+    state: &NativeState,
+) -> DashboardSurfaceVm {
     let selected_id = port.selected_dashboard_id().to_owned();
     let list_rows: Vec<DashboardListItemVm> = port
         .dashboards()
@@ -346,7 +232,7 @@ pub fn project_surface(
                     (false, String::new(), String::new(), Vec::new(), Vec::new())
                 }
             } else if let Some(spec) = &active.spec {
-                let (blocks, actions) = project_native_blocks(spec);
+                let (blocks, actions) = project_with_state(spec, state);
                 (false, String::new(), String::new(), blocks, actions)
             } else {
                 (false, String::new(), String::new(), Vec::new(), Vec::new())
