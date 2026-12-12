@@ -230,10 +230,12 @@ def races(ui, host, relay, bridge, desk, live):
         ui.tap("Spruce")
         existing.expect(200)
         before = bridge.snapshots
+        lists = bridge.full_lists
         host.request("/agent-archive", {"session": "spruce", "archived": True})
         bridge.send({"type": "agent-roster", "kind": "archive-changed", "session": "spruce",
                      "agent_id": spruce["agent_id"]})
         wait("active list without Spruce", lambda: bridge.snapshots > before)
+        wait("complete list verifying Spruce while its tail is still held", lambda: bridge.full_lists > lists)
         probes = bridge.spruce_reads
 
         def unlisted():
@@ -245,11 +247,10 @@ def races(ui, host, relay, bridge, desk, live):
             return False
 
         wait("the phone omitted Spruce from the active list", unlisted, timeout=15)
-        lists = bridge.full_lists
     ui.labels("archived-during-open", ["Back to Chats", "reply spruce-visible"])
     ui.save("open-archive")
     current = desk.row("spruce")
-    require(bridge.full_lists > lists, "no complete list verification after the active row vanished")
+    require(bridge.full_lists > lists, "no complete list verification of the missing owner")
     require(current.get("archived_at") is not None, "opening restored an archived chat")
     check(current["agent_id"], spruce["agent_id"], "archive owner")
     assert_cursor(current, 1, 1)
