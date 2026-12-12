@@ -327,13 +327,16 @@ pub fn html_markdown(html: &str) -> String {
                 .to_owned(),
         }
     }
-    fn decode(text: &str) -> String {
-        let mut out = String::new();
+    fn decode(text: &str) -> std::borrow::Cow<'_, str> {
+        if !text.as_bytes().contains(&b'&') { return std::borrow::Cow::Borrowed(text); }
+        let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(at) = rest.find('&') {
             out.push_str(&rest[..at]);
             let tail = &rest[at..];
-            let end = tail.find(';').filter(|&e| e <= 10);
+            // An unescaped ampersand must not rescan the rest of the
+            // page for a terminator outside the entity length limit.
+            let end = tail.as_bytes().iter().take(11).position(|&b| b == b';');
             let entity = end.map(|e| &tail[1..e]).unwrap_or_default();
             let decoded = match entity {
                 "amp" => Some('&'),
@@ -360,7 +363,8 @@ pub fn html_markdown(html: &str) -> String {
                 }
             }
         }
-        out + rest
+        out.push_str(rest);
+        std::borrow::Cow::Owned(out)
     }
     let mut out = String::new();
     let mut rest = html;
@@ -377,12 +381,16 @@ pub fn html_markdown(html: &str) -> String {
             if pre {
                 out.push_str(&text);
             } else {
-                let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                if !collapsed.is_empty() {
+                let mut words = text.split_whitespace();
+                if let Some(first) = words.next() {
                     if text.starts_with(char::is_whitespace) && !out.ends_with(char::is_whitespace) {
                         out.push(' ');
                     }
-                    out.push_str(&collapsed);
+                    out.push_str(first);
+                    for word in words {
+                        out.push(' ');
+                        out.push_str(word);
+                    }
                     if text.ends_with(char::is_whitespace) {
                         out.push(' ');
                     }
@@ -448,7 +456,7 @@ pub fn html_markdown(html: &str) -> String {
             _ => {}
         }
     }
-    let mut tidy = String::new();
+    let mut tidy = String::with_capacity(out.len());
     let mut blank = true;
     let mut fenced = false;
     for line in out.lines() {
@@ -467,5 +475,6 @@ pub fn html_markdown(html: &str) -> String {
         tidy.push_str(line);
         tidy.push('\n');
     }
-    tidy.trim_end().to_owned()
+    tidy.truncate(tidy.trim_end().len());
+    tidy
 }

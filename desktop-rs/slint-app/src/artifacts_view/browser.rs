@@ -375,22 +375,22 @@ fn artifact_quiet(app: &App, id: &str) -> Option<Value> {
 /// every data: picture and font) would be thrown away; on a 1.16 MB report
 /// it held the window for seconds.
 pub fn html_report(app: &App, id: &str) -> Option<clarp_core::json::Object> {
-    let artifact = app.engine.borrow().artifact_by_id(id)?;
+    let engine = app.engine.borrow();
+    let artifact = engine.artifact_row(id)?;
     let content = artifact.get("content").and_then(Value::as_str)?;
-    if text(&artifact, "type") != "html_form" || content.trim().is_empty() || !clarp_core::text::looks_like_html_report(content) {
+    if artifact.get("type").and_then(Value::as_str) != Some("html_form")
+        || content.trim().is_empty() || !clarp_core::text::looks_like_html_report(content)
+    {
         return None;
     }
-    let body = crate::updates_view::html_markdown(content);
-    serde_json::json!({
-        "artifact_id": id,
-        "title": text(&artifact, "title"),
-        "summary": text(&artifact, "summary"),
-        "type": "html_form",
-        "isHtml": true,
-        "converted": true,
-        "body": body,
-        "rawSource": content,
-    })
-        .as_object()
-        .cloned()
+    let mut row = clarp_core::json::Object::new();
+    row.insert("artifact_id".into(), id.into());
+    row.insert("title".into(), text(&artifact, "title").into());
+    row.insert("summary".into(), text(&artifact, "summary").into());
+    row.insert("type".into(), "html_form".into());
+    row.insert("isHtml".into(), true.into());
+    row.insert("converted".into(), true.into());
+    row.insert("body".into(), crate::updates_view::html_markdown(content).into());
+    row.insert("rawSource".into(), content.into());
+    Some(row)
 }

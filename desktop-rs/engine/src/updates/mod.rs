@@ -376,11 +376,18 @@ impl Engine {
     /// An artifact by its id: one of the Updates (every listed Host's),
     /// else one an agent's publications listed.
     pub fn artifact_by_id(&self, artifact_id: &str) -> Option<Value> {
-        if artifact_id.is_empty() {
-            return None;
-        }
-        let listed = self.update_artifacts().iter().find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(artifact_id));
-        listed.cloned().or_else(|| self.held_publication_artifact(artifact_id))
+        self.artifact_row(artifact_id).map(std::borrow::Cow::into_owned)
+    }
+
+    /// Projection can inspect an Updates row in place. A peer publication
+    /// may need an owned row to qualify the session for its source Host.
+    pub fn artifact_row(&self, artifact_id: &str) -> Option<std::borrow::Cow<'_, Value>> {
+        use std::borrow::Cow;
+        if artifact_id.is_empty() { return None; }
+        self.update_artifacts().iter()
+            .find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(artifact_id))
+            .map(Cow::Borrowed)
+            .or_else(|| self.held_publication_artifact(artifact_id).map(Cow::Owned))
     }
 
     /// 0..1, or negative when the job reports no progress.
