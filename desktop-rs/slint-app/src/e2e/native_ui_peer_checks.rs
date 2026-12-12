@@ -541,6 +541,93 @@ pub(super) fn run(out: String) {
                         && e.publication_artifact("native-archive", "rachel").is_some(),
                     "both primary copies survive the peer's removal",
                 );
+                drop(e);
+                window.invoke_surface_chosen("updates".into());
+                let notes = |session: &str, title: &str, text: &str| {
+                    json!({
+                        "session":session, "artifacts":[{"artifact_id":"same-doc", "session":session,
+                        "type":"document","title":title,"content":text,"created_at":30,"updated_at":30}]
+                    })
+                };
+                check(
+                    control(
+                        "/__control/artifacts",
+                        &notes("rachel", "Home", "Primary text"),
+                    )
+                    .is_ok()
+                        && peer_control(
+                            "/__control/artifacts",
+                            &notes("nova", "Peer", "東京 notes"),
+                        )
+                        .is_ok(),
+                    "both Hosts supply a document with the same ID",
+                );
+                true
+            }),
+        ),
+        (
+            "open primary history",
+            Box::new(|app, window, _| {
+                if ["rachel", NOVA].iter().any(|s| {
+                    app.engine
+                        .borrow()
+                        .library_artifact("same-doc", s)
+                        .is_none()
+                }) {
+                    return false;
+                }
+                window
+                    .global::<UpdatesBridge>()
+                    .invoke_open_report("same-doc".into(), "rachel".into());
+                true
+            }),
+        ),
+        (
+            "open peer history",
+            Box::new(|_, window, _| {
+                let panel = window.global::<ArtifactPanelBridge>();
+                if !panel.get_open() || !panel.get_copy_text().contains("Primary text") {
+                    return false;
+                }
+                check(
+                    panel.get_version_count() == 1,
+                    "the primary has one local version",
+                );
+                panel.invoke_close();
+                window
+                    .global::<UpdatesBridge>()
+                    .invoke_open_report("same-doc".into(), NOVA.into());
+                true
+            }),
+        ),
+        (
+            "compare and return to the peer list",
+            Box::new(|app, window, _| {
+                let panel = window.global::<ArtifactPanelBridge>();
+                if !panel.get_open() || !panel.get_copy_text().contains("東京 notes") {
+                    return false;
+                }
+                panel.invoke_select_version(0);
+                check(
+                    panel.get_version_count() == 1
+                        && panel.get_copy_text().contains("東京 notes")
+                        && !panel.get_copy_text().contains("Primary text"),
+                    "the peer's earliest version and diff exclude the primary history",
+                );
+                panel.invoke_show_list();
+                check(
+                    app.engine.borrow().selected_session() == "rachel"
+                        && panel.get_mode() == "list"
+                        && panel
+                            .get_items()
+                            .iter()
+                            .any(|r| r.id == "same-doc" && r.title == "Peer")
+                        && !panel
+                            .get_items()
+                            .iter()
+                            .any(|r| r.id == "same-doc" && r.title == "Home"),
+                    "the switcher returns to the peer's publishing chat",
+                );
                 true
             }),
         ),

@@ -557,8 +557,10 @@ pub fn sync_chat_artifacts_if_open(app: &App, window: &AppWindow) {
 /// without changing the active chat.
 pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
+    let current = CURRENT_ID.with_borrow(Clone::clone);
     let session = match bridge.get_mode().as_str() {
         "native_ui" => app.engine.borrow().native_canvas().map(|c| c.session.clone()).unwrap_or_default(),
+        "report" => crate::updates_view::current_report_session(&current).unwrap_or_else(|| app.active_session()),
         "list" => LIST_SESSION.with_borrow(Clone::clone),
         _ => app.active_session(),
     };
@@ -567,7 +569,6 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     } else {
         app.engine.borrow().artifacts_for_session(&session)
     };
-    let current = CURRENT_ID.with(|c| c.borrow().clone());
     let fp = clarp_presenter::artifact_panel::list_fingerprint(&session, &current, &artifacts);
     let cached_len = LIST_IDS.with(|l| l.borrow().len());
     if LIST_FINGERPRINT.with(|last| *last.borrow() == fp)

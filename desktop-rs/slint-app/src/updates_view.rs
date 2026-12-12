@@ -28,7 +28,7 @@ const REPORT_CACHE_CAP: usize = 16;
 
 type CachedReportBody = (Vec<MessageBlock>, Vec<String>);
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 struct ReportTarget {
     id: String,
     session: String,
@@ -322,7 +322,14 @@ fn open_update(app: &App, window: &AppWindow, id: &str, session: &str) {
 pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str, session: &str) {
     let Some(scope) = app.engine.borrow().artifact_host_scope(session) else { return };
     let target = ReportTarget { id: artifact_id.to_owned(), session: session.to_owned(), scope };
-    REPORT.with_borrow_mut(|r| *r = Some(target));
+    REPORT.with_borrow_mut(|r| {
+        if r.as_ref() != Some(&target) {
+            // Another Host can have an identical title, body and ID. It
+            // still needs its own revision history and list navigation.
+            LAST_REPORT.with_borrow_mut(|last| *last = None);
+        }
+        *r = Some(target);
+    });
     commands::open_overlay(app, window, "report");
     app.engine
         .borrow_mut()
@@ -339,6 +346,10 @@ pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str, session: &s
 
 pub fn current_report() -> String {
     REPORT.with_borrow(|r| r.as_ref().map(|v| v.id.clone()).unwrap_or_default())
+}
+
+pub(crate) fn current_report_session(id: &str) -> Option<String> {
+    REPORT.with_borrow(|r| r.as_ref().filter(|t| t.id == id).map(|t| t.session.clone()))
 }
 
 /// Keep the panel metadata, body and external reader on the same connection.
@@ -396,7 +407,7 @@ fn show_report(app: &App, window: &AppWindow) {
     };
     let is_svg = {
         let t = raw_source.trim_start();
-        t.len() >= 4 && t[..4].eq_ignore_ascii_case("<svg")
+        t.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case("<svg"))
     };
     let html = html_flag || is_svg;
     let title = text(&report, "title");
