@@ -61,6 +61,7 @@ impl Lanes {
         rows: Vec<(String, String)>,
         rang: Rang,
         told: Option<oneshot::Sender<Rang>>,
+        timers: &std::sync::mpsc::Sender<super::Dispatch>,
     ) {
         let session = match &job {
             Job::Turn(t, _) => &t.session,
@@ -90,10 +91,11 @@ impl Lanes {
         }
         queue.since = Some(Instant::now());
         drop(queue);
+        let timers = timers.clone();
         std::thread::spawn(move || {
             let mut next = pending;
             loop {
-                let count = deliver(&works, &next.job, Targets::Android(&next.rows));
+                let count = deliver(&works, &next.job, Targets::Android(&next.rows, &timers));
                 next.finish(count);
                 let mut lane = held.lock().unwrap_or_else(|e| e.into_inner());
                 lane.prune();
