@@ -66,6 +66,41 @@ pub fn data(payload: &Value, context: &Value, collapse: &str, now_ms: i64) -> Op
             && !k.starts_with("gcm")
     });
     let mut data = Value::Object(data);
+    // Measure the final string map. Options and localization arguments
+    // are JSON inside strings here and can cost more than on the Apple path.
+    if data["kind"] == "user-notification" && python::compact(&data).len() > DATA_BYTES {
+        let fields = data.as_object_mut()?;
+        for key in ["avatar_url", "avatar_custom", "preview_parts"] {
+            fields.remove(key);
+        }
+        // Prefer a shorter preview to losing a complete set of choices.
+        // If even a one-character preview won't fit, open the whole card
+        // instead of changing a button label or a revision.
+        let fixed = |value: &Value| {
+            python::compact(value)
+                .len()
+                .saturating_sub(value.get("body").map_or(0, |body| body.to_string().len()))
+                .saturating_add("\"…\"".len())
+        };
+        if fixed(&data) > DATA_BYTES {
+            let fields = data.as_object_mut()?;
+            for key in [
+                "title_loc_key",
+                "title_loc_args",
+                "body_loc_key",
+                "body_loc_args",
+                "subtitle",
+            ] {
+                fields.remove(key);
+            }
+        }
+        if fixed(&data) > DATA_BYTES && data.get("options").is_some() {
+            let fields = data.as_object_mut()?;
+            for key in ["options", "response_type", "category"] {
+                fields.remove(key);
+            }
+        }
+    }
     for key in ["body", "opening_line", "subtitle", "title", "reason"] {
         let size = python::compact(&data).len();
         if size <= DATA_BYTES {
@@ -292,6 +327,45 @@ mod tests {
     use super::*;
     use crate::notify_events::Loc;
     use crate::push::{self, Told};
+
+    #[test]
+    fn a_long_portrait_cannot_discard_a_decision_or_change_a_button() {
+        let mut payload = json!({
+            "aps":{"alert":{"body":"Choose one"},"category":"decision-choice-2"},
+            "kind":"user-notification","session":"oak","agent_id":"a1",
+            "server_instance_id":"h","notification_id":"decision-5","decision_id":"5",
+            "response_type":"single_choice","revision":7,
+            "avatar_url":format!("https://example.invalid/{}", "a".repeat(8192)),
+            "options":[{"id":"x","label":"Keep 🪴"},{"id":"y","label":"Skip"}]
+        });
+        let sent = data(&payload, &json!({}), "decision-5", 17).unwrap();
+        assert!(sent.get("avatar_url").is_none());
+        assert_eq!(sent["body"], "Choose one");
+        assert_eq!(sent["revision"], "7");
+        assert_eq!(sent["category"], "decision-choice-2");
+        assert_eq!(
+            serde_json::from_str::<Value>(sent["options"].as_str().unwrap()).unwrap(),
+            payload["options"]
+        );
+        payload["options"][0]["label"] = json!("🌿".repeat(2048));
+        let card = data(&payload, &json!({}), "decision-5", 17).unwrap();
+        assert!(python::compact(&card).len() <= DATA_BYTES);
+        for key in ["options", "response_type", "category"] {
+            assert!(card.get(key).is_none());
+        }
+        for key in [
+            "session",
+            "agent_id",
+            "server_instance_id",
+            "notification_id",
+            "decision_id",
+            "revision",
+        ] {
+            assert_eq!(sent[key], card[key]);
+        }
+        payload["agent_id"] = json!("x".repeat(5000));
+        assert!(data(&payload, &json!({}), "decision-5", 17).is_none());
+    }
 
     #[test]
     fn android_data_carries_the_event_its_row_and_the_keys_as_strings() {
