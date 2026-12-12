@@ -47,12 +47,26 @@ class Proxy(BaseHTTPRequestHandler):
     do_GET = do_PUT = do_PATCH = do_POST = handle_api
 
 
-class Control(unittest.TestCase):
+class CommandTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.file = self.root / "desired.json"
+        self.env = {"PATH": str(ROOT / "desktop-rs/target/debug") + ":" + os.environ["PATH"]}
+
+    def ctl(self, *args, ok=True):
+        cmd = subprocess.run([CLI, *args, "--json"], env=self.env, capture_output=True, text=True, timeout=30)
+        if "POD_ORG_TOKEN" in self.env:
+            self.assertNotIn(self.env["POD_ORG_TOKEN"], cmd.stdout + cmd.stderr)
+        self.assertNotIn("pod://org-join", cmd.stdout + cmd.stderr)
+        self.assertEqual(cmd.returncode, 0 if ok else 1, cmd.stdout + cmd.stderr)
+        return json.loads(cmd.stdout)
+
+
+class Control(CommandTest):
+    def setUp(self):
+        super().setUp()
         cert, key = self.root / "server.crt", self.root / "server.key"
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
                         "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
@@ -66,8 +80,7 @@ class Control(unittest.TestCase):
             sock.bind(("127.0.0.1", 0))
             self.proxy.backend = sock.getsockname()[1]
         bootstrap = secrets.token_hex(32)
-        self.env = {"PATH": str(ROOT / "desktop-rs/target/debug") + ":" + os.environ["PATH"],
-                    "SSL_CERT_FILE": str(cert), "POD_ORG_URL": f"https://127.0.0.1:{self.proxy.server_port}"}
+        self.env.update(SSL_CERT_FILE=str(cert), POD_ORG_URL=f"https://127.0.0.1:{self.proxy.server_port}")
         self.collector = self.root / "collector.json"
         self.collector_key = self.root / "collector.key"
         subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519", "-out", self.collector_key],
@@ -87,12 +100,17 @@ class Control(unittest.TestCase):
                                 env=dict(self.env, POD_ORG_BOOTSTRAP_TOKEN=bootstrap), stdout=subprocess.DEVNULL)
         self.addCleanup(host.wait, 10)
         self.addCleanup(host.terminate)
-        for _ in range(100):
+        deadline = time.monotonic() + 30
+        while host.poll() is None:
             try:
-                with socket.create_connection(("127.0.0.1", self.proxy.backend)):
+                with socket.create_connection(("127.0.0.1", self.proxy.backend), timeout=1):
                     break
             except OSError:
-                time.sleep(0.03)
+                if time.monotonic() >= deadline:
+                    self.fail("disposable Org did not start listening")
+                time.sleep(0.05)
+        else:
+            self.fail(f"disposable Org exited with {host.returncode} before bootstrap")
         owner = self.api("auth/bootstrap", dict(bootstrap_token=bootstrap, device_name="test",
                          email="owner@example.invalid", display_name="Owner"))
         self.env["POD_ORG_TOKEN"] = owner["access_token"]
@@ -122,13 +140,6 @@ class Control(unittest.TestCase):
             return json.loads(response.read())
         finally:
             client.close()
-
-    def ctl(self, *args, ok=True):
-        cmd = subprocess.run([CLI, *args, "--json"], env=self.env, capture_output=True, text=True, timeout=30)
-        self.assertNotIn(self.env["POD_ORG_TOKEN"], cmd.stdout + cmd.stderr)
-        self.assertNotIn("pod://org-join", cmd.stdout + cmd.stderr)
-        self.assertEqual(cmd.returncode, 0 if ok else 1, cmd.stdout + cmd.stderr)
-        return json.loads(cmd.stdout)
 
     def test_apply_and_feedback(self):
         invite = self.api("invites", dict(email="member@example.invalid", display_name="Member"), self.env["POD_ORG_TOKEN"])
@@ -369,6 +380,8 @@ budgets:
         self.assertEqual(self.ctl("apply", "-f", self.file, ok=False)["error"], "yaml_alias")
         self.assertEqual(self.proxy.writes, 0)
 
+
+class OfflineSettings(CommandTest):
     def test_portable_preferences(self):
         settings = self.root / "settings.json"
         settings.write_text('{"connection/token":"local-only"}')
