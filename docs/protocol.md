@@ -3594,13 +3594,17 @@ session only on its first turn.
 
 Success returns the new `session`, `agent_id`, `conversation_id`, `truncated`
 and `branch_from`. This last object also appears on the new agent in
-`/agents/snapshot`. It holds only the three source IDs. Resolve the source
-on that Host, matching both agent and conversation before offering a jump.
+`/agents/snapshot`. It holds the three source IDs and `message_revision`.
+Resolve the source on that Host, matching both agent and conversation.
+Use the exact message ID and revision for the marker or jump. A different
+row with the same ID must never receive the marker.
 The branch origin stays with the saved conversation when switching to a
 fresh one. Restoring a fork restores its origin. A source that rotates to a
 different conversation ID cannot claim the original link. Duplicate delivery
-while the fork is active returns the same agent. After uncertain delivery,
-refresh the roster before attempting another action.
+while the fork is active returns the same agent. The created agent remembers
+its request across switches, so a retry after a fresh chat returns 409
+instead of creating another agent. After uncertain delivery, refresh the
+roster before attempting another action.
 
 ### Switching conversations on the same agent
 

@@ -27,6 +27,7 @@ export struct BranchLink {
     value: string,
     label: string,
     cut: string,
+    cut-revision: string,
 }
 
 // i18n-screen: chat
@@ -56,7 +57,7 @@ export global ChatMenu {
     // Managed Host mode & loaded skills/MCP count for this chat's Host.
     in property <bool> managed-host;
     in property <int> skills-count;
-    callback fork-from(string, string);
+    callback fork-from(string, string, string);
     callback follow-branch(string, string, bool);
     callback toggle-detail(string);
     callback open-history(string);

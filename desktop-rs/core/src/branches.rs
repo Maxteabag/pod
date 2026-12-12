@@ -10,6 +10,7 @@ pub struct Source {
     pub agent_id: String,
     pub conversation_id: String,
     pub message_id: String,
+    pub message_revision: i64,
 }
 
 impl Source {
@@ -19,11 +20,13 @@ impl Source {
             agent_id: json::string(from, "agent_id"),
             conversation_id: json::string(from, "conversation_id"),
             message_id: json::string(from, "message_id"),
+            message_revision: json::integer(from, "message_revision"),
         };
         (!value.agent_id.is_empty()
             && !value.conversation_id.is_empty()
-            && !value.message_id.is_empty())
-        .then_some(value)
+            && !value.message_id.is_empty()
+            && value.message_revision > 0)
+            .then_some(value)
     }
 
     pub fn refers_to(&self, agent: &Agent) -> bool {
@@ -32,6 +35,18 @@ impl Source {
             && agent.moved_to.is_empty()
             && !agent.archived
     }
+
+    pub fn matches(&self, row: &Message) -> bool {
+        row.id == self.message_id && row.revision == self.message_revision
+    }
+}
+
+/// Only the displayed revision can be a cut. In particular a later reply
+/// that shares an ID cannot replace an earlier one in an index lookup.
+pub fn exact<'a>(rows: &'a [Message], id: &str, revision: i64) -> Option<&'a Message> {
+    let mut same = rows.iter().filter(|row| row.id == id);
+    let row = same.next()?;
+    (row.revision == revision && eligible(row) && same.next().is_none()).then_some(row)
 }
 
 /// Optimistic rows have no durable cursor. Never silently move an

@@ -480,11 +480,10 @@ fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
     let current = host.get(&format!("/agents/{parent}/sessions"));
     let from = json!({
         "agent_id":current["agent_id"],"conversation_id":current["active"]["conversation_id"],
-        "message_id":first[1]["id"]
+        "message_id":first[1]["id"],"message_revision":first[1]["revision"]
     });
     let mut request = from.clone();
     request["request_id"] = json!("branch-request-000001");
-    request["message_revision"] = first[1]["revision"].clone();
     assert_ne!(source[1]["id"], source[3]["id"]);
     let mut changed = request.clone();
     changed["message_revision"] = first[0]["revision"].clone();
@@ -531,6 +530,8 @@ fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
     assert_eq!(one["branch_from"], from);
     assert!(one["branch_from"].get("request_id").is_none());
     assert!(first_row["branch_from"].get("request_id").is_none());
+    assert!(first_row.get("branch_request_id").is_none());
+    assert!(one.get("branch_request_id").is_none());
     assert_eq!(host.turns(parent), source);
     let mut conflict = request.clone();
     conflict["message_id"] = first[0]["id"].clone();
@@ -596,6 +597,26 @@ fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
             .is_null()
     );
     let saved = switched["archived_session"]["history_id"].as_str().unwrap();
+    // Retrying the original creation while its chat is saved must not
+    // duplicate the agent or silently switch it back.
+    host.kill();
+    let host = start();
+    let count = host.get("/agents/snapshot")["agents"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(host.ask("POST", &path, Some(&request)).0, 409);
+    assert_eq!(
+        host.get("/agents/snapshot")["agents"]
+            .as_array()
+            .unwrap()
+            .len(),
+        count
+    );
+    assert_eq!(
+        host.get(&format!("/agents/{child}/sessions"))["active"]["conversation_id"],
+        switched["conversation_id"]
+    );
     let restore = format!("/agents/{child}/sessions/{saved}/restore");
     assert_eq!(host.ask("POST", &restore, Some(&stale)).0, 409);
     host.post(

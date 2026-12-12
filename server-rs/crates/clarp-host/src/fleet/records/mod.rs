@@ -43,6 +43,10 @@ pub struct AgentRecord {
     /// A conversation edge, independent of helper ownership.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_from: Option<crate::session_history::branches::Source>,
+    /// A consumed creation request outlives the active conversation. This
+    /// private key prevents a delayed retry creating a second top-level agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_request_id: Option<String>,
     pub created_at_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted_at_ms: Option<i64>,

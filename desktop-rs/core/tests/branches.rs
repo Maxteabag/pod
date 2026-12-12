@@ -18,7 +18,7 @@ fn conversation_branches_follow_visible_identity_not_name_or_helper_owner() {
         agent(json!({"session":"original","agent_id":"a","conversation_id":"c"})),
         agent(
             json!({"session":"branch","agent_id":"b","conversation_id":"other",
-            "branch_from":{"agent_id":"a","conversation_id":"c","message_id":"m"}}),
+            "branch_from":{"agent_id":"a","conversation_id":"c","message_id":"m","message_revision":1}}),
         ),
         agent(json!({"session":"worker","agent_id":"h","role":"helper","parent_agent_id":"a"})),
         agent(
@@ -82,10 +82,33 @@ fn conversation_branch_requires_a_committed_chat_row() {
 }
 
 #[test]
+fn a_reused_id_cannot_move_a_clicked_cut_even_beyond_a_history_page() {
+    let message = |id: &str, revision: i64| {
+        let value = json!({"id":id,"role":"assistant","text":"answer","revision":revision});
+        Message::from_json(value.as_object().unwrap())
+    };
+    let mut rows = vec![message("r-1", 2)];
+    rows.extend((3..204).map(|n| message(&format!("r-{n}"), n)));
+    let source = clarp_core::branches::Source {
+        agent_id: "a".into(),
+        conversation_id: "c".into(),
+        message_id: "r-1".into(),
+        message_revision: 2,
+    };
+    assert!(source.matches(&rows[0]));
+    assert!(clarp_core::branches::exact(&rows, "r-1", 2).is_some());
+    rows.push(message("r-1", 204));
+    assert!(!source.matches(rows.last().unwrap()));
+    assert!(clarp_core::branches::exact(&rows, "r-1", 2).is_none());
+    assert!(clarp_core::branches::exact(&rows, "r-1", 204).is_none());
+    assert!(clarp_core::branches::exact(&rows[1..], "r-1", 2).is_none());
+}
+
+#[test]
 fn lineage_index_follows_patch_rotation_removal_and_ambiguous_ids() {
     let origin = json!({"session":"origin","agent_id":"a","conversation_id":"source"});
     let child = json!({"session":"child","agent_id":"b","conversation_id":"branch",
-        "branch_from":{"agent_id":"a","conversation_id":"source","message_id":"m"}});
+        "branch_from":{"agent_id":"a","conversation_id":"source","message_id":"m","message_revision":1}});
     let duplicate = json!({"session":"alias","agent_id":"a","conversation_id":"source"});
     for batch in [false, true] {
         let mut roster = Roster::new();

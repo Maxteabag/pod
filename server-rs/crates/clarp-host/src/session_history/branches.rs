@@ -16,8 +16,8 @@ pub struct Source {
     pub agent_id: String,
     pub conversation_id: String,
     pub message_id: String,
-    /// The version the reader actually saw. Kept with the private request,
-    /// so a reused provider row ID cannot move a cut to a later reply.
+    /// The version the reader actually saw. A reused provider row ID
+    /// must never move a cut or its marker to a later reply.
     #[serde(default)]
     pub message_revision: u64,
     pub request_id: String,
@@ -26,7 +26,7 @@ pub struct Source {
 impl Source {
     pub(crate) fn public(&self) -> Value {
         json!({"agent_id": self.agent_id, "conversation_id": self.conversation_id,
-               "message_id": self.message_id})
+               "message_id": self.message_id, "message_revision": self.message_revision})
     }
 
     fn valid(&self) -> bool {

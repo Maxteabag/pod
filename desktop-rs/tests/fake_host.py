@@ -2684,7 +2684,7 @@ class Handler(BaseHTTPRequestHandler):
                 if cut is None or messages[cut].get("revision") != body.get("message_revision"):
                     return self.reply(409, {"error": "message_unavailable"})
                 child = f"fork-{len(agents)}"
-                source = {key: body[key] for key in ("agent_id", "conversation_id", "message_id")}
+                source = {key: body[key] for key in ("agent_id", "conversation_id", "message_id", "message_revision")}
                 rows = [dict(m, id=f"{child}-{i}") for i, m in enumerate(messages[:cut + 1])]
                 row = {"agent_id": child + "-id", "session": child, "persona": "Atlas · Fork", "role": "agent",
                        "backend": parent["backend"], "latest_state": "idle", "alive": True, "last_activity": 3000,

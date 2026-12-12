@@ -36,7 +36,8 @@ export component Transcript inherits FocusScope {
     in property <string> backend;
     in property <bool> branches-offered;
     in property <string> branch-cut;
-    callback fork-from(string);
+    in property <string> cut-revision;
+    callback fork-from(string, string);
     in property <bool> pane-shown: true;
     in property <[MeasureRow]> measure;
     in property <[float]> before;
@@ -147,8 +148,8 @@ export component Transcript inherits FocusScope {
         for row[index] in root.rows: TranscriptRow {
             message: row;
             branches-offered: root.branches-offered;
-            branch-cut: root.branch-cut != "" && row.id == root.branch-cut;
-            fork-from(id) => { root.fork-from(id); }
+            branch-cut: root.branch-cut != "" && row.id == root.branch-cut && row.branch-revision == root.cut-revision;
+            fork-from(id, revision) => { root.fork-from(id, revision); }
             pane-id: root.pane-id;
             backend: root.backend;
             marked: row.id == root.marked;
