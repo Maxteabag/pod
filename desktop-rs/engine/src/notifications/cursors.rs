@@ -29,7 +29,7 @@ impl Cursor {
     }
 
     fn merge(&mut self, row: &Object, latest: u64, read: u64) -> bool {
-        let advanced = latest > self.latest || read > self.read_through;
+        let mut advanced = latest > self.latest || read > self.read_through;
         if latest > self.latest {
             self.message.clear();
             self.revision = 0;
@@ -45,15 +45,26 @@ impl Cursor {
                 .and_then(Value::as_str)
                 .filter(|id| !id.is_empty())
             {
-                self.message = id.to_owned();
+                // A roster and an SSE frame can carry the same counters,
+                // but only the second frame may identify the source.
+                if self.message.is_empty() {
+                    self.message = id.to_owned();
+                    advanced = true;
+                }
             }
             if let Some(revision) = row
                 .get("head_revision")
                 .and_then(Value::as_i64)
                 .filter(|r| *r > 0)
             {
-                self.revision = revision;
-                self.conversation = json::string(row, "conversation_id");
+                let conversation = json::string(row, "conversation_id");
+                if !conversation.is_empty()
+                    && (self.conversation.is_empty() || self.conversation == conversation)
+                {
+                    advanced |= self.revision == 0 && self.message.is_empty();
+                    self.revision = self.revision.max(revision);
+                    self.conversation = conversation;
+                }
             }
         }
         self.read_through = self.read_through.max(read);
@@ -217,6 +228,9 @@ impl Engine {
         self.restore_cursor_badge(&session);
         if changed {
             self.save_notification_reads();
+            if self.selected == session && !covered {
+                self.changes.push(crate::Change::Roster);
+            }
         }
         Some(covered)
     }
@@ -244,14 +258,18 @@ impl Engine {
             {
                 continue;
             }
-            changed |= self
+            let updated = self
                 .notifications
                 .cursors
                 .by_agent
                 .entry(agent)
                 .or_default()
                 .merge(row, latest, read);
+            changed |= updated;
             self.restore_cursor_badge(&session);
+            if updated && self.selected == session && latest > read {
+                self.changes.push(crate::Change::Roster);
+            }
         }
         if changed {
             self.save_notification_reads();

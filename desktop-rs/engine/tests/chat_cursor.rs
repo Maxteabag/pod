@@ -62,7 +62,11 @@ fn visible_tail_guarded_receipt_and_offline_read() {
     );
 
     // Being selected does not imply reading, and an event can beat the log.
-    deliver(&mut d, &host, &[alert(1, 0, "not-loaded")]);
+    let conversation = d.engine.conversation("rachel").unwrap();
+    let mut early = alert(1, 0, "not-loaded");
+    early["head_revision"] = json!(conversation.latest_revision());
+    early["conversation_id"] = json!(conversation.conversation_id());
+    deliver(&mut d, &host, &[early]);
     assert!(unread(&d));
     d.engine.read_visible_chat("rachel");
     d.engine.read_visible_chat("mike");
