@@ -31,7 +31,7 @@ thread_local! {
     static REPORT: RefCell<String> = const { RefCell::new(String::new()) };
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
     static ARMED_DELETE: RefCell<Option<String>> = const { RefCell::new(None) };
-    static LAST_REPORT: RefCell<Option<ReportFingerprint>> = const { RefCell::new(None) };
+    static LAST_REPORT: RefCell<Option<Rc<ReportFingerprint>>> = const { RefCell::new(None) };
     static REPORT_BLOCKS_CACHE: RefCell<crate::model_sync::LruCache<ReportCacheKey, CachedReportBody>> =
         RefCell::new(crate::model_sync::LruCache::new(REPORT_CACHE_CAP));
     static REPORT_LINKS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -343,14 +343,18 @@ fn show_report(app: &App, window: &AppWindow) {
     if !report_body_in(app, window, &id) {
         return;
     }
-    let report = crate::artifacts_view::detail(app, &id)
+    let mut report = crate::artifacts_view::detail(app, &id)
         .or_else(|| crate::artifacts_view::html_report(app, &id))
         .or_else(|| app.engine.borrow().report_for_artifact(&id))
         .unwrap_or_default();
     let html_flag = json::boolean(&report, "isHtml");
-    let body = text(&report, "body");
+    let take_text = |v: Option<Value>| match v {
+        Some(Value::String(text)) => text,
+        other => json::js_string(other.as_ref()),
+    };
+    let body = take_text(report.remove("body"));
     let raw_source = {
-        let raw = text(&report, "rawSource");
+        let raw = take_text(report.remove("rawSource"));
         if raw.is_empty() { body.clone() } else { raw }
     };
     let is_svg = {
@@ -367,30 +371,32 @@ fn show_report(app: &App, window: &AppWindow) {
         summary: summary.clone(),
         kind: kind.clone(),
         html,
-        raw_source: raw_source.clone(),
-        body: body.clone(),
+        raw_source,
+        body,
     };
     let panel_open = window.global::<crate::ArtifactPanelBridge>().get_open();
-    if panel_open && LAST_REPORT.with(|r| r.borrow().as_ref() == Some(&fingerprint)) {
+    if panel_open && LAST_REPORT.with(|r| r.borrow().as_deref() == Some(&fingerprint)) {
         return;
     }
     let convert_html = html_flag && !json::boolean(&report, "converted");
-    let cache_key = report_cache_key(&id, convert_html, &body);
+    let cache_key = report_cache_key(&id, convert_html, &fingerprint.body);
     let (blocks, found) = REPORT_BLOCKS_CACHE
         .with(|cache| cache.borrow_mut().get_cloned(&cache_key))
         .unwrap_or_else(|| {
+            let converted;
             let markdown = if convert_html {
-                html_markdown(&body)
+                converted = html_markdown(&fingerprint.body);
+                &converted
             } else {
-                body
+                &fingerprint.body
             };
             let blocks: Vec<MessageBlock> = crate::view::coalesce_plain_prose(
-                clarp_engine::blocks::blocks(&markdown)
+                clarp_engine::blocks::blocks(markdown)
                     .iter()
                     .map(|b| crate::view::message_block(b, false))
                     .collect(),
             );
-            let found = extract_markdown_links(&markdown);
+            let found = extract_markdown_links(markdown);
             REPORT_BLOCKS_CACHE.with(|cache| {
                 cache
                     .borrow_mut()
@@ -421,7 +427,8 @@ fn show_report(app: &App, window: &AppWindow) {
     if report.get_kind() != kind.as_str() {
         report.set_kind(kind.clone().into());
     }
-    LAST_REPORT.with(|r| *r.borrow_mut() = Some(fingerprint));
+    let fingerprint = Rc::new(fingerprint);
+    LAST_REPORT.with(|r| *r.borrow_mut() = Some(Rc::clone(&fingerprint)));
     crate::artifact_panel::show_report(
         app,
         window,
@@ -433,7 +440,7 @@ fn show_report(app: &App, window: &AppWindow) {
         html,
         link_count,
         blocks_model,
-        &raw_source,
+        &fingerprint.raw_source,
     );
 }
 
