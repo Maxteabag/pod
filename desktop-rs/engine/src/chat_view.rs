@@ -170,6 +170,11 @@ impl Engine {
     /// `/server-info` answered.
     pub(crate) fn chat_view_server_info(&mut self, info: &Object) {
         self.conversation_view_grows(info);
+        let branches = has(info, "conversation_branches");
+        if self.branches.offered != branches {
+            self.branches.offered = branches;
+            self.changes.push(Change::Preferences);
+        }
         let (feature, fork) = (has(info, chat_view::FEATURE), has(info, chat_view::FORK_FEATURE));
         if feature != self.chat_view.feature || fork != self.chat_view.fork {
             let gained = feature && !self.chat_view.feature;

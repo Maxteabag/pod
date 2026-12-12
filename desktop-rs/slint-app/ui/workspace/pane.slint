@@ -12,6 +12,7 @@ import { HostDownCard, HostDownPanel, HostDownBridge } from "../host_down.slint"
 import { ArtifactPanelBridge, ArtifactSidePanel } from "../artifact_panel.slint";
 import { DraftMirror, ChatChoice, ChatMenu, ChatMenuItem, PaneView, SplitView, WorkspaceTab } from "models.slint";
 import { InstantCanvas } from "instant_canvas.slint";
+import { BranchStrip } from "branch_strip.slint";
 import { PaneHeader } from "pane_header.slint";
 
 
@@ -36,7 +37,8 @@ export component Pane inherits Rectangle {
     property <length> pane-top: Look.keyboard-focus ? Frame.top : 0px;
     property <length> pane-side: Look.keyboard-focus ? Frame.side : 0px;
     property <length> pane-bottom: Look.keyboard-focus ? Frame.bottom : 0px;
-    property <length> header-height: (root.agent-header ? Look.header-height : 0px) + root.down-height;
+    property <length> branch-height: root.agent-header && root.pane.branches-offered ? 32px : 0px;
+    property <length> header-height: (root.agent-header ? Look.header-height : 0px) + root.down-height + root.branch-height;
     // The Host-down panel under the header (and its gap).
     property <length> down-height: root.pane.down-shown && !HostDownBridge.device-offline ? down-card.preferred-height + 12px : 0px;
     pure function join-info(a: string, b: string) -> string {
@@ -414,6 +416,8 @@ export component Pane inherits Rectangle {
             width: parent.width - 2 * root.pane-side;
             height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
             rows: root.pane.messages;
+            branches-offered: root.pane.branches-offered && !root.pane.fork-pending;
+            fork-from(id) => { ChatMenu.fork-from(root.pane.id, id); }
             pane-id: root.pane.id;
             backend: root.pane.backend;
             pane-shown: root.pane.shown;
@@ -542,11 +546,18 @@ export component Pane inherits Rectangle {
             x: root.pane-side;
             y: root.pane-top;
             width: parent.width - 2 * root.pane-side;
-            height: root.header-height - root.down-height;
+            height: Look.header-height;
             background: root.background;
             pane: root.pane;
             header-info: root.header-info;
             toggle-sidebar => { root.toggle-sidebar(); }
+          }
+          if root.branch-height > 0px: BranchStrip {
+            x: root.pane-side;
+            y: root.pane-top + Look.header-height;
+            width: parent.width - 2 * root.pane-side;
+            height: root.branch-height;
+            pane: root.pane;
           }
           // The find bar, at the top right of the chat (under its header).
           if FindBridge.open && FindBridge.pane == root.pane.id: FindBar {

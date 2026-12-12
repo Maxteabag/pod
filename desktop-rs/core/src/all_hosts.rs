@@ -89,6 +89,9 @@ pub fn merge(hosts: &[HostRoster], badges: bool) -> Vec<Agent> {
                 if !agent.agent_id.is_empty() {
                     agent.agent_id = qualify(host.server_id, &agent.agent_id);
                 }
+                if let Some(source) = &mut agent.branch_from {
+                    source.agent_id = qualify(host.server_id, &source.agent_id);
+                }
                 if !agent.parent_agent_id.is_empty() {
                     agent.parent_agent_id = qualify(host.server_id, &agent.parent_agent_id);
                 }

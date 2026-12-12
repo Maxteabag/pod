@@ -34,6 +34,30 @@ impl App {
 
     pub(super) fn header(&self, engine: &Engine, view: &mut PaneView, session: &str) {
         let agent = engine.roster().find(session);
+        view.branches_offered = engine.branches_offered(session);
+        view.fork_pending = engine.branch_pending(session);
+        view.view_switch = engine.chat_view_offered(session);
+        view.view_name = clarp_core::chat_view::label(engine.chat_view(session)).into();
+        view.replies_only = engine.chat_view_conversation(session);
+        let mut links = Vec::new();
+        view.branch_detached = agent.is_some_and(|a| a.branch_from.is_some());
+        if view.branches_offered {
+            let source = agent.and_then(|a| a.branch_from.as_ref());
+            for relative in engine.roster().branch_links(session) {
+                let parent = source.is_some_and(|s| s.refers_to(relative));
+                if parent { view.branch_detached = false; }
+                let name = clarp_core::protocol::display_name(relative);
+                let label = if parent {
+                    // i18n: branch link to the original agent
+                    clarp_core::tr!("Forked from {}", name)
+                } else {
+                    // i18n: branch link to an independent chat
+                    clarp_core::tr!("Fork → {}", name)
+                };
+                links.push(crate::ChatChoice { label: label.into(), value: relative.session.as_str().into(), current: parent });
+            }
+        }
+        crate::model_sync::sync_nested_model_rc(&mut view.branch_links, links);
         view.name = if session.is_empty() { SharedString::new() } else { engine.chat_name(session).into() };
         // The header's avatar without its portrait (`header_portrait`).
         view.initial = crate::view::initial(&view.name);

@@ -1,0 +1,123 @@
+import { Palette, Look } from "../theme.slint";
+import { TipButton } from "../composer.slint";
+import { PaneView, ChatMenu } from "models.slint";
+
+// i18n-screen: chat
+// The view control changes detail in place. Only the fork action makes a new chat.
+export component BranchStrip inherits Rectangle {
+    in property <PaneView> pane;
+    property <int> index;
+    property <int> at: root.index < root.pane.branch-links.length ? root.index : 0;
+    property <bool> linked: root.pane.branch-links.length > 0;
+    property <bool> lineage: root.linked || root.pane.branch-detached;
+    property <bool> narrow: self.width < 470px;
+    property <string> session: root.pane.session;
+    changed session => { root.index = 0; }
+    background: Palette.raised.with-alpha(0.42);
+    Rectangle { y: parent.height - 1px; height: 1px; background: Palette.border.with-alpha(0.7); }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 5px;
+        if root.pane.view-switch && (!root.lineage || !root.narrow): Rectangle {
+            height: 24px;
+            width: Math.min(128px, view-name.preferred-width + 26px);
+            border-radius: 6px;
+            background: change.has-hover ? Palette.hover : Palette.control;
+            accessible-role: button;
+            accessible-id: "chat-detail:" + root.pane.id;
+            // i18n: switches the same chat between replies and detailed work
+            accessible-label: root.pane.replies-only ? @tr("Show Session with tool activity") : @tr("Show Conversation with replies");
+            accessible-action-default => { ChatMenu.toggle-detail(root.pane.id); }
+            view-name := Text {
+                x: 8px;
+                width: parent.width - 22px;
+                text: root.pane.view-name;
+                color: Palette.chrome-text;
+                font-size: 12 * Look.unit;
+                font-weight: 550;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Image { source: @image-url("../icons/chevron-down.svg"); x: parent.width - 16px; width: 12px; height: 12px; colorize: Palette.muted; }
+            change := TouchArea { mouse-cursor: pointer; clicked => { ChatMenu.toggle-detail(root.pane.id); } }
+        }
+        if root.linked: Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            border-radius: 6px;
+            background: jump.has-hover ? Palette.hover : transparent;
+            accessible-role: button;
+            accessible-id: "branch-jump:" + root.pane.id;
+            accessible-label: label.text;
+            accessible-action-default => { ChatMenu.follow-branch(root.pane.id, root.pane.branch-links[root.at].value, false); }
+            label := Text {
+                x: 4px;
+                width: parent.width - 8px;
+                text: root.pane.branch-links[root.at].label;
+                font-size: 12 * Look.unit;
+                color: Palette.accent;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            jump := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { ChatMenu.follow-branch(root.pane.id, root.pane.branch-links[root.at].value, false); }
+            }
+        }
+        if !root.linked: Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            // i18n: a fork still holds its copy after the source was removed or changed
+            text: root.pane.branch-detached ? @tr("Fork · Source unavailable") : root.narrow ? ""
+                // i18n: difference between two views of the same chat
+                : root.pane.replies-only ? @tr("Replies and progress") : @tr("Messages and tool activity");
+            color: Palette.muted;
+            font-size: 11 * Look.unit;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.pane.branch-links.length > 1: TipButton {
+            width: self.captioned-width;
+            height: 25px;
+            icon: @image-url("../icons/chevron-right.svg");
+            caption: (root.at + 1) + "/" + root.pane.branch-links.length;
+            // i18n: cycle through related chats
+            label: @tr("Next related chat");
+            tip: self.label;
+            tip-below: true;
+            clicked => { root.index = Math.mod(root.at + 1, root.pane.branch-links.length); }
+        }
+        if root.linked: TipButton {
+            width: self.captioned-width;
+            height: 25px;
+            icon: @image-url("../icons/compare.svg");
+            // i18n: open a related conversation in an adjacent pane
+            label: @tr("Compare side by side");
+            // i18n: shorter version of compare side by side
+            caption: root.narrow ? "" : @tr("Compare");
+            tint: Palette.chrome-text;
+            accessible-id: "branch-compare:" + root.pane.id;
+            tip: self.label;
+            tip-below: true;
+            clicked => { ChatMenu.follow-branch(root.pane.id, root.pane.branch-links[root.at].value, true); }
+        }
+        TipButton {
+            width: self.captioned-width;
+            height: 25px;
+            icon: @image-url("../icons/branch.svg");
+            // i18n: create a separate idle conversation through the latest stored message
+            label: @tr("Fork from here");
+            // i18n: current chat's pending fork
+            caption: root.pane.fork-pending ? @tr("Forking…") : root.narrow && root.lineage ? "" : self.label;
+            tint: Palette.accent;
+            enabled: !root.pane.fork-pending;
+            accessible-id: "fork-chat:" + root.pane.id;
+            // i18n: what is copied and what is shared
+            tip: @tr("New chat · recent text · same folder");
+            tip-below: true;
+            clicked => { ChatMenu.fork-from(root.pane.id, ""); }
+        }
+    }
+}

@@ -34,6 +34,8 @@ export component Transcript inherits FocusScope {
     // far down the chat each row starts (one more: the chat's whole height).
     in property <string> pane-id;
     in property <string> backend;
+    in property <bool> branches-offered;
+    callback fork-from(string);
     in property <bool> pane-shown: true;
     in property <[MeasureRow]> measure;
     in property <[float]> before;
@@ -143,6 +145,8 @@ export component Transcript inherits FocusScope {
         vertical-scrollbar-policy: always-off;
         for row[index] in root.rows: TranscriptRow {
             message: row;
+            branches-offered: root.branches-offered;
+            fork-from(id) => { root.fork-from(id); }
             pane-id: root.pane-id;
             backend: root.backend;
             marked: row.id == root.marked;
