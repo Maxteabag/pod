@@ -20,6 +20,8 @@ use crate::{AppWindow, PlaybackBridge};
 
 mod checkpoints;
 mod controls;
+mod waveform;
+pub(crate) use waveform::from_download as audio_downloaded;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -64,6 +66,7 @@ struct Playing {
     video: Option<mpv::Player>,
     state: mpv::State,
     drag: Option<controls::Drag>,
+    waveform: waveform::Request,
     rate: f64,
     /// Last position flushed to disk for this video (seconds).
     last_persisted_pos: f64,
@@ -195,6 +198,7 @@ pub fn open(app: &crate::App, request: Request) {
         length,
         video: None,
         drag: None,
+        waveform: Default::default(),
         rate: 1.0,
         state: mpv::State { paused: true, speed: 1.0, volume: 100.0, position: resume_at.unwrap_or(0.0), ..mpv::State::default() },
         last_persisted_pos: resume_at.unwrap_or(0.0),
@@ -293,6 +297,8 @@ pub fn close() {
         bridge.set_fullscreen(false);
         bridge.set_kind(SharedString::new());
         bridge.set_has_rate(false);
+        bridge.set_waveform(slint::Image::default());
+        bridge.set_has_waveform(false);
         bridge.set_frame(slint::Image::default());
         bridge.set_has_frame(false);
         bridge.set_playing(false);
@@ -533,6 +539,7 @@ fn take_state(generation: u64, state: mpv::State) {
         let playing = now.as_mut().filter(|p| p.generation == generation)?;
         let was_paused = playing.state.paused;
         playing.state = state.clone();
+        waveform::on_state(playing);
         let duration = if state.duration > 0.0 { state.duration } else { playing.length };
         if playing.kind == Kind::Video && state.loaded && !state.seeking && playing.drag.is_none() {
             if state.ended {

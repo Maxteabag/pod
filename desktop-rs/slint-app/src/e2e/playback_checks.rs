@@ -260,6 +260,8 @@ pub fn playback_check(out: String, audio: bool) {
             if b.get_position() < 1.0 {
                 return elapsed > Duration::from_secs(6) && { check(false, &format!("the audio moves on: at {}", b.get_position())); true };
             }
+            if !b.get_has_waveform() && elapsed < Duration::from_secs(4) { return false; }
+            check(b.get_has_waveform(), "the decoded waveform appears under the audio scrubber");
             shot(&o5, "playback-4-audio");
             check(!key(window, "f"), "audio has no fullscreen");
             key(window, " ");
@@ -273,6 +275,7 @@ pub fn playback_check(out: String, audio: bool) {
             playback::close();
             let left = crate::platform::audio::with(|audio| audio.media().is_some()).unwrap_or(false);
             check(!left && !playback::active(), "closing stops the audio");
+            check(!b.get_has_waveform(), "closing also releases the audio waveform");
             true
         })),
     ];

@@ -237,7 +237,7 @@ pub enum Update {
 
 mod backing;
 mod cache;
-pub(crate) use cache::retire_media;
+pub(crate) use cache::{resident_clip, retire_media};
 mod stream;
 #[cfg(test)]
 mod tests;

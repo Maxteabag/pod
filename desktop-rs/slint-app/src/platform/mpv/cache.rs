@@ -101,6 +101,22 @@ impl SlabCache {
         Self { files: HashMap::new(), total_bytes: 0, max_bytes, clock: 0 }
     }
 
+    pub(super) fn clip(&self, scope: &Scope, limit: usize) -> Option<Vec<Arc<Vec<u8>>>> {
+        let file = self.files.get(scope)?;
+        let total = file.total?;
+        if total > limit as u64 || total == 0 { return Some(Vec::new()); }
+        if file.tag.as_ref().is_some_and(|(_, expires)| *expires <= std::time::Instant::now()) {
+            return None;
+        }
+        let mut chunks = Vec::with_capacity(total.div_ceil(CHUNK) as usize);
+        for index in 0..total.div_ceil(CHUNK) {
+            let bytes = &file.slabs.get(&index)?.bytes;
+            if bytes.len() as u64 != (total - index * CHUNK).min(CHUNK) { return None; }
+            chunks.push(bytes.clone());
+        }
+        Some(chunks)
+    }
+
     pub(super) fn get(&mut self, scope: &Scope, slab: u64) -> Option<(Arc<Vec<u8>>, Option<u64>)> {
         if self.files.get(scope)?.tag.as_ref().is_some_and(|(_, expires)| *expires <= std::time::Instant::now()) {
             self.remove(scope);
@@ -195,6 +211,16 @@ impl SlabCache {
 pub(super) fn slab_cache() -> &'static Mutex<SlabCache> {
     static CACHE: OnceLock<Mutex<SlabCache>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(SlabCache::new(SLAB_CACHE_MAX_BYTES)))
+}
+
+/// Return an in-memory snapshot only when the entire file is already
+/// resident. None means a later state change can retry. An empty list marks
+/// an oversized clip. Looking at the waveform never changes eviction order.
+pub(crate) fn resident_clip(api: &ApiClient, base: &str, path: &str, limit: usize) -> Option<Vec<Arc<Vec<u8>>>> {
+    let scope = Scope::new(api, base, path);
+    let cache = slab_cache().try_lock().ok()?;
+    let chunks = cache.clip(&scope, limit)?;
+    (api.media_generation() == scope.generation).then_some(chunks)
 }
 
 /// An endpoint change ends the whole credential generation even if the next
