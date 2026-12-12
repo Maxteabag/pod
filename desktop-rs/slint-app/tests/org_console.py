@@ -142,12 +142,16 @@ class Fixture:
                                      role="member", groups=[], expires_at=1, status="revoked"))
             return 200, self.revocation(True)
         if path == "/v1/groups" and verb == "GET":
+            if (self.scratch / "deny").exists():
+                return 403, {}
             if self.mode == "legacy":
                 return 405, {}
+            if self.mode == "reload-failure" and self.calls[verb, path] == 1:
+                return 503, {}
             # This group has no members, spend or existing cap. Its name is not its slug.
             groups = [dict(slug="design", name="Design"), dict(slug="research", name="Research"),
                       dict(slug="upcoming", name="Future projects")]
-            if self.calls[verb, path] > 1:
+            if self.calls["PUT", "/v1/usage/budgets"]:
                 groups.insert(0, dict(slug="alpha", name="New project"))
             return 200, dict(org_id="team", revision=5, groups=groups)
         if path == "/v1/usage/summary?window=30d" and verb == "GET":
@@ -158,6 +162,8 @@ class Fixture:
                 for i, service in enumerate(("llm", "live_voice", "tts", "stt"))])
         if path == "/v1/usage/budgets":
             if verb == "GET":
+                if (self.scratch / "deny").exists():
+                    return 503, {}
                 return 200, dict(budgets=list(self.budgets.values()))
             assert verb == "PUT"
             assert body in [dict(group_slug=self.cap_group, monthly_usd=0, enforcement="hard"),
@@ -197,7 +203,7 @@ class Fixture:
         assert len(self.writes) == 8 and all(w[2] == "owner" for w in self.writes)
         assert not self.users["sky"]["active"] and self.users["sky"]["role"] == "group_admin"
         assert self.budgets["sky"]["monthly_usd"] == 3.5
-        assert self.calls["GET", "/v1/groups"] == 2
+        assert self.calls["GET", "/v1/groups"] == (3 if self.mode in ("settled", "reload-failure") else 2)
         assert self.budgets[self.cap_group]["monthly_usd"] == 0
         assert (self.scratch / "released").is_file()
         print("ok  authenticated mutations, no duplicate invite or unintended writes")

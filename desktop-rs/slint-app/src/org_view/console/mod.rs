@@ -21,6 +21,7 @@ struct Data {
     members: Vec<Member>,
     invites: Vec<Invitation>,
     budgets: Vec<Budget>,
+    groups: Vec<String>,
     usage: Vec<Usage>,
     targets: Vec<Target>,
     pending: Option<Operation>,
@@ -147,7 +148,12 @@ enum Operation {
 
 enum Reply {
     Members(Vec<Member>, Vec<Invitation>),
-    Spending(Vec<Member>, Vec<Budget>, Vec<Usage>),
+    Spending {
+        members: Vec<Member>,
+        budgets: Vec<Budget>,
+        groups: Option<Vec<String>>,
+        usage: Vec<Usage>,
+    },
     Created(OrgInviteCreated, String),
     Revoked(String),
     Changed(Member),
@@ -175,8 +181,25 @@ impl Operation {
                 if matches!(self, Self::Members) {
                     Ok(Reply::Members(members, client.invitations().await?))
                 } else {
-                    let caps = client.budgets().await?;
-                    Ok(Reply::Spending(members, caps, client.usage().await?))
+                    let (budgets, groups, usage) = futures_util::future::join3(
+                        client.budgets(),
+                        client.group_slugs(&cfg.org_id),
+                        client.usage(),
+                    )
+                    .await;
+                    // A concurrent read failure must not mask a revoked session.
+                    if matches!(budgets, Err(Failure::Denied))
+                        || matches!(groups, Err(Failure::Denied))
+                        || matches!(usage, Err(Failure::Denied))
+                    {
+                        return Err(Failure::Denied);
+                    }
+                    Ok(Reply::Spending {
+                        members,
+                        budgets: budgets?,
+                        groups: groups.ok(),
+                        usage: usage?,
+                    })
                 }
             }
             Self::Create(invite) => {
@@ -329,10 +352,20 @@ fn apply(w: &AppWindow, reply: Reply) -> bool {
             }
             rows::people(w);
         }
-        Reply::Spending(members, caps, usage) => {
+        Reply::Spending {
+            members,
+            budgets,
+            groups,
+            usage,
+        } => {
+            if groups.is_none() {
+                // i18n: Usage and budgets, directory unavailable but usage and caps are still visible
+                c.set_error(tr!("Some groups may be missing. Reload to try again.").into());
+            }
             DATA.with_borrow_mut(|d| {
                 d.members = members;
-                d.budgets = caps;
+                d.budgets = budgets;
+                d.groups = groups.unwrap_or_default();
                 d.usage = usage;
             });
             rows::spending(w);

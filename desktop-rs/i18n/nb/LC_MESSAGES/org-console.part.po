@@ -284,6 +284,10 @@ msgid "Soft limits warn. Hard limits stop usage. Zero is a limit."
 msgstr ""
 "Veiledende grenser varsler. Absolutte grenser stopper bruken. Null er en grense."
 
+#. Usage and budgets, directory unavailable but usage and caps are still visible
+msgid "Some groups may be missing. Reload to try again."
+msgstr "Noen grupper kan mangle. Last inn på nytt for å prøve igjen."
+
 #. Usage and budgets, spent amount and monthly limit, both in US dollars
 msgid "Spent {0} of {1} USD"
 msgstr "Brukt {0} av {1} USD"

@@ -86,12 +86,40 @@ impl OrgHttpClient {
 
     async fn console_response(&self, req: OrgApiRequest, expected: u16) -> Result<Value> {
         let (status, _, text) = self.send_raw(req).await.map_err(|_| Failure::Unavailable)?;
+        Self::console_body(status, &text, expected)
+    }
+
+    fn console_body(status: u16, text: &str, expected: u16) -> Result<Value> {
         match status {
             401 | 403 => Err(Failure::Denied),
             s if s != expected => Err(Failure::Unavailable),
             204 => Ok(Value::Null),
-            _ => serde_json::from_str(&text).map_err(|_| Failure::Invalid),
+            _ => serde_json::from_str(text).map_err(|_| Failure::Invalid),
         }
+    }
+
+    /// Older servers only accept POST here. Their existing group choices
+    /// still come from membership, spending and saved budgets.
+    pub async fn group_slugs(&self, org_id: &str) -> Result<Vec<String>> {
+        if org_id.is_empty() {
+            return Ok(Vec::new());
+        }
+        let req = self
+            .api
+            .console_request("GET", "/v1/groups", None, None)
+            .ok_or(Failure::Invalid)?;
+        let (status, _, text) = self.send_raw(req).await.map_err(|_| Failure::Unavailable)?;
+        if matches!(status, 404 | 405) {
+            return Ok(Vec::new());
+        }
+        let response = Self::console_body(status, &text, 200)?;
+        if response["org_id"].as_str() != Some(org_id) {
+            return Err(Failure::Denied);
+        }
+        rows(response, "groups", |group| {
+            let slug = group["slug"].as_str()?;
+            (!slug.is_empty() && slug.trim() == slug).then(|| slug.to_owned())
+        })
     }
 
     pub async fn members(&self) -> Result<Vec<Member>> {
