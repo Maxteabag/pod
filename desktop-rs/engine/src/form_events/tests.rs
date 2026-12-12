@@ -835,23 +835,35 @@ fn recovery_finishing_during_reopen_cannot_discard_or_duplicate_a_writer() {
 
 #[test]
 fn cold_open_and_recovery_join_one_writer() {
+    for layout in 0..3 {
+        check_shared_writer(layout);
+    }
+}
+
+fn check_shared_writer(layout: usize) {
     let root = Scratch::new();
     let origin = format!("a|{A}");
     let version = json!(3);
-    let key = journal::locations(&origin, &journal::hash(FORM, &version))[0].clone();
+    let form = journal::hash(FORM, &version);
+    let key = journal::locations(&origin, &form)[layout].clone();
     EventLog::open(&root.0.join(&key), FORM, &version)
         .unwrap()
         .enqueue(&json!({"from":"previous run"}), FIRST, &origin, 1)
         .unwrap();
+    let scan = journal::candidates(&root.0, &origin);
+    assert!(scan.complete);
+    assert_eq!(scan.keys, [key.clone()]);
+    let page_key = journal::location(&root.0, &origin, &form).unwrap();
+    assert_eq!(page_key, key);
     let owner = shared(root.0.clone(), &origin);
     let both = std::sync::Barrier::new(2);
     let (recovery, page) = std::thread::scope(|threads| {
         let worker = threads.spawn(|| {
             both.wait();
-            FormEvents::open(&owner, &key, None).unwrap()
+            FormEvents::open(&owner, &scan.keys[0], None).unwrap()
         });
         both.wait();
-        let page = FormEvents::open(&owner, &key, Some((FORM, &version))).unwrap();
+        let page = FormEvents::open(&owner, &page_key, Some((FORM, &version))).unwrap();
         (worker.join().unwrap(), page)
     });
     assert!(Arc::ptr_eq(&recovery, &page));
