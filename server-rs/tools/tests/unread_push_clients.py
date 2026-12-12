@@ -132,10 +132,13 @@ class PairedRelay:
         clears = [item for item in rows if item["payload"].get("kind") == "read"]
         check(len(alerts), len(set(alerts)), "unique signed alerts")
         check((len(alerts), len(clears)), (5, 4), "five alerts and four clears")
+        sync = sum(item["payload"].get("kind") == "sync" for item in rows)
+        check(len(rows), len(alerts)+len(clears)+sync, "unclassified signed push")
         self.channel.sendall(b"close\n")
         check(self.process.wait(timeout=30), 0, "Worker fixture exit")
         emit("signed-mobile", frames=len(rows), distinct_alerts=len(alerts), cleared=len(clears),
-             ephemeral_install=True, duplicates=0)
+             ephemeral_install=True, duplicates=0, sync_hints=sync)
+        return len(rows)
 
 
 def signed_clients(binary, desktop, mobile, worker):

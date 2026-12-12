@@ -133,11 +133,11 @@ def exercise(stage, adb, shell, out):
             paired_engine(Path("/binlab/desktop"), host, relay, relay.target, keys, Path("/runner/mobile"))
             check(bridge.reads, [], "the Android list cannot acknowledge a conversation")
             check(len(fcm.calls.events), 9, "one Android submission for each signed frame")
-        relay.finish()
+        signed = relay.finish()
         emit(
             "joined-complete",
-            apple_frames=9,
-            android_frames=9,
+            apple_frames=signed,
+            android_frames=len(fcm.calls.events),
             offline_snapshot=True,
             late_replays=4,
             replacement_unread=1,
