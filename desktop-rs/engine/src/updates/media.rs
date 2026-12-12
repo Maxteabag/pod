@@ -63,10 +63,10 @@ impl Engine {
         if !std::ptr::eq(owner, self.form_owner(id)?) || owner.artifact_gone(id) {
             return None;
         }
-        owner.media_revision(session, row)
+        owner.media_card_revision(session, row)
     }
 
-    fn media_revision(&self, session: &str, row: &Value) -> Option<String> {
+    fn media_card_revision(&self, session: &str, row: &Value) -> Option<String> {
         let local = all_hosts::split(session).map_or(session, |(_, local)| local);
         let agent = &self.roster.find(local)?.agent_id;
         let id = row["artifact_id"].as_str().filter(|id| !id.is_empty())?;
@@ -158,7 +158,7 @@ impl Engine {
     fn matches_media(&self, card: &MediaCard, row: &Value) -> bool {
         let local = all_hosts::split(&card.session).map_or(card.session.as_str(), |(_, local)| local);
         row["session"] == local && row["artifact_id"] == card.id
-            && self.media_revision(&card.session, row).as_ref() == Some(&card.key)
+            && self.media_card_revision(&card.session, row).as_ref() == Some(&card.key)
     }
 
     fn revoke_media(&mut self) {
