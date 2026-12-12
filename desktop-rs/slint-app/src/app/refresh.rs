@@ -209,7 +209,7 @@ impl App {
             if chats_changed {
                 perf::rebuilt(
                     started,
-                    format!("{} rows; {}", self.chats.row_count(), change_names(changes)),
+                    || format!("{} rows; {}", self.chats.row_count(), change_names(changes)),
                 );
                 self.startup_milestones();
             }

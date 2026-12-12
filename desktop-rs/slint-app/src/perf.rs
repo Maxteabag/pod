@@ -60,20 +60,34 @@ pub fn stats() -> Stats {
     STATS.with(|s| s.borrow().clone())
 }
 
-pub fn rebuilt(started: Instant, what: String) {
-    let event = Event { at: now(), took: started.elapsed(), what };
-    if logging() {
-        eprintln!("perf: rebuild {:.2} ms at {} ms ({})", ms(event.took), event.at.as_millis(), event.what);
+// Only the headless checks read the event history. In a long-lived window,
+// even a short label per wake would grow for the life of the process.
+fn record(
+    started: Instant,
+    kind: &str,
+    what: impl FnOnce() -> String,
+    history: fn(&mut Stats) -> &mut Vec<Event>,
+) {
+    let log = logging();
+    if !log && !cfg!(feature = "e2e") {
+        return;
     }
-    STATS.with(|s| s.borrow_mut().rebuilds.push(event));
+    let what = what();
+    let event = Event { at: now(), took: started.elapsed(), what };
+    if log {
+        eprintln!("perf: {kind} {:.2} ms at {} ms ({})", ms(event.took), event.at.as_millis(), event.what);
+    }
+    if cfg!(feature = "e2e") {
+        STATS.with(|s| history(&mut s.borrow_mut()).push(event));
+    }
 }
 
-pub fn woke(started: Instant, what: String) {
-    let event = Event { at: now(), took: started.elapsed(), what };
-    if logging() {
-        eprintln!("perf: wake {:.2} ms at {} ms ({})", ms(event.took), event.at.as_millis(), event.what);
-    }
-    STATS.with(|s| s.borrow_mut().wakes.push(event));
+pub fn rebuilt(started: Instant, what: impl FnOnce() -> String) {
+    record(started, "rebuild", what, |s| &mut s.rebuilds);
+}
+
+pub fn woke(started: Instant, what: impl FnOnce() -> String) {
+    record(started, "wake", what, |s| &mut s.wakes);
 }
 
 /// A headless frame drawn since `started`, repainting `rects`, `dirty` of
@@ -210,6 +224,25 @@ impl Laps {
 #[cfg(test)]
 mod tests {
     use super::{FrameSummary, summarize};
+
+    #[test]
+    fn only_checks_retain_history_and_only_observers_format_labels() {
+        let before = super::stats();
+        let mut labels = 0;
+        for _ in 0..128 {
+            let mut label = || {
+                labels += 1;
+                "Conversation".to_owned()
+            };
+            super::woke(std::time::Instant::now(), &mut label);
+            super::rebuilt(std::time::Instant::now(), label);
+        }
+        let after = super::stats();
+        let retained = if cfg!(feature = "e2e") { 128 } else { 0 };
+        assert_eq!(after.wakes.len() - before.wakes.len(), retained);
+        assert_eq!(after.rebuilds.len() - before.rebuilds.len(), retained);
+        assert_eq!(labels, if super::logging() { 256 } else { retained * 2 });
+    }
 
     #[test]
     fn frame_summary_reads_mean_p95_and_longest() {
