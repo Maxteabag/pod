@@ -76,6 +76,8 @@ export global RowMenu {
 // A compact single-row segmented filter pill for the sidebar triage bar.
 export component ScopePill inherits Button {
     in property <string> label;
+    // Preserve the complete spoken name even at widths that switch to a glyph.
+    in property <string> full-label: root.label;
     in property <image> icon;
     property <bool> icon-only: self.width < measured.preferred-width + Grid.u5;
     measured := ChromeLabel {
@@ -96,7 +98,7 @@ export component ScopePill inherits Button {
     subtle: true;
     hovered: touch.has-hover;
     down: touch.pressed;
-    accessible-label: root.words;
+    accessible-label: root.count > 0 ? root.full-label + " " + root.count : root.full-label;
     accessible-checked: root.on;
     accessible-action-default => { root.clicked(); }
     if root.icon-only: Image {
@@ -123,79 +125,6 @@ export component ScopePill inherits Button {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-// Reserve the measured width of each translated label and its count.
-// At larger sizes, wrap in reading order before a button becomes just "…".
-export component ScopeBar inherits Rectangle {
-    in property <string> scope;
-    in property <int> working;
-    in property <int> needs;
-    in property <int> snoozed;
-    callback choose(string);
-    min-width: 0px;
-    clip: true;
-    border-radius: Look.keyboard-focus ? 4px : 9px;
-    background: Palette.sunken;
-    border-width: 1px;
-    border-color: Palette.rule;
-    accessible-role: AccessibleRole.list;
-    accessible-id: "explorer-scopes";
-    property <length> available: Math.max(0px, self.width - 4px);
-    property <length> first: all-pill.fit-width + 2px + working-pill.fit-width;
-    property <length> second: needs-pill.fit-width + 2px + snoozed-pill.fit-width;
-    property <bool> split: self.first + 2px + self.second > self.available;
-    property <bool> stacked: Math.max(self.first, self.second) > self.available;
-    property <length> first-bottom: Math.max(all-pill.y + all-pill.height, working-pill.y + working-pill.height);
-    height: Math.max(self.first-bottom, Math.max(needs-pill.y + needs-pill.height, snoozed-pill.y + snoozed-pill.height)) + 2px;
-    pure function fitted(natural: length, pair: length) -> length {
-        root.stacked ? root.available : natural + (root.split
-            ? (root.available - pair) / 2
-            : (root.available - root.first - root.second - 2px) / 4)
-    }
-    all-pill := ScopePill {
-        x: 2px;
-        y: 2px;
-        width: root.fitted(self.fit-width, root.first);
-        accessible-id: "scope-all";
-        // i18n: chat list, filter showing every chat
-        label: @tr("All");
-        on: root.scope == "all";
-        clicked => { root.choose("all"); }
-    }
-    working-pill := ScopePill {
-        x: root.stacked ? 2px : all-pill.x + all-pill.width + 2px;
-        y: root.stacked ? all-pill.y + all-pill.height + 2px : 2px;
-        width: root.fitted(self.fit-width, root.first);
-        accessible-id: "scope-working";
-        // i18n: chat list, filter for busy agents
-        label: @tr("Working");
-        count: root.working;
-        on: root.scope == "working";
-        clicked => { root.choose("working"); }
-    }
-    needs-pill := ScopePill {
-        x: root.split ? 2px : working-pill.x + working-pill.width + 2px;
-        y: root.split ? root.first-bottom + 2px : 2px;
-        width: root.fitted(self.fit-width, root.second);
-        accessible-id: "scope-needs-you";
-        // i18n: chat list, filter for chats waiting for the user's attention
-        label: @tr("Needs you");
-        count: root.needs;
-        on: root.scope == "needs-you";
-        clicked => { root.choose("needs-you"); }
-    }
-    snoozed-pill := ScopePill {
-        x: root.stacked ? 2px : needs-pill.x + needs-pill.width + 2px;
-        y: root.stacked ? needs-pill.y + needs-pill.height + 2px : needs-pill.y;
-        width: root.fitted(self.fit-width, root.second);
-        accessible-id: "scope-snoozed";
-        // i18n: chat list, filter for chats set aside for later
-        label: @tr("Snoozed");
-        count: root.snoozed;
-        on: root.scope == "snoozed";
-        clicked => { root.choose("snoozed"); }
-    }
-}
-
 // One entry row ("Agent conversations", "Archived") that swaps the list.
 export component ListSwitch inherits SelectableRow {
     in property <string> glyph;
@@ -205,7 +134,13 @@ export component ListSwitch inherits SelectableRow {
     callback clicked();
     min-width: 0px;
     clip: true;
-    height: Design.row-height;
+    height: Math.max(Design.row-height, ChromeText.body * 1.6 + Grid.u4);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.unread > 0
+        // i18n: sidebar, how many agent conversations have unseen messages
+        ? @tr("{n} unread conversation" | "{n} unread conversations" % root.unread) : "";
+    accessible-action-default => { root.clicked(); }
     down: touch.pressed;
     hovered: touch.has-hover;
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
@@ -216,12 +151,19 @@ export component ListSwitch inherits SelectableRow {
         spacing: Space.room;
         Text { font-size: ChromeText.body; text: root.glyph; color: Palette.muted; vertical-alignment: center; }
         Text { font-size: ChromeText.body; text: root.label; color: Palette.chrome-text; vertical-alignment: center; min-width: 0px; horizontal-stretch: 1; overflow: elide; }
-        if root.unread > 0: Rectangle {
-            width: Grid.u10;
-            height: Grid.u9;
+        if root.unread > 0: Badge {
+            width: Math.max(Grid.u10, unread-value.preferred-width + Grid.u4);
+            height: Math.max(Grid.u9, unread-value.preferred-height + Grid.u1);
             y: (parent.height - self.height) / 2;
-            background: Palette.accent;
-            Text { text: root.unread; color: Palette.accent-text; font-size: ChromeText.note; }
+            tone: Palette.accent;
+            solid: true;
+            unread-value := Text {
+                text: root.unread;
+                color: Palette.accent-text;
+                font-size: ChromeText.note;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+            }
         }
         Text { text: root.count; color: Palette.faint; font-size: ChromeText.detail; vertical-alignment: center; }
     }
@@ -346,7 +288,7 @@ export component Row inherits SelectableRow {
                 // The attention queue: 1 is where Ctrl+J goes next.
                 if Look.show-attention-numbers && root.chat.queue > 0: Badge {
                     width: Math.max(Grid.u8, number.preferred-width + Grid.u4);
-                    height: Grid.u8;
+                    height: Math.max(Grid.u8, number.preferred-height + Grid.u1);
                     y: (parent.height - self.height) / 2;
                     tone: Palette.accent;
                     solid: root.chat.queue == 1;

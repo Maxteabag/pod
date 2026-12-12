@@ -235,9 +235,13 @@ pub(in crate::e2e) fn scroll_check(out: String) {
         // 7. The wheel reaches the true end and following resumes.
         ("wheel to the end", Box::new({
             let state = s();
-            move |_, _, _| {
+            move |_, _, elapsed| {
                 let mut st = state.borrow_mut();
                 if !until_still(&mut st, 150, || wheel(-300.0)) {
+                    if st.step.is_multiple_of(20) {
+                        let (_, rows) = last_row_visible();
+                        eprintln!("wheel return after {:?}, {} notches, offset {:.1}, {rows}", elapsed, st.step, st.offset);
+                    }
                     return false;
                 }
                 let (visible, numbers) = last_row_visible();
