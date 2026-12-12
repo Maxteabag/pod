@@ -637,6 +637,7 @@ def main():
     parser.add_argument("--multi-host", action="store_true", help="Pair one simulated phone to two Hosts")
     parser.add_argument("--queue-restart", action="store_true", help="Restart behind a held decision push")
     parser.add_argument("--fcm", action="store_true", help="Compare APNs and FCM delivery and recovery")
+    parser.add_argument("--worker", type=Path, help="Local push Worker fixture with --mobile")
     parser.add_argument("--mobile", type=Path, help="Paired portable iOS peer, together with --desktop")
     parser.add_argument("--desktop", type=Path, help="Optional chat_cursor integration test binary")
     parser.add_argument("--reminders", action="store_true", help="Exercise real 180s hold across restart")
@@ -649,6 +650,8 @@ def main():
     require(Path("/.dockerenv").exists() and os.getuid() != 0, "unprivileged Docker fixture required")
     check({name for _, name in socket.if_nameindex()}, {"lo"}, "only loopback is permitted")
     require(os.statvfs("/").f_flag & os.ST_RDONLY, "fixture root must be read-only")
+    if args.worker:
+        require(args.mobile and args.worker == Path("/worker"), "expected an isolated Worker mount")
     if args.mobile:
         require(args.desktop and not (args.baseline or args.soak_until or args.rounds or args.reminders
                                       or args.provider_backoff), "paired mobile and desktop clients only")
@@ -681,6 +684,9 @@ def main():
 
 def run_once(args, binary):
     from unread_push_clients import exercise_coordination, paired_engine, stress, two_hosts
+    if args.worker:
+        from unread_push_clients import signed_clients
+        return signed_clients(binary, args.desktop.resolve(), args.mobile.resolve(), args.worker)
     if args.multi_host:
         return two_hosts(binary)
     if args.reminders:

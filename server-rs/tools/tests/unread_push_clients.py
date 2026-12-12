@@ -70,6 +70,86 @@ def stress(host, keys, relay, target, sessions, rounds, seed):
          accepted=relay.check_unique(), devices=len(replicas))
 
 
+class PairedRelay:
+    """Use the Worker with local D1, a signed install and an in-memory HTTP/2 peer."""
+    def __init__(self, worker, stack, timeout=90):
+        import socket
+        self.host = None
+        self.grants = {}
+        home = stack.enter_context(tempfile.TemporaryDirectory())
+        channel, child = socket.socketpair()
+        stack.enter_context(channel)
+        channel.settimeout(timeout)
+        self.reader = stack.enter_context(channel.makefile("rb"))
+        self.channel = channel
+        with child:
+            process = subprocess.Popen(
+                ["node", "--import", "tsx", "scripts/push-lab/paired-peer.mjs"],
+                cwd=worker, pass_fds=(child.fileno(),), stdin=subprocess.DEVNULL,
+                env={"HOME": home, "PATH": "/usr/local/bin:/usr/bin:/bin", "CI": "1",
+                     "WRANGLER_SEND_METRICS": "false", "POD_LAB_FD": str(child.fileno())})
+        stack.callback(process.wait, timeout=10)
+        stack.callback(process.kill)
+        self.process = process
+        config = self.receive()
+        self.server_port = config["port"]
+        require(type(self.server_port) is int and 0 < self.server_port < 65536, "fixture port")
+        self.target = config["grant"]
+        require(self.target.startswith("pg1."), "no signed lab grant")
+        self.grants[self.target] = "a"*64
+
+    def receive(self):
+        raw = self.reader.readline(1024*1024)
+        require(raw.endswith(b"\n"), "incomplete response from the isolated Worker")
+        return json.loads(raw)
+
+    def history(self):
+        self.channel.sendall(b"history\n")
+        rows = self.receive()
+        require(all(row["payload"]["server_instance_id"] == self.host for row in rows), "wrong push origin")
+        return rows
+
+    def match(self, grant, predicate):
+        require(grant == self.target, "wrong fixture phone")
+        deadline = time.monotonic()+45
+        while time.monotonic() < deadline:
+            for item in self.history():
+                if predicate(item["payload"]):
+                    return item["payload"]
+            time.sleep(.05)
+        raise AssertionError("signed frame never reached the in-memory peer")
+
+    def accepted_for(self, grant, key, value):
+        return self.match(grant, lambda payload: payload.get(key) == value)
+
+    def accepted_read(self, grant, receipt):
+        keys = ("session", "agent_id", "order_epoch", "read_through_seq")
+        return self.match(grant, lambda p: p.get("kind") == "read" and all(p.get(k) == receipt[k] for k in keys))
+
+    def finish(self):
+        rows = self.history()
+        alerts = [item["payload"]["notification_id"] for item in rows if item["pushType"] == "alert"]
+        clears = [item for item in rows if item["payload"].get("kind") == "read"]
+        check(len(alerts), len(set(alerts)), "unique signed alerts")
+        check((len(alerts), len(clears)), (5, 4), "five alerts and four clears")
+        self.channel.sendall(b"close\n")
+        check(self.process.wait(timeout=30), 0, "Worker fixture exit")
+        emit("signed-mobile", frames=len(rows), distinct_alerts=len(alerts), cleared=len(clears),
+             ephemeral_install=True, duplicates=0)
+
+
+def signed_clients(binary, desktop, mobile, worker):
+    from unread_push_loopback import launch
+    with contextlib.ExitStack() as stack:
+        root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        relay = PairedRelay(worker, stack)
+        with launch(binary, root, secrets.token_hex(24), relay) as host:
+            keys = [host.pair(name) for name in ("Desktop", "Phone", "Tablet")]
+            Client(host.port, keys[1]).register("a"*64, relay.target, "sandbox")
+            paired_engine(desktop, host, relay, relay.target, keys, mobile)
+        relay.finish()
+
+
 class PairedProcess:
     """Give a native peer only the disposable pairing via stdin. Log stage names only."""
     def __init__(self, stack, home, label, command):
