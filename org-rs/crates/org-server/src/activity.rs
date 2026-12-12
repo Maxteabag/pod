@@ -1,4 +1,5 @@
 //! Managed Hosts announce work. The Org never discovers work by polling its directory.
+mod edge;
 mod leases;
 mod probe;
 #[cfg(test)]
@@ -17,10 +18,11 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-/// The service owns both tasks. Shutdown cancels outstanding requests.
+/// The service owns the tasks. Shutdown cancels outstanding requests.
 /// Keep retirement work independent of the active-work probe schedule.
 pub async fn run(state: AppState) {
     tokio::select! {
+        () = edge::run(state.clone()) => (),
         () = leases::run(state.clone()) => (),
         () = crate::managed_hosts::retire::run(state) => (),
     }
@@ -31,12 +33,14 @@ pub(crate) fn initialize(state: &AppState) -> Result<(), ApiError> {
     // schema first, including hosts upgraded from prior versions.
     state.db.write(|conn| {
         conn.execute_batch(include_str!("activity/schema.sql"))?;
+        conn.execute_batch(include_str!("activity/edge/schema.sql"))?;
         crate::managed_hosts::retire::displaced(conn, &state.org_id)
     })
 }
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .merge(edge::router())
         .route("/v1/me/host/activity", post(report))
         .route("/v1/managed-hosts/{id}/wake", post(wake))
 }

@@ -40,6 +40,7 @@ use std::sync::Arc;
 /// Server-side hook configuration. Keep secrets out of Debug, SQL and client responses.
 #[derive(Clone, Default)]
 pub struct HostHooks {
+    pub wake: Option<String>,
     pub provision: Option<String>,
     pub private_ip: Option<String>,
     pub deprovision: Option<String>,
@@ -50,6 +51,7 @@ impl HostHooks {
     fn from_env() -> Self {
         let setting = |name| std::env::var(name).ok().filter(|s| !s.trim().is_empty());
         Self {
+            wake: setting("HOST_WAKE_URL"),
             provision: setting("HOST_PROVISIONER_URL"),
             private_ip: setting("HOST_PROVISIONER_PRIVATE_IP"),
             deprovision: setting("HOST_DEPROVISIONER_URL"),
@@ -66,6 +68,7 @@ pub struct AppState {
     pub signing_key: Arc<OrgSigningKey>,
     pub host_hooks: HostHooks,
     pub http_client: reqwest::Client,
+    pub edge_work: Arc<tokio::sync::Notify>,
     pub room_events: Arc<RoomEventHub>,
     /// Strictly `false` in production; enabled only in explicit local-mock tests.
     pub allow_loopback_outbound: bool,
@@ -175,6 +178,7 @@ impl AppState {
             signing_key,
             host_hooks: HostHooks::from_env(),
             http_client,
+            edge_work: Arc::new(tokio::sync::Notify::new()),
             room_events: Arc::new(RoomEventHub::new()),
             allow_loopback_outbound: false,
         };
