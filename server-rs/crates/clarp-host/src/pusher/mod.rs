@@ -215,6 +215,8 @@ pub struct Requested {
     pub escalated: bool,
     /// When it was handed over, by the Host's clock: a chat opened after it saw it.
     pub order: Order,
+    /// Original issue boundary when a restart assigned a new delivery order.
+    pub(crate) issued: Option<crate::fleet::chat_cursor::Stamp>,
 }
 
 /// A ring of an agent as it is now, and what happened to it: `ring` for the incoming call,

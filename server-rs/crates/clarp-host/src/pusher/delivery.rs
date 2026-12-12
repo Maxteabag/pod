@@ -259,11 +259,13 @@ fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> b
     if let Job::Request(asked) = job {
         // The pusher can be blocked by a different phone while the fleet
         // commits a read. Consult the published order before every send.
-        if directory
-            .cursors
-            .get(agent_id)
-            .is_some_and(|row| row.opened_since(asked.order))
-            || (record.bound() && asked.body_loc.is_none())
+        if directory.cursors.get(agent_id).is_some_and(|row| {
+            row.opened_since(asked.order)
+                || asked
+                    .issued
+                    .as_ref()
+                    .is_some_and(|issue| row.covers_issue(issue))
+        }) || (record.bound() && asked.body_loc.is_none())
         {
             return false;
         }

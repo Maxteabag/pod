@@ -36,7 +36,7 @@ pub(crate) struct Stored {
     message_revision: Option<u64>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Stamp {
     epoch: String,
     order: pusher::Order,
@@ -72,6 +72,10 @@ impl Stored {
         self.receipt
             .as_ref()
             .is_some_and(|receipt| receipt.epoch == pusher::order_epoch() && receipt.order >= order)
+    }
+
+    pub(crate) fn covers_issue(&self, issue: &Stamp) -> bool {
+        self.receipt.as_ref().is_some_and(|read| read.covers(issue))
     }
 }
 
