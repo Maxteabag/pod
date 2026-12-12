@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use super::{Stage, check, control, headless, posts, rows, run_stages, shot};
 use crate::{
-    ArtifactBridge, ArtifactPanelBridge, DashBand, DashBlockView, DashboardsBridge, NativeBridge,
+    AppWindow, ArtifactBridge, ArtifactPanelBridge, DashBand, DashBlockView, DashboardsBridge,
+    NativeBridge,
 };
 
 const ACTION: &str = "/artifacts/native-health/action";
