@@ -434,6 +434,7 @@ pub(super) fn books_match(kept: &[Weak<Books>], directory: &Directory) -> bool {
 /// exact caller privacy scope (`tagged::Caller`) for non-owner readers.
 #[derive(Default)]
 pub struct LibraryCache {
+    pub(super) details: Mutex<detail::DetailCache>,
     pub(super) artifacts: Mutex<Vec<CachedArtifactsEntry>>,
     pub(super) scoped_artifacts: Mutex<Vec<ScopedArtifactsEntry>>,
     pub(super) inbox: Mutex<Vec<CachedInboxEntry>>,

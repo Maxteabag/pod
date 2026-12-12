@@ -2,8 +2,8 @@
 
 mod mutations;
 
-pub(super) use mutations::{create_artifact, post_artifact};
 pub(crate) use mutations::{change, create, label_document, posted};
+pub(super) use mutations::{create_artifact, post_artifact};
 
 use super::*;
 
@@ -345,8 +345,14 @@ pub(super) async fn get_artifact(
         };
     }
     if let Some(artifact_id) = rest.strip_suffix("/html") {
-        return page_for_a_browser(&app, artifact_id.trim_matches('/'), &principal, presented)
-            .await;
+        return page_for_a_browser(
+            &app,
+            artifact_id.trim_matches('/'),
+            &principal,
+            presented,
+            &headers,
+        )
+        .await;
     }
     if let Some(artifact_id) = rest.strip_suffix("/revisions") {
         return revisions(&app, artifact_id.trim_matches('/'), &query).await;
@@ -354,8 +360,24 @@ pub(super) async fn get_artifact(
     if let Some(artifact_id) = rest.strip_suffix("/export") {
         return export(&app, artifact_id.trim_matches('/'), &principal, presented);
     }
-    let Some(mut row) = find(&app, rest) else {
-        return Err(refused(StatusCode::NOT_FOUND, "artifact not found"));
+    // Only this one representation is known here; any other is the artifact as it is.
+    let flat = query
+        .get("representation")
+        .is_some_and(|given| given == "flat-v1");
+    let mut row = match detail::Source::find(&app, rest) {
+        Some(source)
+            if source.large_static_body() && crate::edge::is_owner_reader(&principal, &headers) =>
+        {
+            let format = if flat {
+                detail::Format::Flat
+            } else {
+                detail::Format::Full
+            };
+            return source.open(&app, format, true).await;
+        }
+        Some(source) => source.row(app.clock.now_ms()),
+        None => find_janitor(&app, rest)
+            .ok_or_else(|| refused(StatusCode::NOT_FOUND, "artifact not found"))?,
     };
     hydrate_plan_row(&app, &mut row).await;
     // A render spec is read whole only by a client that can see it.
@@ -368,10 +390,6 @@ pub(super) async fn get_artifact(
         };
         return Ok(Json(json!({ "artifact": opened })).into_response());
     }
-    // Only this one representation is known here; any other is the artifact as it is.
-    let flat = query
-        .get("representation")
-        .is_some_and(|given| given == "flat-v1");
     let row = shown(
         &app,
         row,
@@ -441,6 +459,7 @@ pub(super) async fn page_for_a_browser(
     artifact_id: &str,
     principal: &Principal,
     presented: Presented,
+    headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
     let limited = matches!(
         principal,
@@ -462,42 +481,11 @@ pub(super) async fn page_for_a_browser(
             "send the credential in a header or cookie, not the URL",
         ));
     }
-    let artifact = {
-        let fleet = Fleet::of(app);
-        let held = fleet.holder(artifact_id, false);
-        held.and_then(|member| {
-            member
-                .agent
-                .view()
-                .books
-                .artifacts
-                .get(artifact_id)
-                .cloned()
-        })
-    };
-    let Some((artifact, page)) = artifact
-        .filter(|artifact| artifact.kind == "html_form")
-        .and_then(|artifact| artifact.page.clone().map(|page| (artifact, page)))
-    else {
-        return Err(refused(StatusCode::NOT_FOUND, "HTML artifact not found"));
-    };
-    let content = page_of(app, &page).await.unwrap_or_default();
-    let (body, policy) = reports::rendered(&artifact.payload, &content);
-    let mut response = (
-        [
-            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::REFERRER_POLICY, "no-referrer"),
-        ],
-        body,
-    )
-        .into_response();
-    if let Ok(policy) = HeaderValue::from_str(&policy) {
-        response
-            .headers_mut()
-            .insert(header::CONTENT_SECURITY_POLICY, policy);
-    }
-    Ok(response)
+    let source = detail::Source::find(app, artifact_id)
+        .filter(|s| s.artifact.kind == "html_form" && s.artifact.page.is_some())
+        .ok_or_else(|| refused(StatusCode::NOT_FOUND, "HTML artifact not found"))?;
+    let cacheable = source.large_static_body() && crate::edge::is_owner_reader(principal, headers);
+    source.open(app, detail::Format::Html, cacheable).await
 }
 
 /// `GET /artifacts/<id>/revisions`: what a report was, version by version, or one version
@@ -559,4 +547,3 @@ pub(crate) async fn report_history(
         }
     }
 }
-
