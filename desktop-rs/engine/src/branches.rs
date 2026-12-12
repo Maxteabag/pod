@@ -161,7 +161,6 @@ impl Engine {
             Some(created) => self.branches.waiting.push(created),
             None => self.branches.replies.push(Err(())),
         }
-        self.confirm_branches(self.snapshot_generation, false);
         // A lost response may still represent a created chat. Reconcile by
         // reading. Never repeat this write from a retry timer.
         self.force_snapshot();
@@ -172,17 +171,19 @@ impl Engine {
     /// agent owns that session now. Ignore snapshots sent before the POST.
     pub(crate) fn confirm_branches(&mut self, generation: u64, failed: bool) {
         for created in std::mem::take(&mut self.branches.waiting) {
-            let matches = self.roster.find(&created.session).is_some_and(|row| {
-                row.agent_id == created.agent_id
-                    && row.conversation_id == created.conversation_id
-                    && row.branch_from.as_ref() == Some(&created.pending.from)
-                    && !row.is_helper()
-                    && row.moved_to.is_empty()
-            });
-            if !matches && !failed && generation <= created.after_generation {
+            if generation <= created.after_generation && !failed {
                 self.branches.waiting.push(created);
                 continue;
             }
+            let matches = !failed
+                && self.roster.find(&created.session).is_some_and(|row| {
+                    row.agent_id == created.agent_id
+                        && row.conversation_id == created.conversation_id
+                        && row.branch_from.as_ref() == Some(&created.pending.from)
+                        && !row.is_helper()
+                        && !row.archived
+                        && row.moved_to.is_empty()
+                });
             self.changes
                 .push(Change::Composer(created.pending.session.clone()));
             self.branches

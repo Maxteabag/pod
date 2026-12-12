@@ -24,10 +24,22 @@ pub struct Picker {
     agent: String,
     conversation: String,
     tag: String,
+    confirmation: Option<(String, u64)>,
     pub active: String,
     pub choices: Vec<(String, String)>,
     pub status: String,
     pub ready: bool,
+}
+
+impl Picker {
+    fn switching(&self) -> bool {
+        self.tag.starts_with(WRITE) || self.confirmation.is_some()
+    }
+}
+
+fn unconfirmed() -> String {
+    // i18n: response uncertain or busy, do not repeat a switch
+    tr!("Switch unconfirmed. Reopen the list to check.")
 }
 
 fn path(session: &str) -> String {
@@ -71,9 +83,7 @@ impl Engine {
     pub fn read_saved_chats(&mut self, session: &str) {
         on_peer!(self.peer_mut(session), |e, s| e.read_saved_chats(s));
         if !self.history_offered(session)
-            || self
-                .saved_chats(session)
-                .is_some_and(|p| p.tag.starts_with(WRITE))
+            || self.saved_chats(session).is_some_and(Picker::switching)
         {
             return;
         }
@@ -82,7 +92,7 @@ impl Engine {
         };
         let tag = format!("{READ}{}", Uuid::new_v4());
         // Retain other pending mutations, never pages of old titles.
-        self.history.chats.retain(|_, p| p.tag.starts_with(WRITE));
+        self.history.chats.retain(|_, p| p.switching());
         self.history.chats.insert(
             session.into(),
             Picker {
@@ -166,19 +176,15 @@ impl Engine {
             return true;
         }
         if tag.starts_with(WRITE) {
-            if object.is_some_and(|o| {
-                json::boolean(o, "ok")
-                    && !json::string(o, "conversation_id").is_empty()
-                    && json::string(o, "conversation_id") != picker.conversation
-            }) {
-                // i18n: saved chat picker, the same agent now has the chosen conversation
-                picker.status = tr!("Conversation switched.");
-            } else {
-                // i18n: response uncertain or busy, do not repeat a switch
-                picker.status = tr!("Switch unconfirmed. Reopen the list to check.");
+            picker.confirmation = object
+                .filter(|o| json::boolean(o, "ok"))
+                .map(|o| json::string(o, "conversation_id"))
+                .filter(|id| !id.is_empty() && *id != picker.conversation)
+                .map(|id| (id, self.snapshot_generation));
+            if picker.confirmation.is_none() {
+                picker.status = unconfirmed();
             }
             picker.active.clear();
-            self.request_tail(&session, true);
             self.force_snapshot();
             return true;
         }
@@ -197,6 +203,10 @@ impl Engine {
         if json::string(object, "agent_id") != picker.agent
             || json::string(object, "session") != session
             || (!picker.conversation.is_empty() && picker.conversation != id)
+            || self
+                .roster
+                .find(&session)
+                .is_none_or(|row| row.conversation_id != id)
         {
             return true;
         }
@@ -217,5 +227,39 @@ impl Engine {
         picker.status.clear();
         picker.ready = true;
         true
+    }
+
+    /// A switch can race another device or a delayed snapshot. Only a
+    /// subsequent roster read can confirm the chat that is active now.
+    pub(crate) fn confirm_switches(&mut self, generation: u64, failed: bool) {
+        let mut reload = Vec::new();
+        for (session, picker) in &mut self.history.chats {
+            let Some((expected, sent)) = &picker.confirmation else {
+                continue;
+            };
+            if !failed && generation <= *sent {
+                continue;
+            }
+            let confirmed = !failed
+                && picker.server == self.server_id
+                && self.roster.find(session).is_some_and(|row| {
+                    !row.archived
+                        && row.moved_to.is_empty()
+                        && row.agent_id == picker.agent
+                        && row.conversation_id == *expected
+                });
+            if confirmed {
+                // i18n: saved chat picker, the same agent now has the chosen conversation
+                picker.status = tr!("Conversation switched.");
+                reload.push(session.clone());
+            } else {
+                picker.status = unconfirmed();
+            }
+            picker.confirmation = None;
+            self.changes.push(Change::Composer(session.clone()));
+        }
+        for session in reload {
+            self.request_tail(&session, true);
+        }
     }
 }

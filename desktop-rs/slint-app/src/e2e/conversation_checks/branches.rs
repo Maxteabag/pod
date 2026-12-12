@@ -1,0 +1,366 @@
+//! Message forks, saved conversations and the front desk in a busy fleet.
+use super::{SESSION, Stage, check, control, frame, has, posts, press, run_stages, shot, view};
+use serde_json::json;
+use slint::Model;
+use std::time::Duration;
+
+/// Headless desktop with a fixture Host. Exercise the actual accessible
+/// message control and the split, then jump back to the stored source row.
+pub fn branch_check(out: String) {
+    let (before, after, fleet) = (out.clone(), out.clone(), out.clone());
+    let (saved, confirm) = (out.clone(), out);
+    let stages: Vec<Stage> = vec![
+        (
+            "chat before branches",
+            Box::new(move |app, _, elapsed| {
+                if !has("r1") || !has("r2") || elapsed < Duration::from_millis(300) {
+                    return false;
+                }
+                check(
+                    frame("msg-fork:r1").is_none(),
+                    "older Host hides the branch action",
+                );
+                shot(&before, "01-older-host");
+                check(
+                    control("/__control/chat-view", &json!({"on":true,"branches":true})).is_ok(),
+                    "enable branches in the fixture",
+                );
+                app.engine.borrow_mut().reconnect();
+                true
+            }),
+        ),
+        (
+            "message action",
+            Box::new(|app, _, elapsed| {
+                if !app.engine.borrow().branches_offered(SESSION)
+                    || frame("msg-fork:r1").is_none()
+                    || elapsed < Duration::from_millis(300)
+                {
+                    return false;
+                }
+                check(press("msg-fork:r1"), "Fork from here on the first message");
+                true
+            }),
+        ),
+        (
+            "compare",
+            Box::new(move |app, _, elapsed| {
+                if app.engine.borrow().panes().pane_count() != 2
+                    || view().branch_links.row_count() != 1
+                    || elapsed < Duration::from_millis(500)
+                {
+                    return false;
+                }
+                let requests = posts("/agents/rachel/branch");
+                check(
+                    requests.len() == 1 && requests[0]["body"]["message_id"] == "r1",
+                    "exactly one branch at r1",
+                );
+                check(posts("/send").is_empty(), "no task sent");
+                check(
+                    view().session != "rachel" && view().messages.row_count() == 1,
+                    "only the selected prefix is in the fork",
+                );
+                shot(&after, "02-compare");
+                check(
+                    press(&format!("branch-jump:{}", app.active_id())),
+                    "jump back to source",
+                );
+                true
+            }),
+        ),
+        (
+            "jump",
+            Box::new(|app, _, elapsed| {
+                if view().session != SESSION || elapsed < Duration::from_millis(300) {
+                    return false;
+                }
+                check(app.marked_row() == "r1", "cut is marked in source");
+                check(
+                    press(&format!("chat-detail:{}", app.active_id())),
+                    "toggle detail on this chat",
+                );
+                let helper = json!({
+                    "session": "mike",
+                    "set": {
+                        "role": "helper", "parent_agent_id": "a1", "helper_state": "running",
+                        "busy": true, "latest_state": "working", "backend_quota": {"state": "near"}
+                    }
+                });
+                check(
+                    control("/__control/agent", &helper).is_ok(),
+                    "helper has low quota",
+                );
+                true
+            }),
+        ),
+        (
+            "fleet",
+            Box::new(move |app, window, elapsed| {
+                if !app.engine.borrow().chat_view_conversation(SESSION)
+                    || window.get_brief_watch() != 1
+                    || elapsed < Duration::from_millis(400)
+                {
+                    return false;
+                }
+                check(press("front-desk-watch"), "inspect folded workers");
+                check(
+                    window
+                        .get_chats()
+                        .iter()
+                        .any(|a| a.session == "mike" && !a.watch.is_empty()),
+                    "watch reveals the helper itself",
+                );
+                shot(&fleet, "03-watch");
+                check(
+                    press(&format!("saved-chats:{}", app.active_id())),
+                    "open saved chats from the chat strip",
+                );
+                true
+            }),
+        ),
+        (
+            "saved chats",
+            Box::new(move |_, _, elapsed| {
+                if frame("history-row:hist-first").is_none() || elapsed < Duration::from_millis(350)
+                {
+                    return false;
+                }
+                shot(&saved, "04-saved-chats");
+                check(
+                    press("history-row:hist-first"),
+                    "choose an archived conversation",
+                );
+                true
+            }),
+        ),
+        (
+            "confirm saved chat",
+            Box::new(move |_, _, elapsed| {
+                if frame("history-confirm").is_none() || elapsed < Duration::from_millis(300) {
+                    return false;
+                }
+                check(
+                    posts("/agents/rachel/sessions/hist-first/restore").is_empty(),
+                    "choosing a chat only opens confirmation",
+                );
+                shot(&confirm, "05-switch");
+                check(
+                    press("history-confirm"),
+                    "confirm the selected conversation",
+                );
+                true
+            }),
+        ),
+        (
+            "new conversation on the same contact",
+            Box::new(|app, _, elapsed| {
+                let engine = app.engine.borrow();
+                if !engine
+                    .saved_chats(SESSION)
+                    .is_some_and(|p| p.status == "Conversation switched.")
+                    || !engine
+                        .conversation(SESSION)
+                        .is_some_and(|c| c.conversation_id() == "switched-c-rachel")
+                    || elapsed < Duration::from_millis(300)
+                {
+                    return false;
+                }
+                let switches = posts("/agents/rachel/sessions/hist-first/restore");
+                check(
+                    switches.len() == 1
+                        && switches[0]["body"]["expected_conversation_id"] == "c-rachel",
+                    "the confirmation pinned the displayed conversation",
+                );
+                check(
+                    engine.selected_session() == SESSION && engine.panes().pane_count() == 2,
+                    "switch preserves the session and both panes",
+                );
+                check(
+                    engine.roster().branch_links(SESSION).is_empty(),
+                    "a new conversation cannot claim the previous chat's forks",
+                );
+                check(posts("/send").is_empty(), "switching did not start work");
+                true
+            }),
+        ),
+    ];
+    run_stages(stages);
+}
+
+/// Large roster fixture. Routine output remains readable even when a
+/// decision and a stall belong to otherwise folded helpers.
+pub fn fleet_check(out: String) {
+    let (first, second) = (out.clone(), out);
+    let mut stable_rows = None;
+    let mut step = 0;
+    let mut observations = 0;
+    let stages: Vec<Stage> = vec![
+        (
+            "load fleet",
+            Box::new(|app, _, _| {
+                if app.engine.borrow().roster().len() != 1500 {
+                    return false;
+                }
+                check(
+                    control("/__control/activity", &json!({"working":50,"jobs":12})).is_ok(),
+                    "set 50 working agents",
+                );
+                let ask = json!({"items": [{
+                    "decision_id": "ask", "session": "agent-4", "title": "Choose a duration",
+                    "question": "One day or one week?", "status": "pending"
+                }]});
+                check(
+                    control("/__control/attention", &ask).is_ok(),
+                    "one decision card",
+                );
+                check(
+                    control(
+                        "/__control/agent",
+                        &json!({"session":"agent-8","set":{"backend_quota":{"state":"near"}}}),
+                    )
+                    .is_ok(),
+                    "one low quota",
+                );
+                let stall = json!({"session": "agent-2", "set": {"stalled_since": 10, "stalled_action": "stop"}});
+                check(
+                    control("/__control/agent", &stall).is_ok(),
+                    "one stalled worker",
+                );
+                true
+            }),
+        ),
+        (
+            "live brief",
+            Box::new(move |app, window, elapsed| {
+                if window.get_brief_decisions() != 1
+                    || window.get_brief_watch() != 2
+                    || elapsed < Duration::from_millis(600)
+                {
+                    return false;
+                }
+                check(
+                    app.engine
+                        .borrow()
+                        .roster()
+                        .agents()
+                        .iter()
+                        .filter(|a| a.busy)
+                        .count()
+                        == 50,
+                    "50 active in 1,500",
+                );
+                check(
+                    press("front-desk-focus") && window.get_brief_quiet(),
+                    "enable decision popups only",
+                );
+                shot(&first, "fleet-overview");
+                check(press("front-desk-watch"), "open operational issues");
+                true
+            }),
+        ),
+        (
+            "worker identity",
+            Box::new(move |_, window, elapsed| {
+                if window.get_chats().row_count() != 2 || elapsed < Duration::from_millis(400) {
+                    return false;
+                }
+                let sessions: Vec<_> = window
+                    .get_chats()
+                    .iter()
+                    .map(|a| a.session.to_string())
+                    .collect();
+                check(
+                    sessions.iter().any(|s| s == "agent-8")
+                        && sessions.iter().any(|s| s == "agent-2"),
+                    "watch includes the finished helper with low quota",
+                );
+                shot(&second, "fleet-watch");
+                check(press("front-desk-copy"), "copy status without sending");
+                true
+            }),
+        ),
+        (
+            "copied",
+            Box::new(|_, _, _| {
+                let Some(text) = std::env::var_os("CLARP_TEST_CLIPBOARD")
+                    .and_then(|p| std::fs::read_to_string(p).ok())
+                else {
+                    return false;
+                };
+                check(
+                    text.contains("agent-4")
+                        && text.contains("agent-8")
+                        && text.contains("agent-2"),
+                    "brief names decision owner and both workers",
+                );
+                check(posts("/send").is_empty(), "no prompts to check status");
+                true
+            }),
+        ),
+        (
+            "watch during 50 to 10 to 50 working agents",
+            Box::new(move |app, window, _| {
+                let sessions: Vec<_> = window
+                    .get_chats()
+                    .iter()
+                    .map(|a| a.session.to_string())
+                    .collect();
+                let badges = ["fleet-issue:agent-2", "fleet-issue:agent-8"]
+                    .map(|id| frame(id).map(|f| f.1.round() as i32));
+                let observed = (sessions, badges);
+                if let Some(previous) = &stable_rows {
+                    if previous != &observed {
+                        check(
+                            false,
+                            &format!(
+                                "Watch moved or lost a worker during activity: {previous:?} to {observed:?}"
+                            ),
+                        );
+                        return true;
+                    }
+                } else {
+                    check(
+                        badges.iter().all(Option::is_some),
+                        "both issue labels are drawn",
+                    );
+                    stable_rows = Some(observed);
+                }
+                observations += 1;
+                let working = app
+                    .engine
+                    .borrow()
+                    .roster()
+                    .agents()
+                    .iter()
+                    .filter(|a| a.busy)
+                    .count();
+                let next = match (step, working) {
+                    (0, 50) => 10,
+                    (1, 10) => 50,
+                    (2, 50) => {
+                        check(
+                            window.get_brief_watch() == 2 && window.get_brief_decisions() == 1,
+                            "routine activity did not create decisions or hide an issue",
+                        );
+                        check(
+                            true,
+                            &format!(
+                                "two Watch rows stayed in place across {observations} samples"
+                            ),
+                        );
+                        return true;
+                    }
+                    _ => return false,
+                };
+                check(
+                    control("/__control/activity", &json!({"working":next,"jobs":12})).is_ok(),
+                    "update routine activity",
+                );
+                step += 1;
+                false
+            }),
+        ),
+    ];
+    run_stages(stages);
+}
