@@ -61,6 +61,23 @@ impl Engine {
                 .any(|c| c.pending.session == session)
     }
 
+    /// A capability can arrive before the live connection and the chat it
+    /// describes. Keep the strip in place, but don't offer a write yet.
+    pub fn branch_ready(&self, session: &str) -> bool {
+        on_peer!(self.peer_ref(session), |engine, local| engine
+            .branch_ready(local));
+        self.connected
+            && self.branches_offered(session)
+            && !self.branch_pending(session)
+            && self.conversation(session).is_some_and(|chat| {
+                !chat.conversation_id().is_empty()
+                    && self
+                        .roster
+                        .find(session)
+                        .is_some_and(|a| a.conversation_id == chat.conversation_id())
+            })
+    }
+
     /// The chat action uses the newest stored text. A row action carries
     /// its displayed revision, even if the model refreshed after drawing.
     pub fn branch_from(&mut self, session: &str, point: Option<(&str, i64)>) -> bool {
@@ -71,15 +88,13 @@ impl Engine {
     }
 
     fn post_branch(&mut self, session: &str, point: Option<(&str, i64)>, visit: u64) -> bool {
-        if !self.connected || !self.branches_offered(session) || self.branch_pending(session) {
+        if !self.branch_ready(session) {
             return false;
         }
         let Some(agent) = self.roster.find(session) else {
             return false;
         };
-        let Some(chat) = self.conversation(session).filter(|c| {
-            !c.conversation_id().is_empty() && c.conversation_id() == agent.conversation_id
-        }) else {
+        let Some(chat) = self.conversation(session) else {
             return false;
         };
         let row = if let Some((message_id, revision)) = point {

@@ -35,11 +35,22 @@ pub fn branch_check(out: String) {
             Box::new(|app, _, elapsed| {
                 if !app.engine.borrow().branches_offered(SESSION)
                     || frame("msg-fork:r1").is_none()
+                    || !app.engine.borrow().branch_ready(SESSION)
+                    || app.engine.borrow().log_waiting(SESSION)
                     || elapsed < Duration::from_millis(300)
                 {
                     return false;
                 }
+                check(
+                    super::row("r1").is_some_and(|row| row.branch_revision == "1"),
+                    "the clicked row holds the first Host revision",
+                );
                 check(press("msg-fork:r1"), "Fork from here on the first message");
+                let engine = app.engine.borrow();
+                check(
+                    engine.branch_pending(SESSION) || !posts("/agents/rachel/branch").is_empty(),
+                    &format!("the click dispatched a branch (error {:?})", engine.error()),
+                );
                 true
             }),
         ),

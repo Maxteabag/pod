@@ -135,7 +135,7 @@ export component BranchStrip inherits Rectangle {
             // i18n: current chat's pending fork
             caption: root.pane.fork-pending ? @tr("Forking…") : root.narrow && root.lineage ? "" : self.label;
             tint: Palette.accent;
-            enabled: !root.pane.fork-pending && root.pane.messages.length > 0;
+            enabled: root.pane.branch-ready && root.pane.messages.length > 0;
             accessible-id: "fork-chat:" + root.pane.id;
             // i18n: what is copied and what is shared
             tip: @tr("New chat · recent text · same folder");
