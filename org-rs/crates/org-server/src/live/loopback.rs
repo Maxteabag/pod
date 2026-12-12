@@ -1,6 +1,7 @@
 //! Real HTTP upgrades on two local TCP sockets. Only the Vertex peer is a
 //! WebSocket fixture. Reach the ledger via the shared usage API.
 mod paired_host;
+mod resilience;
 
 use super::{
     metering_tests::{settings, snapshot},
@@ -165,6 +166,10 @@ impl Lab {
     }
 
     async fn connected(&self) -> (Client, Mock) {
+        self.connected_with("Bearer synthetic").await
+    }
+
+    async fn connected_with(&self, expected_auth: &str) -> (Client, Mock) {
         let mut client = self.client().await;
         let setup = json!({"setup":{"model":"global","endpoint":"ws://invalid","contextWindowCompression":null,"cost":0,"tools":[{}]}});
         client.send(Message::text(setup.to_string())).await.unwrap();
@@ -176,7 +181,7 @@ impl Lab {
                     req.uri().path(),
                     "/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent"
                 );
-                assert_eq!(req.headers()["authorization"], "Bearer synthetic");
+                assert_eq!(req.headers()["authorization"], expected_auth);
                 Ok(response)
             }),
         )
