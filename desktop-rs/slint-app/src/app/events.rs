@@ -129,6 +129,7 @@ impl App {
                 .unwrap_or_else(|| popup.title.clone()),
             body: popup.body.clone(),
             session: popup.session.clone(),
+            agent_id: incoming.agent_id.clone(),
             message_id: incoming.message_id.clone(),
             host: incoming.host.clone(),
             order: incoming.order.clone(),

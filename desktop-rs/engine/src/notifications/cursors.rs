@@ -14,6 +14,8 @@ struct Cursor {
     /// Opening a cached pane or just receiving an SSE event does not
     /// establish that its new row has reached the transcript.
     message: String,
+    /// A streamed draft may have the same id as the completed reply.
+    message_revision: i64,
     revision: i64,
     conversation: String,
     submitted: Option<u64>,
@@ -25,13 +27,26 @@ impl Cursor {
         let cursor = row.get("chat_cursor")?.as_object()?;
         let latest = cursor.get("latest")?.as_u64()?;
         let read = cursor.get("read_through")?.as_u64()?;
+        if let Some(revision) = row.get("chat_cursor_message_revision")
+            && (revision.as_i64().is_none_or(|r| r <= 0) || Self::source(row).is_none())
+        {
+            return None;
+        }
         (read <= latest).then_some((latest, read))
+    }
+
+    fn source(row: &Object) -> Option<&str> {
+        row.get("chat_cursor_message_id")
+            .or_else(|| row.get("source_message_id"))
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
     }
 
     fn merge(&mut self, row: &Object, latest: u64, read: u64) -> bool {
         let mut advanced = latest > self.latest || read > self.read_through;
         if latest > self.latest {
             self.message.clear();
+            self.message_revision = 0;
             self.revision = 0;
             self.conversation.clear();
             self.latest = latest;
@@ -39,16 +54,20 @@ impl Cursor {
             self.failures = 0;
         }
         if latest == self.latest {
-            if let Some(id) = row
-                .get("source_message_id")
-                .or_else(|| row.get("chat_cursor_message_id"))
-                .and_then(Value::as_str)
-                .filter(|id| !id.is_empty())
-            {
+            if let Some(id) = Self::source(row) {
                 // A roster and an SSE frame can carry the same counters,
                 // but only the second frame may identify the source.
                 if self.message.is_empty() {
                     self.message = id.to_owned();
+                    advanced = true;
+                }
+                if self.message == id
+                    && let Some(required) = row
+                        .get("chat_cursor_message_revision")
+                        .and_then(Value::as_i64)
+                    && required > self.message_revision
+                {
+                    self.message_revision = required;
                     advanced = true;
                 }
             }
@@ -86,7 +105,17 @@ impl Cursor {
         // The fleet can publish a cursor just before the actor publishes
         // its new transcript head. A known source wins over that older head.
         if !self.message.is_empty() {
-            return conversation.index_of(&self.message).is_some();
+            return conversation
+                .index_of(&self.message)
+                .and_then(|index| conversation.rows().get(index))
+                .is_some_and(|m| {
+                    m.role == "assistant"
+                        && !m.pending
+                        && !m.activity
+                        && m.kind != "live"
+                        && m.phase != "commentary"
+                        && m.revision >= self.message_revision
+                });
         }
         self.revision > 0
             && self.revision <= conversation.latest_revision()
@@ -100,7 +129,8 @@ pub(super) struct Book {
     pub(super) enabled: bool,
     // A session name may be reused. The immutable agent id owns its counts.
     by_agent: HashMap<String, Cursor>,
-    pub(super) restored_selection: Option<String>,
+    // Session and whether the user picked it while server-info was in flight.
+    pub(super) pending_selection: Option<(String, bool)>,
     next_submission: u64,
 }
 
@@ -112,23 +142,26 @@ impl Book {
         };
         for (id, row) in cursors {
             if !id.is_empty()
-                && let Some((latest, read_through)) = row.as_object().and_then(Cursor::parse)
+                && let Some(row) = row.as_object()
+                && let Some((latest, read_through)) = Cursor::parse(row)
             {
-                self.by_agent.insert(
-                    id.clone(),
-                    Cursor {
-                        latest,
-                        read_through,
-                        ..Cursor::default()
-                    },
-                );
+                let mut cursor = Cursor::default();
+                cursor.merge(row, latest, read_through);
+                self.by_agent.insert(id.clone(), cursor);
             }
         }
     }
 
     pub(super) fn save(&self) -> Value {
         Value::Object(self.by_agent.iter().map(|(id, cursor)| {
-            (id.clone(), json!({"chat_cursor": {"latest": cursor.latest, "read_through": cursor.read_through}}))
+            let mut row = json!({"chat_cursor": {"latest": cursor.latest, "read_through": cursor.read_through}});
+            if cursor.unread() && !cursor.message.is_empty() {
+                row["chat_cursor_message_id"] = json!(cursor.message);
+                if cursor.message_revision > 0 {
+                    row["chat_cursor_message_revision"] = json!(cursor.message_revision);
+                }
+            }
+            (id.clone(), row)
         }).collect())
     }
 
@@ -230,19 +263,27 @@ impl Engine {
             && Cursor::parse(row).is_some()
     }
 
-    /// When this selection is restored from a workspace or roster, wait for
-    /// server-info. On modern Hosts only a visible tail may advance a read.
-    pub(crate) fn restored_chat(&mut self, session: &str) {
+    /// Wait for server-info even when notification settings are hidden.
+    /// An explicit click still needs to set focus after negotiation.
+    pub(crate) fn focus_chat(&mut self, session: &str, explicit: bool) {
         if !self.server_info_loaded {
-            self.notifications.cursors.restored_selection = Some(session.to_owned());
-        } else if !self.has_chat_cursors() {
-            self.api.post_json(
-                &format!("select:{session}"),
-                "/select",
-                json!({"session": session}),
-                None,
-            );
+            let pending = &mut self.notifications.cursors.pending_selection;
+            let chosen = explicit
+                || pending
+                    .as_ref()
+                    .is_some_and(|(name, picked)| name == session && *picked);
+            *pending = Some((session.to_owned(), chosen));
+            return;
         }
+        let mut body = json!({"session": session});
+        if self.notifications.cursors.enabled {
+            if !explicit {
+                return;
+            }
+            body["read"] = json!(false);
+        }
+        self.api
+            .post_json(&format!("select:{session}"), "/select", body, None);
     }
 
     /// Returns whether the event is already covered, or None for a legacy
@@ -370,15 +411,12 @@ impl Engine {
     }
 
     fn pending_read(&mut self, scope: &str) -> Option<&mut Cursor> {
-        let (host, session, agent, latest, submission) =
+        let (host, _session, agent, latest, submission) =
             serde_json::from_str::<(String, String, String, u64, u64)>(scope).ok()?;
-        if host != self.server_id
-            || !self.has_chat_cursors()
-            || !self
-                .roster
-                .find(&session)
-                .is_some_and(|r| r.agent_id == agent && !r.quiet)
-        {
+        // An archived row can leave the roster during backoff. Release
+        // this specific attempt even while hidden. Only read_visible_chat
+        // may send a new one, after checking the current roster and tail.
+        if host != self.server_id || !self.has_chat_cursors() {
             return None;
         }
         self.notifications
@@ -424,9 +462,104 @@ impl Engine {
             && row.get("session").and_then(Value::as_str) == Some(session.as_str())
             && row.get("agent_id").and_then(Value::as_str) == Some(agent.as_str())
             && !row.contains_key("decision_id")
+            && self.notification_host_matches(row)
             && Cursor::parse(row) == Some((latest, latest))
         {
             self.chat_read_event(&session, row);
+        } else {
+            // The outcome of this attempt is unknown. Reconcile the Host
+            // and release this attempt after backoff just as for a lost ACK.
+            self.visible_read_failed(scope, 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clarp_core::conversation::{Conversation, LoadKind};
+
+    #[test]
+    fn only_the_named_row_at_the_required_revision_can_cover_a_reply() {
+        let row = json!({"chat_cursor":{"latest":1,"read_through":0},
+            "source_message_id":"answer","chat_cursor_message_revision":41});
+        let mut mark = Cursor::default();
+        mark.merge(row.as_object().unwrap(), 1, 0);
+        let mut book = Book::default();
+        book.by_agent.insert("agent".into(), mark);
+        let mut restored = Book::default();
+        let mut saved = Object::new();
+        saved.insert("chat_cursors".into(), book.save());
+        restored.restore(&saved);
+        let cursor = restored.by_agent.get_mut("agent").unwrap();
+        cursor.merge(&Object::new(), 1, 0);
+        let mut log = Conversation::new();
+        for (revision, kind, ready) in [(40, "", false), (41, "live", false), (41, "", true)] {
+            let page = json!({"latest_revision":42,"conversation_id":"c","turns":[
+                {"role":"assistant","id":"answer","kind":kind,"revision":revision,"text":"One"},
+                {"role":"user","id":"later","revision":42,"text":"Two"}
+            ]});
+            log.apply_log(page.as_object().unwrap(), LoadKind::Replace);
+            assert_eq!(
+                cursor.loaded(&log),
+                ready,
+                "revision {revision}, kind {kind}"
+            );
+        }
+        // An unrelated note at the next position inherits no requirement.
+        let note = json!({"source_message_id":"note"});
+        cursor.merge(note.as_object().unwrap(), 2, 0);
+        assert_eq!(cursor.message_revision, 0);
+        assert!(!cursor.loaded(&log));
+        let malformed = json!({"chat_cursor":{"latest":3,"read_through":0},
+            "source_message_id":"answer","chat_cursor_message_revision":true});
+        assert_eq!(Cursor::parse(malformed.as_object().unwrap()), None);
+    }
+
+    #[test]
+    fn archived_read_retry_releases_only_the_original_attempt() {
+        let mut engine = Engine::new(
+            crate::Config {
+                base_url: "http://127.0.0.1:1".into(),
+                token: String::new(),
+                settings: clarp_core::settings::Settings::in_memory(),
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap();
+        engine.server_id = "host".into();
+        engine.server_info_loaded = true;
+        engine.notifications.cursors.configure(true);
+        engine.notifications.cursors.by_agent.insert(
+            "original".into(),
+            Cursor {
+                latest: 9,
+                read_through: 8,
+                submitted: Some(4),
+                ..Default::default()
+            },
+        );
+        // There is no active roster row while the original agent is archived.
+        for stale in [
+            json!(["host", "oak", "replacement", 9, 4]),
+            json!(["host", "oak", "original", 9, 3]),
+            json!(["host", "oak", "original", 8, 4]),
+            json!(["peer", "oak", "original", 9, 4]),
+        ] {
+            engine.chat_read_retry_due(&stale.to_string());
+            assert_eq!(
+                engine.notifications.cursors.by_agent["original"].submitted,
+                Some(4)
+            );
+        }
+        engine.chat_read_retry_due(&json!(["host", "oak", "original", 9, 4]).to_string());
+        let mark = &engine.notifications.cursors.by_agent["original"];
+        assert_eq!(mark.submitted, None);
+        assert!(mark.unread());
+        assert!(engine.changes.contains(&crate::Change::Roster));
     }
 }

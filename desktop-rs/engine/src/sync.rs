@@ -160,7 +160,7 @@ impl Engine {
         if self.restored_from_cache && !self.selected.is_empty() && !clarp_core::all_hosts::is_peer_session(&self.selected) {
             let selected = self.selected.clone();
             if !selected.starts_with("pair:") && !self.roster.find(&selected).is_some_and(|a| a.janitor) {
-                self.restored_chat(&selected);
+                self.focus_chat(&selected, false);
             }
             self.open_log(&selected);
             self.request_recoverable_clips(&selected);
