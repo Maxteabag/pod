@@ -6,9 +6,9 @@
 //! token of the same phone retires its old one, and a registration that proves nothing (no
 //! paired device behind it) binds nothing and overwrites nothing that is bound.
 //!
-//! These are the Python Host's rules (`server/lib/apns.py`: `register_token`,
-//! `disable_tokens` and the small writes beside them), row for row. Nothing here sends
-//! anything: a change is answered as the rows it leaves, for the Host to keep.
+//! An initial pairing has to supply its own grant and address. It may take
+//! over a formerly unowned token without inheriting its old routing authority.
+//! A change returns the updated rows for the Host to persist.
 
 use std::collections::BTreeMap;
 use std::net::IpAddr;

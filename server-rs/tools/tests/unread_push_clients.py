@@ -367,6 +367,45 @@ def two_hosts(binary):
              session_reused=(session == new), stale_button_rejected=True, marked_by_new_button=2)
 
 
+def pairing_claim(binary, root, owner, relay):
+    """A token takeover must never inherit another registration's route."""
+    from unread_push_loopback import launch, grant
+    with launch(binary, root, owner, relay) as host, contextlib.closing(Stream(host)) as live:
+        phone, other, desk = [Client(host.port, host.pair(name)) for name in ("Phone", "Control", "Desktop")]
+        token, second = "a"*64, "b"*64
+        old = grant(relay, token, 1)
+        fresh = grant(relay, token, 2)
+        control = grant(relay, second, 3)
+        session = host.request("/agents", {"name": "Sage", "backend": "scripted"})["session"]
+        host.register(token, old)
+        other.register(second, control)
+        before = desk.notice(live, session, "before-claim")
+        for target in [old, control]:
+            relay.accepted_for(target, "notification_id", before["notification_id"])
+
+        # The relay here accepts only signed grants. Transferring the raw
+        # address to a pairing must leave it without the previous authority.
+        start = len(relay.requests.events)
+        phone.request("/devices", {"token": token, "platform": "ios"})
+        claimed = desk.notice(live, session, "now-owned")
+        relay.accepted_for(control, "notification_id", claimed["notification_id"])
+        marker = desk.mark(session)
+        relay.accepted_read(control, marker)
+        check([r[1] for r in relay.requests.events[start:] if r[1] != control], [],
+              "unowned grant survived the claim")
+
+        # Supplying a new grant restores this phone. An omitted optional
+        # field on the same pairing's renewal must leave that grant intact.
+        phone.register(token, fresh)
+        phone.request("/devices", {"token": token, "platform": "ios"})
+        after = desk.notice(live, session, "confirmed")
+        for target in [fresh, control]:
+            relay.accepted_for(target, "notification_id", after["notification_id"])
+        check(sum(r[1] == old for r in relay.requests.events[start:]), 0, "inherited grant reused")
+        check(relay.check_unique(), 5, "two original, one control and two final deliveries")
+        emit("pairing-claim", old_after_transfer=0, control_alerts=3, renewed=1, accepted=5)
+
+
 def notification_actions(binary, root, owner, relay):
     """Keep the original reply button, reuse its session and even its prompt id."""
     from unread_push_loopback import launch, grant
