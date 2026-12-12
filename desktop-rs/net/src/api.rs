@@ -20,7 +20,7 @@ use clarp_core::tr;
 
 mod execute;
 mod media_range;
-pub use media_range::MediaRange;
+pub use media_range::{MediaRange, MediaReadError};
 
 const JSON_ACCEPT: &str = "application/json";
 const MEDIA_ACCEPT: &str = "image/png,image/jpeg,image/webp,image/gif,image/*";

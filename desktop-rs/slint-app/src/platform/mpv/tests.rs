@@ -16,6 +16,16 @@ fn paired(base: &str) -> ApiClient {
 }
 
 #[tokio::test]
+async fn a_mounted_source_remembers_its_validator_even_without_shared_slabs() {
+    let api = paired("https://host/");
+    let item = Source::new(api, tokio::runtime::Handle::current(), "https://host/", "/media/clip", Arc::default(), true);
+    assert!(item.verify(Some("first")).is_ok());
+    assert!(item.verify(Some("first")).is_ok());
+    assert!(item.verify(Some("other")).is_err());
+    assert!(item.verify(None).is_err());
+}
+
+#[tokio::test]
 async fn waveform_only_sees_a_complete_unexpired_clip_on_the_same_pairing() {
     let base = "https://host/";
     let api = paired(base);

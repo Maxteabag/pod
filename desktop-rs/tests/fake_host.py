@@ -1752,6 +1752,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_response(206)
             self.send_header("Content-Range", f"bytes {first}-{last}/{total}")
+        self.send_header("Cache-Control", "private, max-age=31536000, immutable")
+        self.send_header("ETag", '"' + hashlib.sha256(data).hexdigest() + '"')
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(last - first + 1))
