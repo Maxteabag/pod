@@ -235,6 +235,8 @@ chat_features_release = threading.Event()
 chat_features_release.set()
 events_release = threading.Event()
 events_release.set()
+roster_release = threading.Event()
+roster_release.set()
 notification_settings = {
     "events": [{"id": i, "message_key": f"notify.event.{i}", "default": d, "on": d} for i, d in NOTIFY_EVENTS],
     "agents": {},
@@ -1949,6 +1951,8 @@ class Handler(BaseHTTPRequestHandler):
                 info["modules"] = list(module_manifest["modules"])
             return self.reply(200, info)
         if url.path == "/agents/snapshot":
+            if not roster_release.wait(30):
+                return self.reply(503, {"error": "fixture held roster snapshot"})
             if snapshot_delay[1] > 0:
                 snapshot_delay[1] -= 1
                 time.sleep(snapshot_delay[0])
@@ -2984,6 +2988,12 @@ class Handler(BaseHTTPRequestHandler):
                 event.setdefault("type", "live")
                 event.setdefault("conv", "conv-1")
             live_step(session, {"event": event}, set(body.get("skip", [])))
+            return self.reply(200, {"ok": True})
+        if url.path == "/__control/hold-roster":
+            if body.get("hold"):
+                roster_release.clear()
+            else:
+                roster_release.set()
             return self.reply(200, {"ok": True})
         if url.path == "/__control/hold-events":
             if body.get("hold"):

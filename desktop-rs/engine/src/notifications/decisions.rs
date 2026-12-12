@@ -6,7 +6,7 @@ use std::collections::{HashSet, VecDeque};
 
 // `clarp-host::hub::KEEP_MAX`. Each entry corresponds to at least one
 // event in the stream. Only the ids and the original receipt time persist.
-const REPLAY_LIMIT: usize = 20_000;
+pub(super) const REPLAY_LIMIT: usize = 20_000;
 
 #[derive(Default)]
 pub(super) struct Notices {

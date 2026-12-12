@@ -324,3 +324,205 @@ fn an_undone_question_accepts_a_new_choice_only_at_its_new_revision() {
         1
     );
 }
+
+#[test]
+fn the_first_successful_stream_must_confirm_a_legacy_selection_is_still_safe() {
+    let host = Host::start("first-stream-upgrade");
+    host.control("/__control/hold-events", json!({"hold":true}));
+    let mut d = Driver::new(&host.base);
+    d.engine.start();
+    d.until("legacy roster before first live stream", |e| {
+        !e.connected()
+            && e.roster().find("mike").is_some()
+            && !host.requests("GET", "/events").is_empty()
+    });
+    host.control(
+        "/__control/chat-read-feature",
+        json!({"enabled":true,"hold":true}),
+    );
+    d.engine.select("mike");
+    d.until("cached chat loaded before the live handshake", |e| {
+        e.conversation("mike").is_some_and(|c| !c.is_empty())
+    });
+    assert!(host.requests("POST", "/select").is_empty());
+    host.control("/__control/hold-events", json!({"hold":false}));
+    d.until(
+        "successful first stream rechecks legacy capabilities",
+        |e| e.notification_check("mike", "fake-host-1").is_some(),
+    );
+    assert!(host.requests("POST", "/select").is_empty());
+    host.control("/__control/chat-read-feature", json!({"enabled":true}));
+    d.until("first passive focus", |_| {
+        !host.requests("POST", "/select").is_empty()
+    });
+    let selected = host.requests("POST", "/select");
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0]["body"], json!({"session":"mike","read":false}));
+    assert!(host.requests("POST", "/chat-read").is_empty());
+}
+
+#[test]
+fn the_first_legacy_unread_survives_a_held_downgrade_handshake() {
+    let host = Host::start_with("early-downgrade", &["--chat-read-cursor"]);
+    host.control(
+        "/__control/agent",
+        json!({"session":"mike","set":{"chat_cursor":{"latest":2,"read_through":2}}}),
+    );
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.engine.select("rachel");
+    assert!(!d.engine.roster().find("mike").unwrap().unread);
+    host.control(
+        "/__control/chat-read-feature",
+        json!({"enabled":false,"hold":true}),
+    );
+    host.control("/__control/outage", json!({"seconds":0.05}));
+    d.until("legacy handshake held", |e| {
+        e.notification_check("mike", "fake-host-1").is_some()
+    });
+    let generation = d.engine.notification_check("mike", "fake-host-1").unwrap();
+    let silent = json!({"type":"chat-unread","event":"reply","session":"mike","agent_id":"a2",
+        "unread":true,"alert":false,"order_epoch":"legacy","event_at_ms":15,"event_seq":3});
+    assert!(popups(&mut d, &host, &[silent]).is_empty());
+    host.control("/__control/chat-read-feature", json!({"enabled":false}));
+    d.until("the early event is the new unread authority", |e| {
+        e.notification_check_finished("mike", generation)
+            && e.roster().find("mike").is_some_and(|a| a.unread)
+    });
+    host.control(
+        "/__control/agent",
+        json!({"session":"rachel","set":{"muted":true}}),
+    );
+    d.until("changed roster as a barrier", |e| {
+        e.roster().find("rachel").is_some_and(|a| a.muted)
+    });
+    assert!(d.engine.roster().find("mike").unwrap().unread);
+    d.engine.select("mike");
+    d.until("legacy explicit read", |_| {
+        host.requests("POST", "/select")
+            .iter()
+            .any(|r| r["body"] == json!({"session":"mike"}))
+    });
+    assert!(!d.engine.roster().find("mike").unwrap().unread);
+}
+
+#[test]
+fn a_conflicting_first_alert_waits_for_a_fresh_roster_and_the_old_owner_stays_quiet() {
+    let host = Host::start_with("held-owner", &["--chat-read-cursor"]);
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.engine.select("rachel");
+    let before = host.requests("GET", "/agents/snapshot").len();
+    host.control("/__control/hold-roster", json!({"hold":true}));
+    host.control(
+        "/__control/agent",
+        json!({"session":"mike","set":{
+            "agent_id":"new-owner","chat_cursor":{"latest":1,"read_through":0},
+            "chat_cursor_message_id":"first-new"
+        }}),
+    );
+    d.until("holding the new owner's roster", |_| {
+        host.requests("GET", "/agents/snapshot").len() > before
+    });
+    let reply = json!({"type":"user-notification","event":"reply","session":"mike","agent_id":"new-owner",
+        "alert":true,"unread":true,"notification_id":"reply-new","preview":"New owner",
+        "chat_cursor":{"latest":1,"read_through":0},"chat_cursor_message_id":"first-new"});
+    let mut card = question("new-card");
+    card["agent_id"] = json!("new-owner");
+    assert!(popups(&mut d, &host, &[reply.clone(), card.clone(), reply, card]).is_empty());
+    assert_eq!(d.engine.roster().find("mike").unwrap().agent_id, "a2");
+    host.control("/__control/hold-roster", json!({"hold":false}));
+    d.until_within(
+        "both notifications after verified replacement",
+        Duration::from_secs(20),
+        |e, changes| {
+            e.roster()
+                .find("mike")
+                .is_some_and(|a| a.agent_id == "new-owner" && a.unread)
+                && changes
+                    .iter()
+                    .filter(|c| matches!(c,Change::Notification(p) if p.session=="mike"))
+                    .count()
+                    >= 2
+        },
+    );
+    let ids: Vec<_> = d
+        .changes
+        .iter()
+        .filter_map(|c| match c {
+            Change::Notification(p) if p.session == "mike" => {
+                Some(p.notification.notification_id.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ids, ["reply-new", "decision-new-card"]);
+    assert!(popups(&mut d, &host, &[question("late")]).is_empty());
+    host.control(
+        "/__control/agent",
+        json!({"session":"rachel","set":{"muted":true}}),
+    );
+    d.until("fresh confirmation of original removal", |e| {
+        e.roster().find("rachel").is_some_and(|a| a.muted)
+    });
+    assert!(
+        !d.changes
+            .iter()
+            .any(|c| matches!(c,Change::Notification(p) if p.session=="mike"))
+    );
+    assert!(d.engine.roster().find("mike").unwrap().unread);
+}
+
+#[test]
+fn replay_history_is_migrated_once_and_never_rewritten_by_a_cursor_burst() {
+    use clarp_core::transcript_cache::TranscriptCache;
+    for prior in [0, 20_000] {
+        let host = Host::start_with("question-cache", &["--chat-read-cursor"]);
+        let home =
+            std::env::temp_dir().join(format!("clarp-history-{}-{prior}", std::process::id()));
+        std::fs::create_dir(&home).unwrap();
+        let cache = TranscriptCache::new(home.join("notification-reads"));
+        let previous: Vec<_> = (0..prior)
+            .map(|n| ("mike", format!("question-{n}"), 1))
+            .collect();
+        let old = json!({"decision_notices":previous});
+        cache
+            .save("fake-host-1", "reads", old.as_object().unwrap())
+            .unwrap();
+        let mut d = Driver::with_transcript_cache(&host.base, &home);
+        d.connect();
+        d.engine.select("rachel");
+        let file = std::fs::read_dir(cache.root())
+            .unwrap()
+            .filter_map(Result::ok)
+            .find_map(|entry| {
+                let data: Value =
+                    serde_json::from_slice(&std::fs::read(entry.path()).ok()?).ok()?;
+                (data["session"] == "decision-notices").then(|| entry.path())
+            })
+            .unwrap();
+        let before = std::fs::metadata(&file).unwrap();
+        let burst:Vec<_>=(1..=100).map(|n|json!({"type":"chat-unread","event":"reply","session":"mike",
+            "agent_id":"a2","unread":true,"alert":false,"chat_cursor":{"latest":n,"read_through":0}})).collect();
+        let start = std::time::Instant::now();
+        assert!(popups(&mut d, &host, &burst).is_empty());
+        let duration = start.elapsed();
+        let after = std::fs::metadata(&file).unwrap();
+        assert_eq!(before.modified().unwrap(), after.modified().unwrap());
+        let reads = cache.load("fake-host-1", "reads");
+        assert!(!reads.contains_key("decision_notices"));
+        assert_eq!(reads["chat_cursors"]["a2"]["chat_cursor"]["latest"], 100);
+        let history = cache.load("fake-host-1", "decision-notices");
+        assert_eq!(history["decision_notices"].as_array().unwrap().len(), prior);
+        println!(
+            "history={prior} bytes={} cursor_events=100 elapsed_ms={} history_rewrites=0",
+            after.len(),
+            duration.as_millis()
+        );
+        if prior > 0 {
+            assert!(popups(&mut d, &host, &[question("question-1")]).is_empty());
+        }
+        drop(d);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+}

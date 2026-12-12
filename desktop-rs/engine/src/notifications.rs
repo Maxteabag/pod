@@ -20,6 +20,8 @@ use std::collections::HashMap;
 
 mod cursors;
 mod reconnect;
+mod pending;
+mod decisions;
 
 const SETTINGS_TAG: &str = "notification-settings";
 const UNDO_TAG: &str = "notify-undo:";
@@ -33,7 +35,6 @@ pub const ANSWERED: &str = "answered";
 const UNDO: &str = "undo";
 /// The questions kept to show again after an Undo.
 const QUESTIONS_KEPT: usize = 32;
-mod decisions;
 const SETTINGS_PATH: &str = "/notification-settings";
 
 #[derive(PartialEq, Eq, Hash)]
@@ -65,6 +66,7 @@ pub(crate) struct Notifications {
     recent: Recent,
     // Session and decision, separately from the per-chat reply counter.
     decisions: decisions::Notices,
+    pending: std::collections::VecDeque<pending::Pending>,
     /// The Host lists `decision_undo`.
     undo: bool,
     /// Questions that popped up, newest last, to show again after Undo.
@@ -443,7 +445,15 @@ impl Engine {
             .and_then(Value::as_array)
             .is_some_and(|f| f.iter().any(|v| v == cursors::FEATURE));
         self.configure_chat_cursors(cursors);
-        if let Some((session, explicit)) = self.notifications.cursors.pending_selection.take()
+        // The first stream can open successfully on a newer Host than
+        // the initial HTTP handshake reached. A legacy focus can read
+        // unseen work, so verify legacy semantics on the live connection.
+        if !self.connected() && !cursors {
+            self.invalidate_notification_features();
+        }
+        self.resume_notifications(None);
+        if !self.notification_features_stale()
+            && let Some((session, explicit)) = self.notifications.cursors.pending_selection.take()
             && session == self.selected
         {
             if explicit && !cursors {
@@ -482,11 +492,18 @@ impl Engine {
         self.notifications.cursors.clear();
         self.notifications.recent = Recent::default();
         self.notifications.decisions = decisions::Notices::default();
+        self.notifications.pending.clear();
         self.notifications.unread.clear();
         let Some(cache) = self.notification_cache() else { return };
         let saved = cache.load(&self.server_id, "reads");
         self.notifications.cursors.restore(&saved);
-        self.notifications.decisions.restore(&saved);
+        let history = cache.load(&self.server_id, "decision-notices");
+        if history.contains_key("decision_notices") {
+            self.notifications.decisions.restore(&history);
+        } else if saved.contains_key("decision_notices") {
+            self.notifications.decisions.restore(&saved);
+            self.save_decision_notices();
+        }
         let boundaries = saved.get("boundaries").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
         for row in boundaries {
             if let Ok((host, session, epoch, position)) = serde_json::from_value(row.clone()) {
@@ -516,7 +533,6 @@ impl Engine {
         snapshot.insert("boundaries".into(), json!(boundaries));
         snapshot.insert("unread".into(), json!(unread));
         snapshot.insert("chat_cursors".into(), state.cursors.save());
-        snapshot.insert("decision_notices".into(), state.decisions.save());
         if let Err(error) = cache.save(&state.storage_host, "reads", &snapshot) {
             eprintln!("Engine: saving notification reads: {error}");
         }
@@ -526,10 +542,12 @@ impl Engine {
         if let Some(cache) = self.notification_cache() {
             if !self.notifications.storage_host.is_empty() {
                 cache.remove(&self.notifications.storage_host, "reads");
+                cache.remove(&self.notifications.storage_host, "decision-notices");
             }
             for host in extra_hosts {
                 if !host.is_empty() && host != &self.notifications.storage_host {
                     cache.remove(host, "reads");
+                    cache.remove(host, "decision-notices");
                 }
             }
         }
@@ -689,8 +707,26 @@ impl Engine {
         self.apply_read(session, host, target);
     }
 
+    /// The Host can replay a large quiet history. Cursor changes should
+    /// not serialize and write all those question ids on the UI thread.
+    fn save_decision_notices(&self) {
+        let Some(cache) = self.notification_cache() else { return };
+        let host = &self.notifications.storage_host;
+        if host.is_empty() {
+            return;
+        }
+        let snapshot = Object::from_iter([("decision_notices".into(), self.notifications.decisions.save())]);
+        if let Err(error) = cache.save(host, "decision-notices", &snapshot) {
+            eprintln!("Engine: saving decision notices: {error}");
+        }
+    }
+
     fn remember_decision(&mut self, session: &str, decision: &str) -> bool {
-        self.notifications.decisions.remember(session, decision)
+        let fresh = self.notifications.decisions.remember(session, decision);
+        if fresh {
+            self.save_decision_notices();
+        }
+        fresh
     }
 
     fn apply_read(&mut self, session: &str, host: String, target: ReadTarget) {
@@ -727,11 +763,7 @@ impl Engine {
     pub(crate) fn notification_event(&mut self, event: &Object) {
         let mut incoming = Incoming::parse(event);
         if self.accepts_cursor_events() {
-            let held = self.roster.find(&incoming.session);
-            let supplied = json::string(event, "agent_id");
-            if !self.notification_host_matches(event)
-                || held.is_some_and(|agent| !supplied.is_empty() && agent.agent_id != supplied)
-            {
+            if !self.notification_host_matches(event) || self.defer_notification(event, &incoming) {
                 return;
             }
             if !incoming.decision_id.is_empty() ||
@@ -797,7 +829,6 @@ impl Engine {
             if !self.remember_decision(&session, &incoming.decision_id) {
                 return;
             }
-            self.save_notification_reads();
         }
         // Cursor-bearing replies already have a persisted per-agent
         // position. The legacy id alone can repeat in the same millisecond.
