@@ -16,6 +16,8 @@ class Forward(BaseHTTPRequestHandler):
     def run(self):
         require(self.path.startswith("/") and not self.path.startswith("//"), "fixture path")
         target = self.path.partition("?")[0]
+        if self.command == "GET" and not self.server.updates.is_set():
+            self.server.probes.append(target)
         if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
             body = bytearray()
             while True:
@@ -60,6 +62,10 @@ class Forward(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.end_headers()
             while data := response.read1(64 * 1024):
+                # Freeze roster changes on the tablet while leaving its
+                # individual identity and notification lookups available.
+                if target in ("/events", "/agents", "/agents/snapshot") and not self.server.updates.wait(90):
+                    return
                 self.wfile.write(data)
         except (OSError, http.client.HTTPException):
             self.close_connection = True
@@ -77,6 +83,9 @@ class Bridge(ThreadingHTTPServer):
         self.reads = []
         self.buttons = []
         self.reject = None
+        self.updates = threading.Event()
+        self.updates.set()
+        self.probes = []
         self.worker = threading.Thread(target=self.serve_forever, daemon=True)
 
     def __enter__(self):
@@ -84,6 +93,7 @@ class Bridge(ThreadingHTTPServer):
         return self
 
     def __exit__(self, *_):
+        self.updates.set()
         self.shutdown()
         self.worker.join(6)
         self.server_close()

@@ -76,9 +76,23 @@ class Android:
 
     def labels(self, what, expected=(), forbidden=(), timeout=80):
         end = time.monotonic() + timeout
+        waited_for_system = False
         while time.monotonic() < end:
             tree = self.read()
             lines = "\n".join(l for l, _, _ in tree)
+            # A newly booted AOSP image can have an outstanding system
+            # dialog on a loaded VM. Only allow the framework's own Wait
+            # button during setup. An app hang must still fail the run.
+            if (
+                what == "pair"
+                and not waited_for_system
+                and [t for t, _, _ in tree] == ["Process system isn't responding", "Close app", "Wait"]
+            ):
+                self.save("framework-dialog", screenshot=False)
+                emit("android-framework-wait", before_pairing=True)
+                self.tap("Wait")
+                waited_for_system = True
+                continue
             if tree and all(x in lines for x in expected) and not any(x in lines for x in forbidden):
                 return tree
             time.sleep(0.5)
