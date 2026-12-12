@@ -13,9 +13,12 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString};
 use super::pdf;
 use crate::ArtifactPanelBridge;
 
+mod text;
+
 enum Snapshot {
     Report(Vec<Block>),
     Pdf(pdf::PreviewText),
+    Text(text::Displayed),
 }
 
 enum Block {
@@ -29,6 +32,9 @@ struct Target {
     block: i32,
     line: i32,
     lines: i32,
+    // Byte offsets in the mounted input (the draft or one projected diff row).
+    start: i32,
+    end: i32,
 }
 
 struct Session {
@@ -69,6 +75,7 @@ pub(super) fn install(bridge: &ArtifactPanelBridge<'_>) {
             return;
         };
         let bridge = window.global::<ArtifactPanelBridge>();
+        sync(&bridge);
         let target = SEARCH.with(|slot| {
             slot.borrow()
                 .as_ref()?
@@ -85,6 +92,8 @@ pub(super) fn install(bridge: &ArtifactPanelBridge<'_>) {
             bridge.set_reader_target(row.block);
             bridge.set_reader_line(row.line);
             bridge.set_reader_lines(row.lines);
+            bridge.set_reader_start(row.start);
+            bridge.set_reader_end(row.end);
             bridge.set_reader_jump(bridge.get_reader_jump().wrapping_add(1));
         }
     });
@@ -102,17 +111,45 @@ pub(super) fn reset(bridge: &ArtifactPanelBridge<'_>) {
     bridge.set_reader_active(false);
     bridge.set_reader_busy(false);
     bridge.set_reader_unavailable(false);
-    bridge.set_reader_results(ModelRc::default());
     bridge.set_reader_text(SharedString::new());
+    clear_results(bridge);
+}
+
+fn clear_results(bridge: &ArtifactPanelBridge<'_>) {
+    bridge.set_reader_results(ModelRc::default());
     bridge.set_reader_target(-1);
     bridge.set_reader_line(-1);
     bridge.set_reader_lines(0);
+    bridge.set_reader_start(-1);
+    bridge.set_reader_end(-1);
     bridge.set_reader_selected(-1);
+}
+
+// Switching between Preview, Source and Diff can keep the same document,
+// version and row count. Only the view that supplied the text owns the query.
+pub(super) fn sync(bridge: &ArtifactPanelBridge<'_>) {
+    if !bridge.get_reader_active() {
+        return;
+    }
+    let kind = bridge.get_reader_kind();
+    let current = SEARCH.with_borrow(|slot| {
+        let Some(session) = slot else { return false };
+        match session.snapshot.as_ref() {
+            Snapshot::Report(_) => kind == "report",
+            Snapshot::Pdf(_) => kind == "pdf",
+            Snapshot::Text(view) => view.current(bridge, kind.as_str()),
+        }
+    });
+    if !current {
+        reset(bridge);
+    }
 }
 
 pub(super) fn hide(bridge: &ArtifactPanelBridge<'_>) {
     reset(bridge);
-    sync_embedded_page();
+    if bridge.get_reader_kind() == "report" {
+        sync_embedded_page();
+    }
     bridge.set_focus_request(bridge.get_focus_request().wrapping_add(1));
 }
 
@@ -129,7 +166,9 @@ fn sync_embedded_page() {
 // Revalidate the pairing, revision and selected file before using any PDF
 // results, even ones already in memory. Validation can retire the reader.
 fn target_count(bridge: &ArtifactPanelBridge<'_>) -> usize {
-    match bridge.get_mode().as_str() {
+    match bridge.get_reader_kind().as_str() {
+        "source" => 1,
+        "diff" => bridge.get_version_diff_lines().row_count(),
         "report" => bridge.get_blocks().row_count(),
         "pdf" => {
             let Some(app) = crate::app() else { return 0 };
@@ -141,22 +180,26 @@ fn target_count(bridge: &ArtifactPanelBridge<'_>) -> usize {
 }
 
 pub(super) fn show(bridge: &ArtifactPanelBridge<'_>) -> bool {
-    if !bridge.get_open()
-        || bridge.get_tab() != "preview"
-        || bridge.get_aux_tab() != "canvas"
-        || bridge.get_editing()
-        || target_count(bridge) == 0
-    {
+    sync(bridge);
+    if target_count(bridge) == 0 {
         return false;
     }
     if !bridge.get_reader_active() {
-        let snapshot = if bridge.get_mode() == "pdf" {
-            let Some(text) = pdf::PreviewText::new() else {
-                return false;
-            };
-            Snapshot::Pdf(text)
-        } else {
-            Snapshot::Report(
+        let snapshot = match bridge.get_reader_kind().as_str() {
+            "source" => Snapshot::Text(text::Displayed::Source(bridge.get_edit_text())),
+            "diff" => {
+                let Some(rows) = text::Displayed::diff(bridge) else {
+                    return false;
+                };
+                Snapshot::Text(rows)
+            }
+            "pdf" => {
+                let Some(text) = pdf::PreviewText::new() else {
+                    return false;
+                };
+                Snapshot::Pdf(text)
+            }
+            "report" => Snapshot::Report(
                 bridge
                     .get_blocks()
                     .iter()
@@ -167,7 +210,8 @@ pub(super) fn show(bridge: &ArtifactPanelBridge<'_>) -> bool {
                         _ => Block::Ordinary(0, block.text),
                     })
                     .collect(),
-            )
+            ),
+            _ => return false,
         };
         SEARCH.with(|slot| {
             *slot.borrow_mut() = Some(Session {
@@ -177,7 +221,9 @@ pub(super) fn show(bridge: &ArtifactPanelBridge<'_>) -> bool {
             })
         });
         bridge.set_reader_active(true);
-        sync_embedded_page();
+        if bridge.get_reader_kind() == "report" {
+            sync_embedded_page();
+        }
         search(bridge, SharedString::new());
     }
     bridge.set_reader_focus(bridge.get_reader_focus().wrapping_add(1));
@@ -185,12 +231,15 @@ pub(super) fn show(bridge: &ArtifactPanelBridge<'_>) -> bool {
 }
 
 fn search(bridge: &ArtifactPanelBridge<'_>, text: SharedString) {
+    sync(bridge);
     if !bridge.get_reader_active() {
         return;
     }
     // Coalesce edits behind one extraction/scan. The latest query wins.
     // Clearing the field always cancels immediately, even mid-extraction.
-    let pending = bridge.get_mode() == "pdf" && bridge.get_reader_busy() && !text.trim().is_empty();
+    let pending = bridge.get_reader_busy()
+        && ((bridge.get_reader_plain() && !text.is_empty())
+            || (bridge.get_mode() == "pdf" && !text.trim().is_empty()));
     bridge.set_reader_enter(0);
     bridge.set_reader_text(text);
     if pending {
@@ -202,12 +251,12 @@ fn search(bridge: &ArtifactPanelBridge<'_>, text: SharedString) {
         state.request = Arc::new(AtomicBool::new(false));
         state.results = None;
     });
-    bridge.set_reader_target(-1);
-    bridge.set_reader_line(-1);
-    bridge.set_reader_lines(0);
-    bridge.set_reader_selected(-1);
-    bridge.set_reader_results(ModelRc::default());
+    clear_results(bridge);
     bridge.set_reader_unavailable(false);
+    if bridge.get_reader_plain() && bridge.get_reader_text().is_empty() {
+        bridge.set_reader_busy(false);
+        return;
+    }
     bridge.set_reader_busy(true);
     run_query(bridge);
 }
@@ -243,6 +292,7 @@ pub(super) fn run_query(bridge: &ArtifactPanelBridge<'_>) {
         let results = match snapshot.as_ref() {
             Snapshot::Report(blocks) => find(blocks, text.as_str(), &cancelled),
             Snapshot::Pdf(pdf) => pdf.find(count, text.as_str(), &cancelled).map(page_results),
+            Snapshot::Text(view) => view.find(text.as_str(), &cancelled),
         };
         if cancelled.load(Ordering::Acquire) {
             return;
@@ -252,8 +302,11 @@ pub(super) fn run_query(bridge: &ArtifactPanelBridge<'_>) {
                 return;
             };
             let bridge = window.global::<ArtifactPanelBridge>();
-            if cancelled.load(Ordering::Acquire)
-                || !bridge.get_reader_active()
+            if cancelled.load(Ordering::Acquire) {
+                return;
+            }
+            sync(&bridge);
+            if !bridge.get_reader_active()
                 || (bridge.get_mode() == "pdf" && target_count(&bridge) != count)
             {
                 return;
@@ -295,12 +348,7 @@ fn page_results(rows: impl IntoIterator<Item = (usize, String)>) -> Results {
             label.push_str(" · ");
             label.push_str(&excerpt);
         }
-        results.groups.push(Group {
-            first: results.total,
-            block: index as i32,
-            contents: Contents::Label(label.into()),
-        });
-        results.total += 1;
+        results.push(index, Contents::Label(label.into()));
     }
     results
 }
@@ -314,6 +362,7 @@ struct Line {
 
 enum Contents {
     Label(SharedString),
+    Text(text::Matches),
     Lines {
         body: SharedString,
         count: i32,
@@ -334,6 +383,20 @@ struct Results {
 }
 
 impl Results {
+    fn push(&mut self, block: usize, contents: Contents) {
+        let first = self.total;
+        self.total += match &contents {
+            Contents::Label(_) => 1,
+            Contents::Text(matches) => matches.len(),
+            Contents::Lines { hits, .. } => hits.len(),
+        };
+        self.groups.push(Group {
+            first,
+            block: block as i32,
+            contents,
+        });
+    }
+
     fn locate(&self, row: usize) -> Option<(&Group, usize)> {
         if row >= self.total {
             return None;
@@ -347,6 +410,7 @@ impl Results {
         let (group, index) = self.locate(row)?;
         let (line, lines) = match &group.contents {
             Contents::Label(_) => (-1, 0),
+            Contents::Text(matches) => return matches.target(index),
             Contents::Lines { count, hits, .. } => {
                 (hits.get(index)?.number.try_into().ok()?, *count)
             }
@@ -355,6 +419,8 @@ impl Results {
             block: group.block,
             line,
             lines,
+            start: -1,
+            end: -1,
         })
     }
 }
@@ -370,6 +436,7 @@ impl Model for Results {
         let (group, index) = self.locate(row)?;
         match &group.contents {
             Contents::Label(label) => Some(label.clone()),
+            Contents::Text(matches) => matches.label(index),
             Contents::Lines { body, hits, .. } => {
                 let hit = hits.get(index)?;
                 let label = ReportFind::line_excerpt(body.as_str(), hit.at)?;
@@ -419,16 +486,7 @@ fn find(snapshot: &[Block], text: &str, cancelled: &AtomicBool) -> Option<Result
                 }
             }
         };
-        let first = results.total;
-        results.total += match &contents {
-            Contents::Label(_) => 1,
-            Contents::Lines { hits, .. } => hits.len(),
-        };
-        results.groups.push(Group {
-            first,
-            block: index as i32,
-            contents,
-        });
+        results.push(index, contents);
     }
     Some(results)
 }

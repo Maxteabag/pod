@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use slint::ComponentHandle;
 
@@ -17,6 +18,30 @@ use super::*;
 // when it is too large for history.
 pub(super) const HISTORY_BYTES: usize = 16 * 1024 * 1024;
 pub(super) const HISTORY_COUNT: usize = 64;
+
+// A diff is replaced as a unit. Share the already projected rows with Find
+// so opening it never has to walk a Slint model on the window thread.
+pub(super) struct DiffRows(pub Arc<Vec<PanelDiffLine>>);
+
+impl Model for DiffRows {
+    type Data = PanelDiffLine;
+
+    fn row_count(&self) -> usize {
+        self.0.len()
+    }
+
+    fn row_data(&self, row: usize) -> Option<Self::Data> {
+        self.0.get(row).cloned()
+    }
+
+    fn model_tracker(&self) -> &dyn slint::ModelTracker {
+        &()
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct CanvasKey {
@@ -267,9 +292,11 @@ fn sync_version_bridge(
             text: l.text.into(),
         })
         .collect();
-    crate::model_sync::sync_model_rc(&bridge.get_version_diff_lines(), slint_lines, |m| {
-        bridge.set_version_diff_lines(m)
-    });
+    if !slint_lines.is_empty() {
+        bridge.set_version_diff_lines(slint::ModelRc::new(DiffRows(Arc::new(slint_lines))));
+    } else if bridge.get_version_diff_lines().row_count() != 0 {
+        bridge.set_version_diff_lines(slint::ModelRc::default());
+    }
     bridge.set_version_diff_stats(stats.into());
 }
 
@@ -297,6 +324,7 @@ pub(super) fn on_canvas_edit_changed(window: &AppWindow, text: &str) {
         let idx = bridge.get_active_version_index().max(0) as usize;
         sync_version_bridge(&bridge, &key, idx, dirty.then_some(text));
     }
+    super::reader::sync(&bridge);
 }
 
 fn apply_canvas_text_to_view(window: &AppWindow, text: SharedString, html: bool, live: bool) {
@@ -372,6 +400,7 @@ pub(super) fn revert_canvas_edit(window: &AppWindow) {
         let idx = bridge.get_active_version_index().max(0) as usize;
         sync_version_bridge(&bridge, &key, idx, None);
     }
+    super::reader::sync(&bridge);
 }
 
 pub(super) fn select_canvas_version(app: &App, window: &AppWindow, idx: i32) {

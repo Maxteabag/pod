@@ -10,7 +10,7 @@ import {
 } from "artifact_panel/models.slint";
 import { CanvasActionPill } from "artifact_panel/pills.slint";
 import { ArtifactPanelTableView, ArtifactPanelImageView, ArtifactPanelSteerBar } from "artifact_panel/viewers.slint";
-import { ReportNavigator } from "artifact_panel/reader.slint";
+import { ReaderText, ReportNavigator } from "artifact_panel/reader.slint";
 import { ArtifactPanelPdfViewer } from "artifact_panel/pdf_viewer.slint";
 import { ArtifactPanelAuxTabs, ArtifactPanelCanvasHeader } from "artifact_panel/header.slint";
 import {
@@ -183,15 +183,8 @@ export component ArtifactSidePanel inherits Rectangle {
         root.position-report(Math.clamp(root.report-offset - delta, root.report-bottom, 0px));
     }
 
-    property <bool> show-diff-view: root.on-canvas
-        && ArtifactPanelBridge.mode != "list"
-        && ArtifactPanelBridge.tab == "diff"
-        && (ArtifactPanelBridge.has-source || ArtifactPanelBridge.mode == "code");
-    property <bool> show-source-view: root.on-canvas
-        && !root.show-diff-view
-        && (ArtifactPanelBridge.editing
-            || ArtifactPanelBridge.mode == "code"
-            || (ArtifactPanelBridge.has-source && ArtifactPanelBridge.tab == "source"));
+    property <bool> show-diff-view: ArtifactPanelBridge.showing-diff;
+    property <bool> show-source-view: ArtifactPanelBridge.showing-source;
     property <bool> show-tabs: ArtifactPanelBridge.mode != "list"
         && (ArtifactPanelBridge.has-source || ArtifactPanelBridge.mode == "code");
     property <bool> show-toolbar: ArtifactPanelBridge.mode != "list"
@@ -496,30 +489,42 @@ export component ArtifactSidePanel inherits Rectangle {
         }
 
         // 1b. Source / Code / Inline Editor view
+        if root.active-body && ArtifactPanelBridge.reader-plain && ArtifactPanelBridge.reader-active: ReportNavigator { }
         if root.active-body && root.on-canvas && ArtifactPanelBridge.mode != "list" && root.show-source-view: source-scroll := ScrollView {
             vertical-stretch: 1;
+            accessible-role: groupbox;
+            accessible-id: "reader-source-viewport";
+            accessible-label: ArtifactPanelBridge.title;
             content-width: ArtifactPanelBridge.wrap ? self.visible-width : Math.max(self.visible-width, code-input.preferred-width + Grid.u12);
             content-height: Math.max(self.visible-height, code-input.preferred-height + Grid.u12);
-            code-input := TextInput {
+            code-input := ReaderText {
                 x: Grid.u6;
                 y: Grid.u6;
-                width: ArtifactPanelBridge.wrap ? Math.max(Grid.u50, source-scroll.visible-width - Grid.u12) : Math.max(source-scroll.visible-width - Grid.u12, self.preferred-width);
+                width: ArtifactPanelBridge.wrap
+                    ? Math.max(ArtifactPanelBridge.reader-active ? Grid.pixel : Grid.u50, source-scroll.visible-width - Grid.u12)
+                    : Math.max(source-scroll.visible-width - Grid.u12, self.preferred-width);
                 accessible-id: "block-view-code";
                 text <=> ArtifactPanelBridge.edit-text;
                 read-only: !ArtifactPanelBridge.editing;
                 text-cursor-width: ArtifactPanelBridge.editing ? Grid.optical1_5 : 0px;
-                single-line: false;
                 wrap: ArtifactPanelBridge.wrap ? TextWrap.word-wrap : TextWrap.no-wrap;
-                font-family: Palette.code-family;
                 font-size: ChatText.body * 0.94 * ArtifactPanelBridge.zoom;
                 color: Palette.text;
-                selection-background-color: Palette.selection;
-                selection-foreground-color: Palette.selected-text;
+                request: ArtifactPanelBridge.reader-active && ArtifactPanelBridge.reader-kind == "source"
+                    && ArtifactPanelBridge.reader-start >= 0 ? ArtifactPanelBridge.reader-jump : 0;
+                view-width: source-scroll.visible-width;
+                view-height: source-scroll.visible-height;
+                found(left, top) => {
+                    source-scroll.content-x = Math.clamp(self.view-width / 2 - self.x - left,
+                        Math.min(0px, self.view-width - source-scroll.content-width), 0px);
+                    source-scroll.content-y = Math.clamp(Math.max(0px, self.view-height - self.line-height) / 2 - self.y - top,
+                        Math.min(0px, self.view-height - source-scroll.content-height), 0px);
+                }
                 edited => {
                     ArtifactPanelBridge.edit-changed(self.text);
                 }
-                cursor-position-changed(_cpos) => {
-                    ArtifactPanelBridge.cursor-offset = self.cursor-position-byte-offset;
+                cursor-moved(offset) => {
+                    ArtifactPanelBridge.cursor-offset = offset;
                 }
             }
         }
@@ -563,9 +568,34 @@ export component ArtifactSidePanel inherits Rectangle {
                     wrap: word-wrap;
                 }
             }
-            if ArtifactPanelBridge.version-diff-lines.length > 0: ListView {
+            if ArtifactPanelBridge.version-diff-lines.length > 0: diff-scroll := ListView {
                 vertical-stretch: 1;
-                for line in root.active-body && root.show-diff-view ? ArtifactPanelBridge.version-diff-lines : root.empty-diff-lines: Rectangle {
+                accessible-id: "reader-diff-viewport";
+                // First bring the actual diff row into the virtual list.
+                // A single wrapped line may be taller than the whole view.
+                property <int> jump: ArtifactPanelBridge.reader-active && ArtifactPanelBridge.reader-kind == "diff"
+                    && ArtifactPanelBridge.reader-target >= 0 ? ArtifactPanelBridge.reader-jump : 0;
+                property <{jump: int, w: length, h: length, size: length, family: string}> seek: {
+                    jump: self.jump,
+                    w: self.visible-width,
+                    h: self.visible-height,
+                    size: ChatText.body * ArtifactPanelBridge.zoom,
+                    family: Palette.code-family,
+                };
+                property <int> requested;
+                property <int> mounted;
+                property <int> probe;
+                property <int> revealed;
+                function mount-match() {
+                    if (self.jump != 0 && self.visible-height > 0px && self.visible-width > 0px) {
+                        self.ensure-row-visible(ArtifactPanelBridge.reader-target, ScrollBehavior.instant);
+                        self.requested += 1;
+                    }
+                }
+                init => { self.mount-match(); }
+                changed seek => { self.mount-match(); }
+                changed mounted => { self.probe = self.mounted; }
+                for line[index] in root.active-body && root.show-diff-view ? ArtifactPanelBridge.version-diff-lines : root.empty-diff-lines: Rectangle {
                     height: Math.max(Grid.u10, diff-line-text.preferred-height + Grid.u2);
                     background: line.kind == "add"
                         ? Palette.success.with-alpha(0.14)
@@ -587,8 +617,12 @@ export component ArtifactSidePanel inherits Rectangle {
                             horizontal-alignment: right;
                             vertical-alignment: top;
                         }
-                        diff-line-text := Text {
+                        diff-line-text := ReaderText {
                             horizontal-stretch: 1;
+                            enabled: false;
+                            accessible-role: text;
+                            accessible-id: "reader-diff-row:" + index;
+                            accessible-label: line.text;
                             text: line.text;
                             color: line.kind == "add"
                                 ? Palette.success
@@ -597,9 +631,33 @@ export component ArtifactSidePanel inherits Rectangle {
                                     : line.kind == "hunk"
                                         ? Palette.accent
                                         : Palette.text;
-                            font-family: Palette.code-family;
                             font-size: ChatText.body * 0.88 * ArtifactPanelBridge.zoom;
-                            wrap: word-wrap;
+                            request: diff-scroll.jump != 0 && index == ArtifactPanelBridge.reader-target
+                                ? diff-scroll.requested : 0;
+                            view-width: diff-scroll.visible-width;
+                            view-height: diff-scroll.visible-height;
+                            found(_left, _top) => { diff-scroll.mounted = self.marked; }
+                            // The list may still be positioning this row when
+                            // it is created. Observe the measured caret until
+                            // it is visible, then let the user scroll freely.
+                            property <bool> seeking: self.request != 0 && self.marked == self.request
+                                && diff-scroll.probe == self.request && diff-scroll.revealed != self.request;
+                            property <{request: int, top: length, h: length}> placement: {
+                                request: self.seeking ? self.request : 0,
+                                top: self.seeking ? self.absolute-position.y - diff-scroll.absolute-position.y + self.match-y : 0px,
+                                h: self.seeking ? self.line-height : 0px,
+                            };
+                            changed placement => {
+                                if (self.placement.request == 0 || self.placement.h <= 0px || self.view-height <= 0px) { return; }
+                                let room = Math.max(0px, self.view-height - self.placement.h);
+                                let top = self.placement.top;
+                                if (top < -Grid.optical0_5 || top > room + Grid.optical0_5) {
+                                    diff-scroll.content-y = Math.clamp(diff-scroll.content-y - top + room / 2,
+                                        Math.min(0px, self.view-height - diff-scroll.content-height), 0px);
+                                } else {
+                                    diff-scroll.revealed = self.placement.request;
+                                }
+                            }
                         }
                     }
                 }

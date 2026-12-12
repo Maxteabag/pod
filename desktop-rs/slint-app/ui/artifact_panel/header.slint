@@ -221,16 +221,14 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 accessible-checked: ArtifactPanelBridge.wrap;
                 clicked => { ArtifactPanelBridge.wrap = !ArtifactPanelBridge.wrap; }
             }
-            if ArtifactPanelBridge.tab == "preview" && (
-                (ArtifactPanelBridge.mode == "report" && ArtifactPanelBridge.blocks.length > 0)
-                || (ArtifactPanelBridge.mode == "pdf" && ArtifactPanelBridge.pdf-pages.length > 0)
-            ): BlockIcon {
+            if ArtifactPanelBridge.reader-kind != "": BlockIcon {
                 y: (parent.height - self.height) / 2;
                 accessible-id: "artifact-reader-open";
                 size: Grid.optical15;
                 icon: @image-url("../icons/rail-search.svg");
                 // i18n: artifact reader, browse headings and find text while keeping the web page open
-                label: ArtifactPanelBridge.webview-active ? @tr("Find in text preview") : @tr("Contents and search");
+                label: ArtifactPanelBridge.reader-plain ? ArtifactPanelBridge.reader-plain-label
+                    : ArtifactPanelBridge.webview-active ? @tr("Find in text preview") : @tr("Contents and search");
                 on: ArtifactPanelBridge.reader-active;
                 clicked => {
                     root.export-menu-open = false;
@@ -480,6 +478,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         padding: Space.pin;
                         spacing: Space.pin;
                         if ArtifactPanelBridge.mode != "code": TabPill {
+                            accessible-id: "artifact-tab-preview";
                             // i18n: artifact side panel, rendered preview tab
                             label: @tr("Preview");
                             active: ArtifactPanelBridge.tab == "preview" && !ArtifactPanelBridge.editing;
@@ -490,6 +489,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             }
                         }
                         TabPill {
+                            accessible-id: "artifact-tab-source";
                             // i18n: artifact side panel, raw source tab
                             label: ArtifactPanelBridge.mode == "code" ? @tr("Code") : @tr("Source");
                             active: root.show-source-view;
@@ -499,6 +499,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             }
                         }
                         if !ArtifactPanelBridge.read-only || ArtifactPanelBridge.version-count > 1: TabPill {
+                            accessible-id: "artifact-tab-diff";
                             // i18n: artifact side panel, version diff tab
                             label: @tr("Diff");
                             active: ArtifactPanelBridge.tab == "diff";

@@ -10,6 +10,16 @@ msgstr "在报告中查找"
 msgid "No headings. Type to search."
 msgstr "没有标题。输入文字以搜索。"
 
+#. Only the displayed differences between revisions
+msgid "Find in diff"
+msgstr "在差异中查找"
+
+msgid "Find in code"
+msgstr "在代码中查找"
+
+msgid "Find in source"
+msgstr "在源文本中查找"
+
 #. PDF preview navigation
 msgid "Find in PDF preview"
 msgstr "在 PDF 预览中查找"

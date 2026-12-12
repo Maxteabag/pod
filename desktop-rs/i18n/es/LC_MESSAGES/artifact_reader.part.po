@@ -10,6 +10,16 @@ msgstr "Buscar en el informe"
 msgid "No headings. Type to search."
 msgstr "Sin títulos. Escribe para buscar."
 
+#. Only the displayed differences between revisions
+msgid "Find in diff"
+msgstr "Buscar en las diferencias"
+
+msgid "Find in code"
+msgstr "Buscar en el código"
+
+msgid "Find in source"
+msgstr "Buscar en el código fuente"
+
 #. PDF preview navigation
 msgid "Find in PDF preview"
 msgstr "Buscar en la vista previa del PDF"
