@@ -24,8 +24,20 @@ struct Data {
     usage: Vec<Usage>,
     targets: Vec<Target>,
     pending: Option<Operation>,
-    receipt: String,
+    receipt: Option<InviteReceipt>,
     task: Option<tokio::task::JoinHandle<()>>,
+}
+
+// The invite may not be in the last successful directory read.
+struct InviteReceipt {
+    id: String,
+    email: String,
+}
+
+impl Data {
+    fn has_receipt(&self, id: &str) -> bool {
+        self.receipt.as_ref().is_some_and(|r| r.id == id)
+    }
 }
 
 thread_local! {
@@ -56,7 +68,7 @@ fn clear_invite(b: &OrgBridge<'_>, c: &OrgConsole<'_>) {
 fn hide_receipt(b: &OrgBridge<'_>) {
     b.set_created_invite_code("".into());
     b.set_created_invite_url("".into());
-    DATA.with_borrow_mut(|d| d.receipt.clear());
+    DATA.with_borrow_mut(|d| d.receipt = None);
 }
 
 pub(super) fn reset(w: &AppWindow) {
@@ -136,7 +148,7 @@ enum Operation {
 enum Reply {
     Members(Vec<Member>, Vec<Invitation>),
     Spending(Vec<Member>, Vec<Budget>, Vec<Usage>),
-    Created(OrgInviteCreated),
+    Created(OrgInviteCreated, String),
     Revoked(String),
     Changed(Member),
     AccessRevoked(String, Revocation, RevocationReceipt),
@@ -167,10 +179,10 @@ impl Operation {
                     Ok(Reply::Spending(members, caps, client.usage().await?))
                 }
             }
-            Self::Create(invite) => client
-                .invite(&invite, &cfg.org_id)
-                .await
-                .map(Reply::Created),
+            Self::Create(invite) => {
+                let created = client.invite(&invite, &cfg.org_id).await?;
+                Ok(Reply::Created(created, invite.email))
+            }
             Self::Change(id, change) => client.change_member(&id, change).await.map(Reply::Changed),
             Self::RevokeAccess(id, action) => {
                 let receipt = client.revoke_member_access(&id, action).await?;
@@ -284,16 +296,11 @@ fn complete(generation: u64, tab: &str, creating: bool, reply: Result<Reply, Fai
 fn invalidate_access(w: &AppWindow, id: &str) {
     let b = w.global::<OrgBridge>();
     let affected = DATA.with_borrow_mut(|d| {
-        let receipt_affected = d
-            .members
-            .iter()
-            .find(|m| m.person.id == id)
-            .is_some_and(|member| {
-                d.invites.iter().any(|i| {
-                    i.person.id == d.receipt
-                        && i.person.email.eq_ignore_ascii_case(&member.person.email)
-                })
-            });
+        let receipt_affected = d.receipt.as_ref().is_some_and(|receipt| {
+            d.members
+                .iter()
+                .any(|m| m.person.id == id && m.person.email.eq_ignore_ascii_case(&receipt.email))
+        });
         d.members.clear();
         d.invites.clear();
         receipt_affected
@@ -315,7 +322,7 @@ fn apply(w: &AppWindow, reply: Reply) -> bool {
                 d.invites = invites;
                 d.invites
                     .iter()
-                    .any(|i| i.person.id == d.receipt && i.status != "pending")
+                    .any(|i| d.has_receipt(&i.person.id) && i.status != "pending")
             });
             if closed {
                 hide_receipt(&b);
@@ -330,8 +337,13 @@ fn apply(w: &AppWindow, reply: Reply) -> bool {
             });
             rows::spending(w);
         }
-        Reply::Created(created) => {
-            DATA.with_borrow_mut(|d| d.receipt = created.invite_id);
+        Reply::Created(created, email) => {
+            DATA.with_borrow_mut(|d| {
+                d.receipt = Some(InviteReceipt {
+                    id: created.invite_id,
+                    email,
+                });
+            });
             clear_invite(&b, &c);
             b.set_created_invite_code(created.code.into());
             b.set_created_invite_url(created.join_url.into());
@@ -370,7 +382,7 @@ fn apply(w: &AppWindow, reply: Reply) -> bool {
             rows::people(w);
         }
         Reply::Revoked(id) => {
-            if DATA.with_borrow(|d| d.receipt == id) {
+            if DATA.with_borrow(|d| d.has_receipt(&id)) {
                 hide_receipt(&b);
             }
             DATA.with_borrow_mut(|d| {

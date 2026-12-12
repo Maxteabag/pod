@@ -278,6 +278,9 @@ impl Check {
                 super::refresh_active(&w);
             }
             4 => {
+                if let Ok(email) = std::fs::read_to_string(self.control.join("device-email")) {
+                    b.set_invite_email(email.into());
+                }
                 click(&w, "invite-create");
                 assert!(c.get_loading());
                 b.invoke_submit_create_invite();
@@ -297,7 +300,53 @@ impl Check {
                     crate::platform::clipboard::text().as_deref(),
                     Some(url.as_str())
                 );
-                super::refresh_active(&w);
+                if self.control.join("device-email").exists() {
+                    // The invite was issued, but its automatic GET failed.
+                    assert!(!c.get_error().is_empty() && sky().active);
+                    assert!(c.get_people().iter().all(|row| row.id != "fresh"));
+                    if self.control.join("stale-disable").exists() {
+                        c.invoke_toggle_active("sky".into());
+                        verify_warning(&c, "Disable");
+                    } else {
+                        c.invoke_offboard("sky".into());
+                        verify_warning(&c, "Offboard");
+                    }
+                    c.invoke_confirm(true);
+                    verify_busy(&c);
+                } else {
+                    super::refresh_active(&w);
+                }
+            }
+            6 if self.control.join("device-email").exists() => {
+                assert_eq!(c.get_error(), "Could not refresh members and invitations.");
+                assert_eq!(
+                    c.get_access_notice(),
+                    "Access revoked. Host shutdown is pending."
+                );
+                assert_eq!(c.get_people().row_count(), 0);
+                let keep = self.control.join("stale-other").exists();
+                let url = crate::platform::clipboard::text().unwrap();
+                assert!(url.starts_with("pod://org-join?"));
+                let code = if keep { "once+&" } else { "" };
+                let link = if keep { url.as_str() } else { "" };
+                assert_eq!(b.get_created_invite_code(), code);
+                assert_eq!(b.get_created_invite_url(), link);
+                assert_eq!(item(&w, "invite-copy").is_some(), keep);
+                crate::platform::clipboard::copy("unchanged").unwrap();
+                c.invoke_copy_link(false);
+                assert_eq!(
+                    crate::platform::clipboard::text().as_deref(),
+                    Some(if keep { code } else { "unchanged" })
+                );
+                c.invoke_copy_link(true);
+                assert_eq!(
+                    crate::platform::clipboard::text().as_deref(),
+                    Some(if keep { link } else { "unchanged" })
+                );
+                println!("ok  only an unrelated receipt stays copyable after two failed reads");
+                println!("E2E_PASS");
+                slint::quit_event_loop().unwrap();
+                return;
             }
             6 => {
                 assert_eq!(b.get_created_invite_code(), "once+&");

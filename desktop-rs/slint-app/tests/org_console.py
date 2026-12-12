@@ -6,6 +6,9 @@ From desktop-rs on the build machine:
     python3 slint-app/tests/org_console.py target/org-wide 1280x800 settled
     python3 slint-app/tests/org_console.py target/org-legacy 640x520 legacy
     python3 slint-app/tests/org_console.py target/org-retry 640x520 reload-failure
+    python3 slint-app/tests/org_console.py target/org-device 640x520 stale-offboard
+    python3 slint-app/tests/org_console.py target/org-disable 640x520 stale-disable
+    python3 slint-app/tests/org_console.py target/org-other 640x520 stale-other
 """
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,6 +19,10 @@ import sys
 import tempfile
 from threading import Thread
 import time
+
+
+STALE_RECEIPTS = {"stale-offboard": "sky@example.test", "stale-disable": "SkY@EXAMPLE.test",
+                  "stale-other": "lead@example.test"}
 
 
 def person(key, role):
@@ -42,8 +49,12 @@ class Fixture:
         self.errors = []
         self.writes = []
         self.after_offboard = []
+        self.after_invite = []
 
     def revocation(self, offboard):
+        for invite in self.invites:
+            if invite["status"] == "pending" and invite["email"].lower() == self.users["sky"]["email"]:
+                invite["status"] = "revoked"
         if self.mode == "legacy":
             return {"ignored": True} if offboard else dict(user=self.users["sky"])
         return dict(ok=True, user=self.users["sky"], counts=dict(devices=1, tokens=2, hosts=1),
@@ -52,6 +63,8 @@ class Fixture:
     def respond(self, verb, path, token, body):
         assert path.startswith("/team/")
         path = path.removeprefix("/team")
+        if self.mode in STALE_RECEIPTS and self.calls["POST", "/v1/invites"]:
+            self.after_invite.append((verb, path))
         if self.calls["POST", "/v1/users/sky/offboard"]:
             self.after_offboard.append((verb, path))
         self.calls[verb, path] += 1
@@ -76,8 +89,12 @@ class Fixture:
         if verb != "GET":
             self.writes.append((verb, path, key, body))
         if path == "/v1/users" and verb == "GET":
+            if self.mode in STALE_RECEIPTS and not self.users["sky"]["active"]:
+                return 503, {}
             return 200, dict(users=list(self.users.values()))
         if path == "/v1/invites" and verb == "GET":
+            if self.mode in STALE_RECEIPTS and self.calls["POST", "/v1/invites"]:
+                return 503, {}
             if self.calls[verb, path] == 1:
                 return 503, {}
             if self.mode == "reload-failure" and len(self.after_offboard) == 2:
@@ -101,7 +118,7 @@ class Fixture:
                 return 403, {}
             return 200, dict(invites=self.invites)
         if path == "/v1/invites" and verb == "POST":
-            assert body == dict(email="new@example.test", display_name="New",
+            assert body == dict(email=STALE_RECEIPTS.get(self.mode, "new@example.test"), display_name="New",
                                 role="group_admin", groups=["design", "research"])
             assert self.calls[verb, path] == 1
             self.invites.append(dict(body, id="fresh", status="pending", expires_at=4102444800000))
@@ -145,6 +162,17 @@ class Fixture:
     def verify(self):
         assert not self.errors, self.errors
         assert self.calls["POST", "/v1/invites"] == 1
+        if self.mode in STALE_RECEIPTS:
+            disable = self.mode == "stale-disable"
+            action = ("PATCH", "/v1/users/sky") if disable else ("POST", "/v1/users/sky/offboard")
+            assert self.after_invite == [("GET", "/v1/users"), ("GET", "/v1/invites"),
+                                         action, ("GET", "/v1/users")]
+            assert len(self.writes) == 2 and all(w[2] == "owner" for w in self.writes)
+            assert self.writes[-1][3] == ({"active": False} if disable else {})
+            fresh = next(i for i in self.invites if i["id"] == "fresh")
+            assert fresh["status"] == ("pending" if self.mode == "stale-other" else "revoked")
+            print("ok  stale invitation list, one confirmed action and failed directory reload")
+            return
         assert self.calls["POST", "/v1/me/host"] == 1
         assert self.calls["DELETE", "/v1/invites/fresh"] == 1
         assert self.calls["PUT", "/v1/usage/budgets"] == 2
@@ -192,8 +220,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def run(scratch, out, size, mode):
-    assert mode in ("pending", "settled", "legacy", "reload-failure")
+    assert mode in ("pending", "settled", "legacy", "reload-failure") or mode in STALE_RECEIPTS
     (scratch / mode).touch()
+    if mode in STALE_RECEIPTS:
+        (scratch / "device-email").write_text(STALE_RECEIPTS[mode])
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         server.fixture = Fixture(scratch, mode)
         worker = Thread(target=server.serve_forever)
