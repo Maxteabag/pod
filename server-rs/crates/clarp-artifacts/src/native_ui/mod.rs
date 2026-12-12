@@ -57,6 +57,7 @@ pub fn updated(current: &Fields, change: &Value) -> Result<Fields, String> {
                     | "data_patch"
                     | "spec"
                     | "desktop_layout"
+                    | "desktop_only"
                     | "expected_revision"
                     | "title"
                     | "summary"
@@ -68,7 +69,10 @@ pub fn updated(current: &Fields, change: &Value) -> Result<Fields, String> {
         return Err("expected data, data_patch, layout or artifact metadata".into());
     }
     let mut def = definition(current)?;
-    if change.get("spec").is_some() || change.get("desktop_layout").is_some() {
+    if ["spec", "desktop_layout", "desktop_only"]
+        .iter()
+        .any(|k| keys.contains_key(*k))
+    {
         if !def.type_id.is_empty() {
             return Err("typed instances accept data updates only".into());
         }
@@ -77,6 +81,9 @@ pub fn updated(current: &Fields, change: &Value) -> Result<Fields, String> {
         }
         if let Some(layout) = change.get("desktop_layout") {
             def.desktop_layout = (!layout.is_null()).then(|| layout.clone());
+        }
+        if let Some(only) = change.get("desktop_only") {
+            def.desktop_only = only.as_bool().ok_or("desktop_only must be a boolean")?;
         }
         def = Definition::parse(serde_json::json!(def))?;
     }

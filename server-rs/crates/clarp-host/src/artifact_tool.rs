@@ -23,7 +23,7 @@ pub(crate) use clarp_artifacts::cli::{Parsed, parse};
 
 const USAGE: &str = "usage: agent_artifacts.py create SESSION TYPE TITLE [SUMMARY] [JSON_PAYLOAD] | \
 create-ui SESSION TITLE (JSON|@FILE|--type ID [--org]) [--data JSON] [--validate-only] | \
-update-ui ARTIFACT_ID JSON [--expected-revision N] [--replace|--layout|--desktop-layout] [--validate-only] | \
+update-ui ARTIFACT_ID JSON [--expected-revision N] [--replace|--layout|--desktop-layout] [--desktop-only|--universal] [--validate-only] | \
 promote-type ARTIFACT_ID TYPE_ID [--name NAME] [--expected-revision N] [--validate-only] | \
 share-type TYPE_ID [--expected-digest DIGEST] [--validate-only] | list-types [--org] | \
 publish-render-spec REQUEST_FILE [--validate-only] | \

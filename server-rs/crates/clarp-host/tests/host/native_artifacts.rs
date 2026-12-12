@@ -343,6 +343,7 @@ fn native_ui_a_bare_card_can_become_a_split_view_in_place() {
             &id,
             &wide.to_string(),
             "--desktop-layout",
+            "--desktop-only",
         ],
     );
     assert_eq!(code, 0, "{out} {err}");
@@ -351,4 +352,24 @@ fn native_ui_a_bare_card_can_become_a_split_view_in_place() {
     assert_eq!(payload["spec"]["blocks"][0]["body"], "Ready");
     assert_eq!(payload["desktop_layout"], wide);
     assert_eq!(payload["revision"], 3);
+    assert_eq!(payload["desktop_only"], true);
+    let (code, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "pod-agent-artifacts",
+            "update-ui",
+            &id,
+            "{}",
+            "--universal",
+            "--expected-revision",
+            "3",
+        ],
+    );
+    assert_eq!(code, 0, "{out} {err}");
+    let latest = host.get(&format!("/artifacts/{id}"));
+    assert_eq!(latest["artifact"]["payload"]["desktop_only"], false);
+    assert_eq!(latest["artifact"]["payload"]["revision"], 4);
+    assert_eq!(latest["artifact"]["payload"]["desktop_layout"], wide);
 }
