@@ -6,7 +6,7 @@ use std::time::Duration;
 fn connection(app: &App) -> Option<(String, String)> {
     let base = crate::org::org_base(app.config.org_url.as_deref()?)?;
     let token = crate::org::host_token()?;
-    Some((format!("{base}/v1/org/artifact-types"), token))
+    Some((base, token))
 }
 
 pub(crate) fn connected(app: &App) -> bool {
@@ -21,13 +21,28 @@ fn gateway() -> ApiError {
 }
 
 async fn request(app: &App, id: Option<&str>, put: Option<Value>) -> Result<Value, ApiError> {
-    let (mut url, token) =
+    let (base, token) =
         connection(app).ok_or_else(|| refused(StatusCode::CONFLICT, "Org is not connected"))?;
+    let mut url = format!("{base}/v1/org/artifact-types");
     if let Some(id) = id {
         check_id(id)?;
         url.push('/');
         url.push_str(id);
     }
+    http(url, token, put).await
+}
+
+/// Capability reads are optional and never expose the membership response.
+pub(crate) async fn can_publish(app: &App) -> bool {
+    let Some((base, token)) = connection(app) else {
+        return false;
+    };
+    http(format!("{base}/v1/me"), token, None)
+        .await
+        .is_ok_and(|me| matches!(me["role"].as_str(), Some("org_owner" | "org_admin")))
+}
+
+async fn http(url: String, token: String, put: Option<Value>) -> Result<Value, ApiError> {
     tokio::task::spawn_blocking(move || {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(15)))
@@ -89,27 +104,45 @@ fn entry(row: &Value, id: &str) -> Result<Definition, ApiError> {
 pub(crate) async fn list(app: &App) -> Result<Value, ApiError> {
     let rows = request(app, None, None).await?;
     let mut types = Vec::new();
+    let mut incompatible = Vec::new();
     for row in rows["artifact_types"].as_array().ok_or_else(gateway)? {
         let id = row["type_id"]
             .as_str()
             .filter(|v| !v.is_empty())
             .ok_or_else(gateway)?;
-        let def = entry(row, id)?;
+        let Ok(def) = entry(row, id) else {
+            incompatible.push(id.to_owned());
+            continue;
+        };
         types.push(json!({"type_id":id,"source":"org","spec":def}));
     }
-    Ok(json!({"org_connected":true,"count":types.len(),"artifact_types":types}))
+    Ok(
+        json!({"org_connected":true,"count":types.len(),"artifact_types":types,"incompatible":incompatible}),
+    )
 }
 
 pub(super) async fn fetch(app: &App, id: &str) -> Result<Definition, ApiError> {
     entry(&request(app, Some(id), None).await?, id)
 }
 
-pub(crate) async fn share(app: &App, id: &str, validate_only: bool) -> Result<Value, ApiError> {
+pub(crate) async fn share(
+    app: &App,
+    id: &str,
+    validate_only: bool,
+    expected: Option<&str>,
+) -> Result<Value, ApiError> {
     let local = local_type(app, id).await?;
+    let digest = local.portable_digest();
+    if expected.is_some_and(|value| value != digest) {
+        return Err(refused(
+            StatusCode::CONFLICT,
+            "saved template changed, review it again",
+        ));
+    }
     let portable = local.portable();
     if validate_only {
         return Ok(
-            json!({"valid":true,"type_id":id,"spec":portable,"org_connected":connected(app)}),
+            json!({"valid":true,"type_id":id,"spec":portable,"portable_digest":digest,"org_connected":connected(app)}),
         );
     }
     let saved = request(app, Some(id), Some(json!(portable))).await?;
@@ -117,7 +150,7 @@ pub(crate) async fn share(app: &App, id: &str, validate_only: bool) -> Result<Va
         return Err(gateway());
     }
     Ok(
-        json!({"type_id":id,"source":"org","spec":portable,"verified":true,
+        json!({"type_id":id,"source":"org","spec":portable,"portable_digest":digest,"verified":true,
         "local_hooks_omitted":local.command.is_some()||local.action_command.is_some()}),
     )
 }

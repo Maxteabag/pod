@@ -304,7 +304,7 @@ def main():
         "create-ui": "SESSION TITLE (JSON|@FILE|--type ID [--org]) [--data JSON]",
         "update-ui": "ARTIFACT_ID DATA [--expected-revision N] [--replace]",
         "promote-type": "ARTIFACT_ID TYPE_ID [--name NAME]",
-        "share-type": "TYPE_ID",
+        "share-type": "TYPE_ID [--expected-digest DIGEST]",
         "list-types": "[--org]",
     }
     if len(sys.argv) > 1 and sys.argv[1] in native and not any(v in ("-h", "--help") for v in sys.argv[2:]):

@@ -457,7 +457,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// A JSON value without the blocks that are never shown, in every text of it.
-fn sanitized(value: &Value) -> Value {
+pub fn sanitized(value: &Value) -> Value {
     match value {
         Value::String(text) => Value::String(strip_hidden_blocks(text)),
         Value::Array(items) => Value::Array(items.iter().map(sanitized).collect()),

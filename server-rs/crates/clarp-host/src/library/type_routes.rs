@@ -26,6 +26,9 @@ pub trait ArtifactTypesPort: Clone + Send + Sync + 'static {
     fn org_connected(&self) -> bool {
         false
     }
+    fn can_publish(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
     fn org_types(&self) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async { Err(ApiError::new(StatusCode::CONFLICT, "Org is not connected")) })
     }
@@ -49,6 +52,9 @@ pub trait ArtifactTypesPort: Clone + Send + Sync + 'static {
 impl ArtifactTypesPort for App {
     fn org_connected(&self) -> bool {
         catalog::connected(self)
+    }
+    fn can_publish(&self) -> BoxFuture<'_, bool> {
+        Box::pin(catalog::can_publish(self))
     }
     fn org_types(&self) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(catalog::list(self))
@@ -139,6 +145,7 @@ pub(super) fn wire_stored_type(stored: &StoredArtifactType) -> Value {
         }
         TypeSpec::Native(def) => {
             row["spec"] = json!(def.portable());
+            row["portable_digest"] = json!(def.portable_digest());
             row["has_command"] = json!(def.command.is_some());
             row["has_action_command"] = json!(def.action_command.is_some());
         }
@@ -160,6 +167,11 @@ async fn h_list<P: ArtifactTypesPort>(
     State(port): State<P>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
+    if query.get("capabilities").is_some_and(|v| v == "1") {
+        return Ok(Json(
+            json!({"org_connected":port.org_connected(),"can_publish":port.can_publish().await}),
+        ));
+    }
     list(&port, query.get("source").map(String::as_str))
         .await
         .map(Json)
@@ -196,9 +208,10 @@ pub(crate) async fn list<P: ArtifactTypesPort>(
 /// `POST /artifact-types` — validate and create or update a custom [`ArtifactTypeSpec`].
 async fn h_upsert<P: ArtifactTypesPort>(
     State(port): State<P>,
+    method: axum::http::Method,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    save(port, None, body).await
+    save(port, None, body, method == axum::http::Method::POST).await
 }
 
 async fn h_put<P: ArtifactTypesPort>(
@@ -206,13 +219,14 @@ async fn h_put<P: ArtifactTypesPort>(
     AxumPath(id): AxumPath<String>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    save(port, Some(id), body).await
+    save(port, Some(id), body, false).await
 }
 
 async fn save<P: ArtifactTypesPort>(
     port: P,
     id: Option<String>,
     body: Bytes,
+    creating: bool,
 ) -> Result<Response, ApiError> {
     if body.len() > MAX_SPEC_BYTES {
         return Err(ApiError::new(
@@ -232,12 +246,29 @@ async fn save<P: ArtifactTypesPort>(
         raw["type_id"] = json!(id);
     }
     let spec = if raw.get("schema").is_some() || raw.get("spec").is_some() {
+        let declares_generator = raw.get("command").is_some();
+        let declares_action = raw.get("action_command").is_some();
         let def = clarp_artifacts::native_ui::Definition::parse(raw)
             .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e))?;
         if def.type_id.is_empty() {
             return Err(ApiError::new(StatusCode::BAD_REQUEST, "type_id required"));
         }
-        TypeSpec::Native(def)
+        // Public reads omit local programs. A round trip through a client
+        // editing that projection must not silently remove one. Explicit
+        // null is the way to clear a hook on a deliberate PUT.
+        if !creating
+            && (!declares_generator || !declares_action)
+            && let Some(current) = port.get_artifact_type(def.type_id.clone()).await?
+            && let TypeSpec::Native(old) = current.spec
+            && ((!declares_generator && old.command.is_some())
+                || (!declares_action && old.action_command.is_some()))
+        {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "restate existing local hooks, or send null to remove them",
+            ));
+        }
+        TypeSpec::Native(super::native_ui::clean(def)?)
     } else {
         let spec: ArtifactTypeSpec = serde_json::from_value(raw).map_err(|err| {
             ApiError::new(StatusCode::BAD_REQUEST, format!("invalid JSON: {err}"))
@@ -253,7 +284,8 @@ async fn save<P: ArtifactTypesPort>(
         }
         TypeSpec::Fields(spec)
     };
-    let (stored, created) = port.upsert_artifact_type(spec, false).await?;
+    let create_only = creating && matches!(spec, TypeSpec::Native(_));
+    let (stored, created) = port.upsert_artifact_type(spec, create_only).await?;
     let status = if created {
         StatusCode::CREATED
     } else {

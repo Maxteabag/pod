@@ -204,3 +204,108 @@ fn native_ui_conflicting_writers_and_failed_refresh_never_advance_twice() {
     assert_eq!(live["artifact"]["revision"], 2);
     assert_eq!(host.post(&refresh, json!({}))["changed"], false);
 }
+
+#[test]
+fn native_ui_explicit_id_has_one_owner_and_tools_need_maker_identity() {
+    let place = Place::new("native-owner");
+    let host = place.start_with("test-token", &["--launcher", "direct"]);
+    assert_eq!(host.get("/peers"), json!([]));
+    let a = host.new_agent("Maker");
+    let b = host.new_agent("Other");
+    let body = |session: &str| {
+        json!({"type":"native_ui","artifact_id":"shared-id","title":"One",
+        "session":session,"payload":{"blocks":[{"type":"card","body":"Live"}],"command":"touch must-not-run"}})
+    };
+    let token = clarp_host::tool_token("test-token");
+    assert_eq!(
+        host.ask_as(&token, "POST", "/artifacts", Some(&body(&a))).0,
+        403
+    );
+    let create = |session: &str| host.ask("POST", "/artifacts", Some(&body(session))).0;
+    let mut codes = std::thread::scope(|scope| {
+        let first = scope.spawn(|| create(&a));
+        let second = scope.spawn(|| create(&b));
+        [first.join().unwrap(), second.join().unwrap()]
+    });
+    codes.sort();
+    assert_eq!(codes, [201, 409]);
+    assert_eq!(
+        host.get("/artifacts?type=native_ui")["artifacts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let id = "/artifacts/shared-id";
+    assert_eq!(
+        host.ask_as(&token, "PATCH", id, Some(&json!({"data":{"x":4}})))
+            .0,
+        403
+    );
+    assert_eq!(
+        host.ask(
+            "POST",
+            &format!("{id}/refresh?validate_only=1"),
+            Some(&json!({}))
+        )
+        .0,
+        400
+    );
+    assert!(!place.root.join("data/must-not-run").exists());
+    assert_eq!(
+        host.post(
+            &format!("{id}/promote-type?validate_only=1"),
+            json!({"type_id":"private-view"})
+        )["valid"],
+        true
+    );
+    assert_eq!(host.get("/artifact-types")["count"], 0);
+}
+
+#[test]
+fn native_ui_promote_and_share_check_displayed_identity_before_external_effects() {
+    let place = Place::new("native-identity");
+    let host = place.start_with("test-token", &["--launcher", "direct"]);
+    assert_eq!(host.get("/peers"), json!([]));
+    let session = host.new_agent("Author");
+    let id = publish(&host, &session, command());
+    let promote = format!("/artifacts/{id}/promote-type");
+    assert_eq!(
+        host.ask(
+            "POST",
+            &promote,
+            Some(&json!({"type_id":"workers","expected_revision":10}))
+        )
+        .0,
+        409
+    );
+    let saved = host.post(&promote, json!({"type_id":"workers","expected_revision":1}));
+    let digest = saved["portable_digest"].as_str().unwrap();
+    assert_eq!(digest.len(), 64);
+    assert_eq!(
+        host.ask("POST", "/artifact-types", Some(&saved["spec"])).0,
+        409
+    );
+    let share = "/artifact-types/workers/share";
+    assert_eq!(host.ask("POST", share, Some(&json!({}))).0, 400);
+    let token = clarp_host::tool_token("test-token");
+    let body = json!({"expected_digest":digest});
+    assert_eq!(host.ask_as(&token, "POST", share, Some(&body)).0, 403);
+    let check = format!("{share}?validate_only=1");
+    assert_eq!(host.post(&check, body.clone())["portable_digest"], digest);
+    let mut replacement = saved["spec"].clone();
+    replacement["name"] = json!("New template");
+    assert_eq!(
+        host.ask("PUT", "/artifact-types/workers", Some(&replacement))
+            .0,
+        409
+    );
+    replacement["action_command"] = Value::Null;
+    assert_eq!(
+        host.ask("PUT", "/artifact-types/workers", Some(&replacement))
+            .0,
+        200
+    );
+    assert_eq!(host.ask("POST", share, Some(&body)).0, 409);
+    assert_eq!(host.ask("POST", &check, Some(&body)).0, 409);
+}

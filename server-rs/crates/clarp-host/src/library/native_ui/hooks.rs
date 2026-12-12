@@ -101,7 +101,11 @@ async fn run(
     String::from_utf8(output).map_err(|_| failed("native UI hook did not return UTF-8"))
 }
 
-pub(super) async fn refresh(app: &App, artifact: &Artifact) -> Result<Value, ApiError> {
+pub(super) async fn refresh(
+    app: &App,
+    member: &Member,
+    artifact: &Artifact,
+) -> Result<Value, ApiError> {
     let def = ui::definition(&artifact.payload).map_err(invalid)?;
     let Some(command) = def.command else {
         return Ok(json!({"artifact":find(app,&artifact.artifact_id),"changed":false}));
@@ -116,11 +120,12 @@ pub(super) async fn refresh(app: &App, artifact: &Artifact) -> Result<Value, Api
         return Ok(json!({"artifact":find(app,&artifact.artifact_id),"changed":false}));
     }
     let patch = json!({"expected_revision":artifact.payload.get("revision"),"data":value});
-    update(app, &artifact.artifact_id, patch, false).await
+    update(app, member, &artifact.artifact_id, patch, false).await
 }
 
 pub(super) async fn action(
     app: &App,
+    member: &Member,
     artifact: &Artifact,
     fields: &Fields,
 ) -> Result<Value, ApiError> {
@@ -149,6 +154,19 @@ pub(super) async fn action(
     let action = def
         .action_command
         .ok_or_else(|| refused(StatusCode::CONFLICT, "no local action hook installed"))?;
+    let revision = artifact
+        .payload
+        .get("revision")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| invalid("missing revision"))?;
+    ask_agent(
+        member,
+        Want::CheckNativeAction {
+            artifact_id: artifact.artifact_id.clone(),
+            revision,
+        },
+    )
+    .await?;
     let result = run(app, artifact, &action, Some((name, args))).await?;
     Ok(json!({"ok":true,"message":result.trim(),"action":name,"refresh":def.command.is_some()}))
 }

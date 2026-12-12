@@ -33,7 +33,11 @@ pub(super) async fn run(
             &["--json", "--validate-only"],
             &["artifact_id", "type_id"],
         ),
-        "share-type" => (&[], &["--json", "--validate-only"], &["type_id"]),
+        "share-type" => (
+            &["--expected-digest"],
+            &["--json", "--validate-only"],
+            &["type_id"],
+        ),
         "list-types" => (&[], &["--org", "--json"], &[]),
         _ => return Err("unknown native UI command".into()),
     };
@@ -48,7 +52,10 @@ pub(super) async fn run(
     }
     let first = &args.positional[0];
     if cmd == "share-type" {
-        return native_ui::catalog::share(app, first, check)
+        native_ui::require_publisher(app, turn(call), !owner)
+            .await
+            .map_err(error)?;
+        return native_ui::catalog::share(app, first, check, args.option("--expected-digest"))
             .await
             .map_err(error);
     }
@@ -79,13 +86,15 @@ pub(super) async fn run(
             check,
             crate::render_spec::Access::default(),
             token,
+            !owner,
         )
         .await
         .map(|(_, body)| body)
         .map_err(error);
     }
-    let session = library::maker_of(app, first).ok_or("artifact not found")?;
-    native_ui::check_maker(app, &session, token, !owner)
+    let member = native_ui::holder(app, first).map_err(error)?;
+    let session = &member.record.session;
+    native_ui::check_maker(app, session, token, !owner)
         .await
         .map_err(error)?;
     if cmd == "promote-type" {
@@ -94,7 +103,8 @@ pub(super) async fn run(
         if let Some(name) = args.option("--name") {
             fields.insert("name".into(), json!(name));
         }
-        return native_ui::promote(app, first, &fields, check)
+        let artifact = native_ui::snapshot(&member, first).map_err(error)?;
+        return native_ui::promote(app, &artifact, &fields, check)
             .await
             .map_err(error);
     }
@@ -108,7 +118,7 @@ pub(super) async fn run(
     if let Some(revision) = args.whole("--expected-revision")? {
         change["expected_revision"] = json!(revision);
     }
-    native_ui::update(app, first, change, check)
+    native_ui::update(app, &member, first, change, check)
         .await
         .map_err(error)
 }

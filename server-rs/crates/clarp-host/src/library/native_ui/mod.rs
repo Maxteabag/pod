@@ -46,6 +46,7 @@ pub(super) async fn resolve(app: &App, given: Option<Value>) -> Result<Value, Ap
     if !data.is_object() {
         return Err(invalid("data must be an object"));
     }
+    let remote = fields.get("source").is_some_and(|v| v == "org");
     let def = if let Some(key) = fields.remove("type_id") {
         let id = key.as_str().ok_or_else(|| invalid("expected type_id"))?;
         let source = fields.remove("source").unwrap_or_else(|| json!("local"));
@@ -79,7 +80,20 @@ pub(super) async fn resolve(app: &App, given: Option<Value>) -> Result<Value, Ap
         }
         Definition::parse(Value::Object(fields)).map_err(invalid)?
     };
-    Ok(json!({"definition":def,"data":data}))
+    let def = clean(def)?;
+    Ok(
+        json!({"definition":def,"data":artifacts::sanitized(&data),"source":if remote {"org"}else{"local"}}),
+    )
+}
+
+/// Apply artifact text policy to all displayed fields without rewriting a
+/// single byte of a local program.
+pub(super) fn clean(def: Definition) -> Result<Definition, ApiError> {
+    let mut ready =
+        Definition::parse(artifacts::sanitized(&json!(def.portable()))).map_err(invalid)?;
+    ready.command = def.command;
+    ready.action_command = def.action_command;
+    Ok(ready)
 }
 
 pub(super) fn preview(
@@ -110,14 +124,26 @@ pub(super) fn preview(
     )
 }
 
-fn current(app: &App, id: &str) -> Result<(Arc<Member>, Artifact), ApiError> {
+pub(crate) fn snapshot(member: &Member, id: &str) -> Result<Artifact, ApiError> {
+    member
+        .agent
+        .view()
+        .books
+        .artifacts
+        .get(id)
+        .filter(|a| a.kind == ui::KIND)
+        .cloned()
+        .ok_or_else(|| refused(StatusCode::NOT_FOUND, "native artifact not found"))
+}
+
+pub(crate) fn holder(app: &App, id: &str) -> Result<Arc<Member>, ApiError> {
     for member in &app.fleet.directory().members {
         let view = member.agent.view();
         if let Some(artifact) = view.books.artifacts.get(id) {
             if artifact.kind != ui::KIND {
                 return Err(refused(StatusCode::CONFLICT, "expected native_ui artifact"));
             }
-            return Ok((member.clone(), artifact.clone()));
+            return Ok(member.clone());
         }
     }
     Err(refused(StatusCode::NOT_FOUND, "artifact not found"))
@@ -157,7 +183,7 @@ async fn edit(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    let (member, _) = current(&app, &id)?;
+    let member = holder(&app, &id)?;
     check_maker(
         &app,
         &member.record.session,
@@ -175,6 +201,7 @@ async fn edit(
     }
     update(
         &app,
+        &member,
         &id,
         Value::Object(fields),
         render_spec::validate_only(query.as_deref()),
@@ -185,11 +212,11 @@ async fn edit(
 
 pub(crate) async fn update(
     app: &App,
+    member: &Member,
     id: &str,
     data: Value,
     validate_only: bool,
 ) -> Result<Value, ApiError> {
-    let (member, _) = current(app, id)?;
     if validate_only {
         let view = member.agent.view();
         let mut ctx = Ctx {
@@ -208,7 +235,7 @@ pub(crate) async fn update(
         return Ok(json!({"valid":true,"revision":next.artifact.payload.get("revision")}));
     }
     let done = ask_agent(
-        &member,
+        member,
         Want::Update {
             artifact_id: id.to_owned(),
             data,
@@ -225,8 +252,9 @@ pub(super) async fn operation(
     body: &[u8],
     principal: &Principal,
     headers: &HeaderMap,
+    validate_only: bool,
 ) -> Result<Value, ApiError> {
-    let (member, artifact) = current(app, id)?;
+    let member = holder(app, id)?;
     check_maker(
         app,
         &member.record.session,
@@ -234,26 +262,33 @@ pub(super) async fn operation(
         *principal == Principal::Tools,
     )
     .await?;
+    let artifact = snapshot(&member, id)?;
     let fields = if body.is_empty() {
         Fields::new()
     } else {
         object(body)?
     };
     match op {
-        "promote-type" => promote(app, id, &fields, false).await,
-        "refresh" => hooks::refresh(app, &artifact).await,
-        "action" => hooks::action(app, &artifact, &fields).await,
+        "promote-type" => promote(app, &artifact, &fields, validate_only).await,
+        _ if validate_only => Err(invalid("hook validation is unavailable, nothing ran")),
+        "refresh" => hooks::refresh(app, &member, &artifact).await,
+        "action" => hooks::action(app, &member, &artifact, &fields).await,
         _ => Err(invalid("unknown native artifact operation")),
     }
 }
 
 pub(crate) async fn promote(
     app: &App,
-    id: &str,
+    artifact: &Artifact,
     fields: &Fields,
     validate_only: bool,
 ) -> Result<Value, ApiError> {
-    let (_, artifact) = current(app, id)?;
+    if fields
+        .get("expected_revision")
+        .is_some_and(|v| Some(v) != artifact.payload.get("revision"))
+    {
+        return Err(refused(StatusCode::CONFLICT, "native UI revision conflict"));
+    }
     let mut def = ui::definition(&artifact.payload).map_err(invalid)?;
     let type_id = fields
         .get("type_id")
@@ -267,6 +302,7 @@ pub(crate) async fn promote(
         .unwrap_or(&artifact.title)
         .trim()
         .to_owned();
+    def = clean(def)?;
     def.validate().map_err(invalid)?;
     if validate_only {
         return Ok(json!({"valid":true,"type_id":def.type_id,"spec":def.portable()}));
@@ -277,12 +313,40 @@ pub(crate) async fn promote(
     Ok(type_routes::wire_stored_type(&stored))
 }
 
+pub(crate) async fn require_publisher(
+    app: &App,
+    token: Option<&str>,
+    tools: bool,
+) -> Result<(), ApiError> {
+    if crate::turn_identity::presented(app, token).await?.is_none() && tools {
+        return Err(refused(
+            StatusCode::FORBIDDEN,
+            "verified publishing turn required",
+        ));
+    }
+    Ok(())
+}
+
 async fn share(
     State(app): State<App>,
     Path(id): Path<String>,
     RawQuery(query): RawQuery,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    catalog::share(&app, &id, render_spec::validate_only(query.as_deref()))
-        .await
-        .map(Json)
+    require_publisher(&app, turn(&headers), principal == Principal::Tools).await?;
+    let check = render_spec::validate_only(query.as_deref());
+    let data = if body.is_empty() {
+        Fields::new()
+    } else {
+        object(&body)?
+    };
+    let digest = data.get("expected_digest").and_then(Value::as_str);
+    if !check && digest.is_none() {
+        return Err(invalid(
+            "share requires the portable_digest of the reviewed type as expected_digest",
+        ));
+    }
+    catalog::share(&app, &id, check, digest).await.map(Json)
 }

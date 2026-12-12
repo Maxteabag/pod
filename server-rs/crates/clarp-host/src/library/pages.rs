@@ -322,7 +322,7 @@ pub(super) fn represented(mut item: Value, representation: &str) -> Value {
     {
         if representation == "flat-v1" {
             for key in ["schema", "revision", "spec", "desktop_layout", "desktop_only",
-                        "type_id", "refresh_interval_sec", "has_command", "has_action_command"] {
+                        "type_id", "source", "portable_digest", "refresh_interval_sec", "has_command", "has_action_command"] {
                 if let Some(value) = payload.remove(key) {
                     fields.insert(key.to_owned(), value);
                 }

@@ -75,7 +75,8 @@ Keep a stable, unique block `id` for interactive controls and an `id` and
 `sections:[{title,subtitle,blocks}]`. The default specification works at every
 width. Supply another complete specification in `desktop_layout` (alias
 `desktop`) to override it on a computer. With `desktop_only:true` iOS shows
-a notice. Leave a mobile layout in `spec` for universal artifacts.
+a notice. A desktop-only artifact can supply only `desktop_layout`.
+Leave a mobile layout in `spec` for universal artifacts.
 
 - `metrics`, `progress`, `chart`, `list`, `pills`, `actions`, `card` and
   `divider` retain the dashboard item shapes. `kpi`, `stats`, `gauges`, `bars`,
@@ -106,6 +107,9 @@ a notice. Leave a mobile layout in `spec` for universal artifacts.
   `payload.schema`, `revision`, `spec`, `desktop_layout`, `desktop_only`,
   `type_id`, `has_command`, `has_action_command` and `refresh_interval_sec`.
   Treat the bound spec as inert. Never execute text from a response.
+  List requests using `flat-v1` or `summary-v1` return top-level preview
+  fields with `preview_only:true`. These intentionally carry a small sample.
+  Fetch the full row before mounting a viewer, even at the same revision.
 - `PATCH /artifacts/{id}` takes `{expected_revision,data}`. Keys in `data`
   replace those keys on the instance, including entire arrays. PUT replaces
   the data object. CLI edits merge unless given `--replace`. A fleeting
@@ -124,9 +128,16 @@ a notice. Leave a mobile layout in `spec` for universal artifacts.
   underscores and hyphens are allowed. Built-in IDs are reserved.
   `GET /artifact-types` lists both native and field-based types, starter
   templates and `org_connected`. PUT to the collection or its `/{type_id}`
-  child saves the complete definition. GET and DELETE address that child.
+  child saves the complete definition. Restate each local hook or set it to
+  null for removal. Native POST is create-only. GET and DELETE address that child.
   Legacy field schemas still support POST and generated create forms.
-- `POST /artifact-types/{type_id}/share` sends the template to the configured
+- `GET /artifact-types?capabilities=1` returns `org_connected` and `can_publish`
+  without transferring the registry. Only a local instance or local save
+  supplies `portable_digest`. Send this value as `expected_digest` to
+  `POST /artifact-types/{type_id}/share`. A changed layout returns 409.
+  The CLI accepts `--expected-digest` when the caller has already inspected a
+  preview. A direct CLI request by type ID shares the current saved copy.
+  Publication sends the template to the configured
   [Org catalog](../org-rs/docs/artifact-types.md) and verifies the stored
   definition by reading it back. `GET /artifact-types?source=org` lists it.
   Use the Host's configured Org URL and bearer. A member can read the
@@ -144,7 +155,8 @@ GET and list requests have no side effects. An unchanged reading produces
 no new revision. A slow generator cannot overwrite an intervening update.
 
 `POST /artifacts/{id}/action` takes `{action,payload,expected_revision?}`.
-Only a named action and payload offered by the current layout can invoke
+Pass the displayed revision to prevent stale actions. Only a named action
+and payload offered by the current layout can invoke
 `action_command`. The hook reads the same stdin, with `CLARP_ACTION` and
 `CLARP_PAYLOAD` in its environment. Stdout becomes the result message.
 An imported or shared template cannot install a shell program.
