@@ -521,15 +521,16 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
                         collapse_id: push.collapse_id,
                         expiration: None,
                     };
-                    match works.runtime.block_on(works.direct.push(
+                    match works.runtime.block_on(works.direct.push_with_wait(
                         key,
                         (&row.token, &row.environment),
                         &request,
                     )) {
-                        Ok((200, _, _)) => Outcome::Sent,
-                        Ok((status, reason, _)) => {
+                        Ok((200, _, _, _)) => Outcome::Sent,
+                        Ok((status, reason, _, wait)) => {
                             let reason = reason.as_str().unwrap_or("");
-                            retry_after = crate::relay::provider_retry(status, reason);
+                            retry_after = crate::relay::provider_retry(status, reason)
+                                .map(|minimum| minimum.max(wait));
                             if status == 410
                                 || clarp_kernel::direct_push::GONE_FOR_GOOD.contains(&reason)
                             {

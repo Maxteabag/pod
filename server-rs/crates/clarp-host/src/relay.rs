@@ -47,17 +47,21 @@ pub struct Limited {
     pub whole_day: bool,
 }
 
-/// What a relay's 429 says of waiting: the header in whole seconds and what the answer
-/// itself says, the longer of the two; more than an hour in the header means the day.
+/// Both delta seconds and a provider's HTTP date are valid waits.
+pub(crate) fn header_delay(value: &str, now: std::time::SystemTime) -> Duration {
+    let value = value.trim();
+    if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+        return Duration::from_secs(value.parse().unwrap_or(u64::MAX));
+    }
+    httpdate::parse_http_date(value)
+        .ok()
+        .and_then(|at| at.duration_since(now).ok())
+        .unwrap_or_default()
+}
+
+/// The longer of the outer quota wait and any wait the relay specified.
 fn limited(header: &str, answer: &Value) -> Limited {
-    let header = header.trim();
-    let digits = !header.is_empty() && header.bytes().all(|sign| sign.is_ascii_digit());
-    let header = if digits {
-        header.parse::<f64>().ok().filter(|wait| wait.is_finite())
-    } else {
-        None
-    };
-    let header = header.unwrap_or(0.0);
+    let header = header_delay(header, std::time::SystemTime::now()).as_secs_f64();
     let said = answer["retryAfter"].as_f64();
     let said = said.filter(|wait| wait.is_finite() && *wait > 0.0);
     Limited {
@@ -225,14 +229,21 @@ impl Response {
             return Attempt::unknown();
         }
         let outcome = delivered(&self.answer);
+        // One batch may include independently throttled tokens. The wait
+        // belongs to this provider result, separate from the relay's quota.
+        let wait = item["retryAfter"]
+            .as_u64()
+            .map(Duration::from_secs)
+            .unwrap_or_default()
+            .max(self.wait);
         match &outcome {
             Outcome::Down(_) | Outcome::Refused { status: 0, .. } => Attempt::unknown(),
             Outcome::Refused {
                 status: 503,
                 reason,
-            } if reason == "RelayNotSent" => Attempt::retry(outcome, self.wait),
+            } if reason == "RelayNotSent" => Attempt::retry(outcome, wait),
             Outcome::Refused { status, reason } => match provider_retry(*status, reason) {
-                Some(delay) => Attempt::retry(outcome, self.wait.max(delay)),
+                Some(delay) => Attempt::retry(outcome, wait.max(delay)),
                 None => Attempt::final_result(outcome),
             },
             _ => Attempt::final_result(outcome),
@@ -512,6 +523,39 @@ mod tests {
         ] {
             assert!(attempt(200, refused(400, reason)).retry_after.is_none());
         }
+    }
+
+    #[test]
+    fn each_push_honors_its_own_provider_wait_without_repeating_an_ambiguous_send() {
+        let receipt = |status: u16, reason: &str, seconds: u64| {
+            attempt(
+                200,
+                json!({"results":[{"status":status,"reason":reason,"retryAfter":seconds}]}),
+            )
+            .retry_after
+        };
+        assert_eq!(
+            receipt(429, "TooManyRequests", 62),
+            Some(Duration::from_secs(62))
+        );
+        assert_eq!(
+            receipt(503, "ServiceUnavailable", 1000),
+            Some(Duration::from_secs(1000))
+        );
+        assert_eq!(receipt(502, "RelayDeliveryFailed", 120), None);
+        assert_eq!(receipt(200, "", 12), None);
+        let now = std::time::SystemTime::UNIX_EPOCH;
+        assert_eq!(
+            header_delay("Thu, 01 Jan 1970 00:01:05 GMT", now),
+            Duration::from_secs(65)
+        );
+        assert_eq!(
+            header_delay(
+                "Thu, 01 Jan 1970 00:00:00 GMT",
+                now + Duration::from_secs(10)
+            ),
+            Duration::ZERO
+        );
     }
 
     #[test]
