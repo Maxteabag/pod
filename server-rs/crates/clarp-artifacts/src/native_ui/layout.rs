@@ -22,6 +22,15 @@ fn text(v: &Value) -> Result<&str, String> {
         .ok_or_else(|| "expected nonempty native UI text".to_owned())
 }
 
+fn text_fields(row: &Value, names: &[&str]) -> Check {
+    for &key in names {
+        if row.get(key).is_some_and(|v| !v.is_null() && !v.is_string()) {
+            return Err(format!("native UI {key} must be text"));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn validate(spec: &Value, template: bool) -> Check {
     if !spec.is_object()
         || !["header", "blocks", "sections"]
@@ -33,12 +42,17 @@ pub(super) fn validate(spec: &Value, template: bool) -> Check {
     if spec.get("header").is_some_and(|h| !h.is_object()) {
         return Err("expected header object".into());
     }
+    text_fields(
+        &spec["header"],
+        &["title", "subtitle", "badge", "badge_tone"],
+    )?;
     let mut ids = HashSet::new();
     if let Some(blocks) = spec.get("blocks") {
         check_blocks(blocks, template, &mut ids, 0)?;
     }
     if let Some(sections) = spec.get("sections") {
         for section in array(sections)? {
+            text_fields(section, &["id", "title", "subtitle"])?;
             check_blocks(&section["blocks"], template, &mut ids, 0)?;
         }
     }
@@ -69,7 +83,32 @@ fn check_blocks<'a>(
                 return Err(format!("{flag} must be a boolean"));
             }
         }
-        let kind = text(&block["type"])?;
+        if !block.is_object() {
+            return Err("expected a block object".into());
+        }
+        text_fields(
+            block,
+            &[
+                "type",
+                "title",
+                "subtitle",
+                "body",
+                "text",
+                "badge",
+                "badge_tone",
+                "style",
+                "tone",
+                "icon",
+                "placeholder",
+            ],
+        )?;
+        if block
+            .get("columns")
+            .is_some_and(|v| !placeholder(v, template) && v.as_i64().is_none())
+        {
+            return Err("columns must be an integer".into());
+        }
+        let kind = block.get("type").map(text).transpose()?.unwrap_or("card");
         match kind {
             "tabs" | "split" | "columns" => {
                 let panes = array(&block["items"])?;
@@ -78,6 +117,7 @@ fn check_blocks<'a>(
                 }
                 let mut tabs = HashSet::new();
                 for pane in panes {
+                    text_fields(pane, &["id", "title", "subtitle"])?;
                     if kind == "tabs" {
                         text(&pane["title"])?;
                         let id = text(&pane["id"])?;
@@ -91,7 +131,10 @@ fn check_blocks<'a>(
             "collapsible" => check_blocks(&block["blocks"], template, ids, depth + 1)?,
             "table" => {
                 let headers = &block["headers"];
-                if !placeholder(headers, template) && cells(headers)?.is_empty() {
+                if !placeholder(headers, template)
+                    && (cells(headers)?.is_empty()
+                        || cells(headers)?.iter().any(|c| !c.is_string()))
+                {
                     return Err("expected table headers".into());
                 }
                 if !placeholder(&block["rows"], template) {
@@ -139,6 +182,26 @@ fn check_item(kind: &str, item: &Value, template: bool) -> Check {
     if !item.is_object() {
         return Err("expected item object".into());
     }
+    text_fields(
+        item,
+        &[
+            "title", "subtitle", "label", "tone", "delta", "icon", "detail", "badge", "style",
+        ],
+    )?;
+    if let Some(max) = item.get("max")
+        && !max.is_number()
+        && !placeholder(max, template)
+    {
+        return Err("expected numeric progress maximum".into());
+    }
+    if matches!(kind, "metrics" | "kpi" | "stats" | "kv" | "key_value")
+        && !matches!(
+            item["value"],
+            Value::Number(_) | Value::String(_) | Value::Bool(_)
+        )
+    {
+        return Err("expected metric value".into());
+    }
     match kind {
         "list" | "rows" | "timeline" => {
             text(&item["title"])?;
@@ -168,6 +231,7 @@ fn check_action(action: &Value, template: bool) -> Check {
     if !action.is_object() {
         return Err("invalid native action".into());
     }
+    text_fields(action, &["type", "id", "session", "text", "url"])?;
     match action
         .get("type")
         .map(text)
@@ -214,29 +278,34 @@ fn check_action(action: &Value, template: bool) -> Check {
 
 /// Walk the rendered controls, never other JSON (metadata, code samples or raw data).
 pub(super) fn offers_action(spec: &Value, name: &str, args: &Value) -> bool {
-    let children = |array: &Value| {
-        array
-            .as_array()
-            .is_some_and(|a| a.iter().any(|v| offers_action(v, name, args)))
-    };
-    if children(&spec["blocks"]) || children(&spec["sections"]) {
-        return true;
-    }
-    match spec["type"].as_str() {
-        Some("tabs" | "split" | "columns") => children(&spec["items"]),
-        Some("list" | "rows" | "timeline" | "actions" | "buttons" | "kv" | "key_value") => {
-            spec["items"].as_array().is_some_and(|items| {
-                items.iter().any(|item| {
-                    let action = &item["action"];
-                    action["type"].as_str().unwrap_or("action") == "action"
-                        && action["id"].as_str() == Some(name)
-                        && action.get("payload").map_or_else(
-                            || args.as_object().is_some_and(|m| m.is_empty()),
-                            |payload| payload == args,
-                        )
-                })
+    fn blocks(v: &Value, name: &str, args: &Value) -> bool {
+        v.as_array().is_some_and(|a| {
+            a.iter().any(|block| match block["type"].as_str() {
+                Some("collapsible") => blocks(&block["blocks"], name, args),
+                Some("tabs" | "split" | "columns") => groups(&block["items"], name, args),
+                Some("list" | "rows" | "timeline" | "actions" | "buttons") => {
+                    block["items"].as_array().is_some_and(|items| {
+                        items.iter().any(|item| {
+                            let action = &item["action"];
+                            action["type"].as_str().unwrap_or("action") == "action"
+                                && action["id"].as_str() == Some(name)
+                                && action.get("payload").map_or_else(
+                                    || args.as_object().is_some_and(|v| v.is_empty()),
+                                    |v| v == args,
+                                )
+                        })
+                    })
+                }
+                _ => false,
             })
-        }
-        _ => false,
+        })
     }
+    fn groups(v: &Value, name: &str, args: &Value) -> bool {
+        v.as_array().is_some_and(|groups| {
+            groups
+                .iter()
+                .any(|group| blocks(&group["blocks"], name, args))
+        })
+    }
+    blocks(&spec["blocks"], name, args) || groups(&spec["sections"], name, args)
 }
