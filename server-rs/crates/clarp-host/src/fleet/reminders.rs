@@ -145,6 +145,23 @@ impl Fleet {
         let Some((reminder, timer)) = self.reminders.pending.get_mut(key) else {
             return Ok(None);
         };
+        let now = self.works.clock.now_ms();
+        // Do not consume a durable delivery on an unreadable view. A
+        // concurrent read can still cancel this key while the actor opens.
+        if reminder.expires_at.is_none_or(|until| until > now)
+            && let Some(member) = self.directory.borrow().by_id(&reminder.agent_id)
+            && member.agent.books_if_loaded().is_none()
+        {
+            reminder.retry_claim(now);
+            *timer = self.works.pusher.arm(
+                &self.works.runtime,
+                key.to_owned(),
+                reminder,
+                now,
+                Some(member.agent.clone()),
+            );
+            return Ok(None);
+        }
         match self.store.delete(TABLE, key) {
             Ok(claimed) => {
                 // A missing key cannot authorize a send, including after
@@ -153,7 +170,6 @@ impl Fleet {
                 Ok(pending.filter(|_| claimed).map(|(reminder, _)| reminder))
             }
             Err(error) => {
-                let now = self.works.clock.now_ms();
                 reminder.retry_claim(now);
                 *timer =
                     self.works

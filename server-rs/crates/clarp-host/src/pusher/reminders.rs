@@ -12,6 +12,8 @@ pub(crate) struct Reminder {
     pub(crate) issued: crate::fleet::chat_cursor::Stamp,
     decision_id: String,
     revision: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) expires_at: Option<i64>,
     pub(crate) due_ms: i64,
     #[serde(skip)]
     claim_failures: u32,
@@ -31,6 +33,7 @@ impl Reminder {
             issued: crate::fleet::chat_cursor::Stamp::current(asked.order),
             decision_id: asked.decision_id.clone(),
             revision: asked.revision,
+            expires_at: asked.expires_at,
             due_ms: now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX)),
             claim_failures: 0,
             escalated: asked.escalated || target.is_none(),
@@ -138,13 +141,14 @@ impl Pusher {
                 .spawn(async move {
                     tokio::time::sleep(delay).await;
                     if let Some(agent) = opening {
-                        // An archived agent starts with empty books after a restart.
-                        // Hydrate only a due reminder through a read-only actor request.
-                        // Neither restore the chat nor claim the timer before it opens.
-                        if agent.is_dormant() && agent.books_if_loaded().is_none() {
-                            let _ = agent.shown().await;
+                        // The first due phone can start the archived worker
+                        // while its view still holds the empty startup books.
+                        // Every recipient must wait for the actual view.
+                        // A queue read goes through the mailbox when the
+                        // view is incomplete. It cannot use a startup glance.
+                        if agent.books_if_loaded().is_none() {
+                            let _ = agent.queue().await;
                         }
-                        agent.opened().await;
                     }
                     let _ = tx.send(dispatch);
                 })
