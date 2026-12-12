@@ -47,8 +47,39 @@ fn compare(a: &str, b: &str) -> std::cmp::Ordering {
         (Some(a), Some(b)) => a.total_cmp(&b),
         (Some(_), None) => std::cmp::Ordering::Less,
         (None, Some(_)) => std::cmp::Ordering::Greater,
-        _ => a.to_lowercase().cmp(&b.to_lowercase()),
+        _ => natural_order(&a.to_lowercase(), &b.to_lowercase()),
     }
+}
+
+/// The numeric part of a telemetry label is a number even with a prefix
+/// or unit. Compare decimal runs by length and then by digits so long IDs
+/// remain exact and `worker 2` precedes `worker 10`.
+fn natural_order(mut a: &str, mut b: &str) -> std::cmp::Ordering {
+    fn digits(text: &str) -> (&str, &str) {
+        text.split_at(text.bytes().take_while(u8::is_ascii_digit).count())
+    }
+    while let (Some(x), Some(y)) = (a.chars().next(), b.chars().next()) {
+        if x.is_ascii_digit() && y.is_ascii_digit() {
+            let (left, after_left) = digits(a);
+            let (right, after_right) = digits(b);
+            let left = left.trim_start_matches('0');
+            let right = right.trim_start_matches('0');
+            let order = left.len().cmp(&right.len()).then_with(|| left.cmp(right));
+            if !order.is_eq() {
+                return order;
+            }
+            a = after_left;
+            b = after_right;
+        } else {
+            let order = x.cmp(&y);
+            if !order.is_eq() {
+                return order;
+            }
+            a = &a[x.len_utf8()..];
+            b = &b[y.len_utf8()..];
+        }
+    }
+    a.len().cmp(&b.len())
 }
 
 pub fn project_with_state(
@@ -446,6 +477,21 @@ mod tests {
         assert_eq!(b.selected_row, Some(1));
         assert_eq!(b.table_rows.len(), 2);
         assert!(b.filter.is_empty() && b.sort_column.is_none());
+    }
+
+    #[test]
+    fn native_ui_numeric_order_survives_units_and_unicode_labels() {
+        for (small, large) in [
+            ("Worker 2", "worker 10"),
+            ("Øst 7.9", "Øst 12.1"),
+            ("12 ms", "101 ms"),
+            ("-1.5", "-0.1"),
+            ("Node 9007199254740992", "Node 9007199254740993"),
+        ] {
+            assert!(compare(small, large).is_lt());
+            assert!(compare(large, small).is_gt());
+        }
+        assert!(compare("East 02", "east 2").is_eq());
     }
 
     #[test]
