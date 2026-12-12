@@ -107,20 +107,64 @@ impl Checkpoints {
     }
 }
 
+thread_local! {
+    static CHECKPOINTS: RefCell<Option<Checkpoints>> = const { RefCell::new(None) };
+}
+
+pub(super) fn load() -> VideoCheckpointStore {
+    VideoCheckpointStore::default_path().map_or_else(
+        VideoCheckpointStore::in_memory,
+        VideoCheckpointStore::load_or_create,
+    )
+}
+
+/// A late background read must never displace edits made since it began.
+pub(super) fn prime(store: VideoCheckpointStore) {
+    CHECKPOINTS.with(|slot| {
+        slot.borrow_mut()
+            .get_or_insert_with(|| Checkpoints::new(store));
+    });
+}
+
 pub(super) fn with_checkpoints<R>(act: impl FnOnce(&mut Checkpoints) -> R) -> R {
-    thread_local! {
-        static CHECKPOINTS: RefCell<Checkpoints> = RefCell::new(Checkpoints::new(
-            VideoCheckpointStore::default_path().map_or_else(
-                VideoCheckpointStore::in_memory, VideoCheckpointStore::load_or_create
-            )
-        ));
+    CHECKPOINTS.with(|slot| {
+        act(slot
+            .borrow_mut()
+            .get_or_insert_with(|| Checkpoints::new(load())))
+    })
+}
+
+/// The application exits through process::exit, which skips TLS destructors.
+pub(super) fn drain() {
+    let state = CHECKPOINTS.with(|slot| slot.borrow_mut().take());
+    if let Some(mut state) = state {
+        state.persist();
+        drop(state);
     }
-    CHECKPOINTS.with(|slot| act(&mut slot.borrow_mut()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_late_preload_does_not_overwrite_a_newer_checkpoint_and_shutdown_drains_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("video.json");
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let old = VideoCheckpointStore::load_or_create(path.clone());
+                prime(old.clone());
+                with_checkpoints(|store| {
+                    store.record("v", 42.0, 240.0, 3);
+                });
+                prime(old);
+                drain();
+            });
+        });
+        let saved = VideoCheckpointStore::load_or_create(path);
+        assert_eq!(saved.resume_position("v"), Some(42.0));
+    }
 
     #[test]
     fn a_newer_pause_and_clear_win_over_queued_positions() {

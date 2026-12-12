@@ -20,6 +20,8 @@ use crate::{AppWindow, PlaybackBridge};
 
 mod checkpoints;
 mod controls;
+mod client;
+pub use client::prepare;
 mod waveform;
 pub(crate) use waveform::from_download as audio_downloaded;
 
@@ -125,38 +127,15 @@ pub fn active_key() -> Option<String> {
     NOW.with(|now| now.borrow().as_ref().map(|p| p.artifact.clone()))
 }
 
-thread_local! {
-    /// Pooled HTTP/2 + TLS client reused across video/audio opens on the same
-    /// Host + token so opening or replaying media skips cold handshakes.
-    static MEDIA_CLIENT: RefCell<Option<(String, String, clarp_net::ApiClient)>> = const { RefCell::new(None) };
-}
-
 /// Stop even a paused player and retire the old media client's caches.
 pub fn endpoint_changed() {
     close();
-    MEDIA_CLIENT.with(|slot| {
-        if let Some((_, _, client)) = slot.borrow_mut().take() {
-            mpv::retire_media(&client);
-        }
-    });
+    client::retire();
 }
 
-fn pooled_media_client(base: String, token: &str, make: impl FnOnce() -> clarp_net::ApiClient) -> clarp_net::ApiClient {
-    MEDIA_CLIENT.with(|slot| {
-        let mut cached = slot.borrow_mut();
-        if let Some((cached_base, cached_token, client)) = cached.as_ref()
-            && *cached_base == base
-            && cached_token == token
-        {
-            return client.clone();
-        }
-        if let Some((_, _, client)) = cached.take() {
-            mpv::retire_media(&client);
-        }
-        let client = make();
-        *cached = Some((base, token.to_owned(), client.clone()));
-        client
-    })
+pub fn shutdown() {
+    close();
+    checkpoints::drain();
 }
 
 /// Opens `request` in the player, ending whatever played before.
@@ -233,7 +212,7 @@ pub fn open(app: &crate::App, request: Request) {
         (_, None) => {
             if let Some((base, token)) = endpoint {
                 let base_str = base.as_str().to_owned();
-                let api = pooled_media_client(base_str.clone(), &token, || {
+                let api = client::pooled_media_client(base_str.clone(), &token, || {
                     let client = clarp_net::ApiClient::new(platform::runtime::handle(), |_| {});
                     client.set_endpoint(base, &token);
                     client

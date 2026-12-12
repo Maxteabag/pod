@@ -245,6 +245,9 @@ fn fill(app: &App, window: &AppWindow) {
         let engine = app.engine.borrow();
         presenter::project_publications(&*engine, &session, armed.as_deref())
     };
+    if proj.shown.iter().any(|item| matches!(item.kind, Kind::Video | Kind::Audio)) {
+        crate::playback::prepare();
+    }
     let rows: Vec<PublicationRow> = proj
         .rows
         .into_iter()
