@@ -1,5 +1,7 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
 import { ListView } from "std-widgets.slint";
-import { Palette, Look } from "../theme.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
 import { Field } from "../fields.slint";
 import { DashBlockView, NativeBridge } from "models.slint";
 
@@ -11,11 +13,11 @@ export component NativeButton inherits Rectangle {
     in property <bool> danger;
     in property <bool> enabled: true;
     callback clicked();
-    height: 32px;
-    preferred-width: label.preferred-width + 24px;
-    min-width: 36px;
+    height: Math.max(Design.target, ChromeText.detail * Design.ui-leading + Space.medium);
+    preferred-width: label.preferred-width + Grid.u12;
+    min-width: Grid.u18;
     border-radius: Look.r-control;
-    border-width: keys.has-focus ? 2px : 1px;
+    border-width: keys.has-focus ? Math.max(Space.pin, Design.stroke) : Design.stroke;
     border-color: keys.has-focus ? (root.primary ? Palette.text : Palette.accent) : Palette.rule;
     background: !root.enabled ? Palette.sunken : root.primary ? Palette.accent
         : touch.has-hover ? Palette.hover : Palette.control;
@@ -25,13 +27,13 @@ export component NativeButton inherits Rectangle {
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     label := Text {
-        x: 6px;
-        width: Math.max(0px, parent.width - 12px);
+        x: Grid.u3;
+        width: Math.max(0px, parent.width - Grid.u6);
         text: root.text;
         color: !root.enabled ? Palette.faint : root.primary ? Palette.accent-text
             : root.danger ? Palette.danger : Palette.chrome-text;
-        font-size: 12 * Look.unit;
-        font-weight: 600;
+        font-size: ChromeText.detail;
+        font-weight: Design.weight;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
@@ -72,12 +74,16 @@ export component NativeFilter inherits Field {
 export component NativeTable inherits VerticalLayout {
     in property <DashBlockView> block;
     in property <bool> artifact;
-    property <length> row-height: (root.block.dense ? 25 : 35) * Look.unit;
+    property <length> row-height: root.block.dense
+        ? Math.max(Grid.u12, ChromeText.detail * Design.ui-leading + Design.gap)
+        : Math.max(Design.row-height, ChromeText.detail * Design.ui-leading + Space.section);
+    property <length> heading-height: Math.max(Grid.u17, Look.header-target);
+    property <length> frame-inset: root.heading-height + 2 * Design.stroke;
     property <int> count: root.block.table-rows.length;
     property <int> column;
     property <int> columns: root.block.table-headers.length;
-    property <length> cell: Math.max(92px, rows.visible-width / Math.max(1, root.columns));
-    spacing: 5px;
+    property <length> cell: Math.max(Grid.u48, rows.visible-width / Math.max(1, root.columns));
+    spacing: Space.tight;
 
     function select(index: int) {
         if (root.count == 0) { return; }
@@ -96,7 +102,7 @@ export component NativeTable inherits VerticalLayout {
     }
 
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Design.gap;
         if root.block.filterable: NativeFilter {
             block: root.block;
             artifact: root.artifact;
@@ -105,16 +111,16 @@ export component NativeTable inherits VerticalLayout {
         Text {
             text: root.count + " / " + root.block.total;
             color: Palette.muted;
-            font-size: 11.5 * Look.unit;
+            font-size: ChromeText.small;
             vertical-alignment: center;
             horizontal-alignment: right;
         }
     }
     frame := Rectangle {
-        height: 36px + Math.max(1, Math.min(root.count, 9)) * root.row-height + (root.columns * root.cell > self.width ? 16px : 0px);
+        height: root.frame-inset + Math.max(1, Math.min(root.count, 9)) * root.row-height + (root.columns * root.cell > self.width ? Grid.u8 : 0px);
         background: Palette.raised;
         border-radius: Look.r-control;
-        border-width: 1px;
+        border-width: Design.stroke;
         border-color: keys.has-focus ? Palette.accent : Palette.rule;
         clip: true;
         accessible-role: table;
@@ -139,10 +145,10 @@ export component NativeTable inherits VerticalLayout {
             }
         }
         HorizontalLayout {
-            x: rows.content-x + 1px;
-            y: 1px;
+            x: rows.content-x + Design.stroke;
+            y: Design.stroke;
             width: root.cell * root.columns;
-            height: 34px;
+            height: root.heading-height;
             alignment: start;
             for title[i] in root.block.table-headers: Rectangle {
                 width: root.cell;
@@ -153,11 +159,11 @@ export component NativeTable inherits VerticalLayout {
                 accessible-enabled: root.block.sortable;
                 accessible-action-default => { if (root.block.sortable) { NativeBridge.sort(root.artifact, root.block.key, i); } }
                 Text {
-                    x: 8px;
-                    width: parent.width - 16px;
+                    x: Grid.u4;
+                    width: parent.width - Grid.u8;
                     text: title + (root.block.sort-column == i ? (root.block.descending ? "  ↓" : "  ↑") : root.block.sortable ? "  ↕" : "");
-                    font-size: 12 * Look.unit;
-                    font-weight: 600;
+                    font-size: ChromeText.detail;
+                    font-weight: Design.weight;
                     color: root.block.sort-column == i ? Palette.accent : Palette.chrome-text;
                     vertical-alignment: center;
                     overflow: elide;
@@ -174,10 +180,10 @@ export component NativeTable inherits VerticalLayout {
             }
         }
         rows := ListView {
-            x: 1px;
-            y: 34px;
-            width: parent.width - 2px;
-            height: parent.height - 36px;
+            x: Design.stroke;
+            y: root.heading-height + Design.stroke;
+            width: parent.width - 2 * Design.stroke;
+            height: parent.height - root.frame-inset;
             for row[index] in root.block.table-rows: Rectangle {
                 height: root.row-height;
                 width: root.cell * root.columns;
@@ -191,11 +197,11 @@ export component NativeTable inherits VerticalLayout {
                             accessible-role: text;
                             accessible-id: "native-cell:" + root.block.key + ":" + index + ":" + cell-index;
                             accessible-label: value;
-                            x: 8px;
-                            width: parent.width - 16px;
+                            x: Grid.u4;
+                            width: parent.width - Grid.u8;
                             text: value;
                             color: Palette.text;
-                            font-size: 12 * Look.unit;
+                            font-size: ChromeText.detail;
                             vertical-alignment: center;
                             overflow: elide;
                         }
@@ -207,7 +213,7 @@ export component NativeTable inherits VerticalLayout {
             }
         }
         if root.count == 0: Text {
-            y: 34px;
+            y: root.heading-height + Design.stroke;
             height: root.row-height;
             text: @tr("No matching rows");
             color: Palette.muted;

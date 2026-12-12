@@ -152,6 +152,7 @@ fn preserved(revision: u64) -> Stage {
 pub(super) fn run(out: String) {
     let docked = out.clone();
     let light = out.clone();
+    let custom = out.clone();
     let accent = std::rc::Rc::new(std::cell::Cell::new(slint::Color::default()));
     let before_theme = accent.clone();
     let (chat, canvas, table, share, dashboard) =
@@ -357,6 +358,50 @@ pub(super) fn run(out: String) {
                 };
                 check_table_heading(&table);
                 shot(&light, "native-table-light");
+                true
+            }),
+        ),
+        preserved(3),
+        (
+            "apply a custom Studio document in the disposable profile",
+            Box::new(|app, _, _| {
+                use clarp_core::reading_theme::{self, CUSTOM_ID};
+                let mut document = json!(reading_theme::theme("arctic-glass"));
+                document["id"] = json!(CUSTOM_ID);
+                document["label"] = json!("Workers");
+                document["grammar"]["target"] = json!(46);
+                {
+                    let mut engine = app.engine.borrow_mut();
+                    let settings = engine.settings_mut();
+                    assert!(settings.path().is_none(), "requires in-memory settings");
+                    let mut snapshot = settings.studio_snapshot();
+                    settings
+                        .apply_studio(&document, &mut snapshot, false)
+                        .expect("valid theme");
+                }
+                app.refresh(&[clarp_engine::Change::Preferences]);
+                true
+            }),
+        ),
+        (
+            "custom palette and dimensions",
+            Box::new(move |_, w, elapsed| {
+                if elapsed < Duration::from_millis(400) {
+                    return false;
+                }
+                let expected = &clarp_core::reading_theme::theme("arctic-glass")["accent"];
+                let height = element("native-control:Probe node")
+                    .expect("action")
+                    .size()
+                    .height;
+                check(
+                    Some(w.global::<crate::Palette>().get_accent())
+                        == expected.as_str().and_then(crate::view::color)
+                        && w.global::<crate::Design>().get_material() == "glass"
+                        && (height - 46.).abs() < 1.,
+                    "the open native control adopts the Studio accent and 46-pixel target",
+                );
+                shot(&custom, "native-table-custom");
                 true
             }),
         ),

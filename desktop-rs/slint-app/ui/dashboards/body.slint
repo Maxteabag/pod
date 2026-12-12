@@ -1,4 +1,6 @@
-import { Palette, Look } from "../theme.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
 import { DashBand, DashBlockView, NativeBridge, DashboardsBridge } from "models.slint";
 import { DashToneBadge, MetricCard } from "cards.slint";
 import { NativeButton, NativeFilter, NativeTable } from "controls.slint";
@@ -10,16 +12,16 @@ component NativeBlock inherits VerticalLayout {
     function action(index: int) {
         if (root.artifact) { NativeBridge.run-action(index); } else { DashboardsBridge.run-action(index); }
     }
-    spacing: 8px;
+    spacing: Design.gap;
     alignment: start;
     if root.block.kind == "section-header" || root.block.kind == "header": VerticalLayout {
-        spacing: 4px;
+        spacing: Space.tight;
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Design.gap;
             Text {
                 text: root.block.title;
-                font-size: (root.block.kind == "header" ? 18 : 12) * Look.unit;
-                font-weight: 650;
+                font-size: root.block.kind == "header" ? ChromeText.headline : ChromeText.detail;
+                font-weight: Design.weight;
                 color: root.block.kind == "header" ? Palette.text : Palette.muted;
                 horizontal-stretch: 1;
                 wrap: word-wrap;
@@ -28,58 +30,58 @@ component NativeBlock inherits VerticalLayout {
         }
         if root.block.subtitle != "": Text {
             text: root.block.subtitle;
-            font-size: 12 * Look.unit;
+            font-size: ChromeText.detail;
             color: Palette.muted;
             wrap: word-wrap;
         }
     }
     if root.block.kind == "metrics": HorizontalLayout {
-        spacing: 8px;
+        spacing: Design.gap;
         for item in root.block.metrics: MetricCard { tile: item; }
     }
     // Progress bars card
     if root.block.kind == "progress": Rectangle {
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Design.stroke;
         border-color: Palette.rule;
         border-radius: Look.r-card;
         VerticalLayout {
-            padding: 14px;
-            spacing: 12px;
+            padding: Math.max(Space.normal, Design.inset + Design.gap);
+            spacing: Space.medium;
             for p in root.block.progress: VerticalLayout {
-                spacing: 5px;
+                spacing: Space.tight;
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Design.gap;
                     Text {
                         text: p.label;
                         color: Palette.text;
-                        font-size: 13 * Look.unit;
-                        font-weight: 600;
+                        font-size: ChromeText.label;
+                        font-weight: Design.weight;
                         horizontal-stretch: 1;
                         overflow: elide;
                     }
                     if p.detail != "": Text {
                         text: p.detail;
                         color: Palette.muted;
-                        font-size: 12 * Look.unit;
+                        font-size: ChromeText.detail;
                     }
                     Text {
                         text: p.percent-label;
                         color: Palette.chrome-text;
-                        font-size: 12 * Look.unit;
-                        font-weight: 600;
+                        font-size: ChromeText.detail;
+                        font-weight: Design.weight;
                     }
                 }
                 Rectangle {
-                    height: 8px;
-                    border-radius: 4px;
+                    height: Grid.u4;
+                    border-radius: Grid.u2;
                     background: Palette.sunken;
                     Rectangle {
                         x: 0;
                         y: 0;
                         width: parent.width * Math.clamp(p.ratio, 0, 1);
                         height: parent.height;
-                        border-radius: 4px;
+                        border-radius: Grid.u2;
                         background: p.tone == "good" ? Palette.success
                             : p.tone == "warn" ? Palette.warning
                             : p.tone == "bad" ? Palette.danger
@@ -93,40 +95,40 @@ component NativeBlock inherits VerticalLayout {
     // Bar chart card
     if root.block.kind == "chart" && root.block.plot == "": Rectangle {
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Design.stroke;
         border-color: Palette.rule;
         border-radius: Look.r-card;
         VerticalLayout {
-            padding: 14px;
-            spacing: 10px;
+            padding: Math.max(Space.normal, Design.inset + Design.gap);
+            spacing: Space.room;
             if root.block.title != "": Text {
                 text: root.block.title;
                 color: Palette.text;
-                font-size: 13.5 * Look.unit;
-                font-weight: 600;
+                font-size: ChromeText.key;
+                font-weight: Design.weight;
             }
             for bar in root.block.bars: HorizontalLayout {
-                spacing: 10px;
+                spacing: Space.room;
                 Text {
                     text: bar.label;
                     color: Palette.muted;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                     width: 32%;
                     overflow: elide;
                     vertical-alignment: center;
                 }
                 Rectangle {
                     horizontal-stretch: 1;
-                    height: 12px;
-                    y: 3px;
-                    border-radius: 4px;
+                    height: Grid.u6;
+                    y: Grid.optical3;
+                    border-radius: Grid.u2;
                     background: Palette.sunken;
                     Rectangle {
                         x: 0;
                         y: 0;
                         width: parent.width * Math.abs(bar.ratio);
                         height: parent.height;
-                        border-radius: 4px;
+                        border-radius: Grid.u2;
                         background: bar.tone == "good" ? Palette.success
                             : bar.tone == "warn" ? Palette.warning
                             : bar.tone == "bad" ? Palette.danger
@@ -137,9 +139,9 @@ component NativeBlock inherits VerticalLayout {
                     text: bar.value-label;
                     color: Palette.text;
                     font-family: Palette.code-family;
-                    font-size: 11.5 * Look.unit;
-                    font-weight: 600;
-                    width: 64px;
+                    font-size: ChromeText.small;
+                    font-weight: Design.weight;
+                    width: Grid.u32;
                     horizontal-alignment: right;
                     vertical-alignment: center;
                 }
@@ -150,14 +152,14 @@ component NativeBlock inherits VerticalLayout {
     // Key/value & List rows card
     if root.block.kind == "list" || root.block.kind == "timeline": Rectangle {
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Design.stroke;
         border-color: Palette.rule;
         border-radius: Look.r-card;
         VerticalLayout {
-            padding: 6px;
-            spacing: 2px;
+            padding: Space.small;
+            spacing: Space.pin;
             for row in root.block.rows: Rectangle {
-                min-height: 44px;
+                min-height: Math.max(Grid.u22, Design.row-height);
                 border-radius: Look.r-control;
                 background: r-touch.has-hover && row.action-index >= 0 ? Palette.hover : transparent;
                 r-touch := TouchArea {
@@ -166,32 +168,32 @@ component NativeBlock inherits VerticalLayout {
                     clicked => { root.action(row.action-index); }
                 }
                 HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    padding-top: 8px;
-                    padding-bottom: 8px;
-                    spacing: 10px;
+                    padding-left: Space.room;
+                    padding-right: Space.room;
+                    padding-top: Design.gap;
+                    padding-bottom: Design.gap;
+                    spacing: Space.room;
                     if root.block.kind == "timeline": Rectangle {
-                        width: 12px;
-                        Rectangle { x: 5px; width: 2px; background: Palette.rule; }
-                        Rectangle { y: 5px; width: 12px; height: 12px; border-radius: 6px;
+                        width: Grid.u6;
+                        Rectangle { x: Grid.optical5; width: Grid.u1; background: Palette.rule; }
+                        Rectangle { y: Grid.optical5; width: Grid.u6; height: Grid.u6; border-radius: Grid.u3;
                             background: row.tone == "bad" ? Palette.danger : row.tone == "good" ? Palette.success : Palette.accent; }
                     }
                     VerticalLayout {
                         horizontal-stretch: 1;
                         alignment: center;
-                        spacing: 2px;
+                        spacing: Space.pin;
                         Text {
                             text: row.title;
                             color: Palette.text;
-                            font-size: 13 * Look.unit;
-                            font-weight: 600;
+                            font-size: ChromeText.label;
+                            font-weight: Design.weight;
                             wrap: word-wrap;
                         }
                         if row.subtitle != "": Text {
                             text: row.subtitle;
                             color: Palette.muted;
-                            font-size: 11.5 * Look.unit;
+                            font-size: ChromeText.small;
                             wrap: word-wrap;
                         }
                     }
@@ -199,7 +201,7 @@ component NativeBlock inherits VerticalLayout {
                         text: row.value;
                         color: Palette.chrome-text;
                         font-family: Palette.code-family;
-                        font-size: 12 * Look.unit;
+                        font-size: ChromeText.detail;
                         vertical-alignment: center;
                     }
                     if row.action-index >= 0: NativeButton {
@@ -209,7 +211,7 @@ component NativeBlock inherits VerticalLayout {
                         clicked => { root.action(row.action-index); }
                     }
                     if row.badge != "": DashToneBadge {
-                        y: 3px;
+                        y: Grid.optical3;
                         label: row.badge;
                         tone: row.tone;
                     }
@@ -221,7 +223,7 @@ component NativeBlock inherits VerticalLayout {
     // Card / markdown / text block
     if root.block.kind == "card": Rectangle {
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Design.stroke;
         border-color: root.block.tone == "good" ? Palette.success.with-alpha(0.4)
             : root.block.tone == "warn" ? Palette.warning.with-alpha(0.4)
             : root.block.tone == "bad" ? Palette.danger.with-alpha(0.4)
@@ -229,19 +231,19 @@ component NativeBlock inherits VerticalLayout {
             : Palette.rule;
         border-radius: Look.r-card;
         VerticalLayout {
-            padding: 14px;
-            spacing: 6px;
+            padding: Math.max(Space.normal, Design.inset + Design.gap);
+            spacing: Space.small;
             if root.block.title != "": Text {
                 text: root.block.title;
                 color: Palette.text;
-                font-size: 14 * Look.unit;
-                font-weight: 600;
+                font-size: ChromeText.control;
+                font-weight: Design.weight;
                 wrap: word-wrap;
             }
             if root.block.body != "": Text {
                 text: root.block.body;
                 color: Palette.chrome-text;
-                font-size: 13 * Look.unit;
+                font-size: ChromeText.label;
                 wrap: word-wrap;
             }
         }
@@ -251,16 +253,16 @@ component NativeBlock inherits VerticalLayout {
         background: Palette.raised;
         border-radius: Look.r-card;
         border-color: Palette.rule;
-        border-width: 1px;
+        border-width: Design.stroke;
         VerticalLayout {
-            padding: 12px;
-            spacing: 8px;
+            padding: Space.medium;
+            spacing: Design.gap;
             HorizontalLayout {
                 Text {
                     text: root.block.title;
                     color: Palette.text;
-                    font-size: 14 * Look.unit;
-                    font-weight: 600;
+                    font-size: ChromeText.control;
+                    font-weight: Design.weight;
                     horizontal-stretch: 1;
                     overflow: elide;
                 }
@@ -268,12 +270,12 @@ component NativeBlock inherits VerticalLayout {
                     text: root.block.bars[root.block.bars.length - 1].value-label;
                     color: Palette.accent;
                     font-family: Palette.code-family;
-                    font-weight: 600;
+                    font-weight: Design.weight;
                 }
             }
             Rectangle {
-                height: root.block.style == "sparkline" ? 42px : 118px;
-                if root.block.style == "line": Rectangle { height: 1px; y: parent.height / 2; background: Palette.rule; }
+                height: root.block.style == "sparkline" ? Grid.u21 : Grid.u60;
+                if root.block.style == "line": Rectangle { height: Design.stroke; y: parent.height / 2; background: Palette.rule; }
                 Path {
                     width: parent.width;
                     height: parent.height;
@@ -284,14 +286,14 @@ component NativeBlock inherits VerticalLayout {
                     fit: fill;
                     commands: root.block.plot;
                     stroke: Palette.accent;
-                    stroke-width: 2px;
+                    stroke-width: Math.max(Space.pin, Design.stroke);
                     fill: transparent;
                 }
                 if root.block.style == "line": Rectangle {
                     for point[i] in root.block.bars: Rectangle {
-                        x: i / Math.max(1, root.block.bars.length - 1) * parent.width - 3px;
-                        y: (0.95 - point.ratio * 0.9) * parent.height - 3px;
-                        width: 6px; height: 6px; border-radius: 3px;
+                        x: i / Math.max(1, root.block.bars.length - 1) * parent.width - Grid.optical3;
+                        y: (0.95 - point.ratio * 0.9) * parent.height - Grid.optical3;
+                        width: Grid.u3; height: Grid.u3; border-radius: Grid.optical3;
                         background: point.tone == "bad" ? Palette.danger : Palette.accent;
                         accessible-role: text;
                         accessible-label: point.label + " " + point.value-label;
@@ -299,18 +301,18 @@ component NativeBlock inherits VerticalLayout {
                 }
             }
             if root.block.style == "line": HorizontalLayout {
-                Text { text: root.block.bars[0].label; color: Palette.muted; overflow: elide; font-size: 11 * Look.unit; }
-                Text { text: root.block.bars[root.block.bars.length - 1].label; horizontal-alignment: right; color: Palette.muted; overflow: elide; font-size: 11 * Look.unit; }
+                Text { text: root.block.bars[0].label; color: Palette.muted; overflow: elide; font-size: ChromeText.note; }
+                Text { text: root.block.bars[root.block.bars.length - 1].label; horizontal-alignment: right; color: Palette.muted; overflow: elide; font-size: ChromeText.note; }
             }
         }
     }
     if root.block.kind == "pills": HorizontalLayout {
-        spacing: 6px;
+        spacing: Space.small;
         alignment: start;
         for pill in root.block.pills: DashToneBadge { label: pill.label; tone: pill.tone; }
     }
     if root.block.kind == "actions": HorizontalLayout {
-        spacing: 6px;
+        spacing: Space.small;
         alignment: start;
         for btn in root.block.actions: NativeButton {
             text: btn.label;
@@ -321,7 +323,7 @@ component NativeBlock inherits VerticalLayout {
         }
     }
     if root.block.kind == "tabs": HorizontalLayout {
-        spacing: 5px;
+        spacing: Space.tight;
         alignment: start;
         for item in root.block.choices: NativeButton {
             text: item.label;
@@ -338,7 +340,7 @@ component NativeBlock inherits VerticalLayout {
     if root.block.kind == "markdown": StyledText {
         text: root.block.markdown;
         default-color: Palette.text;
-        default-font-size: 14 * Look.unit;
+        default-font-size: ChromeText.control;
         default-font-family: Palette.body-family;
         link-color: Palette.link;
         link-clicked(url) => { NativeBridge.link(url); }
@@ -347,33 +349,33 @@ component NativeBlock inherits VerticalLayout {
         background: Palette.sunken;
         border-radius: Look.r-control;
         VerticalLayout {
-            padding: 10px;
+            padding: Space.room;
             for line in root.block.lines: Text {
                 text: line == "" ? " " : line;
                 color: root.block.kind == "diff" && line.starts-with("+") ? Palette.success
                      : root.block.kind == "diff" && line.starts-with("-") ? Palette.danger
                      : root.block.kind == "diff" && line.starts-with("@@") ? Palette.accent : Palette.text;
                 font-family: Palette.code-family;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 wrap: char-wrap;
             }
         }
     }
-    if root.block.kind == "divider": Rectangle { height: 1px; background: Palette.rule; }
+    if root.block.kind == "divider": Rectangle { height: Design.stroke; background: Palette.rule; }
 }
 
 export component NativeBody inherits VerticalLayout {
     in property <[DashBand]> bands;
     in property <bool> artifact;
     in property <length> available-width;
-    property <int> capacity: Math.max(1, Math.floor((root.available-width + 12px) / 272px));
-    spacing: 12px;
+    property <int> capacity: Math.max(1, Math.floor((root.available-width + Space.medium) / (Grid.u130 + Space.medium)));
+    spacing: Space.medium;
     alignment: start;
     for band[band-index] in root.bands: VerticalLayout {
-        spacing: 12px;
+        spacing: Space.medium;
         alignment: start;
         for row-number in Math.ceil(band.lanes.length / root.capacity): HorizontalLayout {
-            spacing: 12px;
+            spacing: Space.medium;
             for lane-number in Math.min(root.capacity, band.lanes.length - row-number * root.capacity): VerticalLayout {
                 property <int> lane-index: row-number * root.capacity + lane-number;
                 accessible-role: groupbox;
@@ -382,7 +384,7 @@ export component NativeBody inherits VerticalLayout {
                 horizontal-stretch: 1;
                 preferred-width: 0px;
                 alignment: start;
-                spacing: 10px;
+                spacing: Space.room;
                 for item in band.lanes[row-number * root.capacity + lane-number].blocks: NativeBlock {
                     block: item;
                     artifact: root.artifact;
