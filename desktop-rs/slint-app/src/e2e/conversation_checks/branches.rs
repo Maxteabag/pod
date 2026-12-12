@@ -43,6 +43,34 @@ pub fn branch_check(out: String) {
             }),
         ),
         (
+            "jump at the first available frame",
+            Box::new(|app, _, _| {
+                let jump = format!("branch-jump:{}", app.active_id());
+                if app.engine.borrow().panes().pane_count() != 2
+                    || view().session == SESSION
+                    || frame(&jump).is_none()
+                {
+                    return false;
+                }
+                check(press(&jump), "a new fork can jump before its log settles");
+                true
+            }),
+        ),
+        (
+            "the old editor cannot reclaim focus",
+            Box::new(|app, _, elapsed| {
+                if elapsed < Duration::from_millis(350) {
+                    return false;
+                }
+                check(view().session == SESSION, "the source kept the immediate jump");
+                check(
+                    press(&format!("branch-compare:{}", app.active_id())),
+                    "focus the existing fork again",
+                );
+                true
+            }),
+        ),
+        (
             "compare",
             Box::new(move |app, _, elapsed| {
                 if app.engine.borrow().panes().pane_count() != 2
