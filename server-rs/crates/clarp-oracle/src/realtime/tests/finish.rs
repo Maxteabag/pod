@@ -573,7 +573,12 @@ fn an_unplaceable_stop_prompts_once_and_cannot_commit_ambiguous_audio() {
 
 #[test]
 fn an_ambiguous_end_can_retry_the_same_question_but_never_after_a_hold() {
-    for hold in [false, true] {
+    for (hold, status) in [
+        (false, "completed"),
+        (true, "completed"),
+        (false, "incomplete"),
+        (true, "incomplete"),
+    ] {
         let mut s = ready(true);
         s.send(&pcm_ms(150));
         s.receive(&speech("a"), 150);
@@ -596,7 +601,7 @@ fn an_ambiguous_end_can_retry_the_same_question_but_never_after_a_hold() {
         if hold {
             s.send(&json!({"type":"oracle_v2.suspend_input"}));
         }
-        let retry = s.receive(&done("silent", "completed", json!([])), 220);
+        let retry = s.receive(&done("silent", status, json!([])), 220);
         if hold {
             assert!(retry.is_empty());
             s.receive(&cleared("second"), 230);
