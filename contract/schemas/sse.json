@@ -19,6 +19,7 @@
         "type": {"const": "artifact_updated"},
         "artifact_type": {"const": "native_ui"},
         "artifact_id": {"type": "string", "minLength": 1},
+        "deleted_at": {"type": "integer", "description": "Discard time in milliseconds. Invalidate even at the currently displayed revision."},
         "session": {"type": "string", "minLength": 1},
         "agent_id": {"type": "string", "minLength": 1},
         "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}

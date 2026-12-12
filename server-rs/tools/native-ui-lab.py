@@ -280,7 +280,7 @@ class Host:
             )
         return json.loads(proc.stdout)
 
-    def events(self, artifact_id):
+    def events(self, artifact_id, revision=2, removal=False):
         conn = HTTPConnection("127.0.0.1", self.port, timeout=60)
         conn.request(
             "GET",
@@ -305,7 +305,8 @@ class Host:
                     if (
                         row.get("type") == "artifact_updated"
                         and row.get("artifact_id") == artifact_id
-                        and row.get("revision") == 2
+                        and row.get("revision") == revision
+                        and (row.get("deleted_at") is not None) == removal
                     ):
                         when.append(time.monotonic_ns())
                         received.update(row)
@@ -529,6 +530,17 @@ def verify(stack, owner, member, ui):
     )
     assert not peer.api("GET", "/artifact-types?capabilities=1")["can_publish"]
     wire.update(local=typed["payload"], org=remote["payload"], catalog=shared["spec"])
+    removed, _, notice = peer.events(remote["artifact_id"], revision=1, removal=True)
+    remote_path = "/artifacts/" + remote["artifact_id"]
+    peer.api(
+        "POST",
+        remote_path + "/discard",
+        {"expected_updated_at": remote["updated_at"]},
+    )
+    assert removed.wait(5) and notice["deleted_at"] > 0
+    peer.api("GET", remote_path, status=404)
+    wire["discard"] = notice
+    record("discard", revision=notice["revision"], detail=404)
     # Export only synthetic, public representations. Enrollment responses,
     # configuration, credentials and the source programs stay in the fixture.
     encoded = json.dumps(wire, ensure_ascii=False)

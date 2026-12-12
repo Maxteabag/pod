@@ -111,11 +111,19 @@ def main():
         ]:
             ui.validate(wire[name])
         event.validate(wire["event"])
+        event.validate(wire["discard"])
+        if (
+            wire["discard"]["revision"] != wire["org"]["revision"]
+            or "deleted_at" not in wire["discard"]
+        ):
+            raise ValueError("missing discard marker at the last content revision")
         if wire["event"]["revision"] != wire["updated"]["revision"]:
             raise ValueError("event revision does not match detail")
         if wire["org"]["spec"] != wire["local"]["spec"]:
             raise ValueError("the two Hosts rendered different mobile specifications")
-        print("PASS both previews, four bound instances, Org definition and SSE event")
+        print(
+            "PASS both previews, four bound instances, Org definition and SSE events for update and discard"
+        )
 
 
 if __name__ == "__main__":
