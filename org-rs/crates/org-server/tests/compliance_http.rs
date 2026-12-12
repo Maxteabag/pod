@@ -1,0 +1,389 @@
+//! Black-box posture, policy and signing tests against the same router used in production.
+use axum::{
+    body::{to_bytes, Body},
+    http::Request,
+    Router,
+};
+use org_core::{
+    canonical_json_bytes, create_test_user_and_token, now_ms, sha256_hex, AppState, OrgSigningKey,
+    Role,
+};
+use org_server::build_app;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+struct Org {
+    app: Router,
+    state: AppState,
+    token: String,
+    id: String,
+}
+
+impl Org {
+    fn new() -> Self {
+        let state = AppState::new_in_memory("test").unwrap();
+        let (id, token) = create_test_user_and_token(
+            &state,
+            "a@example.org",
+            "Owner",
+            Role::OrgOwner,
+            &["staff"],
+            &[],
+        )
+        .unwrap();
+        Self {
+            app: build_app(state.clone()),
+            state,
+            token,
+            id,
+        }
+    }
+
+    async fn request(
+        &self,
+        token: &str,
+        path: &str,
+        body: Value,
+        tag: Option<&str>,
+        expected: u16,
+    ) -> Value {
+        let method = match path {
+            "posture" | "audit" => "GET",
+            "frameworks" => "PUT",
+            _ => "POST",
+        };
+        let mut req = Request::builder()
+            .uri(format!("/v1/org/compliance/{path}"))
+            .method(method)
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json");
+        if let Some(tag) = tag {
+            req = req.header("if-match", tag);
+        }
+        let response = self
+            .app
+            .clone()
+            .oneshot(req.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        let (parts, body) = response.into_parts();
+        let raw = to_bytes(body, usize::MAX).await.unwrap();
+        assert_eq!(status, expected, "{}", String::from_utf8_lossy(&raw));
+        assert_eq!(parts.headers["cache-control"], "no-store");
+        if status == 422 {
+            return Value::Null;
+        }
+        let data: Value = serde_json::from_slice(&raw).unwrap();
+        if path == "posture" && status == 200 {
+            assert_eq!(parts.headers["etag"].to_str().unwrap(), data["etag"]);
+        }
+        data
+    }
+
+    async fn read(&self) -> Value {
+        self.request(&self.token, "posture", Value::Null, None, 200)
+            .await
+    }
+
+    async fn write(&self, path: &str, body: Value, previous: &Value, status: u16) -> Value {
+        self.request(&self.token, path, body, previous["etag"].as_str(), status)
+            .await
+    }
+
+    async fn select(&self, profile: Value) -> Value {
+        let before = self.read().await;
+        let result = self.write("frameworks", profile, &before, 200).await;
+        let next = self.read().await;
+        assert_eq!(result["etag"], next["etag"]);
+        next
+    }
+}
+
+fn row<'a>(p: &'a Value, key: &str) -> &'a Value {
+    p["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["setting_key"] == key)
+        .unwrap_or_else(|| panic!("missing {key}"))
+}
+
+#[tokio::test]
+async fn only_current_device_administrators_can_access_the_profile_and_evidence() {
+    let org = Org::new();
+    let (_, member) = create_test_user_and_token(
+        &org.state,
+        "b@example.org",
+        "Member",
+        Role::Member,
+        &[],
+        &[],
+    )
+    .unwrap();
+    let p = org.read().await;
+    assert_eq!(p["diagnostics"], json!([]));
+    assert_eq!(p["profile"], json!({"frameworks":[],"custom_rules":{}}));
+    let empty = json!({"frameworks":[]});
+    org.request(&org.token, "frameworks", empty.clone(), None, 428)
+        .await;
+    for path in ["posture", "audit", "frameworks"] {
+        org.request(&member, path, empty.clone(), p["etag"].as_str(), 403)
+            .await;
+    }
+    org.request("bad", "posture", Value::Null, None, 401).await;
+    let other = Org::new().read().await;
+    org.write("frameworks", empty.clone(), &other, 412).await;
+    org.state
+        .db
+        .with_conn(|c| {
+            c.execute(
+                "UPDATE tokens SET revoked=1 WHERE token_hash=?1",
+                [sha256_hex(org.token.as_bytes())],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    org.request(&org.token, "posture", Value::Null, None, 401)
+        .await;
+    org.write("frameworks", empty, &p, 401).await;
+}
+
+#[tokio::test]
+async fn reject_unknown_rules_and_serialize_concurrent_profile_updates() {
+    let org = Org::new();
+    let p = org.read().await;
+    for body in [
+        json!({"frameworks":["unknown"]}),
+        json!({"frameworks":["soc2","soc2"]}),
+        json!({"frameworks":[],"custom_rules":{"min_log_retention_days":0}}),
+        json!({"frameworks":[],"custom_rules":{"require_offboarding_sla_ms":-1}}),
+        json!({"frameworks":[],"custom_rules":{"attestations":[{"id":"x","clause":"one"},{"id":"x","clause":"two"}]}}),
+    ] {
+        org.write("frameworks", body, &p, 400).await;
+    }
+    for rules in [
+        Value::Null,
+        json!({"log_retention_days":180}),
+        json!({"require_ai_marking":"true"}),
+        json!({"require_atomic_budget":null}),
+    ] {
+        org.write(
+            "frameworks",
+            json!({"frameworks":[],"custom_rules":rules}),
+            &p,
+            422,
+        )
+        .await;
+    }
+    assert_eq!(p["etag"], org.read().await["etag"]);
+    let first = org
+        .select(json!({"frameworks":["soc2"],"custom_rules":{"min_log_retention_days":90}}))
+        .await;
+    org.write("frameworks", json!({"frameworks":[]}), &p, 412)
+        .await;
+    let second = org.select(json!({"frameworks":["gdpr"]})).await;
+    assert_eq!(
+        first["profile"]["custom_rules"],
+        second["profile"]["custom_rules"]
+    );
+    assert_eq!(
+        second["etag"],
+        org.select(json!({"frameworks":["gdpr"]})).await["etag"]
+    );
+    assert_eq!(
+        org.select(json!({"frameworks":[],"custom_rules":{}})).await["diagnostics"],
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn all_packs_expiry_review_identity_and_attestation_isolation() {
+    let org = Org::new();
+    let initial = org.read().await;
+    let mut profile = json!({"frameworks":initial["available_frameworks"],"custom_rules":{
+        "require_ai_marking":false,"require_eu_residency":true,"require_immutable_digests":true,
+        "min_log_retention_days":180,"retention_clause":"Internal §8",
+        "require_offboarding_sla_ms":5000,"require_atomic_budget":true,
+        "attestations":[{"id":"review","clause":"Review version 1"}]}});
+    let p = org.select(profile.clone()).await;
+    assert_eq!(p["profile"]["frameworks"].as_array().unwrap().len(), 7);
+    for gate in [
+        "dpia",
+        "subprocessor_register",
+        "soa",
+        "ai_literacy",
+        "ai_impact_assessment",
+        "quality_management_review",
+        "environmental_aspects",
+        "access_review",
+        "custom.review",
+    ] {
+        let r = row(&p, &format!("attestations.{gate}"));
+        assert_eq!(r["status"], "attestation_required");
+        assert_eq!(r["control_type"], "organizational");
+        assert!(r["remediation_action"].is_null());
+    }
+    for key in [
+        "infrastructure.log_retention_days",
+        "infrastructure.ai_marking",
+        "infrastructure.eu_residency",
+        "infrastructure.immutable_digests",
+        "members.offboarding_sla_ms",
+        "budgets.atomic",
+    ] {
+        let r = row(&p, key);
+        assert_eq!(r["status"], "warning");
+        assert!(r["current_value"].is_null());
+        assert!(r["remediation_action"].is_null());
+    }
+    assert_eq!(
+        row(&p, "infrastructure.log_retention_days")["violated_frameworks"],
+        json!(["ISO 27001 A.8.15/A.8.16", "Internal §8"])
+    );
+    let now = now_ms();
+    let key = "attestations.custom.review";
+    let review = json!({"setting_key":key,"owner":"Review team","reviewed_at_ms":now,"expires_at_ms":now+60000});
+    for (field, bad) in [
+        ("setting_key", json!("infrastructure.ai_marking")),
+        ("owner", json!(" ")),
+        ("reviewed_at_ms", json!(now + 30000)),
+        ("expires_at_ms", json!(now)),
+    ] {
+        let mut invalid = review.clone();
+        invalid[field] = bad;
+        org.write("attestations", invalid, &p, 400).await;
+    }
+    org.write("attestations", review.clone(), &p, 200).await;
+    org.write("attestations", review, &p, 412).await;
+    let signed = org.read().await;
+    let r = row(&signed, key);
+    assert_eq!(r["current_value"]["recorded_by"], org.id);
+    assert_eq!(r["status"], "compliant");
+    assert_eq!(
+        row(&signed, "infrastructure.ai_marking")["status"],
+        "warning"
+    );
+    org.state
+        .db
+        .with_conn(|c| {
+            c.execute("UPDATE compliance_attestations SET expires_at_ms=?1", [now])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        row(&org.read().await, key)["status"],
+        "attestation_required"
+    );
+    profile["custom_rules"]["attestations"][0]["clause"] = json!("Review version 2");
+    let changed = org.select(profile).await;
+    assert!(row(&changed, key)["current_value"].is_null());
+    assert!(org
+        .state
+        .db
+        .with_conn(|c| Ok(org_core::verify_audit_chain(c)?.0))
+        .unwrap());
+}
+
+#[tokio::test]
+async fn remediation_rechecks_live_configuration_preserves_unrelated_fields_and_signs_results() {
+    let org = Org::new();
+    org.state.db.with_conn(|c|{
+        c.execute("INSERT INTO routing_policies(scope,policy_json,updated_at_ms) VALUES ('org',?1,0)",
+            [json!({"managed_mode":false,"gateway_url":"https://gateway.invalid/private-marker",
+             "allow_raw_models":true,"profiles":[{"id":"tier","label":"private-marker","default":true}]}).to_string()])?;
+        c.execute("INSERT INTO usage_budgets(user_id,monthly_usd_micros,enforcement) VALUES (?1,1234567,'soft')",[&org.id])?;
+        c.execute_batch(r#"
+            INSERT INTO mcp_servers(id,name,scope,policy,transport,allowed_tools_json,requires_approval_tools_json)
+            VALUES ('one','one','org','approved','streamable_http','["send","private-marker"]','["send","other"]'),
+                   ('open','open','org','approved','streamable_http','[]','[]');
+            INSERT INTO org_meta(key,value) VALUES ('org_policy','{"data_classification":"confidential_local","denied_tools":["private-marker"]}');
+            INSERT INTO skills(id,name,version,scope,content,sha256,created_at)
+            VALUES ('s','policy','1','org','private-marker','wrong',0);"#)?;
+        Ok(())
+    }).unwrap();
+    let mut p = org
+        .select(json!({"frameworks":["iso_27001"],"custom_rules":{"require_atomic_budget":true}}))
+        .await;
+    assert!(!p.to_string().contains("private-marker"));
+    let budget = format!("budgets.user.{}.enforcement", org.id);
+    let key = "mcps.one.requires_approval_tools";
+    let open = "mcps.open.requires_approval_tools";
+    assert!(row(&p, open)["remediation_action"].is_null());
+    assert_eq!(
+        row(&p, "skills.s.digest_matches")["status"],
+        "non_compliant"
+    );
+    org.write("remediate", json!({"setting_key":open}), &p, 409)
+        .await;
+    org.state
+        .db
+        .with_conn(|c| {
+            c.execute(
+                "UPDATE mcp_servers SET description='reviewed' WHERE id='one'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    org.write("remediate", json!({"setting_key":key}), &p, 412)
+        .await;
+    p = org.read().await;
+    for setting in [
+        key,
+        "routing.allow_raw_models",
+        "routing.managed_mode",
+        &budget,
+        "policies.require_local_stt",
+    ] {
+        let action = &row(&p, setting)["remediation_action"];
+        assert_eq!(
+            action,
+            &json!({"path":"/v1/org/compliance/remediate","method":"POST","body":{"setting_key":setting}})
+        );
+        org.write("remediate", action["body"].clone(), &p, 200)
+            .await;
+        p = org.read().await;
+        assert_eq!(row(&p, setting)["status"], "compliant");
+        org.write("remediate", json!({"setting_key":setting}), &p, 409)
+            .await;
+    }
+    org.state
+        .db
+        .with_conn(|c| {
+            assert_eq!(
+                c.query_row("SELECT monthly_usd_micros FROM usage_budgets", [], |r| r
+                    .get::<_, i64>(0))?,
+                1234567
+            );
+            assert_eq!(
+                c.query_row(
+                    "SELECT requires_approval_tools_json FROM mcp_servers WHERE id='one'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )?,
+                r#"["send","other","private-marker"]"#
+            );
+            assert!(org_core::get_meta_conn(c, "org_policy")?
+                .unwrap()
+                .contains("private-marker"));
+            Ok(())
+        })
+        .unwrap();
+    let evidence = org
+        .request(&org.token, "audit", Value::Null, None, 200)
+        .await;
+    assert!(!evidence.to_string().contains("private-marker"));
+    let mut data = evidence["payload"].clone();
+    assert_eq!(data["audit_chain"]["ok"], true);
+    let verify = |v: &Value| {
+        OrgSigningKey::verify_b64(
+            &org.state.signing_key.public_key_b64(),
+            &canonical_json_bytes(v),
+            evidence["signature"].as_str().unwrap(),
+        )
+    };
+    assert!(verify(&data));
+    data["org_id"] = json!("another");
+    assert!(!verify(&data));
+}
