@@ -42,7 +42,7 @@ type PictureKey = (String, String);
 /// and total RGBA pixel bytes; in-flight `Picture::Loading` entries are never
 /// evicted).
 const PICTURES_CAP: usize = 64;
-const PICTURES_MAX_BYTES: usize = 32 * 1024 * 1024;
+pub(super) const PICTURES_MAX_BYTES: usize = 32 * 1024 * 1024;
 
 type PictureRequestEntry = (TranscriptImageRequest, Option<u64>, u32);
 
@@ -88,10 +88,10 @@ pub(super) fn settle_pictures(app: &App) {
                     PICTURES_LANDED.with(|landed| landed.set(landed.get() + 1));
                 }
             }
-            TranscriptImageReply::Received(Ok(bytes)) if picture_is_small(&bytes) => {
-                let _ = store_picture(key.clone(), picture_pixels_capped(&bytes, cap), cap, None);
+            TranscriptImageReply::Received(Ok(bytes)) => {
+                let delivered = key.clone();
+                decode(bytes, cap, move |pixels| picture_landed(delivered, pixels, cap));
             }
-            TranscriptImageReply::Received(Ok(bytes)) => decode_picture_later(key.clone(), bytes, cap),
             TranscriptImageReply::Received(Err(error)) => {
                 let _ = store_picture(key.clone(), Err(error), cap, *epoch);
             }
@@ -107,28 +107,20 @@ const PICTURE_SIDE: u32 = 2048;
 /// 2× HiDPI = 960 px) and gallery tiles (150×120 logical, 2.5× = 400 px).
 /// Downsampling off the UI thread to actual display pixels cuts 4K gallery RAM
 /// by >18× and eliminates software-renderer downscale stalls on the UI thread.
-const INLINE_PICTURE_SIDE: u32 = 960;
+pub(super) const INLINE_PICTURE_SIDE: u32 = 960;
 const GALLERY_TILE_SIDE: u32 = 400;
-
-/// Pictures up to this many pixels (a 1280×800 screenshot) decode on the UI
-/// thread: a few milliseconds, and the row is drawn with them.
-const SMALL_PICTURE: u64 = 1280 * 800;
-
-fn picture_is_small(bytes: &[u8]) -> bool {
-    image::ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()
-        .and_then(|reader| reader.into_dimensions().ok())
-        .is_some_and(|(width, height)| u64::from(width) * u64::from(height) <= SMALL_PICTURE)
-}
 
 /// One picture decodes at a time: a 4K one needs ~25 MB while it is made,
 /// and six landing together held 300 MB at once.
 static DECODING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Decodes a chat picture off the UI thread at `max_side`; it lands in
-/// `picture_landed`.
-fn decode_picture_later(key: PictureKey, bytes: Vec<u8>, max_side: u32) {
+/// Posters and chat images share the decode budget. Even a burst of
+/// thumbnail-sized images can exceed a display interval on the UI thread.
+pub(super) fn decode(
+    bytes: Vec<u8>,
+    max_side: u32,
+    landed: impl FnOnce(Result<(slint::SharedPixelBuffer<slint::Rgba8Pixel>, bool), String>) + Send + 'static,
+) {
     crate::platform::runtime::handle().spawn_blocking(move || {
         let pixels = {
             let _one = DECODING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -137,7 +129,7 @@ fn decode_picture_later(key: PictureKey, bytes: Vec<u8>, max_side: u32) {
             give_back_freed_memory();
             pixels
         };
-        if let Err(error) = slint::invoke_from_event_loop(move || picture_landed(key, pixels, max_side)) {
+        if let Err(error) = slint::invoke_from_event_loop(move || landed(pixels)) {
             eprintln!("clarp-slint: dropped a decoded picture: {error}");
         }
     });
@@ -156,7 +148,8 @@ pub(crate) fn give_back_freed_memory() {
 /// Drops decoded video posters and completed chat picture caches when the
 /// window is hidden or occluded (in-flight `Picture::Loading` entries stay).
 pub(crate) fn trim_caches() {
-    POSTERS.with(|posters| posters.borrow_mut().clear());
+    posters::trim();
+    crate::playback::release_idle();
     PICTURES.with(|pictures| {
         pictures.borrow_mut().retain(|_, picture| matches!(picture, Picture::Loading));
     });
@@ -450,7 +443,6 @@ mod picture_tests {
         assert_eq!((big.width(), big.height()), (PICTURE_SIDE, 1152));
         let small = picture_pixels(&png(400, 240)).expect("decodes");
         assert_eq!((small.width(), small.height()), (400, 240));
-        assert!(super::picture_is_small(&png(400, 240)) && !super::picture_is_small(&png(3840, 2160)));
         assert!(picture_pixels(b"not an image").is_err());
     }
 
