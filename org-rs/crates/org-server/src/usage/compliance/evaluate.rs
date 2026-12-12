@@ -1,0 +1,252 @@
+use super::{fix::Fix, observations::Observations, profile::Profile};
+use org_core::{verify_audit_chain, ApiError};
+use rusqlite::{Connection, OptionalExtension};
+use serde::Serialize;
+use serde_json::{json, Value};
+
+#[derive(Serialize)]
+pub(super) struct Finding {
+    pub setting_key: String,
+    pub status: &'static str,
+    control_type: &'static str,
+    current_value: Value,
+    required_value: Value,
+    clauses: Vec<String>,
+    violated_frameworks: Vec<String>,
+    severity: &'static str,
+    remediation_hint: &'static str,
+    remediation_action: Option<Value>,
+    #[serde(skip)]
+    pub fix: Option<Fix>,
+}
+
+impl Finding {
+    pub fn technical(
+        key: impl Into<String>,
+        current: Value,
+        required: Value,
+        passes: Option<bool>,
+        clauses: &[&str],
+        hint: &'static str,
+    ) -> Self {
+        let clauses: Vec<_> = clauses.iter().map(|c| c.to_string()).collect();
+        let (status, severity) = match passes {
+            Some(true) => ("compliant", "info"),
+            Some(false) => ("non_compliant", "high"),
+            None => ("warning", "medium"),
+        };
+        Self {
+            setting_key: key.into(),
+            status,
+            severity,
+            control_type: "technical",
+            current_value: current,
+            required_value: required,
+            violated_frameworks: if passes == Some(true) {
+                vec![]
+            } else {
+                clauses.clone()
+            },
+            clauses,
+            remediation_hint: hint,
+            remediation_action: None,
+            fix: None,
+        }
+    }
+
+    pub fn with_fix(mut self, fix: Fix) -> Self {
+        if self.status == "non_compliant" {
+            self.remediation_action = Some(json!({"method":"POST",
+                "path":"/v1/org/compliance/remediate","body":{"setting_key":self.setting_key}}));
+            self.fix = Some(fix);
+        }
+        self
+    }
+}
+
+pub(super) fn clauses<'a>(p: &Profile, pairs: &[(&str, &'a str)]) -> Vec<&'a str> {
+    pairs
+        .iter()
+        .filter_map(|(pack, clause)| p.has(pack).then_some(*clause))
+        .collect()
+}
+
+fn attestations(
+    conn: &Connection,
+    p: &Profile,
+    now: i64,
+    out: &mut Vec<Finding>,
+) -> Result<(), ApiError> {
+    let mut stmt = conn.prepare(
+        "SELECT owner,reviewed_at_ms,expires_at_ms,recorded_by,recorded_at_ms
+         FROM compliance_attestations WHERE setting_key=?1 AND clause=?2",
+    )?;
+    for (key, clause) in p.gates() {
+        let record = stmt
+            .query_row((&key, clause), |r| {
+                Ok(json!({
+                    "owner":r.get::<_,String>(0)?, "reviewed_at_ms":r.get::<_,i64>(1)?,
+                    "expires_at_ms":r.get::<_,i64>(2)?, "recorded_by":r.get::<_,String>(3)?,
+                    "recorded_at_ms":r.get::<_,i64>(4)?
+                }))
+            })
+            .optional()?
+            .unwrap_or(Value::Null);
+        let valid = record["expires_at_ms"].as_i64().is_some_and(|t| t > now)
+            && record["reviewed_at_ms"].as_i64().is_some_and(|t| t <= now);
+        out.push(Finding {
+            setting_key: key,
+            control_type: "organizational",
+            current_value: record,
+            required_value: json!("current owner review"),
+            clauses: vec![clause.into()],
+            violated_frameworks: if valid { vec![] } else { vec![clause.into()] },
+            status: if valid {
+                "compliant"
+            } else {
+                "attestation_required"
+            },
+            severity: if valid { "info" } else { "medium" },
+            remediation_hint:
+                "Record the responsible owner's completed review, review date and expiry.",
+            remediation_action: None,
+            fix: None,
+        });
+    }
+    Ok(())
+}
+
+fn external(p: &Profile, o: &Observations, out: &mut Vec<Finding>) {
+    let r = &p.custom_rules;
+    if let Some(min) = r.min_log_retention_days {
+        let mut refs = clauses(p, &[("iso_27001", "ISO 27001 A.8.15/A.8.16")]);
+        refs.push(
+            r.retention_clause
+                .as_deref()
+                .unwrap_or("custom.min_log_retention_days"),
+        );
+        out.push(Finding::technical("infrastructure.log_retention_days",
+            json!(o.log_retention_days), json!(min), o.log_retention_days.map(|v| v >= min),
+            &refs, "Set the log store retention to at least the organization minimum and refresh collector evidence."));
+    }
+    if let Some(max) = r.require_offboarding_sla_ms {
+        let mut refs = clauses(
+            p,
+            &[("iso_27001", "ISO 27001 A.5.18"), ("soc2", "SOC 2 CC6.2")],
+        );
+        refs.push("custom.require_offboarding_sla_ms");
+        out.push(Finding::technical(
+            "members.offboarding_sla_ms",
+            json!(o.offboarding_sla_ms),
+            json!(max),
+            o.offboarding_sla_ms.map(|v| v <= max),
+            &refs,
+            "Measure the longest end-to-end revocation delay, including downstream systems.",
+        ));
+    }
+    let mut marking = clauses(p, &[("eu_ai_act", "EU AI Act Art. 50(2) (EU 2026/1744)")]);
+    if r.require_ai_marking == Some(true) {
+        marking.push("custom.require_ai_marking");
+    }
+    if !marking.is_empty() {
+        out.push(Finding::technical(
+            "infrastructure.ai_marking",
+            json!(o.ai_marking),
+            json!(true),
+            o.ai_marking,
+            &marking,
+            "Review applicability and verify machine-readable marking on generated outputs.",
+        ));
+    }
+    for (selected, key, observed, rule, hint) in [
+        (
+            r.require_eu_residency,
+            "infrastructure.eu_residency",
+            o.eu_residency,
+            "custom.require_eu_residency",
+            "Verify storage, processing and egress locations with the deployment collector.",
+        ),
+        (
+            r.require_immutable_digests,
+            "infrastructure.immutable_digests",
+            o.immutable_digests,
+            "custom.require_immutable_digests",
+            "Pin deployed images by immutable digest and refresh collector evidence.",
+        ),
+        (
+            r.require_atomic_budget,
+            "budgets.atomic",
+            o.atomic_budget,
+            "custom.require_atomic_budget",
+            "Verify atomic reservation before upstream work across all metered services.",
+        ),
+    ] {
+        if selected == Some(true) {
+            out.push(Finding::technical(
+                key,
+                json!(observed),
+                json!(true),
+                observed,
+                &[rule],
+                hint,
+            ));
+        }
+    }
+}
+
+pub(super) struct Assessment {
+    pub findings: Vec<Finding>,
+    pub audit_chain: Value,
+    pub collector: Value,
+}
+
+pub(super) fn assess(
+    conn: &Connection,
+    p: &Profile,
+    observations: Option<&Observations>,
+    now: i64,
+) -> Result<Assessment, ApiError> {
+    let mut findings = Vec::new();
+    let (ok, checked) = verify_audit_chain(conn)?;
+    let head: Option<String> = conn.query_row(
+        "SELECT (SELECT entry_hash FROM audit_log ORDER BY seq DESC LIMIT 1)",
+        [],
+        |r| r.get(0),
+    )?;
+    let refs = clauses(
+        p,
+        &[
+            ("iso_27001", "ISO 27001 A.8.15/A.8.16"),
+            ("iso_42001", "ISO 42001 A.6.2.8"),
+            ("soc2", "SOC 2 CC7.2"),
+            ("gdpr", "GDPR Art. 32"),
+        ],
+    );
+    if !refs.is_empty() {
+        findings.push(Finding::technical(
+            "audit.chain_valid",
+            json!(ok),
+            json!(true),
+            Some(ok),
+            &refs,
+            "Investigate the broken chain against an independently retained audit head.",
+        ));
+    }
+    super::settings::inspect(conn, p, now, &mut findings)?;
+    external(
+        p,
+        observations.unwrap_or(&Observations::default()),
+        &mut findings,
+    );
+    attestations(conn, p, now, &mut findings)?;
+    Ok(Assessment {
+        findings,
+        audit_chain: json!({"ok":ok,"checked":checked,"head":head}),
+        collector: match observations {
+            Some(o) => {
+                json!({"verified":true,"observed_at_ms":o.observed_at_ms,"expires_at_ms":o.expires_at_ms})
+            }
+            None => json!({"verified":false}),
+        },
+    })
+}

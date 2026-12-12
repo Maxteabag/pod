@@ -1,6 +1,7 @@
 //! Organization metering. Authentication, authorization and the operation share
 //! one SQLite snapshot, including when several server processes use the file.
 mod budgets;
+mod compliance;
 mod evidence;
 mod ledger;
 mod money;
@@ -32,6 +33,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/v1/usage/roi", get(value::roi))
         .route("/v1/compliance/snapshot", get(evidence::snapshot))
+        .merge(compliance::router())
         .route("/v1/usage/budgets", get(budgets).put(update))
         .layer(axum::middleware::map_response(
             |mut response: axum::response::Response| async move {
@@ -178,7 +180,7 @@ fn admin(conn: &Connection, bearer: &Bearer) -> Result<Principal, ApiError> {
     Ok(principal)
 }
 
-fn signed_admin(conn: &Connection, bearer: &Bearer) -> Result<(), ApiError> {
+fn signed_admin(conn: &Connection, bearer: &Bearer) -> Result<Principal, ApiError> {
     let principal = admin(conn, bearer)?;
     if principal.is_runner || principal.host_id.is_some() || principal.device_id.is_none() {
         return Err(ApiError::forbidden(
@@ -186,7 +188,7 @@ fn signed_admin(conn: &Connection, bearer: &Bearer) -> Result<(), ApiError> {
             "sign in as an administrator",
         ));
     }
-    Ok(())
+    Ok(principal)
 }
 
 async fn budgets(
