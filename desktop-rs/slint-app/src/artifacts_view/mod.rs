@@ -449,7 +449,12 @@ fn pump() {
 }
 
 fn artifact(app: &App, id: &str) -> Option<Value> {
-    let found = app.engine.borrow().artifact_by_id(id);
+    if *app.overlay.borrow() == "report" && crate::updates_view::current_report() == id {
+        return crate::updates_view::current_report_row(app, id);
+    }
+    let session = app.active_session();
+    let engine = app.engine.borrow();
+    let found = engine.library_artifact(id, &session).cloned().or_else(|| engine.artifact_by_id(id));
     if found.is_none() {
         eprintln!("clarp-slint: no artifact {id}");
     }
@@ -463,15 +468,28 @@ pub fn plan_steps_markdown(app: &App, artifact_id: &str) -> String {
     presenter::plan_steps_markdown(&artifact)
 }
 
+/// Compose the reader from a single selected row. The fallback report
+/// sanitizes links with this row's Host, even when another Host owns its ID too.
+pub(crate) fn report_detail(
+    row: &Value, id: &str, hydration: clarp_engine::Hydration, origin: &str,
+) -> Option<clarp_core::json::Object> {
+    let report = clarp_core::text::report_for_artifact(std::slice::from_ref(row), id, origin);
+    if row["type"] == "research" {
+        return presenter::project_artifact_detail(row, id, hydration, report, opens_in_browser);
+    }
+    presenter::project_artifact_detail(row, id, hydration, None, opens_in_browser).or(report)
+}
+
+pub(crate) fn row_detail(app: &App, id: &str, row: &Value) -> Option<clarp_core::json::Object> {
+    let engine = app.engine.borrow();
+    let session = row.get("session").and_then(Value::as_str).unwrap_or_default();
+    let (item, state, origin) = engine.selected_report_row(session, id)?;
+    report_detail(item, id, state, origin)
+}
+
+#[cfg(feature = "e2e")]
 pub fn detail(app: &App, id: &str) -> Option<clarp_core::json::Object> {
-    let (artifact, hydration, report) = {
-        let engine = app.engine.borrow();
-        let artifact = engine.artifact_by_id(id)?;
-        let hydration = engine.artifact_hydration(id);
-        let report = engine.report_for_artifact(id);
-        (artifact, hydration, report)
-    };
-    presenter::project_artifact_detail(&artifact, id, hydration, report, opens_in_browser)
+    row_detail(app, id, &artifact(app, id)?)
 }
 
 pub fn bind(window: &AppWindow) {

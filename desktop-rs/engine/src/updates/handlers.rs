@@ -243,7 +243,14 @@ impl Engine {
                 // The Host names the artifact: read it alone. Before the
                 // first list there is nothing to patch; that list has it.
                 "artifact-created" | "artifact-updated" => {
-                    if self.native_updated(event.get("artifact_id").and_then(Value::as_str).unwrap_or("")) {
+                    let id = event.get("artifact_id").and_then(Value::as_str).unwrap_or("");
+                    if self.native_updated(id) {
+                        return;
+                    }
+                    if event.get("artifact_type").and_then(Value::as_str) == Some("native_ui")
+                        && self.holds_publication_artifact(id)
+                    {
+                        self.fetch_local_artifact(id);
                         return;
                     }
                     if !self.needs_artifacts_and_attention_feed() {

@@ -452,6 +452,16 @@ impl Engine {
         !artifact_id.is_empty() && self.publications.books.values().any(|book| book.artifacts.rows.iter().any(|row| text(row, "artifact_id") == artifact_id))
     }
 
+    /// The list can stay mounted behind the live reader. Its next discard
+    /// must confirm the revision just displayed, including after an action.
+    pub(crate) fn update_native_publication(&mut self, id: &str, detail: &Value) {
+        let Some(book) = self.publications.books.get_mut(text(detail, "session")) else { return };
+        if book.update_native(id, detail) {
+            book.rebuild();
+            self.changes.push(Change::Publications);
+        }
+    }
+
     /// Drops a deleted artifact immediately from every open publications book.
     pub(crate) fn remove_publication_artifact(&mut self, artifact_id: &str) {
         if artifact_id.is_empty() {
@@ -650,6 +660,18 @@ impl Engine {
         let Some((session, media)) = self.page_book(tag) else { return true };
         if let Some(book) = self.publications.books.get_mut(&session) {
             book.apply(media, object);
+            if !media {
+                // A page in flight may arrive after a newer detail reply.
+                let mut changed = false;
+                for item in self.updates.artifacts() {
+                    if text(item, "session") == session && text(item, "type") == "native_ui" {
+                        changed |= book.update_native(text(item, "artifact_id"), item);
+                    }
+                }
+                if changed {
+                    book.rebuild();
+                }
+            }
         }
         self.changes.push(Change::Publications);
         self.fetch_publication_images(&session);

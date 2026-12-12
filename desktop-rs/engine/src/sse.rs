@@ -12,6 +12,18 @@ use crate::{Change, Engine, SPEECH_HEARD};
 impl Engine {
 
     pub(crate) fn handle_sse(&mut self, mut signal: SseSignal) {
+        // Unlike an ordinary edit, a native discard is authoritative at
+        // the current revision. Remove it even if the user closes the
+        // canvas before a pending detail read returns.
+        if let SseSignal::Event(event) = &signal
+            && matches!(event.get("type").and_then(Value::as_str), Some("artifact_updated" | "artifact-updated"))
+            && event.get("artifact_type").and_then(Value::as_str) == Some("native_ui")
+            && event.get("deleted_at").and_then(Value::as_i64).is_some()
+            && let Some(id) = event.get("artifact_id").and_then(Value::as_str).filter(|s| !s.is_empty())
+        {
+            self.patch_artifact(id, None);
+            return;
+        }
         if let SseSignal::Event(event) = &mut signal
             && event.get("type").and_then(Value::as_str) == Some("artifact_updated")
         {
