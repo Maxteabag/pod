@@ -406,7 +406,7 @@ fn form_frame(draft: &Value, event_log: bool, origins: &[String], internal_origi
     let saved = draft.to_string().replace("</", "<\\/");
     let network = json!(origins).to_string();
     let mut sources = origins.to_vec();
-    if interactive { sources.insert(0, internal_origin.to_owned()); }
+    sources.insert(0, internal_origin.to_owned());
     let connect = if sources.is_empty() { "'none'".to_owned() } else { sources.join(" ") };
     let policy = format!("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src {connect}; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'");
     // i18n: an opened form or report page, small box in its corner: title of the list of web addresses it may reach (noun)
