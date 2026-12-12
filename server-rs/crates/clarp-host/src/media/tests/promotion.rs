@@ -41,10 +41,23 @@ async fn owned_import_replaces_named_mime_and_rejects_delayed_named_fills() {
     let cached = || cache().get_meta_at_epoch(&hub, id, epoch);
     // Dropping a failed import must allow fresh named-only lookups again.
     drop(cache::OwnedImport::begin(&hub, id));
-    let before = cache().import_epoch;
-    cache().cache_resolved(&hub, "other", &old, true, before);
-    cache().cache_resolved(&hub, id, &old, true, before);
-    assert_eq!(cached().unwrap().mime_type, "video/mp4");
+    let before = {
+        let mut state = cache();
+        let before = state.import_epoch;
+        state.cache_resolved(&hub, "other", &old, true, before);
+        state.cache_resolved(&hub, id, &old, true, before);
+        before
+    };
+    let named = serve_media_meta(
+        &hub,
+        Method::HEAD,
+        id.into(),
+        cached().unwrap(),
+        &HeaderMap::new(),
+    )
+    .await;
+    assert_eq!(named.status(), StatusCode::OK);
+    assert_eq!(named.headers()[header::CONTENT_TYPE], "video/mp4");
 
     let import = cache::OwnedImport::begin(&hub, id);
     let overlapping = cache::OwnedImport::begin(&hub, id);
