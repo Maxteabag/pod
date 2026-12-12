@@ -16,7 +16,7 @@ use tower::ServiceExt as _;
 
 use super::type_routes::{ArtifactTypesPort, routes_for};
 use super::type_store::{self, StoredArtifactType, TypeSpec, TypeWrite};
-use crate::edge::ApiError;
+use crate::edge::{ApiError, Principal};
 
 #[derive(Clone, Default)]
 struct MockArtifactTypesPort {
@@ -26,6 +26,14 @@ struct MockArtifactTypesPort {
 }
 
 impl ArtifactTypesPort for MockArtifactTypesPort {
+    fn native_writer(
+        &self,
+        principal: Principal,
+        _: axum::http::HeaderMap,
+    ) -> BoxFuture<'_, Result<bool, ApiError>> {
+        Box::pin(async move { Ok(principal == Principal::Administrator) })
+    }
+
     fn list_artifact_types(&self) -> BoxFuture<'_, Result<Vec<StoredArtifactType>, ApiError>> {
         let fail = self.fail;
         let items = self.items.clone();
@@ -88,7 +96,11 @@ impl ArtifactTypesPort for MockArtifactTypesPort {
         })
     }
 
-    fn delete_artifact_type(&self, type_id: String) -> BoxFuture<'_, Result<bool, ApiError>> {
+    fn delete_artifact_type(
+        &self,
+        type_id: String,
+        native_allowed: bool,
+    ) -> BoxFuture<'_, Result<bool, ApiError>> {
         let fail = self.fail;
         let items = self.items.clone();
         Box::pin(async move {
@@ -99,6 +111,16 @@ impl ArtifactTypesPort for MockArtifactTypesPort {
                 ));
             }
             let mut guard = items.lock().unwrap();
+            if !native_allowed
+                && guard
+                    .get(&type_id)
+                    .is_some_and(|stored| matches!(stored.spec, TypeSpec::Native(_)))
+            {
+                return Err(ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "verified turn required",
+                ));
+            }
             Ok(guard.remove(&type_id).is_some())
         })
     }
@@ -113,6 +135,7 @@ async fn send(
     let req_body = body.map_or_else(Body::empty, Body::from);
     let request = Request::builder()
         .method(method)
+        .extension(Principal::Administrator)
         .uri(uri)
         .body(req_body)
         .unwrap();
@@ -295,8 +318,8 @@ fn type_store_persists_lists_overwrites_and_deletes_atomically() {
     );
 
     // Delete removes cleanly.
-    assert!(type_store::delete(&root, "invoice").unwrap());
-    assert!(!type_store::delete(&root, "invoice").unwrap());
+    assert!(type_store::delete(&root, "invoice", false).unwrap());
+    assert!(!type_store::delete(&root, "invoice", false).unwrap());
     assert!(type_store::get(&root, "invoice").unwrap().is_none());
 
     let _ = std::fs::remove_dir_all(&root);
@@ -414,6 +437,24 @@ fn native_ui_a_concurrent_redacted_save_never_erases_a_new_generator() {
         complete
     );
     assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn native_ui_preexisting_field_schema_remains_readable_under_the_new_reserved_id() {
+    let root = std::env::temp_dir().join(format!("pod-legacy-{}", crate::ids::hex(12)));
+    std::fs::create_dir(&root).unwrap();
+    let mut legacy = starter_template("invoice").unwrap();
+    legacy.type_id = "native_ui".to_owned();
+    let path = root.join("native_ui.json");
+    std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    let stored = type_store::get(&root, "native_ui").unwrap().unwrap();
+    assert_eq!(stored.spec, TypeSpec::Fields(legacy.clone()));
+    assert_eq!(type_store::list(&root).unwrap(), vec![stored]);
+    assert!(
+        type_store::upsert(&root, &TypeSpec::Fields(legacy), 1, TypeWrite::SaveFields).is_err()
+    );
+    assert!(type_store::delete(&root, "native_ui", false).unwrap());
     std::fs::remove_dir_all(root).unwrap();
 }
 

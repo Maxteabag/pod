@@ -2,10 +2,10 @@
 
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use clarp_artifacts::custom_types::{
     ArtifactTypeSpec, MAX_SPEC_BYTES, is_valid_slug, project_create_form, starter_templates,
     validate_type_spec,
@@ -16,7 +16,17 @@ use std::collections::HashMap;
 
 use super::native_ui::catalog;
 use super::type_store::{self, StoredArtifactType, TypeSpec, TypeWrite, WriteError};
-use crate::edge::{ApiError, App};
+use crate::edge::{ApiError, App, Principal};
+
+fn write_error(err: WriteError) -> ApiError {
+    match err {
+        WriteError::Unauthorized => {
+            ApiError::new(StatusCode::FORBIDDEN, "verified publishing turn required")
+        }
+        WriteError::Conflict(reason) => ApiError::new(StatusCode::CONFLICT, reason),
+        WriteError::Storage(reason) => ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, reason),
+    }
+}
 
 /// Narrow SOLID port backing `/artifact-types` and `/artifact-types/{type_id}` CRUD.
 ///
@@ -33,6 +43,12 @@ pub trait ArtifactTypesPort: Clone + Send + Sync + 'static {
         Box::pin(async { Err(ApiError::new(StatusCode::CONFLICT, "Org is not connected")) })
     }
 
+    fn native_writer(
+        &self,
+        principal: Principal,
+        headers: HeaderMap,
+    ) -> BoxFuture<'_, Result<bool, ApiError>>;
+
     fn list_artifact_types(&self) -> BoxFuture<'_, Result<Vec<StoredArtifactType>, ApiError>>;
 
     fn upsert_artifact_type(
@@ -46,7 +62,11 @@ pub trait ArtifactTypesPort: Clone + Send + Sync + 'static {
         type_id: String,
     ) -> BoxFuture<'_, Result<Option<StoredArtifactType>, ApiError>>;
 
-    fn delete_artifact_type(&self, type_id: String) -> BoxFuture<'_, Result<bool, ApiError>>;
+    fn delete_artifact_type(
+        &self,
+        type_id: String,
+        native_allowed: bool,
+    ) -> BoxFuture<'_, Result<bool, ApiError>>;
 }
 
 impl ArtifactTypesPort for App {
@@ -58,6 +78,24 @@ impl ArtifactTypesPort for App {
     }
     fn org_types(&self) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(catalog::list(self))
+    }
+    fn native_writer(
+        &self,
+        principal: Principal,
+        headers: HeaderMap,
+    ) -> BoxFuture<'_, Result<bool, ApiError>> {
+        Box::pin(async move {
+            super::events::full(&principal)?;
+            if principal == Principal::Tools {
+                let token = headers
+                    .get(crate::turn_identity::HEADER)
+                    .and_then(|v| v.to_str().ok());
+                return Ok(crate::turn_identity::presented(self, token)
+                    .await?
+                    .is_some());
+            }
+            Ok(true)
+        })
     }
     fn list_artifact_types(&self) -> BoxFuture<'_, Result<Vec<StoredArtifactType>, ApiError>> {
         let root = type_store::artifact_types_root(&self.config.data_dir);
@@ -80,12 +118,7 @@ impl ArtifactTypesPort for App {
             tokio::task::spawn_blocking(move || type_store::upsert(&root, &spec, now_ms, operation))
                 .await
                 .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?
-                .map_err(|err| match err {
-                    WriteError::Conflict(reason) => ApiError::new(StatusCode::CONFLICT, reason),
-                    WriteError::Storage(reason) => {
-                        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, reason)
-                    }
-                })
+                .map_err(write_error)
         })
     }
 
@@ -102,13 +135,17 @@ impl ArtifactTypesPort for App {
         })
     }
 
-    fn delete_artifact_type(&self, type_id: String) -> BoxFuture<'_, Result<bool, ApiError>> {
+    fn delete_artifact_type(
+        &self,
+        type_id: String,
+        native_allowed: bool,
+    ) -> BoxFuture<'_, Result<bool, ApiError>> {
         let root = type_store::artifact_types_root(&self.config.data_dir);
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || type_store::delete(&root, &type_id))
+            tokio::task::spawn_blocking(move || type_store::delete(&root, &type_id, native_allowed))
                 .await
                 .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?
-                .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err))
+                .map_err(write_error)
         })
     }
 }
@@ -203,21 +240,35 @@ pub(crate) async fn list<P: ArtifactTypesPort>(
 async fn h_upsert<P: ArtifactTypesPort>(
     State(port): State<P>,
     method: axum::http::Method,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    save(port, None, body, method == axum::http::Method::POST).await
+    save(
+        port,
+        principal,
+        headers,
+        None,
+        body,
+        method == axum::http::Method::POST,
+    )
+    .await
 }
 
 async fn h_put<P: ArtifactTypesPort>(
     State(port): State<P>,
     AxumPath(id): AxumPath<String>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    save(port, Some(id), body, false).await
+    save(port, principal, headers, Some(id), body, false).await
 }
 
 async fn save<P: ArtifactTypesPort>(
     port: P,
+    principal: Principal,
+    headers: HeaderMap,
     id: Option<String>,
     body: Bytes,
     creating: bool,
@@ -239,7 +290,14 @@ async fn save<P: ArtifactTypesPort>(
         }
         raw["type_id"] = json!(id);
     }
-    let (spec, operation) = if raw.get("schema").is_some() || raw.get("spec").is_some() {
+    let native = raw.get("schema").is_some()
+        || raw.get("spec").is_some()
+        || (raw["desktop_only"] == true
+            && (raw.get("desktop_layout").is_some() || raw.get("desktop").is_some()));
+    let (spec, operation) = if native {
+        if !port.native_writer(principal, headers).await? {
+            return Err(write_error(WriteError::Unauthorized));
+        }
         let declares_generator = raw.get("command").is_some();
         let declares_action = raw.get("action_command").is_some();
         let def = clarp_artifacts::native_ui::Definition::parse(raw)
@@ -308,6 +366,8 @@ async fn h_get<P: ArtifactTypesPort>(
 async fn h_delete<P: ArtifactTypesPort>(
     State(port): State<P>,
     AxumPath(type_id): AxumPath<String>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     if !is_valid_slug(&type_id) {
         return Err(ApiError::new(
@@ -315,7 +375,10 @@ async fn h_delete<P: ArtifactTypesPort>(
             "invalid artifact type id",
         ));
     }
-    let removed = port.delete_artifact_type(type_id.clone()).await?;
+    let native_allowed = port.native_writer(principal, headers).await?;
+    let removed = port
+        .delete_artifact_type(type_id.clone(), native_allowed)
+        .await?;
     if !removed {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
@@ -327,11 +390,15 @@ async fn h_delete<P: ArtifactTypesPort>(
 
 async fn h_delete_query<P: ArtifactTypesPort>(
     state: State<P>,
+    principal: Extension<Principal>,
+    headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
     h_delete(
         state,
         AxumPath(query.get("type_id").cloned().unwrap_or_default()),
+        principal,
+        headers,
     )
     .await
 }

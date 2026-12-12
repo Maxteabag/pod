@@ -87,6 +87,7 @@ impl TypeWrite {
 
 #[derive(Debug)]
 pub(super) enum WriteError {
+    Unauthorized,
     Conflict(&'static str),
     Storage(String),
 }
@@ -224,21 +225,28 @@ pub(super) fn upsert(
 }
 
 /// Deletes `<root>/<type_id>.json`. Returns `Ok(true)` if removed or `Ok(false)` if absent.
-pub(crate) fn delete(root: &Path, type_id: &str) -> Result<bool, String> {
+pub(super) fn delete(root: &Path, type_id: &str, native_allowed: bool) -> Result<bool, WriteError> {
     if !is_valid_slug(type_id) {
-        return Err("invalid artifact type id".to_string());
+        return Err(WriteError::Storage("invalid artifact type id".into()));
     }
     let path = root.join(format!("{type_id}.json"));
     let directory = match std::fs::File::open(root) {
         Ok(file) => file,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(err) => return Err(err.to_string()),
+        Err(err) => return Err(err.into()),
     };
-    directory.lock().map_err(|err| err.to_string())?;
+    directory.lock()?;
+    if !native_allowed
+        && get(root, type_id)?.is_some_and(|row| matches!(row.spec, TypeSpec::Native(_)))
+    {
+        return Err(WriteError::Unauthorized);
+    }
     match std::fs::remove_file(&path) {
         Ok(()) => Ok(true),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(err) => Err(format!("failed deleting artifact type file: {err}")),
+        Err(err) => Err(WriteError::Storage(format!(
+            "failed deleting artifact type file: {err}"
+        ))),
     }
 }
 
@@ -261,7 +269,22 @@ fn read_spec_file(path: &Path, expected_id: &str) -> Result<StoredArtifactType, 
     if spec.id() != expected_id {
         return Err("artifact type id does not match file name".into());
     }
-    spec.validate()?;
+    // Before native artifacts shipped the field registry allowed this ID.
+    // Keep the existing file exportable while reserving the ID for new writes.
+    if let TypeSpec::Fields(fields) = &spec
+        && expected_id == clarp_artifacts::native_ui::KIND
+    {
+        if let Err(errors) = validate_type_spec(fields)
+            && errors
+                .violations
+                .iter()
+                .any(|v| v.code != "reserved_type_id")
+        {
+            return Err(errors.to_string());
+        }
+    } else {
+        spec.validate()?;
+    }
 
     let updated_at = meta
         .modified()
