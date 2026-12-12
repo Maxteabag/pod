@@ -92,9 +92,9 @@ pub(super) fn current_epoch(read: &super::Read) -> bool {
 
 pub(super) fn relevant(job: &Job, reads: &Reads, works: &Works) -> bool {
     match job {
-        Job::Turn(done, _) => !reads.opened_since(&done.session, done.order),
+        Job::Turn(done, _) => !reads.opened_since(&done.session, &done.agent_id, done.order),
         Job::Request(asked) => {
-            !reads.opened_since(&asked.session, asked.order)
+            !reads.opened_since(&asked.session, &asked.agent_id, asked.order)
                 && still_waits(works, asked, works.clock.now_ms())
         }
         Job::Read(read) => !current_epoch(read) || !reads.superseded(read),

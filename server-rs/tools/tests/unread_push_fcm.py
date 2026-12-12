@@ -548,6 +548,68 @@ def clear_restart(binary, root, owner, relay):
                   "two original attempts and two recovered clears")
 
 
+def replaced_read(binary, root, owner, relay):
+    """The replacement's read must never consume a clear for the previous owner."""
+    from unread_push_loopback import assert_cursor, launch
+    with Fcm(relay) as fcm, launch(binary, root, owner, relay) as host, contextlib.closing(Stream(host)) as live:
+        desk, phone, tablet = [Client(host.port, host.pair(n)) for n in ("Desktop", "Phone", "Android")]
+        token, apple = "synthetic-android-reuse-phone", grant(relay, "a"*64, 1)
+        fcm.register(tablet, token)
+        phone.register("a"*64, apple)
+
+        def create(name):
+            return host.request("/agents", {"backend": "scripted", "name": name})["session"]
+
+        session = create("Elm")
+        control = create("Yew")
+        first = desk.notice(live, session, "first-owner")
+        relay.accepted_for(apple, "notification_id", first["notification_id"])
+        fcm.wait(token, first)
+        held = threading.Event()
+        # The last refusal gives a later provider deadline independent of
+        # both owners. Android receives all three clears during the Apple hold.
+        refused = (429, 0, "push_rate_limited")
+        relay.configure(apple, "read", (*refused, held), (200, 200, "", None), (*refused, None))
+        try:
+            old = desk.mark(session, agent_id=first["agent_id"], if_latest=1)
+            relay.requests.wait(lambda r: r[1] == apple and r[3] == 429, "first clear at provider")
+            fcm.wait(token, old)
+            host.request("/agents/" + session, method="DELETE")
+            check(create("Elm"), session, "reused name")
+            second = desk.notice(live, session, "second-owner")
+            fcm.wait(token, second)
+            new = desk.mark(session, agent_id=second["agent_id"], if_latest=1)
+            require(old["agent_id"] != new["agent_id"], "new immutable owner")
+            check(old["order_epoch"], new["order_epoch"], "one process")
+            require(old["read_through_seq"] < new["read_through_seq"], "replacement read must be later")
+            fcm.wait(token, new)
+            marker = desk.mark(control)
+            fcm.wait(token, marker)
+        finally:
+            held.set()
+        relay.accepted_read(apple, new)
+        relay.accepted_read(apple, marker)
+        latest = desk.notice(live, session, "still-unread")
+        relay.accepted_for(apple, "notification_id", latest["notification_id"])
+        fcm.wait(token, latest)
+        assert_cursor(desk.row(session), 2, 1)
+
+        def reads():
+            return [item for t, item in relay.accepted.events if t == apple and item["payload"]["kind"] == "read"]
+
+        emit("replacement-barrier", reads=len(reads()),
+             old=sum(item["payload"]["agent_id"] == old["agent_id"] for item in reads()),
+             attempts=sum(item[2]["payload"]["kind"] == "read" for item in relay.requests.events))
+        # Do not infer loss from the relative order of two independent timers.
+        relay.accepted_read(apple, old)
+        check(len(reads()), 3, "one accepted Apple clear per owner")
+        check(len({r["collapseId"] for r in reads()}), 3, "independent read collapse identifiers")
+        check(sum(data.get("kind") == "read" for _, _, data, _ in fcm.calls.events), 3, "unique Android clears")
+        check(sum(r[2]["payload"]["kind"] == "read" for r in relay.requests.events), 5, "two refusals")
+        relay.check_unique()
+        emit("replaced-read", apple=3, android=3, refusals=2, new_unread=1)
+
+
 def deleted_clear(binary, root, owner, relay):
     """A refused clear has its own identity even after the original chat is deleted."""
     import sqlite3

@@ -19,11 +19,11 @@ fn delayed_reads_preserve_the_observed_boundary_and_a_later_decision_escalates()
     };
     // A read observed at t1 arrives in the worker at t3, after the decision at t2.
     assert!(reads.due(&first));
-    assert!(!reads.opened_since("vera", decision));
+    assert!(!reads.opened_since("vera", "", decision));
     let newer = read("vera", "", 3000);
     assert!(reads.due(&newer));
     assert!(!reads.due(&first));
-    assert!(reads.opened_since("vera", newer.order));
+    assert!(reads.opened_since("vera", "", newer.order));
 }
 
 #[test]
@@ -37,7 +37,7 @@ fn wall_clock_rollback_preserves_a_new_alert_and_its_escalation() {
     let alert = allocate_order(&last, || 999);
     let mut reads = Reads::default();
     assert!(reads.due(&read));
-    assert!(!reads.opened_since("vera", alert));
+    assert!(!reads.opened_since("vera", "", alert));
 
     let boundary = payload(&Job::Read(read), "host-1", ("", false)).0;
     let shown = payload(
@@ -130,10 +130,11 @@ fn two_cards_in_one_chat_are_each_taken_down_once_and_neither_reads_the_chat() {
     );
     // A card's end is no reading of the chat: a real read after it is still sent, and
     // the chat was not opened by it.
-    assert!(!reads.opened_since("vera", Order { at_ms: 0, seq: 1 }));
+    assert!(!reads.opened_since("vera", "", Order { at_ms: 0, seq: 1 }));
     assert!(reads.due(&read("vera", "", 1_300)));
     assert!(reads.opened_since(
         "vera",
+        "",
         Order {
             at_ms: 1_300,
             seq: 1
@@ -149,6 +150,7 @@ fn a_held_card_reaches_the_phones_unless_its_chat_was_opened_or_it_changed() {
     assert!(
         !reads.opened_since(
             "vera",
+            "",
             Order {
                 at_ms: 1_000,
                 seq: 1
@@ -168,6 +170,7 @@ fn a_held_card_reaches_the_phones_unless_its_chat_was_opened_or_it_changed() {
     assert!(reads.due(&read("vera", "", 1_800)));
     assert!(reads.opened_since(
         "vera",
+        "",
         Order {
             at_ms: 1_000,
             seq: 1

@@ -49,26 +49,36 @@ impl RingAlerts {
     }
 }
 
-/// Deduplicates chat read-clear pushes (by monotonic `Order` per session) and one-shot
-/// decision-ended pushes (by `decision_id`).
+/// One Host process owns the orders here. A session can be reassigned while
+/// the previous owner's phone is still waiting for a refused clear to retry.
 #[derive(Debug, Default, Clone)]
 pub struct Reads {
-    ended: HashSet<String>,
-    opened: HashMap<String, Order>,
+    ended: HashSet<(String, String, String)>,
+    opened: HashMap<String, HashMap<String, Order>>,
 }
 
 impl Reads {
+    fn boundary(&self, session: &str, agent_id: &str) -> Option<Order> {
+        self.opened.get(session)?.get(agent_id).copied()
+    }
+
     /// Returns `true` if `read` advances the observed read boundary or is a new decision clear.
     pub fn due(&mut self, read: &Read) -> bool {
         if read.decision_id.is_empty() {
-            let previous = self.opened.entry(read.session.clone()).or_default();
+            // An empty agent ID names only legacy entries in this session.
+            let owners = self.opened.entry(read.session.clone()).or_default();
+            let previous = owners.entry(read.agent_id.clone()).or_default();
             if read.order <= *previous {
                 return false;
             }
             *previous = read.order;
             true
         } else {
-            self.ended.insert(read.decision_id.clone())
+            self.ended.insert((
+                read.session.clone(),
+                read.agent_id.clone(),
+                read.decision_id.clone(),
+            ))
         }
     }
 
@@ -76,14 +86,15 @@ impl Reads {
     /// A targeted card clear is independent of every other read.
     pub fn superseded(&self, read: &Read) -> bool {
         read.decision_id.is_empty()
-            && self.opened.get(&read.session).is_some_and(|order| *order > read.order)
+            && self
+                .boundary(&read.session, &read.agent_id)
+                .is_some_and(|order| order > read.order)
     }
 
-    /// Returns `true` if `session` was opened/read at or after `order`.
-    pub fn opened_since(&self, session: &str, order: Order) -> bool {
-        self.opened
-            .get(session)
-            .is_some_and(|opened| *opened >= order)
+    /// Returns true if this owner of the session was read at or after the event.
+    pub fn opened_since(&self, session: &str, agent_id: &str, order: Order) -> bool {
+        self.boundary(session, agent_id)
+            .is_some_and(|opened| opened >= order)
     }
 }
 
