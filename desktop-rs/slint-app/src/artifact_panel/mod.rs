@@ -31,6 +31,8 @@ mod viewer;
 mod zoom;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod history_tests;
 
 #[allow(unused_imports)]
 pub use clarp_presenter::artifact_panel::{
@@ -111,11 +113,9 @@ thread_local! {
     static LIST_FINGERPRINT: RefCell<String> = const { RefCell::new(String::new()) };
     /// A bridge update holds a snapshot without cloning document bodies or
     /// keeping a RefCell borrow across potentially reentrant model updates.
-    static CANVAS_REVISIONS: RefCell<HashMap<String, Rc<Vec<CanvasRevision>>>> = RefCell::new(HashMap::new());
-    /// Active canvas revision key, clean version text, and current editable draft text.
-    static CURRENT_CANVAS_KEY: RefCell<String> = const { RefCell::new(String::new()) };
-    static CURRENT_CLEAN_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
-    static CURRENT_DRAFT_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
+    static CANVAS_REVISIONS: RefCell<canvas::History> = RefCell::new(canvas::History::default());
+    /// The bridge owns the current source and draft, including oversized documents.
+    static CURRENT_CANVAS_KEY: RefCell<Option<canvas::CanvasKey>> = const { RefCell::new(None) };
     /// Extracted citations per `(pane_id, message_id)` for inline chips and the Sources drawer.
     static MESSAGE_CITATIONS: RefCell<HashMap<(String, String), Vec<Citation>>> = RefCell::new(HashMap::new());
     /// When the user clicks a reply's `Sources (N)` pill, pins that message's
@@ -172,8 +172,8 @@ pub fn bind(window: &AppWindow) {
         }
     });
     bridge.on_open_browser(|| {
-        if let Some(window) = crate::window() {
-            window.global::<crate::ReportBridge>().invoke_open_browser();
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            open_panel_browser(&app, &window);
         }
     });
     bridge.on_open_external(|| {
@@ -290,13 +290,13 @@ pub fn bind(window: &AppWindow) {
         }
     });
     bridge.on_select_version(|idx| {
-        if let Some(window) = crate::window() {
-            select_canvas_version(&window, idx);
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            select_canvas_version(&app, &window, idx);
         }
     });
     bridge.on_step_version(|delta| {
-        if let Some(window) = crate::window() {
-            step_canvas_version(&window, delta);
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            step_canvas_version(&app, &window, delta);
         }
     });
     bridge.on_steer_canvas(|instruction, send_now| {
@@ -390,7 +390,8 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
     let artifact_id = CURRENT_ID.with(|c| c.borrow().clone());
     let enabled = clarp_core::prefs::in_panel_webview_enabled(app.engine.borrow().settings());
 
-    let should_exist = open && is_report_mode && is_html && !artifact_id.is_empty() && enabled;
+    let should_exist = open && is_report_mode && is_html && enabled
+        && report_is_current(app, window, &artifact_id);
     if !should_exist {
         panel_webview::teardown();
         if bridge.get_webview_active() {
@@ -677,5 +678,9 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
 
 
 pub use viewer::{close, on_overlay_closed, open_list, open_message, show_block, show_report, toggle};
-pub(crate) use viewer::open_artifact_item as open_artifact;
+pub(crate) use viewer::{
+    can_refresh_report, open_artifact_item as open_artifact, report_is_current, report_owner_current,
+    show_sourced_report, ReportSource,
+};
+pub(crate) use external::open_panel_browser;
 use viewer::{find_artifact, mark_panel_open, open_artifact_item, show_list, step_item};

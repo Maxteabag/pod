@@ -11,7 +11,8 @@ use slint::ComponentHandle;
 use crate::{App, AppWindow, ArtifactPanelBridge};
 
 use super::{
-    CURRENT_CANVAS_KEY, CURRENT_DRAFT_TEXT, CURRENT_EXTERNAL_PATH, CURRENT_ID, CURRENT_IS_HTML,
+    CURRENT_CANVAS_KEY, CURRENT_EXTERNAL_PATH, CURRENT_ID, CURRENT_IS_HTML,
+    viewer::{host_action, ReportOpen},
     find_artifact, show_save_toast,
 };
 
@@ -242,7 +243,9 @@ pub(crate) fn resolve_external_open_action(input: &ExternalOpenInput<'_>) -> Ext
     if input.mode == "list" {
         return ExternalOpenAction::None;
     }
-    if (input.is_html || input.browser) && !input.artifact_id.is_empty() {
+    if (input.is_html || input.browser || input.artifact_type == Some("html_form"))
+        && !input.artifact_id.is_empty()
+    {
         return ExternalOpenAction::OpenHtmlInBrowser {
             artifact_id: input.artifact_id.to_owned(),
         };
@@ -272,6 +275,12 @@ pub(crate) fn resolve_external_open_action(input: &ExternalOpenInput<'_>) -> Ext
             input.is_html,
             input.content,
         );
+        // Metadata alone must not turn a Host document into an executable page.
+        let ext = if !input.artifact_id.is_empty() && matches!(ext, "html" | "htm" | "svg") {
+            "txt"
+        } else {
+            ext
+        };
         let file_name = build_external_filename(input.title, input.file_name, ext);
         let id = if !input.artifact_id.is_empty() {
             input.artifact_id.to_owned()
@@ -292,11 +301,41 @@ pub(crate) fn resolve_external_open_action(input: &ExternalOpenInput<'_>) -> Ext
     ExternalOpenAction::None
 }
 
+fn unavailable(window: &AppWindow) {
+    // i18n: Artifact panel, the displayed page is no longer available
+    show_save_toast(window, &clarp_core::tr!("Could not open this artifact"));
+}
+
+fn open_host_page(app: &App, window: &AppWindow, id: &str) -> bool {
+    let opened = crate::artifacts_view::open_in_browser(app, id);
+    if !opened {
+        unavailable(window);
+    }
+    opened
+}
+
+/// Shared by the panel shortcut and the global browser command. Never
+/// dispatch an unrelated selected card while inspecting a local snapshot.
+pub(crate) fn open_panel_browser(app: &App, window: &AppWindow) -> bool {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let id = CURRENT_ID.with(|c| c.borrow().clone());
+    if !super::can_refresh_report(window, &id)
+        || host_action(app, &id, &bridge) != ReportOpen::Page
+    {
+        unavailable(window);
+        return false;
+    }
+    open_host_page(app, window, &id)
+}
+
 /// Opens the currently displayed side-panel artifact outside Clarp:
 /// - HTML reports / `html_form` / rich HTML -> OS default web browser window
 /// - PDF, image, markdown, code, JSON, CSV, text, or file -> OS default viewer
 pub fn open_external(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
+    if !bridge.get_open() {
+        return;
+    }
     let mode = bridge.get_mode().to_string();
     if matches!(mode.as_str(), "pdf" | "image") {
         super::pdf::validate(app, &bridge);
@@ -312,20 +351,38 @@ pub fn open_external(app: &App, window: &AppWindow) {
     let artifact_id = CURRENT_ID.with(|c| c.borrow().clone());
     let is_html = CURRENT_IS_HTML.with(|h| h.get());
     let cached_path = CURRENT_EXTERNAL_PATH.with(|p| p.borrow().clone());
-    let canvas_key = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone());
-    let content = {
-        let draft = CURRENT_DRAFT_TEXT.with(|d| d.borrow().clone());
-        if !draft.is_empty() {
-            draft
-        } else {
-            let src = bridge.get_source_text().to_string();
-            if !src.is_empty() {
-                src
-            } else {
-                bridge.get_copy_text().to_string()
+    let canvas_key = CURRENT_CANVAS_KEY.with(|k| {
+        k.borrow()
+            .as_ref()
+            .map(|k| k.scope.clone())
+            .unwrap_or_default()
+    });
+    let content = bridge.get_export_text();
+    if mode == "report" && !artifact_id.is_empty() {
+        match host_action(app, &artifact_id, &bridge) {
+            ReportOpen::Page => {
+                open_host_page(app, window, &artifact_id);
+                return;
             }
+            ReportOpen::Unavailable => {
+                unavailable(window);
+                return;
+            }
+            ReportOpen::LocalCopy => {
+                if !content.is_empty() {
+                    let name = build_external_filename(&title, None, "md");
+                    open_materialized(
+                        window,
+                        &synthetic_panel_id(&canvas_key, ""),
+                        &name,
+                        content.as_bytes(),
+                    );
+                }
+                return;
+            }
+            ReportOpen::Host => {}
         }
-    };
+    }
 
     let artifact = (!artifact_id.is_empty())
         .then(|| find_artifact(app, &artifact_id))
@@ -361,15 +418,7 @@ pub fn open_external(app: &App, window: &AppWindow) {
 
     match action {
         ExternalOpenAction::OpenHtmlInBrowser { artifact_id } => {
-            if crate::artifacts_view::open_in_browser(app, &artifact_id) {
-                return;
-            }
-            // Fallback for HTML content not backed by a chat artifact (e.g. org artifact).
-            if !content.is_empty() {
-                let ext = extension_for_artifact(&mode, &kind, &language, file_name, mime_type, true, &content);
-                let out_name = build_external_filename(&title, file_name, ext);
-                open_materialized(window, &artifact_id, &out_name, content.as_bytes());
-            }
+            open_host_page(app, window, &artifact_id);
         }
         ExternalOpenAction::OpenCachedFile { path } => {
             if let Err(err) = crate::platform::opener::open_path(&path) {
@@ -384,7 +433,12 @@ pub fn open_external(app: &App, window: &AppWindow) {
             file_name,
             content,
         } => {
-            open_materialized(window, &artifact_id, &file_name, content.as_bytes());
+            let cache_id = if mode == "report" && !canvas_key.is_empty() {
+                synthetic_panel_id(&canvas_key, "")
+            } else {
+                artifact_id
+            };
+            open_materialized(window, &cache_id, &file_name, content.as_bytes());
         }
         ExternalOpenAction::None => {}
     }

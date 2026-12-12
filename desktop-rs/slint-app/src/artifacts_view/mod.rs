@@ -31,6 +31,7 @@ pub use browser::{
     cancel_pending_open, html_report, open, open_in_browser, open_in_browser_here, rich_html, serve_html_url,
     settle_hydration,
 };
+pub(crate) use browser::unavailable;
 pub use downloads::settle_downloads;
 pub(crate) use downloads::open_artifact_externally;
 pub use navigation::{

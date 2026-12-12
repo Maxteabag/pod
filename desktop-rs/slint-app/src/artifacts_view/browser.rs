@@ -29,8 +29,13 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
     }
     let action = {
         let engine = app.engine.borrow();
-        let Some(row) = engine.artifact_row(id) else { return };
-        card_action(row, clarp_core::prefs::in_panel_webview_enabled(engine.settings()))
+        engine.artifact_row(id).map(|row| {
+            card_action(row, clarp_core::prefs::in_panel_webview_enabled(engine.settings()))
+        })
+    };
+    let Some(action) = action else {
+        unavailable(app);
+        return;
     };
     *app.artifact_cursor.borrow_mut() = id.to_owned();
     match action {
@@ -255,13 +260,15 @@ pub fn open_in_browser(app: &App, id: &str) -> bool {
 /// B, or Ctrl+K's "Open in browser": the report on screen in Clarp's
 /// viewer, else the selected card, else the latest HTML report on screen.
 pub fn open_in_browser_here(app: &App, window: &AppWindow) -> bool {
-    if window.get_overlay() == "report" {
-        return open_in_browser(app, &crate::updates_view::current_report());
+    let panel = window.global::<crate::ArtifactPanelBridge>();
+    if window.get_overlay() == "report" || (panel.get_open() && panel.get_mode() == "report") {
+        return crate::artifact_panel::open_panel_browser(app, window);
     }
     if let Some(id) = selected(app) {
         return open_in_browser(app, &id);
     }
-    let html = |id: &String| artifact_quiet(app, id).is_some_and(|a| {
+    let engine = app.engine.borrow();
+    let html = |id: &String| engine.artifact_row(id).is_some_and(|a| {
         let content = a.get("content").and_then(Value::as_str).unwrap_or_default();
         match text(&a, "type").as_str() {
             "html_form" => is_report(&a),
@@ -269,7 +276,9 @@ pub fn open_in_browser_here(app: &App, window: &AppWindow) -> bool {
             _ => false,
         }
     });
-    match on_screen(app).into_iter().rev().find(html) {
+    let latest = on_screen(app).into_iter().rev().find(html);
+    drop(engine);
+    match latest {
         Some(id) => open_in_browser(app, &id),
         None => false,
     }
@@ -403,8 +412,10 @@ pub fn settle_hydration(app: &App) {
 }
 
 
-fn artifact_quiet(app: &App, id: &str) -> Option<Value> {
-    app.engine.borrow().update_artifacts().iter().find(|a| text(a, "artifact_id") == id).cloned()
+pub(crate) fn unavailable(app: &App) {
+    // i18n: an artifact was removed or multiple Hosts listed the same id
+    app.engine.borrow_mut().report_error(&tr!("This artifact is unavailable. Open it on its original Host."));
+    slint::Timer::single_shot(Duration::ZERO, pump);
 }
 
 /// An HTML form artifact's body for the report viewer, read as Markdown

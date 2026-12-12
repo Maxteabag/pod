@@ -1,17 +1,277 @@
+use std::cell::RefCell;
+
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::panel_webview::{self, PreviewBounds};
 use crate::{App, AppWindow, ArtifactPanelBridge, MessageBlock, TableRow};
-use super::canvas::{clear_canvas_versions, init_canvas_content};
+use super::canvas::{CanvasKey, clear_canvas_versions, init_canvas_content};
 use super::citations::sync_aux_tabs;
 use super::pdf::{open_image_file, open_pdf, show_inline_summary};
 use super::{
-    CURRENT_CLEAN_TEXT, CURRENT_CANVAS_KEY, CURRENT_DRAFT_TEXT, CURRENT_EXTERNAL_PATH,
+    CURRENT_EXTERNAL_PATH,
     CURRENT_ID, CURRENT_IS_HTML, CURRENT_MESSAGE, LIST_FINGERPRINT, LIST_IDS, LIST_SESSION,
     MessageContext, PANEL_BOUNDS, PINNED_SOURCES, PanelRoute, clear_pdf_bridge, is_pdf_artifact,
     panel_route_for_artifact, schedule_bounds_settle, session_artifacts, sync_chat_artifacts, sync_webview,
 };
+
+/// Only Updates owns a refreshing report. A direct summary may still have a
+/// Host file action, while standalone documents must never resolve a chat ID.
+pub(crate) enum ReportSource<'a> {
+    Host(&'a str),
+    Direct(&'a str),
+    Message(MessageContext),
+}
+
+pub(super) struct Owner<'a> {
+    pub server: &'a str,
+    pub origin: String,
+    pub pairing: Option<clarp_engine::MediaPairing>,
+    pub peer: bool,
+}
+
+impl<'a> Owner<'a> {
+    fn resolve(engine: &'a clarp_engine::Engine, id: &str) -> Option<Self> {
+        let owner = engine.form_owner(id)?;
+        Some(Self {
+            server: owner.server_id(),
+            origin: owner.form_event_origin(),
+            pairing: owner.media_pairing_for(""),
+            peer: !std::ptr::eq(owner, engine),
+        })
+    }
+
+    pub fn key(&self, id: &str, row: &Value) -> Option<CanvasKey> {
+        if id.is_empty()
+            || row["artifact_id"].as_str() != Some(id)
+            || (self.server.is_empty() && self.pairing.is_none())
+            || self.origin.is_empty()
+        {
+            return None;
+        }
+        // The merged list qualifies a peer's session. A conflicting bare-ID
+        // lookup cannot confer that peer's authority on a primary row.
+        let session = row["session"].as_str().unwrap_or_default();
+        if !session.is_empty()
+            && clarp_core::all_hosts::split(session).map(|(peer, _)| peer)
+                != self.peer.then_some(self.server)
+        {
+            return None;
+        }
+        Some(CanvasKey::scoped(
+            &["artifact", self.server, &self.origin, session, id],
+            self.pairing.clone(),
+        ))
+    }
+}
+
+pub(super) struct HostReport {
+    pub key: CanvasKey,
+    pub marker: String,
+    content: Option<SharedString>,
+    source: SharedString,
+    page: bool,
+    read_only: bool,
+    follows_updates: bool,
+    pub live_number: Option<usize>,
+    // Only a live selection can consult the Host.
+    snapshot: Option<ReportOpen>,
+}
+
+thread_local! {
+    static HOST_REPORT: RefCell<Option<HostReport>> = const { RefCell::new(None) };
+}
+
+pub(super) fn clear_binding() {
+    HOST_REPORT.with(|slot| slot.borrow_mut().take());
+}
+
+fn begin_direct_view(app: &App) {
+    clear_binding();
+    crate::artifacts_view::cancel_pending_open(app);
+    crate::updates_view::clear_current_report();
+    app.engine.borrow_mut().set_artifact_in_view(None);
+}
+
+impl HostReport {
+    pub fn from_row(
+        owner: &Owner<'_>,
+        id: &str,
+        row: &Value,
+        source: &SharedString,
+        html: bool,
+        follows_updates: bool,
+    ) -> Option<Self> {
+        let key = owner.key(id, row)?;
+        let marker = Self::marker(row);
+        let page = html || row["type"] == "html_form";
+        // Most reports already carry this exact string. Research and
+        // sanitized documents may display a different projection.
+        let content = row["content"].as_str().map(|raw| {
+            if raw == source.as_str() {
+                source.clone()
+            } else {
+                raw.into()
+            }
+        });
+        Some(Self {
+            key,
+            marker,
+            content,
+            source: source.clone(),
+            page,
+            read_only: page || clarp_presenter::artifacts::is_report(row),
+            follows_updates,
+            live_number: None,
+            snapshot: None,
+        })
+    }
+
+    fn marker(row: &Value) -> String {
+        serde_json::to_string(&[&row["type"], &row["version"], &row["revision"]]).unwrap()
+    }
+
+    pub fn matches(&self, key: &CanvasKey, row: &Value) -> bool {
+        self.key == *key
+            && self.marker == Self::marker(row)
+            && self.content.as_ref().map(|text| text.as_str()) == row["content"].as_str()
+    }
+
+    fn current(&self, app: &App, id: &str) -> bool {
+        let engine = app.engine.borrow();
+        let Some(owner) = Owner::resolve(&engine, id) else {
+            return false;
+        };
+        let Some(row) = engine.artifact_row(id) else {
+            return false;
+        };
+        owner
+            .key(id, &row)
+            .is_some_and(|key| self.matches(&key, &row))
+    }
+
+    pub fn follows(&self, source: &SharedString) -> bool {
+        self.follows_updates && self.snapshot.is_none() && self.source == *source
+    }
+}
+
+pub(crate) fn can_refresh_report(window: &AppWindow, id: &str) -> bool {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.get_open()
+        && bridge.get_mode() == "report"
+        && !bridge.get_dirty()
+        && !id.is_empty()
+        && CURRENT_ID.with(|c| c.borrow().as_str() == id)
+        && HOST_REPORT.with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .is_some_and(|r| r.follows(&bridge.get_source_text()))
+        })
+}
+
+/// A live revision can change its text without changing its recipient.
+/// A removed or reassigned row cannot replace a mounted report.
+pub(crate) fn report_owner_current(app: &App, id: &str) -> bool {
+    let engine = app.engine.borrow();
+    let Some(owner) = Owner::resolve(&engine, id) else { return false; };
+    let Some(row) = engine.artifact_row(id) else { return false; };
+    let Some(key) = owner.key(id, &row) else { return false; };
+    HOST_REPORT.with(|slot| slot.borrow().as_ref().is_some_and(|r| r.key == key))
+}
+
+pub(crate) fn report_is_current(app: &App, window: &AppWindow, id: &str) -> bool {
+    can_refresh_report(window, id)
+        && crate::updates_view::current_report() == id
+        && HOST_REPORT.with(|slot| slot.borrow().as_ref().is_some_and(|r| r.current(app, id)))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ReportOpen {
+    Page,
+    Host,
+    LocalCopy,
+    Unavailable,
+}
+
+impl HostReport {
+    pub fn action(&self, current: bool, dirty: bool) -> ReportOpen {
+        if let Some(action) = self.snapshot {
+            action
+        } else if dirty && !self.page {
+            ReportOpen::LocalCopy
+        } else if !current || dirty {
+            ReportOpen::Unavailable
+        } else if self.page {
+            ReportOpen::Page
+        } else {
+            ReportOpen::Host
+        }
+    }
+
+    pub fn select(&mut self, number: Option<usize>, html: bool, current: bool) -> bool {
+        let live =
+            number.is_some() && number == self.live_number && self.follows_updates && current;
+        self.snapshot = if live {
+            None
+        } else if html {
+            Some(ReportOpen::Unavailable)
+        } else {
+            Some(ReportOpen::LocalCopy)
+        };
+        live
+    }
+}
+
+pub(super) fn host_action(app: &App, id: &str, bridge: &ArtifactPanelBridge<'_>) -> ReportOpen {
+    HOST_REPORT.with(|slot| {
+        let slot = slot.borrow();
+        let Some(report) = slot.as_ref() else {
+            return ReportOpen::Unavailable;
+        };
+        let live = report.snapshot.is_none()
+            && report.source == bridge.get_source_text()
+            && (!report.follows_updates || crate::updates_view::current_report() == id)
+            && report.current(app, id);
+        report.action(live, bridge.get_dirty())
+    })
+}
+
+/// A saved edit is local even when it is the last entry. Only the exact
+/// mounted revision can restore the live page and its numbered links.
+pub(super) fn select_snapshot(
+    app: &App,
+    window: &AppWindow,
+    number: Option<usize>,
+    html: bool,
+) -> bool {
+    let id = CURRENT_ID.with(|c| c.borrow().clone());
+    let Some((live, can_open, read_only)) = HOST_REPORT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let report = slot.as_mut()?;
+        let current = number.is_some()
+            && number == report.live_number
+            && crate::updates_view::current_report() == id
+            && report.current(app, &id);
+        let live = report.select(number, html, current);
+        Some((
+            live,
+            report.action(current, false) != ReportOpen::Unavailable,
+            html || report.read_only,
+        ))
+    }) else {
+        return false;
+    };
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let report = window.global::<crate::ReportBridge>();
+    bridge.set_browser(live && report.get_browser());
+    bridge.set_read_only(read_only);
+    if read_only {
+        bridge.set_editing(false);
+    }
+    bridge.set_can_open_external(can_open);
+    bridge.set_links(if live { report.get_links() } else { 0 });
+    live
+}
 
 /// Toggles the right-hand Artifacts panel from the NavRail button.
 pub fn toggle(app: &App, window: &AppWindow) {
@@ -37,7 +297,7 @@ pub fn open_list(app: &App, window: &AppWindow, session: &str) {
 }
 
 pub(super) fn show_list(app: &App, window: &AppWindow, session: &str) {
-    crate::updates_view::clear_current_report();
+    begin_direct_view(app);
     CURRENT_ID.with(|c| c.borrow_mut().clear());
     CURRENT_IS_HTML.with(|h| h.set(false));
     CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
@@ -114,25 +374,20 @@ pub(super) fn mark_panel_open(app: &App, window: &AppWindow) {
 }
 
 pub(super) fn find_artifact(app: &App, id: &str) -> Option<Value> {
-    let engine = app.engine.borrow();
-    if let Some(a) = engine.artifact_by_id(id) {
-        return Some(a);
-    }
-    let session = app.active_session();
-    if session.is_empty() {
-        return None;
-    }
-    session_artifacts(engine.update_artifacts(), &session)
-        .find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(id))
-        .cloned()
+    app.engine.borrow().artifact_by_id(id)
 }
 
 pub(crate) fn open_artifact_item(app: &App, window: &AppWindow, id: &str) {
     let route = {
         let engine = app.engine.borrow();
-        let Some(artifact) = engine.artifact_row(id) else { return };
-        let has_detail = clarp_presenter::artifacts::has_artifact_detail(&artifact);
-        panel_route_for_artifact(&artifact, has_detail)
+        engine.artifact_row(id).map(|artifact| {
+            let has_detail = clarp_presenter::artifacts::has_artifact_detail(&artifact);
+            panel_route_for_artifact(&artifact, has_detail)
+        })
+    };
+    let Some(route) = route else {
+        crate::artifacts_view::unavailable(app);
+        return;
     };
     match route {
         PanelRoute::Pdf => open_pdf(app, window, id),
@@ -177,24 +432,82 @@ pub fn show_report(
     blocks: ModelRc<MessageBlock>,
     raw_source: &str,
 ) {
+    show_sourced_report(
+        app,
+        window,
+        ReportSource::Direct(artifact_id),
+        title,
+        summary,
+        kind,
+        html,
+        browser,
+        links,
+        blocks,
+        raw_source,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn show_sourced_report(
+    app: &App,
+    window: &AppWindow,
+    source_kind: ReportSource<'_>,
+    title: &str,
+    summary: &str,
+    kind: &str,
+    html: bool,
+    browser: bool,
+    links: i32,
+    blocks: ModelRc<MessageBlock>,
+    raw_source: &str,
+) {
+    if matches!(source_kind, ReportSource::Host("")) {
+        return;
+    }
+    let follows_updates = matches!(source_kind, ReportSource::Host(_));
+    if follows_updates {
+        clear_binding();
+    } else {
+        begin_direct_view(app);
+    }
+    let (artifact_id, message) = match source_kind {
+        ReportSource::Host(id) | ReportSource::Direct(id) => (id, None),
+        ReportSource::Message(ctx) => ("", Some(ctx)),
+    };
     CURRENT_ID.with(|c| *c.borrow_mut() = artifact_id.to_owned());
     CURRENT_IS_HTML.with(|h| h.set(html));
     CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
-    let is_message = kind.eq_ignore_ascii_case("message");
-    if !is_message {
-        CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
-    }
-    let (is_read_only, network_access_info) = {
+    let source = SharedString::from(raw_source);
+    let mut network_access_info = String::new();
+    let mut binding = None;
+    if !artifact_id.is_empty() {
         let engine = app.engine.borrow();
-        let artifact = engine.artifact_row(artifact_id);
-        let read_only = html || artifact.as_ref().is_some_and(|a| {
-            clarp_presenter::artifacts::is_report(a)
-                || a.get("type").and_then(Value::as_str) == Some("html_form")
-        });
-        let origins = artifact.as_ref().and_then(|a| a.get("connect_origins"))
-            .map(crate::form_server::validated_origins).unwrap_or_default();
-        (read_only, origins.join(", "))
+        if let Some(row) = engine.artifact_row(artifact_id)
+            && let Some(owner) = Owner::resolve(&engine, artifact_id)
+        {
+            network_access_info =
+                crate::form_server::validated_origins(&row["connect_origins"]).join(", ");
+            binding = HostReport::from_row(
+                &owner,
+                artifact_id,
+                &row,
+                &source,
+                html || browser,
+                follows_updates,
+            );
+        }
+    }
+    let key = if let Some(host) = binding.as_ref() {
+        host.key.clone()
+    } else if let Some(ctx) = &message
+        && let Some(pairing) = app.engine.borrow().media_pairing_for(&ctx.session)
+    {
+        CanvasKey::scoped(&["message", &ctx.session, &ctx.message_id], Some(pairing))
+    } else {
+        CanvasKey::local()
     };
+    let is_message = message.is_some();
+    CURRENT_MESSAGE.with(|m| *m.borrow_mut() = message);
     let badge = if !kind.is_empty() {
         kind.to_ascii_uppercase()
     } else if html {
@@ -212,34 +525,33 @@ pub fn show_report(
     bridge.set_title(if title.is_empty() { clarp_core::tr!("Report").into() } else { title.into() });
     bridge.set_subtitle(summary.into());
     bridge.set_has_source(!raw_source.is_empty());
-    let source = SharedString::from(raw_source);
     bridge.set_source_text(source.clone());
     bridge.set_copy_text(source);
-    bridge.set_browser(browser);
-    bridge.set_can_open_external(html || browser || !artifact_id.is_empty() || !raw_source.is_empty());
-    bridge.set_read_only(is_read_only);
+    let bound = follows_updates && binding.is_some();
+    bridge.set_browser(bound && browser);
+    bridge.set_can_open_external(
+        binding.is_some() || (artifact_id.is_empty() && !raw_source.is_empty()),
+    );
+    bridge.set_read_only(html || binding.as_ref().is_some_and(|host| host.read_only));
     bridge.set_toolbar_expanded(false);
     bridge.set_revise_open(false);
     bridge.set_network_access_info(network_access_info.into());
-    bridge.set_links(links);
+    bridge.set_links(if bound { links } else { 0 });
     bridge.set_can_save_artifact(is_message);
     bridge.set_saved_artifact(false);
     if bridge.get_blocks() != blocks {
         bridge.set_blocks(blocks);
     }
-    let canvas_key = if !artifact_id.is_empty() {
-        format!("art:{artifact_id}")
-    } else if is_message {
-        CURRENT_MESSAGE.with(|m| {
-            m.borrow()
-                .as_ref()
-                .map(|c| format!("msg:{}", c.message_id))
-                .unwrap_or_else(|| format!("report:{title}"))
-        })
-    } else {
-        format!("report:{title}")
-    };
-    init_canvas_content(&bridge, &canvas_key, raw_source);
+    let marker = binding
+        .as_ref()
+        .map(|r| r.marker.clone())
+        .unwrap_or_default();
+    let page = binding.as_ref().is_some_and(|r| r.page) || html;
+    let number = init_canvas_content(&bridge, key, marker, page);
+    if let Some(mut host) = binding {
+        host.live_number = number;
+        HOST_REPORT.with(|slot| *slot.borrow_mut() = Some(host));
+    }
     clear_pdf_bridge(&bridge);
     sync_chat_artifacts(app, window);
     sync_aux_tabs(app, window);
@@ -259,7 +571,7 @@ pub fn show_block(
     head: TableRow,
     body: ModelRc<TableRow>,
 ) {
-    crate::updates_view::clear_current_report();
+    begin_direct_view(app);
     CURRENT_ID.with(|c| c.borrow_mut().clear());
     CURRENT_IS_HTML.with(|h| h.set(false));
     CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
@@ -294,8 +606,7 @@ pub fn show_block(
         bridge.set_copy_text(text.clone());
         bridge.set_can_open_external(!text.is_empty());
         bridge.set_code_block(block);
-        let key = format!("code:{title}:{}", text.len());
-        init_canvas_content(&bridge, &key, text.as_str());
+        init_canvas_content(&bridge, CanvasKey::local(), String::new(), false);
     } else {
         let source = block.source.clone();
         bridge.set_mode("table".into());
@@ -311,8 +622,7 @@ pub fn show_block(
         bridge.set_code_block(block);
         bridge.set_table_head(head);
         bridge.set_table_body(body);
-        let key = format!("table:{}", source.len());
-        init_canvas_content(&bridge, &key, source.as_str());
+        init_canvas_content(&bridge, CanvasKey::local(), String::new(), false);
     }
     sync_chat_artifacts(app, window);
     sync_aux_tabs(app, window);
@@ -347,7 +657,6 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
     let Some(raw) = crate::select_text::message_text(app, pane_id, message_id) else {
         return;
     };
-    crate::updates_view::clear_current_report();
     let title = app.engine.borrow().chat_name(&session);
     let blocks: Vec<MessageBlock> = crate::view::coalesce_plain_prose(
         clarp_engine::blocks::blocks(&raw)
@@ -355,17 +664,14 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
             .map(|b| crate::view::message_block(b, false))
             .collect(),
     );
-    CURRENT_MESSAGE.with(|m| {
-        *m.borrow_mut() = Some(MessageContext {
-            session: session.clone(),
-            message_id: message_id.to_owned(),
-            markdown: raw.clone(),
-        });
-    });
-    show_report(
+    show_sourced_report(
         app,
         window,
-        "",
+        ReportSource::Message(MessageContext {
+            session,
+            message_id: message_id.to_owned(),
+            markdown: raw.clone(),
+        }),
         &title,
         "",
         "MESSAGE",
@@ -397,6 +703,8 @@ fn reset_closed_panel(window: &AppWindow) {
     if bridge.get_can_open_external() {
         bridge.set_can_open_external(false);
     }
+    bridge.set_browser(false);
+    bridge.set_links(0);
     bridge.set_read_only(false);
     bridge.set_toolbar_expanded(false);
     bridge.set_revise_open(false);
@@ -439,9 +747,6 @@ fn reset_closed_panel(window: &AppWindow) {
     CURRENT_IS_HTML.with(|h| h.set(false));
     CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
-    CURRENT_CANVAS_KEY.with(|k| k.borrow_mut().clear());
-    CURRENT_CLEAN_TEXT.with(|t| t.borrow_mut().clear());
-    CURRENT_DRAFT_TEXT.with(|t| t.borrow_mut().clear());
     PINNED_SOURCES.with(|s| *s.borrow_mut() = None);
     LIST_FINGERPRINT.with(|fp| fp.borrow_mut().clear());
     let bridge = window.global::<ArtifactPanelBridge>();
@@ -453,6 +758,7 @@ fn reset_closed_panel(window: &AppWindow) {
 
 /// Closes the side panel (and its workspace Artifact pane) and clears `"report"` / `"block"` overlay if active.
 pub fn close(app: &App, window: &AppWindow) {
+    crate::artifacts_view::cancel_pending_open(app);
     reset_closed_panel(window);
     let closed_pane = app.engine.borrow_mut().with_panes(|p| p.close_artifact_panes());
     if closed_pane {
@@ -474,6 +780,7 @@ pub fn on_overlay_closed(window: &AppWindow, closed: &str) {
     if closed == "report" || closed == crate::block_view::OVERLAY {
         reset_closed_panel(window);
         if let Some(app) = crate::app() {
+            crate::artifacts_view::cancel_pending_open(&app);
             let closed_pane = app.engine.borrow_mut().with_panes(|p| p.close_artifact_panes());
             if closed_pane {
                 let changes = app.engine.borrow_mut().pump();
