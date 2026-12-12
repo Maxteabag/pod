@@ -340,6 +340,13 @@ impl App {
                 pane.view = view;
             }
             if composer || everything || changes.contains(&Change::HostDown) { crate::host_down_view::pane(&self.engine.borrow(), &mut pane.view, &session); }
+            if full_conv || composer {
+                pane.view.loading_fork = pane.messages.row_count() == 0 && {
+                    let engine = self.engine.borrow();
+                    engine.roster().find(&session).is_some_and(|agent| agent.branch_from.is_some())
+                        && engine.log_waiting(&session)
+                };
+            }
             pane.view = self.pane_view(pane);
         }
         let running = panes.iter().any(|p| p.view.shown && crate::live_view::ticking(&self.engine.borrow(), &p.session));

@@ -110,7 +110,7 @@ impl<'a> Brief<'a> {
     pub fn line(&self) -> String {
         // i18n: live worker count includes its busy helpers, with unread chats counted separately
         tr!(
-            "Working {0} · Helpers {1} · Unread {2}",
+            "Total active {0} · Helpers {1} · Unread {2}",
             self.working,
             self.helpers,
             self.unread
