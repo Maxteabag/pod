@@ -123,4 +123,17 @@ async fn replay_of_a_file_larger_than_ram_keeps_upcoming_parts_and_the_index() {
     assert!(!cache.contains(&scope, 4));
     assert!(cache.contains(&scope, 5));
     assert_eq!(cache.total_bytes, 5 * CHUNK as usize);
+
+    // Complete playback. Both probes remain available when it reopens.
+    cache.insert(&scope, 4, Arc::new(vec![4; CHUNK as usize]), total);
+    assert!(cache.contains(&scope, 0));
+    assert!(cache.contains(&scope, 5));
+    // Another file can reclaim both probes within the same budget.
+    let other = Scope::new(&api, "https://host/", "/media/new");
+    for slab in 0..5 {
+        cache.insert(&other, slab, Arc::new(vec![1; CHUNK as usize]), total);
+    }
+    assert!(!cache.contains(&scope, 0));
+    assert!(!cache.contains(&scope, 5));
+    assert_eq!(cache.total_bytes, 5 * CHUNK as usize);
 }
