@@ -46,6 +46,8 @@ pub(super) struct Rules {
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub require_eu_residency: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub require_local_stt: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub require_ai_marking: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub require_tool_write_approval: Option<bool>,

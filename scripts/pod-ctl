@@ -124,7 +124,7 @@ def validate_profile(item):
             and all(isinstance(f, str) and f in FRAMEWORKS for f in frameworks)
             and len(set(frameworks)) == len(frameworks), "invalid_frameworks")
     rules = item.get("custom_rules", {})
-    boolean = {"require_eu_residency", "require_ai_marking", "require_tool_write_approval",
+    boolean = {"require_local_stt", "require_eu_residency", "require_ai_marking", "require_tool_write_approval",
                "require_atomic_budget", "require_immutable_digests"}
     numeric = {"min_log_retention_days", "require_offboarding_sla_ms"}
     require(isinstance(rules, dict) and set(rules) <= boolean | numeric | {"attestations", "retention_clause"},
