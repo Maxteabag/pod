@@ -24,6 +24,7 @@ BEDS = (
     "gravel",
     "airflow",
 )
+ADDITIONAL = ("potholes", "indicator", "depart", "raincity", "underpass")
 
 
 def generate(output, sources, natural, tuning, seed):
@@ -34,13 +35,32 @@ def generate(output, sources, natural, tuning, seed):
             clips.append((voice, row, speech / rms(speech)))
     if len(clips) != 24:
         raise ValueError("expected 12 clean phrases per voice family")
+    mix(output, sources, BEDS, clips, seed)
+
+
+def recorded(output, sources, manifest, seed):
+    from human import speech
+
+    clips = []
+    provenance = []
+    for source, row, pcm in speech(manifest, seed):
+        active = pcm[row["start"] : row["end"]]
+        clips.append(("recorded", row, active / rms(active)))
+        provenance.append(source)
+    if len(clips) != 48 or len({r["prompt"] for r in provenance}) != len(clips):
+        raise ValueError("expected 48 distinct prompts")
+    mix(output, sources, BEDS + ADDITIONAL, clips, seed)
+    (output / "speech.json").write_text(json.dumps(provenance, indent=2))
+
+
+def mix(output, sources, beds, clips, seed):
     output.mkdir()
     total = 0
     with (
         (output / "audio.f32").open("xb") as audio,
         (output / "cases.jsonl").open("x") as labels,
     ):
-        for index, name in enumerate(BEDS):
+        for index, name in enumerate(beds):
             bed = read_audio(sources / f"{name}.wav")
             n = len(bed) // FRAME * FRAME
             background = bed[:n] * (0.02 / rms(bed))
@@ -87,17 +107,17 @@ def generate(output, sources, natural, tuning, seed):
                 put(audio, labels, {**label, "speech": present}, data * gain)
             total += len(requests)
     print("created", total, "requests", flush=True)
-    audit(output)
+    audit(output, beds)
 
 
-def audit(root):
+def audit(root, beds):
     pairs = [
         json.loads(line) for line in (root / "cases.jsonl").read_text().splitlines()
     ]
     samples = np.memmap(root / "audio.f32", dtype="<f4", mode="r").reshape(-1, 2)
     cursor = 0
     errors = []
-    for key, pos, neg in zip(BEDS, pairs[::2], pairs[1::2], strict=True):
+    for key, pos, neg in zip(beds, pairs[::2], pairs[1::2], strict=True):
         n = pos["samples"]
         if (
             n % FRAME
@@ -183,6 +203,7 @@ def assess(row, positive, negative):
                 "miss": not hits,
                 "early": active,
                 "collision": start in silent,
+                "controlOpen": sum(e for t, e in ctrl if t <= first) > 0,
                 "onsetMs": None if start is None else start - first,
                 "eouMs": stop - last if end else None,
                 "split": start is not None and stop is not None and stop < last,
@@ -219,6 +240,78 @@ def evaluate(root, binary, label):
     (root / (label + ".json")).write_text(json.dumps(output))
 
 
+def summarize(drives):
+    rows = [r for d in drives for r in d["requests"]]
+    seconds = sum(d["durationMs"] for d in drives) / 1000
+    starts = sum(d["controlStarts"] for d in drives)
+    return {
+        "drives": len(drives),
+        "requests": len(rows),
+        "controlSeconds": seconds,
+        "controlStarts": starts,
+        "startsPerHour": starts * 3600 / seconds,
+        "activeSeconds": sum(d["controlActiveMs"] for d in drives) / 1000,
+        "extraStarts": sum(d["extraStarts"] for d in drives),
+        **{
+            key: sum(row[key] for row in rows)
+            for key in ("miss", "intact", "early", "split", "collision")
+        },
+    }
+
+
+def changes(before, after):
+    # Use counts of paired changes. Neither cycles on the same recording
+    # nor repeated speakers across noise scenes are independent samples.
+    pairs = []
+    fields = ("voice", "seed", "phrase", "language", "start", "end", "snr")
+    for a, b in zip(before, after, strict=True):
+        if a["drive"] != b["drive"] or a["durationMs"] != b["durationMs"]:
+            raise ValueError("drive mismatch")
+        for old, new in zip(a["requests"], b["requests"], strict=True):
+            if any(old[key] != new[key] for key in fields):
+                raise ValueError("request mismatch")
+            pairs.append((old, new))
+    retained = [(a, b) for a, b in pairs if a["intact"] and b["intact"]]
+    return {
+        "before": summarize(before),
+        "after": summarize(after),
+        "intactLost": sum(a["intact"] and not b["intact"] for a, b in pairs),
+        "intactRestored": sum(not a["intact"] and b["intact"] for a, b in pairs),
+        "addedMiss": sum(not a["miss"] and b["miss"] for a, b in pairs),
+        "clearMiss": sum(
+            not a["miss"]
+            and not a["early"]
+            and not a["controlOpen"]
+            and not a["collision"]
+            and b["miss"]
+            for a, b in pairs
+        ),
+        "addedSplit": sum(not a["split"] and b["split"] for a, b in pairs),
+        "retained": len(retained),
+        "laterOnset": sum(b["onsetMs"] > a["onsetMs"] for a, b in retained),
+        "laterEnd": sum(b["eouMs"] > a["eouMs"] for a, b in retained),
+        "earlierOnset": sum(b["onsetMs"] < a["onsetMs"] for a, b in retained),
+        "earlierEnd": sum(b["eouMs"] < a["eouMs"] for a, b in retained),
+    }
+
+
+def compare(root, before, after):
+    paths = [(root / (tag + ".json")) for tag in (before, after)]
+    a, b = [json.loads(p.read_text()) for p in paths]
+    names = tuple(r["drive"] for r in a)
+    if names not in (BEDS, BEDS + ADDITIONAL):
+        raise ValueError("unexpected drive order")
+    result = {"all": changes(a, b)}
+    for key, group in (("original", BEDS), ("additional", ADDITIONAL)):
+        base = [r for r in a if r["drive"] in group]
+        if base:
+            result[key] = changes(base, [r for r in b if r["drive"] in group])
+    result["individual"] = {
+        x["drive"]: changes([x], [y]) for x, y in zip(a, b, strict=True)
+    }
+    print(json.dumps(result, indent=2))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_subparsers(required=True)
@@ -229,11 +322,22 @@ if __name__ == "__main__":
     create.add_argument("tuning", type=Path)
     create.add_argument("--seed", default=259351, type=int)
     create.set_defaults(func=generate)
+    human = mode.add_parser("recorded")
+    human.add_argument("output", type=Path)
+    human.add_argument("sources", type=Path)
+    human.add_argument("manifest", type=Path)
+    human.add_argument("--seed", type=int, required=True)
+    human.set_defaults(func=recorded)
     score = mode.add_parser("score")
     score.add_argument("root", type=Path)
     score.add_argument("binary")
     score.add_argument("label")
     score.set_defaults(func=evaluate)
+    comparison = mode.add_parser("compare")
+    comparison.add_argument("root", type=Path)
+    comparison.add_argument("before")
+    comparison.add_argument("after")
+    comparison.set_defaults(func=compare)
     options = vars(parser.parse_args())
     action = options.pop("func")
     action(**options)
