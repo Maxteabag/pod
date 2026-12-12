@@ -1,0 +1,84 @@
+use super::*;
+
+fn sample() -> Definition {
+    Definition::parse(json!({
+        "spec":{"header":{"title":"Ready {{ ready }} / {{capacity}}"},
+            "blocks":[{"type":"progress","items":[{"label":"Nodes","value":"{{ready}}","max":100}]},
+            {"type":"actions","items":[{"label":"Check","action":{"type":"action","id":"check","payload":{"team":"{{team}}"}}}]}]},
+        "desktop_layout":{"blocks":[{"type":"split","items":[{"blocks":[{"type":"table","headers":["Node","Age"],"rows":"{{nodes}}"}]},
+            {"blocks":[{"type":"tabs","items":[{"id":"more","title":"More","blocks":[]}]}]}]}]},
+        "parameters":{"ready":"number","nodes":"array"},
+        "command":"./read","action_command":"./check","refresh_interval_sec":15
+    })).unwrap()
+}
+fn data() -> Fields {
+    json!({"ready":4,"capacity":10,"nodes":[["Alfa",3]],"team":"{{ready}}"})
+        .as_object()
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn bind_panes_once_and_change_only_this_instance() {
+    let def = sample();
+    let first = def.instance(data(), 1).unwrap();
+    let next = updated(
+        &first,
+        &json!({"expected_revision":1,"data_patch":{"ready":8}}),
+    )
+    .unwrap();
+    assert_eq!(first["revision"], 1);
+    assert_eq!(next["revision"], 2);
+    assert_eq!(first["spec"]["header"]["title"], "Ready 4 / 10");
+    assert_eq!(next["spec"]["blocks"][0]["items"][0]["value"], 8);
+    assert_eq!(
+        next["desktop_layout"]["blocks"][0]["items"][0]["blocks"][0]["rows"][0][1],
+        3
+    );
+    assert!(offers_action(&next, "check", &json!({"team":"{{ready}}"})));
+    assert!(!offers_action(&next, "check", &json!({"team":"8"})));
+    assert!(!offers_action(&next, "other", &json!({})));
+    assert!(
+        updated(&next, &json!({"data":{},"expected_revision":1}))
+            .unwrap_err()
+            .contains("conflict")
+    );
+    assert!(updated(&next, &json!({"data_patch":{"ready":"9"}})).is_err());
+    assert!(updated(&next, &json!({"payload_patch":{"revision":100}})).is_err());
+    assert!(updated(&next, &json!({"data_patch":{"nodes":[[1]]}})).is_err());
+    assert_eq!(definition(&next).unwrap(), def);
+}
+
+#[test]
+fn hooks_never_travel_with_a_shared_definition_or_import() {
+    let first = sample().instance(data(), 7).unwrap();
+    let clean = imported(&first).unwrap();
+    assert_eq!(clean["has_command"], false);
+    assert_eq!(clean["has_action_command"], false);
+    assert_eq!(clean["revision"], 7);
+    let mut wire = Value::Object(first);
+    redact(&mut wire);
+    assert!(!wire.to_string().contains("./check"));
+    assert_eq!(wire["definition"], json!(sample().portable()));
+    assert!(wire["definition"].get("data").is_none());
+    assert_eq!(wire["has_action_command"], true);
+}
+
+#[test]
+fn reject_bad_templates_links_and_over_expansion() {
+    for block in [
+        json!({"type":"webview"}),
+        json!({"type":"card","body":"{{missing"}),
+        json!({"type":"actions","items":[{"label":"bad","action":{"type":"open_url","url":"javascript:void(0)"}}]}),
+        json!({"type":"tabs","items":[{"id":"one","title":"A","blocks":[]},{"id":"one","title":"B","blocks":[]}]}),
+    ] {
+        assert!(Definition::parse(json!({"spec":{"blocks":[block]}})).is_err());
+    }
+    let def = Definition::parse(
+        json!({"spec":{"blocks":[{"type":"card","body":"{{team}}".repeat(100)}]}}),
+    )
+    .unwrap();
+    let mut d = data();
+    d.insert("team".into(), json!("x".repeat(20_000)));
+    assert!(def.instance(d, 1).is_err());
+}

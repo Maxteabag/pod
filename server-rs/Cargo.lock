@@ -235,6 +235,7 @@ version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]
@@ -429,6 +430,7 @@ dependencies = [
 name = "clarp-kernel"
 version = "0.0.1"
 dependencies = [
+ "clarp-artifacts",
  "clarp-child",
  "clarp-codec",
  "clarp-ports",

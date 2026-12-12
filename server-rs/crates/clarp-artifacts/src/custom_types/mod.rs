@@ -98,7 +98,8 @@ pub const MAX_CHECKLIST_LABEL_LEN: usize = 240;
 pub const MAX_REF_LEN: usize = 256;
 
 /// Built-in core artifact kinds that cannot be shadowed by a custom `ArtifactTypeSpec::type_id`.
-pub const RESERVED_BUILTIN_TYPE_IDS: [&str; 17] = [
+pub const RESERVED_BUILTIN_TYPE_IDS: [&str; 18] = [
+    "native_ui",
     "decision",
     "html_form",
     "render_spec",
