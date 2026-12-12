@@ -186,3 +186,22 @@ Every single section (1–9) MUST have automated tests proving:
 - Audit Log SHA-256 hash chain verification.
 - `pod-bridge-mcp` tool dispatch test.
 - `server-rs` `org.rs` unit/integration tests (Ed25519 bundle verify, confidential_local enforcement, MCP config materializer, Prompt Shield + Egress DLP) passing `server-rs.yml`.
+
+## Organization compliance profiles
+
+The Org service exposes `pod.compliance/1` under `/v1/org/compliance`.
+A current administrator or owner device access token is required for all
+five operations. The personal Host contract is independent of this API.
+
+- `GET /posture` returns the selected profile, live diagnostics, collector
+  freshness, audit head and the current organization configuration ETag.
+- `PUT /frameworks` replaces the selected framework IDs and optionally
+  replaces the entire custom rule set.
+- `POST /attestations` records a completed owner review for one active
+  organizational check. Review dates are epoch milliseconds.
+- `POST /remediate` accepts a setting key for one offered technical change.
+- `GET /audit` returns the posture signed by the Org Ed25519 key.
+
+Writes require the quoted `If-Match` value returned by the posture read.
+See [the profile schema and evidence contract](../../org-rs/docs/compliance.md)
+for examples, failure handling, verification and limits.
