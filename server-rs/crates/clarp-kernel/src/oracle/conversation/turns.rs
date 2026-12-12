@@ -268,6 +268,7 @@ impl Conversation {
         };
         let event = self.append_event("commentary", &text);
         if let Some(write) = wire.readout(event) {
+            self.bind_gemini_readout(&write);
             self.readouts.push_back(Readout { write, part });
         } else {
             self.written_part(part, now);

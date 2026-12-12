@@ -408,15 +408,17 @@ impl Upstream {
     }
     /// A request ended without its late words. Require fresh microphone
     /// input for the next proposal. Keep the pending clarification hook.
-    pub fn require_fresh_speech(&mut self) {
+    pub fn require_fresh_speech(&mut self, id: &str) {
         if let Protocol::Gemini(second) = &mut self.protocol
             && second.personal()
-            && matches!(
+        {
+            second.machine.withhold_answer(id);
+            if matches!(
                 second.microphone,
                 Microphone::Streaming(_) | Microphone::Paused
-            )
-        {
-            second.microphone = Microphone::Interrupted;
+            ) {
+                second.microphone = Microphone::Interrupted;
+            }
         }
     }
 

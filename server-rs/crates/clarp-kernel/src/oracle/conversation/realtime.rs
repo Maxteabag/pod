@@ -3,8 +3,11 @@
 //! streams fragments that may still grow until a routing is admitted.
 
 use std::collections::btree_map::Entry;
+use std::sync::Arc;
 
-use super::{Conversation, Fragment, Hook, Now, Value, VoiceProtocol, Wire};
+use super::{
+    Conversation, Fragment, Hook, Now, ReadoutWrite, Strategy, Value, VoiceProtocol, Wire,
+};
 
 #[derive(Clone, Debug)]
 pub(super) struct Utterance {
@@ -15,12 +18,16 @@ pub(super) struct Utterance {
 
 /// A function can be cancelled after the provider has already extended
 /// the last user fragment. Keep a byte offset, without copying the words.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct RequestPoint {
     revision: i64,
     through: usize,
     bytes: usize,
     end_ms: i64,
+    /// Gemini functions sharing a provisional read keep one immutable ID.
+    /// An interruption can clear the parts before the Host applies the
+    /// cancellations in the same packet, so the queued request keeps its link.
+    readout_owner: Option<Arc<str>>,
 }
 
 impl Conversation {
@@ -84,6 +91,14 @@ impl Conversation {
         let Some(id) = event["delegation"]["id"].as_str().filter(|s| !s.is_empty()) else {
             return;
         };
+        // Another function can join while a later lookup in the plan runs.
+        let readout_owner = match self.next_readout() {
+            Some(ReadoutWrite::Function(owner)) if self.route_current(owner) => self
+                .seen_at
+                .get(owner)
+                .and_then(|pending| pending.as_ref()?.readout_owner.clone()),
+            _ => None,
+        };
         let Entry::Vacant(entry) = self.seen_at.entry(id.to_owned()) else {
             return;
         };
@@ -93,6 +108,7 @@ impl Conversation {
             through: self.evicted_fragments + self.fragments.len(),
             bytes: tail.map_or(0, |r| r.text.len()),
             end_ms: tail.map_or(0, |r| r.end_ms),
+            readout_owner,
         }));
         self.routing += 1;
         if self.openai_realtime() && !self.bind_realtime_request(id, event) {
@@ -105,7 +121,31 @@ impl Conversation {
     }
 
     pub(in crate::oracle) fn pending_revision(&self, id: &str) -> Option<i64> {
-        self.seen_at.get(id)?.map(|at| at.revision)
+        self.seen_at.get(id)?.as_ref().map(|at| at.revision)
+    }
+
+    /// Capture the other eligible functions before the first part is
+    /// queued. Routing can consume the entire span before the write.
+    pub(super) fn bind_gemini_readout(&mut self, write: &ReadoutWrite) {
+        if self.voice_protocol == VoiceProtocol::Gemini
+            && self.strategy == Strategy::Operator
+            && self.readouts.is_empty()
+            && let ReadoutWrite::Function(owner) = write
+            && self.route_current(owner)
+        {
+            let shared = Arc::<str>::from(owner.as_str());
+            for id in std::iter::once(owner).chain(&self.wanted) {
+                if self.route_current(id)
+                    && let Some(Some(point)) = self.seen_at.get_mut(id)
+                {
+                    point.readout_owner = Some(Arc::clone(&shared));
+                }
+            }
+        }
+    }
+
+    pub(in crate::oracle) fn gemini_readout_owner(&self, id: &str) -> Option<&str> {
+        self.seen_at.get(id)?.as_ref()?.readout_owner.as_deref()
     }
 
     /// A cancellation retires the request and its words. Keep the pending
@@ -114,7 +154,7 @@ impl Conversation {
         if self.voice_protocol != VoiceProtocol::Gemini {
             return;
         }
-        if let Some(&Some(point)) = self.seen_at.get(id)
+        if let Some(Some(point)) = self.seen_at.get(id)
             && point.revision > self.routed_revision
         {
             // A routing may already have admitted the longer sentence.
@@ -126,7 +166,7 @@ impl Conversation {
                 self.withdrawn = None;
             } else {
                 self.routed_revision = point.revision;
-                self.withdrawn = Some(point);
+                self.withdrawn = Some(point.clone());
             }
             self.checkpoint(now);
         }
@@ -138,6 +178,7 @@ impl Conversation {
         talk.clone_from(&self.fragments);
         let Some(cut) = self
             .withdrawn
+            .as_ref()
             .filter(|cut| cut.revision == self.routed_revision)
         else {
             return;
