@@ -66,7 +66,8 @@ impl Finding {
         let dynamic = self.setting_key.starts_with("groups.")
             || self.setting_key.starts_with("mcps.")
             || self.setting_key.starts_with("managed_hosts.")
-            || self.setting_key.starts_with("skills.");
+            || self.setting_key.starts_with("skills.")
+            || self.setting_key.starts_with("front_desks.");
         let hidden_id = dynamic && !safe_label(&self.setting_key, keys);
         let hidden_group = self.current_value["group_slug"]
             .as_str()
