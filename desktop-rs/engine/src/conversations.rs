@@ -36,7 +36,7 @@ impl Engine {
         }
         // A new Host can focus the conversation without acknowledging
         // a reply the user has not seen. The visible transcript owns that read.
-        if !restoring && self.chat_cursor_unread(session).is_none() {
+        if !restoring && self.server_info_loaded && self.chat_cursor_unread(session).is_none() {
             self.clear_local_unread(session);
         }
         if changed {
@@ -59,15 +59,7 @@ impl Engine {
         }
         let janitor = self.roster.find(session).is_some_and(|a| a.janitor);
         if !janitor {
-            if restoring || !self.server_info_loaded {
-                self.restored_chat(session);
-            } else {
-                let mut body = json!({"session": session});
-                if self.has_chat_cursors() {
-                    body["read"] = json!(false);
-                }
-                self.api.post_json(&format!("select:{session}"), "/select", body, None);
-            }
+            self.focus_chat(session, !restoring);
         }
         self.open_log(session);
         self.request_recoverable_clips(session);

@@ -243,6 +243,111 @@ fn a_downgrade_returns_to_legacy_reads_on_the_same_host() {
     assert!(!unread(&d));
 }
 
+#[test]
+fn an_event_for_the_final_reply_cannot_acknowledge_a_same_id_draft() {
+    let host = Host::start_with("cursor-draft", &["--chat-read-cursor"]);
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.until("initial row", |e| {
+        e.conversation("rachel")
+            .is_some_and(|c| c.rows().iter().any(|m| m.id == "r2" && m.revision == 2))
+    });
+    let mut final_notice = alert(1, 0, "r2");
+    final_notice["chat_cursor_message_revision"] = json!(3);
+    deliver(&mut d, &host, &[final_notice, alert(1, 0, "r2")]);
+    assert!(unread(&d));
+    d.engine.read_visible_chat("rachel");
+    // Until the next step the row is a draft, including while the SSE
+    // replay supplies the same id without a revision.
+    host.control(
+        "/__control/turns",
+        json!({"session":"rachel","turns":[
+            {"id":"r2","role":"assistant","text":"One file.","phase":"final","revision":3}
+        ]}),
+    );
+    d.until("complete answer", |e| {
+        e.conversation("rachel").is_some_and(|c| {
+            c.rows()
+                .iter()
+                .any(|m| m.id == "r2" && m.revision == 3 && m.text == "One file.")
+        })
+    });
+    assert!(host.requests("POST", "/chat-read").is_empty());
+    host.control("/__control/chat-read-receipt", receipt(1));
+    d.engine.read_visible_chat("rachel");
+    d.until("receipt of the final revision", |e| {
+        !e.roster().find("rachel").unwrap().unread
+    });
+    assert_eq!(host.requests("POST", "/chat-read").len(), 1);
+}
+
+#[test]
+fn a_hidden_minimal_workspace_preserves_unread_and_an_early_click_sets_focus() {
+    let host = Host::start_with("cursor-minimal", &["--chat-read-cursor"]);
+    host.control("/__control/agent", json!({"session":"rachel","set":{
+        "chat_cursor":cursor(1,0), "chat_cursor_message_id":"r2","chat_cursor_message_revision":2
+    }}));
+    let mut settings = clarp_core::settings::Settings::in_memory();
+    clarp_core::prefs::set_text(&mut settings, "modulespreset", "minimal").unwrap();
+    let mut d = Driver::with_settings(&host.base, settings);
+    d.connect();
+    d.until("restored cursor", |e| {
+        e.roster().find("rachel").is_some_and(|r| r.unread)
+    });
+    assert!(!d.engine.notification_events_offered());
+    assert!(host.requests("POST", "/select").is_empty());
+    assert!(host.requests("POST", "/chat-read").is_empty());
+    // Until pump() is called even a very fast reply is still queued.
+    d.engine.reconnect();
+    d.engine.select("mike");
+    d.until("early passive selection", |e| {
+        e.connected() && !host.requests("POST", "/select").is_empty()
+    });
+    assert!(unread(&d));
+    let selections = host.requests("POST", "/select");
+    assert_eq!(selections.len(), 1);
+    assert_eq!(
+        selections[0]["body"],
+        json!({"session":"mike","read":false})
+    );
+    host.control("/__control/event", receipt(1));
+    d.until("read on another device", |e| {
+        !e.roster().find("rachel").unwrap().unread
+    });
+    assert!(host.requests("POST", "/chat-read").is_empty());
+}
+
+#[test]
+fn a_notification_button_carries_the_original_owner_and_rejects_conflicting_focus() {
+    let host = Host::start_with("cursor-button", &["--chat-read-cursor"]);
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    let mut focus = receipt(1);
+    focus["type"] = json!("agent-focus");
+    focus["session"] = json!("mike");
+    focus["agent_id"] = json!("a2");
+    focus["server_id"] = json!("other");
+    deliver(&mut d, &host, &[alert(1, 0, "r2"), focus]);
+    assert!(!d.engine.roster().find("mike").unwrap().focused);
+    d.engine
+        .mark_notification_read("rachel", "fake-host-1", "replaced");
+    d.engine.mark_notification_read("rachel", "fake-host-1", "");
+    d.engine
+        .mark_notification_read("rachel", "fake-host-2", "a1");
+    host.control("/__control/chat-read-receipt", receipt(1));
+    d.engine
+        .mark_notification_read("rachel", "fake-host-1", "a1");
+    d.until("matching explicit read", |e| {
+        !e.roster().find("rachel").unwrap().unread
+    });
+    let reads = host.requests("POST", "/chat-read");
+    assert_eq!(reads.len(), 1);
+    assert_eq!(
+        reads[0]["body"],
+        json!({"session":"rachel","if_agent_id":"a1"})
+    );
+}
+
 /// Driven by server-rs/tools/tests/unread_push_loopback.py inside its
 /// disposable container. No address, account or token from the environment.
 #[test]

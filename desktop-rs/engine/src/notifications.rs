@@ -161,12 +161,47 @@ impl Engine {
 
     /// A popup action addresses the Host that originally displayed the alert.
     pub fn mark_popup_read(&mut self, session: &str, host: &str) {
-        on_peer!(self.peer_mut(session), |engine, local| engine.mark_popup_read(local, host));
-        if !self.notifications.offered || session.is_empty() || self.server_id.is_empty() || (!host.is_empty() && host != self.server_id) {
+        on_peer!(self.peer_mut(session), |engine, local| engine
+            .mark_popup_read(local, host));
+        let agent = self
+            .roster
+            .find(session)
+            .map(|row| row.agent_id.clone())
+            .unwrap_or_default();
+        self.mark_notification_read(session, host, &agent);
+    }
+
+    /// On a delayed button press, use the identity captured at display
+    /// time. Another agent can now own the same session name.
+    pub fn mark_notification_read(&mut self, session: &str, host: &str, agent: &str) {
+        on_peer!(self.peer_mut(session), |engine, local| engine
+            .mark_notification_read(local, host, agent));
+        if !self.server_info_loaded
+            || session.is_empty()
+            || self.server_id.is_empty()
+            || (!host.is_empty() && host != self.server_id)
+            || (!agent.is_empty()
+                && self
+                    .roster
+                    .find(session)
+                    .is_some_and(|r| r.agent_id != agent))
+        {
             return;
         }
-        let tag = format!("chat-read:{}", json!([self.server_id, session]));
-        self.api.post_json(&tag, "/chat-read", json!({"session": session}), None);
+        let mut body = json!({"session": session});
+        let guard = if self.has_chat_cursors() {
+            if agent.is_empty() {
+                return;
+            }
+            body["if_agent_id"] = json!(agent);
+            agent
+        } else if self.notifications.offered {
+            ""
+        } else {
+            return;
+        };
+        let tag = format!("chat-read:{}", json!([self.server_id, session, guard]));
+        self.api.post_json(&tag, "/chat-read", body, None);
     }
 
     /// Answers a question from a popup's button, at the newest revision the
@@ -360,13 +395,19 @@ impl Engine {
                 .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(notify_events::FEATURE)));
         let was = (self.notifications.offered, self.notifications.settings.is_some());
         self.notifications.offered = offered;
-        let cursors = offered && info.get("capabilities").and_then(|c| c.get("features"))
-            .and_then(Value::as_array).is_some_and(|f| f.iter().any(|v| v == cursors::FEATURE));
+        let cursors = info
+            .get("capabilities")
+            .and_then(|c| c.get("features"))
+            .and_then(Value::as_array)
+            .is_some_and(|f| f.iter().any(|v| v == cursors::FEATURE));
         self.configure_chat_cursors(cursors);
-        if let Some(session) = self.notifications.cursors.restored_selection.take()
-            && session == self.selected && !cursors
+        if let Some((session, explicit)) = self.notifications.cursors.pending_selection.take()
+            && session == self.selected
         {
-            self.api.post_json(&format!("select:{session}"), "/select", json!({"session": session}), None);
+            if explicit && !cursors {
+                self.clear_local_unread(&session);
+            }
+            self.focus_chat(&session, explicit);
         }
         self.notifications.undo = info
             .get("capabilities")
@@ -474,10 +515,15 @@ impl Engine {
             return true;
         }
         if let Some(scope) = tag.strip_prefix("chat-read:") {
-            if let Ok((host, session)) = serde_json::from_str::<(String, String)>(scope)
+            if let Ok((host, session, guard)) =
+                serde_json::from_str::<(String, String, String)>(scope)
                 && host == self.server_id
                 && object.get("ok").and_then(Value::as_bool) == Some(true)
                 && object.get("session").and_then(Value::as_str) == Some(session.as_str())
+                && (guard.is_empty()
+                    || (json::string(object, "agent_id") == guard
+                        && !object.contains_key("decision_id")
+                        && self.valid_chat_cursor(object)))
             {
                 self.chat_read_event(&session, object);
             }
@@ -542,6 +588,13 @@ impl Engine {
             && event.get("server_id").is_none_or(|id| id.as_str() == Some(self.server_id.as_str()))
     }
 
+    pub(crate) fn accept_chat_focus(&self, session: &str, event: &Object) -> bool {
+        let id = json::string(event, "agent_id");
+        (!(event.contains_key("server_instance_id") || event.contains_key("server_id"))
+            || self.notification_host_matches(event))
+            && (id.is_empty() || self.roster.find(session).is_none_or(|r| r.agent_id == id))
+    }
+
     /// Clears local unread state for a chat the user just opened on this Host
     /// (including stale entries from earlier Host epochs or positionless
     /// notifications that an authoritative boundary cannot match).
@@ -561,7 +614,7 @@ impl Engine {
 
     pub(crate) fn chat_read_event(&mut self, session: &str, event: &Object) {
         let host = self.server_id.clone();
-        if !self.notifications.offered || session.is_empty() || !self.notification_host_matches(event) {
+        if session.is_empty() || !self.notification_host_matches(event) {
             return;
         }
         let decision = json::string(event, "decision_id");
@@ -570,6 +623,9 @@ impl Engine {
                 return;
             }
             self.merge_chat_cursor(event);
+        }
+        if !self.notifications.offered && !self.has_chat_cursors() {
+            return;
         }
         let target = if !decision.is_empty() {
             ReadTarget::Decision(decision)
@@ -626,7 +682,7 @@ impl Engine {
         if self.notification_host_matches(event) {
             incoming.host = self.server_id.clone();
         }
-        if !self.notifications.offered || incoming.host.is_empty() {
+        if (!self.notifications.offered && !self.has_chat_cursors()) || incoming.host.is_empty() {
             incoming.order = None;
         }
         let session = incoming.session.clone();

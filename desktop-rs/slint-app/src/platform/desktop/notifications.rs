@@ -16,6 +16,8 @@ pub struct Note {
     pub body: String,
     /// The chat: a newer popup of the same chat replaces the older one.
     pub session: String,
+    /// Immutable owner of the session when the alert was issued.
+    pub agent_id: String,
     /// The message a click opens the chat at.
     pub message_id: String,
     pub host: String,
@@ -47,6 +49,7 @@ struct Shown {
     id: u32,
     action_generation: u128,
     session: String,
+    agent_id: String,
     message_id: String,
     host: String,
     order: Option<clarp_core::notify_events::AlertOrder>,
@@ -220,6 +223,7 @@ fn shown_of(note: &Note, id: u32) -> Shown {
         id,
         action_generation: 0,
         session: note.session.clone(),
+        agent_id: note.agent_id.clone(),
         message_id: note.message_id.clone(),
         host: note.host.clone(),
         order: note.order.clone(),
@@ -306,7 +310,11 @@ fn act(session: &str, message_id: &str, decision_id: &str, response_type: &str, 
     let Some(app) = crate::app() else { return };
     match key {
         "mark-read" => {
-            app.engine.borrow_mut().mark_popup_read(session, shown.map_or("", |s| s.host.as_str()));
+            app.engine.borrow_mut().mark_notification_read(
+                session,
+                shown.map_or("", |s| s.host.as_str()),
+                shown.map_or("", |s| s.agent_id.as_str()),
+            );
             crate::pump_now(&app);
             return;
         }
