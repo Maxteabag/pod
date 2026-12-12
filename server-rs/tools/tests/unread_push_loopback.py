@@ -614,47 +614,11 @@ def run_delivery(host, relay, keys, state):
     return other
 
 
-def exercise_coordination(host, stream, relay, phone, root, sender):
-    """A held, scripted tool lets a real running turn say tell-user exactly once."""
-    session = host.request("/agents", {"name": "Willow", "backend": "claude"})["session"]
-    receipt = root / "work" / "turn-ready"
-    release = root / "work" / "release"
-    host.request("/send", {"session": session, "client_msg_id": "coordination", "text": "fixture",
-                           "sender": sender, "origin": "agent"})
-    deadline = time.monotonic() + 40
-    try:
-        while not receipt.exists():
-            require(time.monotonic() < deadline, "stand-in did not start")
-            time.sleep(.04)
-        require(not host.row(session).get("chat_cursor"), "working state created unread")
-        headers = {"X-Clarp-Turn": receipt.read_text()}
-        message = {"session": session, "note_id": "status", "text": "Fixture available"}
-        first = host.request("/agent-notes", message, headers=headers)
-        require(first["created"] and first["notified"], "first tell-user was not delivered")
-        again = host.request("/agent-notes", message, headers=headers)
-        require(not again["created"] and not again["notified"], "tell-user duplicate")
-        event = stream.wait(lambda e: e.get("source_message_id") == first["message_id"]
-                            and e["type"] == "user-notification", "tell-user")
-        assert_cursor(event, 1, 0)
-        payload = relay.accepted_for(phone, "notification_id", event["notification_id"])
-        check(payload["event"], "update", "note event")
-        assert_cursor(payload, 1, 0)
-    finally:
-        release.touch()
-    stream.wait(lambda e: e.get("session") == session and e.get("type") == "agent-state"
-                and e.get("kind") == "done", "end of coordination")
-    # The read is queued on the same fleet thread as notices. A second
-    # completion would advance the counter independently of delivery.
-    assert_cursor(host.mark(session), 1, 1)
-    check(sum(e.get("session") == session and e["type"] == "user-notification"
-              for e in stream.events), 1, "coordination completion generated an alert")
-    emit("coordination", explicit_notes=1, implicit_alerts=0, duplicate_note_notifications=0)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--baseline", action="store_true")
+    parser.add_argument("--multi-host", action="store_true", help="Pair one simulated phone to two Hosts")
     parser.add_argument("--queue-restart", action="store_true", help="Restart behind a held decision push")
     parser.add_argument("--fcm", action="store_true", help="Compare APNs and FCM delivery and recovery")
     parser.add_argument("--desktop", type=Path, help="Optional chat_cursor integration test binary")
@@ -668,7 +632,9 @@ def main():
     require(Path("/.dockerenv").exists() and os.getuid() != 0, "unprivileged Docker fixture required")
     check({name for _, name in socket.if_nameindex()}, {"lo"}, "only loopback is permitted")
     require(os.statvfs("/").f_flag & os.ST_RDONLY, "fixture root must be read-only")
-    if args.fcm or args.queue_restart:
+    if args.multi_host:
+        require(not (args.fcm or args.queue_restart or args.baseline), "isolated two-Host comparison only")
+    if args.multi_host or args.fcm or args.queue_restart:
         require(not (args.soak_until or args.desktop or args.rounds or args.reminders or args.provider_backoff),
                 "use one specialized fixture at a time")
     if args.soak_until is not None:
@@ -692,8 +658,9 @@ def main():
 
 
 def run_once(args, binary):
-    if args.rounds or args.desktop:
-        from unread_push_clients import paired_engine, stress
+    from unread_push_clients import exercise_coordination, paired_engine, stress, two_hosts
+    if args.multi_host:
+        return two_hosts(binary)
     if args.reminders:
         from unread_push_delays import arm_reminders, check_reminders
     with tempfile.TemporaryDirectory() as tmp, Relay() as relay:
