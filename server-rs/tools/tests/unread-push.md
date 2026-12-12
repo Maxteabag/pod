@@ -52,6 +52,9 @@ Use the desktop's headless check runner with a debug build that has the
 - `unread-peers` installs two Hosts with identical chat names. It uses real
   shortcut events to select each Host, ignores a decision naming the wrong
   owner, and checks that a new agent cannot inherit an earlier local snooze.
+  It also loads an older result while a new reply is unread, uses End to
+  read the reply on its own Host and opens an archived peer notification
+  without opening the archive list first.
 
 ## Focused concurrency checks
 

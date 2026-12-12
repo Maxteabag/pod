@@ -404,6 +404,16 @@ pub fn jump_state() -> JumpState {
     JUMP_STATE.with(|s| s.borrow().clone())
 }
 
+/// Selecting a search hit opens the tail before it can page back to the
+/// requested message. That temporary position is not a read.
+pub(crate) fn seeking_message(session: &str) -> bool {
+    JUMP.with(|j| {
+        j.borrow()
+            .as_ref()
+            .is_some_and(|jump| jump.session == session)
+    })
+}
+
 fn set_jump_state(app: &Rc<App>, state: JumpState) {
     if JUMP_STATE.with(|s| *s.borrow() != state) {
         JUMP_STATE.with(|s| *s.borrow_mut() = state);
@@ -474,6 +484,10 @@ fn step(app: &Rc<App>) -> bool {
     if jump.started.elapsed() > Duration::from_secs(60) {
         eprintln!("clarp-slint: message search: {} in {} did not show in time", jump.id, jump.session);
         set_jump_state(app, JumpState::Failed);
+        return false;
+    }
+    if app.engine.borrow().selected_session() != jump.session {
+        set_jump_state(app, JumpState::Idle);
         return false;
     }
     if app.active_session() != jump.session {

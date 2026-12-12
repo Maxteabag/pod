@@ -57,6 +57,24 @@ pub fn pending(engine: &Engine) -> HashSet<String> {
         .collect()
 }
 
+pub fn menu_target(engine: &Engine, session: &str) -> String {
+    let Some(agent) = engine.roster().find(session) else {
+        return String::new();
+    };
+    json!([host_for(engine, session), session, agent.agent_id]).to_string()
+}
+
+pub fn pick_snooze(app: &App, session: &str, choice: &str, original: &str) {
+    if original.is_empty() || original != menu_target(&app.engine.borrow(), session) {
+        // i18n: error when a menu still points to a chat that was replaced
+        app.engine.borrow_mut().report_error(&clarp_core::tr!(
+            "Pod could not verify this chat. Open the chat and try again."
+        ));
+        return;
+    }
+    set(app, session, choice);
+}
+
 pub fn open_row_menu(app: &App, window: &crate::AppWindow, session: &str) {
     use slint::ComponentHandle;
     if session.is_empty() || session.starts_with("pair:") {
@@ -82,6 +100,7 @@ pub fn open_row_menu(app: &App, window: &crate::AppWindow, session: &str) {
         })
         .collect();
     let menu = window.global::<crate::RowMenu>();
+    menu.set_snooze_target(menu_target(&engine, session).into());
     menu.set_title(title.into());
     menu.set_choices(slint::ModelRc::new(slint::VecModel::from(choices)));
     menu.set_session(session.into());
@@ -97,10 +116,11 @@ pub fn wire(window: &crate::AppWindow) {
     });
     menu.on_pick(|session, how| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            window
-                .global::<crate::RowMenu>()
-                .set_session(slint::SharedString::new());
-            set(&app, &session, &how);
+            let menu = window.global::<crate::RowMenu>();
+            let target = menu.get_snooze_target();
+            menu.set_session(slint::SharedString::new());
+            menu.set_snooze_target(slint::SharedString::new());
+            pick_snooze(&app, &session, &how, &target);
             crate::pump_now(&app);
         }
     });

@@ -491,6 +491,16 @@ pub(super) fn unread_check(out: String) {
             }
             check_local_filter(app, window, true);
             crate::triage::set(app, "mike", "hour");
+            window
+                .global::<crate::RowMenu>()
+                .invoke_opened("mike".into());
+            check(
+                !window
+                    .global::<crate::RowMenu>()
+                    .get_snooze_target()
+                    .is_empty(),
+                "the open menu retained Mike's original owner",
+            );
             send(
                 "/__control/agent",
                 json!({"session":"mike","set":{
@@ -506,6 +516,14 @@ pub(super) fn unread_check(out: String) {
             if app.engine.borrow().latest_chat_position("mike") != Some(1) {
                 return false;
             }
+            window
+                .global::<crate::RowMenu>()
+                .invoke_pick("mike".into(), "hour".into());
+            check(
+                !crate::triage::is_snoozed(&app.engine.borrow(), "mike"),
+                "choosing an old menu item cannot hide a replacement's reply",
+            );
+            app.engine.borrow_mut().clear_error();
             check_local_filter(app, window, true);
             send(
                 "/__control/event",
@@ -679,5 +697,54 @@ pub(super) fn unread_check(out: String) {
     ));
     stages.push(largest(&large, false));
     stages.push(largest(&large, true));
+    stages.push((
+        "compact filter target",
+        Box::new(|_, window, elapsed| {
+            if elapsed < Duration::from_millis(200) {
+                return false;
+            }
+            let Some(item) = ElementQuery::from_root(window)
+                .match_predicate(|e| {
+                    e.size().width > 0.0
+                        && e.accessible_id().is_some_and(|id| id == "scope-needs-you")
+                })
+                .find_first()
+            else {
+                return false;
+            };
+            let (x, y, w, h) = rect(&item);
+            headless::click(x + w / 2.0, y + h / 2.0);
+            true
+        }),
+    ));
+    stages.push((
+        "compact filtered list",
+        Box::new(|_, window, _| {
+            if window.get_scope() != "needs-you"
+                || !window.get_chats().iter().any(|row| row.session == "mike")
+            {
+                return false;
+            }
+            check(
+                !window.get_chats().iter().any(|row| row.session == "rachel"),
+                "the largest compact filter shows the pending chat alone",
+            );
+            headless::press_with(&[Key::Control], "j");
+            true
+        }),
+    ));
+    stages.push((
+        "compact keyboard",
+        Box::new(|app, window, _| {
+            if app.engine.borrow().selected_session() != "mike" {
+                return false;
+            }
+            check(
+                window.get_explorer_compact() && posts("/chat-read").len() == 2,
+                "Ctrl+J at 180% opens the same chat without an extra receipt",
+            );
+            true
+        }),
+    ));
     run_stages(stages);
 }

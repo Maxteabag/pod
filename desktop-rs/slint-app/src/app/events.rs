@@ -41,10 +41,15 @@ pub(crate) fn check_visible_read() {
         with_window(|app, window| {
             let session = {
                 let engine = app.engine.borrow();
-                let Some(agent) = engine.selected_agent().filter(|r| r.unread) else { return };
-                agent.session.clone()
+                if !engine.selected_chat_unread() {
+                    return;
+                }
+                engine.selected_session().to_owned()
             };
-            if visible_chat(app, window, &session) && app.active_report().reading_the_end() {
+            if visible_chat(app, window, &session)
+                && !crate::search_view::seeking_message(&session)
+                && app.active_report().reading_the_end()
+            {
                 app.engine.borrow_mut().read_visible_chat(&session);
             }
         });
