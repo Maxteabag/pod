@@ -1,5 +1,5 @@
 //! Managed Hosts announce work. The Org never discovers work by polling its directory.
-mod edge;
+pub(crate) mod edge;
 mod leases;
 mod probe;
 #[cfg(test)]
