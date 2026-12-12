@@ -200,11 +200,14 @@ impl PaneTree {
     pub fn active_pane_id(&self) -> &str {
         &self.active_pane_id
     }
-    pub fn active_session(&self) -> String {
-        match self.root.find(&self.active_pane_id) {
-            Some(Node::Leaf { session, .. }) => session.clone(),
-            _ => String::new(),
+    pub fn session_in_pane(&self, id: &str) -> Option<&str> {
+        match self.root.find(id) {
+            Some(Node::Leaf { session, .. }) => Some(session.as_str()),
+            _ => None,
         }
+    }
+    pub fn active_session(&self) -> String {
+        self.session_in_pane(&self.active_pane_id).unwrap_or_default().to_owned()
     }
     pub fn zoomed_pane_id(&self) -> &str {
         &self.zoomed_pane_id

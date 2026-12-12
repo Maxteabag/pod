@@ -22,18 +22,20 @@ pub(crate) struct Branches {
     replies: Vec<Result<Created, ()>>,
     // The two panes must agree on which fork they are comparing. Positions
     // in the sibling list change when a fork is created or archived.
-    choices: HashMap<String, Comparison>,
+    pub(super) choices: HashMap<String, Comparison>,
 }
 
 #[derive(Clone)]
-struct Comparison {
+pub(super) struct Comparison {
+    host: String,
+    other_pane: String,
     from: Source,
     fork_id: String,
     fork_chat: String,
 }
 
 impl Comparison {
-    fn between(a: &Agent, b: &Agent) -> Option<Self> {
+    fn between(host: &str, a: &Agent, b: &Agent) -> Option<Self> {
         let (source, fork) = if a.branch_from.as_ref().is_some_and(|s| s.refers_to(b)) {
             (b, a)
         } else {
@@ -41,6 +43,8 @@ impl Comparison {
         };
         let from = fork.branch_from.as_ref().filter(|s| s.refers_to(source))?;
         Some(Self {
+            host: host.to_owned(),
+            other_pane: String::new(),
             from: from.clone(),
             fork_id: fork.agent_id.clone(),
             fork_chat: fork.conversation_id.clone(),
@@ -304,13 +308,14 @@ impl Engine {
 
     /// Every link in the merged roster is already scoped to the right Host.
     /// A new source/fork pair takes precedence over alphabetical order.
-    pub fn branch_choices(&self, session: &str) -> (Vec<&Agent>, usize) {
+    pub fn branch_choices(&self, pane: &str, session: &str) -> (Vec<&Agent>, usize) {
         let roster = self.roster();
         let links = roster.branch_links(session);
         let index = self
             .branches
             .choices
-            .get(session)
+            .get(pane)
+            .filter(|choice| choice.host == self.server_id)
             .and_then(|choice| {
                 let here = roster.find(session)?;
                 links.iter().position(|target| choice.joins(here, target))
@@ -319,8 +324,8 @@ impl Engine {
         (links, index)
     }
 
-    pub fn showing_branch_point(&self, session: &str, cut: &Source) -> bool {
-        let (links, index) = self.branch_choices(session);
+    pub fn showing_branch_point(&self, pane: &str, session: &str, cut: &Source) -> bool {
+        let (links, index) = self.branch_choices(pane, session);
         self.roster()
             .find(session)
             .is_some_and(|a| cut.refers_to(a))
@@ -329,48 +334,141 @@ impl Engine {
                 .is_some_and(|child| child.branch_from.as_ref() == Some(cut))
     }
 
-    fn choose_branch(&mut self, session: &str, target: &str, both: bool) -> bool {
-        let roster = self.peers.merged.as_ref().unwrap_or(&self.roster);
-        let Some(here) = roster.find(session) else {
-            return false;
-        };
-        let Some(choice) = roster
-            .branch_links(session)
-            .into_iter()
-            .find(|row| row.session == target)
-            .and_then(|other| Comparison::between(here, other))
-        else {
-            return false;
-        };
-        self.branches
-            .choices
-            .retain(|session, _| roster.find(session).is_some());
-        if both {
-            self.branches
-                .choices
-                .insert(target.to_owned(), choice.clone());
-            self.changes.push(Change::Composer(target.to_owned()));
-        }
-        self.branches.choices.insert(session.to_owned(), choice);
+    fn remember_comparison(&mut self, pane: &str, session: &str, comparison: Comparison) {
+        // IDs are stable across layout moves and unique across workspaces.
+        // Discard closed panes on a user action, never on a live row tick.
+        let layout = self.panes().view_layout();
+        self.branches.choices.retain(|id, _| {
+            layout
+                .iter()
+                .any(|row| row.get("id").and_then(|v| v.as_str()) == Some(id.as_str()))
+        });
+        self.branches.choices.insert(pane.to_owned(), comparison);
         self.changes.push(Change::Composer(session.to_owned()));
-        true
     }
 
-    /// Cycling through candidates changes only this pane's link and marker.
-    pub fn next_branch(&mut self, session: &str) -> bool {
-        let (links, index) = self.branch_choices(session);
+    /// One pane may compare A while another copy of the same source shows B.
+    pub fn next_branch(&mut self, pane: &str, session: &str) -> bool {
+        if self.panes().session_in_pane(pane) != Some(session) {
+            return false;
+        }
+        let (links, index) = self.branch_choices(pane, session);
         if links.len() < 2 {
             return false;
         }
-        let target = links[(index + 1) % links.len()].session.clone();
-        self.choose_branch(session, &target, false)
+        let next = links[(index + 1) % links.len()];
+        let Some(here) = self.roster().find(session) else {
+            return false;
+        };
+        let Some(choice) = Comparison::between(&self.server_id, here, next) else {
+            return false;
+        };
+        self.remember_comparison(pane, session, choice);
+        true
     }
 
     pub fn follow_branch(&mut self, session: &str, target: &str, compare: bool) -> bool {
-        if !self.choose_branch(session, target, true) {
+        if self.panes().active_session() != session {
             return false;
         }
-        self.with_panes(|tree| tree.show_related(target, compare));
+        let Some(here) = self.roster().find(session) else {
+            return false;
+        };
+        let Some(other) = self
+            .roster()
+            .branch_links(session)
+            .into_iter()
+            .find(|row| row.session == target)
+        else {
+            return false;
+        };
+        let Some(mut choice) = Comparison::between(&self.server_id, here, other) else {
+            return false;
+        };
+        let start = self.panes().active_pane_id().to_owned();
+        let preferred = self
+            .branches
+            .choices
+            .get(&start)
+            .filter(|c| c.host == self.server_id && c.joins(here, other))
+            .map(|c| c.other_pane.clone());
+        self.with_panes(|tree| {
+            if let Some(id) = preferred.filter(|id| tree.session_in_pane(id) == Some(target)) {
+                if compare && !tree.zoomed_pane_id().is_empty() {
+                    tree.toggle_zoom();
+                }
+                tree.focus_pane(&id);
+            } else {
+                tree.show_related(target, compare);
+            }
+        });
+        if self.panes().active_session() != target {
+            return false;
+        }
+        let end = self.panes().active_pane_id().to_owned();
+        if start != end {
+            choice.other_pane = end.clone();
+            self.remember_comparison(&start, session, choice.clone());
+            choice.other_pane = start;
+        }
+        self.remember_comparison(&end, target, choice);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Config;
+    use clarp_core::conversation::LoadKind;
+    use clarp_core::settings::Settings;
+
+    fn reader() -> Engine {
+        Engine::new(
+            Config {
+                base_url: "http://127.0.0.1:9".into(),
+                token: String::new(),
+                settings: Settings::in_memory(),
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn conversation_branch_first_read_is_pending_after_stream_drop() {
+        let mut engine = reader();
+        let session = "fork";
+        engine.ensure_conversation(session);
+        engine.connected = false;
+        engine.handle_failure("log-tail:fork", "Unavailable", 503);
+        assert!(engine.log_waiting(session));
+        assert!(!engine.log_pending(session));
+        assert!(engine.error().is_empty());
+        let response = json!({"conversation_id":"new","turns":[]});
+        engine.apply_log(session, response.as_object().unwrap(), LoadKind::Tail);
+        assert!(!engine.log_waiting(session));
+    }
+
+    #[test]
+    fn conversation_branch_a_delta_does_not_recover_a_refused_older_page() {
+        let mut engine = reader();
+        let response = json!({"conversation_id":"new","turns":[],"has_more":false});
+        let page = response.as_object().unwrap();
+        engine.apply_log("fork", page, LoadKind::Tail);
+        engine.handle_failure("log-older:fork", "Could not read that page", 409);
+        assert!(!engine.error().is_empty());
+        engine.apply_log("fork", page, LoadKind::Delta);
+        assert!(engine.conversation("fork").unwrap().history_failed());
+        assert_eq!(engine.error_source(), "log-older:fork");
+        engine.apply_log("another", page, LoadKind::Older);
+        assert!(!engine.error().is_empty());
+        engine.apply_log("fork", page, LoadKind::Older);
+        assert!(!engine.conversation("fork").unwrap().history_failed());
+        assert!(engine.error().is_empty());
     }
 }

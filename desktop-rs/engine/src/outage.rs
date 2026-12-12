@@ -512,13 +512,15 @@ impl Engine {
     /// while the stream runs; with the stream down the catch-up round reads
     /// it once the stream is back.
     fn schedule_log_retry(&mut self, session: &str) {
-        if !self.connected {
-            return;
-        }
         let attempt = self.outage.log_retry.get(session).map_or(0, |(a, _)| *a);
         self.outage.log_retry_token += 1;
         let token = self.outage.log_retry_token;
         self.outage.log_retry.insert(session.to_owned(), (attempt + 1, token));
+        // Even if the stream dropped first, the chat still waits for the
+        // catch-up round. Only a connected stream needs a timer as well.
+        if !self.connected {
+            return;
+        }
         let delay = SseTiming::default().jittered_delay(attempt);
         self.after(delay, Message::LogRetryDue { session: session.to_owned(), token });
     }

@@ -128,7 +128,11 @@ impl Engine {
         };
         self.sse.stop();
         self.sse.set_endpoint(endpoint.clone(), &self.token);
+        // Never carry writes into a new connection. A confirmed pane
+        // choice is local and revalidated against Host and chat identities.
+        let choices = std::mem::take(&mut self.branches.choices);
         self.reset_transient_state();
+        self.branches.choices = choices;
         // The features are read again from /server-info.
         self.server_info_loaded = false;
         self.host_modules = clarp_core::modules::HostModuleManifest::default();

@@ -341,9 +341,15 @@ impl Engine {
             let session = tag.split_once(':').map(|(_, s)| s.to_owned()).unwrap_or_default();
             self.log_in_flight.remove(&session);
             self.pending_log_mode.remove(&session);
+            let kind = match tag.split_once(':').map(|(read, _)| read) {
+                Some("log-older") => LoadKind::Older,
+                Some("log-delta") => LoadKind::Delta,
+                Some("log-replace") => LoadKind::Replace,
+                _ => LoadKind::Tail,
+            };
             self.with_conversation(&session, |c| {
                 c.set_loading(false);
-                c.set_error(&detail);
+                c.fail_read(kind, &detail);
             });
             self.viewport_log_settled(&session);
             // The Host answered (with a refusal): a catch-up round has

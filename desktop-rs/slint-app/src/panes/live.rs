@@ -358,7 +358,7 @@ impl App {
                 // must not inherit the highlight or its keyboard action.
                 if let Some(mark) = &pane.branch_mark
                     && (pane.marked.0 != session
-                        || !engine.showing_branch_point(&session, mark)
+                        || !engine.showing_branch_point(&pane.id, &session, mark)
                         || engine.conversation(&session).is_none_or(|chat| {
                             chat.conversation_id() != mark.conversation_id
                                 || clarp_core::branches::exact(chat.rows(), &mark.message_id, mark.message_revision).is_none()

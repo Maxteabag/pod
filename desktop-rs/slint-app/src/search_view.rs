@@ -317,6 +317,7 @@ struct Jump {
     session: String,
     id: String,
     branch: Option<clarp_core::branches::Source>,
+    branch_pane: Option<String>,
     branch_before: Option<String>,
     /// Target timestamp in Unix epoch ms (when known from search/find), so
     /// backward paging stops once older pages pass it instead of walking the
@@ -462,6 +463,7 @@ fn start_reveal(app: &Rc<App>, session: &str, id: &str, branch: Option<clarp_cor
         *j.borrow_mut() = Some(Jump {
             session: session.to_owned(),
             id: id.to_owned(),
+            branch_pane: branch.as_ref().map(|_| app.active_id().to_string()),
             branch,
             branch_before: None,
             epoch_ms,
@@ -500,6 +502,14 @@ fn jump_failed(app: &Rc<App>, jump: &Jump) {
 /// One look at the jump: false once it is done (or given up).
 fn step(app: &Rc<App>) -> bool {
     let Some(jump) = JUMP.with(|j| j.borrow().clone()) else { return false };
+    if let (Some(cut), Some(pane)) = (&jump.branch, &jump.branch_pane)
+        && (app.active_id() != pane.as_str() || app.active_session() != jump.session
+            || !app.engine.borrow().showing_branch_point(pane, &jump.session, cut))
+    {
+        // A page may still arrive, but its old pane no longer owns the jump.
+        set_jump_state(app, JumpState::Idle);
+        return false;
+    }
     if jump.started.elapsed() > Duration::from_secs(60) {
         eprintln!("clarp-slint: message search: {} in {} did not show in time", jump.id, jump.session);
         jump_failed(app, &jump);
@@ -507,13 +517,6 @@ fn step(app: &Rc<App>) -> bool {
     }
     if app.active_session() != jump.session {
         return jump.branch.is_none();
-    }
-    if let Some(cut) = &jump.branch
-        && !app.engine.borrow().showing_branch_point(&jump.session, cut)
-    {
-        // The user is already comparing another branch. An older page
-        // landing now must not move the cursor back to the previous cut.
-        return false;
     }
     let (loading, held, more, oldest_epoch_ms, coordination_hidden) = {
         let engine = app.engine.borrow();
