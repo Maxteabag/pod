@@ -1,0 +1,11 @@
+#. Report navigation and heading search
+msgid "Contents and search"
+msgstr "Innhold og søk"
+
+#. Report navigation and heading search
+msgid "Find in report"
+msgstr "Finn i rapporten"
+
+#. Report navigation and heading search
+msgid "No headings. Type to search."
+msgstr "Ingen overskrifter. Skriv for å søke."

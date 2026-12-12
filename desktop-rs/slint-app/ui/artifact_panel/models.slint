@@ -146,6 +146,17 @@ export global ArtifactPanelBridge {
 
     // Content payloads
     in property <[MessageBlock]> blocks;
+    in property <bool> reader-active;
+    in property <bool> reader-busy;
+    in property <int> reader-focus;
+    in property <int> reader-selected: -1;
+    in property <int> reader-target: -1;
+    in property <int> reader-jump;
+    in property <[string]> reader-results;
+    in-out property <string> reader-text;
+    callback reader-toggle();
+    callback reader-search(string);
+    callback reader-choose(int);
     in property <MessageBlock> code-block;
     in property <TableRow> table-head;
     in property <[TableRow]> table-body;

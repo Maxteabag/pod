@@ -7,6 +7,7 @@ import {
 } from "artifact_panel/models.slint";
 import { CanvasActionPill } from "artifact_panel/pills.slint";
 import { ArtifactPanelTableView, ArtifactPanelImageView, ArtifactPanelSteerBar } from "artifact_panel/viewers.slint";
+import { ReportNavigator } from "artifact_panel/reader.slint";
 import { ArtifactPanelPdfViewer } from "artifact_panel/pdf_viewer.slint";
 import { ArtifactPanelAuxTabs, ArtifactPanelCanvasHeader } from "artifact_panel/header.slint";
 import {
@@ -622,6 +623,7 @@ export component ArtifactSidePanel inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 spacing: 0px;
+                if root.active-body && report-container.visible && !ArtifactPanelBridge.webview-active && ArtifactPanelBridge.reader-active: ReportNavigator { }
                 if ArtifactPanelBridge.webview-hint != "": Rectangle {
                     vertical-stretch: 0;
                     height: hint-row.preferred-height;
@@ -682,10 +684,17 @@ export component ArtifactSidePanel inherits Rectangle {
                         font-size: 13 * Look.unit;
                     }
                     report-body := ListView {
+                        property <int> jump: ArtifactPanelBridge.reader-jump;
+                        changed jump => {
+                            if (root.active-body && self.visible && ArtifactPanelBridge.reader-target >= 0) {
+                                root.pin-ticks = 0;
+                                self.ensure-row-visible(ArtifactPanelBridge.reader-target, ScrollBehavior.instant);
+                            }
+                        }
                         visible: report-container.visible && !ArtifactPanelBridge.webview-active;
                         width: parent.width;
                         height: parent.height;
-                        for block in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "report" && !root.show-source-view && !root.show-diff-view && !ArtifactPanelBridge.webview-active ? ArtifactPanelBridge.blocks : root.empty-blocks: VerticalLayout {
+                        for block[block-index] in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "report" && !root.show-source-view && !root.show-diff-view && !ArtifactPanelBridge.webview-active ? ArtifactPanelBridge.blocks : root.empty-blocks: VerticalLayout {
                             padding-left: 16px;
                             padding-right: 16px;
                             padding-top: 6px;
@@ -693,7 +702,7 @@ export component ArtifactSidePanel inherits Rectangle {
                             Block {
                                 block: block;
                                 body-size: ChatText.body * ArtifactPanelBridge.zoom;
-                                body-color: Palette.text;
+                                body-color: block-index == ArtifactPanelBridge.reader-target ? Palette.accent : Palette.text;
                                 viewer: false;
                                 selectable: false;
                                 link-clicked(url) => { ArtifactPanelBridge.link-clicked(url); }

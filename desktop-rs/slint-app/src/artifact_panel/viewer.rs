@@ -49,6 +49,7 @@ pub(super) fn show_list(app: &App, window: &AppWindow, session: &str) {
     };
     let prior_index = window.global::<ArtifactPanelBridge>().get_current_index();
     let bridge = window.global::<ArtifactPanelBridge>();
+    super::reader::reset(&bridge);
     bridge.set_aux_tab("canvas".into());
     bridge.set_mode("list".into());
     bridge.set_tab("preview".into());
@@ -202,6 +203,7 @@ pub fn show_report(
         "REPORT".into()
     };
     let bridge = window.global::<ArtifactPanelBridge>();
+    super::reader::reset(&bridge);
     bridge.set_aux_tab("canvas".into());
     bridge.set_mode("report".into());
     bridge.set_tab("preview".into());
@@ -210,8 +212,9 @@ pub fn show_report(
     bridge.set_title(if title.is_empty() { clarp_core::tr!("Report").into() } else { title.into() });
     bridge.set_subtitle(summary.into());
     bridge.set_has_source(!raw_source.is_empty());
-    bridge.set_source_text(raw_source.into());
-    bridge.set_copy_text(raw_source.into());
+    let source = SharedString::from(raw_source);
+    bridge.set_source_text(source.clone());
+    bridge.set_copy_text(source);
     bridge.set_browser(browser);
     bridge.set_can_open_external(html || browser || !artifact_id.is_empty() || !raw_source.is_empty());
     bridge.set_read_only(is_read_only);
@@ -263,6 +266,7 @@ pub fn show_block(
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     let is_code = block.kind == "code";
     let bridge = window.global::<ArtifactPanelBridge>();
+    super::reader::reset(&bridge);
     bridge.set_aux_tab("canvas".into());
     bridge.set_wrap(true);
     bridge.set_browser(false);
@@ -376,6 +380,7 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
 fn reset_closed_panel(window: &AppWindow) {
     crate::updates_view::clear_current_report();
     let bridge = window.global::<ArtifactPanelBridge>();
+    super::reader::reset(&bridge);
     if bridge.get_open() {
         bridge.set_open(false);
     }

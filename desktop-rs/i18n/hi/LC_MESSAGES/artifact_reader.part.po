@@ -1,0 +1,11 @@
+#. Report navigation and heading search
+msgid "Contents and search"
+msgstr "विषय-सूची और खोज"
+
+#. Report navigation and heading search
+msgid "Find in report"
+msgstr "रिपोर्ट में खोजें"
+
+#. Report navigation and heading search
+msgid "No headings. Type to search."
+msgstr "कोई शीर्षक नहीं है। खोजने के लिए लिखें।"

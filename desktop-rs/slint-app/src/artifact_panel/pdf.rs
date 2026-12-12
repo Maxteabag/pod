@@ -48,6 +48,7 @@ pub fn open_pdf(app: &App, window: &AppWindow, artifact_id: &str) {
     let host_path = (url.starts_with('/') && !url.starts_with("//")).then_some(url.as_str());
 
     let bridge = window.global::<ArtifactPanelBridge>();
+    super::reader::reset(&bridge);
     bridge.set_aux_tab("canvas".into());
     bridge.set_mode("pdf".into());
     bridge.set_tab("preview".into());
@@ -189,6 +190,7 @@ pub(super) fn open_image_file(app: &App, window: &AppWindow, artifact_id: &str) 
     let cache_key = format!("{artifact_id}\0{url}");
 
     let bridge = window.global::<ArtifactPanelBridge>();
+    super::reader::reset(&bridge);
     bridge.set_aux_tab("canvas".into());
     bridge.set_mode("image".into());
     bridge.set_tab("preview".into());
