@@ -279,6 +279,9 @@ def exercise_coordination(host, stream, relay, phone, root, sender):
         assert_cursor(event, 1, 0)
         payload = relay.accepted_for(phone, "notification_id", event["notification_id"])
         check(payload["event"], "update", "note event")
+        check(payload["needs_response"], False, "ordinary note requires no answer")
+        check(payload["aps"]["interruption-level"], "active", "note priority")
+        require("sound" not in payload["aps"], "ordinary note requested a sound")
         assert_cursor(payload, 1, 0)
     finally:
         release.touch()
