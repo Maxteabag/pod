@@ -4,6 +4,26 @@ use super::*;
 use clarp_core::dashboards::{NativeDashboardHeader, NativeGroup};
 use std::collections::HashMap;
 
+/// A safe default for Save as Type. The display name keeps its original script.
+pub fn suggested_type_id(title: &str) -> String {
+    let mut slug = title
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+        .to_ascii_lowercase();
+    if slug.is_empty() {
+        return "custom-view".into();
+    }
+    // A bare word like "report" or "data" can be a built-in type.
+    // Hyphenated suggestions avoid reserving those names on the client.
+    if !slug.contains('-') || !slug.starts_with(|c: char| c.is_ascii_lowercase()) {
+        slug = format!("view-{slug}");
+    }
+    slug.truncate(64);
+    slug.trim_end_matches('-').to_owned()
+}
+
 #[derive(Default, Debug)]
 pub struct NativeState {
     pub filters: HashMap<String, String>,
@@ -457,6 +477,18 @@ mod tests {
     use super::*;
     use clarp_core::{dashboards::native_artifact, update_feeds};
     use serde_json::json;
+
+    #[test]
+    fn native_ui_saves_avoid_builtin_ids_and_invalid_title_characters() {
+        assert_eq!(suggested_type_id("Pod Labs Command"), "pod-labs-command");
+        assert_eq!(suggested_type_id("Report"), "view-report");
+        assert_eq!(suggested_type_id("Data!"), "view-data");
+        assert_eq!(suggested_type_id("3 jobs"), "view-3-jobs");
+        assert_eq!(suggested_type_id("重要な結果"), "custom-view");
+        let long = "a".repeat(63);
+        assert_eq!(suggested_type_id(&format!("{long} b")), long);
+        assert_eq!(suggested_type_id(&"a".repeat(90)).len(), 64);
+    }
 
     #[test]
     fn native_ui_tables_preserve_selection_on_value_changes_and_respect_opt_out() {

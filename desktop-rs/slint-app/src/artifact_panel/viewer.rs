@@ -162,7 +162,7 @@ pub(crate) fn open_artifact_row(app: &App, window: &AppWindow, id: &str, artifac
         let title = artifact.get("title").and_then(Value::as_str).unwrap_or_default();
         let ui = window.global::<crate::NativeBridge>();
         ui.set_type_name(title.chars().take(120).collect::<String>().into());
-        ui.set_type_id(crate::native_ui::suggested_id(title).into());
+        ui.set_type_id(clarp_presenter::dashboards::suggested_type_id(title).into());
         show_report(app, window, id, title, "", "native_ui", false, false, 0, ModelRc::default(), "");
         crate::native_ui::show(app, window);
         return;
