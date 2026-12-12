@@ -201,8 +201,7 @@ pub(super) fn run(out: String) {
                     "bound desktop layout is previewed inline as native metrics",
                 );
                 shot(&chat, "native-chat");
-                window.global::<ArtifactBridge>().invoke_open(card.id);
-                true
+                click(&format!("native-card:{}", card.id))
             }),
         ),
         (
