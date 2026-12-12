@@ -440,6 +440,11 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             payload["conversation_mode"] = serde_json::json!("agent_live_v1");
         }
         let background = matches!(job, Job::BadgeWake | Job::Read(_));
+        if row.provider != "fcm" && !background && !clarp_push::payload::fit_alert(&mut payload) {
+            failed += 1;
+            eprintln!("clarp-host: push {name}: alert routing exceeds the payload limit");
+            continue;
+        }
         let collapse_id = match job {
             Job::BadgeWake => clarp_push::BADGE_SYNC_COLLAPSE_ID.into(),
             Job::Read(read) => push::read_collapse_id(&read.session, &read.decision_id),
