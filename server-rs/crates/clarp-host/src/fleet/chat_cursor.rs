@@ -32,6 +32,8 @@ pub(crate) struct Stored {
     notice: Option<Stamp>,
     #[serde(default)]
     message_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    message_revision: Option<u64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -60,6 +62,10 @@ impl Stamp {
 impl Stored {
     pub(crate) fn source(&self) -> Option<String> {
         self.message_id.clone()
+    }
+
+    pub(crate) fn source_revision(&self) -> Option<u64> {
+        self.message_id.as_ref().and(self.message_revision)
     }
 
     pub(crate) fn opened_since(&self, order: pusher::Order) -> bool {
@@ -97,7 +103,8 @@ impl Publisher {
 
 pub(crate) struct Expected {
     pub agent_id: String,
-    pub latest: u64,
+    /// Absent only for an explicit Mark Read on this agent's notification.
+    pub latest: Option<u64>,
 }
 
 pub(crate) enum Receipt {
@@ -140,6 +147,7 @@ impl Fleet {
         id: &str,
         order: pusher::Order,
         message_id: Option<&str>,
+        message_revision: Option<u64>,
     ) -> Result<ChatCursor, Unavailable> {
         let mut cursor = self.cursor(id)?;
         cursor.latest = cursor
@@ -150,6 +158,7 @@ impl Fleet {
             cursor,
             notice: Some(Stamp::current(order)),
             message_id: message_id.filter(|id| !id.is_empty()).map(str::to_owned),
+            message_revision,
             ..self.cursors.get(id).cloned().unwrap_or_default()
         };
         let stored = serde_json::to_vec(&row).map_err(|e| Unavailable::new(e.to_string()))?;
@@ -184,11 +193,27 @@ impl Fleet {
             }
             push = None;
         } else if event["unread"] == true {
-            match self.increment(&record.agent_id, order, event["source_message_id"].as_str()) {
+            let revision = event["chat_cursor_message_revision"].as_u64();
+            match self.increment(
+                &record.agent_id,
+                order,
+                event["chat_cursor_message_id"]
+                    .as_str()
+                    .or_else(|| event["source_message_id"].as_str()),
+                revision,
+            ) {
                 Ok(cursor) => {
                     event["chat_cursor"] = json!(cursor);
                     if let Some(done) = &mut push {
                         done.extra.insert("chat_cursor".into(), json!(cursor));
+                        if let Some(revision) = revision {
+                            done.extra
+                                .insert("chat_cursor_message_revision".into(), json!(revision));
+                        }
+                        if let Some(id) = event["chat_cursor_message_id"].as_str() {
+                            done.extra
+                                .insert("chat_cursor_message_id".into(), json!(id));
+                        }
                     }
                 }
                 // A storage failure must not suppress an alert. Omit the cursor
@@ -222,15 +247,18 @@ impl Fleet {
             return Ok(Receipt::Unknown);
         };
         let record = &member.record;
-        if let Some(expected) = expected
-            && (expected.agent_id != record.agent_id
-                || self.cursor(&record.agent_id)?.latest != expected.latest)
+        if expected.is_some_and(|guard| guard.agent_id != record.agent_id) {
+            return Ok(Receipt::Changed);
+        }
+        let observed = expected.and_then(|guard| guard.latest);
+        if let Some(latest) = observed
+            && self.cursor(&record.agent_id)?.latest != latest
         {
             return Ok(Receipt::Changed);
         }
         // Several devices may automatically acknowledge the same visible
         // end. A repeat must not cover a later question or page phones twice.
-        if expected.is_some()
+        if observed.is_some()
             && let Some(row) = self.cursors.get(&record.agent_id)
             && row.cursor.latest == row.cursor.read_through
             && let Some(stamp) = &row.receipt
@@ -246,7 +274,7 @@ impl Fleet {
         // A later decision does not advance the unread counter. A guarded
         // read dismisses popups through the observed reply, never through
         // the time this HTTP request happened to reach the writer.
-        let through = if expected.is_some() {
+        let through = if observed.is_some() {
             let Some(stamp) = self
                 .cursors
                 .get(&record.agent_id)

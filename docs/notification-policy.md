@@ -146,9 +146,19 @@ clears carry no chat cursor.
 - To open the conversation without reading it, post `{"session":"oak","read":false}`
   to `/select`. This stores focus without publishing a read. A regular selection
   keeps the earlier behavior. With this feature an unread row may also include
-  `chat_cursor_message_id`. When present, require the matching message in the
-  displayed transcript. A snapshot head can still refer to an earlier turn.
+  `chat_cursor_message_id`. Require that exact message in the displayed
+  transcript. Use `source_message_id` on events and `message_id` on pushes
+  for ordinary replies. On a failure, `chat_cursor_message_id` identifies the
+  displayed failure notice. The push's `message_id` still identifies the
+  prompt to retry. When `chat_cursor_message_revision` is present, require
+  the displayed row's own revision to have reached that value. Drafts and
+  completed answers can share an ID. A newer revision of a different row
+  proves nothing about the answer. Keep this evidence with its `latest` only.
 - `POST /chat-read` with `{"session":"oak"}` still reads everything now.
+  For an explicit Mark Read action from a notification use
+  `{"session":"oak","if_agent_id":"a1"}`. This reads the entire chat only
+  while that ID still owns the session. A replacement returns HTTP 409.
+  Do not combine that parameter with the automatic pair.
   A client reading automatically at the visible end of a chat sends
   `{"session":"oak","agent_id":"a1","if_latest":7}` on a supporting Host.
   The writer checks both values before it updates anything. A stale counter or

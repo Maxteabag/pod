@@ -336,6 +336,9 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
         row["chat_cursor"] = json!(cursor.cursor);
         if let Some(source) = cursor.source() {
             row["chat_cursor_message_id"] = json!(source);
+            if let Some(revision) = cursor.source_revision() {
+                row["chat_cursor_message_revision"] = json!(revision);
+            }
         }
     }
     if let Some(until) = member.record.active_snoozed_until(at.now_ms) {
