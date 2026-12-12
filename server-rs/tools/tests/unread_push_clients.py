@@ -288,6 +288,68 @@ class PairedProcess:
         check(self.process.wait(timeout=20), 0, self.label + " peer")
 
 
+def paired_archive(binary, host, relay):
+    """The phone holds the last alert for a name after its owner has changed."""
+    from unread_push_loopback import grant
+    desktop_key, phone_key, tablet_key = [host.pair(name) for name in ("Desktop", "Phone", "Tablet")]
+    phone, tablet = Client(host.port, phone_key), Client(host.port, tablet_key)
+    target = grant(relay, "ab" * 32, 1)
+    phone.register("ab" * 32, target)
+
+    def create(name):
+        chat = host.request("/agents", {"backend": "scripted", "name": name, "session": name})
+        check(chat["session"], name, "fixture session name")
+
+    def notify(stream, name, mid):
+        notice = tablet.notice(stream, name, mid)
+        return relay.accepted_for(target, "notification_id", notice["notification_id"])
+
+    with contextlib.ExitStack() as stack:
+        for name in ("home", "other"):
+            create(name)
+        stream = stack.enter_context(contextlib.closing(Stream(tablet)))
+        targets = []
+        for name in ("snapshot", "archived", "import", "cedar"):
+            create(name)
+            alert = notify(stream, name, "earlier-" + name)
+            assert_cursor(alert, 1, 0)
+            host.request("/agent-archive", {"session": name, "archived": True})
+            row = phone.row(name)
+            require(row.get("archived_at") is not None, "archive did not commit")
+            check(row["agent_id"], alert["agent_id"], "phone alert owner")
+            targets.append([name, row["agent_id"], row["conversation_id"], alert["message_id"]])
+        home = stack.enter_context(tempfile.TemporaryDirectory())
+        desktop = PairedProcess(stack, home, "DESKTOP", [
+            binary, "--ignored", "--exact", "paired_archive_against_fixture",
+            "--nocapture", "--test-threads=1"])
+        for i, (name, owner, _, _) in enumerate(targets):
+            inputs = [[host.port, desktop_key, "home"], targets] if i == 0 else ["continue"]
+            desktop.receive(f"archive-loaded-{i}", *inputs)
+            assert_cursor(phone.row(name), 1, 0)
+            desktop.receive(f"archive-read-{i}", "show")
+            receipt = stream.wait(lambda e: e["type"] == "chat-read" and e.get("session") == name
+                                  and e.get("agent_id") == owner, "archived chat read")
+            assert_cursor(relay.accepted_read(target, receipt), 1, 1)
+            archived = phone.row(name)
+            assert_cursor(archived, 1, 1)
+            require(archived.get("archived_at") is not None, "opening restored the archive")
+            emit("archive-read", index=i, visible=1, read=1, owner_matched=True)
+        # Keep the ordinary route for deletion. The other names also name
+        # collection routes, and the client must verify them via a full list.
+        host.request("/agents/cedar", method="DELETE")
+        create("cedar")
+        replacement = notify(stream, "cedar", "replacement-cedar")
+        require(replacement["agent_id"] != targets[-1][1], "fixture did not replace the owner")
+        desktop.receive("old-owner-rejected", "continue")
+        desktop.finished()
+        assert_cursor(tablet.row("cedar"), 1, 0)
+        check(relay.check_unique(), 5, "four original phone alerts and one replacement")
+        check(sum(frame["payload"].get("kind") == "read" for _, frame in relay.accepted.events),
+              4, "one clear for each displayed archived chat")
+        emit("archive-click", guarded_reads=4, reserved_names=3, alerts=5, clears=4,
+             stale_rejections=5, replacement_unread=1)
+
+
 def paired_engine(binary, host, relay, target, keys, mobile=None):
     """Real desktop Engine, optional portable mobile core and a paired tablet."""
     tablet = Client(host.port, keys[2])

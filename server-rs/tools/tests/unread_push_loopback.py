@@ -633,7 +633,7 @@ def run_delivery(host, relay, keys, state):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--race", choices=("archive", "claims", "epochs", "helpers", "handoff", "portrait", "choices", "grouping",
+    parser.add_argument("--race", choices=("archive", "archive-click", "claims", "epochs", "helpers", "handoff", "portrait", "choices", "grouping",
                                             "actions", "covered", "exchange", "cold-card", "generations", "atomic-read",
                                             "clear-restart", "android-clear", "card-clear", "deleted-clear", "replaced-read", "pairing"),
                         help="Run one isolated dispatch regression")
@@ -668,8 +668,12 @@ def main():
         require(not (args.fcm or args.queue_restart or args.baseline), "isolated two-Host comparison only")
     if args.race:
         require(not (args.multi_host or args.fcm or args.queue_restart or args.baseline), "one race only")
+    archive_click = args.race == "archive-click"
+    if archive_click:
+        require(args.desktop and not args.mobile, "archive-click needs the paired desktop Engine")
     if args.multi_host or args.fcm or args.queue_restart or args.race:
-        require(not (args.soak_until or args.desktop or args.rounds or args.reminders or args.provider_backoff),
+        require(not (args.soak_until or (args.desktop and not archive_click) or args.rounds
+                     or args.reminders or args.provider_backoff),
                 "use one specialized fixture at a time")
     if args.soak_until is not None:
         require(not args.baseline and args.soak_until > time.time(), "soak needs a candidate and future end")
@@ -717,6 +721,10 @@ def run_once(args, binary):
                     emit("mobile-complete", distinct_alerts=relay.check_unique())
                 return
             if args.race:
+                if args.race == "archive-click":
+                    from unread_push_clients import paired_archive
+                    with launch(binary, root, owner, relay) as host:
+                        return paired_archive(args.desktop.resolve(), host, relay)
                 from unread_push_delays import (archive_recovery, epoch_retries, helper_snooze, store_recovery,
                                                 covered_refusal, cold_card, intervening_restarts, read_transaction, clear_restart, card_clear_restart)
                 from unread_push_fcm import (choice_budget, clear_restart as android_clear, deleted_clear, exchange_race,
