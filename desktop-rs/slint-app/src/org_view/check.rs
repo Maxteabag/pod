@@ -104,6 +104,9 @@ fn state_cleared(w: &AppWindow) {
     let b = w.global::<OrgBridge>();
     let c = w.global::<OrgConsole>();
     assert!(!c.get_allowed() && b.get_active_tab() == "connect");
+    assert!(
+        c.get_access_notice().is_empty() && c.get_notice().is_empty() && c.get_error().is_empty()
+    );
     assert!(b.get_created_invite_code().is_empty() && b.get_created_invite_url().is_empty());
     assert!(b.get_invite_email().is_empty() && c.get_query().is_empty());
     assert_eq!(
@@ -159,7 +162,6 @@ struct Check {
     stage: u32,
     since: Instant,
     signed_out_frame: u64,
-    disable_notice: String,
 }
 
 impl Check {
@@ -168,6 +170,24 @@ impl Check {
     }
     fn shot(&self, name: &str) {
         headless::save_frame(&format!("{}/{name}.png", self.out)).unwrap();
+    }
+    fn verify_revocation(&self, w: &AppWindow, normal: &str) {
+        let expected = if self.control.join("pending").exists()
+            || self.control.join("reload-failure").exists()
+        {
+            "Access revoked. Host shutdown is pending."
+        } else {
+            normal
+        };
+        let c = w.global::<OrgConsole>();
+        assert_eq!(c.get_access_notice(), expected);
+        assert!(c.get_notice().is_empty());
+        center(w, "org-access-notice");
+        let label = item(w, "org-access-notice")
+            .unwrap()
+            .accessible_string_property(AccessibleStringProperty::Label)
+            .unwrap();
+        assert_eq!(label, expected);
     }
     fn tick(&mut self) {
         let w = crate::window().unwrap();
@@ -180,6 +200,16 @@ impl Check {
             b.get_error_message(),
             c.get_error()
         );
+        if self.stage == 14
+            && self.control.join("reloading").exists()
+            && !self.control.join("checked-reload").exists()
+        {
+            self.verify_revocation(&w, "Member offboarded");
+            assert_eq!(c.get_people().row_count(), 0);
+            verify_busy(&c);
+            self.mark("checked-reload");
+            return;
+        }
         if c.get_loading() && self.stage != 23 || b.get_busy() {
             return;
         }
@@ -298,6 +328,7 @@ impl Check {
             9 => {
                 assert_eq!(sky().role, "Group admin");
                 assert_eq!(c.get_notice(), "Member updated");
+                assert!(c.get_access_notice().is_empty());
                 c.invoke_toggle_active("sky".into());
                 verify_warning(&c, "Disable");
                 c.invoke_confirm(true);
@@ -305,7 +336,8 @@ impl Check {
             }
             10 => {
                 assert!(!sky().active);
-                self.disable_notice = c.get_notice().to_string();
+                self.verify_revocation(&w, "Member updated");
+                self.shot("disabled");
                 assert!(item(&w, "org-offboard:sky").is_none());
                 c.invoke_offboard("sky".into());
                 assert!(c.get_question().is_empty());
@@ -315,6 +347,7 @@ impl Check {
             11 => {
                 assert!(sky().active);
                 assert_eq!(c.get_notice(), "Member updated");
+                assert!(c.get_access_notice().is_empty());
                 self.shot("filtered");
                 click(&w, "org-offboard:sky");
             }
@@ -331,17 +364,25 @@ impl Check {
                 verify_busy(&c);
             }
             14 => {
-                let pending = "Access revoked. Host shutdown is pending.";
-                let expected = if self.control.join("pending").exists() {
-                    (pending, pending)
-                } else {
-                    ("Member updated", "Member offboarded")
-                };
-                assert_eq!(
-                    (self.disable_notice.as_str(), c.get_notice().as_str()),
-                    expected,
-                    "Disable and Offboard notices after refreshing the directory"
-                );
+                if !self.control.join("retried").exists() {
+                    self.verify_revocation(&w, "Member offboarded");
+                    if self.control.join("reload-failure").exists() {
+                        assert_eq!(c.get_error(), "Could not refresh members and invitations.");
+                        assert_eq!(
+                            c.get_people().row_count() + b.get_directory_users().row_count(),
+                            0
+                        );
+                        c.invoke_offboard("sky".into());
+                        c.invoke_toggle_active("sky".into());
+                        assert!(c.get_question().is_empty());
+                        self.shot("pending-reload");
+                        self.mark("retried");
+                        click(&w, "org-retry");
+                        assert!(c.get_loading());
+                        return;
+                    }
+                }
+                assert!(c.get_error().is_empty());
                 assert!(!sky().active && sky().detail.contains("No Host assigned"));
                 assert!(
                     c.get_people()
@@ -354,6 +395,7 @@ impl Check {
             }
             15 => {
                 assert_eq!(b.get_active_tab(), "budgets");
+                assert!(c.get_access_notice().is_empty());
                 assert_eq!(c.get_usage().row_count(), 4);
                 assert_eq!(c.get_total(), "1.00 USD · 10.00 NOK");
                 for service in [
@@ -508,7 +550,6 @@ pub fn start(out: String) {
         stage: 0,
         since: Instant::now(),
         signed_out_frame: 0,
-        disable_notice: String::new(),
     };
     let timer = slint::Timer::default();
     let state = std::cell::RefCell::new(check);

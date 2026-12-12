@@ -9,7 +9,10 @@ use clarp_core::{
     org_client::{OrgConfig, OrgInviteCreated, console::*},
     tr,
 };
-use clarp_net::{org::OrgHttpClient, org_console::Failure};
+use clarp_net::{
+    org::OrgHttpClient,
+    org_console::{Failure, Revocation, RevocationReceipt},
+};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 
@@ -69,6 +72,7 @@ pub(super) fn reset(w: &AppWindow) {
     c.set_question("".into());
     c.set_confirm_label("".into());
     c.set_notice("".into());
+    c.set_access_notice("".into());
     c.set_error("".into());
     c.set_role_label("".into());
     c.set_query("".into());
@@ -125,7 +129,7 @@ enum Operation {
     Create(Invite),
     Revoke(String),
     Change(String, Change),
-    Offboard(String),
+    RevokeAccess(String, Revocation),
     Save(Target, f64, Enforcement),
 }
 
@@ -135,7 +139,7 @@ enum Reply {
     Created(OrgInviteCreated),
     Revoked(String),
     Changed(Member),
-    Offboarded(String),
+    AccessRevoked(String, Revocation, RevocationReceipt),
     Saved(Budget),
 }
 
@@ -168,9 +172,9 @@ impl Operation {
                 .await
                 .map(Reply::Created),
             Self::Change(id, change) => client.change_member(&id, change).await.map(Reply::Changed),
-            Self::Offboard(id) => {
-                client.offboard_member(&id).await?;
-                Ok(Reply::Offboarded(id))
+            Self::RevokeAccess(id, action) => {
+                let receipt = client.revoke_member_access(&id, action).await?;
+                Ok(Reply::AccessRevoked(id, action, receipt))
             }
             Self::Revoke(id) => {
                 client.revoke_invitation(&id).await?;
@@ -189,6 +193,7 @@ pub(super) fn select(w: &AppWindow) {
     c.set_question("".into());
     c.set_confirm_label("".into());
     c.set_notice("".into());
+    c.set_access_notice("".into());
     DATA.with_borrow_mut(|d| d.pending = None);
     let b = w.global::<OrgBridge>();
     match b.get_active_tab().as_str() {
@@ -219,6 +224,10 @@ fn run(w: &AppWindow, op: Operation) {
     let generation = epoch();
     c.set_loading(true);
     c.set_error("".into());
+    // Keep the revocation receipt visible during the automatic directory read.
+    if !matches!(op, Operation::Members) {
+        c.set_access_notice("".into());
+    }
     let creating = matches!(op, Operation::Create(_));
     let task = runtime.spawn(async move {
         let reply = op.execute(client, cfg).await;
@@ -252,6 +261,9 @@ fn complete(generation: u64, tab: &str, creating: bool, reply: Result<Reply, Fai
             let message = if creating {
                 // i18n: Members, invite response lost. Read the list before attempting another creation.
                 tr!("Invite unconfirmed. Reload the list before creating another.")
+            } else if !c.get_access_notice().is_empty() {
+                // i18n: Members, the access change succeeded but reloading the directory failed.
+                tr!("Could not refresh members and invitations.")
             } else {
                 // i18n: Organization, request failed. Reload only reads the latest server data.
                 tr!("Request failed. Reload to check the latest data.")
@@ -325,10 +337,18 @@ fn apply(w: &AppWindow, reply: Reply) -> bool {
             b.set_created_invite_url(created.join_url.into());
             return true;
         }
-        Reply::Offboarded(id) => {
+        Reply::AccessRevoked(id, action, receipt) => {
             invalidate_access(w, &id);
-            // i18n: Members, successful completion of offboarding
-            c.set_notice(tr!("Member offboarded").into());
+            let notice = match (action, receipt.pending_stops) {
+                // i18n: Members, access has ended but shutdown is unconfirmed. Keep Host as a product name.
+                (_, Some(1..)) => tr!("Access revoked. Host shutdown is pending."),
+                // i18n: Members, successful completion of offboarding
+                (Revocation::Offboard, _) => tr!("Member offboarded"),
+                // i18n: Members, confirmation that the account update succeeded
+                (Revocation::Disable, _) => tr!("Member updated"),
+            };
+            c.set_notice("".into());
+            c.set_access_notice(notice.into());
             return true;
         }
         Reply::Changed(member) => {

@@ -5,6 +5,7 @@ From desktop-rs on the build machine:
     python3 slint-app/tests/org_console.py target/org-check 640x520
     python3 slint-app/tests/org_console.py target/org-wide 1280x800 settled
     python3 slint-app/tests/org_console.py target/org-legacy 640x520 legacy
+    python3 slint-app/tests/org_console.py target/org-retry 640x520 reload-failure
 """
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -79,6 +80,15 @@ class Fixture:
         if path == "/v1/invites" and verb == "GET":
             if self.calls[verb, path] == 1:
                 return 503, {}
+            if self.mode == "reload-failure" and len(self.after_offboard) == 2:
+                # Keep the automatic read pending until the desktop checks its
+                # receipt and the disappearance of the old directory controls.
+                (self.scratch / "reloading").touch()
+                end = time.monotonic() + 15
+                while not (self.scratch / "checked-reload").exists():
+                    assert time.monotonic() < end
+                    time.sleep(.02)
+                return 503, {}
             if (self.scratch / "hold").exists() and key == "owner":
                 (self.scratch / "hold").unlink()
                 (self.scratch / "waiting").touch()
@@ -138,9 +148,13 @@ class Fixture:
         assert self.calls["POST", "/v1/me/host"] == 1
         assert self.calls["DELETE", "/v1/invites/fresh"] == 1
         assert self.calls["PUT", "/v1/usage/budgets"] == 2
-        assert self.calls["PATCH", "/v1/users/sky"] == 3
+        assert [body for verb, path, _, body in self.writes
+                if (verb, path) == ("PATCH", "/v1/users/sky")] == [
+                    {"role": "group_admin"}, {"active": False}, {"active": True}]
         assert self.calls["POST", "/v1/users/sky/offboard"] == 1
         assert self.after_offboard[:2] == [("GET", "/v1/users"), ("GET", "/v1/invites")]
+        if self.mode == "reload-failure":
+            assert self.after_offboard[2:4] == self.after_offboard[:2]
         assert len(self.writes) == 8 and all(w[2] == "owner" for w in self.writes)
         assert not self.users["sky"]["active"] and self.users["sky"]["role"] == "group_admin"
         assert self.budgets["sky"]["monthly_usd"] == 3.5
@@ -178,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def run(scratch, out, size, mode):
-    assert mode in ("pending", "settled", "legacy")
+    assert mode in ("pending", "settled", "legacy", "reload-failure")
     (scratch / mode).touch()
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         server.fixture = Fixture(scratch, mode)
