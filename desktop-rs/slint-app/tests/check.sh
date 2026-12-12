@@ -14,7 +14,7 @@ case $1 in codeblocks-en|codeblocks-nb|codeblocks-zh-Hans|codeblocks-hi|codebloc
 esac
 name=$1; out=$(realpath -m "${2:-slint-app/docs/checks}"); mkdir -p "$out"
 # Every artifact type and its interactions run in one long check.
-case $name in artifacts|artifact-open|scroll-jump|live|row-overlap|frame-budget) limit=300 ;; artifact-keys|scrollbar) limit=600 ;; *) limit=120 ;; esac
+case $name in web-timings|artifacts|artifact-open|scroll-jump|live|row-overlap|frame-budget) limit=300 ;; artifact-keys|scrollbar) limit=600 ;; *) limit=120 ;; esac
 # desktop reports presence, which needs an unlocked login session: its own,
 # not the machine's (a CI runner has none).
 [ "$name" = desktop ] && export CLARP_TEST_LOGIN=unlocked
@@ -145,6 +145,13 @@ fi
 # CLARP_CHECK_PROFILE=release runs the release build.
 # CLARP_CHECK_WRAP runs the app under a command (perf record ... --).
 wrap=(); [ -n "${CLARP_CHECK_WRAP:-}" ] && read -ra wrap <<< "$CLARP_CHECK_WRAP"
+# A real native child needs a parent on a display. The outer env below
+# removes both inherited displays before xvfb-run creates the private one.
+if [ "$name" = web-timings ]; then
+    export CLARP_TEST_PRIVATE_X11=1 GDK_BACKEND=x11 WINIT_UNIX_BACKEND=x11
+    export SLINT_BACKEND=winit-software XDG_SESSION_TYPE=x11
+    wrap=(xvfb-run -a --server-args="-screen 0 1280x800x24 -nolisten tcp" "${wrap[@]}")
+fi
 passes=(once); [ "$name" = startup ] && passes=(cold warm)
 # keymap saves its bindings (fonts its font) to a scratch settings file and
 # starts again (restart) to find them; the others keep settings in memory.

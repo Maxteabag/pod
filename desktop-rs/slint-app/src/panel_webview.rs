@@ -165,6 +165,26 @@ mod imp {
         static GTK_READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
 
+    // Only the private-display measurement can keep an empty child.
+    // It never receives an artifact or grant before the measured open.
+    #[cfg(feature = "e2e")]
+    thread_local! {
+        static PREPARED: RefCell<Option<LiveWebView>> = const { RefCell::new(None) };
+    }
+
+    #[cfg(feature = "e2e")]
+    pub(crate) fn prepare_test_child(window: &AppWindow) -> bool {
+        if is_alive() { return false; }
+        let bounds = PreviewBounds { x: 0.0, y: 0.0, width: 40.0, height: 40.0 };
+        if !matches!(sync(window, true, true, "about:blank", bounds, 1.0), MountOutcome::Active) {
+            return false;
+        }
+        PREPARED.with(|slot| {
+            *slot.borrow_mut() = LIVE.with(|live| live.borrow_mut().take());
+            slot.borrow().is_some()
+        })
+    }
+
     fn window_physical_bounds(window: &AppWindow, bounds: PreviewBounds) -> PhysicalBounds {
         let slint_win = window.window();
         let scale = f64::from(slint_win.scale_factor());
@@ -525,6 +545,15 @@ mod imp {
             return MountOutcome::Hidden;
         }
 
+        #[cfg(feature = "e2e")]
+        if url != "about:blank" && !is_alive() {
+            PREPARED.with(|prepared| {
+                if let Some(page) = prepared.borrow_mut().take() {
+                    LIVE.with(|live| *live.borrow_mut() = Some(page));
+                }
+            });
+        }
+
         // Update existing live WebView in place.
         let updated = LIVE.with(|l| {
             let mut slot = l.borrow_mut();
@@ -586,14 +615,14 @@ mod imp {
         let nav_allowed = allowed_url.clone();
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             window.window().with_winit_window(|w| {
-                WebViewBuilder::new()
+                let builder = WebViewBuilder::new()
                     .with_incognito(true)
                     .with_url(url)
                     .with_bounds(to_rect(phys))
                     .with_transparent(false)
                     .with_background_color((255, 255, 255, 255))
                     .with_focused(false)
-                    .with_visible(true)
+                    .with_visible(url != "about:blank")
                     .with_navigation_handler(move |target| {
                         let current = nav_allowed
                             .lock()
@@ -618,8 +647,14 @@ mod imp {
                         }
                     })
                     .with_new_window_req_handler(|_url, _features| wry::NewWindowResponse::Deny)
-                    .with_download_started_handler(|_url, _path| false)
-                    .build_as_child(w)
+                    .with_download_started_handler(|_url, _path| false);
+                #[cfg(feature = "e2e")]
+                let builder = if std::env::var("CLARP_TEST_PRIVATE_X11").as_deref() == Ok("1") {
+                    builder.with_document_title_changed_handler(crate::e2e::web_timing::on_title)
+                } else {
+                    builder
+                };
+                builder.build_as_child(w)
             })
         }));
 
@@ -638,7 +673,7 @@ mod imp {
                         allowed_url,
                         phys,
                         zoom: applied_zoom,
-                        visible: true,
+                        visible: url != "about:blank",
                         #[cfg(target_os = "linux")]
                         gtk_pump,
                     });
@@ -661,6 +696,9 @@ mod imp {
 #[cfg(not(feature = "embedded-webview"))]
 mod imp {
     use super::*;
+
+    #[cfg(feature = "e2e")]
+    pub(crate) fn prepare_test_child(_window: &AppWindow) -> bool { false }
 
     pub fn is_supported(_window: &AppWindow) -> bool {
         false
@@ -699,6 +737,9 @@ mod imp {
         }
     }
 }
+
+#[cfg(feature = "e2e")]
+pub(crate) use imp::prepare_test_child;
 
 pub use imp::{displays, is_alive, is_supported, reclaim_host_focus, set_bounds, set_zoom, sync, teardown};
 
