@@ -341,20 +341,6 @@ pub(super) fn canvas_key(window: &AppWindow, chord: &str) -> bool {
     false
 }
 
-pub(super) fn suggested_id(title: &str) -> String {
-    let mut slug = title
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join("-")
-        .to_ascii_lowercase();
-    if slug.len() < 2 || !slug.starts_with(|c: char| c.is_ascii_lowercase()) {
-        slug = format!("view-{slug}");
-    }
-    slug.truncate(64);
-    slug.trim_end_matches('-').to_owned()
-}
-
 fn answer_send(approved: bool) {
     let pending = PENDING.with_borrow_mut(Option::take);
     let Some(window) = crate::window() else {
@@ -462,7 +448,7 @@ pub fn wire(window: &AppWindow) {
         };
         let ui = window.global::<NativeBridge>();
         ui.set_type_name(artifact.title.chars().take(120).collect::<String>().into());
-        ui.set_type_id(suggested_id(&artifact.title).into());
+        ui.set_type_id(dashboards::suggested_type_id(&artifact.title).into());
         ui.set_saving(false);
     });
     bridge.on_save(|| {

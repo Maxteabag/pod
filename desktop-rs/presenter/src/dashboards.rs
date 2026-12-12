@@ -8,7 +8,7 @@ use clarp_core::dashboards::{
 use crate::ports::DashboardsDataPort;
 
 mod native;
-pub use native::{NativeState, project_with_state};
+pub use native::{NativeState, project_with_state, suggested_type_id};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DashMetricTileVm {
