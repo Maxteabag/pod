@@ -40,6 +40,9 @@ Find it in the desktop chat strip or the iOS chat menu and profile.
 A switch saves the current messages and keeps the same agent across devices.
 A saved fork carries its source link when restored. It can jump back only
 while the source agent has the original conversation open.
+Newly saved chats retain which rows were agent exchanges or automation,
+so restoring a chat keeps those rows out of independent branches. An older
+archive can lack that information.
 
 The desktop picker needs `contact_session_history` and
 `guarded_session_switch`. iOS also supports the older history API. With

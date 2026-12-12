@@ -3598,6 +3598,13 @@ and `branch_from`. This last object also appears on the new agent in
 Resolve the source on that Host, matching both agent and conversation.
 Use the exact message ID and revision for the marker or jump. A different
 row with the same ID must never receive the marker.
+With `session_history_origins` (Host 247), saved chat messages preserve the
+origin of agent exchanges and automated work. An optional `audience` of
+`"agents"` marks coordination. An agent relay can have `origin: "agent"`
+without that audience and stay visible to the user. Restoring a chat cannot turn those
+rows into user messages for a later branch. Older archives can only preserve
+the origin information they recorded.
+
 The branch origin stays with the saved conversation when switching to a
 fresh one. Restoring a fork restores its origin. A source that rotates to a
 different conversation ID cannot claim the original link. Duplicate delivery

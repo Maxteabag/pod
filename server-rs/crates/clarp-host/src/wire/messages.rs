@@ -57,7 +57,7 @@ pub(super) fn turn_end(end: &TurnEnd) -> Value {
 
 /// What a chat shows in place of the prompt of an automated turn: the prompt is the Host's
 /// or a watcher's own business.
-pub(super) fn automated_prompt(kind: &str) -> Option<&'static str> {
+pub(crate) fn automated_prompt(kind: &str) -> Option<&'static str> {
     match kind {
         "heartbeat" => Some("Automated heartbeat check"),
         "leader_tick" => Some("Automated leader check"),
@@ -85,7 +85,7 @@ fn quiet_goal_wake(row: &mut Value) {
 
 /// What a chat shows in place of an automated turn's reply that only says there was nothing
 /// to do.
-fn automated_reply(kind: &str, said: &str) -> Option<&'static str> {
+pub(crate) fn automated_reply(kind: &str, said: &str) -> Option<&'static str> {
     match kind {
         "heartbeat" if said.contains("HEARTBEAT_OK") => Some("Heartbeat check: no action needed."),
         "leader_tick" if said.contains("LEADER_NOOP") => Some("Leader check: no action needed."),
