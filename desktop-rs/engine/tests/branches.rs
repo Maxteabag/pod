@@ -70,6 +70,7 @@ fn conversation_branch_reselects_the_child_by_identity_when_the_list_changes() {
     host.control("/__control/chat-view", json!({"on":true,"branches":true}));
     let mut d = connected(&host);
     d.until("source ready", |e| e.branch_ready("rachel"));
+    let pane = d.engine.panes().active_pane_id().to_owned();
     for (row, revision, child) in [("r1", 1, "fork-2"), ("r2", 2, "fork-3")] {
         assert!(d.engine.branch_from("rachel", Some((row, revision))));
         d.until("child read", |e| {
@@ -77,22 +78,22 @@ fn conversation_branch_reselects_the_child_by_identity_when_the_list_changes() {
                 && e.conversation(child)
                     .is_some_and(|chat| !chat.rows().is_empty())
         });
-        let (links, cursor) = d.engine.branch_choices("rachel");
+        let (links, cursor) = d.engine.branch_choices(&pane, "rachel");
         assert_eq!(links[cursor].session, child);
         assert_eq!(links[cursor].branch_from.as_ref().unwrap().message_id, row);
         assert!(d.engine.follow_branch(child, "rachel", false));
     }
-    let selected = |e: &clarp_engine::Engine| {
-        let (links, index) = e.branch_choices("rachel");
+    let selected = |e: &clarp_engine::Engine, pane: &str| {
+        let (links, index) = e.branch_choices(pane, "rachel");
         links
             .get(index)
             .map(|a| a.session.clone())
             .unwrap_or_default()
     };
-    assert_eq!(selected(&d.engine), "fork-3");
-    assert!(d.engine.next_branch("rachel"));
-    assert_eq!(selected(&d.engine), "fork-2");
-    assert!(d.engine.next_branch("rachel"));
+    assert_eq!(selected(&d.engine, &pane), "fork-3");
+    assert!(d.engine.next_branch(&pane, "rachel"));
+    assert_eq!(selected(&d.engine, &pane), "fork-2");
+    assert!(d.engine.next_branch(&pane, "rachel"));
     // Temporarily remove the earlier sibling, then return it before the
     // selected child in sort order. An index would point to the wrong one.
     for (role, n) in [("helper", 1), ("agent", 2)] {
@@ -103,11 +104,29 @@ fn conversation_branch_reselects_the_child_by_identity_when_the_list_changes() {
         d.until("sibling updated", |e| {
             e.roster().branch_links("rachel").len() == n
         });
-        assert_eq!(selected(&d.engine), "fork-3");
+        assert_eq!(selected(&d.engine, &pane), "fork-3");
     }
-    assert!(d.engine.follow_branch("fork-2", "rachel", true));
-    assert_eq!(selected(&d.engine), "fork-2");
-    assert_eq!(d.engine.panes().pane_count(), 3);
+    d.engine.reconnect();
+    d.until("same Host reconnected", |e| {
+        e.branch_ready("rachel") && e.roster().branch_links("rachel").len() == 2
+    });
+    assert_eq!(selected(&d.engine, &pane), "fork-3");
+    d.engine
+        .with_panes(|tree| tree.split_active("vertical", "rachel"));
+    let second = d.engine.panes().active_pane_id().to_owned();
+    assert_ne!(second, pane);
+    assert_eq!(selected(&d.engine, &second), "fork-2");
+    assert!(d.engine.next_branch(&second, "rachel"));
+    assert_eq!(selected(&d.engine, &second), "fork-3");
+    assert!(d.engine.next_branch(&pane, "rachel"));
+    assert_eq!(selected(&d.engine, &pane), "fork-2");
+    assert_eq!(selected(&d.engine, &second), "fork-3");
+    assert!(d.engine.follow_branch("rachel", "fork-3", true));
+    assert!(d.engine.follow_branch("fork-3", "rachel", false));
+    assert_eq!(d.engine.panes().active_pane_id(), second);
+    assert_eq!(selected(&d.engine, &pane), "fork-2");
+    assert_eq!(selected(&d.engine, &second), "fork-3");
+    assert_eq!(d.engine.panes().pane_count(), 4);
     assert_eq!(host.requests("POST", "/agents/rachel/branch").len(), 2);
     assert!(host.requests("POST", "/send").is_empty());
 }

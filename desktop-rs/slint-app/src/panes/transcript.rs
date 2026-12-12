@@ -53,7 +53,7 @@ impl App {
         view.branch_detached = agent.is_some_and(|a| a.branch_from.is_some());
         if view.branches_offered {
             let source = agent.and_then(|a| a.branch_from.as_ref());
-            let (relatives, selected) = engine.branch_choices(session);
+            let (relatives, selected) = engine.branch_choices(view.id.as_str(), session);
             view.branch_index = selected as i32;
             let mut names = std::collections::HashMap::new();
             if relatives.len() > 1 {

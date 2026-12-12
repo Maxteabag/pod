@@ -178,7 +178,7 @@ pub fn wire(window: &AppWindow) {
     menu.on_next_branch(|pane| {
         if let Some(app) = crate::app() {
             let session = app.session_of(&pane);
-            app.engine.borrow_mut().next_branch(&session);
+            app.engine.borrow_mut().next_branch(&pane, &session);
             crate::pump_now(&app);
         }
     });
