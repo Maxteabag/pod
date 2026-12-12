@@ -1,0 +1,229 @@
+//! A press of Done can end PCM before semantic VAD receives any silence.
+//! Wait for provider speech evidence. Neither an arbitrary gap nor a guard
+//! timeout is authority to create a new conversation item.
+
+use super::{HashSet, Speech, Value, limits, nonempty};
+
+const SAMPLES_PER_MS: u64 = 24;
+const MIN_SAMPLES: u64 = 100 * SAMPLES_PER_MS;
+
+pub(super) enum End {
+    Wait,
+    Commit(String),
+    Ambiguous,
+}
+
+#[derive(Default)]
+enum Buffer {
+    #[default]
+    Quiet,
+    Speaking {
+        start: u64,
+    },
+    // VAD stop and explicit Done both seal the current buffer. From that
+    // point bytes and end intent belong to the following microphone input.
+    Stopped,
+    Manual(String),
+    // A second commit may describe the same tail. Require another onset.
+    AfterManual,
+    // A handoff additionally needs fresh PCM and all ordered clear receipts.
+    AfterClear,
+}
+
+// A clear can cross the automatic receipt for a Done already on the wire.
+// Keep only the correlation, never any audio or authority to start a turn.
+struct RetiredDone {
+    event: String,
+    item: String,
+}
+
+#[derive(Default)]
+pub(super) struct Boundary {
+    // Absolute PCM16 positions on this socket. Retiring an item (or
+    // clearing the buffer) advances the floor, never the provider clock.
+    sent: u64,
+    floor: u64,
+    uncertain: bool,
+    buffer: Buffer,
+    ended: bool,
+    sequence: u64,
+    retired: Option<RetiredDone>,
+    acknowledged: Option<String>,
+    clears: usize,
+    clear_ids: HashSet<String>,
+}
+
+impl Boundary {
+    pub(super) fn discard(&mut self, speech: &Speech) -> bool {
+        if self.clears >= limits::OUTSTANDING {
+            return false;
+        }
+        self.clears += 1;
+        let previous = std::mem::replace(&mut self.buffer, Buffer::AfterClear);
+        if let (Buffer::Manual(event), Speech::Listening(item)) = (previous, speech) {
+            self.retired = Some(RetiredDone {
+                event,
+                item: item.clone(),
+            });
+        }
+        self.seal();
+        true
+    }
+
+    pub(super) fn retired_commit(&mut self, item: &str) -> bool {
+        let Some(done) = self.retired.take_if(|done| done.item == item) else {
+            return false;
+        };
+        self.acknowledged = Some(done.event);
+        true
+    }
+
+    pub(super) fn cleared(&mut self, event: &Value) -> bool {
+        // The server names its event, not the client clear. Count distinct
+        // receipts in socket order, even across repeated hold/resume cycles.
+        let Some(id) = nonempty(&event["event_id"]) else {
+            return false;
+        };
+        if id.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            return false;
+        }
+        if self.clear_ids.insert(id.to_owned()) {
+            if self.clears == 0 || self.clear_ids.len() > limits::IDS {
+                return false;
+            }
+            self.clears -= 1;
+        }
+        true
+    }
+
+    pub(super) fn accepts_start(&self) -> bool {
+        self.clears == 0 && (!matches!(self.buffer, Buffer::AfterClear) || self.sent > self.floor)
+    }
+
+    pub(super) fn outstanding_clears(&self) -> std::ops::Range<usize> {
+        // Receipts are distinct and ordered. Each newly sent clear gets
+        // its own position even while earlier ones remain outstanding.
+        let first = self.clear_ids.len();
+        first..first + self.clears
+    }
+
+    pub(super) fn awaiting_commit(&self) -> bool {
+        matches!(self.buffer, Buffer::Stopped | Buffer::Manual(_))
+    }
+
+    pub(super) fn pcm(&mut self, audio: &str) {
+        // The phone decoder has validated PCM16. Count base64 data symbols,
+        // ignoring optional whitespace and padding. Do not copy the audio.
+        let symbols = audio
+            .bytes()
+            .filter(|b| b.is_ascii_alphanumeric() || matches!(*b, b'+' | b'/'))
+            .count();
+        let samples = (symbols as u64) * 3 / 8;
+        self.sent = self.sent.saturating_add(samples);
+        self.ended = false;
+    }
+
+    fn seal(&mut self) {
+        self.floor = self.sent;
+        self.uncertain = false;
+        self.ended = false;
+    }
+
+    fn position(&self, ms: &Value) -> Option<u64> {
+        let samples = ms.as_u64()?.checked_mul(SAMPLES_PER_MS)?;
+        (samples <= self.sent).then_some(samples)
+    }
+
+    pub(super) fn started(&mut self, event: &Value) -> bool {
+        // A second start without a stop cannot borrow the first buffer.
+        // Prefix padding can move a start back, never reopen sealed PCM.
+        if matches!(self.buffer, Buffer::Speaking { .. }) {
+            self.uncertain |= self.sent > self.floor;
+            self.floor = self.sent;
+        }
+        // Check stop order against the onset. The 100 ms threshold
+        // applies to the pending buffer, including any leading silence.
+        let start = match event.get("audio_start_ms") {
+            None => self.floor,
+            Some(ms) => self.position(ms).unwrap_or_else(|| {
+                self.uncertain = true;
+                self.floor = self.sent;
+                self.sent
+            }),
+        };
+        self.buffer = Buffer::Speaking { start };
+        std::mem::take(&mut self.ended)
+    }
+
+    pub(super) fn stopped(&mut self, event: &Value) {
+        // Neither duplicate stops nor a late stop after Done seal twice.
+        let Buffer::Speaking { start } = self.buffer else {
+            return;
+        };
+        self.buffer = Buffer::Stopped;
+        // A's stop may arrive after the phone already sent B. Retire
+        // only through the provider boundary. If it cannot be placed,
+        // only later packets can prove enough PCM for a manual commit.
+        let end = self
+            .position(&event["audio_end_ms"])
+            .filter(|&at| at > self.floor && at > start);
+        self.uncertain = end.is_none() && (self.uncertain || self.sent > self.floor);
+        self.floor = end.unwrap_or(self.sent);
+        self.ended = false;
+    }
+
+    pub(super) fn unannounced_tail(&self) -> bool {
+        matches!(self.buffer, Buffer::AfterManual | Buffer::AfterClear)
+    }
+
+    pub(super) fn pending(&self) -> bool {
+        matches!(self.buffer, Buffer::Manual(_))
+    }
+
+    pub(super) fn finish(&mut self) -> End {
+        if !matches!(self.buffer, Buffer::Speaking { .. }) {
+            self.ended = self.uncertain || self.sent - self.floor >= MIN_SAMPLES;
+            return End::Wait;
+        }
+        if self.sent - self.floor < MIN_SAMPLES {
+            return if self.uncertain {
+                End::Ambiguous
+            } else {
+                End::Wait
+            };
+        }
+        self.sequence += 1;
+        let id = format!("oracle-done-{}", self.sequence);
+        self.buffer = Buffer::Manual(id.clone());
+        self.seal();
+        End::Commit(id)
+    }
+
+    pub(super) fn committed(&mut self) {
+        match std::mem::take(&mut self.buffer) {
+            Buffer::Manual(id) => {
+                // A newer manual receipt ends the previous exception.
+                self.retired = None;
+                self.acknowledged = Some(id);
+                self.buffer = Buffer::AfterManual;
+            }
+            Buffer::Stopped => {}
+            _ => self.seal(),
+        }
+    }
+
+    pub(super) fn redundant(&mut self, error: &Value) -> bool {
+        // An automatic commit can cross Done on the wire. Only ignore an
+        // empty-buffer error for the specific already acknowledged request.
+        if error["code"] == "input_audio_buffer_commit_empty"
+            && self
+                .acknowledged
+                .as_deref()
+                .is_some_and(|id| error["event_id"] == id)
+        {
+            self.acknowledged = None;
+            return true;
+        }
+        false
+    }
+}

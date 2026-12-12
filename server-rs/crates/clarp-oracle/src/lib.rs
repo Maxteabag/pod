@@ -7,6 +7,7 @@
 pub mod config;
 pub mod context;
 pub mod elevenlabs;
+pub mod realtime;
 pub mod session;
 pub mod voice;
 
