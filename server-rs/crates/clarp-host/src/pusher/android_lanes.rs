@@ -9,6 +9,7 @@ use tokio::sync::oneshot;
 struct Pending {
     job: Job,
     rows: Vec<(String, String)>,
+    ticket: Option<super::retry::Ticket>,
     rang: Rang,
     told: Option<oneshot::Sender<Rang>>,
 }
@@ -58,7 +59,7 @@ impl Lanes {
         &mut self,
         works: Arc<Works>,
         job: Job,
-        rows: Vec<(String, String)>,
+        targets: (Vec<(String, String)>, Option<super::retry::Ticket>),
         rang: Rang,
         told: Option<oneshot::Sender<Rang>>,
         timers: &std::sync::mpsc::Sender<super::Dispatch>,
@@ -80,7 +81,8 @@ impl Lanes {
         let mut queue = held.lock().unwrap_or_else(|e| e.into_inner());
         let pending = Pending {
             job,
-            rows,
+            rows: targets.0,
+            ticket: targets.1,
             rang,
             told,
         };
@@ -95,7 +97,11 @@ impl Lanes {
         std::thread::spawn(move || {
             let mut next = pending;
             loop {
-                let count = deliver(&works, &next.job, Targets::Android(&next.rows, &timers));
+                let count = deliver(
+                    &works,
+                    &next.job,
+                    Targets::Android(&next.rows, &timers, next.ticket.as_ref()),
+                );
                 next.finish(count);
                 let mut lane = held.lock().unwrap_or_else(|e| e.into_inner());
                 lane.prune();

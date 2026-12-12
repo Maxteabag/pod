@@ -421,7 +421,7 @@ impl Waiting {
                                     .map(|row| (row.token.clone(), row.principal.clone()))
                                     .collect();
                                 if !rows.is_empty() && works.android.configured() {
-                                    lanes.submit(works.clone(), job, rows, Rang::default(), None, &escalations);
+                                    lanes.submit(works.clone(), job, (rows, Some(ticket)), Rang::default(), None, &escalations);
                                 }
                             } else {
                                 deliver(&works, &job, Targets::Apple(&escalations, Some(&ticket)));
@@ -507,7 +507,7 @@ impl Waiting {
                         count.enabled |= fcm;
                         rang.alert = Some(count);
                         if !android.is_empty() && fcm {
-                            lanes.submit(works.clone(), job, android, rang, told, &escalations);
+                            lanes.submit(works.clone(), job, (android, None), rang, told, &escalations);
                             continue;
                         }
                     }

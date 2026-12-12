@@ -75,6 +75,12 @@ impl Ticket {
     }
 }
 
+pub(super) fn ordered(job: &Job) -> bool {
+    matches!(job, Job::Read(_) | Job::Request(_))
+        || matches!(job, Job::Turn(done, _) if matches!(done.event,
+            Event::Reply | Event::Failed | Event::NeedsYou | Event::Update))
+}
+
 pub(super) fn relevant(job: &Job, reads: &Reads, works: &Works) -> bool {
     match job {
         Job::Turn(done, _) => !reads.opened_since(&done.session, done.order),
@@ -94,6 +100,16 @@ fn delay(attempt: u32, minimum: Duration) -> Option<Duration> {
         .then(|| Duration::from_millis(clarp_push::retry_backoff_ms(attempt)).max(minimum))
 }
 
+/// Spread retries across devices. The first FCM retry has a ten-second
+/// minimum. A longer provider or quota window always wins.
+fn android_delay(attempt: u32, minimum: Duration, token: &str) -> Option<Duration> {
+    use sha2::{Digest, Sha256};
+    let window = delay(attempt, Duration::ZERO)? * 10;
+    let salt = Sha256::digest(token.as_bytes());
+    let spread = window / 5 * u32::from(salt[attempt as usize]) / 255;
+    Some(minimum.max(window).saturating_add(spread))
+}
+
 pub(super) fn schedule(
     jobs: &mpsc::Sender<Dispatch>,
     previous: Option<&Ticket>,
@@ -103,7 +119,12 @@ pub(super) fn schedule(
     minimum: Duration,
 ) -> bool {
     let attempt = previous.map_or(0, |ticket| ticket.attempt);
-    let Some(delay) = delay(attempt, minimum) else {
+    let wait = if row.provider == "fcm" {
+        android_delay(attempt, minimum, &row.token)
+    } else {
+        delay(attempt, minimum)
+    };
+    let Some(delay) = wait else {
         return false;
     };
     let Some(due) = tokio::time::Instant::now().checked_add(delay) else {
@@ -122,14 +143,7 @@ pub(super) fn schedule(
         }
         // The account keeper and Live Activities already have their own
         // retry and accounting policies. A ring is tied to its live call.
-        Job::Turn(done, _)
-            if matches!(
-                done.event,
-                Event::Reply | Event::Failed | Event::NeedsYou | Event::Update
-            ) =>
-        {
-            Job::Turn(done.clone(), None)
-        }
+        Job::Turn(done, _) if ordered(job) => Job::Turn(done.clone(), None),
         Job::Read(read) => Job::Read(read.clone()),
         _ => return false,
     };
@@ -199,7 +213,14 @@ mod tests {
         for (attempt, wait) in [1, 2, 4, 8, 16, 32].into_iter().enumerate() {
             assert_eq!(delay(attempt as u32, Duration::ZERO), Some(seconds(wait)));
             assert_eq!(delay(attempt as u32, seconds(900)), Some(seconds(900)));
+            let actual = android_delay(attempt as u32, Duration::ZERO, "fixture");
+            assert!(actual.is_some_and(|d| (seconds(10 * wait)..=seconds(12 * wait)).contains(&d)));
+            assert!(
+                android_delay(attempt as u32, seconds(3601), "fixture")
+                    .is_some_and(|d| d >= seconds(3601))
+            );
         }
         assert_eq!(delay(6, Duration::ZERO), None);
+        assert_eq!(android_delay(6, Duration::ZERO, "fixture"), None);
     }
 }
