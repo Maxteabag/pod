@@ -253,19 +253,57 @@ budgets:
         self.assertNotIn("<owner>", report)
         self.assertNotIn(self.env["POD_ORG_TOKEN"], report)
 
-    def test_public_configuration_credential_matches_are_never_exported(self):
+    def test_saved_plan_rejects_newly_available_fixes_without_writing(self):
         config = {"schema": "pod.apply/1", "compliance": {"frameworks": ["iso_27001"]},
-                  "groups": [{"slug": self.marker, "name": "Group"}],
+                  "mcps": [{"id": "tools", "name": "Gateway", "scope": "org",
+                            "url": "https://tool.example.org", "auth_mode": "none",
+                            "allowed_tools": ["write"]}]}
+        self.file.write_text(json.dumps(config))
+        self.ctl("apply", "-f", self.file)
+        before = self.proxy.writes
+        token = self.root / "gateway-token"
+        token.chmod(0o644)
+        cmd = ("compliance", "apply-fixes")
+        hidden = self.ctl(*cmd, "--dry-run")
+        self.assertEqual(hidden["operations"], [])
+        saved = self.root / "preview.json"
+        saved.write_text(json.dumps(hidden))
+        token.chmod(0o600)
+        current = self.ctl(*cmd, "--dry-run")
+        self.assertEqual(len(current["operations"]), 1)
+        self.assertEqual(hidden["etag"], current["etag"])
+        self.assertEqual(self.ctl(*cmd, "--apply", "--plan", saved, ok=False)["error"], "stale_plan")
+        self.assertEqual(self.ctl(*cmd, "--apply", "--etag", hidden["etag"], ok=False)["error"],
+                         "bulk_revision_requires_plan")
+        self.assertEqual(self.proxy.writes, before)
+        saved.write_text(json.dumps(current))
+        self.assertTrue(self.ctl(*cmd, "--apply", "--plan", saved)["operations"][0]["verified"])
+        self.assertEqual(self.ctl(*cmd, "--apply", "--plan", saved, ok=False)["error"], "stale_plan")
+        self.assertEqual(self.proxy.writes, before + 1)
+
+    def test_public_configuration_credential_matches_are_never_exported(self):
+        config = {"schema": "pod.apply/1", "compliance": {"frameworks": ["iso_27001"],
+                  "custom_rules": {"require_atomic_budget": True}},
+                  "groups": [{"slug": self.marker, "name": "Group"}, {"slug": "safe", "name": "Safe"}],
+                  "budgets": [{"group_slug": slug, "monthly_usd": 1, "enforcement": "soft"}
+                              for slug in (self.marker, "safe")],
                   "mcps": [{"id": self.marker, "name": "Gateway", "scope": "org",
                             "url": "https://tool.example.org", "auth_mode": "none",
                             "allowed_tools": ["send"], "requires_approval_tools": [self.marker]}]}
         self.file.write_text(json.dumps(config))
         self.ctl("apply", "-f", self.file)
+        self.api("managed-hosts", {"id": self.marker, "host_name": "host",
+                                  "host_url": "https://fixture.invalid"}, self.env["POD_ORG_TOKEN"])
+        self.assertNotIn(self.marker, json.dumps(self.ctl("compliance-snapshot")))
         for op in ("status", "audit"):
             report = self.ctl("compliance", op)
             self.assertNotIn(self.marker, json.dumps(report))
             data = report.get("payload", report)
-            self.assertEqual(data["credential_scan"]["matches"], 2)
+            self.assertEqual(data["credential_scan"]["matches"], 3)
+            groups = [d for d in data["diagnostics"] if d["setting_key"].startswith("budgets.group.")]
+            self.assertEqual(len(groups), 2)
+            self.assertEqual([d["current_value"]["group_slug"] for d in groups if d["remediation_action"]],
+                             ["safe"])
             hidden = [d for d in data["diagnostics"] if d["setting_key"].startswith("redacted.")]
             self.assertGreaterEqual(len(hidden), 2)
             self.assertTrue(all(d["remediation_action"] is None for d in hidden))

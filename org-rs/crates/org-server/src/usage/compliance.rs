@@ -244,7 +244,9 @@ async fn remediate(
     headers: HeaderMap,
     Json(Object(body)): Json<Object<Remediation>>,
 ) -> Result<Json<Value>, ApiError> {
-    let keys = if body.setting_key.starts_with("mcps.") {
+    let keys = if body.setting_key.starts_with("mcps.")
+        || body.setting_key.starts_with("budgets.group.")
+    {
         let checked = state.clone();
         let auth = Bearer(bearer.0.clone());
         blocking(move || {

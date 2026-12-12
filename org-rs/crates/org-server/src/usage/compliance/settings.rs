@@ -111,7 +111,8 @@ fn identities(
          (SELECT count(*) FROM devices WHERE user_id=u.id AND revoked=0) +
          (SELECT count(*) FROM tokens WHERE user_id=u.id AND revoked=0 AND expires_at>?1) +
          (SELECT count(*) FROM raw_model_grants WHERE user_id=u.id) +
-         (SELECT count(*) FROM managed_hosts WHERE user_id=u.id AND disabled=0)
+         (SELECT count(*) FROM managed_hosts WHERE user_id=u.id AND disabled=0
+          AND org_id=(SELECT value FROM org_meta WHERE key='org_id'))
          FROM users u WHERE u.active=0 ORDER BY u.id",
     )?;
     let mut rows = stmt.query([now])?;
@@ -128,7 +129,8 @@ fn identities(
         ));
     }
     let pending: i64 = conn.query_row(
-        "SELECT count(*) FROM host_jobs WHERE phase='stopping'",
+        "SELECT count(*) FROM host_jobs WHERE phase='stopping'
+         AND org_id=(SELECT value FROM org_meta WHERE key='org_id')",
         [],
         |r| r.get(0),
     )?;
@@ -337,8 +339,10 @@ fn policies(
             );
         }
     }
-    let mut stmt =
-        conn.prepare("SELECT id,host_url FROM managed_hosts WHERE disabled=0 ORDER BY id")?;
+    let mut stmt = conn.prepare(
+        "SELECT id,host_url FROM managed_hosts WHERE disabled=0
+         AND org_id=(SELECT value FROM org_meta WHERE key='org_id') ORDER BY id",
+    )?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let id: String = row.get(0)?;
@@ -457,8 +461,9 @@ fn budgets(
     let month = crate::usage::budgets::month(conn, now)?;
     let mut stmt = conn.prepare(
         "SELECT b.user_id,b.group_id,b.enforcement,b.monthly_usd_micros,
-                coalesce(s.spent_usd_micros,0)
-         FROM usage_budgets b LEFT JOIN usage_monthly_spend s
+                coalesce(s.spent_usd_micros,0),g.slug
+         FROM usage_budgets b LEFT JOIN groups g ON g.id=b.group_id
+         LEFT JOIN usage_monthly_spend s
          ON s.month=?1 AND s.kind=CASE WHEN b.user_id IS NULL THEN 'group' ELSE 'user' END
          AND s.target_id=coalesce(b.user_id,b.group_id)
          ORDER BY b.user_id,b.group_id",
@@ -470,6 +475,7 @@ fn budgets(
         let mode: String = row.get(2)?;
         let cap: i64 = row.get(3)?;
         let spent: i64 = row.get(4)?;
+        let slug: Option<String> = row.get(5)?;
         let exhausted = spent >= cap;
         let target = if let Some(id) = &user {
             format!("user.{id}")
@@ -479,7 +485,7 @@ fn budgets(
         let mut finding = Finding::technical(
             format!("budgets.{target}.enforcement"),
             json!({"enforcement":mode,"monthly_usd_micros":cap,"spent_usd_micros":spent,
-                "exhausted":exhausted}),
+                "exhausted":exhausted,"group_slug":slug}),
             json!({"enforcement":"hard"}),
             Some(mode == "hard"),
             refs,

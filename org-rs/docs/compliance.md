@@ -20,8 +20,9 @@ Use a signed-in administrator's device token, as described in
 ```sh
 scripts/pod-ctl compliance status --json
 scripts/pod-ctl compliance frameworks set eu_ai_act,gdpr,iso_27001,iso_42001
-scripts/pod-ctl compliance apply-fixes --dry-run
-scripts/pod-ctl compliance apply-fixes --apply
+scripts/pod-ctl compliance apply-fixes --dry-run > preview.json
+cat preview.json
+scripts/pod-ctl compliance apply-fixes --apply --plan preview.json
 scripts/pod-ctl compliance status --json
 ```
 
@@ -145,9 +146,14 @@ scripts/pod-ctl compliance attest attestations.custom.supplier_review \
   --etag "$quoted_etag" --owner "$review_owner" --reviewed-at-ms "$reviewed_ms" --expires-at-ms "$expires_ms"
 ```
 
-Preview before applying. Use `--setting-key KEY` to limit a preview or
-application to one offered change. Pass `--etag "$quoted_etag"` from the
-preview to reject a changed configuration. The CLI can enable managed routing when a secure
+A saved preview binds the organization, configuration revision, exact
+actions and displayed values. The CLI stops before writing if they have
+changed, including a change in monthly spend. A bare `--apply` authorizes
+all actions available at execution time. Use `--setting-key KEY` to limit a
+preview or application to one setting. Pass `--etag "$quoted_etag"` with
+that key to require the same configuration. Bulk application with an
+explicit revision requires a saved preview because the available actions
+can change without a configuration write. The CLI can enable managed routing when a secure
 gateway and default tier exist and there are no individual grants,
 turn off unrestricted model selection,
 require local transcription (also blocks remote speech synthesis and
