@@ -18,8 +18,10 @@ pub struct NativeCanvas {
     pub scope: String,
     pub artifact: Option<NativeArtifact>,
     pub org_connected: bool,
+    can_publish: bool,
     pub saved_type: String,
     saved_digest: String,
+    requested_type: String,
     pub host_name: String,
     pub message: String,
     pub error: String,
@@ -28,6 +30,10 @@ pub struct NativeCanvas {
     types: String,
     write: String,
     again: bool,
+}
+
+fn portable_digest(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 impl NativeCanvas {
@@ -52,7 +58,7 @@ impl NativeCanvas {
     }
 
     pub fn shareable_type(&self) -> &str {
-        if !self.org_connected || self.digest().is_empty() {
+        if !self.org_connected || !self.can_publish || !portable_digest(self.digest()) {
             return "";
         }
         if !self.saved_type.is_empty() {
@@ -98,8 +104,10 @@ impl Engine {
             if c.busy() {
                 c.error = tr!("Connection interrupted. Check the result before retrying.");
                 c.write.clear();
+                c.requested_type.clear();
             }
             c.org_connected = false;
+            c.can_publish = false;
             c.types = request("types");
             self.api
                 .get(&c.types, "/artifact-types", &[("capabilities", "1")]);
@@ -177,12 +185,14 @@ impl Engine {
             },
             saved_type: String::new(),
             saved_digest: String::new(),
+            requested_type: String::new(),
             host_name: if owner.server_name.is_empty() {
                 owner.base_url.clone()
             } else {
                 owner.server_name.clone()
             },
             org_connected: false,
+            can_publish: false,
             message: String::new(),
             error: String::new(),
             read_error: String::new(),
@@ -335,6 +345,7 @@ impl Engine {
                 if type_id.trim().is_empty() || name.trim().is_empty() || c.artifact.is_none() {
                     return;
                 }
+                c.requested_type = type_id.trim().to_owned();
                 (
                     "promote",
                     format!("{}/promote-type", c.path()),
@@ -374,15 +385,20 @@ impl Engine {
         };
         if c.types == tag {
             c.types.clear();
-            c.org_connected = result
-                .ok()
-                .and_then(|o| o.get("can_publish").or_else(|| o.get("org_connected")))
-                .and_then(Value::as_bool)
-                == Some(true);
+            let granted = |field: &str| {
+                result
+                    .ok()
+                    .and_then(|o| o.get(field))
+                    .and_then(Value::as_bool)
+                    == Some(true)
+            };
+            c.org_connected = granted("org_connected");
+            c.can_publish = granted("can_publish");
             self.changes.push(Change::Updates);
             return true;
         }
         let reading = c.read == tag;
+        let mut requested_type = String::new();
         let mut reload = false;
         let mut generate = false;
         if reading {
@@ -390,6 +406,7 @@ impl Engine {
             reload = std::mem::take(&mut c.again);
         } else if c.write == tag {
             c.write.clear();
+            requested_type = std::mem::take(&mut c.requested_type);
         } else {
             return true;
         }
@@ -414,21 +431,22 @@ impl Engine {
                 }
             }
             Ok(obj) if tag.starts_with("native-ui:promote:") => {
-                if let Some(id) = obj
-                    .get("type_id")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
+                let digest = json::string(obj, "portable_digest");
+                if !requested_type.is_empty()
+                    && obj.get("type_id").and_then(Value::as_str) == Some(requested_type.as_str())
+                    && portable_digest(&digest)
                 {
-                    c.saved_type = id.to_owned();
-                    c.saved_digest = json::string(obj, "portable_digest");
-                    c.message = tr!("Saved type {}", id);
+                    c.message = tr!("Saved type {}", requested_type);
+                    c.saved_type = requested_type;
+                    c.saved_digest = digest;
                 } else {
-                    c.error = tr!("Missing saved type ID");
+                    c.error = tr!("Could not verify the saved type");
                 }
             }
             Ok(obj) if tag.starts_with("native-ui:share:") => {
                 if obj.get("verified").and_then(Value::as_bool) != Some(true)
                     || obj.get("type_id").and_then(Value::as_str) != Some(c.shareable_type())
+                    || obj.get("portable_digest").and_then(Value::as_str) != Some(c.digest())
                 {
                     c.error = tr!("Sharing failed");
                 } else {
@@ -625,21 +643,61 @@ mod tests {
         let mut item = row("a", 1);
         item["payload"]["source"] = json!("org");
         item["payload"]["type_id"] = json!("board");
-        item["payload"]["portable_digest"] = json!("remote");
+        item["payload"]["portable_digest"] = json!("a".repeat(64));
+        let allowed = json!({"org_connected":true,"can_publish":true});
         e.open_native_canvas(&item);
         let t = e.native_canvas().unwrap().types.clone();
-        e.panels_json(&t, json!({"org_connected":true}).as_object().unwrap());
+        e.panels_json(&t, allowed.as_object().unwrap());
         assert!(e.native_canvas().unwrap().shareable_type().is_empty());
         item["payload"]["source"] = json!("local");
+        for flags in [
+            json!({"org_connected":true}),
+            json!({"org_connected":false,"can_publish":true}),
+            json!({"org_connected":true,"can_publish":false}),
+        ] {
+            e.open_native_canvas(&item);
+            let t = e.native_canvas().unwrap().types.clone();
+            e.panels_json(&t, flags.as_object().unwrap());
+            assert!(e.native_canvas().unwrap().shareable_type().is_empty());
+        }
         e.open_native_canvas(&item);
+        let t = e.native_canvas().unwrap().types.clone();
+        e.panels_json(&t, allowed.as_object().unwrap());
+        assert_eq!(e.native_canvas().unwrap().shareable_type(), "board");
+        e.native_command(NativeCommand::Share);
+        let share = e.native_canvas().unwrap().write.clone();
+        let wrong = json!({"verified":true,"type_id":"board","portable_digest":"b".repeat(64)});
+        e.panels_json(&share, wrong.as_object().unwrap());
+        assert!(!e.native_canvas().unwrap().error.is_empty());
+        assert!(e.native_canvas().unwrap().message.is_empty());
+    }
+
+    #[test]
+    fn native_ui_promotion_receipt_must_match_the_requested_type() {
+        let mut e = engine();
+        e.open_native_canvas(&row("a", 1));
         let t = e.native_canvas().unwrap().types.clone();
         e.panels_json(
             &t,
-            json!({"org_connected":true,"can_publish":false})
+            json!({"org_connected":true,"can_publish":true})
                 .as_object()
                 .unwrap(),
         );
-        assert!(e.native_canvas().unwrap().shareable_type().is_empty());
+        for mismatch in [
+            json!({"type_id":"other","portable_digest":"a".repeat(64)}),
+            json!({"type_id":"board","portable_digest":"short"}),
+            json!({"type_id":"board"}),
+        ] {
+            e.native_command(NativeCommand::Promote {
+                type_id: "board".into(),
+                name: "Board".into(),
+            });
+            let save = e.native_canvas().unwrap().write.clone();
+            e.panels_json(&save, mismatch.as_object().unwrap());
+            let c = e.native_canvas().unwrap();
+            assert!(c.shareable_type().is_empty() && c.saved_type.is_empty());
+            assert!(!c.error.is_empty() && c.message.is_empty());
+        }
     }
 
     #[test]
@@ -772,14 +830,19 @@ mod tests {
         let save = e.native_canvas().unwrap().write.clone();
         e.panels_json(
             &save,
-            json!({"type_id":"board","portable_digest":"abc"})
+            json!({"type_id":"board","portable_digest":"ab".repeat(32)})
                 .as_object()
                 .unwrap(),
         );
         e.native_command(NativeCommand::Share);
         assert!(!e.native_canvas().unwrap().busy());
         let types = e.native_canvas().unwrap().types.clone();
-        e.panels_json(&types, json!({"org_connected":true}).as_object().unwrap());
+        e.panels_json(
+            &types,
+            json!({"org_connected":true,"can_publish":true})
+                .as_object()
+                .unwrap(),
+        );
         assert_eq!(e.native_canvas().unwrap().shareable_type(), "board");
         e.native_command(NativeCommand::Share);
         assert!(e.native_canvas().unwrap().busy());

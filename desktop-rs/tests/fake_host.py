@@ -1972,7 +1972,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/intentions":
             return self.reply(200, {"items": [], "uncaptured_activity": [], "updated_at": 1})
         if url.path == "/artifact-types":
-            return self.reply(200, {"artifact_types": [], "org_connected": native_ui["org_connected"]})
+            return self.reply(200, {"artifact_types": [], "org_connected": native_ui["org_connected"], "can_publish": native_ui["org_connected"]})
         if native_ui["enabled"] and url.path in ("/dashboards", "/dashboards/health"):
             dashboard = {"id": "health", "kind": "native", "title": "Service health", "has_action_command": True}
             if url.path == "/dashboards":
@@ -3197,9 +3197,9 @@ class Handler(BaseHTTPRequestHandler):
                 found.update(native_item(found["session"], found["revision"] + 1))
                 return self.reply(200, {"artifact": found})
         if url.path == "/artifacts/native-health/promote-type":
-            return self.reply(200, {"type_id": body["type_id"], "portable_digest":"node-template", "spec": {"schema": "pod_ui_v1"}})
+            return self.reply(200, {"type_id": body["type_id"], "portable_digest": "01" * 32, "spec": {"schema": "pod_ui_v1"}})
         if url.path == "/artifact-types/node-watch/share":
-            return self.reply(200, {"type_id": "node-watch", "verified": True})
+            return self.reply(200, {"type_id": "node-watch", "verified": True, "portable_digest": "01" * 32})
         if url.path.startswith("/artifacts/") and url.path.endswith("/events"):
             failure = failures.get(url.path)
             if failure and failure[1] > 0:

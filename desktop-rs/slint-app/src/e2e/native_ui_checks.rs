@@ -360,7 +360,7 @@ pub(super) fn run(out: String) {
                 }
                 check(
                     posts(SHARE).len() == 1
-                        && posts(SHARE)[0]["body"] == json!({"expected_digest":"node-template"}),
+                        && posts(SHARE)[0]["body"] == json!({"expected_digest":"01".repeat(32)}),
                     "only the saved type, via the Host",
                 );
                 w.global::<ArtifactPanelBridge>().invoke_close();
