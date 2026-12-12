@@ -59,10 +59,7 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
         CardAction::Download(row, kind) => download(app, &row, kind),
         CardAction::Directory(row) => open_directory(app, &row),
         CardAction::Link(url) => crate::open_link(&url),
-        CardAction::Audio(url) => match host_path(&url) {
-            Some(path) => crate::platform::audio::with(|audio| audio.toggle_media(id, &path)),
-            None => eprintln!("clarp-slint: not playing {url}: only the Host's media plays"),
-        },
+        CardAction::Audio => media::quick(app, id, window.get_surface() == "artifacts"),
         CardAction::Select => {}
     }
     app.refresh(&[Change::Updates]);
@@ -79,7 +76,7 @@ enum CardAction {
     Download(Value, &'static str),
     Directory(Value),
     Link(String),
-    Audio(String),
+    Audio,
     Select,
 }
 
@@ -94,7 +91,7 @@ fn card_action(row: std::borrow::Cow<'_, Value>, embedded: bool) -> CardAction {
         "file" => Download(row.into_owned(), "file"),
         "directory" => Directory(row.into_owned()),
         "workflow_run" => Link(text(&row, "run_url")),
-        "audio" => Audio(text(&row, "url")),
+        "audio" => Audio,
         "plan" if clarp_core::artifact_summary::plan_marker(&row).is_some() => Report,
         "plan" | "code_change" | "data" | "release" if clarp_presenter::artifacts::has_artifact_detail(&row) => Report,
         _ if row.as_object().is_some_and(clarp_core::text::artifact_is_viewable_report) => Report,
@@ -373,6 +370,8 @@ fn await_whole(app: &App, id: &str, then: Then) {
 
 pub fn settle_hydration(app: &App) {
     use clarp_engine::Hydration;
+    // This boundary sees both Host changes and replacements in Updates.
+    crate::playback::reconcile_card(app);
     let Some(pending) = AWAITING.with(|a| a.borrow().clone()) else { return; };
     if !pending.current(&app.engine.borrow()) {
         cancel_pending_open(app);

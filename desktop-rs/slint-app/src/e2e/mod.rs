@@ -51,6 +51,7 @@ mod reader_timing;
 mod media_timing;
 pub(crate) mod web_timing;
 mod reader_checks;
+mod card_playback;
 mod playback_floating;
 pub(crate) mod playback_timing;
 // ---- message search and @-mentions
@@ -637,6 +638,7 @@ pub fn start_check(name: &str, out: String) {
         "media-timings" => media_timing::run(out),
         "web-timings" => web_timing::run(),
         "playback" => playback_checks::playback_check(out, false),
+        "card-playback" => card_playback::run(out),
         "playback-floating" => playback_floating::run(out),
         "reader-navigation" => reader_checks::run(out),
         "playback-timings" => playback_timing::run(),
