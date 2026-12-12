@@ -324,7 +324,6 @@ impl ApiClient {
     }
 
     pub fn set_endpoint(&self, base: Url, token: &str) {
-        self.generation.fetch_add(1, Ordering::SeqCst);
         let normalized = normalize_base(base);
         let auth_header = (!token.is_empty())
             .then(|| HeaderValue::from_str(&format!("Bearer {token}")).ok())
@@ -334,6 +333,8 @@ impl ApiClient {
             let same = endpoint.base.as_ref() == Some(&normalized) && endpoint.auth_header == auth_header;
             endpoint.base = Some(normalized);
             endpoint.auth_header = auth_header;
+            // A generation cannot become visible with the old credential.
+            self.generation.fetch_add(1, Ordering::SeqCst);
             !same
         };
         if changed {

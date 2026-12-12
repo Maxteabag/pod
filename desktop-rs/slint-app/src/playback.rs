@@ -128,6 +128,16 @@ thread_local! {
     static MEDIA_CLIENT: RefCell<Option<(String, String, clarp_net::ApiClient)>> = const { RefCell::new(None) };
 }
 
+/// Stop even a paused player and retire the old media client's caches.
+pub fn endpoint_changed() {
+    close();
+    MEDIA_CLIENT.with(|slot| {
+        if let Some((_, _, client)) = slot.borrow_mut().take() {
+            mpv::retire_media(&client);
+        }
+    });
+}
+
 fn pooled_media_client(base: String, token: &str, make: impl FnOnce() -> clarp_net::ApiClient) -> clarp_net::ApiClient {
     MEDIA_CLIENT.with(|slot| {
         let mut cached = slot.borrow_mut();
@@ -136,6 +146,9 @@ fn pooled_media_client(base: String, token: &str, make: impl FnOnce() -> clarp_n
             && cached_token == token
         {
             return client.clone();
+        }
+        if let Some((_, _, client)) = cached.take() {
+            mpv::retire_media(&client);
         }
         let client = make();
         *cached = Some((base, token.to_owned(), client.clone()));
