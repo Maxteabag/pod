@@ -5,6 +5,7 @@ from unittest import TestCase
 
 from analyze import audit, mixed_totals, summarize
 from pages import page_if_current
+from probe import replay_counters, sample_queue, saved_identities
 from voice import frame, read_frame
 from wire import patch
 
@@ -200,3 +201,59 @@ class MatchedWorkloadTests(TestCase):
         ]:
             with self.assertRaises(ValueError):
                 mixed_totals({**capture, "records": bad})
+
+
+class OutboxOrderTests(TestCase):
+    def test_sample_rejects_a_changed_follower_during_blackout(self):
+        original = [
+            {
+                "text": f"Saved message {n} 📨",
+                "session": "chat",
+                "clientMsgID": str(n),
+                "deliveryDisposition": "prepared",
+            }
+            for n in range(3)
+        ]
+        ids = saved_identities(original, "chat", 3, "prepared")
+        states = ["prepared"]
+        for disposition in ["prepared", "inFlight", "inFlight", "unconfirmed"]:
+            current = [{**original[0], "deliveryDisposition": disposition}, *original[1:]]
+            sample_queue(current, "chat", ids, states)
+            for change in [{"clientMsgID": "wrong"}, {"deliveryDisposition": "inFlight"}]:
+                with self.assertRaises(RuntimeError):
+                    sample_queue([*current[:2], {**current[2], **change}], "chat", ids, states)
+        self.assertEqual(states, ["prepared", "inFlight", "unconfirmed"])
+
+    def test_replay_counters_exclude_every_blackout_drop(self):
+        before = {"packets": 0, "drops": 9, "bytes": 0}
+        after = {"packets": 282, "drops": 77, "bytes": 41371}
+        self.assertEqual(replay_counters(before, after), {**after, "drops": 68})
+        self.assertEqual(replay_counters(before, before)["drops"], 0)
+        with self.assertRaises(RuntimeError):
+            replay_counters(after, before)
+
+    def test_rejects_overtaking_rebinding_and_identity_reuse(self):
+        rows = [
+            {
+                "text": f"Saved message {n} 📨",
+                "session": "chat",
+                "clientMsgID": str(n),
+                "deliveryDisposition": "prepared",
+            }
+            for n in range(3)
+        ]
+        ids = saved_identities(rows, "chat", 3, "prepared")
+        rows[0]["deliveryDisposition"] = "unconfirmed"
+        self.assertEqual(ids, saved_identities(rows, "chat", 3, "unconfirmed"))
+        for changed in [
+            {"session": "other"},
+            {"deliveryDisposition": "inFlight"},
+            {"clientMsgID": "2"},
+            {"text": "changed"},
+        ]:
+            with self.assertRaises(RuntimeError):
+                saved_identities(
+                    [rows[0], {**rows[1], **changed}, rows[2]], "chat", 3, "unconfirmed"
+                )
+        with self.assertRaises(RuntimeError):
+            saved_identities(rows[::-1], "chat", 3, "unconfirmed")

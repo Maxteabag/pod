@@ -184,3 +184,21 @@ workloads together would double count the shared sender. Unnumbered idle
 heartbeats and comments stay in the byte counts. Compare `application_events`
 when their cadence differs. Vary `--turns` at the same duration and roster
 size to measure quieter and busier minutes.
+
+## First send on a stale path
+
+With the updated portable client, add `--stale-path` to `--client --loss`
+and use at least two messages. It keeps 100% packet loss until the first
+POST fails. An unprivileged supervisor checks the on-disk transition from `prepared` to
+`inFlight` to `unconfirmed`. The other messages must remain prepared and
+their original IDs must survive. After a process restart the entire drain
+runs under 20% packet loss. The final read checks both the order of all
+user IDs and their exact text. A failure or an unobserved state is reported
+as an incomplete trial.
+
+In this mode `counters` measures the replay interval. `initial_drops`
+counts the preceding blackout. `deferred` is the number of later messages
+left prepared behind the failed item. The client records one failed send
+invocation, followed by the saved queue after restart. The kernel counters
+cannot establish how many HTTP attempts reached the other side. In the default loss scenario, the first send phase
+runs under random loss and the final replay uses a recovered path.
