@@ -25,6 +25,8 @@ pub fn release_idle() {
 struct Pool {
     session: String,
     pairing: clarp_engine::MediaPairing,
+    scope: String,
+    agent: String,
     base: String,
     api: Option<clarp_net::ApiClient>,
 }
@@ -57,11 +59,10 @@ pub(super) fn current(app: &crate::App) -> bool {
         let Some(active) = borrowed.as_ref() else {
             return true;
         };
-        app.engine
-            .borrow()
-            .media_pairing_for(&active.session)
-            .as_ref()
-            == Some(&active.pairing)
+        let engine = app.engine.borrow();
+        engine.media_pairing_for(&active.session).as_ref() == Some(&active.pairing)
+            && engine.media_owner(&active.session).and_then(|o| o.verified_artifact_scope()) == Some(active.scope.as_str())
+            && engine.roster().find(&active.session).is_some_and(|a| a.agent_id == active.agent)
     })
 }
 
@@ -74,18 +75,24 @@ pub(super) fn retire() {
 pub(super) fn select(app: &crate::App, session: &str) -> Option<(url::Url, String)> {
     let engine = app.engine.borrow();
     let endpoint = engine.endpoint_for(session)?;
+    let scope = engine.media_owner(session)?.verified_artifact_scope()?;
+    let agent = &engine.roster().find(session)?.agent_id;
     let pairing = engine.media_pairing_for(session)?;
     POOL.with(|slot| {
         let mut pool = slot.borrow_mut();
         if let Some(previous) = pool.as_mut()
             && previous.pairing == pairing
             && previous.base == endpoint.0.as_str()
+            && previous.scope == scope
         {
             previous.session = session.to_owned();
+            previous.agent.clone_from(agent);
         } else {
             *pool = Some(Pool {
                 session: session.to_owned(),
                 pairing,
+                scope: scope.to_owned(),
+                agent: agent.clone(),
                 base: endpoint.0.as_str().to_owned(),
                 api: None,
             });

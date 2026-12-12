@@ -230,6 +230,15 @@ pub fn host_media_path(url: &str) -> Option<(String, String)> {
     plain_id(id).then(|| (id.to_owned(), path.to_owned()))
 }
 
+/// Inline playback needs a versioned recording on this Host.
+pub fn playable_card(row: &Value) -> bool {
+    matches!(row["type"].as_str(), Some("audio" | "video"))
+        && matches!(row["status"].as_str(), Some("ready" | "completed"))
+        && row["deleted_at"].is_null()
+        && row["updated_at"].is_i64()
+        && row["url"].as_str().and_then(host_media_path).is_some()
+}
+
 /// The canonical path of an asset on its Host.
 fn canonical_media_path(asset_id: &str) -> String {
     format!("/media/{}", clarp_core::endpoint::percent_encode_segment(asset_id))
@@ -427,6 +436,14 @@ impl Engine {
     pub fn publication_image(&self, session: &str, asset_id: &str) -> Option<&str> {
         on_peer!(self.peer_ref(session), |engine, local| engine.publication_image(local, asset_id));
         self.media_source(asset_id)
+    }
+
+    /// Resolve against the book that supplied the tile, never an arbitrary
+    /// other session holding a publication under the same bare id.
+    pub fn publication_artifact(&self, session: &str, id: &str) -> Option<&Value> {
+        on_peer!(self.peer_ref(session), |engine, local| engine.publication_artifact(local, id));
+        self.publications.books.get(session)?.artifacts.rows.iter()
+            .find(|row| text(row, "artifact_id") == id)
     }
 
     pub(crate) fn local_publication_artifact(&self, id: &str) -> Option<&Value> {

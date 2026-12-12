@@ -19,6 +19,7 @@ export struct ArtifactLibraryItem {
     outcome: string,
     failed: bool,
     progress: string,
+    player-key: string,
     can-open: bool,
     can-delete: bool,
     confirm-delete: bool,
@@ -42,7 +43,7 @@ export global ArtifactsLibraryBridge {
     callback refresh();
     callback set-filter(string);
     callback set-query(string);
-    callback open-artifact(string);
+    callback open-artifact(string, string);
     callback open-chat(string);
     callback delete-artifact(string);
     callback cancel-delete-artifact();
@@ -383,7 +384,7 @@ export component ArtifactsLibrary inherits Rectangle {
                     ? root.selected-index
                     : 0;
                 if (ArtifactsLibraryBridge.items[idx].can-open) {
-                    ArtifactsLibraryBridge.open-artifact(ArtifactsLibraryBridge.items[idx].id);
+                    ArtifactsLibraryBridge.open-artifact(ArtifactsLibraryBridge.items[idx].id, ArtifactsLibraryBridge.items[idx].player-key);
                     return accept;
                 }
             }
@@ -693,7 +694,7 @@ export component ArtifactsLibrary inherits Rectangle {
                     selected: idx == root.selected-index;
                     open(id) => {
                         root.selected-index = idx;
-                        ArtifactsLibraryBridge.open-artifact(id);
+                        ArtifactsLibraryBridge.open-artifact(id, item.player-key);
                     }
                     chat(session) => { ArtifactsLibraryBridge.open-chat(session); }
                     delete(id) => { ArtifactsLibraryBridge.delete-artifact(id); }

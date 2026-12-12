@@ -691,3 +691,128 @@ fn deletion_fences_pending_pages_items_and_hydration_on_the_owning_host() {
         assert!(app.form_owner("same").is_none(), "both Hosts list the id again");
     }
 }
+
+// Use the same disconnected engines and request-tag capture as the owner
+// tests above. The media watch must never change the Updates list.
+fn recording() -> Value {
+    json!({"artifact_id":"clip","type":"audio","session":"author","status":"completed",
+        "url":"/media/clip","updated_at":42,"created_at":40,"version":1})
+}
+
+fn media_agent(engine: &mut Engine) {
+    assert!(engine.roster.upsert_created_agent(
+        json!({"session":"author","agent_id":"writer"}).as_object().unwrap()
+    ));
+}
+
+#[test]
+fn media_requires_a_verified_agent_recording_and_revision() {
+    let mut app = primary(None);
+    let mut row = recording();
+    rows(&mut app, vec![row.clone()]);
+    assert!(app.media_card_key(&row).is_none());
+    media_agent(&mut app);
+    let key = app.media_card_key(&row).unwrap();
+    row["status"] = json!("ready");
+    assert_eq!(app.media_card_key(&row).as_ref(), Some(&key));
+    for (field, value) in [
+        ("status", json!("active")), ("updated_at", Value::Null),
+        ("agent_id", json!("someone-else")), ("deleted_at", json!(43)),
+        ("url", json!("https://outside.invalid/media/clip")), ("url", json!("/media/../clip")),
+    ] {
+        let mut bad = row.clone();
+        bad[field] = value;
+        assert!(app.media_card_key(&bad).is_none(), "{field}");
+    }
+    let card = app.watch_media_card("author", "clip", &key).unwrap();
+    row["version"] = json!(2);
+    rows(&mut app, vec![row.clone()]);
+    assert_ne!(app.media_card_key(&row).as_ref(), Some(&key));
+    assert!(!app.media_card_current(&card));
+    assert!(app.watch_media_card("author", "clip", &key).is_none());
+}
+
+#[test]
+fn media_eviction_checks_only_the_issuer_and_deletion_retires_the_watch() {
+    let mut app = primary(None);
+    media_agent(&mut app);
+    rows(&mut app, vec![recording()]);
+    let key = app.media_card_key(&recording()).unwrap();
+    let card = app.watch_media_card("author", "clip", &key).unwrap();
+    let page = || (0..50).map(|n| json!({"artifact_id":format!("other-{n}"),"updated_at":100+n})).collect();
+    rows(&mut app, page());
+    let tag = requests(&app).into_iter().find(|t| t.contains("media-check:")).unwrap();
+    assert!(app.media_card_current(&card));
+    assert!(!app.media_card_may_retry(&card));
+    app.handle_json(&tag, json!({"artifact":recording()}).as_object().unwrap());
+    assert!(app.media_card_may_retry(&card));
+    assert_eq!(app.update_artifacts().len(), 50);
+    assert!(app.artifact_row("clip").is_none());
+    rows(&mut app, page());
+    assert!(requests(&app).is_empty());
+    app.handle_sse(clarp_net::SseSignal::Event(
+        json!({"type":"artifact-deleted","artifact_id":"clip"}).as_object().unwrap().clone(),
+    ));
+    assert!(!app.media_card_current(&card));
+    app.handle_json(&tag, json!({"artifact":recording()}).as_object().unwrap());
+    assert!(!app.media_card_current(&card));
+}
+
+#[test]
+fn media_verification_is_scoped_to_one_playback_and_one_pairing() {
+    let mut app = primary(None);
+    media_agent(&mut app);
+    rows(&mut app, vec![recording()]);
+    let key = app.media_card_key(&recording()).unwrap();
+    let first = app.watch_media_card("author", "clip", &key).unwrap();
+    rows(&mut app, vec![]);
+    let old = requests(&app).pop().unwrap();
+    drop(first);
+    rows(&mut app, vec![recording()]);
+    let second = app.watch_media_card("author", "clip", &key).unwrap();
+    rows(&mut app, vec![]);
+    let current = requests(&app).pop().unwrap();
+    app.handle_failure(&old, "gone", 404);
+    assert!(app.media_card_current(&second));
+    app.handle_failure(&current, "gone", 404);
+    assert!(!app.media_card_current(&second));
+    assert!(app.artifact_gone("clip"));
+
+    rows(&mut app, vec![recording()]);
+    let third = app.watch_media_card("author", "clip", &key).unwrap();
+    app.reset_artifact_summary();
+    identify(&mut app, "primary");
+    assert!(!app.media_card_current(&third));
+}
+
+#[test]
+fn an_evicted_peer_clip_never_falls_back_to_the_primary() {
+    let mut app = primary(None);
+    app.settings.set(all_hosts::SETTING, true);
+    add_peer(&mut app, "second", 2);
+    let peer = &mut app.peers.list[0].engine;
+    peer.server_id = "second".into();
+    peer.connection_state = "live".into();
+    media_agent(peer);
+    rows(peer, vec![recording()]);
+    app.rebuild_merged();
+    let key = app.media_card_key(&app.update_artifacts()[0]).unwrap();
+    let card = app.watch_media_card("@second/author", "clip", &key).unwrap();
+    rows(&mut app.peers.list[0].engine, vec![]);
+    app.rebuild_merged();
+    assert!(requests(&app).is_empty());
+    let peer = &mut app.peers.list[0].engine;
+    let tag = requests(peer).into_iter().find(|t| t.contains("media-check:")).unwrap();
+    peer.handle_json(&tag, json!({"artifact":recording()}).as_object().unwrap());
+    assert!(app.media_card_may_retry(&card));
+    app.peers.list[0].engine.roster.mark_transport_unavailable();
+    assert!(!app.media_card_current(&card));
+    media_agent(&mut app.peers.list[0].engine);
+    media_agent(&mut app);
+    rows(&mut app, vec![recording()]);
+    app.rebuild_merged();
+    assert!(!app.media_card_current(&card));
+    rows(&mut app.peers.list[0].engine, vec![recording()]);
+    app.rebuild_merged();
+    assert!(app.update_artifacts().iter().all(|r| app.media_card_key(r).is_none()));
+}

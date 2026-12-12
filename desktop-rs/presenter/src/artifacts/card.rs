@@ -221,7 +221,7 @@ pub(super) fn project_card(
                 item.media_length = format!("{}:{:02}", length / 60, length % 60);
                 item.media_seconds = length as i32;
             }
-            if host_path(&text(artifact, "url")).is_some() {
+            if clarp_engine::publications::playable_card(artifact) {
                 // i18n: audio card, button (imperative verb)
                 item.action = tr!("verb" => "Play");
             } else {

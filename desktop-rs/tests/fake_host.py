@@ -1347,7 +1347,8 @@ def artifact_fixtures(kind, session, now_ms):
     if kind == "card-playback":
         return [
             {"artifact_id": "card-" + kind, "session": s, "title": "Test " + kind, "type": kind,
-             "url": "/media/playback-" + kind, "duration_ms": ms, "file_name": name, "status": "ready"}
+             "url": "/media/playback-" + kind, "duration_ms": ms, "file_name": name,
+             "status": "completed" if kind == "audio" else "ready"}
             for kind, ms, name in [("video", 12000, "cards.mp4"), ("audio", 6000, "cards.mp3")]
         ]
     if kind == "countdown":

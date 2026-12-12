@@ -25,7 +25,9 @@ impl Engine {
 
     pub(crate) fn updates_json(&mut self, tag: &str, object: &Object) -> bool {
         let Some(tag) = self.current_artifact_tag(tag) else { return true };
-        if let Some(current) = self.current_list(tag) {
+        if let Some(n) = tag.strip_prefix("media-check:") {
+            self.finish_media_check(n, object.get("artifact"), false);
+        } else if let Some(current) = self.current_list(tag) {
             let Some(feed) = current else { return true };
             let mut stale = false;
             match feed {
@@ -37,7 +39,10 @@ impl Engine {
                     }
                 }
                 Feed::Jobs => self.apply_job_list(object),
-                Feed::Artifacts => stale = self.apply_artifact_list(object),
+                Feed::Artifacts => {
+                    stale = self.apply_artifact_list(object);
+                    self.observe_media_page();
+                }
             }
             self.finish_list(feed);
             if stale {
@@ -54,6 +59,7 @@ impl Engine {
                 let item = self.summarize_item(item);
                 self.patch_artifact(artifact_id, Some(item));
             } else {
+                self.observe_media_item(artifact_id, None);
                 eprintln!("Updates: artifact {artifact_id} came without an artifact; reloading the list");
                 self.request_list(Feed::Artifacts, false);
             }
@@ -162,6 +168,10 @@ impl Engine {
             self.changes.push(Change::Updates);
             return true;
         }
+        if let Some(n) = tag.strip_prefix("media-check:") {
+            self.finish_media_check(n, None, status == 404);
+            return true;
+        }
         let unsupported = update_feeds::is_unsupported_representation(status, detail);
         if let Some(current) = self.current_list(tag) {
             let Some(feed) = current else { return true };
@@ -187,6 +197,7 @@ impl Engine {
                 self.updates.items_owed.insert(artifact_id.clone());
             } else {
                 // The list catches up instead, within its interval.
+                self.observe_media_item(&artifact_id, None);
                 eprintln!("Updates: artifact {artifact_id} not read ({detail}); reloading the list");
                 self.request_list(Feed::Artifacts, false);
             }
@@ -257,15 +268,16 @@ impl Engine {
                 // The Host names the artifact: read it alone. Before the
                 // first list there is nothing to patch; that list has it.
                 "artifact-created" | "artifact-updated" => {
-                    if !self.needs_artifacts_and_attention_feed() {
+                    let id = event.get("artifact_id").and_then(Value::as_str).unwrap_or("");
+                    if !self.needs_artifacts_and_attention_feed() && !self.watches_media(id) {
                         return;
                     }
-                    match event.get("artifact_id").and_then(Value::as_str).unwrap_or("") {
+                    match id {
                         "" => self.request_list(Feed::Artifacts, false),
-                        // Before the first list only an open question's card is
-                        // read (its popup closes once it is answered elsewhere).
+                        // Before the first list only an open question or
+                        // mounted publication needs a directed refresh.
                         id if self.updates.feeds[Feed::Artifacts as usize].generation == 0 => {
-                            if self.question_popup_on(id) {
+                            if self.question_popup_on(id) || self.watches_media(id) {
                                 self.fetch_local_artifact(id);
                             }
                         }
@@ -273,10 +285,11 @@ impl Engine {
                     }
                 }
                 "artifact-deleted" => {
-                    if !self.needs_artifacts_and_attention_feed() {
+                    let id = event.get("artifact_id").and_then(Value::as_str).unwrap_or("");
+                    if !self.needs_artifacts_and_attention_feed() && !self.watches_media(id) {
                         return;
                     }
-                    match event.get("artifact_id").and_then(Value::as_str).unwrap_or("") {
+                    match id {
                         "" => self.request_list(Feed::Artifacts, false),
                         id => self.remove_deleted_artifact(id),
                     }
@@ -441,6 +454,7 @@ impl Engine {
 
     /// One artifact as the Host has it now (`None`: gone) into the list.
     fn patch_artifact(&mut self, artifact_id: &str, item: Option<Value>) {
+        self.observe_media_item(artifact_id, item.as_ref());
         if self.updates.feeds[Feed::Artifacts as usize].pending {
             self.updates.item_overrides.insert(artifact_id.to_owned(), item.clone());
         }

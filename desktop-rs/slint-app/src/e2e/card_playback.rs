@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use serde_json::{Value, json};
-use slint::{ComponentHandle, SharedString, platform::Key};
+use slint::{ComponentHandle, Model, SharedString, platform::Key};
 
 use super::playback_checks::{bridge, colourful};
 use super::{Stage, check, click_at, control, rect, requests, run_stages, shot};
-use crate::{AppWindow, ArtifactBridge, artifacts_view, headless, platform::audio, playback};
+use crate::{AppWindow, ArtifactBridge, PublicationsBridge, artifacts_view, headless, platform::audio, playback};
 
 const CHAT: &str = "card-media";
 const PEER: &str = "@fake-host-2/nova";
@@ -53,6 +53,11 @@ pub(super) fn run(out: String) {
     let before = old_key.clone();
     let clip = Rc::new(Cell::new((0u64, 0.0f64)));
     let saved = clip.clone();
+    let gallery = Rc::new(Cell::new((0, 0usize)));
+    let started = gallery.clone();
+    let paused = gallery.clone();
+    let peer_baseline = gallery.clone();
+    let final_baseline = gallery.clone();
     let video_out = out.clone();
     let audio_out = out.clone();
     let stages: Vec<Stage> = vec![
@@ -140,20 +145,25 @@ pub(super) fn run(out: String) {
             window.global::<ArtifactBridge>().invoke_open("card-video".into());
             true
         })),
-        ("default action stays external", Box::new(|_, window, _| {
+        ("default action stays external", Box::new(|app, window, _| {
             if !opened().contains("cards.mp4") { return false; }
             check(!playback::active(), "normal video open used the external path");
+            app.focus_transcript();
+            artifacts_view::wake_tracking();
             window.global::<ArtifactBridge>().invoke_open("card-audio".into());
             true
         })),
-        ("expand paused quick audio", Box::new(move |_, window, _| {
+        ("expand paused quick audio", Box::new(move |app, window, _| {
             let Some((_, at)) = quick() else { return false };
-            if at < 0.5 || !bridge(window).get_has_waveform() { return false; }
+            if at < 0.5 || !bridge(window).get_has_waveform() || !app.active_report().transcript_focused
+                || artifacts_view::selected(app).as_deref() != Some("card-audio") { return false; }
+            check(!bridge(window).get_preparing(), "quick playback finished preparing without a player timer");
             window.global::<ArtifactBridge>().invoke_open("card-audio".into());
             saved.set(quick().unwrap());
             let generation = bridge(window).get_item_generation();
-            button(window, "card-audio").unwrap().invoke_accessible_default_action();
-            check(bridge(window).get_item_generation() == generation, "expansion kept the quick player");
+            headless::press_with(&[Key::Shift], "O");
+            check(playback::floating_state().is_some() && bridge(window).get_item_generation() == generation,
+                "Shift+O on the selected completed audio kept the quick player");
             true
         })),
         ("quick handoff", Box::new(move |_, window, _| {
@@ -171,12 +181,68 @@ pub(super) fn run(out: String) {
             check(bridge(window).get_item_generation() == generation, "normal card play controls the expanded item");
             true
         })),
-        ("resumed once", Box::new(|_, _, _| {
+        ("resumed once", Box::new(|app, window, _| {
             let Some((_, at, true)) = playback::floating_state() else { return false };
             if at < 2.2 { return false; }
             let reads = requests("GET", AUDIO);
             check(reads.len() == 1 && reads[0]["authorization"] == "Bearer probe-token", "one authenticated audio download");
             check(escape() && quick().is_none() && !playback::active(), "close stops quick audio too");
+            let mut row = app.engine.borrow().artifact_by_id("card-audio").unwrap();
+            row["agent_id"] = json!("card-media-id");
+            check(control("/__control/gallery", &json!({"artifacts":[row]})).is_ok(), "gallery names this revision");
+            window.global::<PublicationsBridge>().invoke_open(CHAT.into());
+            true
+        })),
+        ("play matching publication", Box::new(|app, window, _| {
+            if app.engine.borrow().publications(CHAT).is_empty() { return false; }
+            window.global::<PublicationsBridge>().invoke_activate(0);
+            true
+        })),
+        ("float gallery audio", Box::new(move |app, window, _| {
+            let b = bridge(window);
+            if !b.get_playing() || b.get_position() < 0.5 || !b.get_has_waveform() { return false; }
+            started.set((b.get_item_generation(), requests("GET", AUDIO).len()));
+            check(b.invoke_key("p".into(), false), "P floats the gallery");
+            let card = artifacts_view::card_item(app, "card-audio").unwrap();
+            let cards = window.global::<ArtifactBridge>();
+            check(card.media_state == "playing" && card.action == "Pause" && cards.get_player_audio() == card.player_key,
+                "gallery audio controls and clock belong to the playing card");
+            cards.invoke_open(card.id);
+            true
+        })),
+        ("pause and reveal gallery audio", Box::new(move |app, window, _| {
+            let Some((generation, _, false)) = playback::floating_state() else { return false };
+            let card = artifacts_view::card_item(app, "card-audio").unwrap();
+            if card.media_state != "paused" { return false; }
+            check(card.action == "Play", "paused gallery offers Play");
+            button(window, "card-audio").unwrap().invoke_accessible_default_action();
+            check((generation, requests("GET", AUDIO).len()) == paused.get()
+                && playback::floating_state().is_some_and(|(g, _, playing)| g == generation && !playing),
+                "revealing gallery audio did not restart, resume or fetch it");
+            let mut row = app.engine.borrow().artifact_by_id("card-audio").unwrap();
+            row["agent_id"] = json!("card-media-id");
+            row["version"] = json!(99);
+            row["title"] = json!("Replacement");
+            check(control("/__control/gallery", &json!({"artifacts":[row]})).is_ok(), "same asset and timestamp, newer version");
+            window.global::<PublicationsBridge>().invoke_open(CHAT.into());
+            true
+        })),
+        ("replacement book cannot reassign the mounted player", Box::new(move |app, window, _| {
+            let (original, replacement) = {
+                let e = app.engine.borrow();
+                let Some(item) = e.publications(CHAT).first().filter(|i| i.title == "Replacement") else { return false };
+                let request = artifacts_view::current_media(&e, "card-audio").unwrap();
+                let (key, _) = artifacts_view::publication_key(&e, CHAT, item).unwrap();
+                check(request.key != key, "equal-stamp publication revisions have different keys");
+                let replacement = playback::Request { key, ..request.clone() };
+                (request, replacement)
+            };
+            window.global::<PublicationsBridge>().invoke_close();
+            check(!playback::controls_card(app, &replacement, true), "the new revision cannot stop the older gallery output");
+            check(playback::controls_card(app, &original, false), "the original card still owns the paused gallery output");
+            check((bridge(window).get_item_generation(), requests("GET", AUDIO).len()) == gallery.get(),
+                "refresh preserved decoder and range count");
+            playback::close();
             let update = json!({"session":CHAT, "id":"card-video", "set":{"version":2}});
             check(control("/__control/artifact-update", &update).is_ok(), "replaced the revision without changing the video path");
             true
@@ -191,8 +257,8 @@ pub(super) fn run(out: String) {
             );
             let b = window.global::<ArtifactBridge>();
             let generation = bridge(window).get_item_generation();
-            b.invoke_expand_media("card-video".into(), old_key.borrow().clone());
-            b.invoke_expand_media("unknown".into(), card.player_key);
+            b.invoke_media_action(app.active_id(), "card-video".into(), old_key.borrow().clone(), "expand".into());
+            b.invoke_media_action(app.active_id(), "unknown".into(), card.player_key, "expand".into());
             check(!playback::active() && generation == bridge(window).get_item_generation(), "invalid actions open no player");
             let primary = app.engine.borrow().base_url().to_owned();
             let peer = std::env::var("CLARP_TEST_PEER_URL").unwrap();
@@ -220,12 +286,34 @@ pub(super) fn run(out: String) {
             crate::pump();
             true
         })),
-        ("same path on peer", Box::new(|_, window, _| {
-            let Some(btn) = button(window, "peer-audio") else { return false };
-            btn.invoke_accessible_default_action();
+        ("quick peer play", Box::new(|_, window, _| {
+            if button(window, "peer-audio").is_none() { return false; }
+            window.global::<ArtifactBridge>().invoke_open("peer-audio".into());
             true
         })),
-        ("peer playback", Box::new(|app, window, _| {
+        ("quick peer plays without a window", Box::new(|app, window, _| {
+            if !bridge(window).get_playing() || bridge(window).get_position() < 0.2 { return false; }
+            check(quick().is_none() && playback::floating_state().is_none()
+                && artifacts_view::card_item(app, "peer-audio").is_some_and(|c| c.action == "Pause"),
+                "ordinary peer Play uses only the peer decoder");
+            true
+        })),
+        ("peer EOF releases the hidden decoder", Box::new(|app, _, _| {
+            !playback::active() && artifacts_view::card_item(app, "peer-audio").is_some_and(|c| c.media_state == "idle")
+        })),
+        ("focus another visible chat", Box::new(|app, _, _| {
+            app.engine.borrow_mut().with_panes(|p| p.split_active("vertical", "rachel"));
+            crate::pump();
+            true
+        })),
+        ("same path on inactive peer pane", Box::new(|app, window, elapsed| {
+            if elapsed < Duration::from_millis(400) || app.active_session() != "rachel" { return false; }
+            let Some(btn) = button(window, "peer-audio") else { return false };
+            btn.invoke_accessible_default_action();
+            check(app.active_session() == PEER, "the accessible action focused the issuing pane");
+            true
+        })),
+        ("peer playback", Box::new(move |app, window, _| {
             let Some((_, at, true)) = playback::floating_state() else { return false };
             if at < 0.3 || !bridge(window).get_has_waveform() { return false; }
             let log = std::fs::read_to_string(std::env::var_os("CLARP_TEST_PEER_LOG").unwrap())
@@ -240,17 +328,39 @@ pub(super) fn run(out: String) {
                     && reads
                         .iter()
                         .all(|r| r["authorization"] == "Bearer cld_probe_paired_device")
-                    && requests("GET", AUDIO).len() == 1,
+                    && requests("GET", AUDIO).len() == peer_baseline.get().1,
                 "peer uses only its token and host",
             );
             check(quick().is_none(), "peer never used the primary quick output");
+            let generation = bridge(window).get_item_generation();
+            check(playback::floating_key("p") && playback::floating_state().is_none()
+                && window.global::<PublicationsBridge>().get_playing()
+                && bridge(window).get_item_generation() == generation, "P docks a card without stopping it");
+            check(bridge(window).invoke_key("p".into(), false)
+                && playback::floating_state().is_some_and(|(g, _, _)| g == generation),
+                "gallery P floats the same peer decoder again");
             app.engine.borrow_mut().set_all_hosts(false);
             crate::pump();
             true
         })),
-        ("peer removed", Box::new(|_, _, _| {
+        ("peer removed", Box::new(move |app, window, _| {
             if playback::active() || playback::floating_state().is_some() { return false; }
-            check(requests("GET", AUDIO).len() == 1, "losing the pairing closed the player without a primary retry");
+            check(requests("GET", AUDIO).len() == final_baseline.get().1, "losing the pairing closed the player without a primary retry");
+            crate::artifacts_library_view::open(app, window);
+            true
+        })),
+        ("library completed audio", Box::new(|_, window, _| {
+            let library = window.global::<crate::ArtifactsLibraryBridge>();
+            let Some(row) = library.get_items().iter().find(|r| r.id == "card-audio") else { return false };
+            check(row.can_open && !row.player_key.is_empty(), "completed recording is playable in the library");
+            library.invoke_open_artifact(row.id.clone(), "stale".into());
+            check(!playback::active(), "a stale library callback did not start playback");
+            library.invoke_open_artifact(row.id, row.player_key);
+            true
+        })),
+        ("library started primary output", Box::new(|_, _, _| {
+            if !quick().is_some_and(|(_, at)| at > 0.1) { return false; }
+            playback::close();
             true
         })),
     ];
