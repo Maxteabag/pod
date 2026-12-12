@@ -150,8 +150,53 @@ def bootstrap(stack):
     )["access_token"]
     assert member and owner and member != owner
     assert request(ORG, member, "GET", "/v1/org/artifact-types")["artifact_types"] == []
-    record("org_bootstrapped", distinct_members=2)
-    return owner, member
+
+    def enroll(token, expected_role):
+        who = request(ORG, token, "GET", "/v1/me")
+        assert who["role"] == expected_role
+        start = request(
+            ORG,
+            "",
+            "POST",
+            "/v1/auth/device/start",
+            {"host_name": who["display_name"], "mode": "personal"},
+        )
+        approved = request(
+            ORG,
+            token,
+            "POST",
+            "/v1/auth/device/approve",
+            {"user_code": start["user_code"]},
+        )
+        account = request(
+            ORG,
+            "",
+            "POST",
+            "/v1/auth/device/poll",
+            {"device_code": start["device_code"]},
+        )
+        assert (
+            account["status"] == "approved"
+            and account["host_id"] == approved["host_id"]
+        )
+        assert account["user_id"] == who["user_id"]
+        bundle = request(ORG, account["host_token"], "GET", "/v1/bundle")
+        assert (
+            bundle["user_id"] == account["user_id"]
+            and bundle["org_id"] == account["org_id"]
+        )
+        assert bundle["signature"] and account["org_public_key"]
+        return account
+
+    publisher = enroll(owner, "org_owner")
+    reader = enroll(member, "member")
+    assert (
+        publisher["host_id"] != reader["host_id"]
+        and publisher["user_id"] != reader["user_id"]
+    )
+    assert publisher["org_public_key"] == reader["org_public_key"]
+    record("org_bootstrapped", distinct_members=2, enrolled_hosts=2)
+    return publisher, reader
 
 
 class Host:
@@ -188,7 +233,8 @@ class Host:
             args,
             {
                 "CLARP_HOST_TOKEN": self.token,
-                "POD_ORG_TOKEN": member,
+                "POD_ORG_TOKEN": member["host_token"],
+                "POD_ORG_PUBLIC_KEY": member["org_public_key"],
                 "HOME": str(self.home),
             },
             port,
@@ -272,6 +318,7 @@ class Host:
 
 def verify(stack, owner, member, ui):
     host = Host(stack, 7799, owner, "Lab")
+    reader = member["host_token"]
     sample = json.loads((ROOT / "pod-labs-command.json").read_text())
     sample["data"]["nodes"] = [
         [f"{city} {i:02d}", "Ready" if i % 4 else "Busy", f"{18 + i} ms"]
@@ -415,7 +462,7 @@ def verify(stack, owner, member, ui):
     host.api(
         "POST", "/artifact-types/labs-command/share", {"expected_digest": "stale"}, 409
     )
-    assert not request(ORG, member, "GET", "/v1/org/artifact-types")["artifact_types"]
+    assert not request(ORG, reader, "GET", "/v1/org/artifact-types")["artifact_types"]
     record(
         "promoted_and_reused",
         type_id="labs-command",
@@ -429,12 +476,12 @@ def verify(stack, owner, member, ui):
         assert "E2E_PASS" in (OUT / "desktop.log").read_text()
     else:
         assert host.cli("share-type", "labs-command", ctl=True)["verified"]
-    shared = request(ORG, member, "GET", "/v1/org/artifact-types/labs-command")
+    shared = request(ORG, reader, "GET", "/v1/org/artifact-types/labs-command")
     assert shared["spec"] == saved["spec"] and "action_command" not in shared["spec"]
     request(
-        ORG, member, "PUT", "/v1/org/artifact-types/labs-command", shared["spec"], 403
+        ORG, reader, "PUT", "/v1/org/artifact-types/labs-command", shared["spec"], 403
     )
-    request(ORG, member, "DELETE", "/v1/org/artifact-types/labs-command", status=403)
+    request(ORG, reader, "DELETE", "/v1/org/artifact-types/labs-command", status=403)
     peer = Host(stack, 7800, member, "Peer")
     assert peer.cli("list-types", "--org")["count"] == 1
     remote = peer.cli(
