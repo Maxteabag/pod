@@ -23,6 +23,7 @@ export global OrgConsole {
     in property <bool> loading;
     in property <string> error;
     in property <string> notice;
+    in property <string> access-notice;
     in property <string> question;
     in property <string> confirm-label;
     in property <[string]> invite-roles;
@@ -86,6 +87,12 @@ export component ConsoleBar inherits VerticalLayout {
                 }
             }
         }
+    }
+    if OrgConsole.question == "" && OrgConsole.access-notice != "": ConsoleText {
+        accessible-id: "org-access-notice";
+        accessible-role: text;
+        accessible-label: self.text;
+        text: OrgConsole.access-notice;
     }
     if OrgConsole.question == "" && (OrgConsole.loading || OrgConsole.error != "" || OrgConsole.notice != ""):
     HorizontalLayout {
