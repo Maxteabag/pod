@@ -20,6 +20,37 @@ fn table_y() -> Option<f32> {
     labelled("Data table").map(|(_, y, _, _)| y)
 }
 
+fn verify_workers(window: &AppWindow, position: f32, latency: &str) {
+    let table = block(window, "table").expect("workers still active");
+    let tab = block(window, "tabs").expect("tabs visible");
+    check(
+        tab.choices
+            .row_data(1)
+            .is_some_and(|item| item.key == tab.active),
+        "workers tab survived refresh",
+    );
+    check(
+        table.filter == "Oslo"
+            && table.table_rows.row_count() == 16
+            && table.sort_column == 0
+            && !table.descending,
+        "filter and sort survived refresh",
+    );
+    check(
+        table.selected_row == 0
+            && table.table_rows.row_data(0).is_some_and(|r| {
+                r.cells.row_data(0).is_some_and(|s| s == "Oslo 01")
+                    && r.cells.row_data(1).is_some_and(|s| s == "Ready")
+                    && r.cells.row_data(2).is_some_and(|s| s == latency)
+            }),
+        "updated worker stays selected and shows its new state and latency",
+    );
+    check(
+        table_y().is_some_and(|y| (y - position).abs() < 1.1),
+        "scroll position survived refresh",
+    );
+}
+
 pub(super) fn run(out: String) {
     let id = std::env::var("POD_UI_LAB_ARTIFACT").expect("disposable lab artifact");
     let generator = std::env::var("POD_UI_LAB_GENERATOR").expect("disposable lab generator");
@@ -29,6 +60,10 @@ pub(super) fn run(out: String) {
     let initial = top.clone();
     let saved = Rc::new(Cell::new(0f32));
     let position = saved.clone();
+    let shared_y = Rc::new(Cell::new(0f32));
+    let burst_y = shared_y.clone();
+    let shared_y_after = shared_y.clone();
+    let streamed = out.clone();
     let (first, opened, updated, finished) = (out.clone(), out.clone(), out.clone(), out.clone());
     let mut stages: Vec<Stage> = Vec::new();
     stages.push((
@@ -184,33 +219,7 @@ pub(super) fn run(out: String) {
                 bridge.get_subtitle() == "Two runs are waiting for a worker.",
                 "open canvas received new data",
             );
-            let table = block(window, "table").expect("workers still active");
-            let tab = block(window, "tabs").expect("tabs visible");
-            check(
-                tab.choices
-                    .row_data(1)
-                    .is_some_and(|item| item.key == tab.active),
-                "workers tab survived refresh",
-            );
-            check(
-                table.filter == "Oslo"
-                    && table.table_rows.row_count() == 16
-                    && table.sort_column == 0,
-                "filter and sort survived refresh",
-            );
-            check(
-                table.selected_row == 0
-                    && table.table_rows.row_data(0).is_some_and(|r| {
-                        r.cells.row_data(0).is_some_and(|s| s == "Oslo 01")
-                            && r.cells.row_data(1).is_some_and(|s| s == "Ready")
-                            && r.cells.row_data(2).is_some_and(|s| s == "11 ms")
-                    }),
-                "updated worker stays selected and shows its new state and latency",
-            );
-            check(
-                table_y().is_some_and(|y| (y - saved.get()).abs() < 1.1),
-                "scroll position survived refresh",
-            );
+            verify_workers(window, saved.get(), "11 ms");
             shot(&updated, "updated");
             true
         }),
@@ -268,6 +277,41 @@ pub(super) fn run(out: String) {
                 "verified Org sharing without closing canvas",
             );
             shot(&finished, "shared");
+            // Saving exposes the share notice above the scroll view. Capture
+            // its new screen position before the next series of readings.
+            shared_y.set(table_y().expect("table after sharing"));
+            std::fs::write(format!("{finished}/stream"), "ready").expect("stream marker");
+            true
+        }),
+    ));
+    stages.push((
+        "last of 24 live readings",
+        Box::new(move |_, window, _| {
+            let b = window.global::<NativeBridge>();
+            if b.get_revision() != "Revision 26" || b.get_loading() {
+                return false;
+            }
+            verify_workers(window, burst_y.get(), "35 ms");
+            check(
+                b.get_error().is_empty() && b.get_saved() == "pod-labs-command",
+                "the open saved view reached revision 26 after 24 more writes",
+            );
+            std::fs::write(format!("{streamed}/caught-up"), "26").expect("receipt marker");
+            true
+        }),
+    ));
+    stages.push((
+        "keep the newest reading after delayed replies",
+        Box::new(move |_, window, elapsed| {
+            if elapsed < Duration::from_millis(500) {
+                return false;
+            }
+            let b = window.global::<NativeBridge>();
+            check(
+                b.get_revision() == "Revision 26" && !b.get_loading(),
+                "no older reply replaced the final reading",
+            );
+            verify_workers(window, shared_y_after.get(), "35 ms");
             true
         }),
     ));
