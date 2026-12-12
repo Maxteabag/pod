@@ -7,13 +7,14 @@ use std::time::Duration;
 /// Headless desktop with a fixture Host. Exercise the actual accessible
 /// message control and the split, then jump back to the stored source row.
 pub fn branch_check(out: String) {
+    const ALTERNATIVE: &str = "What about an hourly run instead?";
     let (before, after, fleet) = (out.clone(), out.clone(), out.clone());
     let (saved, confirm) = (out.clone(), out);
     let stages: Vec<Stage> = vec![
         (
             "chat before branches",
             Box::new(move |app, _, elapsed| {
-                if !has("r1") || !has("r2") || elapsed < Duration::from_millis(300) {
+                if !has("r1") || !has("r4") || elapsed < Duration::from_millis(300) {
                     return false;
                 }
                 check(
@@ -62,7 +63,10 @@ pub fn branch_check(out: String) {
                 if elapsed < Duration::from_millis(350) {
                     return false;
                 }
-                check(view().session == SESSION, "the source kept the immediate jump");
+                check(
+                    view().session == SESSION,
+                    "the source kept the immediate jump",
+                );
                 check(
                     press(&format!("branch-compare:{}", app.active_id())),
                     "focus the existing fork again",
@@ -97,6 +101,20 @@ pub fn branch_check(out: String) {
                 check(
                     frame("branch-cut:r1").is_some() && frame("branch-cut:r2").is_none(),
                     "only the chosen source message has a persistent fork marker",
+                );
+                app.set_draft_at(&app.active_id(), ALTERNATIVE, ALTERNATIVE.len());
+                true
+            }),
+        ),
+        (
+            "independent draft",
+            Box::new(move |app, _, elapsed| {
+                if elapsed < Duration::from_millis(300) || app.active_draft() != ALTERNATIVE {
+                    return false;
+                }
+                check(
+                    app.engine.borrow().draft(SESSION).is_empty(),
+                    "drafting in the fork did not touch the source composer",
                 );
                 shot(&after, "02-compare");
                 check(
@@ -216,6 +234,12 @@ pub fn branch_check(out: String) {
                 check(
                     engine.roster().branch_links(SESSION).is_empty(),
                     "a new conversation cannot claim the previous chat's forks",
+                );
+                check(
+                    app.pane_drafts()
+                        .iter()
+                        .any(|(_, session, draft)| session == "fork-2" && draft == ALTERNATIVE),
+                    "the independent draft survived the source switch",
                 );
                 check(posts("/send").is_empty(), "switching did not start work");
                 true
