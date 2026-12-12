@@ -409,7 +409,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         Job::Ring(rung, _) => !row.principal.is_empty() && rung.without.contains(&row.principal),
         _ => false,
     };
-    let rows: Vec<&PushRow> = directory
+    let mut rows: std::collections::VecDeque<&PushRow> = directory
         .push
         .active()
         .filter(|row| directory.can_receive(&row.principal))
@@ -431,7 +431,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         return counted;
     }
     let (mut sent, mut failed, mut disabled) = (0, 0, 0);
-    for original in rows {
+    while let Some(original) = rows.pop_front() {
         let current = works.fleet.directory();
         if !current.can_receive(&original.principal) {
             continue;
@@ -510,7 +510,20 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             }
             clarp_kernel::alert_routes::Delivery {
                 outcome: if retry::ordered(job) {
-                    let (result, wait) = works.android.chat(&row.token, &push, &context);
+                    let Some((result, wait)) =
+                        works.android.chat(&row.token, &push, &context, || {
+                            let latest = works.fleet.directory();
+                            latest.can_receive(&row.principal)
+                                && latest.push.current(&row.token, row.registration)
+                                && still_eligible(&latest, job, works.clock.now_ms())
+                                && !(desk_can_suppress && desk_present(works))
+                        })
+                    else {
+                        // No message was accepted. Resolve only this pairing
+                        // again, including its address and desk policy.
+                        rows.push_front(original);
+                        continue;
+                    };
                     retry_after = wait;
                     result
                 } else {
