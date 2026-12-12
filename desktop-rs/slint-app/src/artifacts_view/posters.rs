@@ -41,6 +41,7 @@ impl Key {
 }
 
 struct Pending {
+    ticket: uuid::Uuid,
     id: String,
     request: Option<TranscriptImageRequest>,
     epoch: Option<u64>,
@@ -72,6 +73,12 @@ pub(super) fn settle(app: &App, session: &str) {
     let mut engine = app.engine.borrow_mut();
     PENDING.with_borrow_mut(|pending| {
         pending.retain(|key, job| {
+            if !key.current(&engine, &job.id) {
+                if let Some(request) = &job.request {
+                    engine.abandon_transcript_image(request);
+                }
+                return false;
+            }
             let Some(request) = &job.request else {
                 return true;
             };
@@ -79,9 +86,6 @@ pub(super) fn settle(app: &App, session: &str) {
                 TranscriptImageReply::Pending => true,
                 TranscriptImageReply::Abandoned => false,
                 TranscriptImageReply::Received(result) => {
-                    if !key.current(&engine, &job.id) {
-                        return false;
-                    }
                     let Ok(bytes) = result else {
                         POSTERS.with_borrow_mut(|cache| {
                             cache.insert(key.clone(), Poster::Failed(job.epoch))
@@ -90,9 +94,11 @@ pub(super) fn settle(app: &App, session: &str) {
                     };
                     job.request = None;
                     let key = key.clone();
+                    let ticket = job.ticket;
                     pictures::decode(bytes, pictures::INLINE_PICTURE_SIDE, move |pixels| {
                         finish(
                             key,
+                            ticket,
                             pixels.ok().map(|(buffer, _)| Image::from_rgba8(buffer)),
                         );
                     });
@@ -133,11 +139,14 @@ pub(super) fn settle(app: &App, session: &str) {
         }
     });
     for (key, id) in wanted {
-        if let Some(request) = engine.fetch_transcript_image(session, &host, &key.path) {
+        let ticket = uuid::Uuid::new_v4();
+        let path = super::downloads::tagged_path(&key.path, ticket);
+        if let Some(request) = engine.fetch_transcript_image(session, &host, &path) {
             PENDING.with_borrow_mut(|pending| {
                 pending.insert(
                     key,
                     Pending {
+                        ticket,
                         id,
                         request: Some(request),
                         epoch,
@@ -152,8 +161,14 @@ pub(super) fn settle(app: &App, session: &str) {
     }
 }
 
-fn finish(key: Key, image: Option<Image>) {
-    let Some(job) = PENDING.with_borrow_mut(|pending| pending.remove(&key)) else {
+fn finish(key: Key, ticket: uuid::Uuid, image: Option<Image>) {
+    let Some(job) = PENDING.with_borrow_mut(|pending| {
+        if pending.get(&key).is_some_and(|job| job.ticket == ticket) {
+            pending.remove(&key)
+        } else {
+            None
+        }
+    }) else {
         return;
     };
     let Some(app) = crate::app() else { return };

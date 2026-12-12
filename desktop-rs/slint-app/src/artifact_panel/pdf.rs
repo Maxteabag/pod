@@ -91,7 +91,7 @@ impl Selection {
             url: url.into(),
             name: filename(row, kind).into(),
             revision: revision(row).map(Clone::clone),
-            pairing: app.engine.borrow().media_pairing_for(session)?,
+            pairing: app.engine.borrow().transcript_image_pairing(session)?,
         })
     }
 
@@ -103,7 +103,7 @@ impl Selection {
             return false;
         }
         let engine = app.engine.borrow();
-        engine.media_pairing_for(&self.session).as_ref() == Some(&self.pairing)
+        engine.transcript_image_pairing(&self.session).as_ref() == Some(&self.pairing)
             && engine.artifact_row(&self.id).is_some_and(|row| {
                 field(&row, "session") == self.session
                     && field(&row, "url") == self.url
@@ -456,14 +456,18 @@ fn selected(ticket: &Ticket, stage: Stage) -> Option<Rc<Selection>> {
     })
 }
 
-// Drain even retired downloads. Their engine handles own the reply until
-// taken. Only the selected ticket can start a worker or report a failure.
+// Detach retired consumers. Only the selected ticket can start a worker or
+// report a failure.
 pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     validate(app, &bridge);
     let mut ready = None;
     DOWNLOADS.with(|d| {
         d.borrow_mut().retain(|(ticket, request)| {
+            if ticket.strong_count() == 0 {
+                app.engine.borrow_mut().abandon_transcript_image(request);
+                return false;
+            }
             let result = match app.engine.borrow_mut().take_transcript_image(request) {
                 TranscriptImageReply::Pending => return true,
                 TranscriptImageReply::Abandoned => None,

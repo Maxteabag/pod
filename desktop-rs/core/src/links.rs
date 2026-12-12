@@ -159,6 +159,27 @@ pub fn safe_cache_file_path(
     Ok(path)
 }
 
+/// The viewer can keep an exported path after the user changes Hosts.
+/// A new source or different file must never replace that path's contents.
+pub fn artifact_copy_path(
+    root: &Path,
+    owner: &str,
+    artifact_id: &str,
+    file_name: &str,
+    bytes: &[u8],
+) -> Result<PathBuf, String> {
+    use sha2::{Digest, Sha256};
+    let id = validate_artifact_id(artifact_id)?;
+    let mut hash = Sha256::new();
+    for field in [owner, id] {
+        hash.update((field.len() as u64).to_le_bytes());
+        hash.update(field.as_bytes());
+    }
+    hash.update(bytes);
+    let key = format!("{:x}", hash.finalize());
+    safe_cache_file_path(root, "artifacts", &key, file_name, "artifact")
+}
+
 const SAFE_ARTIFACT_EXTENSIONS: &[&str] = &[
     "pdf", "txt", "md", "csv", "tsv", "log", "json", "yaml", "yml", "xml",
     "png", "jpg", "jpeg", "gif", "webp", "bmp",
