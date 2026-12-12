@@ -130,6 +130,10 @@ impl SlabCache {
         Some((entry.bytes.clone(), file.total))
     }
 
+    pub(super) fn validator(&self, scope: &Scope) -> Option<&str> {
+        self.files.get(scope)?.tag.as_ref().map(|tag| tag.0.as_str())
+    }
+
     pub(super) fn validate(&mut self, scope: &Scope, tag: Option<&(String, std::time::Instant)>) -> bool {
         let Some(file) = self.files.get_mut(scope) else { return true };
         let previous = file.tag.as_ref().map(|(s, _)| s);

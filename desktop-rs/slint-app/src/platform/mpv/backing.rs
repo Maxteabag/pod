@@ -41,15 +41,19 @@ struct Asset {
     scope: Scope,
     total: u64,
     etag: String,
-    expires: Instant,
+    expires: Mutex<Instant>,
     // One writer per asset. Positional reads can run concurrently with it.
     file: OnceLock<File>,
     blocks: Mutex<FileBlocks>,
 }
 
 impl Asset {
+    fn deadline(&self) -> Instant {
+        *self.expires.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn valid(&self) -> bool {
-        self.scope.is_live() && Instant::now() < self.expires
+        self.scope.is_live() && Instant::now() < self.deadline()
     }
 
     fn range(&self, start: u64, length: u64) -> Option<(usize, usize, u64)> {
@@ -104,8 +108,9 @@ impl Asset {
             start,
             bytes,
             total: Some(self.total),
-            cacheable: true,
-            immutable: Some((self.etag.clone(), self.expires)),
+            validator: Some(self.etag.clone()),
+            fresh_until: Some(self.deadline()),
+            disk: true,
         })
     }
 
@@ -226,6 +231,12 @@ impl Registry {
         }
         if let Some(existing) = self.find(scope) {
             if existing.total == total && existing.etag == etag {
+                let mut deadline = existing
+                    .expires
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                *deadline = expires.min(*deadline);
+                drop(deadline);
                 return Some(existing);
             }
             self.retired.push(self.entries.pop_front()?);
@@ -241,7 +252,7 @@ impl Registry {
             scope: scope.clone(),
             total,
             etag: etag.to_owned(),
-            expires,
+            expires: Mutex::new(expires),
             file: OnceLock::new(),
             blocks: Mutex::new(FileBlocks {
                 slots: (0..total.div_ceil(CHUNK)).map(|_| Block::Absent).collect(),
@@ -292,12 +303,15 @@ pub(super) async fn read(scope: &Scope, start: u64, length: u64) -> Option<Media
         return None;
     }
     let item = Arc::clone(&asset);
-    let result = tokio::task::spawn_blocking(move || item.read(start, length))
+    let mut result = tokio::task::spawn_blocking(move || item.read(start, length))
         .await
         .ok()??;
     with_registry(&runtime, |registry| registry.find(scope))
         .filter(|current| Arc::ptr_eq(&asset, current) && current.valid())
-        .map(|_| result)
+        .map(|current| {
+            result.fresh_until = Some(current.deadline());
+            result
+        })
 }
 
 /// Post one bounded background write per consumed window. At most the RAM
@@ -337,6 +351,22 @@ mod tests {
         let client = ApiClient::new(tokio::runtime::Handle::current(), |_| {});
         client.set_endpoint("https://fixture.invalid".parse().unwrap(), "fixture");
         client
+    }
+
+    #[tokio::test]
+    async fn a_shorter_lifetime_applies_to_every_range_in_the_same_file() {
+        let api = client();
+        let scope = Scope::new(&api, "fixture", "/media/clip");
+        let mut registry = Registry::default();
+        let long = Instant::now() + Duration::from_secs(60);
+        let short = long - Duration::from_secs(30);
+        let entry = registry.admit(&scope, BUDGET, "a", long).unwrap();
+        entry.put(0, &vec![3; CHUNK as usize]);
+        registry.admit(&scope, BUDGET, "a", short).unwrap();
+        registry.admit(&scope, BUDGET, "a", long).unwrap();
+        assert_eq!(entry.read(0, 8).unwrap().fresh_until, Some(short));
+        *entry.expires.lock().unwrap() = Instant::now();
+        assert!(registry.find(&scope).is_none());
     }
 
     #[tokio::test]

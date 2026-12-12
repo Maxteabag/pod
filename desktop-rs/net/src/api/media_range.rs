@@ -5,7 +5,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::header::{CONTENT_RANGE, RANGE, TRANSFER_ENCODING};
 use reqwest::{StatusCode, Version};
@@ -28,10 +28,12 @@ pub struct MediaRange {
     pub bytes: Vec<u8>,
     /// The whole file's length, when the Host said it.
     pub total: Option<u64>,
-    /// Reuse is forbidden when the origin explicitly requires a fresh read.
-    pub cacheable: bool,
-    /// Only a strongly validated immutable asset may spill to a temporary file.
-    pub immutable: Option<(String, std::time::Instant)>,
+    /// Pin the same representation even when storage is forbidden.
+    pub validator: Option<String>,
+    /// None requires a fresh request on replay.
+    pub fresh_until: Option<Instant>,
+    /// Only an immutable, strongly content-addressed range can spill to disk.
+    pub disk: bool,
 }
 
 impl ApiClient {
@@ -67,6 +69,14 @@ impl ApiClient {
 
     /// Also fences pending reads and prefetches across an endpoint change.
     pub async fn media_range_at(&self, generation: u64, path: &str, start: u64, len: u64) -> Result<MediaRange, String> {
+        self.playback_range(generation, path, start, len, None).await.map_err(MediaReadError::message)
+    }
+
+    /// Use the current decoder's strong ETag for later reads. An origin
+    /// without range support can still return a matching 200 response.
+    pub async fn playback_range(
+        &self, generation: u64, path: &str, start: u64, len: u64, expected: Option<&str>,
+    ) -> Result<MediaRange, MediaReadError> {
         let len = len.clamp(1, MAX_PART);
         let (base, auth) = self.snapshot();
         if self.media_generation() != generation {
@@ -75,16 +85,22 @@ impl ApiClient {
         let url = base.as_ref().and_then(|b| resolve(b, path).filter(|url| same_origin(url, b)));
         let Some(url) = url else { return Err("Refusing cross-origin authenticated media".into()) };
         let last = start.saturating_add(len - 1);
-        let response = self
+        let mut request = self
             .media
             .get(url)
             .headers(auth_headers_with_value(auth.as_ref(), "video/*,audio/*,*/*"))
             .header(RANGE, format!("bytes={start}-{last}"))
-            .timeout(PART_TIMEOUT)
-            .send()
-            .await
-            .map_err(|error| error.without_url().to_string())?;
-        let part = read_part(response, start, last).await?;
+            .timeout(PART_TIMEOUT);
+        if let Some(tag) = expected.filter(|v| strong_etag(v)) {
+            request = request.header(reqwest::header::IF_RANGE, tag);
+        }
+        let started = Instant::now();
+        let response = request.send().await.map_err(|error| {
+            let transient = error.is_timeout() || error.is_connect();
+            let message = error.without_url().to_string();
+            if transient { MediaReadError::Interrupted(message) } else { MediaReadError::Rejected(message) }
+        })?;
+        let part = read_part(response, start, last, started, expected).await?;
         if self.media_generation() != generation {
             return Err("Media endpoint changed".into());
         }
@@ -92,7 +108,9 @@ impl ApiClient {
     }
 }
 
-async fn read_part(mut response: reqwest::Response, start: u64, last: u64) -> Result<MediaRange, String> {
+async fn read_part(
+    mut response: reqwest::Response, start: u64, last: u64, started: Instant, expected: Option<&str>,
+) -> Result<MediaRange, MediaReadError> {
     let status = response.status();
     let fields = response.headers().get_all(CONTENT_RANGE);
     let mut ranges = fields.iter();
@@ -104,7 +122,7 @@ async fn read_part(mut response: reqwest::Response, start: u64, last: u64) -> Re
     if status == StatusCode::RANGE_NOT_SATISFIABLE {
         let total = text.and_then(unsatisfied_total).filter(|&n| n <= start)
             .ok_or("The Host did not confirm the end of the media")?;
-        return Ok(MediaRange { start, bytes: Vec::new(), total: Some(total), cacheable: false, immutable: None });
+        return Ok(MediaRange { start, bytes: Vec::new(), total: Some(total), validator: None, fresh_until: None, disk: false });
     }
     let (skip, want, total) = if status == StatusCode::PARTIAL_CONTENT {
         let (first, end, total) = text.and_then(span_of).ok_or("The Host's part has no usable Content-Range")?;
@@ -112,7 +130,7 @@ async fn read_part(mut response: reqwest::Response, start: u64, last: u64) -> Re
         // the next read of the same part would mistake a gap for EOF.
         let expected = total.map_or(last, |t| last.min(t.saturating_sub(1)));
         if first != start || end < first || end != expected || total == Some(0) {
-            return Err(format!("The Host sent another part than asked (bytes {first}-{end} for {start}-{last})"));
+            return Err(MediaReadError::Rejected(format!("The Host sent another part than asked (bytes {first}-{end} for {start}-{last})")));
         }
         let want = end - first + 1;
         if response.content_length().is_some_and(|n| n != want) {
@@ -128,8 +146,15 @@ async fn read_part(mut response: reqwest::Response, start: u64, last: u64) -> Re
         let total = response.content_length();
         (start, total.map_or(len, |t| len.min(t.saturating_sub(start))), total)
     } else {
-        return Err(http_status_text(status));
+        let message = http_status_text(status);
+        if matches!(status.as_u16(), 408 | 502 | 503 | 504) { return Err(MediaReadError::Interrupted(message)); }
+        return Err(MediaReadError::Rejected(message));
     };
+    let validator = identity(response.headers())?;
+    if expected.is_some() && validator.as_deref() != expected {
+        return Err("The Host changed the media representation".into());
+    }
+    let policy = cache_policy(status, response.headers(), started);
     // A chunked or multiplexed part can deliver the advertised bytes and
     // then fail instead of ending cleanly. Check its terminator too.
     let framed = status == StatusCode::PARTIAL_CONTENT
@@ -144,55 +169,128 @@ async fn read_part(mut response: reqwest::Response, start: u64, last: u64) -> Re
         // unused reservation before a replay can retain it in the LRU.
         bytes.shrink_to_fit();
     }
-    let (cacheable, immutable) = cache_policy(status, response.headers());
-    Ok(MediaRange { start, bytes, total, cacheable, immutable })
+    let (fresh_until, disk) = policy.map_or((None, false), |(until, disk)| (Some(until), disk));
+    Ok(MediaRange { start, bytes, total, validator, fresh_until, disk })
 }
 
+/// A failed speculative transfer may be discarded and retried on demand.
+/// A rejected range or a changed endpoint must never be retried that way.
+#[derive(Debug)]
+pub enum MediaReadError {
+    Interrupted(String),
+    Rejected(String),
+}
+
+impl MediaReadError {
+    pub fn message(self) -> String {
+        match self {
+            Self::Interrupted(message) | Self::Rejected(message) => message,
+        }
+    }
+}
+
+impl From<&str> for MediaReadError {
+    fn from(message: &str) -> Self { Self::Rejected(message.to_owned()) }
+}
+
+fn identity(headers: &reqwest::header::HeaderMap) -> Result<Option<String>, MediaReadError> {
+    use reqwest::header::{ETAG, LAST_MODIFIED};
+    for name in [ETAG, LAST_MODIFIED] {
+        let all = headers.get_all(name.clone());
+        let mut fields = all.iter();
+        let Some(value) = fields.next() else { continue };
+        if fields.next().is_some() {
+            return Err("The Host sent conflicting media validators".into());
+        }
+        let value = value.to_str().map_err(|_| "Invalid media validator")?.trim();
+        if name == ETAG {
+            let tag = value.strip_prefix("W/").unwrap_or(value);
+            if !strong_etag(tag) { return Err("Invalid media ETag".into()); }
+        } else if httpdate::parse_http_date(value).is_err() {
+            return Err("Invalid media date".into());
+        }
+        return Ok(Some(value.to_owned()));
+    }
+    Ok(None)
+}
+
+fn strong_etag(tag: &str) -> bool {
+    tag.len() >= 2 && tag.starts_with('"') && tag.ends_with('"')
+        && tag.as_bytes()[1..tag.len() - 1].iter().all(|c| c.is_ascii_graphic() && *c != b'"')
+}
+
+/// Use the age at header receipt, including elapsed request time. The body
+/// transfer and time spent in a prefetch queue consume this same lifetime.
 fn cache_policy(
     status: StatusCode,
     headers: &reqwest::header::HeaderMap,
-) -> (bool, Option<(String, std::time::Instant)>) {
-    use reqwest::header::{AGE, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG};
+    started: Instant,
+) -> Option<(Instant, bool)> {
+    use reqwest::header::{AGE, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, DATE, ETAG, EXPIRES};
+    let received = Instant::now();
+    let wall = std::time::SystemTime::now();
     let mut immutable = false;
     let mut lifetime = None;
     for field in headers.get_all(CACHE_CONTROL) {
-        let Ok(value) = field.to_str() else { return (false, None) };
+        let value = field.to_str().ok()?;
         for directive in value.split(',').map(str::trim) {
             let (name, arg) = directive.split_once('=').map_or((directive, ""), |(name, arg)| (name.trim(), arg.trim()));
             if name.eq_ignore_ascii_case("no-store") || name.eq_ignore_ascii_case("no-cache") {
-                return (false, None);
+                return None;
             }
             if directive.eq_ignore_ascii_case("immutable") { immutable = true; }
-            if name.eq_ignore_ascii_case("max-age") {
-                let Some(seconds) = decimal(arg) else { return (false, None) };
-                if lifetime.replace(seconds).is_some() { return (false, None); }
+            if name.eq_ignore_ascii_case("max-age") && lifetime.replace(Duration::from_secs(decimal(arg)?)).is_some() {
+                return None;
             }
         }
     }
+    if headers.get_all(AGE).iter().count() > 1 || headers.get_all(DATE).iter().count() > 1 {
+        return None;
+    }
     let age = match headers.get(AGE) {
-        Some(value) => value.to_str().ok().and_then(decimal).unwrap_or(u64::MAX),
-        None => 0,
+        Some(value) => Duration::from_secs(decimal(value.to_str().ok()?)?),
+        None => Duration::ZERO,
     };
-    if lifetime.is_some_and(|n| n <= age) { return (false, None); }
-    let tag = headers.get(ETAG).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let date = match headers.get(DATE) {
+        Some(v) => httpdate::parse_http_date(v.to_str().ok()?).ok()?,
+        None => wall,
+    };
+    let lifetime = match lifetime {
+        Some(value) => value,
+        None if headers.get_all(EXPIRES).iter().count() == 1 => {
+            httpdate::parse_http_date(headers.get(EXPIRES)?.to_str().ok()?).ok()?.duration_since(date).ok()?
+        }
+        None => return None,
+    };
+    let age = age.checked_add(received.saturating_duration_since(started))?
+        .max(wall.duration_since(date).unwrap_or_default());
+    if age >= lifetime { return None; }
+    let tag = headers.get(ETAG)?.to_str().ok()?;
+    if headers.get_all(ETAG).iter().count() != 1 || !strong_etag(tag) {
+        return None;
+    }
+    let until = received.checked_add(lifetime - age)?;
     let kind = headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
-    if !immutable || status != StatusCode::PARTIAL_CONTENT || headers.contains_key(CONTENT_ENCODING)
-        || !(kind.starts_with("video/") || kind.starts_with("audio/"))
-        || headers.get_all(ETAG).iter().count() != 1
-        || tag.len() != 66 || !tag.starts_with('"') || !tag.ends_with('"')
-        || !tag.as_bytes()[1..65].iter().all(u8::is_ascii_hexdigit)
-    { return (true, None); }
-    let until = lifetime.and_then(|n| std::time::Instant::now().checked_add(Duration::from_secs(n-age)));
-    (true, until.map(|until| (tag.to_owned(), until)))
+    let disk = immutable && status == StatusCode::PARTIAL_CONTENT && !headers.contains_key(CONTENT_ENCODING)
+        && (kind.starts_with("video/") || kind.starts_with("audio/"))
+        && tag.len() == 66 && tag.as_bytes()[1..65].iter().all(u8::is_ascii_hexdigit);
+    Some((until, disk))
 }
 
 /// Drop the prefix, keep at most `keep` bytes and never drain a whole
 /// file to reach EOF. For a framed part reject the first excess byte.
-async fn read_body(response: &mut reqwest::Response, skip: u64, keep: u64, framed: bool) -> Result<Vec<u8>, String> {
+async fn read_body(response: &mut reqwest::Response, skip: u64, keep: u64, framed: bool) -> Result<Vec<u8>, MediaReadError> {
     let mut kept = Vec::with_capacity(keep.min(MAX_PART) as usize);
     let mut seen: u64 = 0;
     while framed || (kept.len() as u64) < keep {
-        let Some(chunk) = response.chunk().await.map_err(|error| error.without_url().to_string())? else { break };
+        let Some(chunk) = response.chunk().await.map_err(|error| {
+            let message = error.without_url().to_string();
+            if (kept.len() as u64) < keep {
+                MediaReadError::Interrupted(message)
+            } else {
+                MediaReadError::Rejected(message)
+            }
+        })? else { break };
         let from = skip.saturating_sub(seen).min(chunk.len() as u64) as usize;
         seen += chunk.len() as u64;
         let room = (keep - kept.len() as u64) as usize;
@@ -269,6 +367,46 @@ mod tests {
         let api = ApiClient::new(tokio::runtime::Handle::current(), |_| {});
         api.set_endpoint(url::Url::parse(&format!("http://127.0.0.1:{port}")).unwrap(), "secret-token");
         api
+    }
+
+    #[tokio::test]
+    async fn conditional_reads_reject_replacements_even_when_storage_is_forbidden() {
+        let (port, received) = host(|headers, _| {
+            let changed = headers.starts_with("GET /changed ");
+            let tag = if changed { "new" } else { "first" };
+            format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 4-7/20\r\nContent-Length: 4\r\nCache-Control: no-store\r\nETag: \"{tag}\"\r\nConnection: close\r\n\r\n4567")
+        }).await;
+        let api = client(port);
+        let generation = api.media_generation();
+        let bytes = api.playback_range(generation, "/same", 4, 4, Some("\"first\"")).await.unwrap();
+        assert_eq!(bytes.validator.as_deref(), Some("\"first\""));
+        assert_eq!(bytes.bytes, b"4567");
+        assert!(!bytes.disk && bytes.fresh_until.is_none());
+        assert!(matches!(
+            api.playback_range(generation, "/changed", 4, 4, Some("\"first\"")).await,
+            Err(MediaReadError::Rejected(_))
+        ));
+        let received = received.lock().unwrap();
+        assert_eq!(received.len(), 2);
+        assert!(received.iter().all(|raw| raw.to_lowercase().contains("if-range: \"first\"")));
+    }
+
+    #[tokio::test]
+    async fn retry_only_covers_transient_prefetch_failures() {
+        let (port, _) = host(|headers, _| {
+            let code = if headers.starts_with("GET /later ") { 503 } else { 403 };
+            format!("HTTP/1.1 {code} Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        }).await;
+        let api = client(port);
+        let generation = api.media_generation();
+        assert!(matches!(
+            api.playback_range(generation, "/later", 0, 8, None).await,
+            Err(MediaReadError::Interrupted(_))
+        ));
+        assert!(matches!(
+            api.playback_range(generation, "/forbidden", 0, 8, None).await,
+            Err(MediaReadError::Rejected(_))
+        ));
     }
 
     const FILE: &[u8] = b"0123456789abcdefghij";
@@ -439,7 +577,30 @@ mod retention {
     use reqwest::header::{AGE, CACHE_CONTROL, CONTENT_TYPE, ETAG, HeaderMap, HeaderValue};
 
     #[test]
+    fn ordinary_ranges_and_200s_expire_even_without_immutable() {
+        let mut fields = HeaderMap::new();
+        let now = Instant::now();
+        fields.insert(ETAG, HeaderValue::from_static("\"opaque\""));
+        assert!(cache_policy(StatusCode::OK, &fields, now).is_none());
+        fields.insert(CACHE_CONTROL, HeaderValue::from_static("private, max-age=2"));
+        for status in [StatusCode::OK, StatusCode::PARTIAL_CONTENT] {
+            let (until, disk) = cache_policy(status, &fields, now).unwrap();
+            assert!(until <= now + Duration::from_secs(2) && !disk);
+            assert!(cache_policy(status, &fields, now - Duration::from_secs(3)).is_none());
+        }
+        fields.insert(reqwest::header::DATE, HeaderValue::from_static("Sun, 06 Nov 1994 08:49:37 GMT"));
+        assert!(cache_policy(StatusCode::OK, &fields, now).is_none());
+        fields.remove(reqwest::header::DATE);
+        fields.append(ETAG, HeaderValue::from_static("\"other\""));
+        assert!(identity(&fields).is_err());
+    }
+
+    #[test]
     fn only_fresh_immutable_audio_or_video_ranges_are_disk_candidates() {
+        let cache_policy = |status, headers: &HeaderMap| {
+            let policy = super::cache_policy(status, headers, Instant::now());
+            (policy.is_some(), policy.filter(|p| p.1))
+        };
         let mut h = HeaderMap::new();
         let status = StatusCode::PARTIAL_CONTENT;
         h.insert(CONTENT_TYPE, HeaderValue::from_static("video/mp4"));

@@ -3,7 +3,7 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use clarp_net::{ApiClient, MediaRange};
+use clarp_net::{ApiClient, MediaRange, MediaReadError};
 
 use super::cache::{Scope, slab_cache};
 use super::{CHUNK, ERROR_GENERIC, ERROR_LOADING_FAILED, ERROR_UNSUPPORTED, PROTOCOL, StreamInfo};
@@ -40,6 +40,9 @@ impl Interrupt {
 pub(super) struct Source {
     api: ApiClient,
     scope: Scope,
+    // Shared across every callback cookie on this mount. Cache eviction or
+    // a no-store response cannot turn a replacement into another old slab.
+    validator: OnceLock<Option<String>>,
     path: String,
     runtime: tokio::runtime::Handle,
     closing: Arc<Interrupt>,
@@ -53,7 +56,7 @@ impl Source {
     ) -> Self {
         let scope = Scope::new(&api, base, path);
         Self {
-            api, scope, path: path.to_owned(), runtime, closing,
+            api, scope, validator: OnceLock::new(), path: path.to_owned(), runtime, closing,
             failed: AtomicBool::new(false), playing: AtomicBool::new(autoplay),
         }
     }
@@ -74,9 +77,17 @@ impl Source {
         }
     }
 
+    pub(super) fn verify(&self, actual: Option<&str>) -> Result<(), String> {
+        let pinned = self.validator.get_or_init(|| actual.map(str::to_owned));
+        if pinned.as_deref() != actual {
+            return Err("The Host changed the media representation".into());
+        }
+        Ok(())
+    }
+
     async fn interruptible(
-        &self, cancel: &Interrupt, read: impl Future<Output = Result<MediaRange, String>>,
-    ) -> Result<MediaRange, String> {
+        &self, cancel: &Interrupt, read: impl Future<Output = Result<MediaRange, MediaReadError>>,
+    ) -> Result<MediaRange, MediaReadError> {
         tokio::select! {
             biased;
             _ = self.closing.wait() => Err("cancelled".into()),
@@ -85,12 +96,13 @@ impl Source {
         }
     }
 
-    async fn fetch(&self, cancel: &Interrupt, start: u64, length: u64) -> Result<MediaRange, String> {
+    async fn fetch(&self, cancel: &Interrupt, start: u64, length: u64) -> Result<MediaRange, MediaReadError> {
         let read = async {
             if let Some(hit) = super::backing::read(&self.scope, start, length).await {
                 return Ok(hit);
             }
-            self.api.media_range_at(self.scope.generation, &self.path, start, length).await
+            let expected = self.validator.get().and_then(|tag| tag.as_deref());
+            self.api.playback_range(self.scope.generation, &self.path, start, length, expected).await
         };
         self.interruptible(cancel, read).await
     }
@@ -111,7 +123,7 @@ struct Cookie {
 struct Prefetch {
     start: u64,
     length: u64,
-    task: tokio::task::JoinHandle<Result<MediaRange, String>>,
+    task: tokio::task::JoinHandle<Result<MediaRange, MediaReadError>>,
 }
 
 impl Prefetch {
@@ -157,11 +169,36 @@ impl Stream {
         Ok(())
     }
 
+    fn demand(&mut self, start: u64) -> Result<(MediaRange, u64), String> {
+        let source = &self.source;
+        if let Some(mut job) = self.prefetch.take_if(|job| job.covers(start)) {
+            let join = async { (&mut job.task).await.map_err(|_| "Media prefetch stopped")? };
+            match source.runtime.block_on(source.interruptible(&self.cancel, join)) {
+                Ok(part) if part.fresh_until.is_none_or(|until| until > std::time::Instant::now()) => {
+                    return Ok((part, job.length));
+                }
+                // Retry only a missed speculation. A direct read has no
+                // retry loop. Bad ranges and validator failures stay fatal.
+                Err(MediaReadError::Interrupted(_)) | Ok(_) => self.check_active()?,
+                Err(MediaReadError::Rejected(message)) => return Err(message),
+            }
+        }
+        source.runtime.block_on(source.fetch(&self.cancel, start, CHUNK))
+            .map(|part| (part, CHUNK))
+            .map_err(MediaReadError::message)
+    }
+
     fn load_slab(&mut self, slab: u64) -> Result<(), String> {
         self.check_active()?;
         let start = slab * CHUNK;
-        let source = &self.source;
-        let cached = slab_cache().lock().expect("slabs").get(&source.scope, slab);
+        let cached = {
+            let mut cache = slab_cache().lock().expect("slabs");
+            let hit = cache.get(&self.source.scope, slab);
+            if hit.is_some() {
+                self.source.verify(cache.validator(&self.source.scope))?;
+            }
+            hit
+        };
         if let Some((bytes, total)) = cached {
             drop(self.prefetch.take_if(|job| job.covers(start)));
             self.check_length(start, CHUNK, total, bytes.len())?;
@@ -169,17 +206,13 @@ impl Stream {
         } else {
             // Publish a prefetched part only when it is actually consumed.
             // A stale seek, cancellation or failed read cannot populate RAM.
-            let (mut part, length) = if let Some(mut job) = self.prefetch.take_if(|job| job.covers(start)) {
-                // Wake mpv directly on cancel, even if all runtime workers
-                // are busy and the prefetch task cannot be polled yet.
-                let join = async { (&mut job.task).await.map_err(|_| "Media prefetch stopped")? };
-                (source.runtime.block_on(source.interruptible(&self.cancel, join))?, job.length)
-            } else {
-                (source.runtime.block_on(source.fetch(&self.cancel, start, CHUNK))?, CHUNK)
-            };
+            let (mut part, length) = self.demand(start)?;
             self.check_active()?;
             self.check_length(part.start, length, part.total, part.bytes.len())?;
-            if !part.cacheable {
+            if !part.bytes.is_empty() { self.source.verify(part.validator.as_deref())?; }
+            let tag = part.validator.zip(part.fresh_until)
+                .filter(|(_, deadline)| *deadline > std::time::Instant::now());
+            if tag.is_none() {
                 // The current decoder can consume both halves of a single
                 // response. No block may be offered to a later stream.
                 super::backing::remove(&self.source.runtime, &self.source.scope);
@@ -202,16 +235,16 @@ impl Stream {
             let head = Arc::new(part.bytes);
             let mut cache = slab_cache().lock().expect("slabs");
             self.check_active()?;
-            if !cache.validate(&self.source.scope, part.immutable.as_ref()) {
+            if !cache.validate(&self.source.scope, tag.as_ref()) {
                 return Err("The Host's media changed during playback".into());
             }
             cache.insert(&self.source.scope, first, head.clone(), self.total);
             if let Some(tail) = &tail {
                 cache.insert(&self.source.scope, first + 1, tail.clone(), self.total);
             }
-            cache.record_expiry(&self.source.scope, part.immutable.clone());
+            cache.record_expiry(&self.source.scope, tag.clone());
             drop(cache);
-            if let (Some(total), Some(tag)) = (self.total, &part.immutable) {
+            if let (Some(total), Some(tag)) = (self.total, &tag) && part.disk {
                 super::backing::store(&self.source.runtime, &self.source.scope, total, tag, first, head.clone(), tail.clone());
             } else {
                 super::backing::remove(&self.source.runtime, &self.source.scope);
