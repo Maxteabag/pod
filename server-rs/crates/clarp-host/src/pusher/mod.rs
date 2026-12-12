@@ -395,25 +395,21 @@ impl Waiting {
             .name("android-live-rings".into())
             .spawn(move || live_rings(self.live, &android))
             .map_err(|e| e.to_string())?;
+        let works = Arc::new(works);
+        let (apple, apple_jobs) = mpsc::channel();
+        let router = works.clone();
+        let timers = escalations.clone();
+        std::thread::Builder::new()
+            .name("push-dispatch".to_string())
+            .spawn(move || android_lanes::route(router, self.rx, apple, timers))
+            .map_err(|e| e.to_string())?;
         std::thread::Builder::new()
             .name("pusher".to_string())
             .spawn(move || {
-                let mut lanes = android_lanes::Lanes::default();
                 let mut reads = Reads::default();
                 let mut rings = RingAlerts::default();
-                let works = Arc::new(works);
-                for dispatch in self.rx {
+                for dispatch in apple_jobs {
                     let dispatch = match dispatch {
-                        Dispatch::AndroidDue { key, agent_id } => {
-                            let directory = works.fleet.directory();
-                            if let Some(member) = directory.by_id(&agent_id) {
-                                lanes.due(works.clone(), member.record.session.clone(), key, &escalations);
-                            } else {
-                                // The agent was removed before the reminder fired.
-                                let _ = reminders::claim(&works, key);
-                            }
-                            continue;
-                        }
                         Dispatch::Due(key) => {
                             let Some(next) = reminders::claim(&works, key) else { continue };
                             next
@@ -425,21 +421,13 @@ impl Waiting {
                             if !retry::relevant(&job, &reads, &works) {
                                 continue;
                             }
-                            if ticket.android() {
-                                let rows: Vec<_> = works.fleet.directory().push.active()
-                                    .filter(|row| ticket.targets(row))
-                                    .map(|row| (row.token.clone(), row.principal.clone()))
-                                    .collect();
-                                if !rows.is_empty() && works.android.configured() {
-                                    lanes.submit(works.clone(), job, (rows, Some(ticket)), Rang::default(), None, &escalations);
-                                }
-                            } else {
-                                deliver(&works, &job, Targets::Apple(&escalations, Some(&ticket)));
-                            }
+                            deliver(&works, &job, Targets::Apple(&escalations, Some(&ticket)));
                             continue;
                         }
                         Dispatch::First(job) => job,
-                        Dispatch::Due(_) | Dispatch::AndroidDue { .. } => continue,
+                        Dispatch::Due(_)
+                        | Dispatch::AndroidReady(_)
+                        | Dispatch::AndroidDue { .. } => continue,
                     };
                     if let Job::Request(asked) = &job {
                         let now = works.clock.now_ms();
@@ -465,10 +453,12 @@ impl Waiting {
                     match &job {
                         // A receipt through the last reply of an earlier Host
                         // cannot cover a question in this process.
-                        Job::Read(read) if (read.order_epoch.is_empty() || read.order_epoch == order_epoch())
-                            && !reads.due(read) => continue,
+                        Job::Read(read) if retry::current_epoch(read) && !reads.due(read) => {
+                            continue;
+                        }
                         _ => {}
                     }
+                    let independent = android_lanes::independent(&job);
                     let (job, told) = match job {
                         Job::Ring(rung, told) => (Job::Ring(rung, None), told),
                         Job::Turn(done, told) => (Job::Turn(done, None), told),
@@ -504,20 +494,17 @@ impl Waiting {
                         _ => true,
                     };
                     if alerted {
-                        let android: Vec<_> = works
-                            .fleet
-                            .directory()
-                            .push
-                            .active()
-                            .filter(|r| r.provider == "fcm")
-                            .map(|r| (r.token.clone(), r.principal.clone()))
-                            .collect();
-                        let fcm = works.android.configured();
+                        let android = if independent {
+                            Vec::new()
+                        } else {
+                            android_lanes::targets(&works)
+                        };
                         let mut count = deliver(&works, &job, Targets::Apple(&escalations, None));
-                        count.enabled |= fcm;
+                        count.enabled |= works.android.configured();
                         rang.alert = Some(count);
-                        if !android.is_empty() && fcm {
-                            lanes.submit(works.clone(), job, (android, None), rang, told, &escalations);
+                        if !android.is_empty() {
+                            let pending = android_lanes::Pending::counted(job, android, rang, told);
+                            let _ = escalations.send(Dispatch::AndroidReady(Box::new(pending)));
                             continue;
                         }
                     }

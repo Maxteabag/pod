@@ -533,11 +533,14 @@ impl Fleet {
             return;
         };
         let settings = Settings::stored(self.settings.get(KEY).map(String::as_str));
-        let muted = maker.muted || maker.is_helper() || maker.is_quiet();
+        let now = self.now_ms();
+        let muted = maker.muted
+            || maker.is_helper()
+            || maker.is_quiet()
+            || maker.active_snoozed_until(now).is_some();
         if !settings.alerts(Event::HelperReport, &maker.agent_id, muted, true) {
             return;
         }
-        let now = self.now_ms();
         let body = Loc::new(
             "notify.body.helper_reported",
             &[crate::pusher::display_name(helper)],

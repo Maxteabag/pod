@@ -9,6 +9,7 @@ use std::time::Duration;
 pub(super) enum Dispatch {
     First(Job),
     Due(String),
+    AndroidReady(Box<super::android_lanes::Pending>),
     AndroidDue { key: String, agent_id: String },
     Again(Job, Ticket),
 }
@@ -82,6 +83,10 @@ pub(super) fn ordered(job: &Job) -> bool {
             Event::Reply | Event::Failed | Event::NeedsYou | Event::Update))
 }
 
+pub(super) fn current_epoch(read: &super::Read) -> bool {
+    read.order_epoch.is_empty() || read.order_epoch == super::order_epoch()
+}
+
 pub(super) fn relevant(job: &Job, reads: &Reads, works: &Works) -> bool {
     match job {
         Job::Turn(done, _) => !reads.opened_since(&done.session, done.order),
@@ -89,7 +94,7 @@ pub(super) fn relevant(job: &Job, reads: &Reads, works: &Works) -> bool {
             !reads.opened_since(&asked.session, asked.order)
                 && still_waits(works, asked, works.clock.now_ms())
         }
-        Job::Read(read) => !reads.superseded(read),
+        Job::Read(read) => !current_epoch(read) || !reads.superseded(read),
         _ => false,
     }
 }

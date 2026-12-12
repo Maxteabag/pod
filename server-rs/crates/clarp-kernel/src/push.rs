@@ -163,10 +163,19 @@ pub fn read(session: &str, server_id: &str, decision_id: &str) -> Value {
 /// Keep replacement local to the Host, agent and exact target. The same
 /// session name can exist on several Hosts or be reused for another agent.
 /// Hash before limiting the size so long common prefixes stay distinct.
-pub fn read_collapse_id(host: &str, agent: &str, session: &str, decision_id: &str) -> String {
+pub fn read_collapse_id(
+    host: &str,
+    agent: &str,
+    session: &str,
+    decision_id: &str,
+    epoch: &str,
+) -> String {
     use sha2::{Digest, Sha256};
     let mut key = Sha256::new();
-    for field in [host, agent, session, decision_id] {
+    // Only a chat-wide read is scoped to the order epoch. A decision
+    // stays the same object when the Host that issued it restarts.
+    let boundary = if decision_id.is_empty() { epoch } else { "" };
+    for field in [host, agent, session, decision_id, boundary] {
         key.update((field.len() as u64).to_be_bytes());
         key.update(field.as_bytes());
     }
@@ -677,14 +686,19 @@ mod tests {
                    "server_instance_id": "host-1", "decision_id": "d1"})
         );
         assert!(read("vera", "host-1", "").get("decision_id").is_none());
-        let chat = read_collapse_id("one", "a1", "vera", "");
-        assert_eq!(chat, read_collapse_id("one", "a1", "vera", ""));
-        assert_ne!(chat, read_collapse_id("two", "a1", "vera", ""));
-        assert_ne!(chat, read_collapse_id("one", "a2", "vera", ""));
-        assert_ne!(chat, read_collapse_id("one", "a1", "vera", "d1"));
+        let chat = read_collapse_id("one", "a1", "vera", "", "epoch-a");
+        assert_eq!(chat, read_collapse_id("one", "a1", "vera", "", "epoch-a"));
+        assert_ne!(chat, read_collapse_id("two", "a1", "vera", "", "epoch-a"));
+        assert_ne!(chat, read_collapse_id("one", "a2", "vera", "", "epoch-a"));
+        assert_ne!(chat, read_collapse_id("one", "a1", "vera", "d1", "epoch-a"));
+        assert_ne!(chat, read_collapse_id("one", "a1", "vera", "", "epoch-b"));
+        assert_eq!(
+            read_collapse_id("one", "a1", "vera", "d1", "epoch-a"),
+            read_collapse_id("one", "a1", "vera", "d1", "epoch-b")
+        );
         let long = "界".repeat(64);
-        let first = read_collapse_id("one", "a1", "vera", &long);
-        let second = read_collapse_id("one", "a1", "vera", &(long + "2"));
+        let first = read_collapse_id("one", "a1", "vera", &long, "epoch-a");
+        let second = read_collapse_id("one", "a1", "vera", &(long + "2"), "epoch-a");
         assert_ne!(first, second);
         assert!(first.len() <= 64 && first.is_ascii());
     }

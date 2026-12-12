@@ -482,8 +482,9 @@ answered, dismissed or withdrawn, every phone gets:
 
 Only a request carries `decision_id`. APNs uses a background push at
 priority 5. A collapse ID hashes the Host instance, immutable agent, session
-and optional decision ID. Repeated clears of the same target can replace
-each other without replacing a clear for a different Host or decision.
+and either the decision ID or a chat read’s order epoch. A delayed read
+from before a restart and the first read after it cannot replace each other.
+Each can remove only the popups for its own process epoch.
 FCM carries string data with normal priority.
 
 For a chat read, compare `(read_through_ms, read_through_seq)` with the displayed
