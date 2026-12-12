@@ -73,6 +73,15 @@ pub fn data(payload: &Value, context: &Value, collapse: &str, now_ms: i64) -> Op
         for key in ["avatar_url", "avatar_custom", "preview_parts"] {
             fields.remove(key);
         }
+        // The phone groups by session when no thread is provided. A long
+        // route repeated here can crowd out the buttons or the entire card.
+        if data
+            .get("thread_id")
+            .is_some_and(|id| Some(id) == data.get("session"))
+            && python::compact(&data).len() > DATA_BYTES
+        {
+            data.as_object_mut()?.remove("thread_id");
+        }
         // Prefer a shorter preview to losing a complete set of choices.
         // If even a one-character preview won't fit, open the whole card
         // instead of changing a button label or a revision.
@@ -370,6 +379,29 @@ mod tests {
         }
         payload["agent_id"] = json!("x".repeat(5000));
         assert!(data(&payload, &json!({}), "decision-5", 17).is_none());
+    }
+
+    #[test]
+    fn the_exact_session_survives_an_over_budget_duplicate_grouping_key() {
+        let session = "界".repeat(700);
+        let mut payload = json!({
+            "kind":"user-notification","session":session,"agent_id":"a1",
+            "decision_id":"d1","response_type":"approval","revision":3,
+            "options":[{"id":"accepted","label":"Yes"},{"id":"rejected","label":"No"}],
+            "aps":{"thread-id":session,"alert":{"body":"Continue?"},"category":"decision-approval"}
+        });
+        let sent = data(&payload, &Value::Null, "decision-d1", 17).unwrap();
+        assert!(sent.get("thread_id").is_none());
+        assert_eq!(sent["session"], session);
+        assert_eq!(sent["category"], "decision-approval");
+        assert_eq!(sent["body"], "Continue?");
+        assert_eq!(
+            serde_json::from_str::<Value>(sent["options"].as_str().unwrap()).unwrap(),
+            payload["options"]
+        );
+        payload["aps"]["thread-id"] = json!("distinct");
+        let retained = data(&payload, &Value::Null, "decision-d1", 17).unwrap();
+        assert_eq!(retained["thread_id"], "distinct");
     }
 
     #[test]
