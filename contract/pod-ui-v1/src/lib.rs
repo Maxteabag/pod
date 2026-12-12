@@ -15,6 +15,9 @@ use std::collections::BTreeMap;
 pub const SCHEMA: &str = "pod_ui_v1";
 pub const KIND: &str = "native_ui";
 pub const MAX_INSTANCE_BYTES: usize = 1024 * 1024;
+/// The Org returns complete templates in pages small enough for a Host to
+/// validate before it follows the next cursor.
+pub const CATALOG_PAGE_BYTES: usize = 4 * 1024 * 1024;
 pub type Fields = Map<String, Value>;
 
 fn schema() -> String {

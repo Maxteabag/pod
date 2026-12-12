@@ -589,6 +589,33 @@ def verify(stack, owner, member, ui):
         viewer_interval_sec=5 if ui else None,
         calls_after_close=0 if ui else None,
     )
+    # More than one complete 4 MiB catalog response. The second member
+    # follows the Org cursor through its own Host and both CLI layers.
+    ids = ["labs-command"]
+    for index in range(35):
+        key = f"reading-{index:02}"
+        definition = {
+            "schema": "pod_ui_v1",
+            "name": "Reading",
+            "type_id": key,
+            "spec": {"blocks": [{"type": "code", "body": "b" * (120 * 1024)}]},
+        }
+        reply = request(
+            ORG, owner["host_token"], "PUT", f"/v1/org/artifact-types/{key}", definition
+        )
+        assert reply["type_id"] == key
+        ids.append(key)
+    before = request(ORG, reader, "GET", "/v1/org/artifact-types")
+    assert before["next_after"] == before["artifact_types"][-1]["type_id"]
+    discovered = peer.cli("list-types", "--org", ctl=True)
+    assert [row["type_id"] for row in discovered["artifact_types"]] == ids
+    assert not discovered["incompatible"]
+    record(
+        "paged_catalog",
+        discovered=discovered["count"],
+        first_page=len(before["artifact_types"]),
+        code_bytes=35 * 120 * 1024,
+    )
 
 
 def main():
