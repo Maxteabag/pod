@@ -18,6 +18,12 @@ pub(super) struct Scope {
 }
 
 impl Scope {
+    pub(super) fn is_live(&self) -> bool { self.owner.strong_count() > 0 }
+
+    pub(super) fn belongs_to(&self, client: &ApiClient) -> bool {
+        self.owner.ptr_eq(&client.media_owner())
+    }
+
     pub(super) fn new(api: &ApiClient, base: &str, path: &str) -> Self {
         Self {
             owner: api.media_owner(),
@@ -53,6 +59,7 @@ struct CachedSlab {
 struct File {
     slabs: HashMap<u64, CachedSlab>,
     total: Option<u64>,
+    tag: Option<(String, std::time::Instant)>,
     last_used: u64,
 }
 
@@ -93,12 +100,35 @@ impl SlabCache {
     }
 
     pub(super) fn get(&mut self, scope: &Scope, slab: u64) -> Option<(Arc<Vec<u8>>, Option<u64>)> {
+        if self.files.get(scope)?.tag.as_ref().is_some_and(|(_, expires)| *expires <= std::time::Instant::now()) {
+            self.remove(scope);
+            return None;
+        }
         let file = self.files.get_mut(scope)?;
         let entry = file.slabs.get_mut(&slab)?;
         self.clock += 1;
         entry.last_used = self.clock;
         file.last_used = self.clock;
         Some((entry.bytes.clone(), file.total))
+    }
+
+    pub(super) fn validate(&mut self, scope: &Scope, tag: Option<&(String, std::time::Instant)>) -> bool {
+        let Some(file) = self.files.get_mut(scope) else { return true };
+        let previous = file.tag.as_ref().map(|(s, _)| s);
+        if previous != tag.map(|(s, _)| s) {
+            self.remove(scope);
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn record_expiry(&mut self, scope: &Scope, tag: Option<(String, std::time::Instant)>) {
+        if let Some(file) = self.files.get_mut(scope) {
+            if let (Some((_, old)), Some((_, new))) = (&file.tag, &tag)
+                && old < new
+            { return; }
+            file.tag = tag;
+        }
     }
 
     pub(super) fn contains(&self, scope: &Scope, slab: u64) -> bool {
@@ -170,6 +200,7 @@ pub(super) fn slab_cache() -> &'static Mutex<SlabCache> {
 pub(crate) fn retire_media(client: &ApiClient) {
     let owner = client.media_owner();
     client.retire_media();
+    super::backing::retire(client);
     let mut cache = slab_cache().lock().expect("slabs");
     let old: Vec<_> = cache.files.keys().filter(|k| k.owner.ptr_eq(&owner)).cloned().collect();
     for scope in old { cache.remove(&scope); }

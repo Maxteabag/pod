@@ -235,6 +235,7 @@ pub enum Update {
 }
 
 
+mod backing;
 mod cache;
 pub(crate) use cache::retire_media;
 mod stream;

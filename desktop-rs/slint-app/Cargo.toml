@@ -23,6 +23,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "time", "io-std", "io-ut
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 rodio = "0.22"
+tempfile = "3"
 serde = "1"
 futures-util = { version = "0.3", default-features = false }
 libc = "0.2"
