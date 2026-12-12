@@ -147,7 +147,9 @@ pub(crate) fn open_artifact_item(app: &App, window: &AppWindow, id: &str) {
         crate::native_ui::clear(window);
         app.engine.borrow_mut().open_native_canvas(&artifact);
         let title = artifact.get("title").and_then(Value::as_str).unwrap_or_default();
-        window.global::<crate::NativeBridge>().set_type_name(title.into());
+        let ui = window.global::<crate::NativeBridge>();
+        ui.set_type_name(title.chars().take(120).collect::<String>().into());
+        ui.set_type_id(crate::native_ui::suggested_id(title).into());
         show_report(app, window, id, title, "", "native_ui", false, false, 0, ModelRc::default(), "");
         crate::native_ui::show(app, window);
         return;

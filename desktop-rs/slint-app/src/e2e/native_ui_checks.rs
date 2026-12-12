@@ -285,6 +285,12 @@ pub(super) fn run(out: String) {
         (
             "enter type ID",
             Box::new(|_, _, _| {
+                let window = crate::window().unwrap();
+                check(
+                    window.global::<NativeBridge>().get_type_id() == "node-watch",
+                    "the suggested type ID follows the title",
+                );
+                headless::press_with(&[Key::Control], "a");
                 headless::type_text("node-watch");
                 true
             }),

@@ -632,6 +632,9 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
         return false;
     }
     let mode = bridge.get_mode();
+    if mode == "native_ui" && crate::native_ui::canvas_key(window, chord) {
+        return true;
+    }
     let total = LIST_IDS.with(|l| l.borrow().len()) as i32;
     if mode == "list" {
         let cur = bridge.get_selected_index();
