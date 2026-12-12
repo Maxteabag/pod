@@ -21,6 +21,14 @@ export struct ChatChoice {
     current: bool,
 }
 
+// The cut is local to the source, even if a different chat happens to
+// contain a row with the same ID. The reverse link only carries its target.
+export struct BranchLink {
+    value: string,
+    label: string,
+    cut: string,
+}
+
 // i18n-screen: chat
 // The chat's "⋯" menu on its pane's frame (#653): the chat's own Tool
 // activity (this device's) and, on a Host that offers it, its own choice
@@ -107,7 +115,7 @@ export struct PaneView {
     branches-offered: bool,
     fork-pending: bool,
     branch-detached: bool,
-    branch-links: [ChatChoice],
+    branch-links: [BranchLink],
     view-switch: bool,
     view-name: string,
     replies-only: bool,

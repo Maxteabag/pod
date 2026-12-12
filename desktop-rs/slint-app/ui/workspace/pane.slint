@@ -38,7 +38,9 @@ export component Pane inherits Rectangle {
     property <length> pane-top: Look.keyboard-focus ? Frame.top : 0px;
     property <length> pane-side: Look.keyboard-focus ? Frame.side : 0px;
     property <length> pane-bottom: Look.keyboard-focus ? Frame.bottom : 0px;
-    property <length> branch-height: root.agent-header && root.pane.branches-offered ? 32px : 0px;
+    property <length> branch-height: root.agent-header && (root.pane.branches-offered || root.pane.history-offered) ? 32px : 0px;
+    property <int> branch-index;
+    property <int> related: root.branch-index < root.pane.branch-links.length ? root.branch-index : 0;
     property <length> header-height: (root.agent-header ? Look.header-height : 0px) + root.down-height + root.branch-height;
     // The Host-down panel under the header (and its gap).
     property <length> down-height: root.pane.down-shown && !HostDownBridge.device-offline ? down-card.preferred-height + 12px : 0px;
@@ -418,6 +420,7 @@ export component Pane inherits Rectangle {
             height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
             rows: root.pane.messages;
             branches-offered: root.pane.branches-offered && !root.pane.fork-pending;
+            branch-cut: root.pane.branch-links.length > 0 ? root.pane.branch-links[root.related].cut : "";
             fork-from(id) => { ChatMenu.fork-from(root.pane.id, id); }
             pane-id: root.pane.id;
             backend: root.pane.backend;
@@ -554,6 +557,7 @@ export component Pane inherits Rectangle {
             toggle-sidebar => { root.toggle-sidebar(); }
           }
           if root.branch-height > 0px: BranchStrip {
+            index <=> root.branch-index;
             x: root.pane-side;
             y: root.pane-top + Look.header-height;
             width: parent.width - 2 * root.pane-side;

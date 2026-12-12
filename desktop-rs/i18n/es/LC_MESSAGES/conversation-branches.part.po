@@ -229,3 +229,7 @@ msgstr "Rama temporal · Principal con otro agente"
 #. [chat.live] The active reply is a temporary fork. The original turn is still working.
 msgid "Temporary fork · Main with {}"
 msgstr "Rama temporal · Principal con {}"
+
+#. last source message included in the selected fork
+msgid "Fork point"
+msgstr "Punto de bifurcación"
