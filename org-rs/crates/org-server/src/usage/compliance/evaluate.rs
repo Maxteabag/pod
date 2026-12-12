@@ -4,6 +4,8 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
 
+pub(super) type Reference<'a> = (&'static str, &'a str);
+
 #[derive(Serialize)]
 pub(super) struct Finding {
     pub setting_key: String,
@@ -12,6 +14,7 @@ pub(super) struct Finding {
     current_value: Value,
     required_value: Value,
     clauses: Vec<String>,
+    framework_ids: Vec<&'static str>,
     violated_frameworks: Vec<String>,
     severity: &'static str,
     remediation_hint: &'static str,
@@ -26,10 +29,11 @@ impl Finding {
         current: Value,
         required: Value,
         passes: Option<bool>,
-        clauses: &[&str],
+        refs: &[Reference<'_>],
         hint: &'static str,
     ) -> Self {
-        let clauses: Vec<_> = clauses.iter().map(|c| c.to_string()).collect();
+        let clauses: Vec<_> = refs.iter().map(|(_, c)| c.to_string()).collect();
+        let framework_ids = refs.iter().map(|(id, _)| *id).collect();
         let (status, severity) = match passes {
             Some(true) => ("compliant", "info"),
             Some(false) => ("non_compliant", "high"),
@@ -48,6 +52,7 @@ impl Finding {
                 clauses.clone()
             },
             clauses,
+            framework_ids,
             remediation_hint: hint,
             remediation_action: None,
             fix: None,
@@ -64,10 +69,11 @@ impl Finding {
     }
 }
 
-pub(super) fn clauses<'a>(p: &Profile, pairs: &[(&str, &'a str)]) -> Vec<&'a str> {
+pub(super) fn clauses<'a>(p: &Profile, pairs: &[Reference<'a>]) -> Vec<Reference<'a>> {
     pairs
         .iter()
-        .filter_map(|(pack, clause)| p.has(pack).then_some(*clause))
+        .copied()
+        .filter(|(pack, _)| p.has(pack))
         .collect()
 }
 
@@ -81,7 +87,7 @@ fn attestations(
         "SELECT owner,reviewed_at_ms,expires_at_ms,recorded_by,recorded_at_ms
          FROM compliance_attestations WHERE setting_key=?1 AND clause=?2",
     )?;
-    for (key, clause) in p.gates() {
+    for (key, (pack, clause)) in p.gates() {
         let record = stmt
             .query_row((&key, clause), |r| {
                 Ok(json!({
@@ -100,6 +106,7 @@ fn attestations(
             current_value: record,
             required_value: json!("current owner review"),
             clauses: vec![clause.into()],
+            framework_ids: vec![pack],
             violated_frameworks: if valid { vec![] } else { vec![clause.into()] },
             status: if valid {
                 "compliant"
@@ -120,11 +127,12 @@ fn external(p: &Profile, o: &Observations, out: &mut Vec<Finding>) {
     let r = &p.custom_rules;
     if let Some(min) = r.min_log_retention_days {
         let mut refs = clauses(p, &[("iso_27001", "ISO 27001 A.8.15/A.8.16")]);
-        refs.push(
+        refs.push((
+            "custom",
             r.retention_clause
                 .as_deref()
                 .unwrap_or("custom.min_log_retention_days"),
-        );
+        ));
         out.push(Finding::technical("infrastructure.log_retention_days",
             json!(o.log_retention_days), json!(min), o.log_retention_days.map(|v| v >= min),
             &refs, "Set the log store retention to at least the organization minimum and refresh collector evidence."));
@@ -134,7 +142,7 @@ fn external(p: &Profile, o: &Observations, out: &mut Vec<Finding>) {
             p,
             &[("iso_27001", "ISO 27001 A.5.18"), ("soc2", "SOC 2 CC6.2")],
         );
-        refs.push("custom.require_offboarding_sla_ms");
+        refs.push(("custom", "custom.require_offboarding_sla_ms"));
         out.push(Finding::technical(
             "members.offboarding_sla_ms",
             json!(o.offboarding_sla_ms),
@@ -146,7 +154,7 @@ fn external(p: &Profile, o: &Observations, out: &mut Vec<Finding>) {
     }
     let mut marking = clauses(p, &[("eu_ai_act", "EU AI Act Art. 50(2) (EU 2026/1744)")]);
     if r.require_ai_marking == Some(true) {
-        marking.push("custom.require_ai_marking");
+        marking.push(("custom", "custom.require_ai_marking"));
     }
     if !marking.is_empty() {
         out.push(Finding::technical(
@@ -187,7 +195,7 @@ fn external(p: &Profile, o: &Observations, out: &mut Vec<Finding>) {
                 json!(observed),
                 json!(true),
                 observed,
-                &[rule],
+                &[("custom", rule)],
                 hint,
             ));
         }
