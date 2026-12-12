@@ -231,6 +231,8 @@ NOTIFY_EVENTS = [("reply", True), ("needs_you", True), ("failed", True), ("updat
 held_answers = {}
 chat_read_receipts = []
 chat_read_release = threading.Event()
+chat_features_release = threading.Event()
+chat_features_release.set()
 notification_settings = {
     "events": [{"id": i, "message_key": f"notify.event.{i}", "default": d, "on": d} for i, d in NOTIFY_EVENTS],
     "agents": {},
@@ -1863,6 +1865,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path.startswith("/terminal/"):
             return serve_terminal(self, unquote(url.path[len("/terminal/"):]))
         if url.path == "/server-info":
+            if not chat_features_release.wait(30):
+                return self.reply(503, {"error": "fixture held server-info"})
             # As the real Host and contract/schemas/server-info.json have it:
             # feature flags under capabilities.features.
             features = ["live_items", "tool_explanation_setting"] if live_features else []
@@ -1872,7 +1876,7 @@ class Handler(BaseHTTPRequestHandler):
             if notification_events_offered:
                 features.append("notification_events")
                 if chat_read_cursor:
-                    features.append("chat_read_cursor")
+                    features.extend(["chat_read_cursor", "notification_action_target"])
             features.append("decision_undo")
             if turn_summaries:
                 features.append("log_turn_summary")
@@ -2980,6 +2984,10 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/__control/chat-read-feature":
             global chat_read_cursor
             chat_read_cursor = bool(body["enabled"])
+            if body.get("hold"):
+                chat_features_release.clear()
+            else:
+                chat_features_release.set()
             return self.reply(200, {"ok": True})
         if url.path == "/__control/release-chat-read":
             chat_read_release.set()

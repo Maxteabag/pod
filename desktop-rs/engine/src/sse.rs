@@ -52,6 +52,7 @@ impl Engine {
                 }
                 if connected {
                     // Live at once, or after a catch-up round (`outage.rs`).
+                    self.refresh_notification_features();
                     self.outage_stream_connected();
                 } else if self.sse.running() {
                     // Dropped: the stream tries again by itself. The list,
@@ -61,6 +62,7 @@ impl Engine {
                     self.live_stream_dropped();
                     self.viewport_dropped();
                     self.mutate_roster(Roster::stream_dropped);
+                    self.invalidate_notification_features();
                     self.outage_stream_dropped();
                 } else {
                     // A deliberate stop: the caller already set the state.
@@ -201,6 +203,8 @@ impl Engine {
                 let version = json::string(event, "version");
                 if !version.is_empty() && version != self.server_version {
                     self.server_version = version;
+                    self.invalidate_notification_features();
+                    self.refresh_notification_features();
                     self.changes.push(Change::ServerInfo);
                     self.request_snapshot();
                 }

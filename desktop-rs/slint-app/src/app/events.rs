@@ -136,6 +136,7 @@ impl App {
             sound: incoming.sound(sound),
             image,
             decision_id: incoming.decision_id.clone(),
+            revision: incoming.revision,
             response_type: incoming.response_type.clone(),
             choices: if let Some(failure) = incoming
                 .failure

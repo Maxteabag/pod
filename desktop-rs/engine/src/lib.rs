@@ -250,6 +250,7 @@ enum Message {
     /// A catch-up round's `/live` is read again (the round's generation).
     LiveRetryDue { session: String, generation: u64 },
     ChatReadRetryDue(String),
+    NotificationFeaturesDue(u64),
     /// A Host out of reach is probed again (`host_down`).
     HostProbeDue { url: String, generation: u64 },
     HostProbed { url: String, generation: u64, probe: clarp_net::probe::Probe },

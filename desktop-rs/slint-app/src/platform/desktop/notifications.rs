@@ -28,6 +28,7 @@ pub struct Note {
     pub image: Option<String>,
     /// A question's id and kind, when its answers are buttons.
     pub decision_id: String,
+    pub revision: Option<i64>,
     pub response_type: String,
     /// The buttons after Open and Mark read: (action key, label).
     pub choices: Vec<(String, String)>,
@@ -54,6 +55,7 @@ struct Shown {
     host: String,
     order: Option<clarp_core::notify_events::AlertOrder>,
     decision_id: String,
+    revision: Option<i64>,
     response_type: String,
 }
 
@@ -228,6 +230,7 @@ fn shown_of(note: &Note, id: u32) -> Shown {
         host: note.host.clone(),
         order: note.order.clone(),
         decision_id: note.decision_id.clone(),
+        revision: note.revision,
         response_type: note.response_type.clone(),
     }
 }
@@ -308,6 +311,12 @@ pub fn act_on(session: &str, message_id: &str, decision_id: &str, response_type:
 
 fn act(session: &str, message_id: &str, decision_id: &str, response_type: &str, key: &str, shown: Option<&Shown>) {
     let Some(app) = crate::app() else { return };
+    if let Some(owner) = shown
+        && key != "settings"
+        && !app.engine.borrow().notification_target_matches(session, &owner.host, &owner.agent_id)
+    {
+        return;
+    }
     match key {
         "mark-read" => {
             app.engine.borrow_mut().mark_notification_read(
@@ -319,7 +328,9 @@ fn act(session: &str, message_id: &str, decision_id: &str, response_type: &str, 
             return;
         }
         "mute" => {
-            app.engine.borrow_mut().set_agent_push_muted(session, true);
+            if let Some(owner) = shown {
+                app.engine.borrow_mut().mute_from_notification(session, &owner.host, &owner.agent_id);
+            }
             crate::pump_now(&app);
             return;
         }
@@ -340,7 +351,13 @@ fn act(session: &str, message_id: &str, decision_id: &str, response_type: &str, 
         }
     }
     if let Some(option) = key.strip_prefix(CHOICE) {
-        let answered = app.engine.borrow_mut().answer_from_notification(decision_id, response_type, option);
+        let answered = if let Some(owner) = shown {
+            app.engine.borrow_mut().answer_popup(
+                session, (&owner.host, &owner.agent_id), decision_id, owner.revision, response_type, option,
+            )
+        } else {
+            app.engine.borrow_mut().answer_from_notification(decision_id, response_type, option)
+        };
         if answered {
             crate::pump_now(&app);
             return;
