@@ -313,7 +313,7 @@ pub(super) fn run(out: String) {
         ),
         button("Refresh"),
         preserved(4),
-        button("Save as Type"),
+        button("Name…"),
         ("focus type ID", Box::new(|_, _, _| click("native-type-id"))),
         (
             "enter type ID",
@@ -324,11 +324,12 @@ pub(super) fn run(out: String) {
                     "the suggested type ID follows the title",
                 );
                 headless::press_with(&[Key::Control], "a");
-                headless::type_text("node-watch");
+                headless::type_text("custom-name");
                 true
             }),
         ),
-        button("Save type"),
+        button("Cancel"),
+        button("Save as Type"),
         (
             "type receipt",
             Box::new(move |_, w, _| {

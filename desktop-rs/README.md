@@ -76,7 +76,8 @@ A `filter_bar` applies to subsequent lists and tables in its group.
 Give interactive blocks and tabs stable IDs so updates can preserve their
 state when blocks move.
 
-**Save as Type** asks for an ID and display name. **Share with Org**
+**Save as Type** saves the displayed revision under a name suggested by the
+title. **Name…** lets you set the ID and name first. **Share with Org**
 appears for a local type when the publishing Host has Org publishing
 access. Sharing checks the digest of the exact template that was displayed.
 An Org template can never select a same-named private template for sharing.
