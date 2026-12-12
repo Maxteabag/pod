@@ -64,10 +64,12 @@ impl App {
                     clarp_core::tr!("Fork → {}", name)
                 };
                 let cut = relative.branch_from.as_ref()
-                    .filter(|origin| !parent && agent.is_some_and(|a| origin.refers_to(a)))
-                    .map_or("", |origin| origin.message_id.as_str());
+                    .filter(|origin| !parent && agent.is_some_and(|a| origin.refers_to(a)));
                 links.push(crate::BranchLink {
-                    label: label.into(), value: relative.session.as_str().into(), cut: cut.into(),
+                    label: label.into(),
+                    value: relative.session.as_str().into(),
+                    cut: cut.map_or("", |origin| origin.message_id.as_str()).into(),
+                    cut_revision: cut.map(|origin| origin.message_revision.to_string().into()).unwrap_or_default(),
                 });
             }
         }

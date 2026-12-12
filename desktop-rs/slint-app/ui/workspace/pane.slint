@@ -421,7 +421,8 @@ export component Pane inherits Rectangle {
             rows: root.pane.messages;
             branches-offered: root.pane.branches-offered && !root.pane.fork-pending;
             branch-cut: root.pane.branch-links.length > 0 ? root.pane.branch-links[root.related].cut : "";
-            fork-from(id) => { ChatMenu.fork-from(root.pane.id, id); }
+            cut-revision: root.pane.branch-links.length > 0 ? root.pane.branch-links[root.related].cut-revision : "";
+            fork-from(id, revision) => { ChatMenu.fork-from(root.pane.id, id, revision); }
             pane-id: root.pane.id;
             backend: root.pane.backend;
             pane-shown: root.pane.shown;

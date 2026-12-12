@@ -96,7 +96,10 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             if !app.engine.borrow().branches_offered(&app.active_session()) { return false; }
             let cursor = crate::vim_view::cursor();
             let id = if cursor.is_empty() { app.marked_row() } else { cursor };
-            window.global::<crate::ChatMenu>().invoke_fork_from(app.active_id(), id.into());
+            let revision = app.active_messages().and_then(|rows| {
+                rows.iter().find(|row| row.id == id.as_str()).map(|row| row.branch_revision)
+            }).unwrap_or_default();
+            window.global::<crate::ChatMenu>().invoke_fork_from(app.active_id(), id.into(), revision);
         }
         "saved-chats" => {
             if !app.engine.borrow().history_offered(&app.active_session()) { return false; }

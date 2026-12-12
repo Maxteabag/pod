@@ -140,7 +140,7 @@ export component BranchStrip inherits Rectangle {
             // i18n: what is copied and what is shared
             tip: @tr("New chat · recent text · same folder");
             tip-below: true;
-            clicked => { ChatMenu.fork-from(root.pane.id, ""); }
+            clicked => { ChatMenu.fork-from(root.pane.id, "", ""); }
         }
     }
 }

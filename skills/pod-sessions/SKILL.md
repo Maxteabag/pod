@@ -24,7 +24,7 @@ The new top-level agent starts idle in the same folder with recent text through
 that message. It has a separate conversation and no claim on the original's
 goals, helpers or pending work. The folder is shared. Changes to files can
 affect both agents. The snapshot's `branch_from` gives the source agent ID,
-conversation ID and message ID. Match all three on that Host. A helper's
+conversation ID, message ID and revision. Match all four on that Host. A helper's
 `parent_agent_id` alone does not prove that it copied a conversation.
 
 Only an owner or full device can create these branches. An agent delegating a

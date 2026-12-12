@@ -2,7 +2,7 @@
 //! navigates, and only if the reader stayed with the source chat.
 use crate::{Change, Engine};
 use clarp_core::all_hosts;
-use clarp_core::branches::{Source, eligible};
+use clarp_core::branches::{Source, eligible, exact};
 use clarp_core::json::{self, Object};
 use clarp_core::tr;
 use serde_json::json;
@@ -61,15 +61,16 @@ impl Engine {
                 .any(|c| c.pending.session == session)
     }
 
-    /// Empty message ID means the most recent stored text in this chat.
-    pub fn branch_from(&mut self, session: &str, message_id: &str) -> bool {
+    /// The chat action uses the newest stored text. A row action carries
+    /// its displayed revision, even if the model refreshed after drawing.
+    pub fn branch_from(&mut self, session: &str, point: Option<(&str, i64)>) -> bool {
         let visit = self.branches.visit;
         on_peer!(self.peer_mut(session), |engine, local| engine
-            .post_branch(local, message_id, visit));
-        self.post_branch(session, message_id, visit)
+            .post_branch(local, point, visit));
+        self.post_branch(session, point, visit)
     }
 
-    fn post_branch(&mut self, session: &str, message_id: &str, visit: u64) -> bool {
+    fn post_branch(&mut self, session: &str, point: Option<(&str, i64)>, visit: u64) -> bool {
         if !self.connected || !self.branches_offered(session) || self.branch_pending(session) {
             return false;
         }
@@ -81,24 +82,27 @@ impl Engine {
         }) else {
             return false;
         };
-        let row = if message_id.is_empty() {
+        let row = if let Some((message_id, revision)) = point {
+            exact(chat.rows(), message_id, revision)
+        } else {
             let filtered =
                 self.chat_view_conversation(session) && clarp_core::chat_view::tagged(chat.rows());
-            chat.rows().iter().rev().find(|m| {
-                eligible(m)
-                    && m.phase != "commentary"
-                    && (!filtered || clarp_core::chat_view::in_conversation(m))
-            })
-        } else {
-            chat.index_of(message_id)
-                .and_then(|index| chat.rows().get(index))
-                .filter(|m| eligible(m))
+            chat.rows()
+                .iter()
+                .rev()
+                .find(|m| {
+                    eligible(m)
+                        && m.phase != "commentary"
+                        && (!filtered || clarp_core::chat_view::in_conversation(m))
+                })
+                .and_then(|m| exact(chat.rows(), &m.id, m.revision))
         };
         let Some(row) = row else { return false };
         let from = Source {
             agent_id: agent.agent_id.clone(),
             conversation_id: agent.conversation_id.clone(),
             message_id: row.id.clone(),
+            message_revision: row.revision,
         };
         let request = uuid::Uuid::new_v4().to_string();
         let body = json!({"request_id":request,"agent_id":from.agent_id,

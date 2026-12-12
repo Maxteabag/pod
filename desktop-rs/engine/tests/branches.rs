@@ -19,16 +19,17 @@ fn connected(host: &Host) -> Driver {
 fn conversation_branches_are_gated_and_split_the_exact_message_once() {
     let host = Host::start("branch-create");
     let mut d = connected(&host);
-    assert!(!d.engine.branch_from("rachel", "r1"));
+    assert!(!d.engine.branch_from("rachel", Some(("r1", 1))));
     assert!(host.requests("POST", "/agents/rachel/branch").is_empty());
     host.control("/__control/chat-view", json!({"on":true,"branches":true}));
     d.engine.reconnect();
     d.until("capability", |e| {
         e.connected() && e.branches_offered("rachel")
     });
-    assert!(!d.engine.branch_from("rachel", "missing"));
-    assert!(d.engine.branch_from("rachel", "r1"));
-    assert!(!d.engine.branch_from("rachel", "r2"));
+    assert!(!d.engine.branch_from("rachel", Some(("missing", 1))));
+    assert!(!d.engine.branch_from("rachel", Some(("r1", 2))));
+    assert!(d.engine.branch_from("rachel", Some(("r1", 1))));
+    assert!(!d.engine.branch_from("rachel", Some(("r2", 2))));
     d.until("fork open", |e| {
         e.panes().pane_count() == 2
             && e.roster().branch_links("rachel").len() == 1
@@ -69,7 +70,7 @@ fn conversation_branch_delayed_completion_or_refusal_cannot_take_focus() {
     );
     let mut d = connected(&host);
     d.until("capability", |e| e.branches_offered("rachel"));
-    assert!(d.engine.branch_from("rachel", ""));
+    assert!(d.engine.branch_from("rachel", None));
     d.engine.select("mike");
     d.engine.select("rachel");
     d.until("fork registered", |e| {
@@ -90,7 +91,7 @@ fn conversation_branch_delayed_completion_or_refusal_cannot_take_focus() {
         "/__control/chat-view",
         json!({"delay_branch":false,"refuse":true}),
     );
-    assert!(d.engine.branch_from("mike", "m1"));
+    assert!(d.engine.branch_from("mike", Some(("m1", 1))));
     d.until("failure visible", |e| {
         e.error().contains("confirm the fork")
     });
@@ -107,7 +108,7 @@ fn reconnect_during_creation_recovers_only_by_reading() {
     );
     let mut d = connected(&host);
     d.until("capability", |e| e.branches_offered("rachel"));
-    assert!(d.engine.branch_from("rachel", "r1"));
+    assert!(d.engine.branch_from("rachel", Some(("r1", 1))));
     d.until("POST on the wire", |_| {
         !host.requests("POST", "/agents/rachel/branch").is_empty()
     });

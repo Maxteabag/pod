@@ -19,7 +19,7 @@ export component TranscriptRow inherits HorizontalLayout {
     in property <string> backend;
     in property <bool> branches-offered;
     in property <bool> branch-cut;
-    callback fork-from(string);
+    callback fork-from(string, string);
     // The chat's width, and its visible band (cards and images report
     // where they are against it).
     in property <length> list-width;
@@ -454,7 +454,7 @@ export component TranscriptRow inherits HorizontalLayout {
                     accessible-id: "msg-fork:" + root.message.id;
                     tip: self.label;
                     tip-start: root.message.author != "user";
-                    clicked => { root.fork-from(root.message.id); }
+                    clicked => { root.fork-from(root.message.id, root.message.branch-revision); }
                 }
                 if root.message.author == "user" && root.has-icons && !root.measuring: action-strip := HorizontalLayout {
                     property <bool> bright: hover.has-hover || copy-touch.has-hover || root.copied || root.vim-selected;
@@ -504,7 +504,7 @@ export component TranscriptRow inherits HorizontalLayout {
             label: @tr("Fork from here");
             accessible-id: "msg-fork:" + root.message.id;
             tip: self.label;
-            clicked => { root.fork-from(root.message.id); }
+            clicked => { root.fork-from(root.message.id, root.message.branch-revision); }
         }
         // Hover-only floating action pill for assistant messages (rendered on top in z-order;
         // zero permanent icon clutter and zero wasted vertical gap between messages;
@@ -538,7 +538,7 @@ export component TranscriptRow inherits HorizontalLayout {
                     label: @tr("Fork from here");
                     accessible-id: "msg-fork:" + root.message.id;
                     tip: self.label;
-                    clicked => { root.fork-from(root.message.id); }
+                    clicked => { root.fork-from(root.message.id, root.message.branch-revision); }
                 }
                 // Copy full message text with 1.5s checkmark feedback.
                 Rectangle {

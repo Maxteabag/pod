@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use clarp_core::message_search::Source;
 use clarp_engine::Engine;
 use clarp_engine::search::SearchResults;
+use slint::Model;
 
 use crate::switcher::Item;
 use crate::{App, pump_now};
@@ -315,6 +316,7 @@ pub fn found(engine: &mut Engine, query: &str) -> Found {
 struct Jump {
     session: String,
     id: String,
+    branch: Option<clarp_core::branches::Source>,
     /// Target timestamp in Unix epoch ms (when known from search/find), so
     /// backward paging stops once older pages pass it instead of walking the
     /// whole chat history.
@@ -439,11 +441,27 @@ pub fn split(target: &str) -> Option<(&str, &str)> {
 /// Brings message `id` of the open chat `session` into view and marks it,
 /// reading older pages until it is loaded.
 pub fn reveal(app: &Rc<App>, session: &str, id: &str) {
-    let epoch_ms = app.engine.borrow().search_hit_epoch_ms(session, id);
+    start_reveal(app, session, id, None);
+}
+
+/// A branch jump may page through normal chat history, but must not
+/// reveal a different revision, change visibility or follow a reused route.
+pub fn reveal_branch(app: &Rc<App>, session: &str, source: clarp_core::branches::Source) {
+    let id = source.message_id.clone();
+    start_reveal(app, session, &id, Some(source));
+}
+
+fn start_reveal(app: &Rc<App>, session: &str, id: &str, branch: Option<clarp_core::branches::Source>) {
+    let epoch_ms = if branch.is_none() {
+        app.engine.borrow().search_hit_epoch_ms(session, id)
+    } else {
+        None
+    };
     JUMP.with(|j| {
         *j.borrow_mut() = Some(Jump {
             session: session.to_owned(),
             id: id.to_owned(),
+            branch,
             epoch_ms,
             started: Instant::now(),
             pages: 0,
@@ -477,7 +495,7 @@ fn step(app: &Rc<App>) -> bool {
         return false;
     }
     if app.active_session() != jump.session {
-        return true;
+        return jump.branch.is_none();
     }
     let (loading, held, more, oldest_epoch_ms, coordination_hidden) = {
         let engine = app.engine.borrow();
@@ -488,7 +506,7 @@ fn step(app: &Rc<App>) -> bool {
                 .filter(|m| m.revision > 0)
                 .find_map(|m| clarp_core::time_format::epoch_ms(&m.timestamp))
         });
-        let hidden = engine.chat_hidden_coordination(&jump.session)
+        let hidden = jump.branch.is_none() && engine.chat_hidden_coordination(&jump.session)
             && !engine.coordination_visit(&jump.session)
             && conversation.is_some_and(|c| {
                 clarp_core::coordination::hides(clarp_core::coordination::read_visibility(c.coordination()))
@@ -504,7 +522,32 @@ fn step(app: &Rc<App>) -> bool {
     if loading {
         return true;
     }
-    if app.reveal_message(&jump.session, &jump.id) {
+    if let Some(source) = &jump.branch {
+        let valid = {
+            let engine = app.engine.borrow();
+            engine.roster().find(&jump.session).is_some_and(|row| source.refers_to(row))
+                && engine.conversation(&jump.session).is_some_and(|chat| {
+                    if chat.conversation_id() != source.conversation_id { return false; }
+                    let mut rows = chat.rows().iter().filter(|row| row.id == jump.id);
+                    match rows.next() {
+                        Some(row) => source.matches(row) && rows.next().is_none(),
+                        None => !held,
+                    }
+                })
+        };
+        if !valid {
+            set_jump_state(app, JumpState::Failed);
+            return false;
+        }
+    }
+    let drawn = jump.branch.as_ref().is_none_or(|source| {
+        held && app.active_messages().is_some_and(|rows| {
+            let mut matches = rows.iter().filter(|row| row.id == jump.id.as_str());
+            matches.next().is_some_and(|row| row.branch_revision.parse::<i64>().ok() == Some(source.message_revision))
+                && matches.next().is_none()
+        })
+    });
+    if drawn && app.reveal_message(&jump.session, &jump.id) {
         set_jump_state(app, JumpState::Idle);
         return false;
     }

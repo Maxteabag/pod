@@ -396,8 +396,11 @@ impl Fleet {
                 .map_err(|e| Told::new(503, "delegation_unavailable", e.message()))? {
                 return Err(Told::new(409, "delegate", "A bookkeeping delegate cannot branch.").into());
             }
-            if let Some(previous) = self.members.iter().find(|m| m.record.branch_from.as_ref()
-                .is_some_and(|s| s.request_id == branch.source.request_id)) {
+            if let Some(previous) = self.members.iter().find(|m| {
+                m.record.branch_request_id.as_ref() == Some(&branch.source.request_id)
+                    || m.record.branch_from.as_ref()
+                        .is_some_and(|s| s.request_id == branch.source.request_id)
+            }) {
                 if previous.record.branch_from.as_ref() == Some(&branch.source) {
                     return Ok(previous.record.clone());
                 }
@@ -674,6 +677,7 @@ impl Fleet {
             is_test: request.test.unwrap_or_default(),
             conversation_id: forked.unwrap_or_else(ids::uuid),
             branch_from: branch.map(|b| b.source.clone()),
+            branch_request_id: branch.map(|b| b.source.request_id.clone()),
             created_at_ms: self.now_ms(),
             parent_agent_id: parent.map(|parent| parent.agent_id.clone()),
             parent_turn_id,

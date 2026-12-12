@@ -299,6 +299,7 @@ pub(crate) fn message_row(
     MessageRow {
         id: m.id.clone().into(),
         forkable: clarp_core::branches::eligible(m),
+        branch_revision: if m.revision > 0 { m.revision.to_string().into() } else { SharedString::new() },
         author: author.into(),
         spoken: spoken.into(),
         blocks: ModelRc::new(VecModel::from(shown)),
