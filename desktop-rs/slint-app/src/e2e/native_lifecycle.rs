@@ -17,10 +17,23 @@ fn block(window: &AppWindow, kind: &str) -> Option<DashBlockView> {
 }
 
 fn table_y() -> Option<f32> {
-    labelled("Data table").map(|(_, y, _, _)| y)
+    // Saving shows a notice above the scroller. Its screen position
+    // changes, but the table must stay put relative to the viewport.
+    let top = native_ui_checks::element("native-scroll-viewport")?
+        .absolute_position()
+        .y;
+    labelled("Data table").map(|(_, y, _, _)| y - top)
 }
 
-fn verify_workers(window: &AppWindow, position: f32, latency: &str) {
+fn worker_y(table: &DashBlockView) -> Option<f32> {
+    let frame = native_ui_checks::element(&format!("native-table:{}", table.key))?;
+    let cell = native_ui_checks::element(&format!("native-cell:{}:15:0", table.key))?;
+    let y = cell.absolute_position().y - frame.absolute_position().y;
+    (cell.accessible_label()?.as_str() == "Oslo 01" && y >= 34. && y < frame.size().height)
+        .then_some(y)
+}
+
+fn verify_workers(window: &AppWindow, position: (f32, f32), latency: &str) {
     let table = block(window, "table").expect("workers still active");
     let tab = block(window, "tabs").expect("tabs visible");
     check(
@@ -33,12 +46,12 @@ fn verify_workers(window: &AppWindow, position: f32, latency: &str) {
         table.filter == "Oslo"
             && table.table_rows.row_count() == 16
             && table.sort_column == 0
-            && !table.descending,
+            && table.descending,
         "filter and sort survived refresh",
     );
     check(
-        table.selected_row == 0
-            && table.table_rows.row_data(0).is_some_and(|r| {
+        table.selected_row == 15
+            && table.table_rows.row_data(15).is_some_and(|r| {
                 r.cells.row_data(0).is_some_and(|s| s == "Oslo 01")
                     && r.cells.row_data(1).is_some_and(|s| s == "Ready")
                     && r.cells.row_data(2).is_some_and(|s| s == latency)
@@ -46,8 +59,9 @@ fn verify_workers(window: &AppWindow, position: f32, latency: &str) {
         "updated worker stays selected and shows its new state and latency",
     );
     check(
-        table_y().is_some_and(|y| (y - position).abs() < 1.1),
-        "scroll position survived refresh",
+        table_y().is_some_and(|y| (y - position.0).abs() < 1.1)
+            && worker_y(&table).is_some_and(|y| (y - position.1).abs() < 1.1),
+        "canvas and nested worker table kept their scroll positions",
     );
 }
 
@@ -58,11 +72,12 @@ pub(super) fn run(out: String) {
     assert!(std::env::var("CLARP_BASE_URL").is_ok_and(|v| v.starts_with("http://127.0.0.1:")));
     let top = Rc::new(Cell::new(0f32));
     let initial = top.clone();
-    let saved = Rc::new(Cell::new(0f32));
+    let saved = Rc::new(Cell::new((0f32, 0f32)));
     let position = saved.clone();
-    let shared_y = Rc::new(Cell::new(0f32));
-    let burst_y = shared_y.clone();
-    let shared_y_after = shared_y.clone();
+    let promoted = saved.clone();
+    let shared = saved.clone();
+    let burst = saved.clone();
+    let settled = saved.clone();
     let streamed = out.clone();
     let (first, opened, updated, finished) = (out.clone(), out.clone(), out.clone(), out.clone());
     let mut stages: Vec<Stage> = Vec::new();
@@ -160,6 +175,14 @@ pub(super) fn run(out: String) {
         }),
     ));
     stages.push((
+        "reverse the sort and scroll to the last worker",
+        Box::new(|_, _, _| {
+            headless::press(Key::Return);
+            headless::press(Key::End);
+            true
+        }),
+    ));
+    stages.push((
         "scroll open canvas",
         Box::new(move |_, window, elapsed| {
             let Some(y) = table_y() else {
@@ -170,8 +193,8 @@ pub(super) fn run(out: String) {
             }
             let table = block(window, "table").expect("telemetry");
             check(
-                table.selected_row == 0
-                    && table.table_rows.row_data(0).is_some_and(|r| {
+                table.selected_row == 15
+                    && table.table_rows.row_data(15).is_some_and(|r| {
                         r.cells.row_data(0).is_some_and(|s| s == "Oslo 01")
                             && r.cells.row_data(1).is_some_and(|s| s == "Busy")
                             && r.cells.row_data(2).is_some_and(|s| s == "19 ms")
@@ -198,8 +221,14 @@ pub(super) fn run(out: String) {
                 y < top.get() - 10.,
                 &format!("scrolled native table from {} to {y}", top.get()),
             );
-            native_ui_checks::check_table_heading(&block(window, "table").expect("worker table"));
-            position.set(y);
+            let table = block(window, "table").expect("worker table");
+            native_ui_checks::check_table_heading(&table);
+            let row = worker_y(&table).expect("the sixteenth worker is visible after End");
+            position.set((y, row));
+            check(
+                true,
+                &format!("last worker visible at {row} within the nine-row table"),
+            );
             shot(&opened, "opened");
             std::fs::write(format!("{opened}/opened"), "ready").expect("stage marker");
             true
@@ -258,6 +287,7 @@ pub(super) fn run(out: String) {
                 b.get_error().is_empty() && b.get_saved() == b.get_shareable(),
                 "saved type and a new instance precede Org publication",
             );
+            verify_workers(window, promoted.get(), "11 ms");
             true
         }),
     ));
@@ -277,9 +307,7 @@ pub(super) fn run(out: String) {
                 "verified Org sharing without closing canvas",
             );
             shot(&finished, "shared");
-            // Saving exposes the share notice above the scroll view. Capture
-            // its new screen position before the next series of readings.
-            shared_y.set(table_y().expect("table after sharing"));
+            verify_workers(window, shared.get(), "11 ms");
             std::fs::write(format!("{finished}/stream"), "ready").expect("stream marker");
             true
         }),
@@ -291,12 +319,14 @@ pub(super) fn run(out: String) {
             if b.get_revision() != "Revision 26" || b.get_loading() {
                 return false;
             }
-            verify_workers(window, burst_y.get(), "35 ms");
+            verify_workers(window, burst.get(), "35 ms");
             check(
                 b.get_error().is_empty() && b.get_saved() == "pod-labs-command",
                 "the open saved view reached revision 26 after 24 more writes",
             );
-            std::fs::write(format!("{streamed}/caught-up"), "26").expect("receipt marker");
+            if super::exit_code() == 0 {
+                std::fs::write(format!("{streamed}/caught-up"), "26").expect("receipt marker");
+            }
             true
         }),
     ));
@@ -311,7 +341,7 @@ pub(super) fn run(out: String) {
                 b.get_revision() == "Revision 26" && !b.get_loading(),
                 "no older reply replaced the final reading",
             );
-            verify_workers(window, shared_y_after.get(), "35 ms");
+            verify_workers(window, settled.get(), "35 ms");
             true
         }),
     ));

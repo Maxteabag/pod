@@ -132,6 +132,9 @@ export component NativeCanvas inherits VerticalLayout {
         }
     }
     view := ScrollView {
+        accessible-role: groupbox;
+        accessible-id: "native-scroll-viewport";
+        accessible-label: @tr("Artifact content");
         vertical-stretch: 1;
         content-height: content.preferred-height;
         content-width: Math.max(self.visible-width, content.min-width);
