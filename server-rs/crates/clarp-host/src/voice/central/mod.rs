@@ -200,7 +200,11 @@ impl Central {
                 return Err(Error::Conflict);
             }
             if old.claim_hash == hash {
-                self.check(&old)?;
+                let checked = worker::usage(&old);
+                if checked == Err(Error::Revoked) {
+                    self.persist(None)?;
+                }
+                checked?;
                 return Ok(connected(&old));
             }
         }
@@ -214,21 +218,25 @@ impl Central {
         Ok(connected(&link))
     }
 
-    fn check(&self, link: &Link) -> Result<()> {
-        if link.disconnecting {
-            return Err(Error::Pending);
-        }
-        let checked = worker::usage(link);
-        if checked == Err(Error::Revoked) {
-            self.persist(None)?;
-        }
-        checked
-    }
-
+    // Usage is an idempotent read at the already pinned origin. Do not
+    // exclude Live upgrades or hold up a disconnect while waiting for it.
     fn status(&self, selected: bool) -> Result<Value> {
-        let _exclusive = self.fence.write().map_err(|_| Error::Storage)?;
+        let guard = self.fence.read().map_err(|_| Error::Storage)?;
         let checked = match self.link() {
-            Ok(Some(link)) => self.check(&link),
+            Ok(Some(link)) if link.disconnecting => Err(Error::Pending),
+            Ok(Some(link)) => {
+                let revision = self.revision.load(Ordering::Acquire);
+                drop(guard);
+                let reply = worker::usage(&link);
+                // Only the matching claim can be removed. A late answer for
+                // another revision must not report its error on the new one.
+                let current = if reply == Err(Error::Revoked) {
+                    self.retire_if_current(revision, &link)?
+                } else {
+                    self.revision.load(Ordering::Acquire) == revision
+                };
+                if current { reply } else { Ok(()) }
+            }
             other => {
                 self.available.store(false, Ordering::Release);
                 other.map(|_| ())
@@ -298,15 +306,24 @@ impl Central {
         let result = worker::speak(&link, settings, line.text, &key);
         drop(guard);
         if matches!(result, Err(Error::Revoked)) {
-            let _exclusive = self.fence.write().map_err(|_| Error::Storage)?;
-            if self
-                .link()?
-                .is_some_and(|current| current.credential == link.credential)
-            {
-                self.persist(None)?;
-            }
+            self.retire_if_current(revision, &link)?;
         }
         result
+    }
+
+    fn retire_if_current(&self, revision: u64, link: &Link) -> Result<bool> {
+        let _exclusive = self.fence.write().map_err(|_| Error::Storage)?;
+        if self.revision.load(Ordering::Acquire) != revision
+            || !self.link()?.is_some_and(|current| {
+                !current.disconnecting
+                    && current.credential == link.credential
+                    && current.claim_hash == link.claim_hash
+            })
+        {
+            return Ok(false);
+        }
+        self.persist(None)?;
+        Ok(true)
     }
 }
 
