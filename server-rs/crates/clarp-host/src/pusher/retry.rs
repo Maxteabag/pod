@@ -9,6 +9,7 @@ use std::time::Duration;
 pub(super) enum Dispatch {
     First(Job),
     Due(String),
+    AndroidDue { key: String, agent_id: String },
     Again(Job, Ticket),
 }
 

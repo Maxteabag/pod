@@ -415,8 +415,8 @@ impl Fleet {
                 Ask::Remove { session, answer } => {
                     let _ = answer.send(self.remove(&session));
                 }
-                Ask::DeferDecision { reminder, order, answer } => {
-                    let _ = answer.send(self.defer_decision(reminder, order));
+                Ask::DeferDecision { reminders, order, answer } => {
+                    let _ = answer.send(self.defer_decisions(reminders, order));
                 }
                 Ask::TakeReminder { key, answer } => {
                     let _ = answer.send(self.take_reminder(&key));

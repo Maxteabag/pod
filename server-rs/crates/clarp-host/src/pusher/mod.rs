@@ -404,6 +404,16 @@ impl Waiting {
                 let works = Arc::new(works);
                 for dispatch in self.rx {
                     let dispatch = match dispatch {
+                        Dispatch::AndroidDue { key, agent_id } => {
+                            let directory = works.fleet.directory();
+                            if let Some(member) = directory.by_id(&agent_id) {
+                                lanes.due(works.clone(), member.record.session.clone(), key, &escalations);
+                            } else {
+                                // The agent was removed before the reminder fired.
+                                let _ = reminders::claim(&works, key);
+                            }
+                            continue;
+                        }
                         Dispatch::Due(key) => {
                             let Some(next) = reminders::claim(&works, key) else { continue };
                             next
@@ -429,7 +439,7 @@ impl Waiting {
                             continue;
                         }
                         Dispatch::First(job) => job,
-                        Dispatch::Due(_) => continue,
+                        Dispatch::Due(_) | Dispatch::AndroidDue { .. } => continue,
                     };
                     if let Job::Request(asked) = &job {
                         let now = works.clock.now_ms();

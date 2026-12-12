@@ -655,6 +655,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--baseline", action="store_true")
+    parser.add_argument("--queue-restart", action="store_true", help="Restart behind a held decision push")
     parser.add_argument("--fcm", action="store_true", help="Compare APNs and FCM delivery and recovery")
     parser.add_argument("--desktop", type=Path, help="Optional chat_cursor integration test binary")
     parser.add_argument("--reminders", action="store_true", help="Exercise real 180s hold across restart")
@@ -667,9 +668,9 @@ def main():
     require(Path("/.dockerenv").exists() and os.getuid() != 0, "unprivileged Docker fixture required")
     check({name for _, name in socket.if_nameindex()}, {"lo"}, "only loopback is permitted")
     require(os.statvfs("/").f_flag & os.ST_RDONLY, "fixture root must be read-only")
-    if args.fcm:
+    if args.fcm or args.queue_restart:
         require(not (args.soak_until or args.desktop or args.rounds or args.reminders or args.provider_backoff),
-                "FCM comparison is a separate fixture")
+                "use one specialized fixture at a time")
     if args.soak_until is not None:
         require(not args.baseline and args.soak_until > time.time(), "soak needs a candidate and future end")
         if not args.reminders:
@@ -700,6 +701,11 @@ def run_once(args, binary):
         worker = threading.Thread(target=relay.serve_forever, daemon=True)
         worker.start()
         try:
+            if args.queue_restart:
+                from unread_push_delays import queued_decisions
+                if args.fcm:
+                    from unread_push_fcm import queued_decisions
+                return queued_decisions(binary, root, owner, relay, args.baseline)
             if args.fcm:
                 from unread_push_fcm import Fcm, compare
                 with Fcm(relay) as fcm, launch(binary, root, owner, relay) as host:

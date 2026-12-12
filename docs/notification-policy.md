@@ -501,9 +501,13 @@ device and respects the provider window. While a retry is pending,
 newer reads can pass it and cancel the alert. An unanswered submission
 has an unknown outcome and cannot authorize another attempt.
 
-Only decision retries and desk reminders are durable. The Host claims
-each timer before network submission. A crash between the claim and an
-acknowledgment leaves the outcome unknown. A read can suppress a pending
+Before the API acknowledges a new question, the Host stores each pending
+recipient in one transaction. It can restore unattempted decisions, desk holds
+and refused decision sends after a crash. Only the question’s identity,
+revision and routing coordinates are kept. Rebuilt notifications use current
+content and privacy settings. On a failed storage write the Host logs the
+failure and falls back to memory. The sender claims each recipient separately.
+A crash between claim and acknowledgement leaves the outcome unknown. A read can suppress a pending
 alert but cannot recall one already handed to the provider. The badge
 recovers from the next snapshot even when a background push goes missing.
 

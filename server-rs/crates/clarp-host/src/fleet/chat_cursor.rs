@@ -48,6 +48,10 @@ impl Stamp {
         }
     }
 
+    pub(crate) fn in_this_process(&self) -> Option<pusher::Order> {
+        (self.epoch == pusher::order_epoch()).then_some(self.order)
+    }
+
     pub(crate) fn covers(&self, other: &Self) -> bool {
         self.epoch == other.epoch && self.order >= other.order
     }

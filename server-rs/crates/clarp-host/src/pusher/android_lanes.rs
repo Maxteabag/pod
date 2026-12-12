@@ -1,7 +1,8 @@
 //! Per-conversation FCM ordering. A slow Google response never owns the APNs
 //! sender. Under pressure older replies are dropped before a waiting decision.
-use super::{Counted, Job, Rang, Targets, Works, deliver};
+use super::{Counted, Dispatch, Event, Job, Rang, Targets, Works, deliver, reminders};
 use std::collections::{HashMap, VecDeque};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 use tokio::sync::oneshot;
@@ -24,9 +25,57 @@ impl Pending {
     }
 }
 
+enum Entry {
+    Ready(Box<Pending>),
+    // Retain the durable key until this chat's lane can actually send.
+    Decision(String),
+}
+
+impl Entry {
+    fn protected(&self) -> bool {
+        match self {
+            Self::Decision(_) => true,
+            Self::Ready(p) => match &p.job {
+                Job::Request(_) | Job::Read(_) => true,
+                Job::Turn(turn, _) => matches!(turn.event, Event::NeedsYou | Event::Update),
+                _ => false,
+            },
+        }
+    }
+
+    fn send(self, works: &Works, timers: &mpsc::Sender<Dispatch>) {
+        match self {
+            Self::Ready(next) => {
+                let count = deliver(
+                    works,
+                    &next.job,
+                    Targets::Android(&next.rows, timers, next.ticket.as_ref()),
+                );
+                next.finish(count);
+            }
+            Self::Decision(key) => {
+                let Some(Dispatch::Again(job, ticket)) = reminders::claim(works, key) else {
+                    return;
+                };
+                let rows: Vec<_> = works
+                    .fleet
+                    .directory()
+                    .push
+                    .active()
+                    .filter(|row| ticket.targets(row))
+                    .map(|row| (row.token.clone(), row.principal.clone()))
+                    .collect();
+                if !rows.is_empty() && works.android.configured() {
+                    deliver(works, &job, Targets::Android(&rows, timers, Some(&ticket)));
+                }
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct Lane {
-    queue: VecDeque<Pending>,
+    queue: VecDeque<Entry>,
     since: Option<Instant>,
 }
 
@@ -37,9 +86,12 @@ impl Lane {
         };
         while let Some(victim) = clarp_kernel::fcm::slow_queue_victim(
             started.elapsed(),
-            self.queue.iter().map(|p| matches!(p.job, Job::Request(_))),
+            self.queue.iter().map(Entry::protected),
         ) {
-            if let Some(dropped) = self.queue.remove(victim) {
+            if self.queue[victim].protected() {
+                break;
+            }
+            if let Some(Entry::Ready(dropped)) = self.queue.remove(victim) {
                 let failed = dropped.rows.len() as u32;
                 dropped.finish(Counted {
                     enabled: true,
@@ -70,15 +122,8 @@ impl Lanes {
             Job::Ring(r, _) => &r.ring.session,
             Job::Read(r) => &r.session,
             Job::BadgeWake => return,
-        };
-        self.0.retain(|_, lane| lane.strong_count() > 0);
-        let lane = self.0.entry(session.clone()).or_default();
-        let held = lane.upgrade().unwrap_or_else(|| {
-            let held = Arc::new(Mutex::new(Lane::default()));
-            *lane = Arc::downgrade(&held);
-            held
-        });
-        let mut queue = held.lock().unwrap_or_else(|e| e.into_inner());
+        }
+        .clone();
         let pending = Pending {
             job,
             rows: targets.0,
@@ -86,6 +131,34 @@ impl Lanes {
             rang,
             told,
         };
+        self.enqueue(works, session, Entry::Ready(Box::new(pending)), timers);
+    }
+
+    pub(super) fn due(
+        &mut self,
+        works: Arc<Works>,
+        session: String,
+        key: String,
+        timers: &mpsc::Sender<Dispatch>,
+    ) {
+        self.enqueue(works, session, Entry::Decision(key), timers);
+    }
+
+    fn enqueue(
+        &mut self,
+        works: Arc<Works>,
+        session: String,
+        pending: Entry,
+        timers: &mpsc::Sender<Dispatch>,
+    ) {
+        self.0.retain(|_, lane| lane.strong_count() > 0);
+        let lane = self.0.entry(session).or_default();
+        let held = lane.upgrade().unwrap_or_else(|| {
+            let held = Arc::new(Mutex::new(Lane::default()));
+            *lane = Arc::downgrade(&held);
+            held
+        });
+        let mut queue = held.lock().unwrap_or_else(|e| e.into_inner());
         if queue.since.is_some() {
             queue.queue.push_back(pending);
             queue.prune();
@@ -97,12 +170,7 @@ impl Lanes {
         std::thread::spawn(move || {
             let mut next = pending;
             loop {
-                let count = deliver(
-                    &works,
-                    &next.job,
-                    Targets::Android(&next.rows, &timers, next.ticket.as_ref()),
-                );
-                next.finish(count);
+                next.send(&works, &timers);
                 let mut lane = held.lock().unwrap_or_else(|e| e.into_inner());
                 lane.prune();
                 let Some(queued) = lane.queue.pop_front() else {
@@ -113,5 +181,34 @@ impl Lanes {
                 next = queued;
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_conversation_cannot_drop_another_decision_or_read() {
+        let mut lane = Lane {
+            queue: (0..4).map(|i| Entry::Decision(i.to_string())).collect(),
+            since: Some(Instant::now() - std::time::Duration::from_secs(10)),
+        };
+        let ready = |job| {
+            Entry::Ready(Box::new(Pending {
+                job,
+                rows: Vec::new(),
+                ticket: None,
+                rang: Rang::default(),
+                told: None,
+            }))
+        };
+        lane.queue
+            .push_back(ready(Job::Read(super::super::Read::default())));
+        lane.queue
+            .push_back(ready(Job::Turn(super::super::TurnDone::default(), None)));
+        lane.prune();
+        assert_eq!(lane.queue.len(), 5);
+        assert!(lane.queue.iter().all(Entry::protected));
     }
 }

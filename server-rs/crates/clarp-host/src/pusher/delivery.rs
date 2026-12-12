@@ -569,7 +569,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             works.fleet.pushed(row, Pushed::GrantRevoked);
         }
         if let Some(wait) = retry_after
-            && let (Targets::Apple(jobs, prior) | Targets::Android(_, jobs, prior)) = targets
+            && let Targets::Apple(jobs, prior) | Targets::Android(_, jobs, prior) = targets
             && retry::schedule(jobs, prior, works, job, row, wait)
         {
             eprintln!("clarp-host: push {name}: retry scheduled for one registration");
