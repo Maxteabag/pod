@@ -529,6 +529,7 @@ async fn delete_session(
 
 pub fn routes() -> Router<App> {
     Router::new()
+        .route("/agents/{session}/branch", post(branches::create))
         .route("/agents/{session}/sessions", get(list_sessions))
         .route("/agents/{session}/sessions/new", post(new_session))
         .route(

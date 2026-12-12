@@ -40,6 +40,9 @@ pub struct AgentRecord {
     pub mcp_servers: Option<Vec<String>>,
     /// Changes when the agent starts a new conversation: clients then drop what they cached.
     pub conversation_id: String,
+    /// A conversation edge, independent of helper ownership.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_from: Option<crate::session_history::branches::Source>,
     pub created_at_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted_at_ms: Option<i64>,
