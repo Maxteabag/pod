@@ -418,6 +418,7 @@ impl Worker {
             );
         }
         let mut alert_queued = false;
+        let mut notices = Vec::new();
         // A turn ended with an answer: the user is told, once.
         let answered = status
             .last
@@ -485,7 +486,7 @@ impl Worker {
                         ..TurnDone::default()
                     }
                 });
-                hub.chat_events.send(told, push);
+                notices.push((told, push));
             }
         }
         // A turn that failed, once the Host stopped trying: the user is told, once.
@@ -523,7 +524,7 @@ impl Worker {
                 told["type"] = json!(crate::notify_settings::CHAT_UNREAD);
                 None
             };
-            hub.chat_events.send(told, push);
+            notices.push((told, push));
         }
         if !alert_queued
             && (turn_ended
@@ -583,6 +584,11 @@ impl Worker {
         }
         self.told = Some(status);
         self.publish_view();
+        // The cursor writer can run immediately. Expose the corresponding
+        // transcript head first, including failures with no reply row ID.
+        for (event, push) in notices {
+            hub.chat_events.send(event, push);
+        }
         if changed.status || changed.queue || stall_changed {
             hub.availability_moved(&record.agent_id);
         }
