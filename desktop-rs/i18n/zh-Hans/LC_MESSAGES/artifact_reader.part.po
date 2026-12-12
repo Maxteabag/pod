@@ -1,0 +1,11 @@
+#. Report navigation and heading search
+msgid "Contents and search"
+msgstr "目录与搜索"
+
+#. Report navigation and heading search
+msgid "Find in report"
+msgstr "在报告中查找"
+
+#. Report navigation and heading search
+msgid "No headings. Type to search."
+msgstr "没有标题。输入文字以搜索。"

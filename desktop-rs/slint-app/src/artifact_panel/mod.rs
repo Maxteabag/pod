@@ -26,6 +26,7 @@ mod canvas;
 mod citations;
 mod external;
 mod pdf;
+mod reader;
 mod viewer;
 mod zoom;
 #[cfg(test)]
@@ -200,6 +201,7 @@ pub fn is_fullscreen(window: &AppWindow) -> bool {
 
 pub fn bind(window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
+    reader::install(&bridge);
     bridge.on_close(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             close(&app, &window);
@@ -617,6 +619,11 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
     if !bridge.get_open() {
         return false;
     }
+    if chord == "Escape" && bridge.get_reader_active() {
+        reader::hide(&bridge);
+        return true;
+    }
+    if chord == "Ctrl+F" && reader::show(&bridge) { return true; }
     if bridge.get_editing() {
         if chord == "Escape" {
             bridge.set_editing(false);

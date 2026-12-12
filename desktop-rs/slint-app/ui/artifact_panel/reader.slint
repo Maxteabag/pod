@@ -1,0 +1,144 @@
+import { ListView } from "std-widgets.slint";
+import { Palette, Look } from "../theme.slint";
+import { Field } from "../fields.slint";
+import { BlockIcon } from "../transcript.slint";
+import { ArtifactPanelBridge } from "models.slint";
+
+// An empty field is the document outline. Choosing a row moves the original
+// report, retaining its links, selection model and current zoom.
+export component ReportNavigator inherits Rectangle {
+    property <int> requested: ArtifactPanelBridge.reader-focus;
+    property <int> total: ArtifactPanelBridge.reader-results.length;
+    property <int> selected: ArtifactPanelBridge.reader-selected;
+    property <bool> expanded: true;
+    property <bool> results: root.expanded && !ArtifactPanelBridge.reader-busy;
+    property <length> list-height: root.results ? Math.min(5, Math.max(1, root.total)) * 30px : 0px;
+    height: 44px + root.list-height;
+    vertical-stretch: 0;
+    background: Palette.raised;
+    clip: true;
+    accessible-role: groupbox;
+    accessible-id: "artifact-reader-navigation";
+    // i18n: artifact reader, headings and search results in this report
+    accessible-label: @tr("Contents and search");
+
+    function begin() {
+        root.expanded = true;
+        field.focus();
+        field.select-all();
+    }
+    function step(by: int) {
+        if (root.total <= 0 || ArtifactPanelBridge.reader-busy) { return; }
+        let index = root.selected < 0
+            ? (by < 0 ? root.total - 1 : 0)
+            : Math.mod(root.selected + root.total + by, root.total);
+        ArtifactPanelBridge.reader-choose(index);
+        if (root.results) { choices.ensure-row-visible(index, ScrollBehavior.instant); }
+    }
+    init => { root.begin(); }
+    changed requested => { root.begin(); }
+
+    keys := FocusScope {
+        width: parent.width;
+        height: 44px;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                ArtifactPanelBridge.reader-toggle();
+                return accept;
+            }
+            if (event.text == Key.UpArrow || event.text == Key.DownArrow || event.text == Key.Return) {
+                root.step(event.text == Key.UpArrow || (event.text == Key.Return && event.modifiers.shift) ? -1 : 1);
+                if (event.text == Key.Return) { root.expanded = false; }
+                return accept;
+            }
+            return reject;
+        }
+        HorizontalLayout {
+            padding: 7px;
+            spacing: 4px;
+            field := Field {
+                input-id: "artifact-reader-query";
+                text <=> ArtifactPanelBridge.reader-text;
+                // i18n: report navigation field. Empty shows the contents, entered words search the report.
+                placeholder-text: @tr("Find in report");
+                accessible-label: self.placeholder-text;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                search-icon: true;
+                clearable: true;
+                edited(value) => {
+                    root.expanded = true;
+                    ArtifactPanelBridge.reader-search(value);
+                }
+                accepted => { root.step(1); root.expanded = false; }
+            }
+            Text {
+                text: ArtifactPanelBridge.reader-busy ? "…" : (root.selected + 1) + "/" + root.total;
+                vertical-alignment: center;
+                color: Palette.muted;
+                font-size: 11 * Look.unit;
+            }
+            BlockIcon {
+                icon: @image-url("../icons/chevron-up.svg");
+                // i18n: navigate to the previous matching paragraph or heading
+                label: @tr("Previous match");
+                clicked => { root.step(-1); }
+            }
+            BlockIcon {
+                icon: @image-url("../icons/chevron-down.svg");
+                // i18n: navigate to the next matching paragraph or heading
+                label: @tr("Next match");
+                clicked => { root.step(1); }
+            }
+            BlockIcon {
+                icon: @image-url("../icons/close.svg");
+                // i18n: close the search field, keeping the report open
+                label: @tr("search.close" => "Close search");
+                clicked => { ArtifactPanelBridge.reader-toggle(); }
+            }
+        }
+    }
+
+    choices := ListView {
+        visible: root.results && root.total > 0;
+        x: 6px;
+        y: 44px;
+        width: parent.width - 12px;
+        height: root.list-height;
+        for label[i] in ArtifactPanelBridge.reader-results: Rectangle {
+            height: 30px;
+            border-radius: Look.r-control;
+            background: root.selected == i ? Palette.selection : tap.has-hover ? Palette.hover : transparent;
+            accessible-role: button;
+            accessible-label: label;
+            accessible-action-default => { ArtifactPanelBridge.reader-choose(i); root.expanded = false; }
+            Text {
+                x: 8px;
+                width: parent.width - 16px;
+                text: label;
+                font-size: 12 * Look.unit;
+                color: root.selected == i ? Palette.selected-text : Palette.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            tap := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { ArtifactPanelBridge.reader-choose(i); root.expanded = false; }
+            }
+        }
+    }
+    if root.results && root.total == 0: Text {
+        x: 12px;
+        y: 44px;
+        width: parent.width - 24px;
+        height: 30px;
+        color: Palette.muted;
+        font-size: 12 * Look.unit;
+        vertical-alignment: center;
+        text: ArtifactPanelBridge.reader-text == ""
+            // i18n: report without headings. Its text can still be searched.
+            ? @tr("No headings. Type to search.")
+            // i18n: find bar in a chat, line under the field when no message of the chat holds the words
+            : @tr("search.no_results" => "No results");
+    }
+}

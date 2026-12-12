@@ -183,9 +183,11 @@ pub(super) fn on_canvas_edit_changed(window: &AppWindow, text: &str) {
 }
 
 fn apply_canvas_text_to_view(bridge: &ArtifactPanelBridge<'_>, text: &str) {
-    bridge.set_source_text(text.into());
-    bridge.set_copy_text(text.into());
-    bridge.set_edit_text(text.into());
+    super::reader::reset(bridge);
+    let source = slint::SharedString::from(text);
+    bridge.set_source_text(source.clone());
+    bridge.set_copy_text(source.clone());
+    bridge.set_edit_text(source);
     let mode = bridge.get_mode();
     if mode == "report" {
         let blocks: Vec<MessageBlock> = crate::view::coalesce_plain_prose(

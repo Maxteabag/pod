@@ -219,8 +219,22 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 accessible-checked: ArtifactPanelBridge.wrap;
                 clicked => { ArtifactPanelBridge.wrap = !ArtifactPanelBridge.wrap; }
             }
-            // Quick Copy icon stays directly reachable for code blocks and expanded tables.
-            if ArtifactPanelBridge.copy-text != "" && (ArtifactPanelBridge.mode == "code" || ArtifactPanelBridge.mode == "table"): CopyIcon {
+            if ArtifactPanelBridge.mode == "report" && ArtifactPanelBridge.tab == "preview" && !ArtifactPanelBridge.webview-active && ArtifactPanelBridge.blocks.length > 0: BlockIcon {
+                y: (parent.height - self.height) / 2;
+                accessible-id: "artifact-reader-open";
+                size: 15px;
+                icon: @image-url("../icons/rail-search.svg");
+                // i18n: artifact reader, headings and search results in this report
+                label: @tr("Contents and search");
+                on: ArtifactPanelBridge.reader-active;
+                clicked => {
+                    root.export-menu-open = false;
+                    root.version-menu-open = false;
+                    ArtifactPanelBridge.reader-toggle();
+                }
+            }
+            // Direct access to the original report source, code or table.
+            if ArtifactPanelBridge.copy-text != "" && (ArtifactPanelBridge.mode == "code" || ArtifactPanelBridge.mode == "table" || ArtifactPanelBridge.mode == "report"): CopyIcon {
                 key: "block-view-copy";
                 size: 15px;
                 text: ArtifactPanelBridge.copy-text;
