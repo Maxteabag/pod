@@ -140,7 +140,9 @@ pub(super) fn cycle_rate() -> bool {
     if let Some(rate) = rate
         && let Some(window) = crate::window()
     {
-        window.global::<PlaybackBridge>().set_rate(rate as f32);
+        let bridge = window.global::<PlaybackBridge>();
+        bridge.set_rate(rate as f32);
+        super::floating::state(&bridge);
     }
     rate.is_some()
 }

@@ -513,6 +513,7 @@ fn play(app: &App, window: &AppWindow, item: &Publication) {
         eprintln!("clarp-slint: {} names no published file to play", item.key);
         return;
     };
+    if crate::playback::restore_if_same(&session(), &item.key, &path) { return; }
     let kind = if item.kind == Kind::Video {
         crate::playback::Kind::Video
     } else {

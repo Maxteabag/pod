@@ -23,6 +23,10 @@ mod controls;
 mod client;
 pub use client::prepare;
 mod waveform;
+mod floating;
+pub use floating::{check_route, restore_if_same};
+#[cfg(feature = "e2e")]
+pub(crate) use floating::{inspect as floating_state, press as floating_key};
 pub(crate) use waveform::from_download as audio_downloaded;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,9 +100,17 @@ pub fn saved_position(key: &str) -> Option<f64> {
 
 /// Wires the bridge's buttons and keys (once, with the window).
 pub fn install(window: &AppWindow) {
-    let bridge = window.global::<PlaybackBridge>();
+    wire(&window.global::<PlaybackBridge>());
+    window.window().on_close_requested(|| {
+        floating::close();
+        slint::CloseRequestResponse::HideWindow
+    });
+}
+
+fn wire(bridge: &PlaybackBridge<'_>) {
     bridge.on_toggle(toggle);
-    controls::install(&bridge);
+    bridge.on_toggle_floating(|| { floating::toggle(); });
+    controls::install(bridge);
     bridge.on_seek_to(|seconds| seek_to(f64::from(seconds)));
     bridge.on_seek_by(|seconds| seek_by(f64::from(seconds)));
     bridge.on_toggle_mute(toggle_mute);
@@ -251,6 +263,7 @@ pub fn open(app: &crate::App, request: Request) {
 /// and a fullscreen it made is left.
 pub fn close() {
     let Some(playing) = NOW.with(|now| now.borrow_mut().take()) else { return };
+    floating::close();
     if playing.kind == Kind::Video {
         let duration = if playing.state.duration > 0.0 { playing.state.duration } else { playing.length };
         with_checkpoints(|store| {
@@ -298,6 +311,7 @@ pub fn key_pressed(key: &str, shift: bool) -> bool {
     let is = |k: Key| key == SharedString::from(k).as_str();
     let (video, sound) = NOW.with(|now| now.borrow().as_ref().map_or((false, false), |p| (p.kind == Kind::Video, p.video.is_some())));
     if is(Key::Escape) {
+        if floating::escape() { return true; }
         let full = crate::window().is_some_and(|w| w.global::<PlaybackBridge>().get_fullscreen());
         if full {
             toggle_fullscreen();
@@ -310,6 +324,7 @@ pub fn key_pressed(key: &str, shift: bool) -> bool {
         "l" | "L" => seek_by(JUMP),
         "m" | "M" if sound => toggle_mute(),
         "s" | "S" => return controls::cycle_rate(),
+        "p" | "P" => return floating::toggle(),
         "f" | "F" if video => toggle_fullscreen(),
         _ if is(Key::LeftArrow) => seek_by(if shift { -LONG_STEP } else { -STEP }),
         _ if is(Key::RightArrow) => seek_by(if shift { LONG_STEP } else { STEP }),
@@ -430,6 +445,7 @@ fn nudge_volume(delta: f64) {
 pub fn toggle_fullscreen() {
     let Some(window) = crate::window() else { return };
     let Some(was) = NOW.with(|now| now.borrow().as_ref().filter(|p| p.kind == Kind::Video).map(|p| p.was_fullscreen)) else { return };
+    if floating::toggle_fullscreen() { return; }
     let bridge = window.global::<PlaybackBridge>();
     let full = !bridge.get_fullscreen();
     bridge.set_fullscreen(full);
@@ -472,6 +488,7 @@ fn follow_audio() {
     bridge.set_preparing(preparing);
     bridge.set_message(message.into());
     bridge.set_position(at as f32);
+    floating::state(&bridge);
 }
 
 /// Hands the player's updates for item `generation` to the UI thread: the
@@ -508,6 +525,7 @@ fn take_frame(generation: u64, buffer: slint::SharedPixelBuffer<slint::Rgba8Pixe
     let bridge = window.global::<PlaybackBridge>();
     bridge.set_frame(slint::Image::from_rgba8(buffer));
     bridge.set_has_frame(true);
+    floating::frame(&bridge);
     #[cfg(feature = "e2e")]
     crate::e2e::playback_timing::frame(&window);
 }
@@ -553,6 +571,7 @@ fn take_state(generation: u64, state: mpv::State) {
     bridge.set_muted(state.muted);
     bridge.set_rate(state.speed as f32);
     bridge.set_message(state.failed.unwrap_or_default().into());
+    floating::state(&bridge);
 }
 
 fn clear_overlay_bridge(bridge: &PlaybackBridge<'_>) {
@@ -722,6 +741,7 @@ pub fn refresh_overlays(app: &crate::App) {
     bridge.set_work_active(work_active);
     bridge.set_work_label(work_label.into());
     bridge.set_work_progress(work_progress);
+    floating::overlays(&bridge);
 
     if prev_anim != next_anim {
         crate::motion::sync_now();

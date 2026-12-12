@@ -103,6 +103,7 @@ fn start(playing: &mut Playing, chunks: Vec<Arc<Vec<u8>>>) {
             let bridge = window.global::<PlaybackBridge>();
             bridge.set_waveform(slint::Image::from_rgba8(mask));
             bridge.set_has_waveform(true);
+            super::floating::waveform(&bridge);
             #[cfg(feature = "e2e")]
             eprintln!(
                 "playback waveform bytes={size} decode_to_bridge_ms={:.3}",

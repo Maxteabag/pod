@@ -56,6 +56,9 @@ impl App {
                 _ => {}
             }
         }
+        if changes.iter().any(|c| matches!(c, Change::Roster | Change::Connection | Change::HostStatus | Change::ServerInfo)) {
+            playback::check_route(self);
+        }
         if sync_live {
             let live_path = {
                 let engine = self.engine.borrow();

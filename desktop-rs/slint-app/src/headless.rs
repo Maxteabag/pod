@@ -178,8 +178,41 @@ fn save_pixels(pixels: &[PremultipliedRgbaColor], width: usize, height: usize, s
     image.save(path).map_err(|e| format!("cannot save {path}: {e}"))
 }
 
+// Give the floating player its own software window. Reusing the primary
+// adapter would replace the very surface this check should keep interactive.
+thread_local! {
+    static BUILDING_SECONDARY: Cell<bool> = const { Cell::new(false) };
+    static SECONDARY: RefCell<std::rc::Weak<MinimalSoftwareWindow>> = const { RefCell::new(std::rc::Weak::new()) };
+}
+
+pub(crate) fn with_secondary<R>(make: impl FnOnce() -> R) -> R {
+    BUILDING_SECONDARY.with(|flag| flag.set(true));
+    let result = make();
+    BUILDING_SECONDARY.with(|flag| flag.set(false));
+    result
+}
+
+pub(crate) fn save_secondary(path: &str) -> Result<(), String> {
+    let other = SECONDARY.with(|slot| slot.borrow().upgrade()).ok_or("no second window")?;
+    let size = other.size();
+    let (width, height) = (size.width as usize, size.height as usize);
+    let stride = width + MARGIN;
+    let mut pixels = vec![PremultipliedRgbaColor::default(); stride * (height + MARGIN)];
+    other.request_redraw();
+    if !other.draw_if_needed(|renderer| { renderer.render(&mut pixels, stride); }) {
+        return Err("no second frame".into());
+    }
+    save_pixels(&pixels, width, height, stride, path)
+}
+
 impl Platform for Headless {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        if BUILDING_SECONDARY.with(|flag| flag.replace(false)) {
+            let player = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+            player.set_size(PhysicalSize::new(444, 290));
+            SECONDARY.with(|slot| *slot.borrow_mut() = Rc::downgrade(&player));
+            return Ok(player);
+        }
         Ok(self.window.clone())
     }
 

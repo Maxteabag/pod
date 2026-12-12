@@ -5,3 +5,15 @@ msgstr "प्लेबैक की गति"
 #. Media player. S cycles the playback rate. {} is the current speed.
 msgid "Playback speed {} (S)"
 msgstr "प्लेबैक की गति {} (S)"
+
+#. Media player. Switch between the main and floating windows. P is the key.
+msgid "Float player"
+msgstr "फ़्लोटिंग प्लेयर"
+
+#. Media player. Switch between the main and floating windows. P is the key.
+msgid "Float player (P)"
+msgstr "फ़्लोटिंग प्लेयर (P)"
+
+#. Media player. Switch between the main and floating windows. P is the key.
+msgid "Return to player (P)"
+msgstr "प्लेयर पर लौटें (P)"
