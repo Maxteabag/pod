@@ -2,7 +2,7 @@
 use clarp_core::org_client::console::{Change, Enforcement, Invite, Target, share_link};
 use clarp_core::org_client::{OrgApiBuilder, parse_org_join_link};
 use clarp_net::org::OrgHttpClient;
-use clarp_net::org_console::Failure;
+use clarp_net::org_console::{Failure, Revocation};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
@@ -257,6 +257,101 @@ async fn offboard_posts_empty_object_to_one_encoded_user_and_checks_status() {
     assert_eq!(client.offboard_member("u").await, Err(Failure::Denied));
     assert_eq!(client.offboard_member("u").await, Err(Failure::Unavailable));
     server.await.unwrap();
+}
+
+#[tokio::test]
+async fn disable_and_offboard_report_pending_stops_from_the_same_authenticated_write() {
+    for (action, path, body) in [
+        (
+            Revocation::Disable,
+            "PATCH /v1/users/a%2Fb",
+            json!({"active":false}),
+        ),
+        (
+            Revocation::Offboard,
+            "POST /v1/users/a%2Fb/offboard",
+            json!({}),
+        ),
+    ] {
+        // The receipt need not repeat all the fields required to draw a directory row.
+        let user = json!({"id":"a/b", "active":false});
+        let response = |pending| {
+            json!({
+                "ok": true,
+                "user": user,
+                "counts": {"devices":1,"tokens":2,"hosts":3},
+                "pending_stops": pending
+            })
+        };
+        let (client, server) = fixture(vec![
+            (path, body.clone(), 200, response(2)),
+            (path, body.clone(), 200, response(0)),
+            (path, body.clone(), 200, json!({"user":user})),
+            (path, body.clone(), 200, json!({"ok":true})),
+            (path, body, 403, json!({"pending_stops":1})),
+        ])
+        .await;
+        for expected in [Some(2), Some(0), None, None] {
+            let receipt = client.revoke_member_access("a/b", action).await.unwrap();
+            assert_eq!(receipt.pending_stops, expected);
+        }
+        assert_eq!(
+            client
+                .revoke_member_access("a/b", action)
+                .await
+                .unwrap_err(),
+            Failure::Denied
+        );
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn only_a_legacy_offboard_can_return_an_empty_success_object() {
+    let (client, server) = fixture(vec![
+        ("POST /v1/users/u/offboard", json!({}), 200, json!({})),
+        ("PATCH /v1/users/u", json!({"active":false}), 200, json!({})),
+    ])
+    .await;
+    client.offboard_member("u").await.unwrap();
+    assert_eq!(
+        client
+            .revoke_member_access("u", Revocation::Disable)
+            .await
+            .unwrap_err(),
+        Failure::Invalid
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn contradictory_revocation_receipts_never_confirm_access_ended() {
+    for response in [
+        json!({"ok":false,"pending_stops":1}),
+        json!({"error":"last_owner"}),
+        json!({"user":{"id":"other","active":false},"pending_stops":1}),
+        json!({"user":{"id":"u","active":true},"pending_stops":1}),
+        json!({"ok":true,"pending_stops":-1}),
+        json!({"ok":true,"pending_stops":"1"}),
+    ] {
+        let (client, server) = fixture(vec![
+            (
+                "POST /v1/users/u/offboard",
+                json!({}),
+                200,
+                response.clone(),
+            ),
+            ("PATCH /v1/users/u", json!({"active":false}), 200, response),
+        ])
+        .await;
+        for action in [Revocation::Offboard, Revocation::Disable] {
+            assert_eq!(
+                client.revoke_member_access("u", action).await.unwrap_err(),
+                Failure::Invalid
+            );
+        }
+        server.await.unwrap();
+    }
 }
 
 #[tokio::test]
