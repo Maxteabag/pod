@@ -31,6 +31,8 @@ pub(crate) fn apply(palette: &crate::Palette<'_>, design: &crate::Design<'_>, id
     palette.set_text(tint(paint.text));
     palette.set_chrome_text(tint(paint.chrome_text));
     palette.set_muted(tint(paint.muted));
+    palette.set_count_surface(tint(paint.count_surface));
+    palette.set_count_text(tint(paint.count_text));
     palette.set_faint(tint(paint.faint));
     palette.set_accent(tint(paint.accent));
     palette.set_focus(tint(paint.focus));

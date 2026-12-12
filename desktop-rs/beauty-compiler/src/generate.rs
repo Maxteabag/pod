@@ -69,11 +69,11 @@ pub fn rust(root: &Path, out: &Path) {
 
 pub fn slint(root: &Path, out: &Path) {
     let themes = catalog(root);
-    let t = &themes
+    let default = themes
         .iter()
         .find(|t| t.spec["id"] == "studio-dark")
-        .unwrap()
-        .spec;
+        .unwrap();
+    let t = &default.spec;
     let mut code = String::from("export global Defaults {\n");
     for &role in crate::paint::Paint::KEYS {
         let name = role.chars().fold(String::new(), |mut s, c| {
@@ -91,6 +91,12 @@ pub fn slint(root: &Path, out: &Path) {
             hex.into()
         };
         writeln!(code, "    out property <color> {name}: {color};").unwrap();
+    }
+    for (role, [_, r, g, b]) in [
+        ("count-surface", default.paint.count_surface),
+        ("count-text", default.paint.count_text),
+    ] {
+        writeln!(code, "    out property <color> {role}: #{r:02x}{g:02x}{b:02x};").unwrap();
     }
     // Neutral matte and content colours for photographs, video and PDF pages.
     code.push_str(

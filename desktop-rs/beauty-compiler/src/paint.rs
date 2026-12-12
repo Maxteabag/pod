@@ -1,23 +1,33 @@
 //! Byte-exact Slint inputs. The desktop can apply a compiled palette without
 //! looking up JSON keys or decoding individual colors on every refresh.
-use crate::Object;
+use crate::{Object, color};
 
 macro_rules! channels {
     ($($name:ident => $key:literal),+ $(,)?) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        pub struct Paint { $(pub $name: [u8; 4]),+ }
+        pub struct Paint {
+            $(pub $name: [u8; 4],)+
+            pub count_surface: [u8; 4],
+            pub count_text: [u8; 4],
+        }
 
         impl Paint {
             pub const KEYS: &'static [&'static str] = &[$($key),+];
 
-            pub(crate) fn compile(spec: &Object) -> Self {
-                Self { $($name: argb(spec[$key].as_str().expect("verified color"))),+ }
+            pub(crate) fn compile(spec: &Object) -> Result<Self, String> {
+                let (count_surface, count_text) = passive_count(spec)?;
+                Ok(Self {
+                    $($name: argb(spec[$key].as_str().expect("verified color")),)+
+                    count_surface,
+                    count_text,
+                })
             }
 
             pub(crate) fn emit(&self, code: &mut String) {
                 use std::fmt::Write;
                 code.push_str("Paint {\n");
                 $(writeln!(code, "{}: {:?},", stringify!($name), self.$name).unwrap();)+
+                writeln!(code, "count_surface: {:?}, count_text: {:?},", self.count_surface, self.count_text).unwrap();
                 code.push('}');
             }
         }
@@ -42,4 +52,55 @@ fn argb(hex: &str) -> [u8; 4] {
         bytes[0] = 255;
     }
     bytes
+}
+
+// Totals are informational even in a strongly tinted theme. Preserve the
+// muted ink's lightness and limit the surface lift on the sunken rail. These
+// are derived roles, so a document cannot substitute an alert colour.
+fn passive_count(spec: &Object) -> Result<([u8; 4], [u8; 4]), String> {
+    let rgb = |key: &str| color::parse_rgb(spec[key].as_str().unwrap()).unwrap();
+    let rail = rgb("sunken");
+    let base = color::oklch(rail).0;
+    let lift = (color::oklch(rgb("raised")).0 - base).clamp(-0.08, 0.08);
+    let neutral = |l| [color::to_srgb(l, 0., 0.).expect("neutral OKLab lightness")[1]; 3];
+    let fill = neutral(base + lift);
+    let ink = neutral(color::oklch(rgb("mutedText")).0);
+    check_count(rail, fill, ink)?;
+    let opaque = |[r, g, b]| [255, r, g, b];
+    Ok((opaque(fill), opaque(ink)))
+}
+
+fn check_count(rail: color::Rgb, fill: color::Rgb, ink: color::Rgb) -> Result<(), String> {
+    let lift = color::contrast(fill, rail);
+    let wcag = color::contrast(ink, fill);
+    let lc = color::apca(ink, fill).abs();
+    if color::oklch(fill).1 != 0. || color::oklch(ink).1 != 0. || lift > 1.5 {
+        return Err(format!(
+            "passive count needs neutral surface and ink, at most 1.5:1 against sunken (got {lift:.2}:1)"
+        ));
+    }
+    if wcag < 4.5 || lc < 60. {
+        return Err(format!(
+            "passive count from mutedText on neutral surface needs WCAG 4.5:1 and APCA 60 (got {wcag:.2}:1, Lc {lc:.2})"
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_count;
+
+    #[test]
+    fn passive_counts_reject_alert_colour_loud_surfaces_and_faint_digits() {
+        let rail = [20; 3];
+        let surface = [36; 3];
+        let ink = [200; 3];
+        let peach = [255, 182, 132];
+        assert!(check_count(rail, surface, ink).is_ok());
+        assert!(check_count(rail, peach, rail).is_err());
+        assert!(check_count(rail, surface, peach).is_err());
+        assert!(check_count(rail, ink, rail).is_err());
+        assert!(check_count(rail, surface, [90; 3]).is_err());
+    }
 }

@@ -78,6 +78,21 @@ components, passes through the Slint parser. Nonzero raw length literals,
 literal colors, direct color constructors and unapproved animation timings
 fail the build. Media mattes and optical stroke widths live in the generator.
 
+## Counts and alerts
+
+A total, including the four-square Artifacts count, defaults to
+`Palette.count-surface` and `Palette.count-text`. The compiler takes the rail
+and raised lightnesses, caps their difference at 0.08 in OKLab and removes
+chroma. It also removes chroma from the theme’s muted ink. The resulting
+surface must stay within 1.5:1 of the sunken rail. Digits need at least
+4.5:1 and absolute APCA Lc 60 against that surface. The same rule applies
+in Studio. No additional document fields are needed.
+
+Only the attention and intentions-attention feeds use `Palette.alert-surface`
+and `Palette.alert-text`, the verified accent pair. Selection changes the
+rail indicator independently. The component lab’s `nav-rail` story places
+the Artifacts count directly above the bell for comparison.
+
 ## What is measured
 
 - Body and chrome require WCAG 7:1 and absolute APCA Lc 75. Secondary and

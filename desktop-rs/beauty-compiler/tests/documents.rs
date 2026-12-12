@@ -107,3 +107,23 @@ fn visible_selection_and_cross_token_constraints() {
     g["stroke"] = json!(2);
     assert!(validate(theme).unwrap_err().contains("SectionHeader"));
 }
+
+#[test]
+fn both_catalogs_derive_neutral_count_tokens_without_document_overrides() {
+    use beauty_compiler::color::{apca, contrast, oklch};
+    for mut spec in themes() {
+        let p = validate(spec.clone()).unwrap().paint;
+        let rgb = |[a, r, g, b]| {
+            assert_eq!(a, 255);
+            [r, g, b]
+        };
+        let (ink, fill) = (rgb(p.count_text), rgb(p.count_surface));
+        assert_eq!(oklch(ink).1, 0.);
+        assert_eq!(oklch(fill).1, 0.);
+        assert!(contrast(fill, rgb(p.sunken)) <= 1.5);
+        assert!(contrast(ink, fill) >= 4.5 && apca(ink, fill).abs() >= 60.);
+        assert!(contrast(rgb(p.accent), rgb(p.sunken)) >= 4.5);
+        spec.insert("countSurface".into(), spec["warning"].clone());
+        assert!(validate(spec).unwrap_err().contains("unknown token countSurface"));
+    }
+}

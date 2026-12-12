@@ -16,6 +16,11 @@ export global Palette {
     in property <color> text: Defaults.text;
     in property <color> chrome-text: Defaults.chrome-text;
     in property <color> muted: Defaults.muted-text;
+    // Ordinary totals stay neutral. Only a request for attention gets an alert.
+    in property <color> count-surface: Defaults.count-surface;
+    in property <color> count-text: Defaults.count-text;
+    out property <color> alert-surface: self.accent;
+    out property <color> alert-text: self.accent-text;
     in property <color> faint: Defaults.faint-text;
     in property <color> accent: Defaults.accent;
     // The focused pane's frame (the theme's "focus", else its accent).
