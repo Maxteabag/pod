@@ -122,7 +122,17 @@ pub fn is_unsupported_representation(status: u16, message: &str) -> bool {
 /// always answers in full; an item patched into a flat list matches it.
 pub fn flatten(item: &mut Value) {
     if let Some(object) = item.as_object_mut() {
-        object.remove("payload");
+        // A native UI detail can carry its bound spec only inside payload.
+        if let Some(Value::Object(mut payload)) = object.remove("payload")
+            && object.get("type").and_then(Value::as_str) == Some("native_ui")
+        {
+            for key in ["schema", "revision", "spec", "desktop_layout", "desktop_only",
+                        "type_id", "refresh_interval_sec", "has_command", "has_action_command"] {
+                if let Some(value) = payload.remove(key) {
+                    object.insert(key.to_owned(), value);
+                }
+            }
+        }
     }
 }
 
