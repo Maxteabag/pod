@@ -68,3 +68,68 @@ fn a_directory_in_a_files_place_is_no_file() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn only_verified_bytes_repair_a_truncated_blob_and_missing_shard() {
+    use sha2::{Digest, Sha256};
+    let root = scratch_dir("files-repair");
+    let bytes = b"original media";
+    let name = format!("{:x}.png", Sha256::digest(bytes));
+    let path = root.join(&name[..2]).join(&name);
+    let store = FileBlobs::new().open(&root).unwrap();
+    store.put(&name, bytes).unwrap();
+    std::fs::write(&path, b"ori").unwrap();
+    store.put(&name, b"unrelated bytes").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"ori");
+    store.put(&name, bytes).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    store.put(&name, bytes).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_simultaneous_writer_never_truncates_another_handles_staging_file() {
+    let root = scratch_dir("files-staging-collision");
+    let store = FileBlobs::new().open(&root).unwrap();
+    let shard = root.join("fo");
+    std::fs::create_dir_all(&shard).unwrap();
+    let occupied = shard.join(format!(".foo.bin.{}-0.part", std::process::id()));
+    std::fs::write(&occupied, b"in progress").unwrap();
+    store.put("foo.bin", b"complete").unwrap();
+    assert_eq!(std::fs::read(&occupied).unwrap(), b"in progress");
+    assert_eq!(store.read("foo.bin", 0, 100).unwrap(), b"complete");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn concurrent_republication_of_a_damaged_page_is_atomic_for_readers() {
+    use sha2::{Digest, Sha256};
+    let root = scratch_dir("files-repair-race");
+    let bytes = vec![b'a'; 64 * 1024 + 5];
+    let name = format!("{:x}.html", Sha256::digest(&bytes));
+    let path = root.join(&name[..2]).join(&name);
+    let store = FileBlobs::new().open(&root).unwrap();
+    store.put(&name, &bytes).unwrap();
+    std::fs::write(&path, b"partial").unwrap();
+    let other = FileBlobs::new().open(&root).unwrap();
+    let gate = std::sync::Barrier::new(3);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            gate.wait();
+            store.put(&name, &bytes).unwrap();
+        });
+        scope.spawn(|| {
+            gate.wait();
+            other.put(&name, &bytes).unwrap();
+        });
+        gate.wait();
+        for _ in 0..20 {
+            let got = store.read(&name, 0, bytes.len()).unwrap();
+            assert!(got == b"partial" || got == bytes);
+        }
+    });
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    std::fs::remove_dir_all(root).unwrap();
+}
