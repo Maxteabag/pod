@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::roster::AgentRow;
-use crate::tree::{TreeNode, tree_order};
+use crate::tree::{TreeNode, tree_order_indexed};
 
 /// The roster fields the tree needs, read from the source model.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -232,6 +232,16 @@ pub fn build_tree(rows: &[TreeInput], tree_active: bool, expanded: &HashSet<Stri
         depth: HashMap::with_capacity(rows.len()),
         ..Tree::default()
     };
+    // With no parent links every row is a root in source order. Keep both
+    // public maps complete, but skip building and walking the hierarchy.
+    if !tree_active || !rows.iter().any(|r| !r.parent_agent_id.is_empty() && r.is_helpers_chat()) {
+        for (position, row) in rows.iter().enumerate() {
+            tree.position.insert(row.session.clone(), position);
+            tree.depth.insert(row.session.clone(), 0);
+        }
+        return tree;
+    }
+
     let mut nodes = Vec::with_capacity(rows.len());
     let mut finished = Vec::with_capacity(rows.len());
     for row in rows {
@@ -239,29 +249,33 @@ pub fn build_tree(rows: &[TreeInput], tree_active: bool, expanded: &HashSet<Stri
         let parent = if helper { row.parent_agent_id.clone() } else { String::new() };
         let done = helper && !parent.is_empty() && helper_finished(&row.helper_state, row.working);
         nodes.push(TreeNode {
-            id: if tree_active { row.agent_id.clone() } else { String::new() },
-            parent_id: if tree_active { parent } else { String::new() },
+            id: row.agent_id.clone(),
+            parent_id: parent,
             rank: i32::from(done),
         });
         finished.push(done);
     }
-    let by_agent_id: HashMap<&str, usize> = rows
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| !r.agent_id.is_empty())
-        .map(|(i, r)| (r.agent_id.as_str(), i))
-        .collect();
+    let mut by_agent_id = HashMap::with_capacity(rows.len());
+    for (i, row) in rows.iter().enumerate() {
+        if !row.agent_id.is_empty() {
+            by_agent_id.insert(row.agent_id.as_str(), i);
+        }
+    }
     // A finished helper above one that is running (at work, or its state
     // running) shows as active itself, so the running one is never folded
     // away under it; it folds again once nothing below it runs (#937).
+    let mut followed = vec![false; rows.len()];
     for row in 0..rows.len() {
         if nodes[row].parent_id.is_empty() || !(rows[row].working || rows[row].helper_state == "running") {
             continue;
         }
         let mut parent = by_agent_id.get(nodes[row].parent_id.as_str()).copied();
-        // At most one step per row, so a parent loop ends too.
-        for _ in 0..rows.len() {
-            let Some(above) = parent else { break };
+        // Each parent has one path upward. A previous walk already marked
+        // the rest of that path, including any cycle it encountered.
+        while let Some(above) = parent {
+            if std::mem::replace(&mut followed[above], true) {
+                break;
+            }
             if finished[above] {
                 finished[above] = false;
                 nodes[above].rank = 0;
@@ -270,32 +284,30 @@ pub fn build_tree(rows: &[TreeInput], tree_active: bool, expanded: &HashSet<Stri
             parent = by_agent_id.get(nodes[above].parent_id.as_str()).copied();
         }
     }
-    let order = tree_order(&nodes);
+    let order = tree_order_indexed(&nodes, &by_agent_id);
     for (position, placement) in order.iter().enumerate() {
         let session = &rows[placement.index].session;
         tree.position.insert(session.clone(), position);
         tree.depth.insert(session.clone(), placement.depth);
     }
-    if !tree_active {
-        return tree;
-    }
 
     // Placed finished children of each parent, in display order.
-    let mut done_by_parent: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut done_by_parent: HashMap<&str, (usize, usize)> = HashMap::new();
     let mut parent_order: Vec<&str> = Vec::new();
     for (position, placement) in order.iter().enumerate() {
         let parent = nodes[placement.index].parent_id.as_str();
         if !finished[placement.index] || placement.depth == 0 || !by_agent_id.contains_key(parent) {
             continue;
         }
-        if !done_by_parent.contains_key(parent) {
+        let (_, count) = done_by_parent.entry(parent).or_insert_with(|| {
             parent_order.push(parent);
-        }
-        done_by_parent.entry(parent).or_default().push(position);
+            (position, 0)
+        });
+        *count += 1;
     }
     // Hiding is transitive: a helper under a collapsed finished helper is
     // hidden too, and revealing it expands the collapsed ancestor.
-    let mut hidden_by: Vec<String> = vec![String::new(); order.len()];
+    let mut hidden_by = vec![""; order.len()];
     for (position, placement) in order.iter().enumerate() {
         if placement.depth == 0 {
             continue;
@@ -306,21 +318,21 @@ pub fn build_tree(rows: &[TreeInput], tree_active: bool, expanded: &HashSet<Stri
             .and_then(|&row| tree.position.get(&rows[row].session))
             .copied();
         if let Some(pp) = parent_position.filter(|&pp| !hidden_by[pp].is_empty()) {
-            hidden_by[position] = hidden_by[pp].clone();
+            hidden_by[position] = hidden_by[pp];
         } else if finished[placement.index] && !expanded.contains(parent) {
-            hidden_by[position] = parent.to_owned();
+            hidden_by[position] = parent;
         }
         if !hidden_by[position].is_empty() {
             let session = rows[placement.index].session.clone();
             tree.hidden.insert(session.clone());
-            tree.hiding_parent.insert(session, hidden_by[position].clone());
+            tree.hiding_parent.insert(session, hidden_by[position].to_owned());
         }
     }
     for parent in parent_order {
-        let positions = &done_by_parent[parent];
+        let (first, count) = done_by_parent[parent];
         // Attach to the nearest visible row above the first finished child:
         // the parent itself or its last running descendant.
-        let anchor = (0..positions[0]).rev().find(|&p| hidden_by[p].is_empty());
+        let anchor = (0..first).rev().find(|&p| hidden_by[p].is_empty());
         let Some(anchor) = anchor else { continue };
         if tree.hidden.contains(&rows[by_agent_id[parent]].session) {
             continue;
@@ -328,7 +340,7 @@ pub fn build_tree(rows: &[TreeInput], tree_active: bool, expanded: &HashSet<Stri
         let anchor_session = rows[order[anchor].index].session.clone();
         tree.footers.entry(anchor_session).or_default().push(DoneHelpersLine {
             parent_agent_id: parent.to_owned(),
-            count: positions.len(),
+            count,
             expanded: expanded.contains(parent),
             depth: order[anchor].depth,
         });
