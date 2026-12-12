@@ -12,6 +12,7 @@ use crate::headless;
 
 // ---- launch dialogs
 mod launch_checks;
+mod protocol_checks;
 mod host_down_checks;
 // ---- profile and overview
 mod profile_checks;
@@ -36,6 +37,7 @@ mod observe_checks;
 mod a2a_checks;
 mod row_overlap_checks;
 mod quiet_checks;
+#[cfg(target_os = "linux")]
 mod notify_checks;
 mod conversation_checks;
 // ---- the keyboard after the window loses and regains it
@@ -84,6 +86,7 @@ mod render_spec_checks;
 // ---- Settings → Language switches the window's language at once
 mod language_checks;
 // ---- what animating costs the UI thread
+#[cfg(target_os = "linux")]
 mod budget_checks;
 
 pub const PROMPT: &str = "Hello from the Slint desktop end-to-end run, please answer";
@@ -579,9 +582,12 @@ pub fn start_check(name: &str, out: String) {
         "keymap" => keymap_check(out),
         "voice" => voice_check(out),
         "desktop" => desktop_check(out),
+        #[cfg(target_os = "linux")]
         "notify-restart" => notify_checks::restart_check(),
+        #[cfg(target_os = "linux")]
         "notify-daemon" => notify_checks::notify_daemon_check(out),
         "instance" => instance_check(out),
+        "protocol-links" => protocol_checks::run(),
         "diagnostics" => diagnostics_check(out),
         "preview" => preview_check(out),
         "connection" => connection_check(out),
@@ -653,6 +659,7 @@ pub fn start_check(name: &str, out: String) {
         "roster-stale" => roster_checks::roster_stale_check(out),
         "roster-rows" => roster_checks::roster_rows_check(out),
         "explorer" => explorer_checks::explorer_check(out),
+        #[cfg(target_os = "linux")]
         "frame-budget" => budget_checks::frame_budget_check(out),
         "a2a" => {
             row_overlap_checks::watch();
@@ -2169,17 +2176,26 @@ fn desktop_check(out: String) {
             crate::settings_view::cancel_search(&app_now(), window);
             true
         })),
-        ("section", Box::new(|_, window, _| {
-            let rows: Vec<crate::SettingRow> = window.get_setting_rows().iter().collect();
+        ("section", Box::new(|app, window, _| {
             if !window.get_settings_query().is_empty() {
                 return false;
             }
-            let at = |id: &str| rows.iter().position(|r| r.id == id);
-            let section = rows.iter().position(|r| r.kind == "section" && r.label.to_uppercase().contains("NOTIFICATIONS"));
-            let ids = ["notify-reply", "notify-needs-you", "notify-job-done", "desktop-notifications", "notification-sound", "pause-mobile-push"];
-            let order: Vec<Option<usize>> = ids.iter().map(|id| at(id)).collect();
-            check(section.is_some() && order.iter().all(|i| i.is_some_and(|i| Some(i) > section)) && order.windows(2).all(|w| w[0] < w[1]),
-                  &format!("NOTIFICATIONS lists the Host's events, then this computer's switches: {order:?} after {section:?}"));
+            // Search spans both scopes. Clearing it returns to This Computer.
+            let local = ["desktop-notifications", "notification-sound", "pause-mobile-push"];
+            let host = ["notify-reply", "notify-needs-you", "notify-job-done"];
+            for (scope, expected, excluded) in [("client", local, host), ("host", host, local)] {
+                if scope == "host" {
+                    crate::settings_view::scope_chosen(app, window, scope);
+                }
+                let rows: Vec<_> = window.get_setting_rows().iter().collect();
+                let section = rows.iter().position(|r| r.kind == "section" && r.label.to_uppercase().contains("NOTIFICATIONS"));
+                let order = expected.map(|id| rows.iter().position(|r| r.id == id && r.scope == scope));
+                check(window.get_settings_scope() == scope && section.is_some_and(|start| {
+                    let end = (start + 1..rows.len()).find(|&i| rows[i].kind == "section").unwrap_or(rows.len());
+                    order.iter().all(|i| i.is_some_and(|i| start < i && i < end)) && order.windows(2).all(|w| w[0] < w[1])
+                }), &format!("NOTIFICATIONS lists the {scope} switches in order: {order:?} after {section:?}"));
+                check(!rows.iter().any(|r| excluded.contains(&r.id.as_str())), &format!("{scope} excludes the other scope's switches"));
+            }
             true
         })),
     ];
