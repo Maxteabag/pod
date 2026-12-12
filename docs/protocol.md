@@ -3578,7 +3578,7 @@ or provider inference is created. Feature: `server_home_terminal` (Host contract
 
 ## Conversation branches
 
-Feature `conversation_branches` (Host 246) allows the administrator or a full
+Feature `conversation_branches` (Host 247) allows the administrator or a full
 device to create an idle top-level agent in the same folder at a stored user
 or assistant text message. `POST /agents/{session}/branch` receives the
 source's `agent_id`, `conversation_id`, exact `message_id`, the displayed

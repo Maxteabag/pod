@@ -460,10 +460,10 @@ fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
     };
     let host = start();
     let prompts = place.root.join("prompts.jsonl");
-    assert_eq!(
-        host.get("/server-info")["contract"]["features"]["conversation_branches"],
-        246
-    );
+    let capabilities = host.get("/server-info");
+    for feature in ["conversation_branches", "guarded_session_switch"] {
+        assert_eq!(capabilities["contract"]["features"][feature], 247);
+    }
     let made = host.post("/agents", json!({"name":"Atlas","backend":"claude"}));
     let parent = made["session"].as_str().unwrap();
     let path = format!("/agents/{parent}/branch");
