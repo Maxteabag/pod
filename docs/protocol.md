@@ -3581,7 +3581,8 @@ or provider inference is created. Feature: `server_home_terminal` (Host contract
 Feature `conversation_branches` (Host 246) allows the administrator or a full
 device to create an idle top-level agent in the same folder at a stored user
 or assistant text message. `POST /agents/{session}/branch` receives the
-source's `agent_id`, `conversation_id`, exact `message_id` and a unique
+source's `agent_id`, `conversation_id`, exact `message_id`, the displayed
+row's positive numeric `revision` as `message_revision`, and a unique
 `request_id` (16 to 64 ASCII letters, digits or hyphens). Use one UUID per
 action. An unknown or stale cut returns 409. The Host copies recent text
 through the selected message, up to 200 earlier rows and 60,000 characters

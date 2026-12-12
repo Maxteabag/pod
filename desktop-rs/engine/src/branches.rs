@@ -102,7 +102,8 @@ impl Engine {
         };
         let request = uuid::Uuid::new_v4().to_string();
         let body = json!({"request_id":request,"agent_id":from.agent_id,
-            "conversation_id":from.conversation_id,"message_id":from.message_id});
+            "conversation_id":from.conversation_id,"message_id":from.message_id,
+            "message_revision":row.revision});
         let path = format!(
             "/agents/{}/branch",
             clarp_core::endpoint::percent_encode_segment(session)

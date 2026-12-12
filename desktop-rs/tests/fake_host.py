@@ -2681,7 +2681,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(409, {"error": "source_changed"})
                 messages = turns[session]
                 cut = next((i for i, m in enumerate(messages) if m["id"] == body.get("message_id")), None)
-                if cut is None:
+                if cut is None or messages[cut].get("revision") != body.get("message_revision"):
                     return self.reply(409, {"error": "message_unavailable"})
                 child = f"fork-{len(agents)}"
                 source = {key: body[key] for key in ("agent_id", "conversation_id", "message_id")}
