@@ -5,6 +5,7 @@ fn read(session: &str, decision_id: &str, at: i64) -> Read {
         order: Order { at_ms: at, seq: 1 },
         session: session.to_string(),
         decision_id: decision_id.to_string(),
+        ..Read::default()
     }
 }
 
@@ -87,6 +88,7 @@ fn delayed_chat_read_leaves_the_newer_alert_even_in_the_same_millisecond() {
                 order: stamp(2),
                 session: "vera".into(),
                 decision_id: id.into(),
+                ..Read::default()
             }),
             "host-1",
             ("", false),
@@ -184,4 +186,32 @@ fn what_became_of_a_ring_follows_it_whatever_the_switch_says_now() {
     assert!(!rings.pushed("cancelled", "r2", true));
     // A ring from before a restart is told what became of it.
     assert!(rings.pushed("answered", "r0", false));
+}
+
+#[test]
+fn only_a_chat_read_carries_the_durable_position_to_both_phone_transports() {
+    let send = |decision: &str| {
+        let read = Read {
+            agent_id: "a1".to_owned(),
+            chat_cursor: Some(clarp_push::ChatCursor {
+                latest: 3,
+                read_through: 3,
+            }),
+            ..read("oak", decision, 200)
+        };
+        payload(&Job::Read(read), "host", ("", false)).0
+    };
+    let cursor = serde_json::json!({"latest":3, "read_through":3});
+    let chat = send("");
+    assert_eq!(chat["agent_id"], "a1");
+    assert_eq!(chat["chat_cursor"], cursor);
+    assert_eq!(chat["aps"], serde_json::json!({"content-available":1}));
+    let fcm = clarp_kernel::fcm::data(&chat, &Value::Null, "", 333).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(fcm["chat_cursor"].as_str().unwrap()).unwrap(),
+        cursor
+    );
+    let card = send("q1");
+    assert_eq!(card["decision_id"], "q1");
+    assert!(card.get("chat_cursor").is_none() && card.get("read_through_seq").is_none());
 }

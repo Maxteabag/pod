@@ -11247,8 +11247,8 @@ fn the_user_changes_who_an_agent_is_and_the_host_keeps_it() {
     let quiet = told("u-m1").unwrap();
     assert_eq!(
         (&quiet["push"], &quiet["muted"], &quiet["unread"]),
-        (&json!(false), &json!(true), &json!(true)),
-        "marked unread, and nobody is paged: {quiet}"
+        (&json!(false), &json!(true), &json!(false)),
+        "a muted reply neither pages nor badges: {quiet}"
     );
     assert!(quiet["reason"].as_str().unwrap().ends_with("-muted"));
     // Muted is what is plainly true.
@@ -11973,6 +11973,7 @@ fn an_agent_makes_a_helper_and_the_helpers_work_is_followed_to_its_end() {
         told_of("u-h2").is_some()
     });
     let quiet = told_of("u-h2").unwrap();
+    assert_eq!((&quiet["unread"], &quiet["badge"]), (&json!(false), &json!(false)));
     assert_eq!(
         (&quiet["push"], &quiet["muted"]),
         (&json!(false), &json!(true))

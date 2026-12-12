@@ -386,13 +386,10 @@ impl Worker {
                     told["event"] = json!(event.id());
                     told["alert"] = json!(alert);
                     told["message_id"] = told["source_message_id"].clone();
-                    let order = crate::pusher::observe_order(self.setup.clock.as_ref());
-                    crate::pusher::stamp_order_event(order, &mut told);
                     let (body_loc, extra) = crate::pusher::preview_keys(record, &told);
                     // A phone that is not listening is pushed to, when the rule says so.
-                    if told["push"] == true && alert {
-                        self.setup.pusher.turn_done(TurnDone {
-                            order,
+                    let push = (told["push"] == true && alert).then(|| {
+                        TurnDone {
                             badge: true,
                             unread: true,
                             session: record.session.clone(),
@@ -413,9 +410,9 @@ impl Worker {
                             body_loc,
                             extra,
                             ..TurnDone::default()
-                        });
-                    }
-                    self.setup.hub.publish(told, now);
+                        }
+                    });
+                    self.setup.hub.chat_events.send(told, push);
                 }
                 answered(left, answer)?
             }

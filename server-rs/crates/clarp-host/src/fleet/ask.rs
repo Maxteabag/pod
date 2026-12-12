@@ -99,6 +99,15 @@ pub(super) enum Ask {
         session: String,
         answer: Answer<bool>,
     },
+    ChatNotice {
+        event: serde_json::Value,
+        push: Option<Box<crate::pusher::TurnDone>>,
+    },
+    ChatRead {
+        session: String,
+        expected: Option<chat_cursor::Expected>,
+        answer: Answer<chat_cursor::Receipt>,
+    },
     Select {
         session: String,
         /// Tell the clients. A message to an agent opens it without a word.
@@ -298,6 +307,8 @@ impl Ask {
             Self::StoredAgent { .. } => "StoredAgent",
             Self::PastLedger { .. } => "PastLedger",
             Self::Remove { .. } => "Remove",
+            Self::ChatNotice { .. } => "ChatNotice",
+            Self::ChatRead { .. } => "ChatRead",
             Self::Select { .. } => "Select",
             Self::Issue { .. } => "Issue",
             Self::Exchange { .. } => "Exchange",

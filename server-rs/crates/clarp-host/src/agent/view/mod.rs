@@ -460,15 +460,12 @@ impl Worker {
                 told["event"] = json!(event.id());
                 told["alert"] = json!(alert);
                 told["message_id"] = told["source_message_id"].clone();
-                let order = crate::pusher::observe_order(self.setup.clock.as_ref());
-                crate::pusher::stamp_order_event(order, &mut told);
                 let (body_loc, extra) = crate::pusher::preview_keys(&record, &told);
                 // A phone that is not listening is pushed to, when the rule says so. With a
                 // sound when the agent still waits for an answer from the user.
-                if told["push"] == true && alert {
+                let push = (told["push"] == true && alert).then(|| {
                     alert_queued = true;
-                    self.setup.pusher.turn_done(TurnDone {
-                        order,
+                    TurnDone {
                         badge: told["badge"] == true,
                         unread: told["unread"] == true,
                         session: record.session.clone(),
@@ -486,9 +483,9 @@ impl Worker {
                         body_loc,
                         extra,
                         ..TurnDone::default()
-                    });
-                }
-                hub.publish(told, now);
+                    }
+                });
+                hub.chat_events.send(told, push);
             }
         }
         // A turn that failed, once the Host stopped trying: the user is told, once.
@@ -516,19 +513,17 @@ impl Worker {
             let alert = crate::notify_settings::alerts_in(directory.as_deref(), event, &record);
             let mut told = told;
             told["alert"] = json!(alert);
-            if alert {
+            let push = if alert {
                 alert_queued = true;
-                let mut push = crate::pusher::failed(&record, &told);
-                push.order = crate::pusher::observe_order(self.setup.clock.as_ref());
-                crate::pusher::stamp_order_event(push.order, &mut told);
-                self.setup.pusher.turn_done(push);
+                Some(crate::pusher::failed(&record, &told))
             } else {
-                // Switched off, or a muted agent's: the chat is marked unread, and no popup.
+                // A switched-off failure can mark unread without showing a popup.
                 // Apps from before this event pop up any `user-notification` whatever its
                 // `alert` says, and know no `chat-unread`, which they leave alone.
                 told["type"] = json!(crate::notify_settings::CHAT_UNREAD);
-            }
-            hub.publish(told, now);
+                None
+            };
+            hub.chat_events.send(told, push);
         }
         if !alert_queued
             && (turn_ended

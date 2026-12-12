@@ -13,9 +13,11 @@ Audio playback is deliberately separate. Muting the phone suppresses TTS
 playback only; it does not suppress a notification decision for a completed
 turn that contains `<speak>`.
 
-Per-agent mute is also deliberately narrow: it suppresses only the APNs push.
-The same `<speak>` turn still emits the `user-notification` event and still
-increments per-chat unread, the chat-tab total, and the app-icon badge.
+On Hosts with `chat_read_cursor`, per-agent mute, a helper's own updates and
+an active snooze suppress both new unread marks and alerts. Earlier marks
+remain until read. A reply or an explicit note that ends a snooze is itself
+silent. A decision, job update or failure cannot end a snooze. On older
+Hosts mute suppresses paging while leaving unread enabled.
 
 A message sent from the desktop app is the other narrow exception. The
 desktop names itself on `/send` (`"client": "desktop"`, kept on the prompt
@@ -28,11 +30,10 @@ phone pushes as usual. Mute wins and keeps its `-muted` reason.
 
 ## Server Source Of Truth
 
-The server classifies each `DONE` state into a durable `user_notifications`
-row and emits a `user-notification` SSE only for rows where `notify=1`.
-APNs also consumes that same row and sends only when `push=1`. Clients do not
-re-derive notification policy from raw transcript updates, `last_turn_end`,
-audio clips, or state transitions.
+The Host classifies completed turns and notes before dispatch. The fleet
+writer stores a per-agent unread cursor and publishes it with the event.
+Clients use that decision and never infer unread from a transcript refresh,
+audio clip, or working state.
 
 The classifier uses the durable user row that caused the turn, not a streamed
 live assistant row, because a fast backend can stream assistant text before the
@@ -119,12 +120,37 @@ through Focus. Both fields ride the same `aps` payload built by
 
 ## Client Contract
 
-Native and web clients treat `user-notification` as the unread/badge event.
-`transcript-updated` only means "refresh this transcript/cache." It is not a
-notification-policy event.
+The Host decides whether each event adds unread. `transcript-updated` is
+only a hint to refresh the chat. Clients on older Hosts keep the original
+event-based unread behavior.
 
-Legacy transcript unread heuristics may remain only as local fallback helpers;
-the live path is the server decision.
+## Durable chat reads
+
+With `chat_read_cursor` (contract 247), a chat row in the snapshot or a
+single-agent response can include `"chat_cursor":{"latest":7,"read_through":5}`.
+The cursor stays absent until the first unread or read. The same object
+travels with each unread `user-notification` or `chat-unread`, every
+`agent-focus` and `chat-read`, the matching HTTP receipt and corresponding
+phone pushes. FCM carries the object as a JSON string. Targeted decision
+clears carry no chat cursor.
+
+- Use the authenticated Host identity and immutable agent ID. Check that the
+  session matches. Accept only nonnegative integers with `read_through <= latest`.
+- Keep the maximum of each counter independently. The example has two unread
+  messages in one chat, so the icon counts one chat. A repeated event, an
+  earlier snapshot or a delayed read cannot reverse either counter.
+- `POST /chat-read` with `{"session":"oak"}` still reads everything now.
+  A client reading automatically at the visible end of a chat sends
+  `{"session":"oak","agent_id":"a1","if_latest":7}` on a supporting Host.
+  The writer checks both values before it updates anything. A stale counter or
+  foreign ID returns HTTP 409 `chat_cursor_changed`. Refresh and check what is
+  visible again. Never retry a conflict as an unconditional read. An incomplete
+  or invalid pair returns HTTP 400.
+- The read or selection is saved before the event, silent push and HTTP
+  receipt. The counters survive a Host restart. A storage failure during a
+  read fails the request. An alert whose counter cannot be stored continues
+  without one. Keep using the separate process-scoped order below for popup
+  dismissal, including on older Hosts.
 
 ## Notifications per event (contract 227)
 
@@ -151,10 +177,10 @@ The events:
 - `call` (on): a ring. Its global choice is the ring switch.
 - `account` (on): the Quota keeper's and the Hotseat's notices.
 
-Who decides: an agent's override, then the global choice, then the default. A
-muted agent (and a helper) pushes nothing; mute does not hold rings, which have
-their own switch. Off means no push and `alert: false` on the event; badge and
-unread are unchanged. The Host applies the choice to every push itself, so it
+The agent's override takes precedence, followed by the global choice and
+then the default. A muted agent or helper has no chat alerts. Rings have
+their own switch. Turning off one event keeps its unread policy and changes
+its alert to false. The Host applies the choice to every push itself, so it
 works with apps that know nothing of it. `job_done` and `helper_report` are
 published only when on, so an older app never shows them.
 
@@ -186,7 +212,7 @@ global `call` choice, which is `rings.enabled`.
   `chat-unread` (the same fields, `alert: false`), not as `user-notification`: an app from
   before contract 227 pops up every `user-notification`. `job_done` and `helper_report` are
   published only when on. A `reply` or `update` whose alert is off is still a
-  `user-notification` with `alert: false`, because every app marks the chat unread from it.
+  `user-notification` with `alert: false`, so the chat preview can still update.
   A desktop from before the `alert` gate pops it up anyway; so the desktop with that gate is
   released before the Host feature is switched on.
 

@@ -18,8 +18,8 @@ use clarp_kernel::notify_events::{CHANGED, Event, KEY, Settings};
 use serde_json::{Value, json};
 
 use crate::edge::{ApiError, App, Principal};
+use crate::fleet::chat_cursor::{Expected, Receipt};
 use crate::fleet::{AgentRecord, Directory};
-use crate::pusher::Read;
 
 /// The event a new kind of notification is told by when its alert is off (a failed turn the
 /// owner switched off): the chat is marked unread, and an app pops up nothing. An app from
@@ -214,22 +214,26 @@ pub(crate) async fn chat_read(
     if session.is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "session required"));
     }
-    let directory = app.fleet.directory();
-    let Some(member) = directory.named(session) else {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such session"));
+    let expected = match (asked.get("if_latest"), asked.get("agent_id")) {
+        (None, None) => None,
+        (Some(latest), Some(Value::String(id))) if !id.trim().is_empty() => Some(Expected {
+            agent_id: id.clone(),
+            latest: latest
+                .as_u64()
+                .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "invalid chat cursor"))?,
+        }),
+        _ => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid chat cursor",
+            ));
+        }
     };
-    let record = &member.record;
-    let now = app.clock.now_ms();
-    let order = crate::pusher::observe_order(app.clock.as_ref());
-    let mut told = chat_read_event(record, now);
-    crate::pusher::stamp_order_boundary(order, &mut told);
-    app.hub.publish(told.clone(), now);
-    app.pusher.read(Read {
-        order,
-        session: record.session.clone(),
-        decision_id: String::new(),
-    });
-    let mut answer = told;
+    let mut answer = match app.fleet.chat_read(session.to_owned(), expected).await? {
+        Receipt::Unknown => return Err(ApiError::new(StatusCode::NOT_FOUND, "no such session")),
+        Receipt::Changed => return Err(ApiError::new(StatusCode::CONFLICT, "chat_cursor_changed")),
+        Receipt::Read(event) => event,
+    };
     answer["ok"] = json!(true);
     if let Some(fields) = answer.as_object_mut() {
         fields.remove("type");

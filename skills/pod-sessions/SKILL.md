@@ -24,6 +24,20 @@ Supporting clients word these parts in the user's language. A null part means
 the Host has no preview to show to that reader. On an older Host, use the
 snapshot row's `last_message` when available.
 
+## Check unread state
+
+On Hosts advertising `chat_read_cursor` (contract 247), an agent row may have
+`chat_cursor.latest` and `chat_cursor.read_through`. The difference is the
+number of unread notices in that chat. Compare only within the same Host
+and agent ID. A muted chat, a snoozed chat or a helper gets no new marks.
+A missing cursor gives no count. Never infer it from `busy` or the preview.
+
+Only mark a chat read at the user's request. With full access, use
+`POST /chat-read` with the observed `session`, `agent_id` and `if_latest`
+set to `chat_cursor.latest`. A 409 means the chat has changed. Refresh before
+acting and preserve the new messages. Older Hosts have no guarded read.
+The Host exposes this to connected clients independently of app version.
+
 ## Find a past conversation by what was said
 
 On a Rust Host that lists feature `message_search` in `GET /server-info`
