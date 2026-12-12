@@ -453,6 +453,54 @@ def choice_budget(binary, root, owner, relay):
         check(len([r for r in fcm.calls.events if r[2].get("event") == "needs_you"]), 2, "FCM copies")
 
 
+def grouping_budget(binary, root, owner, relay):
+    """A second copy of the session name is optional. The route itself is exact."""
+    from unread_push_loopback import launch
+    with Fcm(relay) as fcm, launch(binary, root, owner, relay) as host:
+        phone, android = [Client(host.port, host.pair(n)) for n in ("Phone", "Android")]
+        key = grant(relay, "a" * 64, 1)
+        phone.register("a" * 64, key)
+        token = "android-fixture-group"
+        fcm.register(android, token)
+        results = []
+        for width, name in ((250, "Plum"), (700, "Pear")):
+            session = "界" * width
+            agent = host.request("/agents", {"name": name, "session": session, "backend": "scripted"})
+            check(agent["session"], session, "Host accepted the complete explicit session")
+            body = {"session": session, "title": "Fruit", "question": "Which?",
+                    "reference_id": name, "urgency": "time_sensitive", "blocks_progress": True,
+                    "priority_reason": "Local test"}
+            if width == 250:
+                body["response_type"] = "single_choice"
+                body["options"] = [{"id": letter, "label": icon * 200}
+                                   for letter, icon in zip("abc", ("🥭", "🍏", "🍒"))]
+            card = host.request("/decisions", body, expected=(201,))["artifact"]["decision"]["decision_id"]
+            apple = relay.accepted_for(key, "decision_id", card)
+            check(apple["session"], session, "Apple route")
+            require("thread-id" not in apple["aps"], "oversized Apple grouping field")
+            with fcm.calls.condition:
+                fcm.calls.condition.wait_for(lambda: any(r[2].get("decision_id") == card
+                                                        for r in fcm.calls.events), 20)
+            sent = [r[2] for r in fcm.calls.events if r[2].get("decision_id") == card]
+            data = sent[0] if sent else {}
+            emit("grouping-budget", session_bytes=len(session.encode()), android=len(sent),
+                 apple_buttons=len(apple["options"]), android_buttons=len(json.loads(data.get("options", "[]"))),
+                 duplicate_session="thread_id" in data)
+            results.append((apple, sent))
+        for apple, sent in results:
+            check(len(sent), 1, "Android accepted each critical decision once")
+            data = sent[0]
+            for field in ("session", "agent_id", "server_instance_id", "decision_id", "artifact_id", "revision"):
+                check(data[field], str(apple[field]), "same destination " + field)
+            require("thread_id" not in data, "redundant Android grouping field exceeded the budget")
+            check(json.loads(data["options"]), apple["options"], "all Apple and Android choices")
+            check(data["category"], apple["aps"]["category"], "action category")
+            check(data["body"], "Which?", "the question text")
+            require(len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()) <= 4096,
+                    "Android over budget")
+        check(relay.check_unique(), 2, "exact Apple delivery count")
+
+
 def exchange_race(binary, root, owner, relay):
     """Pause the initial authorization and each 401 refresh before the next provider frame."""
     from unread_push_loopback import launch
