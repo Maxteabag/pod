@@ -82,7 +82,7 @@ pub(crate) use pages::shown;
 pub use port::{ArtifactsPort, routes_for};
 pub use type_routes::{ArtifactTypesPort, routes_for as artifact_type_routes_for};
 pub(crate) use type_routes::list as list_types;
-pub use type_store::{StoredArtifactType, TypeSpec};
+pub use type_store::{StoredArtifactType, TypeSpec, TypeWrite};
 
 use artifact_routes::Params;
 use cache::{

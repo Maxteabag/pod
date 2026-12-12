@@ -47,6 +47,62 @@ pub struct StoredArtifactType {
     pub updated_at: i64,
 }
 
+/// A redacted GET followed by PUT does not authorize removal of a program.
+/// Carry which fields were explicitly supplied all the way to the writer.
+#[derive(Clone, Copy, Debug)]
+pub enum TypeWrite {
+    Create,
+    SaveFields,
+    SaveNative {
+        command_given: bool,
+        action_given: bool,
+    },
+}
+
+impl TypeWrite {
+    pub(super) fn check(self, old: Option<&StoredArtifactType>) -> Result<(), &'static str> {
+        let Some(old) = old else { return Ok(()) };
+        match (self, &old.spec) {
+            (Self::Create, _) => Err("artifact type already exists"),
+            (Self::SaveFields, TypeSpec::Fields(_)) => Ok(()),
+            (
+                Self::SaveNative {
+                    command_given,
+                    action_given,
+                },
+                TypeSpec::Native(def),
+            ) => {
+                if (!command_given && def.command.is_some())
+                    || (!action_given && def.action_command.is_some())
+                {
+                    Err("restate existing local hooks, or send null to remove them")
+                } else {
+                    Ok(())
+                }
+            }
+            _ => Err("artifact type id belongs to a different kind of template"),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) enum WriteError {
+    Conflict(&'static str),
+    Storage(String),
+}
+
+impl From<String> for WriteError {
+    fn from(message: String) -> Self {
+        Self::Storage(message)
+    }
+}
+
+impl From<std::io::Error> for WriteError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Storage(err.to_string())
+    }
+}
+
 /// Directory storing custom artifact type JSON specifications inside a Host's data directory.
 pub(crate) fn artifact_types_root(data_dir: &Path) -> PathBuf {
     data_dir.join("artifact-types")
@@ -103,21 +159,22 @@ pub(crate) fn get(root: &Path, type_id: &str) -> Result<Option<StoredArtifactTyp
 /// Atomically creates or updates `<root>/<type_id>.json`.
 ///
 /// Returns `(stored, created)` where `created` is `true` if no file existed previously.
-pub(crate) fn upsert(
+pub(super) fn upsert(
     root: &Path,
     spec: &TypeSpec,
     now_ms: i64,
-    create_only: bool,
-) -> Result<(StoredArtifactType, bool), String> {
+    operation: TypeWrite,
+) -> Result<(StoredArtifactType, bool), WriteError> {
     spec.validate()?;
     let id = spec.id();
     std::fs::create_dir_all(root)
         .map_err(|err| format!("failed creating artifact-types directory: {err}"))?;
     let target = root.join(format!("{id}.json"));
-    let created = !target.try_exists().map_err(|err| err.to_string())?;
     let encoded = serde_json::to_vec(spec).map_err(|err| err.to_string())?;
     if encoded.len() > MAX_SPEC_BYTES {
-        return Err("artifact type spec exceeds size limit".into());
+        return Err(WriteError::Storage(
+            "artifact type spec exceeds size limit".into(),
+        ));
     }
 
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -126,29 +183,37 @@ pub(crate) fn upsert(
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&tmp).map_err(|err| err.to_string())?;
+    let mut file = options.open(&tmp)?;
+    let create_only = matches!(operation, TypeWrite::Create);
     // Promotion must never overwrite a type saved by a concurrent caller. Link a
     // fully written file into place in a single create-if-absent operation.
-    let committed = file
-        .write_all(&encoded)
-        .and_then(|()| file.sync_all())
-        .and_then(|()| {
-            if create_only {
-                std::fs::hard_link(&tmp, &target)
-            } else {
-                std::fs::rename(&tmp, &target)
-            }
-        });
+    let committed = (|| -> Result<bool, WriteError> {
+        file.write_all(&encoded)?;
+        file.sync_all()?;
+        // Readers see whole files. Serialize only the check and publication
+        // in this registry, including writes from another Host process.
+        let directory = std::fs::File::open(root)?;
+        directory.lock()?;
+        if create_only {
+            return match std::fs::hard_link(&tmp, &target) {
+                Ok(()) => Ok(true),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                    Err(WriteError::Conflict("artifact type already exists"))
+                }
+                Err(err) => Err(err.into()),
+            };
+        }
+        let previous = get(root, id)?;
+        operation
+            .check(previous.as_ref())
+            .map_err(WriteError::Conflict)?;
+        std::fs::rename(&tmp, &target)?;
+        Ok(previous.is_none())
+    })();
     if create_only || committed.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
-    committed.map_err(|err| {
-        if err.kind() == std::io::ErrorKind::AlreadyExists {
-            "artifact type already exists".to_string()
-        } else {
-            format!("failed saving artifact type: {err}")
-        }
-    })?;
+    let created = committed?;
     Ok((
         StoredArtifactType {
             spec: spec.clone(),
@@ -164,6 +229,12 @@ pub(crate) fn delete(root: &Path, type_id: &str) -> Result<bool, String> {
         return Err("invalid artifact type id".to_string());
     }
     let path = root.join(format!("{type_id}.json"));
+    let directory = match std::fs::File::open(root) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(err.to_string()),
+    };
+    directory.lock().map_err(|err| err.to_string())?;
     match std::fs::remove_file(&path) {
         Ok(()) => Ok(true),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
