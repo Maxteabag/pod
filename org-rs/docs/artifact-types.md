@@ -46,11 +46,12 @@ Send this JSON directly to `PUT /v1/org/artifact-types/team-report` with
 
 PUT to the collection uses the definition's `type_id`. DELETE on the collection
 requires `?type_id=team-report`. Neither form changes the permission check.
-The path and body IDs must match. Use 1–128 ASCII characters, starting with a
-letter or digit and continuing with letters, digits, dots, underscores or
-hyphens. The name must contain visible text. PUT accepts up to 256 KiB.
+The path and body IDs must match. Use 2–64 ASCII characters, starting with
+a lowercase letter, continuing with lowercase letters, digits, underscores
+or hyphens, and ending with a letter or digit. Names are 1–120 characters.
+PUT accepts up to 128 KiB.
 Optional fields are `desktop_layout` (another native spec), `desktop_only`
-(boolean), `refresh_interval_sec` (nonnegative integer) and `parameters`
+(boolean), `refresh_interval_sec` (zero or at least five seconds) and `parameters`
 (a map to `string`, `number`, `boolean`, `array` or `object`).
 
 ## What is shared

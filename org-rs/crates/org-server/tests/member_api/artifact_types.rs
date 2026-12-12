@@ -3,11 +3,11 @@ use org_core::{control, sha256_hex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const LIST: &str = "/v1/org/artifact-types";
-const ONE: &str = "/v1/org/artifact-types/team.report";
+const ONE: &str = "/v1/org/artifact-types/team-report";
 
 fn definition() -> Value {
     json!({
-        "schema":"pod_ui_v1", "type_id":"team.report", "name":"Team report",
+        "schema":"pod_ui_v1", "type_id":"team-report", "name":"Team report",
         "parameters":{"team":"string","score":"number","details":"boolean","rows":"array","args":"object"},
         "refresh_interval_sec":30,"desktop_only":false,
         "spec":{
@@ -48,7 +48,7 @@ async fn catalog_survives_reopen_and_two_members_see_only_the_current_definition
         json!({"artifact_types":[]})
     );
     let mut spec = definition();
-    let expected = json!({"type_id":"team.report","spec":spec});
+    let expected = json!({"type_id":"team-report","spec":spec});
     assert_eq!(
         s.expect(Method::PUT, ONE, &owner, spec.clone(), 200).await,
         expected
@@ -66,7 +66,7 @@ async fn catalog_survives_reopen_and_two_members_see_only_the_current_definition
         );
     }
     spec["name"] = json!("Updated report");
-    let updated = json!({"type_id":"team.report","spec":spec});
+    let updated = json!({"type_id":"team-report","spec":spec});
     assert_eq!(
         s.expect(Method::PUT, ONE, &admin, spec.clone(), 200).await,
         updated
@@ -78,7 +78,7 @@ async fn catalog_survives_reopen_and_two_members_see_only_the_current_definition
     assert_eq!(
         s.expect(Method::DELETE, ONE, &admin, Value::Null, 200)
             .await,
-        json!({"ok":true,"type_id":"team.report"})
+        json!({"ok":true,"type_id":"team-report"})
     );
     s.expect(Method::GET, ONE, &alice, Value::Null, 404).await;
     s.expect(Method::DELETE, ONE, &owner, Value::Null, 404)
@@ -95,7 +95,7 @@ async fn catalog_survives_reopen_and_two_members_see_only_the_current_definition
         .as_array()
         .unwrap()
         .iter()
-        .filter(|e| e["resource"] == "team.report")
+        .filter(|e| e["resource"] == "team-report")
         .collect();
     assert_eq!(changes.len(), 3);
     for (entry, action, actor, body) in [
@@ -188,6 +188,17 @@ async fn reject_instance_data_execution_hooks_and_malformed_native_layouts_witho
         ("parameters", json!({"x":"script"})),
         ("desktop_only", json!("false")),
         ("refresh_interval_sec", json!(-1)),
+        ("refresh_interval_sec", json!(4)),
+        ("parameters", json!({"Invalid-Key":"number"})),
+        (
+            "spec",
+            json!({"blocks":[{"type":"list","items":[{"label":"needs title"}]}]}),
+        ),
+        (
+            "spec",
+            json!({"blocks":[{"type":"table","headers":["a"],"rows":[["one","two"]]}]}),
+        ),
+        ("spec", json!({"blocks":[{"type":"tabs","items":[]}]})),
         ("data", json!({"score":123})),
         ("command", json!("generate")),
         ("action_command", json!("run")),
@@ -337,7 +348,12 @@ async fn native_aliases_and_layouts_round_trip_in_id_order_and_stay_in_one_org()
         "status",
         "timeline",
     ] {
-        blocks.push(json!({"type":kind,"items":[{"label":"A","value":1}]}));
+        let item = if matches!(kind, "list" | "rows" | "timeline") {
+            json!({"title":"A","value":1})
+        } else {
+            json!({"label":"A","value":1})
+        };
+        blocks.push(json!({"type":kind,"items":[item]}));
     }
     let report =
         json!({"type_id":"basic","schema":"pod_ui_v1","name":"Basic","spec":{"blocks":blocks}});
@@ -348,7 +364,7 @@ async fn native_aliases_and_layouts_round_trip_in_id_order_and_stay_in_one_org()
     assert_eq!(row, json!({"type_id":"basic","spec":report}));
     assert_eq!(
         s.expect(Method::GET, LIST, &owner, Value::Null, 200).await,
-        json!({"artifact_types":[row,{"type_id":"team.report","spec":definition()}]})
+        json!({"artifact_types":[row,{"type_id":"team-report","spec":definition()}]})
     );
     assert_eq!(s.count("SELECT count(*) FROM artifacts"), 0);
     let other = Server::memory().await;
