@@ -355,7 +355,7 @@ fn show_report(app: &App, window: &AppWindow) {
     };
     let is_svg = {
         let t = raw_source.trim_start();
-        t.len() >= 4 && t[..4].eq_ignore_ascii_case("<svg")
+        t.as_bytes().get(..4).is_some_and(|head| head.eq_ignore_ascii_case(b"<svg"))
     };
     let html = html_flag || is_svg;
     let title = text(&report, "title");
@@ -444,32 +444,26 @@ fn report_body_in(app: &App, window: &AppWindow, id: &str) -> bool {
         commands::close_overlay(app, window);
         return false;
     }
-    let row = app
-        .engine
-        .borrow()
-        .update_artifacts()
-        .iter()
-        .find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(id))
-        .cloned();
-    let Some(row) = row else { return true };
-    let missing_form = row.get("type").and_then(Value::as_str) == Some("html_form")
-        && row.get("content").is_none()
-        && row.get("content_omitted").is_some();
-    let missing_plan = clarp_core::artifact_summary::plan_marker(&row).is_some()
-        && clarp_core::artifact_summary::plan_object(&row).is_none();
-    if !missing_form && !missing_plan {
-        return true;
-    }
+    let (title, missing_plan) = {
+        let engine = app.engine.borrow();
+        let Some(row) = engine.update_artifacts().iter()
+            .find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(id))
+        else { return true };
+        let missing_form = row.get("type").and_then(Value::as_str) == Some("html_form")
+            && row.get("content").is_none()
+            && row.get("content_omitted").is_some();
+        let missing_plan = clarp_core::artifact_summary::plan_marker(row).is_some()
+            && clarp_core::artifact_summary::plan_object(row).is_none();
+        if !missing_form && !missing_plan { return true; }
+        (row.get("title").and_then(Value::as_str).unwrap_or_default().to_owned(), missing_plan)
+    };
+    let title = title.as_str();
     let said = match state {
         // i18n: artifact card status: its full content did not load; {} is why
         Hydration::Failed(why) => tr!("Not loaded: {}", why),
         // i18n: artifacts gallery footer while it loads
         _ => tr!("Loading…"),
     };
-    let title = row
-        .get("title")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
     let kind = if missing_plan { "PLAN" } else { "REPORT" };
     LAST_REPORT.with(|r| *r.borrow_mut() = None);
     let report = window.global::<crate::ReportBridge>();
