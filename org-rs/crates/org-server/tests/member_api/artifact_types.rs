@@ -303,3 +303,63 @@ async fn demotion_during_put_prevents_publish() {
         0
     );
 }
+
+#[tokio::test]
+async fn native_aliases_and_layouts_round_trip_in_id_order_and_stay_in_one_org() {
+    let s = Server::memory().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    s.expect(Method::PUT, ONE, &owner, definition(), 200).await;
+    let mut blocks = vec![
+        json!({"type":"header","title":"Overview"}),
+        json!({"type":"card","text":"Legacy text"}),
+        json!({"type":"columns","items":[{"blocks":[{"type":"divider"}]}]}),
+        json!({"type":"filter_bar","placeholder":"Search"}),
+        json!({"type":"diff","body":"-before\n+after"}),
+        json!({"type":"markdown","body":"**Hello**"}),
+        json!({"type":"actions","items":[{"label":"Inspect","action":{"id":"inspect","payload":{"row":"{{row}}"}}}]}),
+    ];
+    for kind in [
+        "metrics",
+        "stats",
+        "progress",
+        "gauges",
+        "bars",
+        "sparkline",
+        "list",
+        "rows",
+        "kv",
+        "key_value",
+        "pills",
+        "tags",
+        "status",
+        "timeline",
+    ] {
+        blocks.push(json!({"type":kind,"items":[{"label":"A","value":1}]}));
+    }
+    let report =
+        json!({"type_id":"basic","schema":"pod_ui_v1","name":"Basic","spec":{"blocks":blocks}});
+    let path = format!("{LIST}/basic");
+    let row = s
+        .expect(Method::PUT, &path, &owner, report.clone(), 200)
+        .await;
+    assert_eq!(row, json!({"type_id":"basic","spec":report}));
+    assert_eq!(
+        s.expect(Method::GET, LIST, &owner, Value::Null, 200).await,
+        json!({"artifact_types":[row,{"type_id":"team.report","spec":definition()}]})
+    );
+    assert_eq!(s.count("SELECT count(*) FROM artifacts"), 0);
+    let other = Server::memory().await;
+    let (_, other_owner) = other.account("owner", Role::OrgOwner);
+    other
+        .expect(Method::GET, &path, &owner, Value::Null, 401)
+        .await;
+    other
+        .expect(Method::GET, &path, &other_owner, Value::Null, 404)
+        .await;
+    assert_eq!(
+        other
+            .expect(Method::GET, LIST, &other_owner, Value::Null, 200)
+            .await,
+        json!({"artifact_types":[]})
+    );
+}

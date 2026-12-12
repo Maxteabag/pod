@@ -66,7 +66,14 @@ fn free_key(key: &str) -> bool {
         && !key.contains(['{', '}'])
         && !matches!(
             key.to_ascii_lowercase().as_str(),
-            "command" | "action_command" | "actioncommand" | "action-command"
+            "command"
+                | "action_command"
+                | "actioncommand"
+                | "action-command"
+                | "html"
+                | "html_file"
+                | "script"
+                | "javascript"
         )
 }
 
@@ -177,6 +184,14 @@ fn blocks<'a>(list: &'a Value, ids: &mut HashSet<&'a str>) -> Check {
             ],
             nested,
         )?;
+        if let Some(style) = block.get("style") {
+            if kind == "chart"
+                && !binding(style)
+                && !matches!(style.as_str(), Some("line" | "sparkline" | "bar" | "bars"))
+            {
+                return Err(invalid("invalid chart style"));
+            }
+        }
         for flag in ["expanded", "dense", "sortable", "filterable"] {
             if block
                 .get(flag)
@@ -256,6 +271,9 @@ fn check_action(v: &Value) -> Check {
             "action"
         }
     };
+    if kind != "open_url" && v.get("url").is_some() {
+        return Err(invalid("only open_url takes a URL"));
+    }
     match kind {
         "refresh" | "action" => {}
         "send_agent" | "open_chat" => {
