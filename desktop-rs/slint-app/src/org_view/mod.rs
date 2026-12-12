@@ -94,6 +94,7 @@ fn keyring_enabled() -> bool {
 /// Persists in-memory Org secrets (`access_token`, `refresh_token`, `scim_token`)
 /// to the configured OS credential store keyed by normalized Org server URL.
 pub(super) fn persist_org_secrets(app: &Rc<App>, cfg: &OrgConfig) {
+    app.engine.borrow_mut().set_edge_session(Some(cfg));
     if !keyring_enabled() {
         return;
     }
@@ -116,6 +117,7 @@ pub(super) fn persist_org_secrets(app: &Rc<App>, cfg: &OrgConfig) {
 
 /// Removes persisted Org secrets for `base_url` from the OS credential store.
 pub(super) fn remove_org_secrets(app: &Rc<App>, base_url: &str) {
+    app.engine.borrow_mut().set_edge_session(None);
     if !keyring_enabled() {
         return;
     }

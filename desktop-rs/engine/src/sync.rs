@@ -116,6 +116,8 @@ impl Engine {
     }
 
     pub fn reconnect(&mut self) {
+        // Background peers reconnect independently. Wake them on actual chat intent.
+        if !self.peer { self.wake_workspace(); }
         self.host_down.started = true;
         self.rooms_unsupported = false;
         let endpoint = match Url::parse(&self.base_url) {

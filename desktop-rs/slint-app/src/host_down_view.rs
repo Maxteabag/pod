@@ -108,7 +108,7 @@ pub fn pane_state(
     } else {
         engine.host_down_for_session(session)
     };
-    let read_only = down.as_ref().is_some_and(|d| !d.back_online);
+    let read_only = down.as_ref().is_some_and(|d| !d.back_online && !engine.can_buffer_chat(session, d.reason));
     let down_shown = down.is_some();
     let read_only_host = down
         .as_ref()
