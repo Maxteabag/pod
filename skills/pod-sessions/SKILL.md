@@ -17,7 +17,7 @@ persona when more than one row could match.
 ## Fork from a message
 
 In a supporting desktop or iOS client on a Host with `conversation_branches`
-(contract 246), the owner can choose **Fork from here** on a stored text message.
+(contract 247), the owner can choose **Fork from here** on a stored text message.
 The client pins its message ID and displayed revision. A changed or ambiguous
 message must be reopened before choosing a clear branch point.
 The new top-level agent starts idle in the same folder with recent text through
