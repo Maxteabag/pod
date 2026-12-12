@@ -310,12 +310,6 @@ def cold_mark(ui, bridge, chat, row, reply):
     ui.shell("cmd", "statusbar", "expand-notifications")
     ui.labels("banner", ["reply ready"])
     ui.save("banner")
-    if not any(t.lower() == "mark read" for t, _, _ in ui.last):
-        expand = next((t for t, _, _ in ui.last if "expand" in t.lower()), None)
-        if expand:
-            ui.tap(expand)
-    wait("Mark read button", lambda: any(t.lower() == "mark read" for t, _, _ in ui.read()), 12)
-    ui.save("actions")
 
     def pid():
         return ui.shell("pidof " + APP + " || true")
@@ -323,9 +317,37 @@ def cold_mark(ui, bridge, chat, row, reply):
     previous = pid()
     require(previous.isdigit(), "foreground process count")
     ui.shell("am", "kill", "--user", "0", APP)
-    wait("release Android process", lambda: not pid(), 12)
+    wait("release Android process", lambda: not pid())
+    # SystemUI can reflow when the separate work status goes away. Locate
+    # the reply again after termination, without starting an app receiver.
+    # Never expand a different notification with the same action label.
+    expanded = False
+
+    def find_action():
+        nonlocal expanded
+        tree = ui.read()
+        body = next((bounds for text, bounds, _ in tree if text == "reply ready"), None)
+        if not body:
+            return None
+        mark = next((text for text, _, _ in tree if text.lower() == "mark read"), None)
+        if mark:
+            return mark
+        for text, (left, top, right, bottom), _ in tree:
+            if (text.lower() == "expand" and left >= body[2] and top <= body[3]
+                    and bottom >= body[1] and not expanded):
+                ui.shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+                expanded = True
+                break
+        return None
+
+    try:
+        mark = wait("Mark read button in the cold reply", find_action, 80)
+    except AssertionError:
+        ui.save("failed-cold-actions")
+        raise
+    ui.save("actions")
+    require(not pid(), "app restarted before the system action")
     count = len(bridge.buttons)
-    mark = next(t for t, _, _ in ui.last if t.lower() == "mark read")
     ui.tap(mark)
     wait("read sent by a cold process", lambda: row() == {"latest": 1, "read_through": 1}, 25)
     check(bridge.buttons[count:], [(chat, data["agent_id"])], "exactly one guarded notification read")
