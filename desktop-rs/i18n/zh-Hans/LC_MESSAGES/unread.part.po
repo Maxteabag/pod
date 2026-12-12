@@ -10,3 +10,23 @@ msgstr[0] "{n} 个未读会话"
 #. Notification action interrupted by a change of Host or chat identity
 msgid "Pod could not verify this chat. Open the chat and try again."
 msgstr "Pod 无法验证此聊天。请打开聊天后重试。"
+
+#. Chat list, button to start a new chat
+msgid "New chat"
+msgstr "新建聊天"
+
+#. Navigation rail, accessible name of the new chat keyboard shortcut
+msgid "New chat (Ctrl+N)"
+msgstr "新建聊天 (Ctrl+N)"
+
+#. Chat list, search field placeholder and accessible name
+msgid "Search chats…"
+msgstr "搜索聊天…"
+
+#. Composer, placeholder for a message to the named agent
+msgid "Message {}…"
+msgstr "给 {} 发消息…"
+
+#. Composer, reply placeholder when the agent has no name
+msgid "Reply…"
+msgstr "回复…"
