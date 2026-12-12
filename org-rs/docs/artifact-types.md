@@ -91,3 +91,61 @@ A missing or inactive credential returns 401, insufficient privileges 403,
 an unknown type on GET or DELETE 404, a stale precondition 412 and an oversized
 body 413. A well-formed JSON document that fails definition validation returns
 400 with `error` set to `invalid_artifact_type`.
+
+## Two-member HTTP fixture for the integrated lab
+
+The [catalog test](../crates/org-server/tests/member_api/artifact_types.rs)
+uses a loopback Org server with a fresh on-disk database. Its
+[team-report.json](../crates/org-server/tests/member_api/fixtures/team-report.json)
+is a complete PUT body. The identities and credentials in this scenario
+come from the public HTTP endpoints. No database inserts or existing
+accounts are needed.
+
+1. On an isolated Org server, set a fresh private `POD_ORG_BOOTSTRAP_TOKEN`
+   before first startup. Send `POST /v1/auth/bootstrap` with
+   `{"bootstrap_token":"<bootstrap>","email":"owner@example.test","display_name":"owner","device_name":"lab"}`.
+   Save the returned owner's `access_token` in memory.
+2. With that bearer, send `POST /v1/invites` separately for
+   `publisher@example.test` (`org_admin`), `alice@example.test` (`member`)
+   and `bob@example.test` (`member`). For example, Alice's JSON is
+   `{"email":"alice@example.test","display_name":"alice","role":"member","groups":[]}`.
+   For each 201 response exchange its one-time `code` immediately using
+   `POST /v1/auth/join` with `{"code":"<code>","device_name":"example"}`.
+   Keep each account's own `user.id` and `access_token`.
+3. For each identity, send `POST /v1/auth/device/start` with
+   `{"host_name":"alice","mode":"personal"}` using its own display name.
+   Use that identity's access bearer on `POST /v1/auth/device/approve`
+   with `{"user_code":"<user_code>"}`. Send the original
+   `{"device_code":"<device_code>"}` to `POST /v1/auth/device/poll`.
+   The approved response has `host_id`, `host_token`, `org_id`,
+   `org_public_key` and `user_id`. Check the user's ID and the host ID
+   returned at approval. Keep codes and tokens out of logs.
+4. For separate test Hosts use the same loopback `POD_ORG_URL` and pinned
+   `POD_ORG_PUBLIC_KEY` from the poll result, with each Host's own
+   `POD_ORG_TOKEN` set to its `host_token`. The test verifies each
+   `GET /v1/bundle` signature and user binding. Use the owner's or publisher's
+   enrolled Host to share `team-report`. Alice and Bob can both list and
+   retrieve it, including after the Org database is reopened. Both receive
+   403 for PUT and DELETE. The publisher can replace the template, then
+   delete it. Subsequent member reads see 404 and an empty list.
+
+Use distinct data on each consuming Host. For example, Alice's local
+instance can have this data object.
+
+```json
+{
+  "team": "North",
+  "score": 9,
+  "details": true,
+  "list_items": [{"title": "North update", "value": "Ready"}],
+  "rows": [["North", "9"]],
+  "points": [{"label": "Mon", "value": 7}, {"label": "Tue", "value": 9}],
+  "args": {"team": "North"}
+}
+```
+
+For Bob use `South` and a different score. The shared definition should
+still contain `{{team}}`, `{{list_items}}` and `{{rows}}` for both reads.
+Only the consuming Host should have the corresponding instance values.
+The Org test covers enrollment, template transport and permissions. Client
+binding and rendering are separate integration checks.
