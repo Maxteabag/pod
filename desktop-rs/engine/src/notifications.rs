@@ -93,6 +93,9 @@ pub(crate) struct Notifications {
     undo: bool,
     /// Questions that popped up, newest last, to show again after Undo.
     questions: Vec<Popup>,
+    /// Only the currently displayed question may be replaced by Undo
+    /// feedback. Replies and new questions retire that permission.
+    last_question: HashMap<String, String>,
     /// Failed turns that popped up, newest last, for their button.
     failures: Vec<Popup>,
     /// Answers sent from a popup, by decision id: the answer's words, and
@@ -346,6 +349,10 @@ impl Engine {
             self.notifications.answers.remove(decision_id);
             return;
         };
+        if !self.can_redisplay(&question) {
+            self.notifications.answers.remove(decision_id);
+            return;
+        }
         let revision = json::integer(held, "revision");
         self.notifications.answers.insert(decision_id.to_owned(), (words.clone(), Some(revision)));
         let mut notification = question.notification.clone();
@@ -360,7 +367,17 @@ impl Engine {
 
     /// A question that popped up is on this card.
     pub(crate) fn question_popup_on(&self, artifact_id: &str) -> bool {
-        !artifact_id.is_empty() && self.notifications.questions.iter().any(|q| q.notification.artifact_id == artifact_id)
+        !artifact_id.is_empty()
+            && (self
+                .notifications
+                .questions
+                .iter()
+                .any(|q| q.notification.artifact_id == artifact_id)
+                || self
+                    .notifications
+                    .pending
+                    .iter()
+                    .any(|pending| pending.question_on(artifact_id)))
     }
 
     /// The card of a question that popped up was read again (Updates reads
@@ -377,6 +394,15 @@ impl Engine {
             return;
         }
         let said = json::string(decision, "decision_id");
+        let queued: Vec<_> = self
+            .notifications
+            .pending
+            .iter()
+            .filter_map(|p| p.closed(artifact_id, &said))
+            .collect();
+        for (session, id) in queued {
+            self.apply_read(&session, self.server_id.clone(), ReadTarget::Decision(id));
+        }
         let ended: Vec<Popup> = self
             .notifications
             .questions
@@ -394,6 +420,12 @@ impl Engine {
 
     fn question(&self, decision_id: &str) -> Option<Popup> {
         self.notifications.questions.iter().rev().find(|q| q.notification.decision_id == decision_id).cloned()
+    }
+
+    fn can_redisplay(&self, popup: &Popup) -> bool {
+        let owner = &popup.notification;
+        self.notifications.last_question.get(&popup.session) == Some(&owner.decision_id)
+            && self.notification_target_matches(&popup.session, &owner.host, &owner.agent_id)
     }
 
     fn undo_answered(&mut self, decision_id: &str, object: &Object) {
@@ -414,9 +446,11 @@ impl Engine {
         {
             question.notification.revision = Some(revision);
             let mut popup = question.clone();
-            popup.notification.notification_id.clear();
-            popup.selected = false;
-            self.changes.push(Change::Notification(popup));
+            if self.can_redisplay(&popup) {
+                popup.notification.notification_id.clear();
+                popup.selected = false;
+                self.changes.push(Change::Notification(popup));
+            }
         }
         self.load_updates();
     }
@@ -424,6 +458,10 @@ impl Engine {
     fn undo_too_late(&mut self, decision_id: &str) {
         self.notifications.answers.remove(decision_id);
         let Some(mut question) = self.question(decision_id) else { return };
+        if !self.can_redisplay(&question) {
+            return;
+        }
+        self.notifications.last_question.remove(&question.session);
         question.notification.options.clear();
         question.notification.decision_id.clear();
         question.notification.event = ANSWERED.into();
@@ -511,6 +549,10 @@ impl Engine {
         }
         self.notifications.storage_host = self.server_id.clone();
         self.notifications.boundaries.clear();
+        self.notifications.last_question.clear();
+        self.notifications.questions.clear();
+        self.notifications.failures.clear();
+        self.notifications.answers.clear();
         self.notifications.cursors.clear();
         self.notifications.recent = Recent::default();
         self.notifications.decisions = decisions::Notices::default();
@@ -767,7 +809,11 @@ impl Engine {
             else {
                 return;
             };
-            if !self.accepts_cursor_events() {
+            // A legacy read may carry an agent id even while capability
+            // negotiation is in flight. Its boundary is session-scoped.
+            if !self.accepts_cursor_events()
+                || (self.notification_features_stale() && !event.contains_key("chat_cursor"))
+            {
                 order.agent_id.clear();
             }
             ReadTarget::Through(order)
@@ -803,6 +849,9 @@ impl Engine {
         }
         if let ReadTarget::Decision(id) = &target {
             self.remember_decision(session, id);
+            if self.notifications.last_question.get(session) == Some(id) {
+                self.notifications.last_question.remove(session);
+            }
         }
         if let ReadTarget::Through(order) = &target {
             let scope = (
@@ -820,6 +869,17 @@ impl Engine {
                 return;
             }
             self.notifications.boundaries.insert(scope, order.position);
+            if self
+                .notifications
+                .last_question
+                .get(session)
+                .and_then(|id| self.question(id))
+                .is_some_and(|q| {
+                    target.covers(q.notification.order.as_ref(), &q.notification.decision_id)
+                })
+            {
+                self.notifications.last_question.remove(session);
+            }
         }
         if let Some(unread) = self.notifications.unread.get_mut(session) {
             unread.retain(|source, position| {
@@ -856,8 +916,13 @@ impl Engine {
             if !self.notification_host_matches(event) || self.defer_notification(event, &incoming) {
                 return;
             }
-            if !incoming.decision_id.is_empty() ||
-                matches!(incoming.event.as_str(), "job_done" | "helper_report" | "account" | "call") {
+            if (self.has_chat_cursors() || event.contains_key("chat_cursor"))
+                && (!incoming.decision_id.is_empty()
+                    || matches!(
+                        incoming.event.as_str(),
+                        "job_done" | "helper_report" | "account" | "call"
+                    ))
+            {
                 incoming.unread = Some(false);
             }
         }
@@ -868,8 +933,11 @@ impl Engine {
             incoming.order = None;
         }
         let session = incoming.session.clone();
+        let owned = self.has_chat_cursors()
+            || (self.accepts_cursor_events()
+                && (event.contains_key("chat_cursor") || !incoming.decision_id.is_empty()));
         if let Some(order) = &mut incoming.order {
-            if !self.accepts_cursor_events() {
+            if !owned {
                 order.agent_id.clear();
             }
             let scope = (
@@ -902,7 +970,7 @@ impl Engine {
         {
             let key = UnreadSource {
                 host: incoming.host.clone(),
-                agent_id: if self.accepts_cursor_events() {
+                agent_id: if owned {
                     incoming.agent_id.clone()
                 } else {
                     String::new()
@@ -935,6 +1003,23 @@ impl Engine {
         }
         if !incoming.decision_id.is_empty() && !incoming.host.is_empty() {
             if !self.remember_decision(&session, &incoming.decision_id) {
+                return;
+            }
+            // The terminal Updates response can even predate the SSE replay.
+            if !incoming.artifact_id.is_empty()
+                && self.updates.artifacts().iter().any(|item| {
+                    item.get("artifact_id").and_then(Value::as_str)
+                        == Some(incoming.artifact_id.as_str())
+                        && item.get("decision").is_some_and(|card| {
+                            card.get("decision_id").and_then(Value::as_str)
+                                == Some(incoming.decision_id.as_str())
+                                && card
+                                    .get("status")
+                                    .and_then(Value::as_str)
+                                    .is_some_and(|status| !status.is_empty() && status != "pending")
+                        })
+                })
+            {
                 return;
             }
         }
@@ -972,7 +1057,26 @@ impl Engine {
             let words = notify_events::text(&key);
             body = if words == key { notify_events::text("notify.body.done") } else { words };
         }
-        let popup = Popup { title, body, session, notification: incoming, selected };
+        // Reusing a session name does not replace the mounted transcript.
+        // Until the replacement's log lands its first alert still matters.
+        let selected = selected
+            && (!self.has_chat_cursors()
+                || incoming.agent_id.is_empty()
+                || self.roster.find(&session).is_some_and(|agent| {
+                    agent.agent_id == incoming.agent_id
+                        && (agent.conversation_id.is_empty()
+                            || self
+                                .conversations
+                                .get(&session)
+                                .is_some_and(|log| log.conversation_id() == agent.conversation_id))
+                }));
+        let popup = Popup {
+            title,
+            body,
+            session,
+            notification: incoming,
+            selected,
+        };
         if popup.notification.failure.is_some() {
             let failures = &mut self.notifications.failures;
             failures.push(popup.clone());
@@ -980,11 +1084,23 @@ impl Engine {
             failures.drain(..extra);
         }
         if !popup.notification.decision_id.is_empty() {
+            self.notifications.last_question.insert(
+                popup.session.clone(),
+                popup.notification.decision_id.clone(),
+            );
             let questions = &mut self.notifications.questions;
             questions.retain(|q| q.session != popup.session || q.notification.host != popup.notification.host || q.notification.decision_id != popup.notification.decision_id);
             questions.push(popup.clone());
             let extra = questions.len().saturating_sub(QUESTIONS_KEPT);
-            questions.drain(..extra);
+            for expired in questions.drain(..extra) {
+                if self.notifications.last_question.get(&expired.session)
+                    == Some(&expired.notification.decision_id)
+                {
+                    self.notifications.last_question.remove(&expired.session);
+                }
+            }
+        } else {
+            self.notifications.last_question.remove(&popup.session);
         }
         self.changes.push(Change::Notification(popup));
     }

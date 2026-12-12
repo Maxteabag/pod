@@ -120,10 +120,14 @@ impl Engine {
             && host == self.server_id
             && (!self.notifications.action_targets || !agent.is_empty())
             && (agent.is_empty()
-                || self
+                || match self
                     .roster
                     .find(session)
-                    .is_none_or(|r| r.agent_id == agent))
+                    .or_else(|| self.archived.find(session))
+                {
+                    Some(row) => row.agent_id == agent,
+                    None => !self.notifications.action_targets,
+                })
     }
 
     pub fn mute_from_notification(&mut self, session: &str, host: &str, agent: &str) {

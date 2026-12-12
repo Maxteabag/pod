@@ -465,3 +465,56 @@ fn a_legacy_question_preserves_its_unread_flag_while_server_info_is_held() {
     );
     assert!(!d.engine.roster().find("mike").unwrap().unread);
 }
+
+#[test]
+fn a_late_undo_cannot_put_the_previous_owners_question_over_the_current_one() {
+    let (host, mut d) = connected("held-undo");
+    let has_question = |e: &clarp_engine::Engine| {
+        e.attention_items()
+            .iter()
+            .any(|i| i["decision_id"] == "restore")
+    };
+    host.control(
+        "/__control/attention",
+        json!({"items":[{"id":"restore","decision_id":"restore",
+        "session":"mike","agent_id":"a2","response_type":"approval","revision":3}]}),
+    );
+    d.until("original question listed", has_question);
+    assert_eq!(popups(&mut d, &host, &[question("restore")]), ["restore"]);
+    assert!(d.engine.answer_popup(
+        "mike",
+        (HOME, "a2"),
+        "restore",
+        Some(3),
+        "approval",
+        "accepted"
+    ));
+    d.until_within("answer held",std::time::Duration::from_secs(20),|e,changes|{
+        !has_question(e) && !e.updates_loading() && changes.iter().any(|c|
+            matches!(c, Change::Notification(p) if p.notification.response_type=="answered" && p.notification.revision==Some(4)))
+    });
+    let path = "/decisions/restore/undo";
+    host.control(RELEASE, json!({"path":path}));
+    assert!(
+        d.engine
+            .answer_popup("mike", (HOME, "a2"), "restore", Some(4), "answered", "undo")
+    );
+    d.until("undo committed but the response is still held", |e| {
+        !host.requests("HELD", path).is_empty() && has_question(e) && !e.updates_loading()
+    });
+    change(&host);
+    listed(&mut d);
+    assert_eq!(popups(&mut d, &host, &[current("current", 9)]), ["current"]);
+    let before = host.requests("GET", "/attention").len();
+    d.changes.clear();
+    host.control(RELEASE, json!({}));
+    d.until("Undo response triggered the Updates refresh", |_| {
+        host.requests("GET", "/attention").len() > before
+    });
+    assert!(
+        !d.changes
+            .iter()
+            .any(|c| matches!(c,Change::Notification(p) if p.session=="mike"))
+    );
+    assert_eq!(host.requests("POST", path).len(), 1);
+}
