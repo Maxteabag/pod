@@ -307,12 +307,14 @@ def read_transaction(binary, root, owner, relay):
         phone.register("a"*64, token)
         name, old = [host.request("/agents", {"backend": "scripted", "name": n})["session"]
                      for n in ("Autumn", "Spring")]
-        desk.request("/select", {"session": old, "read": False})
         require(presence(desk, 1, True), "arm the reminder")
         with contextlib.closing(Stream(phone)) as live, contextlib.closing(sqlite3.connect(path)) as db:
             card = ask(host, name, "committed question")
             event = desk.notice(live, name, "newest")
             wait_for_timer(root, relay, card, escalated=True)
+            # Sending as a person also moves focus. Switch passively
+            # after the reply so the later /select must write focus.
+            desk.request("/select", {"session": old, "read": False})
             agent = event["agent_id"]
             mark = {"session": name, "agent_id": agent, "if_latest": 1}
 
@@ -324,6 +326,7 @@ def read_transaction(binary, root, owner, relay):
 
             original = rows()
             check([t for t, _, _ in original], ["chat-cursor", "push-reminder", "setting"], "stored inputs")
+            require(original[-1][2] == tablet.row(old)["agent_id"].encode(), "wrong initial focus")
             # Fail the cursor after reminder deletion, then fail the final
             # focus write after both earlier writes would have succeeded.
             for condition, route, body in [
