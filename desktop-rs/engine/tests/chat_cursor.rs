@@ -348,6 +348,54 @@ fn a_notification_button_carries_the_original_owner_and_rejects_conflicting_focu
     );
 }
 
+#[test]
+fn a_saved_popup_does_not_repeat_before_the_next_roster_and_a_new_position_still_alerts() {
+    let host = Host::start_with("cursor-popup", &["--chat-read-cursor"]);
+    let cache = std::env::temp_dir().join(format!("clarp-popup-cursor-{}", std::process::id()));
+    std::fs::create_dir(&cache).unwrap();
+    let popups = |d: &Driver| {
+        d.changes
+            .iter()
+            .filter(|c| matches!(c, Change::Notification(p) if p.session == "rachel"))
+            .count()
+    };
+    let first = alert(1, 0, "r2");
+    host.control(
+        "/__control/agent",
+        json!({"session":"rachel","set":{"chat_cursor":cursor(1,0)}}),
+    );
+    {
+        let mut d = Driver::with_transcript_cache(&host.base, &cache);
+        d.connect();
+        d.until("roster before event", |e| {
+            e.roster().find("rachel").is_some_and(|r| r.unread)
+        });
+        deliver(&mut d, &host, &[first.clone(), first.clone()]);
+        assert_eq!(popups(&d), 1, "the snapshot cannot consume the first alert");
+        assert!(unread(&d));
+    }
+    // Keep the Host at 1/0 for the entire restart. The popup is already
+    // accounted for, independently of a remote device's eventual read.
+    {
+        let mut d = Driver::with_transcript_cache(&host.base, &cache);
+        d.connect();
+        deliver(&mut d, &host, &[first.clone()]);
+        assert_eq!(
+            popups(&d),
+            0,
+            "an unread replay must not alert a second time"
+        );
+        assert!(unread(&d));
+        let mut newer = alert(2, 0, "r3");
+        newer["notification_id"] = first["notification_id"].clone();
+        deliver(&mut d, &host, &[newer.clone(), first, newer]);
+        assert_eq!(popups(&d), 1, "the same legacy id can describe a new reply");
+        deliver(&mut d, &host, &[receipt(2)]);
+        assert!(!unread(&d));
+    }
+    std::fs::remove_dir_all(&cache).unwrap();
+}
+
 /// Driven by server-rs/tools/tests/unread_push_loopback.py inside its
 /// disposable container. No address, account or token from the environment.
 #[test]
