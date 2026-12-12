@@ -54,6 +54,7 @@ mod artifact_routes;
 pub(crate) use artifact_routes::artifact_rest_param;
 mod cache;
 mod decision_routes;
+mod detail;
 mod pages;
 mod port;
 mod type_routes;
@@ -448,18 +449,14 @@ pub(crate) fn badge(app: &App) -> Vec<String> {
 
 /// One artifact by its id, as it is shown.
 pub(crate) fn find(app: &App, artifact_id: &str) -> Option<Value> {
+    detail::Source::find(app, artifact_id)
+        .map(|source| source.row(app.clock.now_ms()))
+        .or_else(|| find_janitor(app, artifact_id))
+}
+
+fn find_janitor(app: &App, artifact_id: &str) -> Option<Value> {
     let directory = app.fleet.directory();
     let now_ms = app.clock.now_ms();
-    for member in &directory.members {
-        let view = member.agent.view();
-        if let Some(art) = view.books.artifacts.get(artifact_id) {
-            let mut row = art.public(&member.record.persona, &view.books.goals, now_ms);
-            if let Some(submission) = art.latest_html_submission() {
-                row["latest_submission"] = submission.receipt(artifact_id);
-            }
-            return Some(row);
-        }
-    }
     for member in &directory.janitors {
         let view = member.agent.view();
         if let Some(art) = view.books.artifacts.get(artifact_id) {
