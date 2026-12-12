@@ -680,7 +680,7 @@ export component ArtifactSidePanel inherits Rectangle {
                     vertical-stretch: 1;
                     accessible-role: groupbox;
                     accessible-label: ArtifactPanelBridge.title;
-                    accessible-id: root.active-body && report-body.visible && ArtifactPanelBridge.reader-active ? "reader-viewport" : "";
+                    accessible-id: root.active-body && report-body.visible ? "reader-viewport" : "";
                     if ArtifactPanelBridge.blocks.length == 0 && report-container.visible: Text {
                         x: 16px;
                         y: 16px;

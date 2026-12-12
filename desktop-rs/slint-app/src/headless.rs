@@ -477,6 +477,33 @@ pub fn frames_drawn() -> u64 {
     FRAME.with(|frame| frame.borrow().3)
 }
 
+/// Test-only check of the software pixels, after the timed draw. A mounted
+/// model may still paint a uniform rectangle if its layout has zero height.
+pub fn has_text_contrast(rect: (f32, f32, f32, f32), scale: f32) -> bool {
+    let (x, y, w, h) = rect;
+    FRAME.with_borrow(|(width, height, pixels, _)| {
+        let left = ((x + 16.) * scale) as usize;
+        let right = (((x + w - 24.) * scale) as usize).min(*width);
+        let top = ((y + 8.) * scale) as usize;
+        let bottom = (((y + h - 8.) * scale) as usize).min(*height);
+        if left >= right || top >= bottom {
+            return false;
+        }
+        // Exclude the border and scrollbar. Require a change within a
+        // scanline so a horizontal rule alone cannot pass the check.
+        (top..bottom).any(|row| {
+            let start = row * (*width + MARGIN);
+            let line = &pixels[start + left..start + right];
+            let paper = line[0];
+            line.iter().any(|p| {
+                p.red.abs_diff(paper.red) > 48
+                    || p.green.abs_diff(paper.green) > 48
+                    || p.blue.abs_diff(paper.blue) > 48
+            })
+        })
+    })
+}
+
 /// Saves the last drawn frame as PNG.
 pub fn save_frame(path: &str) -> Result<(), String> {
     FRAME.with(|frame| {

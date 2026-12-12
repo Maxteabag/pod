@@ -67,6 +67,7 @@ struct Sample {
     prepared: f64,
     cpu: f64,
     first: usize,
+    visible: Option<usize>,
     scroll: Vec<(f64, f32)>,
 }
 
@@ -83,6 +84,30 @@ fn open(stages: &mut Vec<Stage>, id: &'static str, visit: usize, out: &str, hz: 
             updates_view::open_report(app, window, id);
             s.cpu = perf::ms(perf::thread_cpu().saturating_sub(start));
             s.prepared = perf::ms(perf::now().saturating_sub(s.at));
+            let rendered = begin.clone();
+            headless::after_draw(Some(Box::new(move || {
+                if rendered.borrow().visible.is_some() {
+                    return;
+                }
+                let Some(window) = crate::window() else {
+                    return;
+                };
+                let viewport = i_slint_backend_testing::ElementQuery::from_root(&window)
+                    .match_predicate(|e| {
+                        e.accessible_id().as_deref() == Some("reader-viewport")
+                            && e.size().height > 0.
+                    })
+                    .find_first();
+                if let Some(viewport) = viewport
+                    && headless::has_text_contrast(
+                        super::rect(&viewport),
+                        window.window().scale_factor(),
+                    )
+                {
+                    rendered.borrow_mut().visible =
+                        Some(headless::frames_drawn().saturating_sub(1) as usize);
+                }
+            })));
             headless::full_frame();
             true
         }),
@@ -96,7 +121,16 @@ fn open(stages: &mut Vec<Stage>, id: &'static str, visit: usize, out: &str, hz: 
                 return false;
             }
             let s = inspected.borrow();
-            let Some(drawn) = perf::stats().frames.get(s.first).cloned() else {
+            if headless::frames_drawn() as usize <= s.first {
+                return false;
+            }
+            headless::after_draw(None);
+            let Some(first) = s.visible else {
+                shot(&dir, &format!("reader-blank-{id}"));
+                check(false, &format!("{id} opened without visible body pixels"));
+                return true;
+            };
+            let Some(drawn) = perf::stats().frames.get(first).cloned() else {
                 return false;
             };
             let b = window.global::<ArtifactPanelBridge>();
@@ -115,7 +149,7 @@ fn open(stages: &mut Vec<Stage>, id: &'static str, visit: usize, out: &str, hz: 
                 json!({
                     "case":id,"visit":visit,"prepare":s.prepared,"cpu":s.cpu,
                     "first":perf::ms(drawn.at.saturating_sub(s.at)),"draw":perf::ms(drawn.took),
-                    "bytes":bytes,"blocks":count,"hz":hz,
+                    "bytes":bytes,"blocks":count,"hz":hz,"blank":first.saturating_sub(s.first),
                 })
             );
             if visit == 0 {

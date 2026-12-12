@@ -558,6 +558,13 @@ export component Block inherits VerticalLayout {
                                 min-width: self.size;
                                 max-width: self.size;
                                 preferred-width: self.size;
+                                // A conditional child contributes no intrinsic
+                                // height to this rectangle. Measure the visible
+                                // text at its fitted width so the row and the
+                                // enclosing ListView see every wrapped line.
+                                min-height: self.size > 0px
+                                    ? Math.max(root.body-size, cell-text.preferred-height) + 12px
+                                    : 0px;
                                 border-width: self.size > 0px ? 1px : 0px;
                                 border-color: Palette.rule;
                                 accessible-role: text;
@@ -572,16 +579,18 @@ export component Block inherits VerticalLayout {
                                     mounted => { root.reader-mounted(row-index); }
                                     placed(top, h) => { root.reader-placed(row-index, top, h); }
                                 }
-                                if cell-box.size > 0px: VerticalLayout {
-                                    padding: 6px;
-                                    StyledText {
-                                        text: cell;
-                                        default-color: table-row.header ? Palette.chrome-text : root.body-color;
-                                        default-font-size: root.body-size * 0.95;
-                                        default-font-family: Palette.body-family;
-                                        link-color: Palette.link;
-                                        link-clicked(url) => { root.link-clicked(url); }
-                                    }
+                                cell-text := StyledText {
+                                    visible: cell-box.size > 0px;
+                                    x: 6px;
+                                    y: 6px;
+                                    width: Math.max(0px, cell-box.size - 12px);
+                                    height: Math.max(0px, cell-box.height - 12px);
+                                    text: cell;
+                                    default-color: table-row.header ? Palette.chrome-text : root.body-color;
+                                    default-font-size: root.body-size * 0.95;
+                                    default-font-family: Palette.body-family;
+                                    link-color: Palette.link;
+                                    link-clicked(url) => { root.link-clicked(url); }
                                 }
                             }
                         }
