@@ -171,6 +171,15 @@ pub(super) fn retire(client: &ApiClient) {
 
 pub(super) async fn read(scope: &Scope, start: u64, length: u64) -> Option<MediaRange> {
     let asset = registry().find(scope)?;
+    // The normal forward miss should go straight to the Host. A worker
+    // handoff for every never-written offset delays each cold prefetch.
+    if let Ok(state) = asset.blocks.try_lock() {
+        let first = (start / CHUNK) as usize;
+        let last = (start.checked_add(length)?.min(asset.total).checked_sub(1)? / CHUNK) as usize;
+        if !state.present.get(first..=last)?.iter().all(|v| *v) {
+            return None;
+        }
+    }
     let item = Arc::clone(&asset);
     let result = tokio::task::spawn_blocking(move || item.read(start, length))
         .await
