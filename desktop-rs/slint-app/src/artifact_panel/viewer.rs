@@ -269,7 +269,11 @@ pub fn show_report(
         bridge.set_blocks(blocks);
     }
     let canvas_key = if !artifact_id.is_empty() {
-        format!("art:{artifact_id}")
+        // The revision book outlives its panel. Reopening the same ID
+        // through a different Host or credential must start another book.
+        let session = artifact.as_ref().and_then(|a| a["session"].as_str()).unwrap_or_default();
+        let scope = app.engine.borrow().artifact_host_scope(session).unwrap_or_default();
+        format!("art:{}:{scope}:{artifact_id}", scope.len())
     } else if is_message {
         CURRENT_MESSAGE.with(|m| {
             m.borrow()
