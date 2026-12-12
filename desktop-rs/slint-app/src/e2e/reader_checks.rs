@@ -60,14 +60,25 @@ fn destination(out: &str, index: i32, line: usize, step: i32) -> Stage {
     let code = index < 2;
     let kind = if code { "code" } else { "table" };
     let expected = format!("findme {} {line}", if code { "code" } else { "row" });
+    let mut traced = false;
     (
         if code {
             "reveal code line"
         } else {
             "reveal table row"
         },
-        Box::new(move |_, window, _| {
+        Box::new(move |_, window, elapsed| {
             let b = window.global::<ArtifactPanelBridge>();
+            if !traced && elapsed >= Duration::from_secs(1) {
+                traced = true;
+                println!(
+                    "reader waiting for {kind} {line}: selected={} target={} line={} offset={} mark={:?} table={:?} view={:?}",
+                    b.get_reader_selected(), b.get_reader_target(), b.get_reader_line(), b.get_report_offset(),
+                    bounds(window, format!("reader-{kind}:{line}")), bounds(window, "table".into()),
+                    bounds(window, "reader-viewport".into()),
+                );
+                shot(&dir, &format!("reader-waiting-{kind}-{line}"));
+            }
             if b.get_reader_busy() || b.get_reader_selected() != index {
                 return false;
             }
