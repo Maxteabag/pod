@@ -340,13 +340,19 @@ impl App {
                 pane.view = view;
             }
             if composer || everything || changes.contains(&Change::HostDown) { crate::host_down_view::pane(&self.engine.borrow(), &mut pane.view, &session); }
-            if full_conv || composer || changes.contains(&Change::Connection) {
+            if full_conv || live_only || composer || changes.contains(&Change::Connection) {
                 let engine = self.engine.borrow();
                 pane.view.branch_ready = engine.branch_ready(&session);
                 pane.view.history_offered = engine.history_offered(&session);
-                pane.view.loading_fork = pane.messages.row_count() == 0
+                // A fork can be waiting for its first viewport read before
+                // it even has a chat model. Use the ordinary loading and
+                // retry UI throughout, never an empty chat suggestion.
+                let chat = engine.conversation(&session);
+                let waiting = pane.messages.row_count() == 0
                     && engine.roster().find(&session).is_some_and(|agent| agent.branch_from.is_some())
                     && engine.log_waiting(&session);
+                pane.view.loading_messages = waiting || chat.is_some_and(|c| c.loading());
+                pane.view.messages_failed = !pane.view.loading_messages && chat.is_some_and(|c| !c.error().is_empty());
                 // A search ring created by a jump is tied to the same row
                 // as the persistent fork marker. A new chat or reused ID
                 // must not inherit the highlight or its keyboard action.

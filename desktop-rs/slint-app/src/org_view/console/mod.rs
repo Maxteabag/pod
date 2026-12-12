@@ -9,7 +9,10 @@ use clarp_core::{
     org_client::{OrgConfig, OrgInviteCreated, console::*},
     tr,
 };
-use clarp_net::{org::OrgHttpClient, org_console::Failure};
+use clarp_net::{
+    org::OrgHttpClient,
+    org_console::{Failure, Revocation, RevocationReceipt},
+};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 
@@ -21,8 +24,20 @@ struct Data {
     usage: Vec<Usage>,
     targets: Vec<Target>,
     pending: Option<Operation>,
-    receipt: String,
+    receipt: Option<InviteReceipt>,
     task: Option<tokio::task::JoinHandle<()>>,
+}
+
+// The invite may not be in the last successful directory read.
+struct InviteReceipt {
+    id: String,
+    email: String,
+}
+
+impl Data {
+    fn has_receipt(&self, id: &str) -> bool {
+        self.receipt.as_ref().is_some_and(|r| r.id == id)
+    }
 }
 
 thread_local! {
@@ -53,7 +68,7 @@ fn clear_invite(b: &OrgBridge<'_>, c: &OrgConsole<'_>) {
 fn hide_receipt(b: &OrgBridge<'_>) {
     b.set_created_invite_code("".into());
     b.set_created_invite_url("".into());
-    DATA.with_borrow_mut(|d| d.receipt.clear());
+    DATA.with_borrow_mut(|d| d.receipt = None);
 }
 
 pub(super) fn reset(w: &AppWindow) {
@@ -69,6 +84,7 @@ pub(super) fn reset(w: &AppWindow) {
     c.set_question("".into());
     c.set_confirm_label("".into());
     c.set_notice("".into());
+    c.set_access_notice("".into());
     c.set_error("".into());
     c.set_role_label("".into());
     c.set_query("".into());
@@ -125,17 +141,17 @@ enum Operation {
     Create(Invite),
     Revoke(String),
     Change(String, Change),
-    Offboard(String),
+    RevokeAccess(String, Revocation),
     Save(Target, f64, Enforcement),
 }
 
 enum Reply {
     Members(Vec<Member>, Vec<Invitation>),
     Spending(Vec<Member>, Vec<Budget>, Vec<Usage>),
-    Created(OrgInviteCreated),
+    Created(OrgInviteCreated, String),
     Revoked(String),
     Changed(Member),
-    Offboarded(String),
+    AccessRevoked(String, Revocation, RevocationReceipt),
     Saved(Budget),
 }
 
@@ -163,14 +179,14 @@ impl Operation {
                     Ok(Reply::Spending(members, caps, client.usage().await?))
                 }
             }
-            Self::Create(invite) => client
-                .invite(&invite, &cfg.org_id)
-                .await
-                .map(Reply::Created),
+            Self::Create(invite) => {
+                let created = client.invite(&invite, &cfg.org_id).await?;
+                Ok(Reply::Created(created, invite.email))
+            }
             Self::Change(id, change) => client.change_member(&id, change).await.map(Reply::Changed),
-            Self::Offboard(id) => {
-                client.offboard_member(&id).await?;
-                Ok(Reply::Offboarded(id))
+            Self::RevokeAccess(id, action) => {
+                let receipt = client.revoke_member_access(&id, action).await?;
+                Ok(Reply::AccessRevoked(id, action, receipt))
             }
             Self::Revoke(id) => {
                 client.revoke_invitation(&id).await?;
@@ -189,6 +205,7 @@ pub(super) fn select(w: &AppWindow) {
     c.set_question("".into());
     c.set_confirm_label("".into());
     c.set_notice("".into());
+    c.set_access_notice("".into());
     DATA.with_borrow_mut(|d| d.pending = None);
     let b = w.global::<OrgBridge>();
     match b.get_active_tab().as_str() {
@@ -219,6 +236,10 @@ fn run(w: &AppWindow, op: Operation) {
     let generation = epoch();
     c.set_loading(true);
     c.set_error("".into());
+    // Keep the revocation receipt visible during the automatic directory read.
+    if !matches!(op, Operation::Members) {
+        c.set_access_notice("".into());
+    }
     let creating = matches!(op, Operation::Create(_));
     let task = runtime.spawn(async move {
         let reply = op.execute(client, cfg).await;
@@ -252,6 +273,9 @@ fn complete(generation: u64, tab: &str, creating: bool, reply: Result<Reply, Fai
             let message = if creating {
                 // i18n: Members, invite response lost. Read the list before attempting another creation.
                 tr!("Invite unconfirmed. Reload the list before creating another.")
+            } else if !c.get_access_notice().is_empty() {
+                // i18n: Members, the access change succeeded but reloading the directory failed.
+                tr!("Could not refresh members and invitations.")
             } else {
                 // i18n: Organization, request failed. Reload only reads the latest server data.
                 tr!("Request failed. Reload to check the latest data.")
@@ -272,16 +296,11 @@ fn complete(generation: u64, tab: &str, creating: bool, reply: Result<Reply, Fai
 fn invalidate_access(w: &AppWindow, id: &str) {
     let b = w.global::<OrgBridge>();
     let affected = DATA.with_borrow_mut(|d| {
-        let receipt_affected = d
-            .members
-            .iter()
-            .find(|m| m.person.id == id)
-            .is_some_and(|member| {
-                d.invites.iter().any(|i| {
-                    i.person.id == d.receipt
-                        && i.person.email.eq_ignore_ascii_case(&member.person.email)
-                })
-            });
+        let receipt_affected = d.receipt.as_ref().is_some_and(|receipt| {
+            d.members
+                .iter()
+                .any(|m| m.person.id == id && m.person.email.eq_ignore_ascii_case(&receipt.email))
+        });
         d.members.clear();
         d.invites.clear();
         receipt_affected
@@ -303,7 +322,7 @@ fn apply(w: &AppWindow, reply: Reply) -> bool {
                 d.invites = invites;
                 d.invites
                     .iter()
-                    .any(|i| i.person.id == d.receipt && i.status != "pending")
+                    .any(|i| d.has_receipt(&i.person.id) && i.status != "pending")
             });
             if closed {
                 hide_receipt(&b);
@@ -318,17 +337,30 @@ fn apply(w: &AppWindow, reply: Reply) -> bool {
             });
             rows::spending(w);
         }
-        Reply::Created(created) => {
-            DATA.with_borrow_mut(|d| d.receipt = created.invite_id);
+        Reply::Created(created, email) => {
+            DATA.with_borrow_mut(|d| {
+                d.receipt = Some(InviteReceipt {
+                    id: created.invite_id,
+                    email,
+                });
+            });
             clear_invite(&b, &c);
             b.set_created_invite_code(created.code.into());
             b.set_created_invite_url(created.join_url.into());
             return true;
         }
-        Reply::Offboarded(id) => {
+        Reply::AccessRevoked(id, action, receipt) => {
             invalidate_access(w, &id);
-            // i18n: Members, successful completion of offboarding
-            c.set_notice(tr!("Member offboarded").into());
+            let notice = match (action, receipt.pending_stops) {
+                // i18n: Members, access has ended but shutdown is unconfirmed. Keep Host as a product name.
+                (_, Some(1..)) => tr!("Access revoked. Host shutdown is pending."),
+                // i18n: Members, successful completion of offboarding
+                (Revocation::Offboard, _) => tr!("Member offboarded"),
+                // i18n: Members, confirmation that the account update succeeded
+                (Revocation::Disable, _) => tr!("Member updated"),
+            };
+            c.set_notice("".into());
+            c.set_access_notice(notice.into());
             return true;
         }
         Reply::Changed(member) => {
@@ -350,7 +382,7 @@ fn apply(w: &AppWindow, reply: Reply) -> bool {
             rows::people(w);
         }
         Reply::Revoked(id) => {
-            if DATA.with_borrow(|d| d.receipt == id) {
+            if DATA.with_borrow(|d| d.has_receipt(&id)) {
                 hide_receipt(&b);
             }
             DATA.with_borrow_mut(|d| {

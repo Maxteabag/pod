@@ -117,7 +117,6 @@ export struct PaneView {
     branch-ready: bool,
     fork-pending: bool,
     branch-detached: bool,
-    loading-fork: bool,
     branch-links: [BranchLink],
     view-switch: bool,
     view-name: string,
@@ -205,6 +204,8 @@ export struct PaneView {
     // header's status and "working"; there is no banner.
     availability: string,
     can-send: bool,
+    loading-messages: bool,
+    messages-failed: bool,
     // The chat's Host does not answer (host_down.slint): the panel under
     // the header, and the composer's read-only note in place of sending.
     down-shown: bool,

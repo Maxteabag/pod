@@ -1,9 +1,26 @@
 # Oracle with centralized Gemini Live
 
-The Host can use a managed Gemini Live socket without a personal Gemini or
-OpenAI key. Gemini becomes the default when no voice was chosen. Explicit phone and
-owner choices still win. Other voices retain their existing key requirements. A policy that prohibits
-cloud speech prevents cloud calls.
+Oracle can use Gemini Live without a personal Gemini or OpenAI key.
+Gemini becomes the default when a managed route is available and the owner
+has no saved voice choice. Explicit choices still win. Other voices retain
+their existing key requirements. A policy that prohibits cloud speech
+prevents cloud calls.
+
+## Which account pays
+
+- A managed Host sends its own revocable Host credential to Org. Org records
+  the member’s Live usage under `live_voice`. A separate delegated model
+  request uses the assigned tier and is billed under `llm`. See the
+  [Org Live gateway](../../org-rs/docs/live-proxy.md) for rates and limits.
+- A claimed Computer uses its Pod Voice credential at Audio Central. Live and
+  speech synthesis share the same monthly allowance, including usage by
+  other Computers on that account. A status refresh can run alongside a call.
+  A confirmed revocation ends the call. A delayed denial for an older claim
+  cannot clear its replacement.
+
+Both proxies pin the provider region to `europe-west4`. Check model
+availability, rates and token rotation before activation. The picker
+cannot verify any of these remotely.
 
 ## Configuration
 
@@ -51,6 +68,13 @@ primary contact and reports `oracle_v2.routing_mode` with
 `operator_model_called: false`. The optional `?delegation_strategy=direct_contact`
 selects the same mode. No personal operator model is called.
 
+On an organization that only offers managed profiles, an unset anonymous
+primary uses the current default tier. `GET /oracle/primary` reports that
+effective setting. A model-only change keeps the managed backend. Once a
+primary is configured, Oracle respects the choice. Delegation still checks
+access at dispatch and rejects a removed profile or a disallowed personal
+backend. A named contact keeps its own configuration.
+
 Both managed links require the Oracle profile. The Host sends only
 `{"setup":{"podOracle":{"version":1,"instructions":"…"}}}`. Instructions
 include available history and are limited to 32768 UTF-8 bytes. The proxy
@@ -71,6 +95,21 @@ resamples it to 16 kHz for the gateway. End a microphone stream with
 is 24 kHz PCM in `delta`. The Host forwards input and output transcription
 deltas when supplied by the proxy. Send `{"type":"session.close"}` to finish.
 
-See `tools/tests/oracle_live_loopback.py` for simulated connections in a
-network namespace with loopback only. They do not establish regional
-availability, entitlements, invoice accuracy or physical device behavior.
+## Offline verification
+
+Run these from `server-rs` in a loopback-only environment with OpenSSL 3,
+the Host executable and its sibling shim. Each fixture starts a disposable
+Host with synthetic credentials.
+
+```sh
+python3 -B tools/tests/oracle_live_loopback.py target/debug/clarp-host
+python3 -B tools/tests/oracle_claim_refresh.py target/debug/clarp-host
+python3 -B tools/tests/oracle_managed_contact.py target/debug/clarp-host
+```
+
+The first exercise covers both routes and their policy gates. The others
+hold a subscription refresh across an upgrade and follow a delegated request
+through a signed managed profile. The [paired Org exercise](../../org-rs/docs/live-proxy.md)
+also checks the real Org ledger. Each test uses a simulated provider. Test
+provider availability, entitlements, invoice accuracy and physical devices
+separately before rollout.
