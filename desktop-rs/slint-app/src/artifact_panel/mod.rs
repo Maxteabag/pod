@@ -36,7 +36,7 @@ pub use clarp_presenter::artifact_panel::{
     CanvasRevision, Citation, DiffLine, PanelRoute, artifact_summary, compute_unified_diff,
     excerpt_around_offset, extract_citations, format_file_size, format_steer_prompt,
     is_image_file_artifact, is_pdf_artifact, kind_badge, list_fingerprint, normalize_zoom,
-    panel_route_for_artifact, parse_file_url, zoom_label,
+    panel_route_for_artifact, parse_file_url, session_artifacts, zoom_label,
 };
 #[allow(unused_imports)]
 pub use citations::{
@@ -151,8 +151,9 @@ thread_local! {
         RefCell::new(crate::model_sync::LruCache::new(24));
     /// In-flight inline fetches for PDFs and image files (`purpose` is `"panel-pdf"` or `"panel-image"`).
     static PENDING_INLINE_FETCHES: RefCell<Vec<PendingInlineFetch>> = const { RefCell::new(Vec::new()) };
-    /// Living Canvas revision history keyed by canvas item id.
-    static CANVAS_REVISIONS: RefCell<HashMap<String, Vec<CanvasRevision>>> = RefCell::new(HashMap::new());
+    /// A bridge update holds a snapshot without cloning document bodies or
+    /// keeping a RefCell borrow across potentially reentrant model updates.
+    static CANVAS_REVISIONS: RefCell<HashMap<String, Rc<Vec<CanvasRevision>>>> = RefCell::new(HashMap::new());
     /// Active canvas revision key, clean version text, and current editable draft text.
     static CURRENT_CANVAS_KEY: RefCell<String> = const { RefCell::new(String::new()) };
     static CURRENT_CLEAN_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
@@ -557,21 +558,21 @@ pub fn sync_chat_artifacts_if_open(app: &App, window: &AppWindow) {
 /// active session.
 pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     let session = app.active_session();
-    let artifacts = if session.is_empty() {
-        Vec::new()
-    } else {
-        app.engine.borrow().artifacts_for_session(&session)
-    };
     let current = CURRENT_ID.with(|c| c.borrow().clone());
-    let fp = clarp_presenter::artifact_panel::list_fingerprint(&session, &current, &artifacts);
     let bridge = window.global::<ArtifactPanelBridge>();
     let cached_len = LIST_IDS.with(|l| l.borrow().len());
-    if LIST_FINGERPRINT.with(|last| *last.borrow() == fp)
-        && bridge.get_items().row_count() == cached_len
-    {
-        return;
-    }
-    let projected = clarp_presenter::artifact_panel::project_panel_artifacts(&artifacts, &current);
+    let (fp, projected) = {
+        let engine = app.engine.borrow();
+        // Filter the merged list once, even on a miss in a sparse session.
+        let artifacts: Vec<_> = session_artifacts(engine.update_artifacts(), &session).collect();
+        let fp = list_fingerprint(&session, &current, artifacts.iter().copied());
+        if LIST_FINGERPRINT.with(|last| *last.borrow() == fp)
+            && bridge.get_items().row_count() == cached_len
+        {
+            return;
+        }
+        (fp, clarp_presenter::artifact_panel::project_panel_artifacts(artifacts, &current))
+    };
     let items: Vec<PanelArtifactItem> = projected
         .items
         .into_iter()

@@ -75,7 +75,7 @@ pub(crate) fn extension_for_artifact(
     content: &str,
 ) -> &'static str {
     let trimmed = content.trim_start();
-    let looks_svg = trimmed.len() >= 4 && trimmed[..4].eq_ignore_ascii_case("<svg");
+    let looks_svg = trimmed.get(..4).is_some_and(|tag| tag.eq_ignore_ascii_case("<svg"));
 
     if let Some(name) = file_name
         && let Some(ext) = Path::new(name).extension().and_then(|e| e.to_str())
@@ -151,7 +151,9 @@ pub(crate) fn build_external_filename(title: &str, existing_file_name: Option<&s
         .unwrap_or("artifact");
     let base = clarp_core::links::safe_cache_filename(raw, "artifact");
     let suffix = format!(".{ext}");
-    if base.len() > suffix.len() && base[base.len() - suffix.len()..].eq_ignore_ascii_case(&suffix) {
+    if base.len() > suffix.len()
+        && base.as_bytes()[base.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
+    {
         return base;
     }
     // Strip an existing extension only if it is already in the safe allowlist or matches

@@ -1,0 +1,207 @@
+use clarp_engine::Hydration;
+use clarp_presenter::artifact_panel::{PanelRoute, panel_route_for_artifact};
+use clarp_presenter::artifacts::{has_artifact_detail, project_artifact_detail};
+use serde_json::json;
+
+#[test]
+fn routing_uses_the_same_shapes_as_the_detail_viewer() {
+    use PanelRoute::{ImageFile, Pdf, Report, Summary};
+
+    for (row, expected_detail, route) in [
+        (json!(null), false, Summary),
+        (json!({"type": 12}), false, Summary),
+        (json!({"type":"plan", "plan":[]}), false, Summary),
+        (json!({"type":"plan", "plan":{}}), true, Report),
+        (json!({"type":"plan", "has_plan":true}), false, Report),
+        (json!({"type":"data", "columns":"name"}), false, Summary),
+        (json!({"type":"data", "columns":[]}), false, Summary),
+        (json!({"type":"data", "columns":[null]}), true, Report),
+        (json!({"type":"code_change"}), true, Report),
+        (json!({"type":"release"}), true, Report),
+        (json!({"type":"research"}), true, Summary),
+        (json!({"type":"research", "content":"notes"}), true, Report),
+        (json!({"type":"document", "content":"  "}), false, Summary),
+        (json!({"type":"document", "content":"<svg/>"}), false, Report),
+        (json!({"type":"html_form", "content_omitted":{"reason":"summary"}}), false, Report),
+        (json!({"type":"file", "url":"/media/a.pdf?rev=1"}), false, Pdf),
+        (json!({"type":"file", "file_name":"img.WEBP"}), false, ImageFile),
+    ] {
+        let available = has_artifact_detail(&row);
+        assert_eq!(available, expected_detail, "{row}");
+        for state in [Hydration::Ready, Hydration::Omitted, Hydration::Failed("offline".into())] {
+            let detail = project_artifact_detail(&row, "id", state, None, |_| false);
+            assert_eq!(available, detail.is_some(), "{row}");
+        }
+        assert_eq!(panel_route_for_artifact(&row, available), route, "{row}");
+    }
+}
+
+#[test]
+fn switcher_is_scoped_and_skips_missing_ids_for_navigation() {
+    use clarp_presenter::artifact_panel::{project_panel_artifacts, session_artifacts};
+    let rows = [
+        json!({"session":"s","artifact_id":"a","title":"local"}),
+        json!({"session":"@peer/s","type":"document"}),
+        json!({"session":"@peer/s","artifact_id":"a","title":"peer"}),
+        json!({"session":"","artifact_id":"stray"}),
+        json!({"session":"@peer/s","artifact_id":"b","type":"file","file_name":"øabc"}),
+    ];
+    let vm = project_panel_artifacts(session_artifacts(&rows, "@peer/s"), "a");
+    assert_eq!(vm.ids, ["a", "b"]);
+    assert_eq!(vm.items[0].title, "peer");
+    assert_eq!(vm.items[1].kind, "FILE");
+    assert_eq!(vm.current_index, 0);
+    assert!(vm.items[vm.current_index as usize].active);
+    assert_eq!(session_artifacts(&rows, "").count(), 0);
+}
+
+#[test]
+fn switcher_invalidates_for_display_inputs_and_ignores_body_only_changes() {
+    use clarp_presenter::artifact_panel::list_fingerprint;
+    let key = |row| list_fingerprint("s", "id", &[row]);
+    let file = json!({"artifact_id":"id", "type":"file", "url":"/media/a?private=123"});
+    let first = key(file.clone());
+    assert!(!first.contains("private"));
+    for (field, value) in [
+        ("mime_type", "image/jpeg"),
+        ("url", "/media/a.pdf"),
+        ("subtitle", "new"),
+        ("description", "new"),
+        ("status", "ready"),
+    ] {
+        let mut changed = file.clone();
+        changed[field] = json!(value);
+        assert_ne!(key(changed), first, "{field}");
+    }
+
+    let mut form = json!({"artifact_id":"id", "type":"html_form", "content":"A"});
+    let original = key(form.clone());
+    form["content"] = json!("B");
+    assert_eq!(key(form.clone()), original);
+    form["payload"] = json!({"mode":"report"});
+    assert_ne!(key(form), original);
+    assert_ne!(
+        key(json!({"artifact_id":"x\u{1e}Y","type":"Z","title":"t"})),
+        key(json!({"artifact_id":"x","type":"Y","title":"Z\u{1e}t"}))
+    );
+}
+
+#[test]
+fn broken_links_do_not_hide_bare_citations_or_change_fence_state() {
+    use clarp_presenter::artifact_panel::extract_citations;
+    let body = "~~~\nhttps://ignored.example/\n~~~\n\
+                [[[unfinished https://first.example/\n\
+                [no closer](file:///tmp/notes#L4\n\
+                [title](https://last.example/)";
+    let sources = extract_citations(body);
+    let targets: Vec<_> = sources.iter().map(|c| c.target.as_str()).collect();
+    assert_eq!(targets, ["https://first.example/", "file:///tmp/notes#L4", "https://last.example/"]);
+    assert_eq!(sources[2].title, "title");
+}
+
+#[test]
+fn canvas_diff_keeps_context_and_pairs_repeated_lines_in_walk_order() {
+    use clarp_presenter::artifact_panel::compute_unified_diff;
+    let old = "zero\none\ntwo\nthree\nk\nk";
+    let new = "zero\none\ntwo\nthree\na\nk\nk\nk";
+    let (lines, added, removed) = compute_unified_diff(old, new);
+    let actual: Vec<_> = lines.iter().map(|l| (l.kind, l.line_no.as_str(), l.text.as_str())).collect();
+    assert_eq!((added, removed), (2, 0));
+    assert_eq!(actual, [
+        ("hunk", "", "@@ -3 +3 @@"),
+        ("ctx", "3", "  two"),
+        ("ctx", "4", "  three"),
+        ("add", "5", "+ a"),
+        ("ctx", "6", "  k"),
+        ("ctx", "7", "  k"),
+        ("add", "8", "+ k"),
+    ]);
+    assert_eq!(compute_unified_diff("a\r\nb\n", "a\nb"), (vec![], 0, 0));
+    let prefix = "shared\n".repeat(499);
+    let original = format!("{prefix}old");
+    let (at_limit, _, _) = compute_unified_diff(&original, &format!("{prefix}new"));
+    assert_eq!(at_limit[0].text, "@@ -498 +498 @@");
+    let (above_limit, _, _) = compute_unified_diff(&original, &format!("{prefix}new\nmore"));
+    assert_eq!(above_limit[0].text, "@@ -500,1 +500,2 @@");
+}
+
+#[test]
+fn table_card_counts_all_rows_and_detail_keeps_its_existing_limit() {
+    use clarp_presenter::artifacts::{project_artifact_card, table};
+    let rows: Vec<_> = (1..=501).map(|i| json!([format!("item | {i}"), i])).collect();
+    let data = json!({"type":"data","columns":["name","value"],"rows":rows});
+    let card = project_artifact_card(&data, |_| false);
+    assert_eq!(card.first_row, ["item | 1", "1"]);
+    assert!(card.rows_count.contains("501"));
+    assert_eq!(table(&data).unwrap().1.len(), 501);
+    let detail = project_artifact_detail(&data, "id", Hydration::Ready, None, |_| false).unwrap();
+    assert!(detail["summary"].as_str().unwrap().contains(&card.rows_count));
+    let body = detail["body"].as_str().unwrap();
+    assert!(body.ends_with(r"| item \| 500 | 500 |"));
+    assert_eq!(body.lines().count(), 502);
+}
+
+#[test]
+fn code_detail_preserves_diff_and_source_link_with_the_requested_id() {
+    let row = json!({
+        "type":"code_change", "artifact_id":"row", "diff":"-π\n+β\n\n",
+        "source_url":"https://example.org/source", "title":"Changes"
+    });
+    let detail = project_artifact_detail(&row, "selected", Hydration::Ready, None, |_| false).unwrap();
+    assert_eq!(detail["artifact_id"], "selected");
+    assert_eq!(detail["title"], "Changes");
+    assert_eq!(detail["type"], "code_change");
+    assert_eq!(detail["isHtml"], false);
+    assert_eq!(detail["converted"], true);
+    let body = detail["body"].as_str().unwrap();
+    assert!(body.starts_with("```diff\n-π\n+β\n```\n\n["));
+    assert!(body.ends_with("](https://example.org/source)"));
+}
+
+#[test]
+fn document_preview_clips_the_finished_markdown_and_separator_by_character() {
+    use clarp_presenter::artifacts::{preview_text, project_artifact_card};
+    for size in [0, 596, 597, 598, 599, 600, 601] {
+        let body = format!("{}\n\n# [Link](https://example.org)\n\n```\nignored", "😀".repeat(size));
+        let card = project_artifact_card(&json!({"type":"document","content":body}), |_| false);
+        let expected = if size == 0 { "Link".into() } else { format!("{} · Link", "😀".repeat(size)) };
+        assert_eq!(preview_text(&body), expected);
+        assert_eq!(card.preview, expected.chars().take(600).collect::<String>());
+    }
+}
+
+#[test]
+fn one_replacement_matches_repeated_lines_before_the_addition() {
+    use clarp_presenter::artifact_panel::compute_unified_diff;
+    let (lines, added, removed) = compute_unified_diff("a\nx\nx\nz", "x\nx\nx\nz");
+    assert_eq!((added, removed), (1, 1));
+    let changes: Vec<_> = lines.iter().filter(|row| matches!(row.kind, "del" | "add"))
+        .map(|row| (row.line_no.as_str(), row.text.as_str())).collect();
+    assert_eq!(changes, [("1", "- a"), ("3", "+ x")]);
+}
+
+#[test]
+fn duplicate_links_keep_the_first_title_and_exact_target() {
+    use clarp_presenter::artifact_panel::extract_citations;
+    let sources = extract_citations(
+        "[First](https://example.org/S?q=1) [Again](https://example.org/S?q=1)\n\
+         https://example.org/S?q=1. https://example.org/s?q=1 https://example.org/S?q=2.",
+    );
+    assert_eq!(sources.len(), 3);
+    assert_eq!(sources[0].title, "First");
+    assert_eq!(sources[0].target, "https://example.org/S?q=1");
+    assert_eq!(sources[1].target, "https://example.org/s?q=1");
+    assert_eq!(sources[2].target, "https://example.org/S?q=2");
+}
+
+#[test]
+fn report_classification_keeps_interactive_forms_separate() {
+    use clarp_presenter::artifacts::is_report;
+    let schema = json!({"properties":{"reply":{"type":"string"}}, "additionalProperties":false});
+    let form = json!({"type":"html_form","answer_schema":schema,"connect_origins":["https://example.org"]});
+    assert!(!is_report(&form));
+    assert!(!is_report(&json!({"answer_schema":[],"read_only":"yes"})));
+    assert!(is_report(&json!({"answer_schema":{"properties":{}}})));
+    assert!(is_report(&json!({"answer_schema":{"additionalProperties":false}})));
+    assert!(is_report(&json!({"answer_schema":schema, "read_only":true})));
+}

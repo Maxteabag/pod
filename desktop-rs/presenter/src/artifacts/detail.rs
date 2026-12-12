@@ -5,7 +5,7 @@ use clarp_core::tr;
 use clarp_engine::Hydration;
 use serde_json::Value;
 
-use super::card::project_artifact_card;
+use super::card::project_card;
 use super::helpers::*;
 use super::ArtifactHintVm;
 use super::HISTORY_SHOWN;
@@ -165,6 +165,21 @@ pub fn goal_history_lines(plan: &Value, hydration: Hydration) -> Vec<String> {
     lines
 }
 
+/// Whether `project_artifact_detail` has a detail to show. Routing only needs
+/// the shape of the row, even for a large diff or table. Raw reports and
+/// omitted plans have their own routes.
+pub fn has_artifact_detail(artifact: &Value) -> bool {
+    match artifact.get("type").and_then(Value::as_str) {
+        Some("plan") => artifact.get("plan").is_some_and(Value::is_object),
+        Some("data") => artifact
+            .get("columns")
+            .and_then(Value::as_array)
+            .is_some_and(|columns| !columns.is_empty()),
+        Some("research" | "release" | "code_change") => true,
+        _ => false,
+    }
+}
+
 /// Projects the full report-viewer object for an artifact without a raw report
 /// body (`plan`, `research`, `release`, `code_change`, `data`).
 pub fn project_artifact_detail(
@@ -174,7 +189,10 @@ pub fn project_artifact_detail(
     report_for_artifact: Option<Object>,
     opens_in_browser: impl Fn(&Value) -> bool,
 ) -> Option<Object> {
-    let card = project_artifact_card(artifact, opens_in_browser);
+    if !has_artifact_detail(artifact) {
+        return None;
+    }
+    let card = project_card(artifact, opens_in_browser, false);
     let mut from_html = false;
     let (summary, body) = match text(artifact, "type").as_str() {
         "plan" => {
@@ -314,7 +332,7 @@ pub fn project_artifact_detail(
             if !stats.is_empty() {
                 parts.push(stats.join(" · "));
             }
-            let diff = text(artifact, "diff");
+            let diff = body_text(artifact, "diff");
             if !diff.is_empty() {
                 parts.push(format!("```diff\n{}\n```", diff.trim_end()));
             }
@@ -326,7 +344,7 @@ pub fn project_artifact_detail(
             (summary, parts.join("\n\n"))
         }
         "data" => {
-            let (columns, rows) = table(artifact)?;
+            let (columns, rows) = table_prefix(artifact, 500)?;
             let mut parts = Vec::new();
             let chart = artifact.get("chart").cloned().unwrap_or(Value::Null);
             let at = |key: &str, fallback: usize| {
@@ -371,23 +389,21 @@ pub fn project_artifact_detail(
                     ));
                 }
             }
-            parts.push(markdown_table(&columns, &rows[..rows.len().min(500)]));
+            parts.push(markdown_table(&columns, &rows));
             // i18n: table viewer summary: rows, then how many columns; {n} is the column count
             let columns_said = tr!("{n} column" | "{n} columns" % columns.len());
             (format!("{} · {}", card.rows_count, columns_said), parts.join("\n\n"))
         }
         _ => return None,
     };
-    serde_json::json!({
-        "artifact_id": id,
-        "title": card.title,
-        "summary": summary,
-        "type": card.kind,
-        "isHtml": from_html,
-        "converted": true,
-        "kind": card.label,
-        "body": body,
-    })
-    .as_object()
-    .cloned()
+    Some(Object::from_iter([
+        ("artifact_id".into(), id.into()),
+        ("title".into(), card.title.into()),
+        ("summary".into(), summary.into()),
+        ("type".into(), card.kind.into()),
+        ("isHtml".into(), from_html.into()),
+        ("converted".into(), true.into()),
+        ("kind".into(), card.label.into()),
+        ("body".into(), body.into()),
+    ]))
 }

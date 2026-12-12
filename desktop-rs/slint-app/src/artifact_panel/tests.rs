@@ -182,6 +182,8 @@ fn external_extension_mapping_covers_formats_and_disarms_executables() {
     assert_eq!(extension_for_artifact("code", "SH", "sh", Some("deploy.sh"), None, false, "#!/bin/sh"), "txt");
     assert_eq!(extension_for_artifact("code", "RUST", "rust", None, None, false, "fn main() {}"), "txt");
 
+    assert_eq!(extension_for_artifact("code", "RUST", "rust", None, None, false, "abc🎵"), "txt");
+    assert_eq!(build_external_filename("øabc", None, "txt"), "øabc.txt");
     assert_eq!(build_external_filename("Quarterly Report", None, "md"), "Quarterly Report.md");
     assert_eq!(build_external_filename("Quarterly Report.md", None, "md"), "Quarterly Report.md");
     assert_eq!(build_external_filename("deploy.sh", None, "txt"), "deploy.sh.txt");

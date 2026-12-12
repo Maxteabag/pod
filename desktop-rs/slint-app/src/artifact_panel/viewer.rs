@@ -10,7 +10,7 @@ use super::{
     CURRENT_CLEAN_TEXT, CURRENT_CANVAS_KEY, CURRENT_DRAFT_TEXT, CURRENT_EXTERNAL_PATH,
     CURRENT_ID, CURRENT_IS_HTML, CURRENT_MESSAGE, LIST_FINGERPRINT, LIST_IDS, LIST_SESSION,
     MessageContext, PANEL_BOUNDS, PINNED_SOURCES, PanelRoute, clear_pdf_bridge, is_pdf_artifact,
-    panel_route_for_artifact, schedule_bounds_settle, sync_chat_artifacts, sync_webview,
+    panel_route_for_artifact, schedule_bounds_settle, session_artifacts, sync_chat_artifacts, sync_webview,
 };
 
 /// Toggles the right-hand Artifacts panel from the NavRail button.
@@ -121,15 +121,16 @@ pub(super) fn find_artifact(app: &App, id: &str) -> Option<Value> {
     if session.is_empty() {
         return None;
     }
-    engine
-        .artifacts_for_session(&session)
-        .into_iter()
+    session_artifacts(engine.update_artifacts(), &session)
         .find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(id))
+        .cloned()
 }
 
 pub(crate) fn open_artifact_item(app: &App, window: &AppWindow, id: &str) {
     let Some(artifact) = find_artifact(app, id) else { return };
-    let has_detail = crate::artifacts_view::detail(app, id).is_some();
+    // The report viewer resolves the current body, hydration and policy on
+    // open. Avoid projecting a second, throwaway report just to pick a route.
+    let has_detail = !id.is_empty() && clarp_presenter::artifacts::has_artifact_detail(&artifact);
     match panel_route_for_artifact(&artifact, has_detail) {
         PanelRoute::Pdf => open_pdf(app, window, id),
         PanelRoute::ImageFile => open_image_file(app, window, id),
@@ -323,15 +324,20 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
         return;
     }
     // If the message has an attached viewable artifact, open that directly.
-    let session_artifacts = app.engine.borrow().artifacts_for_session(&session);
-    if let Some(art) = session_artifacts.iter().find(|a| {
-        a.get("message_id").and_then(Value::as_str) == Some(message_id)
-            && (is_pdf_artifact(a)
-                || a.as_object().is_some_and(clarp_core::text::artifact_is_viewable_report)
-                || matches!(a.get("type").and_then(Value::as_str), Some("plan" | "code_change" | "data" | "release" | "html_form")))
-    }) && let Some(id) = art.get("artifact_id").and_then(Value::as_str)
-    {
-        open_artifact_item(app, window, id);
+    let attached = {
+        let engine = app.engine.borrow();
+        session_artifacts(engine.update_artifacts(), &session)
+            .find(|a| {
+                a.get("message_id").and_then(Value::as_str) == Some(message_id)
+                    && (is_pdf_artifact(a)
+                        || a.as_object().is_some_and(clarp_core::text::artifact_is_viewable_report)
+                        || matches!(a.get("type").and_then(Value::as_str), Some("plan" | "code_change" | "data" | "release" | "html_form")))
+            })
+            .and_then(|art| art.get("artifact_id").and_then(Value::as_str))
+            .map(str::to_owned)
+    };
+    if let Some(id) = attached {
+        open_artifact_item(app, window, &id);
         return;
     }
     let Some(raw) = crate::select_text::message_text(app, pane_id, message_id) else {
