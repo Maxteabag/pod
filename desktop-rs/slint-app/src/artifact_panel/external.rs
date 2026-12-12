@@ -228,30 +228,14 @@ impl StagedCopy {
     }
 }
 
-pub(crate) fn materialize_external_file(
+#[cfg(test)]
+pub(super) fn materialize_external_file(
     cache_root: &Path,
     artifact_id: &str,
     file_name: &str,
     bytes: &[u8],
 ) -> Result<PathBuf, String> {
     StagedCopy::write(cache_root, "artifacts", artifact_id, file_name, bytes)?.publish()
-}
-
-/// Writes downloaded binary artifact bytes (e.g. an inline image file) into the
-/// validated artifact cache directory for instant external opening.
-pub(crate) fn write_cached_bytes(
-    artifact_id: &str,
-    file_name: &str,
-    fallback_name: &str,
-    bytes: &[u8],
-) -> Result<PathBuf, String> {
-    let root = clarp_core::media::cache_dir().unwrap_or_else(std::env::temp_dir);
-    let safe_name = if file_name.trim().is_empty() {
-        fallback_name
-    } else {
-        file_name
-    };
-    materialize_external_file(&root, artifact_id, safe_name, bytes)
 }
 
 /// Pure dispatch decision for `open_external`.
