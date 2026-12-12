@@ -451,6 +451,10 @@ pub fn unread_peers(out: String) {
                     "clear unrelated primary questions",
                 );
                 check(
+                    peer_control("/__control/roster-rows", &json!({"active_only":true})).is_ok(),
+                    "the peer keeps archived chats out of active snapshots",
+                );
+                check(
                     peer_control(
                         "/__control/add-agent",
                         &json!({"session":"mike","persona":"Mike"}),
@@ -601,6 +605,177 @@ pub fn unread_peers(out: String) {
                     posts("/chat-read").is_empty()
                         && peer_requests("POST", "/chat-read").is_empty(),
                     "switching across equal names posts no blanket read",
+                );
+                for (path, payload) in [
+                    ("/__control/older-delay", json!({"seconds":0.6})),
+                    ("/__control/rich", json!({"session":"nova","count":132})),
+                    (
+                        "/__control/agent",
+                        json!({"session":"nova","set":{
+                            "chat_cursor":{"latest":1,"read_through":0},"chat_cursor_message_id":"nova-131"
+                        }}),
+                    ),
+                ] {
+                    check(
+                        peer_control(path, &payload).is_ok(),
+                        &format!("peer accepts {path}"),
+                    );
+                }
+                true
+            }),
+        ),
+        (
+            "peer reply pending",
+            Box::new(|app, _, _| {
+                if app.engine.borrow().latest_chat_position(NOVA) != Some(1) {
+                    return false;
+                }
+                check(
+                    app.engine
+                        .borrow()
+                        .roster()
+                        .find(NOVA)
+                        .is_some_and(|a| a.unread),
+                    "the unselected peer starts unread",
+                );
+                crate::search_view::open_message(&app_now(), NOVA, "nova-1");
+                true
+            }),
+        ),
+        (
+            "older peer result",
+            Box::new(|app, _, elapsed| {
+                if app.active_session() != NOVA
+                    || crate::search_view::seeking_message(NOVA)
+                    || app.active_report().at_end
+                    || elapsed < Duration::from_millis(1300)
+                {
+                    return false;
+                }
+                check(
+                    app.engine.borrow().selected_chat_unread()
+                        && peer_requests("POST", "/chat-read").is_empty(),
+                    "loading the peer tail on the way to a search result kept its new answer unread",
+                );
+                check(
+                    app.engine.borrow().conversation(NOVA).is_some_and(|c| {
+                        c.index_of("nova-1").is_some() && c.index_of("nova-131").is_some()
+                    }),
+                    "both the early search hit and newest answer are loaded",
+                );
+                check(
+                    peer_control(
+                        "/__control/chat-read-receipt",
+                        &json!({
+                            "order_epoch":"peer","read_through_ms":42,"read_through_seq":3,
+                            "chat_cursor":{"latest":1,"read_through":1}
+                        }),
+                    )
+                    .is_ok(),
+                    "prepare the peer receipt",
+                );
+                app.focus_transcript();
+                true
+            }),
+        ),
+        (
+            "keyboard end on peer",
+            Box::new(|app, _, _| {
+                if !app.active_report().transcript_focused {
+                    return false;
+                }
+                headless::press(Key::End);
+                true
+            }),
+        ),
+        (
+            "only the peer was read",
+            Box::new(|app, _, _| {
+                let receipts = peer_requests("POST", "/chat-read");
+                if receipts.is_empty() || app.engine.borrow().selected_chat_unread() {
+                    return false;
+                }
+                check(
+                    receipts.len() == 1
+                        && receipts[0]["body"]
+                            == json!({"session":"nova","agent_id":"p-nova","if_latest":1})
+                        && posts("/chat-read").is_empty(),
+                    "End acknowledged just the peer's displayed reply",
+                );
+                check(peer_control("/__control/event",&json!({
+                "type":"user-notification","event":"needs_you","session":"mike",
+                "agent_id":"replacement","notification_id":"archived-request","decision_id":"archived-request",
+                "alert":true,"unread":false,"response_type":"approval","revision":1,
+                "preview":"Archive lookup","order_epoch":"peer","event_at_ms":43,"event_seq":4
+            })).is_ok(), "the peer posts a decision before archiving");
+                true
+            }),
+        ),
+        (
+            "archive from another device",
+            Box::new(|_, _, _| {
+                let Some(log) = std::env::var_os("CLARP_TEST_NOTIFY_LOG") else {
+                    return false;
+                };
+                if !std::fs::read_to_string(log)
+                    .unwrap_or_default()
+                    .lines()
+                    .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                    .any(|row| row["session"] == MIKE && row["body"] == "Archive lookup")
+                {
+                    return false;
+                }
+                check(
+                    peer_control(
+                        "/__control/agent",
+                        &json!({"session":"mike","set":{"archived_at":1700000000}}),
+                    )
+                    .is_ok(),
+                    "another device archives Mike while his question is visible",
+                );
+                true
+            }),
+        ),
+        (
+            "peer archive click",
+            Box::new(|app, _, _| {
+                if app.engine.borrow().roster().find(MIKE).is_some() {
+                    return false;
+                }
+                check(
+                    peer_requests("GET", "/agents/archived").is_empty(),
+                    "the archive page has never opened",
+                );
+                crate::platform::desktop::act_on(
+                    MIKE,
+                    "",
+                    "archived-request",
+                    "approval",
+                    "default",
+                );
+                true
+            }),
+        ),
+        (
+            "verified archived route",
+            Box::new(|app, _, _| {
+                if app.engine.borrow().selected_session() != MIKE
+                    || peer_requests("GET", "/agents/mike").is_empty()
+                {
+                    return false;
+                }
+                check(
+                    app.engine.borrow().notification_target_matches(
+                        MIKE,
+                        "fake-host-2",
+                        "replacement",
+                    ) && app.engine.borrow().roster().find(MIKE).is_none(),
+                    "Open verified the actual archived peer without restoring its active row",
+                );
+                check(
+                    peer_requests("POST", "/chat-read").len() == 1
+                        && posts("/chat-read").is_empty(),
+                    "opening the archived question left both read positions alone",
                 );
                 true
             }),

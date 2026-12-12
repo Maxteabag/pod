@@ -342,14 +342,17 @@ impl App {
         let (live, history, projection, reasons, errors) = {
             let engine = self.engine.borrow();
             let log = engine.conversation(&pane.session);
-            if let Some(agent) = engine.roster().find(&pane.session) {
-                pane.presented_agent.clone_from(&agent.agent_id);
-            } else {
-                pane.presented_agent.clear();
-            }
-            let conversation = log.map_or("", |c| c.conversation_id());
-            if pane.presented_conversation != conversation {
-                conversation.clone_into(&mut pane.presented_conversation);
+            let identity = engine.transcript_identity(&pane.session);
+            if identity != pane.presented_identity() {
+                // Cached cells can include cards and labels attached to
+                // the old owner's message ids, even with identical text.
+                pane.rows.clear();
+                pane.cards.clear();
+                pane.slots.clear();
+                pane.presented_with = None;
+                pane.book.clear();
+                pane.presented_chat = identity
+                    .map(|(host, agent, id)| (host.to_owned(), agent.to_owned(), id.to_owned()));
             }
             let rows = log.map_or(&[][..], |c| c.rows());
             // Failed turns the Host explains (`turn_error_explained`): one

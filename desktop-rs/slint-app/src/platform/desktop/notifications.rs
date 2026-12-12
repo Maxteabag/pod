@@ -64,7 +64,7 @@ thread_local! {
     static SHOWN: RefCell<Vec<Shown>> = const { RefCell::new(Vec::new()) };
     // A system daemon may dismiss a notification as soon as it reports
     // a click. Retain that exact action until the in-flight check returns.
-    static VERIFYING: RefCell<Vec<(Shown, String, u64)>> = const { RefCell::new(Vec::new()) };
+    static VERIFYING: RefCell<Vec<(Shown, String, clarp_engine::ClickState)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The window has the keyboard: a popup about the chat on screen is not
@@ -317,25 +317,36 @@ pub fn act_on(session: &str, message_id: &str, decision_id: &str, response_type:
 
 /// A button cannot outlive a failed check or move to another Host.
 /// The daemon's numerical id may have been reassigned while we waited.
-fn dispatch_click(popup: Shown, key: &str, waiting: Option<u64>) {
+fn dispatch_click(popup: Shown, key: &str, waiting: Option<clarp_engine::ClickState>) {
+    use clarp_engine::ClickState;
     let Some(app) = crate::app() else { return };
     if key != "settings" {
-        let engine = app.engine.borrow();
-        if let Some(probe) = engine.notification_check(&popup.session, &popup.host)
-            && waiting.is_none_or(|generation| generation == probe)
+        if waiting.is_none()
+            && VERIFYING.with(|pending| {
+                pending
+                    .borrow()
+                    .iter()
+                    .any(|(other, action, _)| *other == popup && action == key)
+            })
         {
+            return;
+        }
+        let state = app.engine.borrow_mut().check_notification_click(
+            &popup.session,
+            &popup.host,
+            &popup.agent_id,
+            waiting,
+        );
+        if matches!(
+            state,
+            ClickState::CheckingHost(_) | ClickState::CheckingOwner(_, _)
+        ) {
             VERIFYING.with(|pending| {
-                let mut pending = pending.borrow_mut();
-                if !pending.iter().any(|(other, action, _)| *other == popup && action == key) {
-                    pending.push((popup, key.to_owned(), probe));
-                }
+                pending.borrow_mut().push((popup, key.to_owned(), state));
             });
             return;
         }
-        let valid = engine.notification_target_matches(&popup.session, &popup.host, &popup.agent_id)
-            && waiting.is_none_or(|generation| engine.notification_check_finished(&popup.session, generation));
-        drop(engine);
-        if !valid {
+        if state == ClickState::Rejected {
             perform(Action::Show);
             app.engine.borrow_mut().report_error(&clarp_core::tr!(
                 "Pod could not verify this chat. Open the chat and try again."
@@ -358,8 +369,8 @@ fn dispatch_click(popup: Shown, key: &str, waiting: Option<u64>) {
 /// other user-visible changes. A synchronous action can pump recursively.
 pub fn resume_notification_clicks() {
     let pending = VERIFYING.with(|pending| std::mem::take(&mut *pending.borrow_mut()));
-    for (popup, key, generation) in pending {
-        dispatch_click(popup, &key, Some(generation));
+    for (popup, key, state) in pending {
+        dispatch_click(popup, &key, Some(state));
     }
 }
 

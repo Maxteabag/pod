@@ -196,16 +196,8 @@ impl App {
         if !pane.view.shown || pane.session != session {
             return false;
         }
-        let engine = self.engine.borrow();
-        engine
-            .roster()
-            .find(session)
-            .or_else(|| engine.archived().find(session))
-            .is_some_and(|agent| {
-                agent.agent_id == pane.presented_agent
-                    && (agent.conversation_id.is_empty()
-                        || agent.conversation_id == pane.presented_conversation)
-            })
+        pane.presented_identity().is_some()
+            && self.engine.borrow().transcript_identity(session) == pane.presented_identity()
     }
 
     pub fn active_id(&self) -> SharedString {
@@ -337,6 +329,9 @@ impl App {
         let Some(at) = pane.shown.iter().position(|s| s.0.message.id == message_id || s.3 == message_id) else { return false };
         let Some(row) = pane.messages.row_data(at) else { return false };
         pane.marked = (session.to_owned(), row.id.to_string());
+        // The old tail report no longer describes the viewport. The
+        // transcript reports a fresh follow state after positioning.
+        pane.report.follows = false;
         pane.reveal_request += 1;
         pane.reveal_index = at as i32;
         let view = self.pane_view(pane);

@@ -151,6 +151,16 @@ clears carry no chat cursor.
   without one. Keep using the separate process-scoped order below for popup
   dismissal, including on older Hosts.
 
+On desktop, a notification click on a Host offering both
+`notification_action_target` and `agent_row` checks the named agent on the
+original Host. This works for an archived chat even before the Archive list
+has loaded. A deleted agent, a different owner or a new connection during
+the lookup cancels the action. A cached archive page alone cannot authorize
+it. When the roster and log arrive in opposite orders, the client waits
+for the matching transcript before suppressing alerts or marking replies
+read. The temporary view of the latest messages while paging back to a
+search result also leaves them unread.
+
 ## Notifications per event (contract 227)
 
 The Rust Host lets the owner choose what notifies them, event by event and per

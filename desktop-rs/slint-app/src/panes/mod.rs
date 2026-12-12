@@ -135,6 +135,7 @@ const NARRATED_ROWS: usize = 40;
 pub(crate) struct StashedChat {
     rows: RowCache,
     heights: crate::scroll_book::SavedHeights,
+    identity: Option<(String, String, String)>,
 }
 
 pub struct PaneState {
@@ -142,8 +143,7 @@ pub struct PaneState {
     pub session: String,
     // A roster can already name the replacement while this pane still
     // contains rows for the original agent.
-    presented_agent: String,
-    presented_conversation: String,
+    presented_chat: Option<(String, String, String)>,
     pub messages: Rc<VecModel<MessageRow>>,
     shown: Vec<Shown>,
     /// Built rows reused while their source is unchanged.
@@ -211,6 +211,12 @@ pub struct PaneState {
 }
 
 impl PaneState {
+    fn presented_identity(&self) -> Option<(&str, &str, &str)> {
+        self.presented_chat
+            .as_ref()
+            .map(|(host, agent, log)| (host.as_str(), agent.as_str(), log.as_str()))
+    }
+
     pub fn is_shown(&self) -> bool {
         self.view.shown
     }
@@ -221,8 +227,7 @@ impl PaneState {
         Self {
             id: id.to_owned(),
             session: String::new(),
-            presented_agent: String::new(),
-            presented_conversation: String::new(),
+            presented_chat: None,
             view: PaneView {
                 id: id.into(),
                 messages: ModelRc::from(messages.clone()),

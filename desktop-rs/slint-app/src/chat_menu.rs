@@ -112,12 +112,14 @@ pub fn open(app: &App, window: &AppWindow, pane_id: &str) {
         return;
     }
     fill(app, window, &session);
+    menu.set_snooze_target(crate::triage::menu_target(&app.engine.borrow(), &session).into());
     menu.set_submenu(SharedString::new());
     menu.set_open(pane_id.into());
 }
 
 pub fn close(window: &AppWindow) {
     let menu = window.global::<ChatMenu>();
+    menu.set_snooze_target(SharedString::new());
     menu.set_open(SharedString::new());
     menu.set_submenu(SharedString::new());
 }
@@ -128,8 +130,9 @@ pub fn close(window: &AppWindow) {
 pub fn pick(app: &App, window: &AppWindow, submenu: &str, value: &str) {
     let session = app.session_of(&window.global::<ChatMenu>().get_open());
     if submenu == "snooze" {
+        let target = window.global::<ChatMenu>().get_snooze_target();
         close(window);
-        crate::triage::set(app, &session, value);
+        crate::triage::pick_snooze(app, &session, value, &target);
         return;
     }
     if !session.is_empty() {
