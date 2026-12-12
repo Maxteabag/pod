@@ -25,7 +25,7 @@ impl Host {
         std::fs::create_dir_all(&dir).unwrap();
         let (port, log) = (dir.join("port"), dir.join("host.log"));
         let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fake_host.py");
-        let child = Command::new("/usr/bin/python3")
+        let child = Command::new(if cfg!(windows) { "python" } else { "/usr/bin/python3" })
             .args([script, "--port-file", port.to_str().unwrap(), "--log", log.to_str().unwrap()])
             .spawn()
             .expect("fake host starts");
@@ -450,7 +450,9 @@ fn a_host_without_prompt_history_leaves_it_out_and_a_real_failure_is_said_once()
     assert_eq!(d.engine.profile_error(), "");
     // The next answer brings it back.
     d.engine.load_agent_profile("rachel");
-    d.until("prompts", |e| !e.profile_prompts_loading() && !e.profile_prompts().is_empty());
+    // Each refresh issues both reads. If the prompts arrive first, the
+    // previous plan request could consume the next refresh's one-shot 500.
+    d.until("prompts and plan", |e| !e.profile_loading() && !e.profile_prompts_loading() && !e.profile_prompts().is_empty());
     assert!(d.engine.profile_prompts_offered());
     // A plan that fails for real is said in plain words, once.
     host.control("fail", json!({"path": "/task-plan", "status": 500}));
