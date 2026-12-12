@@ -360,7 +360,7 @@ impl Fleet {
         };
         let already = self.focus.as_deref() == Some(record.agent_id.as_str());
         if announce {
-            self.read_receipt(&record, wire::focus(&record), true)?;
+            self.read_receipt(&record, wire::focus(&record), true, None)?;
         } else if !already {
             self.store
                 .put(SETTINGS, FOCUS, record.agent_id.as_bytes())

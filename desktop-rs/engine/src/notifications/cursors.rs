@@ -41,6 +41,7 @@ impl Cursor {
         if latest == self.latest {
             if let Some(id) = row
                 .get("source_message_id")
+                .or_else(|| row.get("chat_cursor_message_id"))
                 .and_then(Value::as_str)
                 .filter(|id| !id.is_empty())
             {
@@ -71,8 +72,10 @@ impl Cursor {
         {
             return false;
         }
-        if !self.message.is_empty() && conversation.index_of(&self.message).is_some() {
-            return true;
+        // The fleet can publish a cursor just before the actor publishes
+        // its new transcript head. A known source wins over that older head.
+        if !self.message.is_empty() {
+            return conversation.index_of(&self.message).is_some();
         }
         self.revision > 0
             && self.revision <= conversation.latest_revision()
@@ -263,7 +266,7 @@ impl Engine {
         }
         on_peer!(self.peer_mut(session), |engine, local| engine
             .read_visible_chat(local));
-        if !self.has_chat_cursors() || !self.connected() {
+        if !self.has_chat_cursors() || !self.connected() || self.catching_up.contains(session) {
             return;
         }
         let Some(agent) = self.roster.find(session).filter(|r| !r.quiet) else {

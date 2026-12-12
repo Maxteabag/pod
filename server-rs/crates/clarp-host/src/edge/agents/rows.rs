@@ -202,6 +202,7 @@ pub(crate) fn agent_row_typed(
         muted: keep_bool(record.muted),
         snoozed_until: record.active_snoozed_until(at.now_ms),
         chat_cursor: directory.cursors.get(&record.agent_id).map(|row| row.cursor),
+        chat_cursor_message_id: directory.cursors.get(&record.agent_id).and_then(|row| row.source()),
         quiet: keep_bool(record.is_quiet()),
         archived_at: record.archived_at_ms,
         archived_by: record.archived_by.clone(),

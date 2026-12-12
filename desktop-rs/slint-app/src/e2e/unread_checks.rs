@@ -111,7 +111,7 @@ pub(super) fn unread_check(out: String) {
                 }
                 for setting in ["fontsize=22", "chromesize=130"] {
                     check(
-                        crate::commands::run(app, window, &format!("pref-set:{setting}")),
+                        crate::commands::run(&app_now(), window, &format!("pref-set:{setting}")),
                         setting,
                     );
                 }

@@ -206,6 +206,9 @@ impl TryFrom<CursorFields> for ChatCursor {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Read {
     pub order: Order,
+    /// A read can refer to the last reply before a Host restart.
+    #[serde(default)]
+    pub order_epoch: String,
     pub session: String,
     #[serde(default)]
     pub agent_id: String,

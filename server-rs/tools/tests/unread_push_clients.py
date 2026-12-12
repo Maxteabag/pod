@@ -102,7 +102,9 @@ def paired_engine(binary, host, relay, target, keys):
 
             receive("snapshot", json.dumps([host.port, keys[0], session]))
             assert_cursor(phone.row(session), 1, 0)
-            receive("opened", "open")
+            receive("loaded", "open")
+            assert_cursor(phone.row(session), 1, 0)
+            receive("opened", "show")
             assert_cursor(phone.row(session), 1, 1)
             later = tablet.notice(stream, session, "during-engine")
             receive("scrolled-up", later["source_message_id"])

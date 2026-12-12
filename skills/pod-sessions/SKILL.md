@@ -31,6 +31,9 @@ On Hosts advertising `chat_read_cursor` (contract 247), an agent row may have
 number of unread notices in that chat. Compare only within the same Host
 and agent ID. A muted chat, a snoozed chat or a helper gets no new marks.
 A missing cursor gives no count. Never infer it from `busy` or the preview.
+When present, `chat_cursor_message_id` identifies the unread reply to display.
+Use `POST /select` with `session` and `read: false` to focus without marking
+a chat read on a Host with this feature. Earlier Hosts read on selection.
 
 Only mark a chat read at the user's request. With full access, use
 `POST /chat-read` with the observed `session`, `agent_id` and `if_latest`
