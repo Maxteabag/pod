@@ -437,8 +437,11 @@ impl Engine {
         if self.lifecycle_snapshot(object) {
             return;
         }
-        let selected_known =
-            self.roster.find(&self.selected).is_some() || self.selected.starts_with("pair:") || self.reads_peer_session(&self.selected);
+        self.prune_notification_routes();
+        let selected_known = self.roster.find(&self.selected).is_some()
+            || self.verified_route(&self.selected).is_some()
+            || self.selected.starts_with("pair:")
+            || self.reads_peer_session(&self.selected);
         if (self.selected.is_empty() || !selected_known) && !self.peer {
             // A restored layout reopens its active chat when it still exists.
             let restored = std::mem::take(&mut self.restored_session);
@@ -466,7 +469,7 @@ impl Engine {
             .filter_map(|(session, conversation)| {
                 let agent = self.roster.find(session)?;
                 if !conversation.conversation_id().is_empty()
-                    && !agent.conversation_id.is_empty()
+                    && (!agent.conversation_id.is_empty() || self.has_chat_cursors())
                     && conversation.conversation_id() != agent.conversation_id
                 {
                     Some((session.clone(), true))

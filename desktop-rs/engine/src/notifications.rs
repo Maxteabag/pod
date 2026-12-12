@@ -22,6 +22,8 @@ mod cursors;
 mod reconnect;
 mod pending;
 mod decisions;
+mod routes;
+pub use routes::ClickState;
 
 const SETTINGS_TAG: &str = "notification-settings";
 const UNDO_TAG: &str = "notify-undo:";
@@ -69,6 +71,7 @@ fn split_owner(mut row: Value, legacy_len: usize) -> Option<(String, Value)> {
 #[derive(Default)]
 pub(crate) struct Notifications {
     cursors: cursors::Book,
+    routes: routes::Routes,
     generation: u64,
     refresh: Option<u64>,
     probing: bool,
@@ -101,6 +104,9 @@ pub(crate) struct Notifications {
     /// Answers sent from a popup, by decision id: the answer's words, and
     /// the revision Undo names once the Host has held it.
     answers: std::collections::HashMap<String, (String, Option<i64>)>,
+    /// A successful answer can beat the new stream's Host verification.
+    /// Keep only its revision and the original Host deadline.
+    pending_undo: HashMap<String, (i64, i64)>,
 }
 
 /// One desktop popup: who, what, and what its buttons do.
@@ -341,19 +347,55 @@ impl Engine {
     /// chat's popup says what was answered and offers Undo. Looks only:
     /// Updates handles the reply too.
     pub(crate) fn notification_answer_json(&mut self, tag: &str, object: &Object) {
-        let Some(decision_id) = Self::answered_decision(tag) else { return };
-        let Some((words, _)) = self.notifications.answers.get(decision_id).cloned() else { return };
-        let decision = object.get("artifact").and_then(|a| a.get("decision")).and_then(Value::as_object);
+        let Some(decision_id) = Self::answered_decision(tag) else {
+            return;
+        };
+        if !self.notifications.answers.contains_key(decision_id) {
+            return;
+        }
+        let decision = object
+            .get("artifact")
+            .and_then(|a| a.get("decision"))
+            .and_then(Value::as_object);
         let held = decision.filter(|d| d.get("undoable").and_then(Value::as_bool) == Some(true));
-        let (Some(held), Some(question)) = (held, self.question(decision_id)) else {
+        let Some(held) = held.filter(|d| {
+            d.get("decision_id")
+                .and_then(Value::as_str)
+                .is_none_or(|id| id == decision_id)
+        }) else {
             self.notifications.answers.remove(decision_id);
             return;
         };
-        if !self.can_redisplay(&question) {
+        let revision = json::integer(held, "revision");
+        let until = held.get("undo_until").and_then(Value::as_i64);
+        if self.notification_features_stale() {
+            if let Some(until) = until {
+                self.notifications
+                    .pending_undo
+                    .insert(decision_id.into(), (revision, until));
+            } else {
+                self.notifications.answers.remove(decision_id);
+            }
+            return;
+        }
+        self.offer_undo(decision_id, revision, until);
+    }
+
+    fn offer_undo(&mut self, decision_id: &str, revision: i64, until: Option<i64>) {
+        let Some((words, _)) = self.notifications.answers.get(decision_id).cloned() else {
+            return;
+        };
+        let Some(question) = self.question(decision_id) else {
+            self.notifications.answers.remove(decision_id);
+            return;
+        };
+        let now = chrono::Utc::now()
+            .timestamp_millis()
+            .saturating_add(self.host_clock_offset_ms(&question.session));
+        if revision <= 0 || until.is_some_and(|end| end <= now) || !self.can_redisplay(&question) {
             self.notifications.answers.remove(decision_id);
             return;
         }
-        let revision = json::integer(held, "revision");
         self.notifications.answers.insert(decision_id.to_owned(), (words.clone(), Some(revision)));
         let mut notification = question.notification.clone();
         notification.event = ANSWERED.into();
@@ -512,6 +554,13 @@ impl Engine {
             self.invalidate_notification_features();
         }
         self.resume_notifications(None);
+        if !self.notification_features_stale() {
+            for (decision, (revision, until)) in
+                std::mem::take(&mut self.notifications.pending_undo)
+            {
+                self.offer_undo(&decision, revision, Some(until));
+            }
+        }
         if !self.notification_features_stale()
             && let Some((session, explicit)) = self.notifications.cursors.pending_selection.take()
             && session == self.selected
@@ -548,11 +597,13 @@ impl Engine {
             return;
         }
         self.notifications.storage_host = self.server_id.clone();
+        self.notifications.routes.reset();
         self.notifications.boundaries.clear();
         self.notifications.last_question.clear();
         self.notifications.questions.clear();
         self.notifications.failures.clear();
         self.notifications.answers.clear();
+        self.notifications.pending_undo.clear();
         self.notifications.cursors.clear();
         self.notifications.recent = Recent::default();
         self.notifications.decisions = decisions::Notices::default();
@@ -667,6 +718,10 @@ impl Engine {
 
     /// Replies for the notification routes; true when it was one.
     pub(crate) fn notifications_json(&mut self, tag: &str, object: &Object) -> bool {
+        if let Some(suffix) = tag.strip_prefix(routes::TAG) {
+            self.finish_owner_lookup(suffix, Some(object));
+            return true;
+        }
         if let Some(generation) = tag.strip_prefix(reconnect::TAG) {
             self.accept_notification_features(generation, object);
             return true;
@@ -703,6 +758,10 @@ impl Engine {
     }
 
     pub(crate) fn notifications_failure(&mut self, tag: &str, detail: &str, status: u16) -> bool {
+        if let Some(suffix) = tag.strip_prefix(routes::TAG) {
+            self.finish_owner_lookup(suffix, None);
+            return true;
+        }
         if let Some(generation) = tag.strip_prefix(reconnect::TAG) {
             self.failed_notification_features(generation);
             return true;
@@ -1062,14 +1121,9 @@ impl Engine {
         let selected = selected
             && (!self.has_chat_cursors()
                 || incoming.agent_id.is_empty()
-                || self.roster.find(&session).is_some_and(|agent| {
-                    agent.agent_id == incoming.agent_id
-                        && (agent.conversation_id.is_empty()
-                            || self
-                                .conversations
-                                .get(&session)
-                                .is_some_and(|log| log.conversation_id() == agent.conversation_id))
-                }));
+                || self
+                    .transcript_identity(&session)
+                    .is_some_and(|(_, owner, _)| owner == incoming.agent_id));
         let popup = Popup {
             title,
             body,

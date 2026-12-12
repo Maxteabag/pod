@@ -242,7 +242,10 @@ impl Engine {
             // i18n: chat title of a conversation between agents that has no title of its own
             return if title.is_empty() { clarp_core::tr!("Agent conversation") } else { title };
         }
-        self.roster.find(session).map_or_else(|| session.to_owned(), |a| display_name(a).to_owned())
+        self.roster
+            .find(session)
+            .or_else(|| self.verified_route(session))
+            .map_or_else(|| session.to_owned(), |a| display_name(a).to_owned())
     }
     pub fn selected_session(&self) -> &str {
         &self.selected
