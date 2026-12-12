@@ -78,8 +78,9 @@ state when blocks move.
 **Save as Type** asks for an ID and display name. **Share with Org**
 appears for a saved type when the publishing Host reports an Org
 connection. Sharing sends an empty request body to the Host for that type.
-Only an explicit interaction dispatches an action. Stream events and
-intervals reload the current bound artifact with a GET.
+Only an explicit interaction dispatches an action. Stream events reload the
+current bound artifact with a GET. A refresh interval uses POST to run a
+local generator when present. Other refreshes read the current snapshot.
 
 The `native-ui` headless check uses the fake Host, drives the Slint
 controls, inspects outgoing requests and captures the chat, canvas, table,
