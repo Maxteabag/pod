@@ -27,6 +27,7 @@ pub mod blocks;
 mod composer;
 mod connection;
 mod chat_view;
+pub mod chat_history;
 mod coordination;
 mod dashboards;
 pub mod lanes;
@@ -457,6 +458,7 @@ pub struct Engine {
     transits: transit::Transits,
     chat_view: chat_view::ChatView,
     branches: branches::Branches,
+    history: chat_history::History,
     /// One agent's change patched or read alone (issue 841).
     roster_rows: roster_rows::RosterRows,
     transcript_cache: Option<clarp_core::transcript_cache::TranscriptCache>,
@@ -671,6 +673,7 @@ impl Engine {
             transits: transit::Transits::default(),
             chat_view: chat_view::ChatView::default(),
             branches: branches::Branches::default(),
+            history: chat_history::History::default(),
             roster_rows: roster_rows::RosterRows::default(),
             transcript_cache: config.transcript_cache.clone().map(clarp_core::transcript_cache::TranscriptCache::new),
             cache_save_due: HashSet::new(),

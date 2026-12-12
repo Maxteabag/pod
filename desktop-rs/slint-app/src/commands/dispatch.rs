@@ -92,6 +92,17 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         }
         // C in the chat (#702): the other view, as the chat's own choice;
         // nothing on a Host without the views.
+        "fork-message" => {
+            if !app.engine.borrow().branches_offered(&app.active_session()) { return false; }
+            let cursor = crate::vim_view::cursor();
+            let id = if cursor.is_empty() { app.marked_row() } else { cursor };
+            window.global::<crate::ChatMenu>().invoke_fork_from(app.active_id(), id.into());
+        }
+        "saved-chats" => {
+            if !app.engine.borrow().history_offered(&app.active_session()) { return false; }
+            window.global::<crate::ChatMenu>().invoke_open_history(app.active_id());
+        }
+        "copy-brief" => window.invoke_brief_copy(),
         "chat-view" => {
             let session = app.active_session();
             if !app.engine.borrow_mut().toggle_chat_view(&session) {
@@ -124,7 +135,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         // The chat's "⋯" menu: Esc steps out of a submenu, then closes it.
         "escape" if !window.global::<crate::ChatMenu>().get_open().is_empty() => {
             let menu = window.global::<crate::ChatMenu>();
-            if menu.get_submenu().is_empty() {
+            if menu.get_submenu().is_empty() || menu.get_submenu() == "history" {
                 crate::chat_menu::close(window);
             } else {
                 menu.set_submenu(slint::SharedString::new());
@@ -312,7 +323,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             }
         }
         // The sidebar's views (minimal UI hides their chips and switches).
-        "list-all" | "list-unread" | "list-working" | "list-needs-you" | "list-done" | "list-snoozed" => {
+        "list-all" | "list-unread" | "list-working" | "list-watch" | "list-needs-you" | "list-done" | "list-snoozed" => {
             window.invoke_show_pairs(false);
             window.invoke_show_archive(false);
             window.invoke_choose_scope(action.trim_start_matches("list-").into());

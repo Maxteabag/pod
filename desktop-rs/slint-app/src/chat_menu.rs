@@ -190,6 +190,31 @@ pub fn wire(window: &AppWindow) {
             }
         }
     });
+    menu.on_open_history(|pane| {
+        if let (Some(app),Some(window))=(crate::app(), crate::window()) {
+            let session=app.session_of(&pane);
+            if !app.engine.borrow().history_offered(&session) { return; }
+            let menu=window.global::<ChatMenu>();
+            app.engine.borrow_mut().read_saved_chats(&session);
+            menu.set_history_owner(session.into());
+            menu.set_submenu("history".into());
+            menu.set_open(pane);
+            crate::pump_now(&app);
+        }
+    });
+    menu.on_switch_history(|pane, choice| {
+        if let (Some(app),Some(window))=(crate::app(),crate::window()) {
+            let menu=window.global::<ChatMenu>();
+            let session=app.session_of(&pane);
+            if menu.get_open()!=pane || menu.get_history_owner()!=session.as_str() || menu.get_submenu()!="history" { return; }
+            if !app.engine.borrow_mut().switch_chat(&session, &choice) {
+                close(&window);
+                // i18n: cannot switch a busy or changed chat from history
+                app.engine.borrow_mut().report_error(&tr!("This chat is busy or changed. Reopen saved chats when it is idle."));
+            }
+            crate::pump_now(&app);
+        }
+    });
     menu.on_toggle_detail(|pane| {
         if let Some(app) = crate::app() {
             let session = app.session_of(&pane);

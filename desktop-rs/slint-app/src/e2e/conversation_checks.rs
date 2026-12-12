@@ -752,3 +752,43 @@ pub fn branch_check(out: String) {
     ];
     run_stages(stages);
 }
+
+/// Large roster fixture. Routine output remains readable even when a
+/// decision and a stall belong to otherwise folded helpers.
+pub fn fleet_check(out: String) {
+    let (first, second) = (out.clone(), out);
+    let stages: Vec<Stage> = vec![
+        ("load fleet", Box::new(|app, _, _| {
+            if app.engine.borrow().roster().len() != 1500 {return false}
+            check(control("/__control/activity",&json!({"working":50,"jobs":12})).is_ok(),"set 50 working agents");
+            check(control("/__control/attention",&json!({"items":[{"decision_id":"ask","session":"agent-4",
+                "title":"Choose a duration","question":"One day or one week?","status":"pending"}]})).is_ok(),"one decision card");
+            check(control("/__control/agent",&json!({"session":"agent-8","set":{"backend_quota":{"state":"near"}}})).is_ok(),"one low quota");
+            check(control("/__control/agent",&json!({"session":"agent-2","set":{"stalled_since":10,"stalled_action":"stop"}})).is_ok(),"one stalled worker");
+            true
+        })),
+        ("live brief",Box::new(move |app,window,elapsed| {
+            if window.get_brief_decisions()!=1 || window.get_brief_watch()!=2 || elapsed<Duration::from_millis(600) {return false}
+            check(app.engine.borrow().roster().agents().iter().filter(|a| a.busy).count()==50,"50 active in 1,500");
+            check(press("front-desk-focus") && window.get_brief_quiet(),"enable decision popups only");
+            shot(&first,"fleet-overview");
+            check(press("front-desk-watch"),"open operational issues");
+            true
+        })),
+        ("worker identity",Box::new(move |_,window,elapsed| {
+            if window.get_chats().row_count()!=2 || elapsed<Duration::from_millis(400) {return false}
+            let sessions:Vec<_>=window.get_chats().iter().map(|a| a.session.to_string()).collect();
+            check(sessions.iter().any(|s|s=="agent-8") && sessions.iter().any(|s|s=="agent-2"),"watch includes the finished helper with low quota");
+            shot(&second,"fleet-watch");
+            check(press("front-desk-copy"),"copy status without sending");
+            true
+        })),
+        ("copied",Box::new(|_,_,_| {
+            let Some(text)=std::env::var_os("CLARP_TEST_CLIPBOARD").and_then(|p|std::fs::read_to_string(p).ok()) else{return false};
+            check(text.contains("agent-4") && text.contains("agent-8") && text.contains("agent-2"),"brief names decision owner and both workers");
+            check(posts("/send").is_empty(),"no prompts to check status");
+            true
+        })),
+    ];
+    run_stages(stages);
+}

@@ -80,3 +80,36 @@ fn conversation_branch_requires_a_committed_chat_row() {
         assert!(!can(bad), "{field}");
     }
 }
+
+#[test]
+fn lineage_index_follows_patch_rotation_removal_and_ambiguous_ids() {
+    let origin = json!({"session":"origin","agent_id":"a","conversation_id":"source"});
+    let child = json!({"session":"child","agent_id":"b","conversation_id":"branch",
+        "branch_from":{"agent_id":"a","conversation_id":"source","message_id":"m"}});
+    let duplicate = json!({"session":"alias","agent_id":"a","conversation_id":"source"});
+    for batch in [false, true] {
+        let mut roster = Roster::new();
+        if batch {
+            roster.suppress_ops();
+        }
+        for (agents, count) in [
+            (json!([origin, child]), 1),
+            (json!([origin, child, duplicate]), 0),
+            (json!([origin, child]), 1),
+            (json!([child]), 0),
+            (json!([child, origin]), 1),
+        ] {
+            roster.apply_snapshot(json!({"agents":agents}).as_object().unwrap());
+            assert_eq!(roster.branch_links("child").len(), count);
+        }
+        roster.patch_row(
+            "origin",
+            json!({"conversation_id":"new"}).as_object().unwrap(),
+        );
+        assert!(roster.branch_links("child").is_empty());
+        roster.replace_row(origin.as_object().unwrap());
+        assert_eq!(roster.branch_links("child").len(), 1);
+        roster.patch_row("child", json!({"branch_from":null}).as_object().unwrap());
+        assert!(roster.branch_links("origin").is_empty());
+    }
+}

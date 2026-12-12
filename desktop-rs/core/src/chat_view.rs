@@ -41,8 +41,8 @@ pub const CLEAN_KEY: &str = "conversation/cleanChat";
 
 pub const TITLE: &str = "Chat view";
 pub const CLEAN_TITLE: &str = TITLE;
-pub const SESSION_DETAIL: &str = "Session shows tool activity and agent messages in this chat.";
-pub const CONVERSATION_DETAIL: &str = "Conversation shows replies and progress. Expand a reply to see the work.";
+pub const SESSION_DETAIL: &str = "Session shows tools and agent messages in this chat. Automatic forks are off.";
+pub const CONVERSATION_DETAIL: &str = "Conversation shows replies and progress. When enabled, a busy agent can answer through a temporary fork.";
 pub const SETTING_DETAIL: &str = "Choose how much of the same chat to show. Switching views keeps the agent and history.";
 pub const CLEAN_DETAIL: &str = SETTING_DETAIL;
 pub const SHOW_WORK: &str = "Show work";
@@ -109,12 +109,12 @@ pub fn clean_title() -> String {
 
 pub fn session_detail() -> String {
     // i18n: Settings > Chats > Chat view, 1-line description of Session mode
-    tr!("Session shows tool activity and agent messages in this chat.")
+    tr!("Session shows tools and agent messages in this chat. Automatic forks are off.")
 }
 
 pub fn conversation_detail() -> String {
     // i18n: Settings > Chats > Chat view, 1-line description of Conversation mode
-    tr!("Conversation shows replies and progress. Expand a reply to see the work.")
+    tr!("Conversation shows replies and progress. When enabled, a busy agent can answer through a temporary fork.")
 }
 
 pub fn clean_detail() -> String {

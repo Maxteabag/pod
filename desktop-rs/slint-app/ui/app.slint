@@ -106,6 +106,12 @@ export component AppWindow inherits Window {
     in property <[ChatRow]> archived;
     in property <int> archived-count;
     in property <int> unread-rooms;
+    in-out property <bool> brief-copied;
+    Timer {
+        interval: 1.5s;
+        running: root.brief-copied;
+        triggered => { root.brief-copied = false; }
+    }
     in property <string> brief-line;
     in property <int> brief-watch;
     in property <int> brief-decisions;
@@ -335,6 +341,18 @@ export component AppWindow inherits Window {
         height: root.height;
         focus-on-click: false;
         capture-key-pressed(event) => {
+            if (ChatMenu.open != "" && ChatMenu.submenu == "history") {
+                if (event.text == Key.Escape) {
+                    ChatMenu.open = "";
+                    ChatMenu.submenu = "";
+                } else if (event.text == Key.UpArrow || event.text == Key.DownArrow ||
+                           (event.text == Key.Return && !event.repeat)) {
+                    ChatMenu.history-key = event.text;
+                    ChatMenu.history-press += 1;
+                }
+                // A key while the picker is above the composer never sends a draft.
+                return accept;
+            }
             if (event.text == Key.Control || event.text == Key.ControlR) { Look.ctrl-held = true; }
             if (root.shortcut(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, event.repeat)) {
                 return accept;
@@ -391,6 +409,7 @@ export component AppWindow inherits Window {
                 archived: root.archived;
                 archived-count: root.archived-count;
                 unread-rooms: root.unread-rooms;
+                brief-copied: root.brief-copied;
                 brief-line: root.brief-line;
                 brief-watch: root.brief-watch;
                 brief-decisions: root.brief-decisions;

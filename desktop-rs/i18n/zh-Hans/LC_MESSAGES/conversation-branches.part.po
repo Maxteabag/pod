@@ -1,0 +1,219 @@
+#. conversations for this agent, with its name
+msgid "Chats with {}"
+msgstr "与 {} 的聊天"
+
+#. what switching saved chats does
+msgid "Choose a previous conversation or start fresh with this agent."
+msgstr "选择过去的对话，或与此智能体重新开始。"
+
+#. Settings > Chats > Chat view, 1-line summary in Ctrl+K search
+msgid "Choose how much of the same chat to show. Switching views keeps the agent and history."
+msgstr "选择同一聊天的详细程度。切换视图会保留智能体和历史记录。"
+
+#. shorter version of compare side by side
+msgid "Compare"
+msgstr "比较"
+
+#. open a related conversation in an adjacent pane
+msgid "Compare side by side"
+msgstr "并排比较"
+
+#. Settings > Chats > Chat view, 1-line description of Conversation mode
+msgid "Conversation shows replies and progress. When enabled, a busy agent can answer through a temporary fork."
+msgstr "对话视图显示回复和进度。启用后，忙碌的智能体可以通过临时分叉回复。"
+
+#. saved chat picker, the same agent now has the chosen conversation
+msgid "Conversation switched."
+msgstr "已切换对话。"
+
+#. copy a front desk summary to the clipboard
+msgid "Copy brief"
+msgstr "复制简报"
+
+#. clipboard summary leaves message text private
+msgid "Copy fleet counts, decision owners and warnings without chat text."
+msgstr "复制统计、等待决策的智能体和警告，不含聊天文本。"
+
+#. chat, after an uncertain or refused fork
+msgid "Could not confirm the fork. Check the chat list before trying again."
+msgstr "无法确认分叉。重试前请检查聊天列表。"
+
+#. copying a fleet summary to the clipboard failed
+msgid "Could not copy the brief. {}"
+msgstr "无法复制简报。{}"
+
+#. the Host did not return a matching history
+msgid "Could not load this agent’s conversations."
+msgstr "无法加载此智能体的对话。"
+
+#. active conversation excerpt in a contact's history
+msgid "Current · {}"
+msgstr "当前 · {}"
+
+#. agent needs an answer on a pending card
+msgid "Decision pending"
+msgstr "等待决策"
+
+#. decisions counted by card and messages by queued item
+msgid "Decisions {0} · Queued {1} · Offline {2}"
+msgstr "决策 {0} · 排队 {1} · 离线 {2}"
+
+#. history picker, no messages yet
+msgid "Empty conversation"
+msgstr "空对话"
+
+#. the new chat contains recent text only
+msgid "Fork created with shortened history. The original chat is unchanged."
+msgstr "已用缩短的历史创建分叉，原聊天保持不变。"
+
+#. copy this chat through a specific message
+msgid "Fork from here"
+msgstr "从这里分叉"
+
+#. a fork still holds its copy after the source was removed or changed
+msgid "Fork · Source unavailable"
+msgstr "分叉 · 来源不可用"
+
+#. branch link to an independent chat
+msgid "Fork → {}"
+msgstr "分叉 → {}"
+
+#. branch link to the original agent
+msgid "Forked from {}"
+msgstr "分叉自 {}"
+
+#. current chat's pending fork
+msgid "Forking…"
+msgstr "正在分叉…"
+
+#. heading of a copied fleet summary with a local timestamp
+msgid "Front desk · {}"
+msgstr "前台 · {}"
+
+#. expand or collapse helpers under an agent in the chat list
+msgid "Hide helpers"
+msgstr "隐藏助手"
+
+#. loading the active contact's list of conversations
+msgid "Loading conversations…"
+msgstr "正在加载对话…"
+
+#. difference between two views of the same chat
+msgid "Messages and tool activity"
+msgstr "消息和工具活动"
+
+#. history picker, number of messages followed by an excerpt
+msgid "Messages {0} · {1}"
+msgstr "消息 {0} · {1}"
+
+#. what is copied and what is shared
+msgid "New chat · recent text · same folder"
+msgstr "新聊天 · 近期文本 · 同一文件夹"
+
+#. cycle through related chats
+msgid "Next related chat"
+msgstr "下一个相关聊天"
+
+#. empty list in the saved conversations picker
+msgid "No saved conversations yet"
+msgstr "尚无已保存的对话"
+
+#. no workers are stalled or have low quota
+msgid "No stalls or quota warnings"
+msgstr "没有停滞或配额警告"
+
+#. explains why forking will not start any work
+msgid "Open an independent chat beside this one, with recent text through the selected or latest message. Files stay shared."
+msgstr "在旁边打开独立聊天，包含截至所选或最新消息的近期文本。文件保持共享。"
+
+#. local preference for desktop notifications
+msgid "Popups · Decisions only"
+msgstr "弹窗 · 仅决策"
+
+#. local preference for desktop notifications
+msgid "Popups · Follow settings"
+msgstr "弹窗 · 跟随设置"
+
+#. chat list, provider warns the limit is close
+msgid "Quota low"
+msgstr "配额不足"
+
+#. chat list, provider has no remaining quota
+msgid "Quota reached"
+msgstr "配额已用完"
+
+#. difference between two views of the same chat
+msgid "Replies and progress"
+msgstr "回复和进度"
+
+#. conversations of the same agent, separate from switching detail
+msgid "Saved chats"
+msgstr "已保存的聊天"
+
+#. Settings > Chats > Chat view, 1-line description of Session mode
+msgid "Session shows tools and agent messages in this chat. Automatic forks are off."
+msgstr "会话视图显示当前聊天的工具和智能体消息。自动分叉已关闭。"
+
+#. switches the same chat between replies and detailed work
+msgid "Show Conversation with replies"
+msgstr "显示含回复的对话"
+
+#. switches the same chat between replies and detailed work
+msgid "Show Session with tool activity"
+msgstr "显示含工具活动的会话"
+
+#. expand or collapse helpers under an agent in the chat list
+msgid "Show helpers"
+msgstr "显示助手"
+
+#. the watch filter includes helpers hidden under a parent
+msgid "Show stalls and quota warnings, including folded helpers."
+msgstr "显示停滞和配额警告，包括已折叠的助手。"
+
+#. copied brief warning
+msgid "Some information may be out of date."
+msgstr "部分信息可能已过期。"
+
+#. chat list, a turn has stopped responding
+msgid "Stalled"
+msgstr "已停滞"
+
+#. opens a confirmation before saving this chat and starting a new one
+msgid "Start a new conversation"
+msgstr "开始新对话"
+
+#. confirm switching to another conversation with this agent
+msgid "Switch conversation"
+msgstr "切换对话"
+
+#. response uncertain or busy, do not repeat a switch
+msgid "Switch unconfirmed. Reopen the list to check."
+msgstr "切换尚未确认。请重新打开列表查看。"
+
+#. the Host is saving the current chat before switching
+msgid "Switching conversations…"
+msgstr "正在切换对话…"
+
+#. cannot switch a busy or changed chat from history
+msgid "This chat is busy or changed. Reopen saved chats when it is idle."
+msgstr "聊天正忙或已更改。请在空闲时重新打开已保存的聊天。"
+
+#. switching a saved conversation affects every device for the same agent
+msgid "This switches the same agent on all devices. The current messages go into saved conversations."
+msgstr "此智能体将在所有设备上切换对话。当前消息会保存到历史对话。"
+
+#. fork on a pending, offline or unavailable message
+msgid "Wait for a saved message in this chat before forking."
+msgstr "请等待聊天中的消息保存后再分叉。"
+
+#. shows workers that stalled or have quota warnings
+msgid "Watch"
+msgstr "关注"
+
+#. command palette, filter the fleet by operational issues
+msgid "Watch stalled and limited agents"
+msgstr "关注停滞和配额"
+
+#. live worker count includes its busy helpers, with unread chats counted separately
+msgid "Working {0} · Helpers {1} · Unread {2}"
+msgstr "工作中 {0} · 助手 {1} · 未读 {2}"

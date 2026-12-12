@@ -15,12 +15,15 @@ const TAG: &str = "conversation-branch:";
 #[derive(Default)]
 pub(crate) struct Branches {
     pub offered: bool,
+    pub visit: u64,
     in_flight: HashMap<String, Pending>,
+    waiting: Vec<Created>,
     replies: Vec<Result<Created, ()>>,
 }
 
 struct Pending {
     session: String,
+    visit: u64,
     server: String,
     from: Source,
 }
@@ -29,6 +32,8 @@ struct Created {
     pending: Pending,
     session: String,
     agent_id: String,
+    conversation_id: String,
+    after_generation: u64,
     truncated: bool,
 }
 
@@ -49,12 +54,22 @@ impl Engine {
             .in_flight
             .values()
             .any(|p| p.session == session)
+            || self
+                .branches
+                .waiting
+                .iter()
+                .any(|c| c.pending.session == session)
     }
 
     /// Empty message ID means the most recent stored text in this chat.
     pub fn branch_from(&mut self, session: &str, message_id: &str) -> bool {
+        let visit = self.branches.visit;
         on_peer!(self.peer_mut(session), |engine, local| engine
-            .branch_from(local, message_id));
+            .post_branch(local, message_id, visit));
+        self.post_branch(session, message_id, visit)
+    }
+
+    fn post_branch(&mut self, session: &str, message_id: &str, visit: u64) -> bool {
         if !self.connected || !self.branches_offered(session) || self.branch_pending(session) {
             return false;
         }
@@ -89,6 +104,7 @@ impl Engine {
         self.branches.in_flight.insert(
             request.clone(),
             Pending {
+                visit,
                 session: session.to_string(),
                 server: self.server_id.clone(),
                 from,
@@ -107,17 +123,19 @@ impl Engine {
         let Some(pending) = self.branches.in_flight.remove(request) else {
             return true;
         };
-        self.changes
-            .push(Change::Composer(pending.session.clone()));
+        self.changes.push(Change::Composer(pending.session.clone()));
         if pending.server != self.server_id {
             return true;
         }
         let created = answer.and_then(|object| {
             let session = json::string(object, "session");
             let agent_id = json::string(object, "agent_id");
+            let conversation_id = json::string(object, "conversation_id");
             if session.is_empty()
                 || session.contains(['/', ':', '@'])
                 || agent_id.is_empty()
+                || conversation_id.is_empty()
+                || conversation_id == pending.from.conversation_id
                 || session == pending.session
                 || agent_id == pending.from.agent_id
                 || Source::decode(object).as_ref() != Some(&pending.from)
@@ -128,14 +146,43 @@ impl Engine {
                 pending,
                 session,
                 agent_id,
+                conversation_id,
+                after_generation: self.snapshot_generation,
                 truncated: json::boolean(object, "truncated"),
             })
         });
-        self.branches.replies.push(created.ok_or(()));
+        match created {
+            Some(created) => self.branches.waiting.push(created),
+            None => self.branches.replies.push(Err(())),
+        }
+        self.confirm_branches(self.snapshot_generation, false);
         // A lost response may still represent a created chat. Reconcile by
         // reading. Never repeat this write from a retry timer.
         self.force_snapshot();
         true
+    }
+
+    /// A POST confirms one mutation, while the roster establishes which
+    /// agent owns that session now. Ignore snapshots sent before the POST.
+    pub(crate) fn confirm_branches(&mut self, generation: u64, failed: bool) {
+        for created in std::mem::take(&mut self.branches.waiting) {
+            let matches = self.roster.find(&created.session).is_some_and(|row| {
+                row.agent_id == created.agent_id
+                    && row.conversation_id == created.conversation_id
+                    && row.branch_from.as_ref() == Some(&created.pending.from)
+                    && !row.is_helper()
+                    && row.moved_to.is_empty()
+            });
+            if !matches && !failed && generation <= created.after_generation {
+                self.branches.waiting.push(created);
+                continue;
+            }
+            self.changes
+                .push(Change::Composer(created.pending.session.clone()));
+            self.branches
+                .replies
+                .push(if matches { Ok(created) } else { Err(()) });
+        }
     }
 
     pub(crate) fn settle_branches(&mut self) {
@@ -167,15 +214,17 @@ impl Engine {
                 continue;
             };
             let source = &created.pending;
-            if self.panes().active_session() != source.session
+            if self.branches.visit != source.visit
+                || self.panes().active_session() != source.session
                 || !self
                     .roster()
                     .find(&source.session)
                     .is_some_and(|a| source.from.refers_to(a))
-                || self
-                    .roster()
-                    .find(&created.session)
-                    .is_some_and(|a| a.agent_id != created.agent_id)
+                || self.roster().find(&created.session).is_none_or(|a| {
+                    a.agent_id != created.agent_id
+                        || a.conversation_id != created.conversation_id
+                        || a.branch_from.as_ref() != Some(&source.from)
+                })
             {
                 continue;
             }
@@ -198,7 +247,7 @@ impl Engine {
         {
             return false;
         }
-        if compare {
+        if compare || self.panes().visible_sessions().contains(&target) {
             self.open_beside(target);
         } else {
             self.select(target);

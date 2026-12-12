@@ -12,6 +12,7 @@ import { HostDownCard, HostDownPanel, HostDownBridge } from "../host_down.slint"
 import { ArtifactPanelBridge, ArtifactSidePanel } from "../artifact_panel.slint";
 import { DraftMirror, ChatChoice, ChatMenu, ChatMenuItem, PaneView, SplitView, WorkspaceTab } from "models.slint";
 import { InstantCanvas } from "instant_canvas.slint";
+import { SavedConversations } from "chat_history.slint";
 import { BranchStrip } from "branch_strip.slint";
 import { PaneHeader } from "pane_header.slint";
 
@@ -632,7 +633,14 @@ export component Pane inherits Rectangle {
                 ChatMenu.submenu = "";
             }
           }
-          if ChatMenu.open == root.pane.id: ChatMenuPopup {
+          if ChatMenu.open == root.pane.id && ChatMenu.submenu == "history" && ChatMenu.history-owner == root.pane.session: SavedConversations {
+            width: Math.min(362px, Math.max(1px, parent.width - 16px));
+            height: Math.min(365px, Math.max(1px, parent.height - self.y - 8px));
+            x: Math.max(8px, parent.width - self.width - 12px);
+            y: Math.min(root.pane-top + root.header-height + 4px, parent.height / 6);
+            pane: root.pane;
+          }
+          if ChatMenu.open == root.pane.id && ChatMenu.submenu != "history": ChatMenuPopup {
             width: Math.min(288px, Math.max(180px, parent.width - 16px));
             x: Math.max(8px, parent.width - self.width - 12px);
             y: Look.keyboard-focus ? 16px : root.pane-top + root.header-height + 4px;

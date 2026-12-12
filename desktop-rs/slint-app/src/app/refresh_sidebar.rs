@@ -152,10 +152,11 @@ impl App {
         let selected = engine.selected_session();
         let brief = clarp_presenter::fleet_brief::Brief::read(engine.roster(), engine.attention_items());
         let focus = engine.settings().boolean(clarp_presenter::fleet_brief::DECISIONS_ONLY, false);
-        window.set_brief_line(brief.line().into());
-        window.set_brief_watch(brief.watch.len() as i32);
-        window.set_brief_decisions(brief.decisions as i32);
-        window.set_brief_quiet(focus);
+        let line = brief.line();
+        if window.get_brief_line() != line.as_str() { window.set_brief_line(line.into()); }
+        if window.get_brief_watch() != brief.watch.len() as i32 { window.set_brief_watch(brief.watch.len() as i32); }
+        if window.get_brief_decisions() != brief.decisions as i32 { window.set_brief_decisions(brief.decisions as i32); }
+        if window.get_brief_quiet() != focus { window.set_brief_quiet(focus); }
         let watching = window.get_scope() == "watch";
         // A watch result must always lead directly to the actual worker,
         // even under a folded or already finished helper.
@@ -240,8 +241,9 @@ impl App {
             .get(selected)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
+        let folded_selection = self.folded_selection.borrow();
         let is_unfolded = |session: &str| {
-            unfolded_ref.contains(session) || selected_ancestors.contains(&session)
+            unfolded_ref.contains(session) || (selected_ancestors.contains(&session) && !folded_selection.contains(session))
         };
         let queue: Vec<String> = engine
             .attention_queue()
@@ -410,11 +412,16 @@ impl App {
     /// sub-agents under `session`.
     pub fn fold(&self, session: &str, open: Option<bool>) {
         let mut unfolded = self.unfolded.borrow_mut();
-        let open = open.unwrap_or(!unfolded.contains(session));
+        let folded = self.chats.iter().find(|row| row.session == session).map_or(!unfolded.contains(session), |row| row.folded);
+        let open = open.unwrap_or(folded);
         let changed = if open {
-            unfolded.insert(session.to_owned())
+            self.folded_selection.borrow_mut().remove(session);
+            unfolded.insert(session.to_owned()) || folded
         } else {
-            unfolded.remove(session)
+            if !folded {
+                self.folded_selection.borrow_mut().insert(session.to_owned());
+            }
+            unfolded.remove(session) || !folded
         };
         drop(unfolded);
         if changed {

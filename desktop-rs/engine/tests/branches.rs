@@ -70,12 +70,17 @@ fn conversation_branch_delayed_completion_or_refusal_cannot_take_focus() {
     d.until("capability", |e| e.branches_offered("rachel"));
     assert!(d.engine.branch_from("rachel", ""));
     d.engine.select("mike");
+    d.engine.select("rachel");
     d.until("fork registered", |e| {
         e.roster().branch_links("rachel").len() == 1 && !e.branch_pending("rachel")
     });
     d.settle(Duration::from_millis(100));
-    assert_eq!(d.engine.selected_session(), "mike");
+    assert_eq!(d.engine.selected_session(), "rachel");
     assert_eq!(d.engine.panes().pane_count(), 1);
+    d.engine.select("mike");
+    d.until("mike loaded", |e| {
+        e.conversation("mike").is_some_and(|c| !c.rows().is_empty())
+    });
     assert_eq!(
         host.requests("POST", "/agents/rachel/branch")[0]["body"]["message_id"],
         "r2"
@@ -90,4 +95,60 @@ fn conversation_branch_delayed_completion_or_refusal_cannot_take_focus() {
     });
     assert_eq!(d.engine.selected_session(), "mike");
     assert_eq!(host.requests("POST", "/agents/mike/branch").len(), 1);
+}
+
+#[test]
+fn reconnect_during_creation_recovers_only_by_reading() {
+    let host = Host::start("branch-reconnect");
+    host.control(
+        "/__control/chat-view",
+        json!({"on":true,"branches":true,"delay_branch":true}),
+    );
+    let mut d = connected(&host);
+    d.until("capability", |e| e.branches_offered("rachel"));
+    assert!(d.engine.branch_from("rachel", "r1"));
+    d.until("POST on the wire", |_| {
+        !host.requests("POST", "/agents/rachel/branch").is_empty()
+    });
+    d.engine.reconnect();
+    assert!(!d.engine.branch_pending("rachel"));
+    d.until("live again", |e| {
+        e.connected() && e.branches_offered("rachel")
+    });
+    d.settle(Duration::from_millis(550));
+    d.engine.refresh_agents();
+    d.until("new roster", |e| {
+        e.roster().branch_links("rachel").len() == 1
+    });
+    assert_eq!(d.engine.selected_session(), "rachel");
+    assert_eq!(host.requests("POST", "/agents/rachel/branch").len(), 1);
+}
+
+#[test]
+fn switching_history_preserves_the_contact_and_checks_the_shown_chat() {
+    let host = Host::start("branch-saved");
+    host.control("/__control/chat-view", json!({"on":true,"branches":true}));
+    let mut d = connected(&host);
+    d.until("switch guard", |e| e.history_offered("rachel"));
+    d.engine.read_saved_chats("rachel");
+    d.until("archive loaded", |e| {
+        e.saved_chats("rachel").is_some_and(|p| p.ready)
+    });
+    assert!(!d.engine.switch_chat("mike", "hist-first"));
+    assert!(!d.engine.switch_chat("rachel", "hist-absent"));
+    assert!(d.engine.switch_chat("rachel", "hist-first"));
+    assert!(!d.engine.switch_chat("rachel", "hist-first"));
+    d.until("switched", |e| {
+        e.conversation("rachel")
+            .is_some_and(|c| c.conversation_id() == "switched-c-rachel" && c.rows().len() == 1)
+    });
+    let posts = host.requests("POST", "/agents/rachel/sessions/hist-first/restore");
+    assert_eq!(posts.len(), 1);
+    assert_eq!(
+        posts[0]["body"],
+        json!({"expected_agent_id":"a1","expected_conversation_id":"c-rachel"})
+    );
+    assert_eq!(d.engine.selected_session(), "rachel");
+    assert_eq!(d.engine.panes().pane_count(), 1);
+    assert!(host.requests("POST", "/agents").is_empty());
 }
