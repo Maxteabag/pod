@@ -108,10 +108,14 @@ pub(super) fn run(out: String) {
             let Some(table) = block(window, "table") else {
                 return false;
             };
-            check(true, "Alt+2 opened Workers");
+            check(
+                table.table_rows.row_count() == 24,
+                "Alt+2 opened all 24 workers",
+            );
             let bridge = window.global::<NativeBridge>();
             bridge.invoke_filter(true, table.key.clone(), "Oslo".into());
-            bridge.invoke_sort(true, table.key, 0);
+            bridge.invoke_sort(true, table.key.clone(), 0);
+            bridge.invoke_select_row(true, table.key, 0);
             true
         }),
     ));
@@ -124,6 +128,16 @@ pub(super) fn run(out: String) {
             if elapsed < Duration::from_millis(300) {
                 return false;
             }
+            let table = block(window, "table").expect("telemetry");
+            check(
+                table.selected_row == 0
+                    && table.table_rows.row_data(0).is_some_and(|r| {
+                        r.cells.row_data(0).is_some_and(|s| s == "Oslo 01")
+                            && r.cells.row_data(1).is_some_and(|s| s == "Busy")
+                            && r.cells.row_data(2).is_some_and(|s| s == "19 ms")
+                    }),
+                "Oslo 01 was selected before the update",
+            );
             initial.set(y);
             let bridge = window.global::<NativeBridge>();
             bridge.set_scroll_delta(0.35);
@@ -179,11 +193,13 @@ pub(super) fn run(out: String) {
                 "filter and sort survived refresh",
             );
             check(
-                table
-                    .table_rows
-                    .row_data(0)
-                    .is_some_and(|r| r.cells.row_data(2).is_some_and(|s| s == "11 ms")),
-                "changed telemetry is visible",
+                table.selected_row == 0
+                    && table.table_rows.row_data(0).is_some_and(|r| {
+                        r.cells.row_data(0).is_some_and(|s| s == "Oslo 01")
+                            && r.cells.row_data(1).is_some_and(|s| s == "Ready")
+                            && r.cells.row_data(2).is_some_and(|s| s == "11 ms")
+                    }),
+                "updated worker stays selected and shows its new state and latency",
             );
             check(
                 table_y().is_some_and(|y| (y - saved.get()).abs() < 1.1),
@@ -206,7 +222,7 @@ pub(super) fn run(out: String) {
             if b.get_busy() || b.get_message() != "Worker check complete" {
                 return false;
             }
-            check(true, "local action completed");
+            check(b.get_error().is_empty(), "local action completed");
             b.set_type_id("labs-command".into());
             b.set_type_name("Pod Labs Command".into());
             b.invoke_save();
@@ -227,7 +243,7 @@ pub(super) fn run(out: String) {
                 return false;
             }
             check(
-                true,
+                b.get_error().is_empty() && b.get_saved() == b.get_shareable(),
                 "saved type and a new instance precede Org publication",
             );
             b.invoke_share();
