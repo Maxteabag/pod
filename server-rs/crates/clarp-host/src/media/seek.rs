@@ -24,6 +24,10 @@ pub(super) struct Window {
 }
 
 impl Window {
+    pub(super) fn bytes(&self) -> usize {
+        (self.end - self.first) as usize
+    }
+
     fn slice(&self, first: u64, end: u64) -> Option<VecDeque<Bytes>> {
         if first < self.first || end > self.end || first >= end {
             return None;
@@ -48,7 +52,15 @@ pub(super) struct Recent(VecDeque<Window>);
 
 impl Recent {
     pub(super) fn bytes(&self) -> usize {
-        self.0.iter().map(|w| (w.end - w.first) as usize).sum()
+        self.0.iter().map(Window::bytes).sum()
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(super) fn evict_oldest(&mut self) -> Option<usize> {
+        self.0.pop_back().map(|w| w.bytes())
     }
 
     pub(super) fn read(&mut self, first: u64, length: u64) -> Option<VecDeque<Bytes>> {
@@ -117,7 +129,7 @@ impl Capture {
     }
 }
 
-fn replay(
+pub(super) fn replay(
     mut blocks: VecDeque<Bytes>,
     tombstones: Tombstones,
     generation: u64,
@@ -140,20 +152,13 @@ fn replay(
     }))
 }
 
-pub(super) async fn body(
+pub(super) async fn capture_body(
     hub: &Arc<Hub>,
     meta: CachedAssetMeta,
     id: String,
     first: u64,
     length: u64,
 ) -> Body {
-    let hit = media_cache()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get_window(hub, &meta.blob, meta.total, first, length);
-    if let Some(blocks) = hit {
-        return replay(blocks, meta.tombstones, meta.generation, id);
-    }
     let mut capture = Capture {
         hub: Arc::clone(hub),
         blob: meta.blob.clone(),

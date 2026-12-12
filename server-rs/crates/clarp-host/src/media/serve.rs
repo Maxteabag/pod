@@ -13,7 +13,7 @@ use clarp_ports::blobs::Blobs;
 use futures_util::stream;
 use tokio::sync::mpsc;
 
-use super::cache::{CachedAssetMeta, MEDIA_DELETE_EPOCH, media_cache};
+use super::cache::{CachedAssetMeta, CachedRange, MEDIA_DELETE_EPOCH, media_cache};
 use super::{
     CHUNK, HEAD_SLAB_BYTES, IMMUTABLE_CACHE, STREAM_CHANNEL_CAP, TAIL_SLAB_BYTES, header_text,
 };
@@ -83,13 +83,13 @@ fn is_streamed_av(mime_type: &str) -> bool {
 }
 
 async fn resolve_asset_meta(app: &App, id: &str) -> Result<CachedAssetMeta, Box<Response>> {
-    if let Some(cached) = media_cache()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get_meta(&app.hub, id)
-    {
-        return Ok(cached);
-    }
+    let import_epoch = {
+        let mut cache = media_cache().lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(cached) = cache.get_meta(&app.hub, id) {
+            return Ok(cached);
+        }
+        cache.import_epoch
+    };
     let delete_epoch = MEDIA_DELETE_EPOCH.load(Ordering::Acquire);
     let key = id.to_owned();
     let target = match app
@@ -104,26 +104,15 @@ async fn resolve_asset_meta(app: &App, id: &str) -> Result<CachedAssetMeta, Box<
         Err(why) => return Err(Box::new(media_manage::error(id, why).into_response())),
     };
     let disk_path = clarp_store_files::blob_path(&app.config.data_dir.join("media"), &target.blob);
-    let meta = CachedAssetMeta {
-        hub: Arc::downgrade(&app.hub),
-        blob: target.blob,
-        mime_type: target.image.asset.mime_type,
-        sha256: target.image.asset.sha256,
-        total: target.total,
-        blobs: target.blobs,
-        tombstones: target.tombstones,
-        generation: target.generation,
-        delete_epoch,
-        disk_path,
-        last_used: 0,
-    };
+    let named_only = target.image.asset.named_only;
+    let meta = CachedAssetMeta::from_target(&app.hub, target, delete_epoch, disk_path);
     if MEDIA_DELETE_EPOCH.load(Ordering::Acquire) == delete_epoch
         && !meta.tombstones.is_removed(id, meta.generation)
     {
         media_cache()
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .put_meta(&app.hub, id.to_owned(), meta.clone());
+            .cache_resolved(&app.hub, id, &meta, named_only, import_epoch);
     }
     Ok(meta)
 }
@@ -277,14 +266,27 @@ pub(super) async fn serve_media_meta(
     };
     let length = if total == 0 { 0 } else { last - first + 1 };
     let mime_type = meta.mime_type.clone();
+    let can_seek = || {
+        status == StatusCode::PARTIAL_CONTENT
+            && length <= super::seek::MAX_WINDOW
+            && is_streamed_av(&mime_type)
+    };
+    // Release the cache lock before checking tombstones or building a body.
+    let lookup = || {
+        media_cache()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_range(hub, &meta.blob, total, first, length, can_seek)
+    };
     let body = if method == Method::HEAD || length == 0 {
         Body::empty()
-    } else if let Some(cached) = media_cache()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get_slice(hub, &meta.blob, first, length)
-    {
-        Body::from(cached)
+    } else if let Some(cached) = lookup() {
+        match cached {
+            CachedRange::Slab(bytes) => Body::from(bytes),
+            CachedRange::Window(blocks) => {
+                super::seek::replay(blocks, meta.tombstones, meta.generation, id)
+            }
+        }
     } else if is_head_cacheable(first, length, total) || is_tail_cacheable(first, length, total) {
         match fetch_and_cache_slab(hub, &meta, first, length).await {
             Some(bytes) => Body::from(bytes),
@@ -296,11 +298,8 @@ pub(super) async fn serve_media_meta(
                 stream_parts(meta, id, first, length)
             }
         }
-    } else if status == StatusCode::PARTIAL_CONTENT
-        && length <= super::seek::MAX_WINDOW
-        && is_streamed_av(&mime_type)
-    {
-        super::seek::body(hub, meta, id, first, length).await
+    } else if can_seek() {
+        super::seek::capture_body(hub, meta, id, first, length).await
     } else {
         stream_parts(meta, id, first, length)
     };

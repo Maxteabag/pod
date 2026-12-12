@@ -18,7 +18,18 @@ use clarp_store_mem::MemBlobs;
 
 use super::*;
 
+mod promotion;
 mod window_checks;
+
+impl MediaReadCache {
+    fn get_slice(&mut self, hub: &Arc<Hub>, blob: &str, first: u64, length: u64) -> Option<Bytes> {
+        let total = self.get_head_tail(hub, blob)?.total;
+        match self.get_range(hub, blob, total, first, length, || false)? {
+            cache::CachedRange::Slab(bytes) => Some(bytes),
+            cache::CachedRange::Window(_) => panic!("unexpected seek replay"),
+        }
+    }
+}
 
 struct CountingBlobs {
     inner: Arc<dyn Blobs>,
