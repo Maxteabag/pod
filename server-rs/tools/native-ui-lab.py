@@ -278,6 +278,8 @@ def verify(stack, owner, member, ui):
         for city, n in (("Oslo", 16), ("Bergen", 8))
         for i in range(1, n + 1)
     ]
+    sample["data"]["nodes"][0][1] = "Busy"
+    assert sum(row[1] == "Ready" for row in sample["data"]["nodes"]) == 17
     sample["desktop_layout"]["blocks"].append(
         {
             "type": "code",
@@ -324,8 +326,11 @@ def verify(stack, owner, member, ui):
         )
         wait_for(lambda: (OUT / "opened").is_file(), display, "Slint canvas opened")
     nodes = sample["data"]["nodes"]
-    nodes[0][2] = "11 ms"
+    nodes[0][1:] = ["Ready", "11 ms"]
+    assert sum(row[1] == "Ready" for row in nodes) == 18
+    sample["data"]["history"][-1]["value"] = 18
     change = {
+        "history": sample["data"]["history"],
         "ready": 18,
         "queue": "2 runs",
         "nodes": nodes,
@@ -380,7 +385,16 @@ def verify(stack, owner, member, ui):
     assert saved["type_id"] == "labs-command" and saved["has_action_command"]
     assert "data" not in saved["spec"] and "{{headline}}" in json.dumps(saved)
     assert (host.home / "data/artifact-types/labs-command.json").is_file()
-    data = {**sample["data"], "ready": 21, "headline": "New run on a second instance."}
+    data = {
+        **sample["data"],
+        "ready": 21,
+        "queue": "1 run",
+        "headline": "New run on a second instance.",
+    }
+    data["history"][-1]["value"] = 21
+    for idx in [3, 7, 11]:
+        data["nodes"][idx][1] = "Ready"
+    assert sum(row[1] == "Ready" for row in data["nodes"]) == 21
     typed = host.cli(
         "create-ui",
         host.session,
@@ -492,7 +506,11 @@ def main():
         raise RuntimeError("fixture checks require Python assertions")
     assert Path("/.dockerenv").exists() and os.getuid() != 0
     assert {p.name for p in Path("/sys/class/net").iterdir()} == {"lo"}
-    assert not any(Path("/data").iterdir()) and ROOT.is_dir()
+    assert (
+        not any(Path("/data").iterdir())
+        and ROOT.is_dir()
+        and not os.access(ROOT, os.W_OK)
+    )
     os.umask(0o077)
     for folder in [HOME, OUT, Path("/data/run"), Path("/data/bin")]:
         folder.mkdir()
