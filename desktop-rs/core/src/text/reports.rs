@@ -40,47 +40,75 @@ fn report_resource_allowed(reference: &str, host_origin: &str) -> bool {
     matches!(host.scheme(), "https" | "http") && host.origin() == resource.origin()
 }
 
-/// The rich-text reader only needs static content and approved resources.
-/// These four patterns are regular languages. Use a non-backtracking engine
-/// so a long data URL cannot exhaust a backtracking search during an open.
+/// Pages can embed megabytes of image data in one attribute. Match only the
+/// attribute or CSS prefix, then skip to the terminator without capturing the
+/// full resource in the regular expression engine.
 pub fn sanitized_report_html(html: &str, host_origin: &str) -> String {
     use regex::Regex;
-    static SCRIPTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<script\b[^>]*>.*?</script\s*>").expect("script pattern"));
-    static CSS_IMPORT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)@import\s+[^;}]*;?").expect("import pattern"));
-    static CSS_URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)url\(\s*([^)]*)\s*\)").expect("resource pattern"));
+    static SCRIPTS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?is)<script\b[^>]*>.*?</script\s*>").expect("script pattern")
+    });
+    static CSS_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?is)@import\s+[^;}]*;?").expect("import pattern")
+    });
+    static CSS_URL: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)url\(").expect("resource pattern"));
     static RESOURCE_ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?is)\b(src|background)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)"#).expect("attribute pattern")
+        Regex::new(r"(?i)\b(?:src|background)\s*=\s*").expect("attribute pattern")
     });
     let scripts = SCRIPTS.replace_all(html, "");
     let imports = CSS_IMPORT.replace_all(&scripts, "");
-    let css = filter_resources(&imports, &CSS_URL, host_origin, 1);
-    if let std::borrow::Cow::Owned(rewritten) = filter_resources(&css, &RESOURCE_ATTRIBUTE, host_origin, 2) {
+    let css = filter_resources(&imports, &CSS_URL, host_origin, true);
+    if let std::borrow::Cow::Owned(rewritten) =
+        filter_resources(&css, &RESOURCE_ATTRIBUTE, host_origin, false)
+    {
         return rewritten;
     }
     css.into_owned()
 }
 
-/// Preserve allowed references as borrowed slices, even when an image URL
-/// contains most of the page. Allocate only on the first denied reference.
+fn attribute_length(text: &str) -> usize {
+    if let Some(&quote @ (b'"' | b'\'')) = text.as_bytes().first()
+        && let Some(end) = text[1..].find(char::from(quote))
+    {
+        return end + 2;
+    }
+    text.find(|c: char| c == '>' || c.is_whitespace()).unwrap_or(text.len())
+}
+
 fn filter_resources<'a>(
-    input: &'a str, pattern: &regex::Regex, host_origin: &str, value: usize,
+    input: &'a str,
+    pattern: &regex::Regex,
+    host_origin: &str,
+    css: bool,
 ) -> std::borrow::Cow<'a, str> {
     let mut out = String::new();
-    let mut cursor = 0;
-    for captures in pattern.captures_iter(input) {
-        if report_resource_allowed(&captures[value], host_origin) { continue; }
-        let Some(found) = captures.get(0) else { continue };
-        out.push_str(&input[cursor..found.start()]);
-        if value == 1 {
+    let mut copied = 0;
+    let mut scanned = 0;
+    while let Some(found) = pattern.find_at(input, scanned) {
+        let rest = &input[found.end()..];
+        let len = if css {
+            let Some(end) = rest.find(')') else { break };
+            end
+        } else {
+            attribute_length(rest)
+        };
+        scanned = found.end() + len + usize::from(css);
+        if (!css && len == 0) || report_resource_allowed(&rest[..len], host_origin) {
+            continue;
+        }
+        out.push_str(&input[copied..found.start()]);
+        if css {
             out.push_str("none");
         } else {
-            out.push_str(&captures[1]);
+            let name = found.as_str().split_once('=').map_or("", |(name, _)| name.trim_end());
+            out.push_str(name);
             out.push_str("=\"\"");
         }
-        cursor = found.end();
+        copied = scanned;
     }
-    if cursor == 0 { return std::borrow::Cow::Borrowed(input); }
-    out.push_str(&input[cursor..]);
+    if copied == 0 { return std::borrow::Cow::Borrowed(input); }
+    out.push_str(&input[copied..]);
     std::borrow::Cow::Owned(out)
 }
 
