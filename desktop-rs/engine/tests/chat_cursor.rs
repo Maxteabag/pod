@@ -153,3 +153,62 @@ fn visible_tail_guarded_receipt_and_offline_read() {
     drop(d);
     std::fs::remove_dir_all(&cache).unwrap();
 }
+
+/// Driven by server-rs/tools/tests/unread_push_loopback.py inside its
+/// disposable container. No address, account or token from the environment.
+#[test]
+#[ignore = "requires the networkless three-client fixture"]
+fn paired_desktop_against_fixture() {
+    use std::io::{BufRead, Write};
+    use std::path::Path;
+    assert!(Path::new("/.dockerenv").exists());
+    let interfaces: Vec<_> = std::fs::read_dir("/sys/class/net")
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(interfaces, [std::ffi::OsString::from("lo")]);
+    let input = std::io::stdin();
+    let mut lines = input.lock().lines();
+    let config = lines.next().unwrap().unwrap();
+    let (port, token, session): (u16, String, String) = serde_json::from_str(&config).unwrap();
+    let mut driver = Driver::with_config(clarp_engine::Config {
+        base_url: format!("http://127.0.0.1:{port}"),
+        token,
+        settings: clarp_core::settings::Settings::in_memory(),
+        workspace_store: None,
+        keyring: false,
+        transcript_cache: None,
+        form_events: None,
+    });
+    let signal = |stage: &str| {
+        println!("\nLAB_DESKTOP {stage}");
+        std::io::stdout().flush().unwrap();
+    };
+    driver.connect();
+    let is_unread = |e: &clarp_engine::Engine| e.roster().find(&session).unwrap().unread;
+    driver.until("first notice restored from the snapshot", is_unread);
+    signal("snapshot");
+    assert_eq!(lines.next().unwrap().unwrap(), "open");
+    driver.changes.clear();
+    driver.engine.select(&session);
+    driver.until_within("selection and initial transcript", Duration::from_secs(40), |e, changes| {
+        !is_unread(e) && e.conversation(&session).is_some_and(|c| !c.is_empty())
+            && changes.iter().any(|change| matches!(change, Change::NotificationRead(chat, _, _) if chat == &session))
+    });
+    signal("opened");
+    let next_row = lines.next().unwrap().unwrap();
+    driver.until_within(
+        "scrolled-up new reply and transcript",
+        Duration::from_secs(40),
+        |e, _| {
+            is_unread(e)
+                && e.conversation(&session)
+                    .is_some_and(|c| !c.loading() && c.index_of(&next_row).is_some())
+        },
+    );
+    signal("scrolled-up");
+    assert_eq!(lines.next().unwrap().unwrap(), "follow");
+    driver.engine.read_visible_chat(&session);
+    driver.until("receipt for the loaded tail", |e| !is_unread(e));
+    signal("read");
+}

@@ -1,0 +1,667 @@
+"""Multi-client regression against an isolated Host and loopback APNs relay.
+
+Run with an unprivileged UID inside a networkless, read-only Docker container.
+Pass the path of the freshly built clarp-host, with clarp-shim beside it. The
+only network endpoints used here belong to the test itself. The script owns
+its agents, synthetic devices, SQLite database, credentials and temporary home.
+"""
+import argparse
+import collections
+import contextlib
+import hashlib
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import itertools
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+
+
+def require(condition, why):
+    if not condition:
+        raise AssertionError(why)
+
+
+def check(actual, expected, context):
+    require(actual == expected, f"{context} expected {expected!r}, got {actual!r}")
+
+
+def emit(name, **facts):
+    print(json.dumps(dict(case=name, **facts), sort_keys=True), flush=True)
+
+
+class History:
+    def __init__(self):
+        self.events = []
+        self.condition = threading.Condition()
+
+    def record(self, value):
+        with self.condition:
+            self.events.append(value)
+            self.condition.notify_all()
+
+    def wait(self, predicate, what, start=0, timeout=30):
+        with self.condition:
+            deadline = time.monotonic() + timeout
+            while True:
+                for item in self.events[start:]:
+                    if predicate(item):
+                        return item
+                start = len(self.events)
+                remaining = deadline - time.monotonic()
+                require(remaining > 0, f"timeout waiting for {what}")
+                self.condition.wait(remaining)
+
+
+class Capture(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        try:
+            self.handle_push()
+        except Exception as exc:
+            self.server.errors.append(str(exc))
+            self.send_error(500)
+
+    def handle_push(self):
+        check(self.path, "/v1/push/send", "unexpected relay path")
+        if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+            body = bytearray()
+            while True:
+                size = int(self.rfile.readline().split(b";")[0], 16)
+                body.extend(self.rfile.read(size))
+                check(self.rfile.read(2), b"\r\n", "chunk boundary")
+                if not size:
+                    break
+        else:
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+        data = json.loads(body)
+        item, = data["notifications"]
+        payload = item["payload"]
+        token = self.headers["Authorization"].removeprefix("Bearer ")
+        require(token in self.server.grants, "invalid synthetic grant")
+        check(payload["server_instance_id"], self.server.host, "push identity")
+        require(len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()) <= 4096,
+                "APNs payload over budget")
+        require(len(item["collapseId"].encode()) <= 64, "collapse id over budget")
+        kind = payload["kind"]
+        silent = kind in ("read", "sync")
+        check(item["pushType"], "background" if silent else "alert", "APNs type")
+        check(item["priority"], "5" if silent else "10", "APNs priority")
+        if silent:
+            check(payload["aps"], {"content-available": 1}, "silent aps")
+        else:
+            require("alert" in payload["aps"], "missing alert")
+        rule = self.server.responses.get((token, payload.get("event", kind)))
+        status, result, reason, pause = rule.popleft() if rule else (200, 200, "", None)
+        self.server.requests.record((time.monotonic(), token, item, status, result))
+        if pause is not None:
+            require(pause.wait(25), "held APNs response never released")
+        if status == 0:
+            self.close_connection = True
+            return
+        if status == 200 and result == 200:
+            self.server.accepted.record((token, item))
+        body = ({"results": [{"status": result, "reason": reason, "apnsId": "synthetic"}]}
+                if status == 200 else {"error": {"code": reason}, "retryAfter": 1})
+        wire = json.dumps(body).encode()
+        self.send_response(status)
+        if status == 429:
+            self.send_header("Retry-After", "2")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(wire)))
+        self.end_headers()
+        self.wfile.write(wire)
+
+
+class Relay(ThreadingHTTPServer):
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), Capture)
+        self.host = None
+        self.requests = History()
+        self.accepted = History()
+        self.errors = []
+        self.responses = {}
+        self.grants = {}
+
+    def configure(self, grant, event, *rules):
+        self.responses[grant, event] = collections.deque(rules)
+
+    def accepted_for(self, grant, key, value, start=0):
+        _, item = self.accepted.wait(
+            lambda x: x[0] == grant and x[1]["payload"].get(key) == value,
+            f"APNs acceptance of {key}={value}", start)
+        return item["payload"]
+
+    def accepted_read(self, grant, receipt, start=0):
+        # A process restart resets the sequence. Neither an unrelated session
+        # nor a pre-restart read with the same number can satisfy this barrier.
+        keys = ("session", "agent_id", "order_epoch", "read_through_seq")
+        expected = tuple(receipt[key] for key in keys)
+        _, item = self.accepted.wait(
+            lambda x: x[0] == grant and x[1]["payload"]["kind"] == "read"
+            and tuple(x[1]["payload"].get(k) for k in keys) == expected,
+            "silent read for " + receipt["session"], start)
+        return item["payload"]
+
+    def check_unique(self):
+        check(self.errors, [], "relay assertion errors")
+        alerts = [(token, item["payload"]["notification_id"]) for token, item in self.accepted.events
+                  if item["pushType"] == "alert"]
+        check(len(set(alerts)), len(alerts), "unique accepted (grant, notification) pairs")
+        devices = {(self.grants[token], notice) for token, notice in alerts}
+        check(len(devices), len(alerts), "duplicate across grants for the same device")
+        return len(alerts)
+
+
+class Client:
+    def __init__(self, port, auth):
+        self.port = port
+        self.headers = {"Authorization": "Bearer " + auth, "Content-Type": "application/json"}
+
+    def request(self, path, body=None, *, expected=(200,), headers=None, method=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=35)
+        try:
+            conn.request(method or ("GET" if body is None else "POST"), path,
+                         None if body is None else json.dumps(body), self.headers | (headers or {}))
+            response = conn.getresponse()
+            raw = response.read()
+            require(response.status in expected, f"{path} returned HTTP {response.status}")
+            return json.loads(raw) if raw else None
+        finally:
+            conn.close()
+
+    def pair(self, name):
+        code = self.request("/pairing/issue", {"scope": "full", "device_name": name,
+                            "url": f"http://127.0.0.1:{self.port}"})["code"]
+        device = self.request("/pairing/exchange", {"code": code}, expected=(201,),
+                              headers={"Authorization": ""})["device"]
+        check(device["scope"], "full", "pairing scope")
+        return device["token"]
+
+    def row(self, session):
+        return next(row for row in self.request("/agents/snapshot")["agents"] if row["session"] == session)
+
+    def live_tokens(self):
+        return [r for r in self.request("/devices/push-tokens")["tokens"] if r["disabled_at"] is None]
+
+    def notice(self, stream, name, mid, **extra):
+        self.request("/send", {"session": name, "client_msg_id": mid, "text": "reply " + mid, **extra})
+        return stream.wait(lambda e: e.get("cause_message_id") == "u-" + mid and
+                           e["type"] in ("user-notification", "chat-unread"), "notification " + mid)
+
+    def mark(self, session, **extra):
+        return self.request("/chat-read", {"session": session, **extra})
+
+    def register(self, token, grant, env="production"):
+        return self.request("/devices", {"platform": "ios", "token": token,
+                            "push_grant": grant, "environment": env})
+
+
+class Stream(History):
+    """Record the real SSE frames, including replays from a saved event cursor."""
+    def __init__(self, client, after=None):
+        super().__init__()
+        self.conn = http.client.HTTPConnection("127.0.0.1", client.port, timeout=90)
+        path = "/events" if after is None else f"/events?compact=1&last_event_id={after}"
+        self.conn.request("GET", path, headers=client.headers | {"Accept": "text/event-stream"})
+        self.socket = self.conn.sock
+        self.response = self.conn.getresponse()
+        check(self.response.status, 200, "SSE subscription")
+        self.worker = threading.Thread(target=self.read, daemon=True)
+        self.worker.start()
+        self.wait(lambda e: e["type"] == "agent-roster", "SSE roster")
+
+    def read(self):
+        try:
+            for line in self.response:
+                if line.startswith(b"data:"):
+                    self.record(json.loads(line[5:]))
+        except (OSError, http.client.HTTPException):
+            pass
+
+    def close(self):
+        if self.socket:
+            with contextlib.suppress(OSError):
+                self.socket.shutdown(socket.SHUT_RDWR)
+        self.worker.join(3)
+        self.conn.close()
+        require(not self.worker.is_alive(), "SSE reader did not close")
+
+
+@contextlib.contextmanager
+def launch(binary, root, owner, relay):
+    shim = binary.with_name("clarp-shim")
+    require(shim.is_file() and binary.is_file(), "missing Host/shim")
+    work = root / "work"
+    work.mkdir(exist_ok=True)
+    env = {"HOME": str(root), "PATH": "/usr/bin:/bin", "CLARP_HOST_TOKEN": owner,
+           "CLARP_HEARTBEATS_DISABLED": "1", "XDG_CONFIG_HOME": str(root / "empty")}
+    # Only the in-container stand-in ever receives a turn. A ready-file
+    # handshake lets the fixture exercise /agent-notes from that turn.
+    tool = root / "fixture-tool"
+    tool.write_text("""#!/bin/sh
+set -eu
+[ "${CLARP_SESSION:-}" = willow ] || exit 0
+IFS= read -r request || true
+printf '%s' "$CLARP_PROVIDER_TURN" > turn.tmp
+mv turn.tmp turn-ready
+while [ ! -f release ]; do sleep 0.05; done
+echo '{"type":"system","subtype":"init","session_id":"stand-in","model":"stand-in"}'
+echo '{"type":"assistant","session_id":"stand-in","message":{"id":"msg_1","role":"assistant","model":"stand-in","content":[{"type":"text","text":"fixture complete"}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"session_id":"stand-in","result":"fixture complete","num_turns":1}'
+""")
+    tool.chmod(0o700)
+    env["CLARP_CLAUDE_PROGRAM"] = str(tool)
+    cmd = [binary, "--data", root / "data", "--run", root / "run", "--cwd", work,
+           "--listen", "127.0.0.1:0", "--launcher", "direct", "--accounts", "none",
+           "--shim", shim, "--push-relay", f"http://127.0.0.1:{relay.server_port}",
+           "--network-down-file", root / "absent", "--no-lane-pressure"]
+    log = root / "host.log"
+    with log.open("wb") as stderr:
+        process = subprocess.Popen(cmd, cwd=work, env=env, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=stderr)
+        try:
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                match = re.search(rb"clarp-host listens on 127\.0\.0\.1:(\d+)", log.read_bytes())
+                if match:
+                    break
+                require(process.poll() is None, "fixture Host exited before startup")
+                time.sleep(.05)
+            else:
+                raise AssertionError("fixture Host startup timed out")
+            client = Client(int(match[1]), owner)
+            check(client.request("/peers"), [], "fixture peers")
+            ident = client.request("/server-info")["server_id"]
+            require(ident and ident == (relay.host or ident), "unexpected Host identity")
+            relay.host = ident
+            if not (root / "known").is_file():
+                require(all(row["is_janitor"] for row in client.request("/agents/snapshot")["agents"]),
+                        "unexpected non-fixture agents")
+                (root / "known").write_text(ident)
+            else:
+                check((root / "known").read_text(), ident, "identity after restart")
+            yield client
+        finally:
+            process.kill()
+            process.wait(timeout=15)
+            logged = log.read_bytes()
+            require(not any(g.encode() in logged for g in relay.grants), "grant leaked to log")
+            require(owner.encode() not in logged, "fixture credential leaked to log")
+
+
+def grant(relay, token, number):
+    key = f"pg1.{'a'*64}.{number:016x}.{'c'*64}"
+    relay.grants[key] = token
+    return key
+
+
+def assert_cursor(event, latest, read):
+    check(event.get("chat_cursor"), dict(latest=latest, read_through=read),
+          f"{event.get('type', event.get('kind', 'receipt'))} chat cursor")
+
+
+class Replica:
+    """Reference fold for one simulated client, deliberately independent of popup order."""
+    def __init__(self):
+        self.rows = {}
+
+    def accept(self, event):
+        stamp = event.get("chat_cursor")
+        if stamp:
+            agent = event["agent_id"]
+            previous = self.rows.get(agent, (0, 0))
+            self.rows[agent] = tuple(map(max, previous, (stamp["latest"], stamp["read_through"])))
+
+    def count(self, agent):
+        latest, seen = self.rows.get(agent, (0, 0))
+        return latest - seen
+
+    def badge(self):
+        return sum(self.count(a) > 0 for a in self.rows)
+
+
+def presence(desk, sequence, active):
+    accepted = desk.request("/desktop-presence", {
+        "instance_id": "deadbeef-0000-4000-8000-000000000001",
+        "sequence": sequence, "active": active, "sent_at_ms": int(time.time() * 1000),
+    })
+    return accepted["accepted"]
+
+
+def run_devices(host, relay, keys, baseline):
+    desktop, phone, tablet = [Client(host.port, key) for key in keys]
+    session = host.request("/agents", {"backend": "scripted", "name": "Oak"})["session"]
+    second = host.request("/agents", {"backend": "scripted", "name": "Elm"})["session"]
+    aid = desktop.row(session)["agent_id"]
+    card = {"session": session, "question": "Which?", "title": "Test", "blocks_progress": True,
+            "priority_reason": "Waiting for a synthetic test choice"}
+    a, b, c = ("aa" * 32, "bb" * 32, "cc" * 32)
+    old, new, rotated = (grant(relay, a, 1), grant(relay, a, 2), grant(relay, b, 3))
+    other = grant(relay, c, 4)
+    phone.register(a, old)
+    phone.register(a, new, "sandbox")
+    phone.register(a.upper(), new, "sandbox")
+    check(len(phone.live_tokens()), 1, "idempotent registration")
+    tablet.register(c, other)
+    with contextlib.closing(Stream(desktop)) as live, contextlib.closing(Stream(tablet)) as absent:
+        first = desktop.notice(live, session, "a")
+        absent.wait(lambda e: e.get("notification_id") == first["notification_id"], "second stream")
+        target, _ = relay.accepted.wait(
+            lambda x: x[0] in (old, new) and x[1]["payload"].get("notification_id") == first["notification_id"],
+            "re-registered phone")
+        stale = tablet.row(session)
+        env = phone.live_tokens()[0]["environment"]
+        if baseline:
+            receipt = desktop.mark(session, agent_id=aid, if_latest=0)
+            host.request("/agent-mute", {"session": session, "muted": True})
+            muted = desktop.notice(live, session, "baseline-muted")
+            emit("baseline", reused_old_grant=target == old, registration_environment=env,
+                 had_cursor="chat_cursor" in stale, stale_read_accepted=receipt["ok"],
+                 muted_badge=muted["badge"], muted_unread=muted["unread"])
+            return
+        check(env, "sandbox", "updated device environment")
+        require(target == new, "new grant ignored")
+        assert_cursor(first, 1, 0)
+        assert_cursor(stale, 1, 0)
+        push = relay.accepted_for(new, "notification_id", first["notification_id"])
+        assert_cursor(push, 1, 0)
+        check(push["event_seq"], first["event_seq"], "SSE and APNs alert order")
+        require("sound" not in push["aps"], "ordinary reply buzzed")
+        require("badge" not in push["aps"], "per-Host total would overwrite a multi-Host badge")
+        emit("registration", same_token_grant_replaced=True, environment=env)
+    with contextlib.closing(Stream(desktop)) as live:
+        request = dict(session=session, agent_id=aid, if_latest=1)
+        before = len(relay.accepted.events)
+        receipt = desktop.request("/chat-read", request)
+        assert_cursor(receipt, 1, 1)
+        pushed = relay.accepted_read(new, receipt, before)
+        seen = live.wait(lambda e: e.get("read_through_seq") == receipt["read_through_seq"], "SSE read")
+        check(seen["type"], "chat-read", "read event")
+        for key in ("agent_id", "order_epoch", "read_through_ms", "read_through_seq", "chat_cursor"):
+            check(seen[key], receipt[key], "SSE receipt " + key)
+            check(pushed[key], receipt[key], "silent read " + key)
+        check(pushed["kind"], "read", "silent read push")
+        repeated = tablet.request("/chat-read", request)
+        check(repeated["read_through_seq"], receipt["read_through_seq"], "duplicate guarded read")
+        second_reply = desktop.notice(live, session, "b")
+        assert_cursor(second_reply, 2, 1)
+        relay.accepted_for(new, "notification_id", second_reply["notification_id"])
+        check(sum(t == new and item["payload"].get("read_through_seq") == receipt["read_through_seq"]
+                  for t, item in relay.accepted.events), 1, "one silent read for two acknowledgments")
+        newer = tablet.row(session)
+        assert_cursor(newer, 2, 1)
+        for bad in [request, request | {"if_latest": 8}, request | {"agent_id": "other", "if_latest": 2}]:
+            check(desktop.request("/chat-read", bad, expected=(409,))["error"],
+                  "chat_cursor_changed", "read fence")
+        for bad in [{"if_latest": 2}, {"agent_id": aid}, {"agent_id": aid, "if_latest": True},
+                    {"agent_id": aid, "if_latest": -1}, {"agent_id": aid, "if_latest": "2"}]:
+            desktop.request("/chat-read", {"session": session, **bad}, expected=(400,))
+        assert_cursor(tablet.request("/agents/" + session), 2, 1)
+        with contextlib.closing(Stream(tablet, first["event_id"])) as resumed:
+            require(not resumed.events[0]["truncated"], "valid cursor lost replay")
+            replay = resumed.wait(lambda e: e.get("notification_id") == second_reply["notification_id"],
+                                  "reconnect replay")
+            assert_cursor(replay, 2, 1)
+        frames = (stale, seen, replay, pushed, newer, first)
+        for order in itertools.permutations(frames):
+            client = Replica()
+            for frame in order:
+                client.accept(frame)
+            check((client.count(aid), client.badge()), (1, 1), "snapshot/SSE/push convergence")
+        emit("read-race", permutations=720, ordered_read=True, stale_rejections=3, malformed_rejections=5)
+        desktop.request("/select", {"session": session})
+        focus = live.wait(lambda e: e["type"] == "agent-focus" and e["session"] == session, "opened")
+        assert_cursor(focus, 2, 2)
+        require(presence(desktop, 1, True), "desk not accepted")
+        desk_reply = desktop.notice(live, second, "at-desk")
+        assert_cursor(desk_reply, 1, 0)
+        require(not presence(desktop, 1, False), "duplicate presence was accepted")
+        # An ordered silent read is a barrier for the earlier desk-suppressed alert.
+        desk_clear = desktop.mark(second)
+        relay.accepted_read(other, desk_clear)
+        require(presence(desktop, 2, False), "desk release not accepted")
+        require(not any(row[2]["payload"].get("notification_id") == desk_reply["notification_id"]
+                        for row in relay.requests.events), "push while at a desk")
+        emit("presence", foreground_alerts=0, read_cleared=True)
+        host.request("/agent-mute", {"session": session, "muted": True})
+        muted = desktop.notice(live, session, "muted")
+        host.request("/agent-mute", {"session": session, "muted": False})
+        host.request("/agent-snooze", {"session": session, "snoozed_until": int(time.time()*1000) + 60000})
+        snoozed = desktop.notice(live, session, "snoozed")
+        live.wait(lambda e: e.get("kind") == "snooze-changed" and e.get("snoozed_until") is None,
+                  "snooze ended")
+        helper = host.request("/agents", {"backend": "scripted", "name": "Child", "role": "helper",
+                              "parent": session})["session"]
+        delegated = desktop.notice(live, helper, "helper")
+        for event in [muted, snoozed, delegated]:
+            check([event[k] for k in ("alert", "push", "badge", "unread")], [False] * 4,
+                  "suppressed event")
+        assert_cursor(phone.row(session), 2, 2)
+        require(not phone.row(helper).get("chat_cursor"), "helper gained unread")
+        emit("quiet-chats", muted=0, snoozed=0, helper=0)
+        phone.register(b, rotated, "sandbox")
+        check([r["token_prefix"] for r in phone.live_tokens()], [b[:12]], "retire rotated token")
+        latest = desktop.notice(live, session, "after-rotation")
+        assert_cursor(latest, 3, 2)
+        relay.accepted_for(rotated, "notification_id", latest["notification_id"])
+        challenge = host.request("/decisions", card, expected=(201,))["artifact"]["decision"]
+        question = relay.accepted_for(rotated, "decision_id", challenge["decision_id"])
+        check(question["aps"]["sound"], "default", "decision sound")
+        check(question["aps"]["interruption-level"], "time-sensitive", "decision priority")
+        check(question["aps"]["category"], "decision-approval", "decision actions")
+        require("chat_cursor" not in question, "card counted as a reply")
+        start = len(relay.accepted.events)
+        host.request("/decisions/" + challenge["decision_id"] + "/withdraw",
+                     {"session": session, "expected_revision": challenge["revision"]})
+        clear = relay.accepted_for(rotated, "decision_id", challenge["decision_id"], start)
+        check(clear["kind"], "read", "targeted card read")
+        require(not ({"chat_cursor", "read_through_seq"} & clear.keys()), "card closed whole chat")
+        assert_cursor(desktop.row(session), 3, 2)
+        final_read = desktop.mark(session)
+        relay.accepted_read(other, final_read)
+        emit("decision", targeted_read=True, priority="time-sensitive")
+        return session, second, aid, latest, rotated, other
+
+
+def run_delivery(host, relay, keys, state):
+    session, second, aid, prior, rotated, other = state
+    desktop, phone, tablet = [Client(host.port, key) for key in keys]
+    # The offline client missed a read and then lost the old SSE buffer in a restart.
+    snapshot = tablet.row(session)
+    assert_cursor(snapshot, 3, 3)
+    with contextlib.closing(Stream(tablet, prior["event_id"])) as stream:
+        require(stream.events[0]["truncated"], "restart replay was not marked truncated")
+        after = desktop.notice(stream, session, "restart")
+        assert_cursor(after, 4, 3)
+        require(after["order_epoch"] != prior["order_epoch"], "Host restart did not change popup epoch")
+        for frames in itertools.permutations((prior, snapshot, after)):
+            replica = Replica()
+            for frame in frames:
+                replica.accept(frame)
+            check((replica.count(aid), replica.badge()), (1, 1), "cursor across process restart")
+        emit("restart", retained_read=True, fresh_popup_epoch=True, permutations=6)
+        relay.accepted_for(rotated, "notification_id", after["notification_id"])
+        relay.accepted_for(other, "notification_id", after["notification_id"])
+        # One phone succeeds immediately, the second backs off independently.
+        relay.configure(rotated, "reply", (429, 0, "push_rate_limited", None),
+                        (503, 0, "push_unconfigured", None))
+        retry = desktop.notice(stream, session, "transient")
+        key = retry["notification_id"]
+        relay.accepted_for(other, "notification_id", key)
+        relay.accepted_for(rotated, "notification_id", key)
+        hits = [r for r in relay.requests.events if r[2]["payload"].get("notification_id") == key]
+        attempts = [r for r in hits if r[1] == rotated]
+        check([(r[3], r[4]) for r in attempts], [(429, 0), (503, 0), (200, 200)], "retry results")
+        check(len(hits), 4, "successful phone duplicated")
+        waits = [right[0] - left[0] for left, right in zip(attempts, attempts[1:])]
+        require(min(waits) >= 1.95, "Retry-After or exponential delay shortened")
+        require(next(r[0] for r in hits if r[1] == other) < attempts[1][0],
+                "backoff blocked successful peer")
+        emit("backoff", rejected=2, accepted=2, delays_ms=[round(x*1000) for x in waits])
+        release = threading.Event()
+        relay.configure(rotated, "reply", (200, 410, "Unregistered", release))
+        held = desktop.notice(stream, session, "held")
+        relay.requests.wait(lambda r: r[1] == rotated and
+                            r[2]["payload"].get("notification_id") == held["notification_id"], "held request")
+        replacement = grant(relay, "bb"*32, 5)
+        phone.register("bb"*32, replacement, "sandbox")
+        release.set()
+        relay.accepted_for(other, "notification_id", held["notification_id"])
+        barrier = desktop.mark(session)
+        relay.accepted_read(other, barrier)
+        check(len(phone.live_tokens()), 1, "late 410 disabled replacement")
+        new = desktop.notice(stream, session, "replacement")
+        relay.accepted_for(replacement, "notification_id", new["notification_id"])
+        relay.accepted_for(other, "notification_id", new["notification_id"])
+        relay.configure(replacement, "reply", (200, 410, "Unregistered", None))
+        dead = desktop.notice(stream, session, "dead")
+        relay.accepted_for(other, "notification_id", dead["notification_id"])
+        barrier = desktop.mark(session)
+        relay.accepted_read(other, barrier)
+        check(phone.live_tokens(), [], "dead token survived")
+        emit("rotation", stale_410_ignored=True, current_410_disabled=True)
+        relay.configure(other, "reply", (0, 0, "", None))
+        lost = desktop.notice(stream, second, "ambiguous")
+        relay.requests.wait(lambda r: r[2]["payload"].get("notification_id") == lost["notification_id"],
+                            "ambiguous send")
+        receipt = desktop.mark(second)
+        relay.accepted_read(other, receipt)
+        check(sum(r[2]["payload"].get("notification_id") == lost["notification_id"]
+                  for r in relay.requests.events), 1, "ambiguous send repeated")
+        emit("ambiguous", send_attempts=1, acceptance="unknown")
+    return other
+
+
+def exercise_coordination(host, stream, relay, phone, root, sender):
+    """A held, scripted tool lets a real running turn say tell-user exactly once."""
+    session = host.request("/agents", {"name": "Willow", "backend": "claude"})["session"]
+    receipt = root / "work" / "turn-ready"
+    release = root / "work" / "release"
+    host.request("/send", {"session": session, "client_msg_id": "coordination", "text": "fixture",
+                           "sender": sender, "origin": "agent"})
+    deadline = time.monotonic() + 40
+    try:
+        while not receipt.exists():
+            require(time.monotonic() < deadline, "stand-in did not start")
+            time.sleep(.04)
+        require(not host.row(session).get("chat_cursor"), "working state created unread")
+        headers = {"X-Clarp-Turn": receipt.read_text()}
+        message = {"session": session, "note_id": "status", "text": "Fixture available"}
+        first = host.request("/agent-notes", message, headers=headers)
+        require(first["created"] and first["notified"], "first tell-user was not delivered")
+        again = host.request("/agent-notes", message, headers=headers)
+        require(not again["created"] and not again["notified"], "tell-user duplicate")
+        event = stream.wait(lambda e: e.get("source_message_id") == first["message_id"]
+                            and e["type"] == "user-notification", "tell-user")
+        assert_cursor(event, 1, 0)
+        payload = relay.accepted_for(phone, "notification_id", event["notification_id"])
+        check(payload["event"], "update", "note event")
+        assert_cursor(payload, 1, 0)
+    finally:
+        release.touch()
+    stream.wait(lambda e: e.get("session") == session and e.get("type") == "agent-state"
+                and e.get("kind") == "done", "end of coordination")
+    # The read is queued on the same fleet thread as notices. A second
+    # completion would advance the counter independently of delivery.
+    assert_cursor(host.mark(session), 1, 1)
+    check(sum(e.get("session") == session and e["type"] == "user-notification"
+              for e in stream.events), 1, "coordination completion generated an alert")
+    emit("coordination", explicit_notes=1, implicit_alerts=0, duplicate_note_notifications=0)
+
+
+def arm_reminders(host, keys, session, second):
+    desktop = Client(host.port, keys[0])
+    require(presence(desktop, 10, True), "desk for reminder")
+    started = time.monotonic()
+    def ask(where, reference):
+        card = {"session": where, "title": "Synthetic choice", "question": reference,
+                "reference_id": reference, "urgency": "time_sensitive",
+                "priority_reason": "Waiting for disposable host experiment"}
+        return host.request("/decisions", card, expected=(201,))["artifact"]["decision"]["decision_id"]
+    read = ask(second, "read")
+    desktop.mark(second)
+    closed = ask(session, "withdrawn")
+    host.request("/decisions/" + closed + "/withdraw", {"session": session})
+    due = ask(session, "pending")
+    return started, read, closed, due
+
+
+def check_reminders(host, relay, target, reminders, session):
+    started, read, closed, due = reminders
+    result = relay.accepted.wait(lambda row: row[0] == target and row[1]["pushType"] == "alert"
+                                  and row[1]["payload"].get("decision_id") == due,
+                                  "durable reminder", timeout=240)
+    elapsed = time.monotonic() - started
+    require(elapsed >= 179.9, "desk hold shortened")
+    check(result[1]["payload"]["aps"]["interruption-level"], "time-sensitive", "restored urgency")
+    barrier = host.mark(session)
+    relay.accepted_read(target, barrier)
+    ids = [item["payload"].get("decision_id") for _, _, item, _, _ in relay.requests.events
+           if item["pushType"] == "alert" and item["payload"].get("decision_id") in (read, closed, due)]
+    check(ids, [due], "read or withdrawn reminder was delivered")
+    host.request("/decisions/" + due + "/withdraw", {"session": session})
+    emit("desk-reminder", delivered=1, cancelled=2, elapsed_s=round(elapsed, 2))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--baseline", action="store_true")
+    parser.add_argument("--desktop", type=Path, help="Optional chat_cursor integration test binary")
+    parser.add_argument("--reminders", action="store_true", help="Exercise real 180s hold across restart")
+    parser.add_argument("--rounds", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=246)
+    args = parser.parse_args()
+    require(Path("/.dockerenv").exists() and os.getuid() != 0, "unprivileged Docker fixture required")
+    check({name for _, name in socket.if_nameindex()}, {"lo"}, "only loopback is permitted")
+    require(os.statvfs("/").f_flag & os.ST_RDONLY, "fixture root must be read-only")
+    if args.rounds or args.desktop:
+        from unread_push_clients import paired_engine, stress
+    binary = args.binary.resolve()
+    emit("fixture", transport="loopback", binary=hashlib.sha256(binary.read_bytes()).hexdigest())
+    with tempfile.TemporaryDirectory() as tmp, Relay() as relay:
+        root, owner = Path(tmp), secrets.token_hex(24)
+        worker = threading.Thread(target=relay.serve_forever, daemon=True)
+        worker.start()
+        try:
+            with launch(binary, root, owner, relay) as host:
+                keys = [host.pair(name) for name in ("Desktop", "Phone", "Tablet")]
+                state = run_devices(host, relay, keys, args.baseline)
+            if not args.baseline:
+                with launch(binary, root, owner, relay) as host:
+                    target = run_delivery(host, relay, keys, state)
+                    with contextlib.closing(Stream(host)) as stream:
+                        exercise_coordination(host, stream, relay, target, root, state[0])
+                    if args.desktop:
+                        paired_engine(args.desktop.resolve(), host, relay, target, keys)
+                    if args.rounds:
+                        stress(host, keys, relay, target, state[:2], args.rounds, args.seed)
+                    if args.reminders:
+                        held = arm_reminders(host, keys, *state[:2])
+                if args.reminders:
+                    with launch(binary, root, owner, relay) as host:
+                        check_reminders(host, relay, target, held, state[0])
+            emit("complete", baseline=args.baseline, unique_alerts=relay.check_unique(),
+                 attempts=len(relay.requests.events))
+        finally:
+            relay.shutdown()
+            worker.join(5)
+
+
+if __name__ == "__main__":
+    # Isolated Python excludes the script directory. Load only the same
+    # read-only fixture files as the launcher, never the working directory.
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.modules["unread_push_loopback"] = sys.modules[__name__]
+    main()
