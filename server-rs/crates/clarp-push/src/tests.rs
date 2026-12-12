@@ -51,8 +51,8 @@ fn reads_dedup_tracks_session_boundaries_and_one_shot_decisions_separately() {
     };
     assert!(reads.due(&r1));
     assert!(!reads.due(&r1));
-    assert!(reads.opened_since("alpha", Order::new(1_000, 1)));
-    assert!(!reads.opened_since("alpha", Order::new(1_500, 2)));
+    assert!(reads.opened_since("alpha", "", Order::new(1_000, 1)));
+    assert!(!reads.opened_since("alpha", "", Order::new(1_500, 2)));
     assert!(reads.due(&r2));
     assert!(!reads.due(&r1));
 
@@ -64,7 +64,36 @@ fn reads_dedup_tracks_session_boundaries_and_one_shot_decisions_separately() {
     };
     assert!(reads.due(&d1));
     assert!(!reads.due(&d1));
-    assert!(!reads.opened_since("beta", Order::new(0, 1)));
+    assert!(!reads.opened_since("beta", "", Order::new(0, 1)));
+}
+
+#[test]
+fn clearing_a_reused_session_does_not_cancel_the_original_owners_retry() {
+    let read = |agent: &str, seq| Read {
+        session: "elm".into(),
+        agent_id: agent.into(),
+        order: Order::new(1_000, seq),
+        ..Read::default()
+    };
+    let mut reads = Reads::default();
+    let a = read("previous", 1);
+    let b = read("replacement", 2);
+    assert!(reads.due(&a));
+    assert!(reads.due(&b));
+    assert!(reads.due(&read("", 3)));
+    assert!(!reads.superseded(&a));
+    assert!(!reads.superseded(&b));
+    assert!(!reads.opened_since("elm", "previous", b.order));
+    assert!(reads.opened_since("elm", "replacement", b.order));
+    assert!(reads.due(&read("previous", 4)));
+    assert!(reads.superseded(&a));
+    assert!(!reads.superseded(&b));
+    for mut card in [a, b] {
+        card.decision_id = "same-card".into();
+        assert!(reads.due(&card));
+        assert!(!reads.due(&card));
+        assert!(!reads.superseded(&card));
+    }
 }
 
 #[test]

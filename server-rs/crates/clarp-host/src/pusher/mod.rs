@@ -449,7 +449,7 @@ impl Waiting {
                         if asked.escalated {
                             // Its chat was opened since, or it was answered, changed or ran
                             // out: the desk had it, and the phones are not told.
-                            if reads.opened_since(&asked.session, asked.order)
+                            if reads.opened_since(&asked.session, &asked.agent_id, asked.order)
                                 || !still_waits(&works, asked, now)
                             {
                                 continue;
