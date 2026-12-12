@@ -1,79 +1,457 @@
 use super::*;
-use clarp_core::form_events::{EventLog, directory};
+use crate::{Hydration, updates::Feed};
+use clarp_net::ApiReply;
+use serde_json::json;
 use std::sync::Arc;
+use std::time::Instant;
 
-#[test]
-fn a_peer_form_writes_only_its_own_journal_and_cannot_redirect_on_removal() {
-    let root = std::env::temp_dir().join(format!("clarp-peer-forms-{}", uuid::Uuid::new_v4()));
-    let mut app = Engine::new(
+fn identify(engine: &mut Engine, id: &str) {
+    let info = json!({
+        "server_id":id,
+        "capabilities":{"features":["html_form_events","artifact_summary_v1"]},
+        "contract":{"features":{"artifact_summary_v1":1}}
+    });
+    engine.form_events_server_info(info.as_object().unwrap());
+    engine.artifact_summary_server_info(info.as_object().unwrap());
+}
+
+fn primary(root: Option<std::path::PathBuf>) -> Engine {
+    let mut engine = Engine::new(
         Config {
             base_url: "http://127.0.0.1:1".into(),
-            token: String::new(),
+            token: "primary-token".into(),
             settings: Settings::in_memory(),
             workspace_store: None,
             keyring: false,
             transcript_cache: None,
-            form_events: Some(root.clone()),
+            form_events: root,
         },
         || {},
     )
-    .expect("engine");
-    let info = |id: &str| {
-        json!({"server_id":id, "capabilities":{"features":["html_form_events"]}})
-            .as_object()
-            .unwrap()
-            .clone()
-    };
-    app.form_events_server_info(&info("primary"));
-    let version = json!("one");
-    let primary = app.form_event_origin();
-    let (main_store, key) = app
-        .open_owned_form_events("same", &version)
-        .unwrap()
-        .unwrap();
-    let url = "http://127.0.0.1:2";
-    let mut peer = app.peer_engine(url, "", "second");
-    peer.form_events_server_info(&info("second"));
-    assert!(!root.join("peers").exists());
-    peer.attach_peer_form_events(&main_store);
-    let secondary = peer.form_event_origin();
+    .unwrap();
+    identify(&mut engine, "primary");
+    engine
+}
+
+fn add_peer(app: &mut Engine, id: &str, port: u16) {
+    let url = format!("http://127.0.0.1:{port}");
+    let mut engine = app.peer_engine(&url, "peer-token", id);
+    identify(&mut engine, id);
+    engine.attach_peer_form_events(&app.form_events);
+    app.peers.enabled = true;
     app.peers.list.push(Peer {
-        url: url.into(),
-        label: "Second".into(),
-        server_id: "second".into(),
-        engine: Box::new(peer),
+        url,
+        label: id.into(),
+        server_id: id.into(),
+        engine: Box::new(engine),
         handed_over: false,
         repair: None,
         settled: true,
     });
-    app.peers.owners.insert("same".into(), "second".into());
-    assert_eq!(
-        app.form_owner_origin("same").as_deref(),
-        Some(secondary.as_str())
+}
+
+fn form(id: &str, name: &str) -> Value {
+    json!({"type":"html_form", "artifact_id":id, "version":1, "session":"author",
+        "content":format!("<h1>{name}</h1>"), "answer_schema":{"type":"object"},
+        "updated_at":42, "connect_origins":[format!("https://{name}.example")]})
+}
+
+fn slim(id: &str) -> Value {
+    let mut row = form(id, "second");
+    row.as_object_mut().unwrap().remove("content");
+    row["content_omitted"] = json!({"reason":"summary","version":1,"updated_at":42,"bytes":500000});
+    row
+}
+
+// No API endpoint is installed. The real client synchronously returns each
+// attempted request tag to its own engine, so tests can check the recipient
+// and supply deterministic replies without a socket or a running Host.
+fn requests(engine: &Engine) -> Vec<String> {
+    engine
+        .receiver
+        .try_iter()
+        .filter_map(|message| match message {
+            Message::Reply(ApiReply::Failed { tag, status: 0, .. }) => Some(tag),
+            _ => None,
+        })
+        .collect()
+}
+
+fn list(engine: &mut Engine, feed: Feed, response: Value) {
+    engine.start_list(feed, Instant::now());
+    let tag = requests(engine)
+        .into_iter()
+        .find(|t| t.starts_with("updates:"))
+        .unwrap();
+    assert!(engine.updates_json(&tag, response.as_object().unwrap()));
+}
+
+fn rows(engine: &mut Engine, rows: Vec<Value>) {
+    list(engine, Feed::Artifacts, json!({"artifacts":rows}));
+}
+
+fn publication(engine: &mut Engine, row: Value) {
+    engine.load_publications("author");
+    let tag = requests(engine)
+        .into_iter()
+        .find(|t| t.starts_with("publications-artifacts:"))
+        .unwrap();
+    assert!(engine.publications_json(&tag, json!({"artifacts":[row]}).as_object().unwrap()));
+}
+
+fn assert_blocked(app: &mut Engine, id: &str) {
+    assert!(app.artifact_row(id).is_none());
+    assert!(app.artifact_by_id(id).is_none());
+    assert!(app.report_for_artifact(id).is_none());
+    assert!(app.held_publication_artifact(id).is_none());
+    assert!(app.form_owner(id).is_none());
+    assert!(app.form_owner_origin(id).is_none());
+    assert!(app.form_owner_mut(id).is_none());
+    assert!(app.open_owned_form_events(id, &json!(1)).is_err());
+    assert_eq!(app.need_artifact(id), Hydration::Unknown);
+    app.submit_html_form(id, json!(1), json!({"answer":"private"}));
+    assert!(requests(app).is_empty());
+    for peer in &app.peers.list {
+        assert!(requests(&peer.engine).is_empty());
+    }
+}
+
+#[test]
+fn identical_ids_never_pair_one_hosts_html_with_anothers_policy() {
+    for (a, b) in [("a", "b"), ("b", "a")] {
+        let mut app = primary(None);
+        add_peer(&mut app, b, 2);
+        rows(&mut app, vec![form("same", a), form("unique", a)]);
+        rows(&mut app.peers.list[0].engine, vec![form("same", b)]);
+        app.rebuild_merged();
+        assert_eq!(
+            app.update_artifacts()[0]["content"],
+            format!("<h1>{a}</h1>")
+        );
+        assert_eq!(app.update_artifacts()[2]["session"], format!("@{b}/author"));
+        assert_blocked(&mut app, "same");
+        assert!(std::ptr::eq(app.form_owner("unique").unwrap(), &app));
+        app.set_all_hosts(false);
+        assert_eq!(
+            app.artifact_row("same").unwrap()["content"],
+            format!("<h1>{a}</h1>")
+        );
+        assert_eq!(app.form_owner_origin("same"), Some(app.form_event_origin()));
+    }
+}
+
+#[test]
+fn two_peers_colliding_in_either_order_cannot_hydrate_or_submit() {
+    for (a, b) in [("a", "b"), ("b", "a")] {
+        let mut app = primary(None);
+        add_peer(&mut app, a, 2);
+        add_peer(&mut app, b, 3);
+        rows(&mut app.peers.list[0].engine, vec![slim("same")]);
+        rows(&mut app.peers.list[1].engine, vec![slim("same")]);
+        app.rebuild_merged();
+        assert_eq!(app.update_artifacts().len(), 2);
+        assert_blocked(&mut app, "same");
+    }
+}
+
+#[test]
+fn attention_aliases_cannot_redirect_the_page_journal_or_submit() {
+    let root = std::env::temp_dir().join(format!("clarp-peer-forms-{}", uuid::Uuid::new_v4()));
+    let mut app = primary(Some(root.clone()));
+    add_peer(&mut app, "second", 2);
+    add_peer(&mut app, "third", 3);
+    rows(&mut app, vec![form("home", "primary")]);
+    rows(&mut app.peers.list[0].engine, vec![form("away", "second")]);
+    list(
+        &mut app.peers.list[1].engine,
+        Feed::Attention,
+        json!({"items":[
+            {"decision_id":"home","artifact_id":"away","id":"home","decision":{"decision_id":"away"}},
+            {"id":"orphan"}
+        ]}),
     );
-    let (other_store, other_key) = app
-        .open_owned_form_events("same", &version)
+    app.rebuild_merged();
+    assert_eq!(app.attention_count(), 2);
+    assert_blocked(&mut app, "orphan");
+    assert_eq!(
+        app.artifact_row("away").unwrap()["session"],
+        "@second/author"
+    );
+    assert_eq!(
+        app.artifact_row("home").unwrap()["content"],
+        "<h1>primary</h1>"
+    );
+    assert_eq!(
+        app.form_owner_origin("away"),
+        Some(app.peers.list[0].engine.form_event_origin())
+    );
+    assert_eq!(app.form_owner_origin("home"), Some(app.form_event_origin()));
+    let (home, home_key) = app
+        .open_owned_form_events("home", &json!(1))
         .unwrap()
         .unwrap();
-    assert!(!Arc::ptr_eq(&main_store, &other_store));
-    assert_eq!(key, other_key);
-    let event_id = uuid::Uuid::new_v4().to_string();
-    for (store, owner) in [(&main_store, &primary), (&other_store, &secondary)] {
+    let (away, _) = app
+        .open_owned_form_events("away", &json!(1))
+        .unwrap()
+        .unwrap();
+    assert!(Arc::ptr_eq(&home, &app.form_event_store()));
+    assert!(Arc::ptr_eq(
+        &away,
+        &app.peers.list[0].engine.form_event_store()
+    ));
+    assert!(!Arc::ptr_eq(&home, &away));
+    app.submit_html_form("home", json!(1), json!({"answer":"A"}));
+    app.submit_html_form("away", json!(1), json!({"answer":"B"}));
+    let posts = |engine: &Engine| {
+        requests(engine)
+            .into_iter()
+            .filter(|t| t.contains("form-submit:"))
+            .collect::<Vec<_>>()
+    };
+    let (primary_posts, peer_posts) = (posts(&app), posts(&app.peers.list[0].engine));
+    assert_eq!(primary_posts.len(), 1);
+    assert!(primary_posts[0].contains("form-submit:home|"));
+    assert_eq!(peer_posts.len(), 1);
+    assert!(peer_posts[0].contains("form-submit:away|"));
+    assert!(requests(&app.peers.list[1].engine).is_empty());
+    // Reuse the original id and version on the other Host. Both
+    // journals must accept the same event id under their own origin.
+    let home_origin = app.form_event_origin();
+    rows(&mut app, vec![]);
+    rows(
+        &mut app.peers.list[0].engine,
+        vec![form("home", "second"), form("away", "second")],
+    );
+    app.rebuild_merged();
+    let (second, second_key) = app
+        .open_owned_form_events("home", &json!(1))
+        .unwrap()
+        .unwrap();
+    assert!(Arc::ptr_eq(&second, &away));
+    let second_origin = app.peers.list[0].engine.form_event_origin();
+    assert_ne!(home_origin, second_origin);
+    let event = uuid::Uuid::new_v4().to_string();
+    for (store, key, origin) in [
+        (&home, &home_key, &home_origin),
+        (&second, &second_key, &second_origin),
+    ] {
         store
             .lock()
             .unwrap()
-            .log(&key, &json!({"owner":owner}), &event_id, owner)
+            .log(key, &json!({"origin":origin}), &event, origin)
             .unwrap();
     }
-    let other = directory(&root.join("peers"), &secondary, &Value::Null);
-    for (dir, owner) in [(&root, &primary), (&other, &secondary)] {
-        let log = EventLog::reopen(&dir.join(&key)).unwrap().unwrap();
-        assert_eq!(log.origin(), Some(owner.as_str()));
-        assert_eq!(log.pending(), 1);
-    }
-    app.peers.list.clear();
-    assert!(app.form_owner_origin("same").is_none());
-    assert!(app.open_owned_form_events("same", &version).is_err());
+    app.set_all_hosts(false);
+    assert!(app.peer_hosts().is_empty());
+    assert_blocked(&mut app, "away");
     drop(app);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_publication_and_updates_must_agree_on_one_host() {
+    let mut app = primary(None);
+    add_peer(&mut app, "second", 2);
+    publication(&mut app.peers.list[0].engine, form("held", "second"));
+    app.rebuild_merged();
+    assert_eq!(
+        app.artifact_row("held").unwrap()["session"],
+        "@second/author"
+    );
+    assert_eq!(
+        app.form_owner_origin("held"),
+        Some(app.peers.list[0].engine.form_event_origin())
+    );
+    rows(&mut app.peers.list[0].engine, vec![form("held", "fresh")]);
+    app.rebuild_merged();
+    assert_eq!(
+        app.artifact_row("held").unwrap()["content"],
+        "<h1>fresh</h1>"
+    );
+    publication(&mut app, form("held", "primary"));
+    assert_blocked(&mut app, "held");
+    rows(&mut app.peers.list[0].engine, vec![]);
+    app.rebuild_merged();
+    assert_blocked(&mut app, "held");
+    app.remove_publication_artifact("held");
+    rows(&mut app, vec![form("held", "primary")]);
+    app.rebuild_merged();
+    assert_blocked(&mut app, "held");
+}
+
+#[test]
+fn delayed_release_only_unpins_the_engine_that_requested_the_body() {
+    let mut app = primary(None);
+    add_peer(&mut app, "second", 2);
+    rows(&mut app.peers.list[0].engine, vec![slim("shared")]);
+    app.rebuild_merged();
+    let origin = app.form_owner_origin("shared").unwrap();
+    let pairing = app
+        .form_owner("shared")
+        .unwrap()
+        .media_pairing_for("")
+        .unwrap();
+    assert_eq!(app.need_artifact("shared"), Hydration::Loading);
+    assert!(requests(&app).is_empty());
+    let peer = &mut app.peers.list[0].engine;
+    assert_eq!(requests(peer), ["artifact-hydrate:1"]);
+    assert!(!peer.artifact_summary_defers("shared"));
+    rows(&mut app, vec![slim("shared")]);
+    app.rebuild_merged();
+    assert_blocked(&mut app, "shared");
+    app.release_artifact_for_owner("shared", &origin, Some(&pairing));
+    assert!(app.peers.list[0].engine.artifact_summary_defers("shared"));
+
+    rows(&mut app.peers.list[0].engine, vec![]);
+    app.rebuild_merged();
+    assert_eq!(app.need_artifact("shared"), Hydration::Loading);
+    assert_eq!(requests(&app), ["artifact-hydrate:1"]);
+    app.release_artifact_for_owner("shared", &origin, Some(&pairing));
+    assert!(!app.artifact_summary_defers("shared"));
+    app.release_artifact("shared");
+    assert!(app.artifact_summary_defers("shared"));
+}
+
+#[test]
+fn a_repaired_peer_with_identical_id_and_counter_replaces_merged_html() {
+    let mut app = primary(None);
+    add_peer(&mut app, "second", 2);
+    rows(&mut app.peers.list[0].engine, vec![form("same", "old")]);
+    app.rebuild_merged();
+    let origin = app.form_owner_origin("same").unwrap();
+    let pairing = app
+        .form_owner("same")
+        .unwrap()
+        .media_pairing_for("")
+        .unwrap();
+    let mut replacement = app.peer_engine("http://127.0.0.1:2", "renewed", "second");
+    identify(&mut replacement, "second");
+    rows(&mut replacement, vec![form("same", "new")]);
+    assert_eq!(
+        replacement.updates.data_version(),
+        app.peers.list[0].engine.updates.data_version()
+    );
+    replacement.set_connection_state("live");
+    app.peers.list[0].repair = Some(Box::new(replacement));
+    app.pump_peer_repairs();
+    assert!(
+        app.artifact_row("same").is_none(),
+        "no old HTML between replacement and merge"
+    );
+    app.pump_peers();
+    assert_eq!(app.form_owner_origin("same"), Some(origin.clone()));
+    assert_eq!(app.artifact_row("same").unwrap()["content"], "<h1>new</h1>");
+    assert!(
+        app.form_owner("same")
+            .unwrap()
+            .media_pairing_for("")
+            .as_ref()
+            != Some(&pairing)
+    );
+    rows(&mut app.peers.list[0].engine, vec![slim("same")]);
+    app.rebuild_merged();
+    assert_eq!(app.need_artifact("same"), Hydration::Loading);
+    app.release_artifact_for_owner("same", &origin, Some(&pairing));
+    assert!(!app.peers.list[0].engine.artifact_summary_defers("same"));
+}
+
+#[test]
+fn switching_primary_drops_full_rows_books_and_already_queued_replies() {
+    let mut app = primary(None);
+    rows(&mut app, vec![form("old", "primary"), slim("loading")]);
+    publication(&mut app, form("older", "primary"));
+    assert!(app.held_publication_artifact("older").is_some());
+    assert_eq!(app.need_artifact("loading"), Hydration::Loading);
+    app.start_list(Feed::Artifacts, Instant::now());
+    assert!(app.save_answer_as_artifact("author", "message", "content"));
+    let tags = requests(&app);
+    assert_eq!(tags.len(), 3);
+    app.set_base_url("http://127.0.0.1:4");
+    assert!(app.update_artifacts().is_empty());
+    app.load_updates();
+    app.load_publications("author");
+    assert!(
+        requests(&app).is_empty(),
+        "credential lookup must not reuse the previous API endpoint"
+    );
+    assert!(!app.publications_state("author").known);
+    identify(&mut app, "replacement");
+    rows(&mut app, vec![]); // Repeat the previous Host's list counter.
+    app.start_list(Feed::Artifacts, Instant::now());
+    let new_list = requests(&app).pop().unwrap();
+    let stale = json!({"artifacts":[form("old","primary")],"artifact":form("loading","primary")});
+    for tag in tags {
+        app.handle_json(&tag, stale.as_object().unwrap());
+    }
+    assert!(app.update_artifacts().is_empty());
+    assert_eq!(app.artifact_cache_size(), (0, 0));
+    assert!(app.artifact_row("older").is_none());
+    assert!(app.form_owner_origin("old").is_none());
+    assert_eq!(app.artifact_hydration("loading"), Hydration::Unknown);
+    assert!(app.updates_loading());
+    app.handle_json(
+        &new_list,
+        json!({"artifacts":[form("old","new")]})
+            .as_object()
+            .unwrap(),
+    );
+    assert_eq!(app.artifact_row("old").unwrap()["content"], "<h1>new</h1>");
+}
+
+#[test]
+fn same_address_reconnect_waits_for_identity_and_retires_another_hosts_rows() {
+    let mut app = primary(None);
+    rows(&mut app, vec![form("old", "primary")]);
+    publication(&mut app, form("older", "primary"));
+    app.reset_artifact_summary();
+    assert_blocked(&mut app, "old");
+    identify(&mut app, "primary");
+    assert_eq!(
+        app.artifact_row("old").unwrap()["content"],
+        "<h1>primary</h1>"
+    );
+    app.reset_artifact_summary();
+    identify(&mut app, "replacement");
+    assert!(app.update_artifacts().is_empty());
+    assert_blocked(&mut app, "old");
+    assert_blocked(&mut app, "older");
+    rows(&mut app, vec![form("old", "replacement")]);
+    assert_eq!(
+        app.artifact_row("old").unwrap()["content"],
+        "<h1>replacement</h1>"
+    );
+    assert_eq!(app.form_owner_origin("old"), Some(app.form_event_origin()));
+}
+
+#[test]
+fn peer_report_stays_on_its_host_through_hydration_and_close() {
+    let mut app = primary(None);
+    add_peer(&mut app, "second", 2);
+    rows(&mut app.peers.list[0].engine, vec![slim("report")]);
+    app.rebuild_merged();
+    app.set_artifact_in_view(Some("report"));
+    let peer = &mut app.peers.list[0].engine;
+    let request = requests(peer).pop().unwrap();
+    assert!(request.starts_with("artifact-hydrate:"));
+    peer.handle_json(
+        &request,
+        json!({"artifact":form("report","second")})
+            .as_object()
+            .unwrap(),
+    );
+    app.rebuild_merged();
+    assert_eq!(app.artifact_hydration("report"), Hydration::Ready);
+    let row = app.artifact_row("report").unwrap();
+    assert_eq!(row["content"], "<h1>second</h1>");
+    assert_eq!(row["connect_origins"], json!(["https://second.example"]));
+    assert_eq!(row["session"], "@second/author");
+    rows(&mut app, vec![slim("report")]);
+    app.rebuild_merged();
+    assert!(
+        app.artifact_summary_defers("report"),
+        "a peer report never pins the primary"
+    );
+    app.set_artifact_in_view(None);
+    assert!(app.peers.list[0].engine.artifact_summary_defers("report"));
+    assert_blocked(&mut app, "report");
 }

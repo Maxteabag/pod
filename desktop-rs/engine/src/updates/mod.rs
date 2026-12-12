@@ -79,6 +79,8 @@ struct FeedState {
 
 #[derive(Default)]
 pub(crate) struct Updates {
+    /// Fences queued replies that reached the UI before a Host change.
+    host_epoch: u64,
     attention_items: Vec<Value>,
     background_jobs: Vec<Value>,
     artifacts: Vec<Value>,
@@ -193,6 +195,24 @@ impl Updates {
         self.artifact_bytes_total = self.artifact_bytes_total.saturating_sub(value.as_ref().map_or(0, Vec::len));
         self.artifact_bytes_order.retain(|k| k != key);
         Some(value)
+    }
+
+    pub(crate) fn initial_host(&self) -> bool {
+        self.host_epoch == 0
+    }
+
+    pub(crate) fn clear_host_rows(&mut self) {
+        *self = Self {
+            host_epoch: self.host_epoch + 1,
+            data_version: self.data_version + 1,
+            process_revision: self.process_revision + 1,
+            intervals: self.intervals,
+            ..Default::default()
+        };
+    }
+
+    fn artifact_tag(&self, tag: &str) -> String {
+        format!("artifact-scope:{}:{tag}", self.host_epoch)
     }
 
     pub(crate) fn clear_transient_caches(&mut self) {
@@ -365,29 +385,14 @@ impl Engine {
 
     /// The report view's model for an artifact; None when it has none.
     pub fn report_for_artifact(&self, artifact_id: &str) -> Option<Object> {
-        on_peer!(self.owner_ref(artifact_id), |engine, _local| engine.report_for_artifact(artifact_id));
-        clarp_core::text::report_for_artifact(&self.updates.artifacts, artifact_id, &self.base_url).or_else(|| {
-            // An older one, opened from its agent's publications.
-            let held = self.held_publication_artifact(artifact_id)?;
-            clarp_core::text::report_for_artifact(std::slice::from_ref(&held), artifact_id, &self.base_url)
-        })
+        let (row, owner) = self.artifact_with_owner(artifact_id)?;
+        clarp_core::text::report_for_artifact(std::slice::from_ref(row.as_ref()), artifact_id, &owner.base_url)
     }
 
     /// An artifact by its id: one of the Updates (every listed Host's),
     /// else one an agent's publications listed.
     pub fn artifact_by_id(&self, artifact_id: &str) -> Option<Value> {
         self.artifact_row(artifact_id).map(std::borrow::Cow::into_owned)
-    }
-
-    /// Projection can inspect an Updates row in place. A peer publication
-    /// may need an owned row to qualify the session for its source Host.
-    pub fn artifact_row(&self, artifact_id: &str) -> Option<std::borrow::Cow<'_, Value>> {
-        use std::borrow::Cow;
-        if artifact_id.is_empty() { return None; }
-        self.update_artifacts().iter()
-            .find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(artifact_id))
-            .map(Cow::Borrowed)
-            .or_else(|| self.held_publication_artifact(artifact_id).map(Cow::Owned))
     }
 
     /// 0..1, or negative when the job reports no progress.
@@ -422,14 +427,14 @@ impl Engine {
     /// How the card's latest answer went: "Sending…", "Answers accepted"
     /// or "Not sent: …" ("" before any, and once a decision's is in).
     pub fn artifact_status(&self, artifact_id: &str) -> &str {
-        on_peer!(self.owner_ref(artifact_id), |engine, _local| engine.artifact_status(artifact_id));
+        on_peer!(self.artifact_peer_ref(artifact_id), |engine, _local| engine.artifact_status(artifact_id));
         self.updates.artifact_status.get(artifact_id).map_or("", |(text, _)| text.as_str())
     }
 
     /// The tone the card draws its status in (the text is in the user's
     /// language, so the card never reads it for this).
     pub fn artifact_status_tone(&self, artifact_id: &str) -> StatusTone {
-        on_peer!(self.owner_ref(artifact_id), |engine, _local| engine.artifact_status_tone(artifact_id));
+        on_peer!(self.artifact_peer_ref(artifact_id), |engine, _local| engine.artifact_status_tone(artifact_id));
         self.updates.artifact_status.get(artifact_id).map_or(StatusTone::Plain, |(_, tone)| *tone)
     }
 
@@ -444,7 +449,7 @@ impl Engine {
     }
 
     fn set_artifact_status_in(&mut self, artifact_id: &str, status: &str, tone: StatusTone) {
-        on_peer!(self.owner_mut(artifact_id), |engine, _local| engine.set_artifact_status_in(artifact_id, status, tone));
+        on_peer!(self.artifact_peer_mut(artifact_id), |engine, _local| engine.set_artifact_status_in(artifact_id, status, tone));
         self.updates.put_artifact_status(artifact_id.to_owned(), (status.to_owned(), tone));
         self.changes.push(Change::Updates);
     }
@@ -452,13 +457,13 @@ impl Engine {
     /// Fetches an artifact's bytes from the Host (a poster, a file to
     /// open); `take_artifact_bytes` hands them over once they arrive.
     pub fn fetch_artifact_bytes(&mut self, artifact_id: &str, purpose: &str, path: &str) {
-        on_peer!(self.owner_mut(artifact_id), |engine, _local| engine.fetch_artifact_bytes(artifact_id, purpose, path));
+        on_peer!(self.artifact_peer_mut(artifact_id), |engine, _local| engine.fetch_artifact_bytes(artifact_id, purpose, path));
         let tag = format!("artifact-bytes:{purpose}:{artifact_id}:{}", uuid::Uuid::new_v4().simple());
-        self.api.get_bytes(&tag, path);
+        self.api.get_bytes(&self.updates.artifact_tag(&tag), path);
     }
 
     pub fn take_artifact_bytes(&mut self, artifact_id: &str, purpose: &str) -> Option<Result<Vec<u8>, String>> {
-        on_peer!(self.owner_mut(artifact_id), |engine, _local| engine.take_artifact_bytes(artifact_id, purpose));
+        on_peer!(self.artifact_peer_mut(artifact_id), |engine, _local| engine.take_artifact_bytes(artifact_id, purpose));
         self.updates.take_artifact_bytes(&format!("{purpose}:{artifact_id}"))
     }
 
@@ -539,7 +544,7 @@ impl Engine {
     /// Removes a non-decision artifact from Clarp (`POST /artifacts/{id}/discard`).
     /// Source files on disk are kept; the Host returns 409 if the artifact changed.
     pub fn discard_artifact(&mut self, artifact_id: &str, expected_updated_at: i64) {
-        if let Some(peer) = self.owner_mut(artifact_id) {
+        if let Some(peer) = self.artifact_peer_mut(artifact_id) {
             if let Some((engine, _)) = peer {
                 engine.discard_artifact(artifact_id, expected_updated_at);
             }
@@ -555,7 +560,7 @@ impl Engine {
         self.changes.push(Change::Updates);
         let path = format!("/artifacts/{}/discard", clarp_core::endpoint::percent_encode_segment(artifact_id));
         self.api.post_json(
-            &format!("artifact-discard:{artifact_id}"),
+            &self.updates.artifact_tag(&format!("artifact-discard:{artifact_id}")),
             &path,
             json!({ "expected_updated_at": expected_updated_at }),
             None,
@@ -565,15 +570,17 @@ impl Engine {
     /// Sends an HTML form's answers (iOS `HTMLFormView`): a fresh submission
     /// id with the form's version; the Host's receipt must echo both.
     pub fn submit_html_form(&mut self, artifact_id: &str, version: Value, answers: Value) {
-        if let Some(peer) = self.owner_mut(artifact_id) {
-            if let Some((engine, _)) = peer {
-                engine.submit_html_form(artifact_id, version, answers);
-            }
-            return;
-        }
         if artifact_id.is_empty() || !answers.is_object() {
             return;
         }
+        if let Some(owner) = self.form_owner_mut(artifact_id) {
+            owner.post_html_form(artifact_id, version, answers);
+        } else if self.updates.initial_host() && self.can_submit_unlisted() && self.artifact_identity_ready() {
+            self.post_html_form(artifact_id, version, answers);
+        }
+    }
+
+    fn post_html_form(&mut self, artifact_id: &str, version: Value, answers: Value) {
         let submission = uuid::Uuid::new_v4().to_string();
         // i18n: card status while its answer goes to the Host
         self.updates.put_artifact_status(artifact_id.to_owned(), (tr!("Sending…"), StatusTone::Plain));
@@ -581,7 +588,7 @@ impl Engine {
         let path = format!("/artifacts/{}/submit", clarp_core::endpoint::percent_encode_segment(artifact_id));
         let mut body = json!({"submission_id": submission, "version": version.clone(), "answers": answers});
         self.ask_voice(&mut body);
-        self.api.post_json(&format!("form-submit:{artifact_id}|{submission}|{version}"), &path, body, None);
+        self.api.post_json(&self.updates.artifact_tag(&format!("form-submit:{artifact_id}|{submission}|{version}")), &path, body, None);
     }
 
     /// Saves an assistant answer as a persistent `research` artifact (`POST /artifacts`).
@@ -590,13 +597,13 @@ impl Engine {
         on_peer!(self.peer_mut(session), |engine, local| {
             return engine.save_answer_as_artifact(local, message_id, markdown);
         });
-        if session.is_empty() || markdown.trim().is_empty() {
+        if session.is_empty() || markdown.trim().is_empty() || !self.artifact_identity_ready() {
             return false;
         }
         // i18n: fallback title when saving an assistant message as an artifact
         let fallback = tr!("Saved answer");
         let body = clarp_core::text::save_answer_artifact_payload(session, markdown, &fallback);
-        self.api.create_artifact(&format!("save-artifact:{session}|{message_id}"), body);
+        self.api.create_artifact(&self.updates.artifact_tag(&format!("save-artifact:{session}|{message_id}")), body);
         true
     }
 
@@ -653,8 +660,14 @@ impl Engine {
     /// Reads one artifact (`GET /artifacts/<id>`) into the list: an event
     /// named it, or (with a summary list) its content is needed to open it.
     pub fn fetch_artifact(&mut self, artifact_id: &str) {
-        on_peer!(self.owner_mut(artifact_id), |engine, _local| engine.fetch_artifact(artifact_id));
-        if artifact_id.is_empty() || !self.needs_artifacts_and_attention_feed() {
+        on_peer!(self.artifact_peer_mut(artifact_id), |engine, _local| engine.fetch_local_artifact(artifact_id));
+        self.fetch_local_artifact(artifact_id);
+    }
+
+    // Stream events and retries already belong to this engine. Routing
+    // their ids through the merged list can fetch a peer's item instead.
+    fn fetch_local_artifact(&mut self, artifact_id: &str) {
+        if artifact_id.is_empty() || !self.needs_artifacts_and_attention_feed() || !self.artifact_identity_ready() {
             return;
         }
         // A summary list's big form: its next list says what changed.
@@ -668,7 +681,7 @@ impl Engine {
         }
         self.updates.items_pending.insert(artifact_id.to_owned());
         let path = update_feeds::artifact_item_path(artifact_id, !self.updates.plain_artifacts);
-        self.api.get_with_timeout(&format!("artifact-item:{artifact_id}"), &path, UPDATES_TIMEOUT);
+        self.api.get_with_timeout(&self.updates.artifact_tag(&format!("artifact-item:{artifact_id}")), &path, UPDATES_TIMEOUT);
     }
 
     /// `user`: now, past the interval; otherwise an event's, at most once
@@ -700,12 +713,18 @@ impl Engine {
 
     pub(super) fn start_list(&mut self, feed: Feed, now: Instant) {
         let interval = self.updates.interval(feed);
+        // Credential lookup can leave the old endpoint installed until
+        // reconnect. Do not start a list under the next Host's epoch.
+        if !self.artifact_identity_ready() {
+            return;
+        }
+        let epoch = self.updates.host_epoch;
         let state = self.updates.feed(feed);
         state.pending = true;
         state.owed = Owed::Nothing;
         state.generation += 1;
         state.throttle.get_or_insert_with(|| Throttle::new(interval)).started(now);
-        let tag = format!("updates:{}:{}", feed.name(), state.generation);
+        let tag = format!("updates:{}:{}:{epoch}", feed.name(), state.generation);
         let path = match feed {
             Feed::Attention => "/attention".to_owned(),
             Feed::Jobs => "/background-jobs".to_owned(),

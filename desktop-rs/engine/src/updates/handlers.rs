@@ -10,7 +10,14 @@ use crate::{Change, Engine, Message};
 use super::{FIRST_UPDATES_DELAY, Feed, Owed, StatusTone};
 
 impl Engine {
+    fn current_artifact_tag<'a>(&self, tag: &'a str) -> Option<&'a str> {
+        let Some(rest) = tag.strip_prefix("artifact-scope:") else { return Some(tag) };
+        let (epoch, tag) = rest.split_once(':')?;
+        (epoch.parse::<u64>().ok() == Some(self.updates.host_epoch)).then_some(tag)
+    }
+
     pub(crate) fn updates_json(&mut self, tag: &str, object: &Object) -> bool {
+        let Some(tag) = self.current_artifact_tag(tag) else { return true };
         if let Some(current) = self.current_list(tag) {
             let Some(feed) = current else { return true };
             let mut stale = false;
@@ -119,6 +126,7 @@ impl Engine {
 
     /// An artifact's bytes arrived.
     pub(crate) fn updates_bytes(&mut self, tag: &str, bytes: &[u8]) -> bool {
+        let Some(tag) = self.current_artifact_tag(tag) else { return true };
         if tag.starts_with("transcript-image:") {
             if let Some(reply) = self.updates.transcript_images.get_mut(tag) {
                 *reply = Some(Ok(bytes.to_vec()));
@@ -133,6 +141,7 @@ impl Engine {
     }
 
     pub(crate) fn updates_failure(&mut self, tag: &str, detail: &str, status: u16) -> bool {
+        let Some(tag) = self.current_artifact_tag(tag) else { return true };
         if tag.starts_with("transcript-image:") {
             if let Some(reply) = self.updates.transcript_images.get_mut(tag) {
                 *reply = Some(Err(detail.to_owned()));
@@ -248,10 +257,10 @@ impl Engine {
                         // read (its popup closes once it is answered elsewhere).
                         id if self.updates.feeds[Feed::Artifacts as usize].generation == 0 => {
                             if self.question_popup_on(id) {
-                                self.fetch_artifact(id);
+                                self.fetch_local_artifact(id);
                             }
                         }
-                        id => self.fetch_artifact(id),
+                        id => self.fetch_local_artifact(id),
                     }
                 }
                 "artifact-deleted" => {
@@ -351,6 +360,10 @@ impl Engine {
     /// The reply's list, when it is the one in flight.
     fn current_list(&mut self, tag: &str) -> Option<Option<Feed>> {
         let rest = tag.strip_prefix("updates:")?;
+        let Some((rest, epoch)) = rest.rsplit_once(':') else { return Some(None) };
+        if epoch.parse::<u64>().ok() != Some(self.updates.host_epoch) {
+            return Some(None);
+        }
         let (name, generation) = rest.split_once(':').unwrap_or((rest, ""));
         let feed = Feed::named(name);
         let current = feed.zip(generation.parse::<u64>().ok()).filter(|(feed, generation)| {
@@ -428,7 +441,7 @@ impl Engine {
     fn finish_item(&mut self, artifact_id: &str) {
         self.updates.items_pending.remove(artifact_id);
         if self.updates.items_owed.remove(artifact_id) {
-            self.fetch_artifact(artifact_id);
+            self.fetch_local_artifact(artifact_id);
         }
     }
 
