@@ -3634,6 +3634,14 @@ def main():
     if args.rich:
         become_rich()
     fill_roster(args.roster)
+    if args.branch_example and args.roster:
+        for i, agent in enumerate(agents[2:]):
+            agent["last_activity"] = now - (22 + i) * 60_000
+        for agent in agents:
+            if agent["session"] == "agent-2":
+                agent["last_message"] = "Checking the batch import"
+            if agent["session"] == "agent-8":
+                agent["last_message"] = "Review ready for the next run"
     server = Server(("127.0.0.1", 0), Handler)
     with open(args.port_file, "w") as handle:
         handle.write(str(server.server_address[1]))
