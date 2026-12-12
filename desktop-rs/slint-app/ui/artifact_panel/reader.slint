@@ -26,6 +26,8 @@ export component ReportNavigator inherits Rectangle {
         root.expanded = true;
         field.focus();
         field.select-all();
+        // A new navigator can acquire focus before its change handler is installed.
+        ArtifactPanelBridge.reader-typing = field.has-focus;
     }
     property <bool> typing: field.has-focus;
     changed typing => { ArtifactPanelBridge.reader-typing = root.typing; }

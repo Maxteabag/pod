@@ -433,10 +433,11 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
     // While editing a report query the field owns movement, deletion,
     // digits, Enter and Escape. Do not open an adjacent artifact instead.
     let panel = window.global::<crate::ArtifactPanelBridge>();
-    if panel.get_reader_active() && panel.get_reader_typing() && !app.switcher.borrow().open
-        && chord != "Ctrl+F"
-    {
-        return false;
+    if panel.get_reader_active() && panel.get_reader_typing() && !app.switcher.borrow().open {
+        match chord.as_str() {
+            "Ctrl+F" | "Escape" => return crate::artifact_panel::key(&app, &window, &chord),
+            _ => return false,
+        }
     }
     // Cmd+C, Cmd+V, Cmd+Q... on a Mac are the text field's and the system's.
     if crate::platform::keyboard::left_to_the_system(&chord, held) {
@@ -481,9 +482,16 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
         show_hints(&app, &window);
         return used;
     }
+    // A workspace canvas is its own active pane, with no report overlay.
+    // Its focus request can precede Slint's focused-property notification.
+    // Route Find to that pane without stealing input from a chat or sidebar.
+    let in_canvas = (chord == "Ctrl+F" || (chord == "Escape" && panel.get_reader_active()))
+        && window.get_surface() == "chats"
+        && app.overlay.borrow().is_empty()
+        && app.engine.borrow().panes().active_is_artifact();
     let panel_owns_keys = crate::artifact_panel::is_fullscreen(&window)
         || window.get_artifact_panel_focused()
-        || (matches!(app.overlay.borrow().as_str(), "report" | crate::block_view::OVERLAY)
+        || ((in_canvas || matches!(app.overlay.borrow().as_str(), "report" | crate::block_view::OVERLAY))
             && !window.get_search_focused()
             && !app.active_report().composer_focused
             && !window.global::<crate::ArtifactBridge>().get_editing()

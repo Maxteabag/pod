@@ -87,7 +87,7 @@ export component ArtifactSidePanel inherits Rectangle {
     function claim-focus-if-requested() {
         if (root.visible && root.width > 16px && ArtifactPanelBridge.open && root.handled-focus-req != ArtifactPanelBridge.focus-request) {
             root.handled-focus-req = ArtifactPanelBridge.focus-request;
-            keys.focus();
+            root.focus-body();
         }
     }
     init => { root.claim-focus-if-requested(); }
@@ -118,7 +118,10 @@ export component ArtifactSidePanel inherits Rectangle {
     }
 
     public function focus-body() {
-        keys.focus();
+        if (!ArtifactPanelBridge.reader-active) {
+            keys.focus();
+            if (keys.has-focus) { ArtifactPanelBridge.focused = true; }
+        }
     }
 
     property <int> selected-list-index: ArtifactPanelBridge.selected-index;
