@@ -502,25 +502,32 @@ def clear_restart(binary, root, owner, relay):
                 event = desk.notice(live, name, "before-android-stall")
                 for token in (left, right):
                     fcm.wait(token, event)
+                newcomer = Client(host.port, host.pair("Unrelated registration"))
                 fcm.configure(left, "read", (429, 12))
                 fcm.configure(right, "read", (0, release))
                 first = desk.mark(name, agent_id=event["agent_id"], if_latest=1)
                 fcm.wait(left, first, 429)
                 fcm.wait(right, first, 0)
-                second = desk.notice(live, name, "queued-on-android")
-                queued = desk.mark(name, agent_id=second["agent_id"], if_latest=2)
+                # The client already displayed this answer. An explicit
+                # Mark Read can move its popup boundary farther without
+                # launching another turn during the 10 s provider hold.
+                queued = desk.mark(name, if_agent_id=event["agent_id"])
+                require(queued["read_through_seq"] > first["read_through_seq"], "newer read required")
                 fcm.register(tablet, moved)
-                fcm.register(Client(host.port, host.pair("Unrelated registration")), joined)
+                fcm.register(newcomer, joined)
                 with contextlib.closing(sqlite3.connect((root / "data" / "fleet.db").as_uri()+"?mode=ro",
                                                        uri=True)) as db:
                     rows = db.execute("SELECT value FROM kv WHERE tbl='push-clear'").fetchall()
                     for data, in rows:
                         require(not any(t.encode() in data for t in (left,right,moved,joined)), "stored FCM token")
+                require(not any(data.get("kind") == "read" and status == 200
+                                for _,_,data,status in fcm.calls.events), "fixture lost its hold before restart")
         finally:
             release.set()
+        restart_at = len(fcm.calls.events)
         with launch(binary, root, owner, relay) as host, contextlib.closing(Stream(host)) as live:
             desk = Client(host.port, keys[0])
-            check(desk.row(name)["chat_cursor"], {"latest":2, "read_through":2}, "restored cursor")
+            check(desk.row(name)["chat_cursor"], {"latest":1, "read_through":1}, "restored cursor")
             if rows:
                 for token in (left, moved):
                     data = fcm.wait(token, queued)[2]
@@ -528,7 +535,7 @@ def clear_restart(binary, root, owner, relay):
             end = desk.notice(live, name, "android-restarted")
             for token in (left, moved, joined):
                 fcm.wait(token, end)
-            cleared = [(token, data["read_through_seq"]) for _,token,data,status in fcm.calls.events
+            cleared = [(token, data["read_through_seq"]) for _,token,data,status in fcm.calls.events[restart_at:]
                        if data.get("kind") == "read" and status == 200]
             emit("android-clear-restart", pending=len(rows), recovered=len(cleared),
                  old_attempts=sum(data.get("read_through_seq")==str(first["read_through_seq"])
