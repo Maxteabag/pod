@@ -661,14 +661,22 @@ fn conversation_branch_refuses_a_reused_provider_message_id() {
     let first = host.turns(session);
     host.send(session, "Do not copy this", "second");
     wait_for("second reply", || {
-        host.turns(session).len() == 4 && host.state(session) == "done"
+        host.state(session) == "done"
+            && host
+                .turns(session)
+                .iter()
+                .any(|row| row["id"] == first[1]["id"] && row["revision"] != first[1]["revision"])
     });
     let second = host.turns(session);
-    assert_eq!(first[1]["id"], second[3]["id"]);
-    assert_ne!(first[1]["revision"], second[3]["revision"]);
+    // A tail page keeps the first position and newest revision of one
+    // row ID. Both user sends are visible, with one shared reply slot.
+    assert_eq!(second.len(), 3, "{second:?}");
+    assert_eq!(first[1]["id"], second[1]["id"]);
+    assert_ne!(first[1]["revision"], second[1]["revision"]);
+    assert_eq!(second[2]["text"], "Do not copy this");
     let source = host.get(&format!("/agents/{session}/sessions"));
     let path = format!("/agents/{session}/branch");
-    for row in [&first[1], &second[3]] {
+    for row in [&first[1], &second[1]] {
         let body = json!({
             "agent_id":source["agent_id"], "conversation_id":source["active"]["conversation_id"],
             "message_id":row["id"], "message_revision":row["revision"],
