@@ -443,6 +443,16 @@ impl Engine {
                 .filter(|s| self.roster.find(s).is_some() || s.starts_with("pair:") || self.reads_peer_session(s))
                 .or_else(|| self.roster.first_session().map(str::to_owned));
             match first {
+                Some(first) if !self.waiting_for_session_choice && self.panes.tree.active_is_artifact() => {
+                    // Opening a report can beat the initial roster. Selecting
+                    // here would replace the reader and mark the chat read.
+                    // Let ordinary pane focus perform that selection later.
+                    let previous = std::mem::take(&mut self.selected);
+                    if !previous.is_empty() { self.changes.push(Change::Selection); }
+                    if !self.panes.tree.zoomed_pane_id().is_empty() || self.panes.tree.visible_sessions().contains(&previous.as_str()) {
+                        self.with_panes(|p| p.fill_reader_companion(&previous, &first));
+                    }
+                }
                 Some(first) if !self.waiting_for_session_choice => self.select(&first),
                 _ if !self.selected.is_empty() => {
                     self.selected.clear();
