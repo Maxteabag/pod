@@ -398,10 +398,7 @@ fn a_saved_popup_does_not_repeat_before_the_next_roster_and_a_new_position_still
 
 /// Driven by server-rs/tools/tests/unread_push_loopback.py inside its
 /// disposable container. No address, account or token from the environment.
-#[test]
-#[ignore = "requires the networkless three-client fixture"]
-fn paired_desktop_against_fixture() {
-    use std::io::{BufRead, Write};
+fn paired_driver(lines: &mut impl Iterator<Item = std::io::Result<String>>) -> (Driver, String) {
     use std::path::Path;
     assert!(Path::new("/.dockerenv").exists());
     let interfaces: Vec<_> = std::fs::read_dir("/sys/class/net")
@@ -409,8 +406,6 @@ fn paired_desktop_against_fixture() {
         .map(|entry| entry.unwrap().file_name())
         .collect();
     assert_eq!(interfaces, [std::ffi::OsString::from("lo")]);
-    let input = std::io::stdin();
-    let mut lines = input.lock().lines();
     let config = lines.next().unwrap().unwrap();
     let (port, token, session): (u16, String, String) = serde_json::from_str(&config).unwrap();
     let mut driver = Driver::with_config(clarp_engine::Config {
@@ -422,11 +417,22 @@ fn paired_desktop_against_fixture() {
         transcript_cache: None,
         form_events: None,
     });
-    let signal = |stage: &str| {
-        println!("\nLAB_DESKTOP {stage}");
-        std::io::stdout().flush().unwrap();
-    };
     driver.connect();
+    (driver, session)
+}
+
+fn signal(stage: &str) {
+    use std::io::Write;
+    println!("\nLAB_DESKTOP {stage}");
+    std::io::stdout().flush().unwrap();
+}
+
+#[test]
+#[ignore = "requires the networkless three-client fixture"]
+fn paired_desktop_against_fixture() {
+    use std::io::BufRead;
+    let mut lines = std::io::stdin().lock().lines();
+    let (mut driver, session) = paired_driver(&mut lines);
     let is_unread = |e: &clarp_engine::Engine| e.roster().find(&session).unwrap().unread;
     driver.until("first notice restored from the snapshot", is_unread);
     signal("snapshot");
@@ -465,4 +471,93 @@ fn paired_desktop_against_fixture() {
     driver.engine.read_visible_chat(&session);
     driver.until("receipt for the loaded tail", |e| !is_unread(e));
     signal("read");
+}
+
+/// Open the unlisted archive with a real Host and check the conditional
+/// read against the phone's independently observed message ID.
+#[test]
+#[ignore = "requires the networkless archived notification fixture"]
+fn paired_archive_against_fixture() {
+    use clarp_engine::ClickState;
+    use std::io::BufRead;
+    let mut lines = std::io::stdin().lock().lines();
+    let (mut driver, anchor) = paired_driver(&mut lines);
+    let targets: Vec<(String, String, String, String)> =
+        serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+    assert_eq!(targets.len(), 4);
+    driver.engine.select(&anchor);
+    driver.until("active list and archived count", |e| {
+        e.snapshot_without_archived()
+            && !e.server_id().is_empty()
+            && e.archived_count() == targets.len()
+            && e.selected_session() == anchor
+    });
+    let host = driver.engine.server_id().to_owned();
+    let verify = |driver: &mut Driver, session: &str, agent: &str| {
+        let mut state = driver
+            .engine
+            .check_notification_click(session, &host, agent, None);
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while matches!(
+            state,
+            ClickState::CheckingHost(_) | ClickState::CheckingOwner(..)
+        ) {
+            assert!(std::time::Instant::now() < deadline, "owner check stalled");
+            driver.settle(Duration::from_millis(5));
+            state = driver
+                .engine
+                .check_notification_click(session, &host, agent, Some(state));
+        }
+        state
+    };
+    for (i, (session, agent, conversation, message)) in targets.iter().enumerate() {
+        assert!(driver.engine.roster().find(session).is_none());
+        assert!(driver.engine.archived().find(session).is_none());
+        assert_eq!(
+            verify(&mut driver, session, "obsolete-owner"),
+            ClickState::Rejected
+        );
+        assert_eq!(verify(&mut driver, session, agent), ClickState::Ready);
+        driver.engine.select(session);
+        driver.until_within(
+            "matching archived transcript",
+            Duration::from_secs(40),
+            |e, _| {
+                e.selected_session() == session
+                    && e.selected_chat_unread()
+                    && e.transcript_identity(session)
+                        == Some((host.as_str(), agent.as_str(), conversation.as_str()))
+                    && e.conversation(session)
+                        .is_some_and(|c| !c.loading() && c.index_of(message).is_some())
+            },
+        );
+        signal(&format!("archive-loaded-{i}"));
+        assert_eq!(lines.next().unwrap().unwrap(), "show");
+        driver.changes.clear();
+        driver.engine.read_visible_chat(session);
+        driver.until_within(
+            "archived end receipt",
+            Duration::from_secs(40),
+            |e, changes| {
+                e.selected_session() == session
+                    && !e.selected_chat_unread()
+                    && changes
+                        .iter()
+                        .any(|c| matches!(c,Change::NotificationRead(chat,_,_) if chat==session))
+            },
+        );
+        driver.engine.select(&anchor);
+        signal(&format!("archive-read-{i}"));
+        assert_eq!(lines.next().unwrap().unwrap(), "continue");
+    }
+    let (session, old, _, _) = targets.last().unwrap();
+    driver.until("the same name now means a different chat", |e| {
+        e.roster()
+            .find(session)
+            .is_some_and(|a| a.agent_id != *old && a.unread)
+    });
+    assert_eq!(verify(&mut driver, session, old), ClickState::Rejected);
+    assert_eq!(driver.engine.selected_session(), anchor);
+    assert!(driver.engine.roster().find(session).unwrap().unread);
+    signal("old-owner-rejected");
 }

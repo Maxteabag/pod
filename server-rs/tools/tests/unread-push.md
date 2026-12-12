@@ -58,6 +58,8 @@ Use the desktop's headless check runner with a debug build that has the
 
 ## Focused concurrency checks
 
+Use `--desktop /path/to/chat_cursor-... --race archive-click` to check archived notification actions against a real disposable Host. The desktop opens four archived chats, three with names that overlap fixed HTTP routes. The paired phone must receive one silent clear per visible reply. After deletion and recreation, a click for the previous owner must leave the new unread mark alone.
+
 Pass one `--race` name per invocation. The `handoff`, `portrait`, `choices` and `grouping` cases use the FCM fixture image described above. Every case uses new synthetic pairings and a fresh disposable database.
 
 For the actual relay acceptance limit, supply `--worker /path/to/worker`
