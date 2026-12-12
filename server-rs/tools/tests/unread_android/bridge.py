@@ -13,6 +13,12 @@ class Forward(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def upstream_path(self, target, headers):
+        return self.path
+
+    def intercept(self, target, response):
+        return False
+
     def run(self):
         require(self.path.startswith("/") and not self.path.startswith("//"), "fixture path")
         target = self.path.partition("?")[0]
@@ -53,8 +59,10 @@ class Forward(BaseHTTPRequestHandler):
                 for k, v in self.headers.items()
                 if k.lower() not in ("connection", "keep-alive", "transfer-encoding", "content-length", "host")
             }
-            client.request(self.command, self.path, bytes(body) if body else None, headers)
+            client.request(self.command, self.upstream_path(target, headers), bytes(body) if body else None, headers)
             response = client.getresponse()
+            if self.intercept(target, response):
+                return
             self.send_response(response.status)
             for k, v in response.getheaders():
                 if k.lower() not in ("connection", "transfer-encoding", "date", "server", "keep-alive"):
@@ -76,8 +84,10 @@ class Forward(BaseHTTPRequestHandler):
 
 
 class Bridge(ThreadingHTTPServer):
+    handler = Forward
+
     def __init__(self, host):
-        super().__init__(("127.0.0.1", 0), Forward)
+        super().__init__(("127.0.0.1", 0), self.handler)
         self.host_port = host.port
         self.selects = []
         self.reads = []

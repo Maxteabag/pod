@@ -150,6 +150,8 @@ def main(stage):
             check(shell("pm", "list", "packages", APP), "package:" + APP, "installed app ID")
             if stage == "joined":
                 from joined import exercise
+            elif stage == "roster":
+                from roster import exercise
             else:
                 from verify import exercise
             exercise(stage, adb, shell, OUT)

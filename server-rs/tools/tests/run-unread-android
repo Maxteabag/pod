@@ -12,7 +12,7 @@ apk=$(realpath -e "${3:?debug application package}")
 sdk=$(realpath -e "${4:?emulator SDK}")
 tools=$(realpath -e "${5:?platform-tools directory}")
 out=${6:?new output directory}
-stage=${7:?all, cold or joined}
+stage=${7:?all, cold, roster or joined}
 shift 7
 uid=$(id -u)
 [[ $uid -ne 0 && -c /dev/kvm && $image =~ ^sha256:[[:xdigit:]]{64}$ ]]
@@ -38,6 +38,10 @@ for path in "$root"/unread_android/{bridge,emulator,joined,verify}.py "$root"/un
 done
 case $stage in
     all|cold) [[ $# -eq 0 ]] ;;
+    roster)
+        [[ $# -eq 0 ]]
+        input "$root/unread_android/roster.py" /runner/roster.py
+        ;;
     joined)
         [[ $# -eq 5 ]]
         [[ -x $1 && $(basename "$1") =~ ^chat_cursor-[[:xdigit:]]+$ ]]
@@ -52,7 +56,7 @@ case $stage in
         done
         input "$5" /usr/local/bin/node
         ;;
-    *) echo "Expected all, cold or joined" >&2; exit 2 ;;
+    *) echo "Expected all, cold, roster or joined" >&2; exit 2 ;;
 esac
 [[ "$out" != *,* ]]
 mkdir -m 700 -- "$out"
