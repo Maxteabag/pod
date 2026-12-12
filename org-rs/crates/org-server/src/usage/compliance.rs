@@ -6,7 +6,7 @@ mod observations;
 mod profile;
 mod settings;
 
-use super::{evidence, signed_admin, transaction, Bearer};
+use super::{evidence, signed_admin, wall_transaction, Bearer};
 use axum::{
     extract::State,
     http::{header, HeaderMap, StatusCode},
@@ -46,7 +46,7 @@ async fn snapshot(state: AppState, bearer: Bearer) -> Result<(Value, String), Ap
         state.db.with_conn(|conn| signed_admin(conn,&bearer))?;
         let keys = evidence::credentials();
         let observed = Observations::load(&state.org_id, org_core::now_ms());
-        transaction(&state, TransactionBehavior::Deferred, |conn, now| {
+        wall_transaction(&state, TransactionBehavior::Deferred, |conn, now| {
             signed_admin(conn, &bearer)?;
             let profile = Profile::read(conn)?;
             let fresh = observed.as_ref().filter(|o|o.observed_at_ms<=now && now<o.expires_at_ms);
@@ -97,7 +97,7 @@ async fn write(
     operation: impl FnOnce(&Connection, &Profile, &str, i64) -> Result<(), ApiError> + Send + 'static,
 ) -> Result<Json<Value>, ApiError> {
     blocking(move || {
-        transaction(&state, TransactionBehavior::Immediate, |conn, now| {
+        wall_transaction(&state, TransactionBehavior::Immediate, |conn, now| {
             let actor = signed_admin(conn, &bearer)?;
             if !headers.contains_key(header::IF_MATCH) {
                 return Err(ApiError::new(

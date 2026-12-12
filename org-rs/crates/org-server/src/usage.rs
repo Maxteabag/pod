@@ -130,9 +130,21 @@ fn transaction<T>(
     behavior: TransactionBehavior,
     operation: impl FnOnce(&Connection, i64) -> Result<T, ApiError>,
 ) -> Result<T, ApiError> {
+    wall_transaction(state, behavior, |conn, now| {
+        operation(conn, receipt_time(conn, now)?)
+    })
+}
+
+/// Profile reviews, credential expiry and collector windows are independent
+/// of the accounting clock, even after a wall-clock correction.
+fn wall_transaction<T>(
+    state: &AppState,
+    behavior: TransactionBehavior,
+    operation: impl FnOnce(&Connection, i64) -> Result<T, ApiError>,
+) -> Result<T, ApiError> {
     state.db.with_conn(|conn| {
         let tx = Transaction::new_unchecked(conn, behavior)?;
-        let result = operation(&tx, receipt_time(&tx, now_ms())?)?;
+        let result = operation(&tx, now_ms())?;
         tx.commit()?;
         Ok(result)
     })
