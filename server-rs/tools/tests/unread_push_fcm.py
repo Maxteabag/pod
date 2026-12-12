@@ -38,6 +38,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/token":
             require(b"&assertion=" in body, "unsigned exchange")
             self.server.exchanges += 1
+            if self.server.exchange_hold:
+                started, release = self.server.exchange_hold
+                self.server.exchange_hold = None
+                started.set()
+                require(release.wait(9), "fixture did not release the access token")
             self.reply(200, {"access_token": "stand-in", "expires_in": 3600})
             return
         check(self.path, "/v1/projects/sample/messages:send", "unexpected FCM route")
@@ -75,6 +80,7 @@ class Fcm(ThreadingHTTPServer):
         self.relay = relay
         self.calls = History()
         self.exchanges = 0
+        self.exchange_hold = None
         self.responses = {}
         self.errors = []
         self.phones = set()
@@ -396,3 +402,66 @@ def portrait_budget(binary, root, owner, relay):
                 check(data[key], str(apple[key]), "same decision " + key)
             check(json.loads(data["options"]), apple["options"], "complete button labels")
         relay.check_unique()
+
+
+def exchange_race(binary, root, owner, relay):
+    """Pause the initial authorization and each 401 refresh before the next provider frame."""
+    from unread_push_loopback import launch
+    from unread_push_delays import ask, withdraw
+    with Fcm(relay) as fcm, launch(binary, root, owner, relay) as host, contextlib.closing(Stream(host)) as live:
+        desk, android = [Client(host.port, host.pair(n)) for n in ("Desktop", "Phone")]
+        session = host.request("/agents", {"backend": "scripted", "name": "Spruce"})["session"]
+        tokens = [f"exchange-android-token-{n}" for n in range(4)]
+        fcm.register(android, tokens[0])
+
+        def accepted(notice):
+            return [r[1] for r in fcm.calls.events if r[3] == 200 and
+                    r[2].get("notification_id") == notice["notification_id"]]
+
+        def hold(event, token, issue, during):
+            if token is not None:
+                fcm.configure(token, event, (401, None))
+            start, release = threading.Event(), threading.Event()
+            fcm.exchange_hold = (start, release)
+            try:
+                record = issue()
+                require(start.wait(20), "token exchange did not start")
+                during()
+            finally:
+                release.set()
+            return record
+
+        rotation = []
+        for index in (0, 1):
+            alert = hold("reply", None if index == 0 else tokens[index],
+                         lambda: desk.notice(live, session, f"rotate-{index}"),
+                         lambda: fcm.register(android, tokens[index+1]))
+            # Ordered read receipts are barriers for chat delivery. A healthy
+            # new registration must also receive the next ordinary reply.
+            barrier = desk.notice(live, session, f"barrier-{index}")
+            fcm.wait(tokens[index+1], barrier)
+            rotation.append(accepted(alert) == [tokens[index+1]])
+        current = tokens[2]
+        read = []
+        alert = hold("reply", current, lambda: desk.notice(live, session, "covered"),
+                     lambda: read.append(desk.mark(session)))
+        fcm.wait(current, read[0])
+        covered = len(accepted(alert))
+        question = []
+        def issue():
+            card = ask(host, session, "withdraw-during-auth")
+            question.append(card)
+            return {"notification_id": "decision-" + card}
+        dismissed = hold("needs_you", current, issue, lambda: withdraw(host, session, question[0]))
+        fcm.wait(current, desk.mark(session))
+        withdrew = len(accepted(dismissed))
+        def remove():
+            android.request("/devices", {"token": current}, method="DELETE")
+            fcm.register(Client(host.port, host.pair("Other")), tokens[3])
+        revoked = hold("reply", current, lambda: desk.notice(live, session, "revoked"), remove)
+        fcm.wait(tokens[3], desk.notice(live, session, "final-barrier"))
+        stale = len(accepted(revoked))
+        emit("exchange-race", rotation=rotation, after_read=covered, after_withdraw=withdrew,
+             after_revocation=stale, exchanges=fcm.exchanges)
+        check(rotation, [True, True], "rotation during initial exchange and refresh")
+        check((covered, withdrew, stale), (0, 0, 0), "eligibility changed during token exchange")

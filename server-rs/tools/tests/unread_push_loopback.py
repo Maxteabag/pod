@@ -709,10 +709,11 @@ def run_once(args, binary):
                     emit("mobile-complete", distinct_alerts=relay.check_unique())
                 return
             if args.race:
-                from unread_push_delays import archive_recovery, epoch_retries, helper_snooze, store_recovery
-                from unread_push_fcm import portrait_budget, transport_handoff
+                from unread_push_delays import (archive_recovery, epoch_retries, helper_snooze, store_recovery,
+                                                covered_refusal, cold_card)
+                from unread_push_fcm import exchange_race, portrait_budget, transport_handoff
                 from unread_push_clients import notification_actions
-                races = {"actions": notification_actions, "archive": archive_recovery, "epochs": epoch_retries, "claims": store_recovery,
+                races = {"exchange": exchange_race, "covered": covered_refusal, "cold-card": cold_card, "actions": notification_actions, "archive": archive_recovery, "epochs": epoch_retries, "claims": store_recovery,
                          "helpers": helper_snooze, "portrait": portrait_budget, "handoff": transport_handoff}
                 return races[args.race](binary, root, owner, relay)
             if args.queue_restart:
