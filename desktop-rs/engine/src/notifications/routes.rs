@@ -158,7 +158,7 @@ impl Engine {
         }
     }
 
-    pub(super) fn finish_owner_lookup(&mut self, suffix: &str, reply: Option<&Object>) {
+    pub(super) fn finish_owner_lookup(&mut self, suffix: &str, reply: Result<&Object, u16>) {
         let Ok(id) = suffix.parse::<u64>() else {
             return;
         };
@@ -168,13 +168,30 @@ impl Engine {
         if target.result.is_some() {
             return;
         }
-        let result = reply
-            .filter(|body| self.notification_host_matches(body))
+        let missing = matches!(reply, Err(404));
+        let confirmed = reply
+            .ok()
+            .filter(|body| self.notification_host_matches(body));
+        let result = confirmed
             .and_then(|body| target.row(body))
             .filter(|row| self.notification_host_matches(row))
             .cloned()
             .ok_or(());
-        if let Some(target) = self.notifications.routes.lookups.get_mut(&id) {
+        // While lifecycle events are delayed, a newer authoritative
+        // absence must also retire an earlier click's captured success.
+        // A transport failure alone says nothing about that owner.
+        let retired =
+            (result.is_err() && (missing || confirmed.is_some()) && !target.newer_verified)
+                .then(|| (target.session.clone(), target.agent.clone()));
+        let checks = &mut self.notifications.routes.lookups;
+        if let Some((session, agent)) = retired {
+            for (&older, pending) in checks.iter_mut() {
+                if older < id && pending.session == session && pending.agent == agent {
+                    pending.result = Some(Err(()));
+                }
+            }
+        }
+        if let Some(target) = checks.get_mut(&id) {
             target.result = Some(result);
         }
     }

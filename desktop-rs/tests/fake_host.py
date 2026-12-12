@@ -2720,7 +2720,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/__control/remove-agent":
             with state_lock:
                 agents[:] = [a for a in agents if a["session"] != body["session"]]
-            broadcast({"type": "agent-roster", "session": body["session"], "kind": "deleted"})
+            if body.get("announce", True):
+                broadcast({"type": "agent-roster", "session": body["session"], "kind": "deleted"})
             return self.reply(200, {"ok": True})
         if url.path == "/__control/agent":
             # Test control: change an agent's fields, then announce it.
