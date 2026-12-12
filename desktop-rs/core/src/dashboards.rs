@@ -895,6 +895,37 @@ mod tests {
     }
 
     #[test]
+    fn native_ui_gallery_parses_on_both_dashboard_and_artifact_paths() {
+        let raw: Value = serde_json::from_str(include_str!(
+            "../../../contract/fixtures/pod-ui-gallery.json"
+        ))
+        .unwrap();
+        let narrow = parse_native_spec(&raw["spec"]).unwrap();
+        assert_eq!(narrow.sections.len(), 3);
+        assert_eq!(
+            narrow
+                .sections
+                .iter()
+                .map(|s| s.blocks.len())
+                .collect::<Vec<_>>(),
+            [3, 4, 6]
+        );
+        let detail = json!({"id":"lab","kind":"native","spec":raw["spec"]});
+        assert_eq!(
+            parse_detail(detail.as_object().unwrap())
+                .unwrap()
+                .spec
+                .unwrap(),
+            narrow
+        );
+        let wide = parse_native_spec(&raw["desktop_layout"]).unwrap();
+        let item = json!({"artifact_id":"item","type":"native_ui","payload":{
+            "schema":"pod_ui_v1","revision":5,"spec":raw["spec"],"desktop_layout":raw["desktop_layout"]}});
+        assert_eq!(native_artifact(&item).unwrap().spec, wide);
+        assert_eq!(wide.sections[0].blocks.len(), 2);
+    }
+
+    #[test]
     fn parses_full_native_dashboard_spec_all_blocks() {
         let raw = json!({
             "id": "fleet-health",

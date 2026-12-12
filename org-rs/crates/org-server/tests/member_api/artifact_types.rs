@@ -404,3 +404,28 @@ async fn named_collection_mutations_keep_the_same_role_check_and_target_one_type
     assert_eq!(list["artifact_types"].as_array().unwrap().len(), 1);
     assert_eq!(list["artifact_types"][0]["spec"], definition());
 }
+
+#[tokio::test]
+async fn native_ui_gallery_publishes_and_round_trips_across_members() {
+    let s = Server::memory().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let (_, member) = s.account("member", Role::Member);
+    let sample: Value = serde_json::from_str(include_str!(
+        "../../../../../contract/fixtures/pod-ui-gallery.json"
+    ))
+    .unwrap();
+    let saved = s
+        .expect(Method::PUT, LIST, &owner, sample.clone(), 200)
+        .await;
+    let other = s
+        .expect(
+            Method::GET,
+            &format!("{LIST}/lab-brief"),
+            &member,
+            Value::Null,
+            200,
+        )
+        .await;
+    assert_eq!(other, saved);
+    assert_eq!(other["spec"], sample);
+}
