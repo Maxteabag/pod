@@ -81,7 +81,7 @@ impl Ticket {
 pub(super) fn ordered(job: &Job) -> bool {
     matches!(job, Job::Read(_) | Job::Request(_))
         || matches!(job, Job::Turn(done, _) if matches!(done.event,
-            Event::Reply | Event::Failed | Event::NeedsYou | Event::Update))
+            Event::Reply | Event::Failed | Event::NeedsYou | Event::Update | Event::JobDone | Event::HelperReport))
 }
 
 pub(super) fn current_epoch(read: &super::Read) -> bool {

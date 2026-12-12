@@ -135,6 +135,9 @@ pub(crate) struct Attempt {
     pub(crate) outcome: Outcome,
     retry_after: Option<Duration>,
     uncertain: bool,
+    /// A known retired address leaves a route through the signed grant
+    /// only. The caller persists whether that route has a binding now.
+    pub(crate) grant_binding: Option<bool>,
 }
 
 impl Attempt {
@@ -143,6 +146,7 @@ impl Attempt {
             outcome,
             retry_after: None,
             uncertain: false,
+            grant_binding: None,
         }
     }
 
@@ -151,6 +155,7 @@ impl Attempt {
             outcome: Outcome::Down("the relay could not confirm delivery".to_owned()),
             retry_after: None,
             uncertain: true,
+            grant_binding: None,
         }
     }
 
@@ -159,6 +164,7 @@ impl Attempt {
             outcome,
             retry_after: Some(after),
             uncertain: false,
+            grant_binding: None,
         }
     }
 
@@ -182,6 +188,26 @@ struct Response {
     wait: Duration,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GrantBinding {
+    Active,
+    Empty,
+    Revoked,
+    Unavailable(Duration),
+}
+
+impl GrantBinding {
+    fn from_reply(result: Result<Response, Attempt>) -> Self {
+        match result {
+            Ok(reply) if reply.status == 401 => Self::Revoked,
+            Ok(reply) if reply.status == 200 && reply.answer["bound"] == true => Self::Active,
+            Ok(reply) if reply.status == 200 && reply.answer["bound"] == false => Self::Empty,
+            Ok(reply) => Self::Unavailable(reply.wait),
+            Err(failure) => Self::Unavailable(failure.retry_after.unwrap_or_default()),
+        }
+    }
+}
+
 impl Response {
     /// A second pairing may restore this installation while the response
     /// is in transit. Check only a confirmed rejection that the relay says
@@ -190,31 +216,52 @@ impl Response {
         if self.status == 401 {
             return Attempt::final_result(Outcome::GrantRevoked);
         }
+        // The relay can lose a race to another pairing during its last
+        // ownership check. Falling back to the local token would bypass it.
+        if self.status == 503 && error_code(&self.answer) == "push_authorization_unavailable" {
+            return Attempt::retry(
+                Outcome::Refused {
+                    status: 503,
+                    reason: "push_authorization_unavailable".into(),
+                },
+                self.wait,
+            );
+        }
         let cleared = self.answer["results"][0]["grantBindingCleared"] == true;
-        let result = self.sent(None);
+        let changed = self.answer["results"][0]["grantBindingChanged"] == true;
+        let original_wait = self.wait;
+        let mut result = self.sent(None);
+        if changed
+            && matches!(&result.outcome, Outcome::Refused { status: 503, reason } if reason == "RelayNotSent")
+        {
+            result.grant_binding = Some(true);
+        }
         if !cleared || !matches!(result.outcome, Outcome::Dead(_)) {
             return result;
         }
-        let wait = match check() {
-            Ok(reply)
-                if reply.status == 401
-                    || (reply.status == 200 && reply.answer["bound"] == false) =>
-            {
+        let (bound, wait) = match GrantBinding::from_reply(check()) {
+            GrantBinding::Revoked => return result,
+            GrantBinding::Empty => {
+                // This sample can be stale by the time it arrives. Retire
+                // the address now and let the ordinary timer check the
+                // grant once more before giving up this refused delivery.
+                result.grant_binding = Some(false);
+                result.retry_after = Some(original_wait);
                 return result;
             }
-            Ok(reply) => reply.wait,
-            Err(failure) => failure.retry_after.unwrap_or_default(),
+            GrantBinding::Active => (true, Duration::ZERO),
+            GrantBinding::Unavailable(wait) => (false, wait),
         };
-        // A renewed or temporarily unavailable binding must go through
-        // normal retry admission, including read and withdrawal checks.
-        // Never fall back to the rejected token on a failed probe.
-        Attempt::retry(
+        // Re-enter normal retry admission, including reads and withdrawals.
+        let mut retry = Attempt::retry(
             Outcome::Refused {
                 status: 503,
                 reason: "RelayNotSent".into(),
             },
-            wait,
-        )
+            original_wait.max(wait),
+        );
+        retry.grant_binding = Some(bound);
+        retry
     }
 
     fn rejected(self, binding: bool) -> Attempt {
@@ -408,7 +455,13 @@ impl Relay {
         Ok(())
     }
 
-    pub(crate) fn to_token(&self, token: &str, environment: &str, push: &Push<'_>) -> Attempt {
+    pub(crate) fn to_token(
+        &self,
+        token: &str,
+        environment: &str,
+        push: &Push<'_>,
+        mut current: impl FnMut() -> bool,
+    ) -> Attempt {
         if self.credential.is_empty() {
             return Attempt::final_result(Outcome::NoPath);
         }
@@ -423,6 +476,11 @@ impl Relay {
         for attempt in 0..2 {
             if let Err(failure) = self.bind(token, environment) {
                 return failure;
+            }
+            // The registration call can block. No notification was
+            // submitted, including after a DeviceNotRegistered reply.
+            if !current() {
+                return Attempt::final_result(Outcome::NoPath);
             }
             let response = match self.post("/v1/push/send", &self.credential, &body) {
                 Ok(response) => response,
@@ -444,8 +502,12 @@ impl Relay {
     }
 
     pub fn to_activity(&self, token: &str, environment: &str, push: &Push<'_>) -> (Outcome, bool) {
-        let result = self.to_token(token, environment, push);
+        let result = self.to_token(token, environment, push, || true);
         (result.outcome, result.uncertain)
+    }
+
+    pub(crate) fn check_grant(&self, grant: &str) -> GrantBinding {
+        GrantBinding::from_reply(self.post("/v1/push/grants/check", grant, &json!({})))
     }
 
     pub(crate) fn to_grant(&self, grant: &str, push: &Push<'_>) -> Attempt {
@@ -557,18 +619,33 @@ mod tests {
         for check in [reply(200, json!({"bound":false})), reply(401, Value::Null)] {
             let attempt = dead().grant_result(|| Ok(check));
             assert!(matches!(attempt.outcome, Outcome::Dead(_)));
-            assert!(attempt.retry_after.is_none());
+            assert_eq!(
+                attempt.retry_after,
+                attempt.grant_binding.map(|_| Duration::from_secs(7))
+            );
         }
         for (check, seconds) in [
             (Ok(reply(200, json!({"bound":true}))), 7),
             (Ok(reply(503, Value::Null)), 7),
             (Ok(reply(200, json!({"bound":"false"}))), 7),
-            (Err(Attempt::unknown()), 0),
+            (Err(Attempt::unknown()), 7),
         ] {
             let attempt = dead().grant_result(|| check);
             assert!(matches!(attempt.outcome, Outcome::Refused { .. }));
             assert_eq!(attempt.retry_after, Some(Duration::from_secs(seconds)));
         }
+        assert_eq!(
+            dead()
+                .grant_result(|| Ok(reply(200, json!({"bound":false}))))
+                .grant_binding,
+            Some(false)
+        );
+        assert_eq!(
+            dead()
+                .grant_result(|| Ok(reply(200, json!({"bound":true}))))
+                .grant_binding,
+            Some(true)
+        );
         for answer in [
             json!({"results":[{"status":410}]}),
             json!({"results":[{"status":200,"grantBindingCleared":true}]}),
@@ -578,6 +655,28 @@ mod tests {
             let result = reply(200, answer).grant_result(|| unreachable!());
             assert!(result.retry_after.is_none());
         }
+    }
+
+    #[test]
+    fn an_install_change_during_grant_authorization_cannot_use_a_stale_direct_address() {
+        use clarp_kernel::alert_routes::{Path, Routes};
+        let mut wait = None;
+        let result = Routes::new("auto", true, true, true).send(true, |route| {
+            assert_eq!(route, Path::Grant);
+            Response {
+                status: 503,
+                wait: Duration::from_secs(3),
+                answer: json!({"error":{"code":"push_authorization_unavailable"}}),
+            }
+            .grant_result(|| unreachable!())
+            .alert(&mut wait)
+        });
+        assert!(matches!(
+            result.outcome,
+            Outcome::Refused { status: 503, .. }
+        ));
+        assert!(!result.grant_revoked);
+        assert_eq!(wait, Some(Duration::from_secs(3)));
     }
 
     #[test]

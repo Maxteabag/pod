@@ -162,3 +162,57 @@ fn rotating_the_grant_and_environment_for_an_install_still_leaves_one_recipient(
     assert!(book.active().any(|row| row.token == "2".repeat(64)));
     assert_eq!(grant_installation("pg1.partial"), None);
 }
+
+#[test]
+fn a_rejected_address_retains_only_a_recoverable_grant_until_rotation_or_explicit_removal() {
+    let token = "a".repeat(64);
+    let grant = format!(
+        "pg1.{}.{}.{}",
+        "1".repeat(64),
+        "2".repeat(16),
+        "3".repeat(64)
+    );
+    let registration = Registration {
+        owner: "phone",
+        token: &token,
+        push_grant: &grant,
+        ..Registration::default()
+    };
+    let mut book = PushBook::new();
+    book.apply(&book.register(&registration, 1).unwrap());
+    let disabled = book.grant_route(&token, Some(2)).unwrap();
+    let stored = serde_json::to_value(&disabled).unwrap();
+    book.apply(&[serde_json::from_value(stored).unwrap()]);
+    assert_eq!(book.active().count(), 0);
+    assert_eq!(book.alert_routes().count(), 1);
+    assert!(book.current(&token, disabled.registration));
+    let mut unpaired = book.clone();
+    unpaired.apply(&unpaired.disable("", "phone", None, 3).unwrap());
+    assert_eq!(unpaired.alert_routes().count(), 0);
+    assert!(!unpaired.current(&token, disabled.registration));
+    let mut rotated = book.clone();
+    let replacement = "b".repeat(64);
+    rotated.apply(
+        &rotated
+            .register(
+                &Registration {
+                    token: &replacement,
+                    ..registration
+                },
+                3,
+            )
+            .unwrap(),
+    );
+    assert_eq!(rotated.alert_routes().count(), 1);
+    assert_eq!(rotated.active().next().unwrap().token, replacement);
+    let mut revoked = book.clone();
+    revoked.apply(&[revoked.grant_route(&token, None).unwrap()]);
+    assert!(revoked.active().next().unwrap().grant_only);
+    revoked.apply(&[revoked.grant_revoked(&token, 4).unwrap()]);
+    assert_eq!(revoked.alert_routes().count(), 0);
+    assert_eq!(revoked.row(&token).unwrap().disabled_at, Some(4));
+    book.apply(&book.register(&registration, 5).unwrap());
+    let refreshed = book.active().next().unwrap();
+    assert!(!refreshed.grant_only);
+    assert!(!book.current(&token, disabled.registration));
+}

@@ -503,8 +503,8 @@ clears only the matching card and leaves the chat boundary unchanged.
 
 ### Delivery after a refusal
 
-The Host retries a refused reply, note, failure, question or read on the
-affected phone. The six APNs delays are 1, 2, 4, 8, 16 and 32 seconds. A longer
+The Host retries a refused reply, note, failure, question, enabled job or
+helper alert, or read on the affected phone. The six APNs delays are 1, 2, 4, 8, 16 and 32 seconds. A longer
 `Retry-After` wins. A provider 5xx waits at least 15 minutes as specified in
 [Apple's APNs response guidance](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns).
 A 503 `RelayNotSent` identifies a known non-acceptance. This includes a
@@ -512,6 +512,20 @@ dead-token refusal when another pairing renewed the same installation
 before the Worker could confirm the rejection for the original registration.
 A timeout after submission, an ambiguous gateway error or a
 `RelayDeliveryFailed` result provides no safe basis for another send.
+
+A signed grant may outlive a rejected APNs address. On a relay that reports
+`grantBindingCleared` the Host checks whether another pairing has rebound
+the phone. A negative check disables the address immediately. The retry
+timer can check once more, and a later alert can find a renewed grant.
+No message goes to that address while the binding is absent. A changed
+binding uses only the grant until the app registers again on this Host.
+Unregistering, revoking the pairing or replacing the route ends recovery.
+
+Before submitting after a slow account bind, a fallback or an Android
+token exchange, the sender checks the current recipient and eligibility
+again. This includes a helper report whose parent was snoozed during
+authorization. A registration race at grant authorization waits for the
+grant instead of using the old local token.
 
 The Android sender admits ordinary chat events and urgent decisions
 independently of Apple's responses. A queued clear or message can follow

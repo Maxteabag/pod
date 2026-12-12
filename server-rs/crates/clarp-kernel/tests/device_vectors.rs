@@ -88,7 +88,7 @@ fn the_register_of_push_devices_is_kept_as_the_python_host_keeps_it() {
                     Value::Null,
                 )),
                 "grant_revoked" => Ok((
-                    book.grant_revoked(text(args, "token"))
+                    book.grant_revoked(text(args, "token"), at)
                         .into_iter()
                         .collect(),
                     Value::Null,

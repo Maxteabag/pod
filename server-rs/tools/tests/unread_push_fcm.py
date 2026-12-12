@@ -455,6 +455,24 @@ def exchange_race(binary, root, owner, relay):
         dismissed = hold("needs_you", current, issue, lambda: withdraw(host, session, question[0]))
         fcm.wait(current, desk.mark(session))
         withdrew = len(accepted(dismissed))
+        host.request("/notification-settings", {"events": {"helper_report": True}})
+        maker = host.request("/agents", {"backend": "scripted", "name": "Parent"})["session"]
+        child = host.request("/agents", {"backend": "scripted", "name": "Helper",
+                                        "parent": maker, "role": "helper"})["session"]
+
+        def report():
+            host.request("/send", {"session": maker, "sender": child, "origin": "agent",
+                                   "text": "Report", "client_msg_id": "helper-auth"})
+            return live.wait(lambda e: e.get("helper_session") == child and e.get("event") == "helper_report",
+                             "report before the FCM refresh")
+
+        def snooze():
+            host.request("/agent-snooze", {"session": maker, "snoozed_until": int(time.time()*1000)+60000})
+
+        pending = hold("helper_report", current, report, snooze)
+        fcm.wait(current, desk.mark(maker))
+        slept = len(accepted(pending))
+
         def remove():
             android.request("/devices", {"token": current}, method="DELETE")
             fcm.register(Client(host.port, host.pair("Other")), tokens[3])
@@ -462,6 +480,6 @@ def exchange_race(binary, root, owner, relay):
         fcm.wait(tokens[3], desk.notice(live, session, "final-barrier"))
         stale = len(accepted(revoked))
         emit("exchange-race", rotation=rotation, after_read=covered, after_withdraw=withdrew,
-             after_revocation=stale, exchanges=fcm.exchanges)
+             after_revocation=stale, after_snooze=slept, exchanges=fcm.exchanges)
         check(rotation, [True, True], "rotation during initial exchange and refresh")
-        check((covered, withdrew, stale), (0, 0, 0), "eligibility changed during token exchange")
+        check((covered, withdrew, stale, slept), (0, 0, 0, 0), "eligibility changed during token exchange")
