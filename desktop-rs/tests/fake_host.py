@@ -30,6 +30,39 @@ from urllib.parse import parse_qs, unquote, urlparse
 TOKEN = "probe-token"
 
 
+def reader_pdf(page_count=41):
+    """Small, valid, numbered pages. The last one exceeds the inline preview."""
+    kids = b" ".join(b"%d 0 R" % (4 + 2 * i) for i in range(page_count))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Count %d /Kids [%s] >>" % (page_count, kids),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    for i in range(page_count):
+        objects.append(
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 144 180] /Contents %d 0 R "
+            b"/Resources << /Font << /F1 3 0 R >> >> >>" % (5 + 2 * i)
+        )
+        stream = (
+            b"0.0 0.%d 0.46 rg 8 8 128 164 re f\n"
+            b"BT /F1 11 Tf 1 1 1 rg 20 138 Td (FIELD NOTES) Tj "
+            b"/F1 32 Tf 0 -90 Td (%02d) Tj ET\n" % (i % 7 + 1, i + 1)
+        )
+        objects.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream")
+    document = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for index, data in enumerate(objects, start=1):
+        offsets.append(len(document))
+        document.extend(b"%d 0 obj\n" % index + data + b"\nendobj\n")
+    xref = len(document)
+    size = len(offsets) + 1
+    document.extend(b"xref\n0 %d\n0000000000 65535 f \n" % size)
+    for offset in offsets:
+        document.extend(b"%010d 00000 n \n" % offset)
+    document.extend(b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (size, xref))
+    return bytes(document)
+
+
 def solid_png(width, height, rgba):
     """A tiny valid PNG, built with the standard library."""
     import struct
@@ -2051,6 +2084,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"events": events})
         if url.path == "/media/pdf1":
             return self.reply_bytes(200, b"%PDF-1.4 fixture contract", "application/pdf")
+        if url.path == "/media/reader.pdf":
+            return self.reply_bytes(200, reader_pdf(), "application/pdf")
+        if url.path == "/media/reader.png":
+            return self.reply_bytes(200, solid_png(1440, 960, (36, 123, 156, 255)), "image/png")
         if url.path == "/media/csv1":
             return self.reply_bytes(200, b"region,q3\nNordics,150\n", "text/csv")
         if url.path in ("/media/all-hosts-primary-first", "/media/all-hosts-peer-first"):
