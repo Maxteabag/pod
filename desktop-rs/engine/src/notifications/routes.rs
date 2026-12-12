@@ -21,6 +21,7 @@ struct Lookup {
     session: String,
     agent: String,
     full_list: bool,
+    newer_verified: bool,
     result: Option<Result<Object, ()>>,
 }
 
@@ -230,11 +231,31 @@ impl Engine {
             if !conflicts && target.result.is_none() {
                 return CheckingOwner(generation, id);
             }
+            let newer_verified = target.newer_verified;
             let Some(Ok(row)) = routes.lookups.remove(&id).and_then(|r| r.result) else {
                 return Rejected;
             };
             if conflicts {
                 return Rejected;
+            }
+            // Each click needs its own verification. When the later
+            // click has already opened an archive, the older response
+            // can complete its action but cannot replace that route.
+            if newer_verified {
+                return if self.notification_target_matches(session, host, agent) {
+                    Ready
+                } else {
+                    Rejected
+                };
+            }
+            for (&other_id, pending) in &mut routes.lookups {
+                if other_id < id && pending.session == session {
+                    if pending.agent == agent {
+                        pending.newer_verified = true;
+                    } else {
+                        pending.result = Some(Err(()));
+                    }
+                }
             }
             let current = Agent::from_json(&row);
             if current.archived || self.roster.find(session).is_none() {
@@ -260,6 +281,7 @@ impl Engine {
                 session: session.to_owned(),
                 agent: agent.to_owned(),
                 full_list,
+                newer_verified: false,
                 result: None,
             },
         );
