@@ -397,7 +397,7 @@ fn make(job: &Job) -> Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> {
         [left, right] => clarp_core::media::pair_portrait(left, right, job.side),
         _ => return None,
     };
-    match clarp_core::media::png(&portrait).map(|png| std::fs::write(&job.path, png)) {
+    match clarp_core::media::png(&portrait).map(|png| clarp_core::media::cache_portrait(&job.path, &png)) {
         Some(Ok(())) => {}
         Some(Err(error)) => eprintln!("clarp-slint: cannot cache {}: {error}", job.path.display()),
         None => eprintln!("clarp-slint: cannot encode {}", job.path.display()),

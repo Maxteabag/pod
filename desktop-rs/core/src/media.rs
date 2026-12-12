@@ -46,6 +46,24 @@ pub fn portrait_cache_path(cache: &std::path::Path, url: &str) -> std::path::Pat
     cache.join("portraits").join("sources").join(format!("{key}.png"))
 }
 
+/// A portrait can be read by another row or window during a write. Publish
+/// only a complete file. Scratch names are outside the sized-image namespace.
+pub fn cache_portrait(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let temp = path.with_file_name(format!(".portrait-{}", uuid::Uuid::new_v4().simple()));
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+    let written = file.write_all(bytes);
+    drop(file);
+    let published = written.and_then(|()| std::fs::rename(&temp, path));
+    if published.is_err() {
+        let _ = std::fs::remove_file(temp);
+    }
+    published
+}
+
 /// The device pixels a portrait `logical` px wide covers at `scale` (the
 /// monitor's times the reader's interface scale).
 pub fn device_side(logical: f32, scale: f32) -> u32 {

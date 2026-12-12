@@ -14,6 +14,30 @@ fn portraits_come_from_the_agent_or_the_bundled_set() {
 }
 
 #[test]
+fn portrait_replacement_leaves_open_readers_on_the_complete_old_png() {
+    use clarp_core::media::cache_portrait;
+    use std::io::Read;
+
+    let dir = std::env::temp_dir().join(format!("portrait-cache-{}", uuid::Uuid::new_v4()));
+    let path = portrait_cache_path(&dir, "fixture/portrait");
+    let red = png(&image::RgbaImage::from_pixel(12, 12, image::Rgba([255, 0, 0, 255])));
+    let blue = png(&image::RgbaImage::from_pixel(20, 20, image::Rgba([0, 0, 255, 255])));
+    cache_portrait(&path, &red).unwrap();
+    let mut reader = std::fs::File::open(&path).unwrap();
+    cache_portrait(&path, &blue).unwrap();
+    let mut first = Vec::new();
+    reader.read_to_end(&mut first).unwrap();
+    assert_eq!(first, red);
+    assert_eq!(std::fs::read(&path).unwrap(), blue);
+    let parent = path.parent().unwrap();
+    let occupied = parent.join("occupied");
+    std::fs::create_dir(&occupied).unwrap();
+    assert!(cache_portrait(&occupied, &red).is_err());
+    assert_eq!(std::fs::read_dir(parent).unwrap().count(), 2, "temporary file leaked");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn media_links_resolve_to_cached_files() {
     let sources = HashMap::from([("a1".to_string(), "file:///cache/a1".to_string())]);
     let clarp_md = "![x](clarp-media://asset/a1) and ![y](clarp-media://asset/zz)";
