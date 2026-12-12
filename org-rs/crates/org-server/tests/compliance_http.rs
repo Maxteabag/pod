@@ -619,3 +619,42 @@ async fn revocation_while_request_body_is_read_prevents_the_write() {
         before["etag"]
     );
 }
+
+#[tokio::test]
+async fn stale_foreign_host_assignments_and_stops_cannot_enter_this_organizations_evidence() {
+    let org = Org::new();
+    let (disabled, _) = create_test_user_and_token(
+        &org.state,
+        "disabled@example.org",
+        "Disabled",
+        Role::Member,
+        &[],
+        &[],
+    )
+    .unwrap();
+    org.state.db.with_conn(|c| {
+        c.execute("UPDATE users SET active=0 WHERE id=?1",[&disabled])?;
+        c.execute(
+            "INSERT INTO managed_hosts(id,org_id,user_id,host_name,host_url,created_at_ms,updated_at_ms)
+             VALUES ('foreign-marker','not-our-org',?1,'Hidden','http://hidden.invalid',0,0)",
+            [&disabled],
+        )?;
+        c.execute(
+            "INSERT INTO host_jobs(host_id,org_id,user_id,phase)
+             VALUES ('foreign-marker','not-our-org',?1,'stopping')",
+            [&disabled],
+        )?;
+        Ok(())
+    }).unwrap();
+    let p = org.select(json!({"frameworks":["iso_27001"]})).await;
+    assert_eq!(row(&p, "members.pending_host_stops")["current_value"], 0);
+    assert_eq!(
+        row(&p, &format!("members.{disabled}.remaining_access"))["current_value"],
+        0
+    );
+    assert!(!p.to_string().contains("foreign-marker"));
+    let envelope = org
+        .request(&org.token, "audit", Value::Null, None, 200)
+        .await;
+    assert!(!envelope.to_string().contains("foreign-marker"));
+}

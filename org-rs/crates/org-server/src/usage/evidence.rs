@@ -18,6 +18,10 @@ pub(super) struct Snapshot {
     zero_provider_key_exposure: Value,
 }
 
+pub(super) fn safe_label(text: &str, keys: Option<&[String]>) -> bool {
+    keys.is_some_and(|keys| !keys.iter().any(|key| text.contains(key)))
+}
+
 // Match the current gateway credentials against member-visible configuration.
 // Never include credential values, URLs, tool arguments or skill bodies in evidence.
 pub(super) fn exposure(conn: &Connection, keys: Option<&[String]>) -> Result<Value, ApiError> {
@@ -30,7 +34,8 @@ pub(super) fn exposure(conn: &Connection, keys: Option<&[String]>) -> Result<Val
              UNION ALL SELECT id||name||version||scope||description||content||tags_json FROM skills
              UNION ALL SELECT id||name||description||scope||coalesce(url,'')||coalesce(command,'')||
                 args_json||allowed_tools_json||requires_approval_tools_json FROM mcp_servers
-             UNION ALL SELECT host_name||host_url FROM managed_hosts",
+             UNION ALL SELECT id||host_name||host_url FROM managed_hosts
+             WHERE org_id=(SELECT value FROM org_meta WHERE key='org_id')",
         )?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
@@ -68,7 +73,8 @@ pub(super) async fn snapshot(
             (SELECT max(ts_ms) FROM audit_log WHERE resource=u.id AND action='user_offboarded' AND outcome='success' AND json_valid(metadata_json) AND json_extract(metadata_json,'$.was_active')=1),
             (SELECT count(*) FROM tokens WHERE user_id=u.id AND revoked=0 AND expires_at>?1),
             (SELECT count(*) FROM devices WHERE user_id=u.id AND revoked=0),
-            (SELECT count(*) FROM host_jobs WHERE user_id=u.id AND phase='stopping')
+            (SELECT count(*) FROM host_jobs WHERE user_id=u.id AND phase='stopping'
+             AND org_id=(SELECT value FROM org_meta WHERE key='org_id'))
             FROM users u ORDER BY id")?;
         let mut rows = stmt.query([now])?;
         while let Some(r) = rows.next()? {
@@ -84,15 +90,11 @@ pub(super) async fn snapshot(
             let p: Value = serde_json::from_str(&r.get::<_, String>(1)?)?;
             let tiers=p["profiles"].as_array().into_iter().flatten().map(|t|{
                 let region=match t["id"].as_str(){Some("local")=>"local",Some("europe")=>"europe",Some("global")=>"global",_=>"unspecified"};
-                let id=t["id"].as_str().filter(|id|keys.as_ref().is_some_and(|ks|!ks.iter().any(|k|id.contains(k))));
+                let id=t["id"].as_str().filter(|id|safe_label(id,keys.as_deref()));
                 json!({"id":id,"declared_region":region,"local_only":t["local_only"],"default":t["default"]})
             }).collect::<Vec<_>>();
             let scope = r.get::<_, String>(0)?;
-            let scope = (scope == "org"
-                || keys
-                    .as_ref()
-                    .is_some_and(|ks| !ks.iter().any(|k| scope.contains(k))))
-            .then_some(scope);
+            let scope = (scope == "org" || safe_label(&scope, keys.as_deref())).then_some(scope);
             routing.push(json!({"scope":scope,"managed_mode":p["managed_mode"],"allow_raw_models":p["allow_raw_models"],"tiers":tiers}));
         }
         let (ok, checked) = verify_audit_chain(conn)?;
@@ -110,7 +112,7 @@ pub(super) async fn snapshot(
             ),
             users,
             routing,
-            monthly_caps: budgets::list(conn, now)?,
+            monthly_caps: budgets::list(conn, now)?.for_evidence(keys.as_deref()),
             audit_chain: json!({"ok":ok,"checked":checked,"head":head}),
             zero_provider_key_exposure: exposure(conn, keys.as_deref())?,
         }))

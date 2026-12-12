@@ -183,7 +183,18 @@ def fixes(org, args, receipts):
         receipts.append({field: row[field] for field in ("setting_key", "current_value", "required_value",
                          "remediation_hint", "remediation_action", "violated_frameworks", "clauses")})
     require(args.setting_key is None or args.setting_key in actions, "no_fix")
+    if args.plan is not None:
+        require(args.apply, "plan_requires_apply")
+        preview = load(args.plan.read_bytes())
+        require(preview.get("dry_run") is True and preview.get("org_id") == data["org_id"]
+                and preview.get("etag") == data["etag"]
+                and preview.get("operations") == receipts, "stale_plan")
     if args.apply:
+        # An unqualified apply intentionally selects every action offered now.
+        # A configuration ETag alone cannot bind a previous bulk preview because
+        # spend, calendar rollover and credential availability change independently.
+        require(args.etag is None or args.setting_key is not None or args.plan is not None,
+                "bulk_revision_requires_plan")
         for receipt in receipts:
             key = receipt["setting_key"]
             data = change(org, data, "remediate", "POST", actions[key])
@@ -323,6 +334,7 @@ def compliance_parser(commands):
             op.add_argument("action", choices=("set",))
             op.add_argument("selection", help="comma-separated framework IDs or an empty string to clear")
         elif name == "apply-fixes":
+            op.add_argument("--plan", type=Path, help="apply only the exact actions in this saved dry-run JSON")
             op.add_argument("--setting-key", help="restrict remediation to one offered setting")
             op.add_argument("--etag", help="require the quoted configuration revision from a preview")
             mode = op.add_mutually_exclusive_group(required=True)
