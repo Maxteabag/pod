@@ -363,12 +363,9 @@ impl Fleet {
     }
 
     /// The agent that asked the request with this id.
-    fn asker(&self, decision_id: &str) -> Option<&Arc<Member>> {
+    fn asker(&self, decision_id: &str) -> Option<&(Arc<Member>, Arc<View>)> {
         let asked = |view: &View| view.books.artifacts.of_decision(decision_id).is_some();
-        self.0
-            .iter()
-            .find(|(_, view)| asked(view))
-            .map(|(member, _)| member)
+        self.0.iter().find(|(_, view)| asked(view))
     }
 }
 

@@ -314,8 +314,12 @@ pub(crate) async fn decide(
     } else {
         None
     };
+    let reader = is_agent_token.then(|| match &tool_caller {
+        Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
+        None => crate::bound_privacy::Reader::Unknown,
+    });
     if action == "match" {
-        return spoken(app, &decision_id, data);
+        return spoken(app, &decision_id, data, reader.as_ref()).await;
     }
     let mut want = match action {
         "undo" => {
@@ -432,27 +436,11 @@ pub(crate) async fn decide(
         } => on_behalf_session.clone(),
         _ => None,
     };
-    let mut fleet = Fleet::holding(app, &decision_id);
-    if fleet.asker(&decision_id).is_none()
-        && let Some(id) = app.fleet.kept(DECISION_OWNER, decision_id.clone()).await?
-        && let Ok(owner) = std::str::from_utf8(&id)
-    {
-        // A delivered card no longer has a timer to load its agent on
-        // restart. Wake just its mailbox and reread the actual holder.
-        let directory = app.fleet.directory();
-        if let Some(member) = directory.by_id(owner)
-            && member.agent.books_if_loaded().is_none()
-        {
-            let _ = member.agent.queue().await?;
-        }
-        fleet = Fleet::holding(app, &decision_id);
-    }
-    let Some(member) = fleet.asker(&decision_id) else {
-        return Err(refused(StatusCode::CONFLICT, "decision not found"));
-    };
+    let (owner, view) = decision_holder(app, &decision_id, reader.as_ref()).await?;
+    let member = &owner;
     // Connector decisions take effect immediately, like other Host actions.
     // Resolve by exact ID even after newer cards push this one off the first page.
-    let connector = member.agent.view().books.artifacts.of_decision(&decision_id)
+    let connector = view.books.artifacts.of_decision(&decision_id)
         .is_some_and(|card| card.payload.contains_key("oauth_connector"));
     if connector {
         if matches!(want, Want::Undo { .. }) {
@@ -463,17 +451,6 @@ pub(crate) async fn decide(
                 return Err(refused(StatusCode::FORBIDDEN, "connector approval requires the user"));
             }
             *hold_ms = 0;
-        }
-    }
-    // Authorize the same holder and decision id that the actor will use. A second
-    // lookup could apply privacy to a different request or find no holder at all.
-    if is_agent_token {
-        let reader = match &tool_caller {
-            Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
-            None => crate::bound_privacy::Reader::Unknown,
-        };
-        if !crate::bound_privacy::may_read(&reader, &member.record) {
-            return Err(crate::bound_privacy::words_refused(&member.record.persona));
         }
     }
     // The message the answer becomes is spoken only where something on this Host could speak
@@ -533,23 +510,61 @@ pub(crate) async fn decide(
     })
 }
 
-/// `POST /decisions/<id>/match` `{text, commands}`: what a spoken answer to the request means.
-/// Changes nothing.
-pub(super) fn spoken(app: &App, decision_id: &str, data: &Map<String, Value>) -> Result<Value, ApiError> {
+/// A delivered card no longer has a timer to load its agent on restart.
+/// The text match and the eventual action must both see the real book.
+async fn decision_holder(
+    app: &App,
+    decision_id: &str,
+    reader: Option<&crate::bound_privacy::Reader>,
+) -> Result<(Arc<Member>, Arc<View>), ApiError> {
+    let mut fleet = Fleet::holding(app, decision_id);
+    if fleet.asker(decision_id).is_none()
+        && let Some(id) = app.fleet.kept(DECISION_OWNER, decision_id.to_owned()).await?
+        && let Ok(owner) = std::str::from_utf8(&id)
+    {
+        // Open only the indexed agent, without restoring it to the roster.
+        let directory = app.fleet.directory();
+        if let Some(member) = directory.by_id(owner)
+            && member.agent.books_if_loaded().is_none()
+        {
+            let _ = member.agent.queue().await?;
+        }
+        fleet = Fleet::holding(app, decision_id);
+    }
+    let Some((member, view)) = fleet.asker(decision_id) else {
+        return Err(refused(StatusCode::CONFLICT, "decision not found"));
+    };
+    // Authorize the exact holder whose decision is about to be used.
+    if let Some(reader) = reader
+        && !crate::bound_privacy::may_read(reader, &member.record)
+    {
+        return Err(crate::bound_privacy::words_refused(&member.record.persona));
+    }
+    Ok((member.clone(), view.clone()))
+}
+
+/// Match the supplied words without answering the decision.
+async fn spoken(
+    app: &App,
+    decision_id: &str,
+    data: &Map<String, Value>,
+    reader: Option<&crate::bound_privacy::Reader>,
+) -> Result<Value, ApiError> {
     let Some(text) = data.get("text").and_then(Value::as_str) else {
         return Err(refused(StatusCode::BAD_REQUEST, "text must be a string"));
     };
     let commands = clarp_kernel::artifacts::voice_match::Commands::of(data.get("commands"));
-    let fleet = Fleet::holding(app, decision_id);
-    let decision = fleet.0.iter().find_map(|(_, view)| {
-        let artifact = view.books.artifacts.of_decision(decision_id)?;
-        artifact.decision.clone()
-    });
+    let (_, view) = decision_holder(app, decision_id, reader).await?;
+    let decision = view
+        .books
+        .artifacts
+        .of_decision(decision_id)
+        .and_then(|artifact| artifact.decision.as_ref());
     let Some(decision) = decision else {
         return Err(refused(StatusCode::CONFLICT, "decision not found"));
     };
     Ok(clarp_kernel::artifacts::voice_match::voice_match(
-        &decision, text, &commands,
+        decision, text, &commands,
     ))
 }
 
