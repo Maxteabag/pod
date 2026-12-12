@@ -24,14 +24,18 @@ file=@contract/fixtures/pod-labs-command.json
 pod-agent-artifacts create-ui "$CLARP_SESSION" "Pod Labs Command" "$file" --validate-only
 id=$(pod-agent-artifacts create-ui "$CLARP_SESSION" "Pod Labs Command" "$file" | jq -er .artifact.artifact_id)
 
-pod-agent-artifacts update-ui "$id" --expected-revision 1 \
-  '{"ready":18,"queue":"2 runs","headline":"Two runs are waiting for a worker."}'
-pod-agent-artifacts promote-type "$id" labs-command --name "Pod Labs Command"
-data=$(jq -c '.data + {ready: 21, headline: "A separate run"}' "${file#@}")
+patch=$(jq -c '.data | .ready=18 | .queue="2 runs" | .history[-1].value=18 |
+  .nodes[0]=["Oslo 01","Ready","11 ms"] | .headline="Two runs are waiting for a worker."' "${file#@}")
+pod-agent-artifacts update-ui "$id" "$patch" --expected-revision 1
+pod-agent-artifacts promote-type "$id" labs-command --name "Pod Labs Command" --expected-revision 2
+data=$(jq -c '.ready=21 | .queue="1 run" | .history[-1].value=21 |
+  .nodes[3,7,11][1]="Ready" | .headline="New run on a second instance."' <<<"$patch")
 pod-ctl create-ui "$CLARP_SESSION" "New run" --type labs-command --data "$data"
 
-pod-ctl share-type labs-command --validate-only
-pod-ctl share-type labs-command
+preview=$(pod-ctl share-type labs-command --validate-only)
+jq .spec <<<"$preview"
+# Publish only after reviewing the template and its literal text.
+pod-ctl share-type labs-command --expected-digest "$(jq -er .portable_digest <<<"$preview")"
 pod-ctl list-types --org
 pod-ctl create-ui "$CLARP_SESSION" "Another team" --org --type labs-command --data "$data"
 ```

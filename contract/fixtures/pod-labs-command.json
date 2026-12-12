@@ -5,7 +5,8 @@
     "queue": "string",
     "headline": "string",
     "history": "array",
-    "nodes": "array"
+    "nodes": "array",
+    "check_log": "string"
   },
   "spec": {
     "header": {
@@ -69,7 +70,8 @@
       {"type": "actions", "items": [
         {"label": "Refresh", "action": {"type": "refresh"}},
         {"label": "Run check", "style": "primary", "action": {"type": "action", "id": "check", "payload": {"scope": "workers"}}}
-      ]}
+      ]},
+      {"type": "code", "title": "Recent checks", "body": "{{check_log}}"}
     ]
   },
   "action_command": "test \"$CLARP_ACTION\" = check && printf 'Worker check complete'",
@@ -81,10 +83,32 @@
       {"label": "09", "value": 12}, {"label": "10", "value": 18},
       {"label": "11", "value": 14}, {"label": "12", "value": 17}
     ],
+    "check_log": "09:02  Opened the worker pool\n09:08  Checked Oslo agents\n09:09  Checked Bergen agents\n09:15  Verified runner versions\n09:31  Started the integration run\n09:46  Refreshed build caches\n10:07  Archived test output\n10:26  Completed the smoke check\n10:43  Updated the queue estimate\n11:22  Rotated the shift log\n11:51  Sampled worker latency\n12:00  Published the shift report",
     "nodes": [
-      ["Oslo 01", "Ready", "18 ms"],
-      ["Oslo 02", "Busy", "24 ms"],
-      ["Bergen 01", "Ready", "28 ms"]
+      ["Oslo 01", "Busy", "19 ms"],
+      ["Oslo 02", "Ready", "20 ms"],
+      ["Oslo 03", "Ready", "21 ms"],
+      ["Oslo 04", "Busy", "22 ms"],
+      ["Oslo 05", "Ready", "23 ms"],
+      ["Oslo 06", "Ready", "24 ms"],
+      ["Oslo 07", "Ready", "25 ms"],
+      ["Oslo 08", "Busy", "26 ms"],
+      ["Oslo 09", "Ready", "27 ms"],
+      ["Oslo 10", "Ready", "28 ms"],
+      ["Oslo 11", "Ready", "29 ms"],
+      ["Oslo 12", "Busy", "30 ms"],
+      ["Oslo 13", "Ready", "31 ms"],
+      ["Oslo 14", "Ready", "32 ms"],
+      ["Oslo 15", "Ready", "33 ms"],
+      ["Oslo 16", "Busy", "34 ms"],
+      ["Bergen 01", "Ready", "19 ms"],
+      ["Bergen 02", "Ready", "20 ms"],
+      ["Bergen 03", "Ready", "21 ms"],
+      ["Bergen 04", "Busy", "22 ms"],
+      ["Bergen 05", "Ready", "23 ms"],
+      ["Bergen 06", "Ready", "24 ms"],
+      ["Bergen 07", "Ready", "25 ms"],
+      ["Bergen 08", "Busy", "26 ms"]
     ]
   }
 }
