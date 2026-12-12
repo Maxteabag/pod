@@ -378,7 +378,7 @@ fn is_zero(value: &i64) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Amend {
     /// Whether what it says pages the user.
-    Mute(bool),
+    Mute(bool, Option<String>),
     /// Snooze this chat across every app until an epoch-ms deadline, or clear it (`None`).
     Snooze(Option<i64>),
     /// Only clear the deadline observed by the expiry timer.

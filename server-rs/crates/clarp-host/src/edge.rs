@@ -737,6 +737,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("pod_ui_v1", 247),
     ("oauth_connectors", 248),
     ("chat_read_cursor", 249),
+    ("notification_action_target", 249),
     ("teams", 1),
 ];
 

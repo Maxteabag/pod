@@ -144,11 +144,24 @@ async fn mute(State(app): State<App>, body: Bytes) -> Answered {
     // Whether an agent is muted is part of the owner's notification choices: a change of it is
     // one change of those, with a version of its own, and every app is told the choices.
     let _writing = app.notification_writer.lock().await;
+    let owner = crate::notify_settings::action_owner(&asked)?;
+    if let Some(agent_id) = owner
+        && let Some(member) = app.fleet.directory().named(session)
+        && agent_id != member.record.agent_id
+    {
+        return Err(ApiError::new(StatusCode::CONFLICT, "notification_target_changed").into());
+    }
     crate::notify_settings::next_version(&app)
         .await
         .map_err(ApiError::from)?;
     // Muted is what is plainly true. Anything else is not.
-    let record = amend(&app, session, Amend::Mute(*muted == Value::Bool(true))).await?;
+    // The writer checks the owner again in the same operation as the mute.
+    let record = amend(
+        &app,
+        session,
+        Amend::Mute(*muted == Value::Bool(true), owner.map(str::to_owned)),
+    )
+    .await?;
     crate::notify_settings::tell_changed(&app).await;
     Ok(Json(
         json!({ "ok": true, "session": session, "muted": record.muted }),

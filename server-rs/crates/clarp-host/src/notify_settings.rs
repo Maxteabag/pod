@@ -208,6 +208,19 @@ pub(crate) async fn next_version(app: &App) -> Result<(), crate::agent::Unavaila
     app.fleet.set(vec![(KEY.to_string(), kept.kept())]).await
 }
 
+pub(crate) fn action_owner(
+    asked: &serde_json::Map<String, Value>,
+) -> Result<Option<&str>, ApiError> {
+    match asked.get("if_agent_id") {
+        None => Ok(None),
+        Some(Value::String(id)) if !id.trim().is_empty() => Ok(Some(id)),
+        _ => Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid notification target",
+        )),
+    }
+}
+
 /// `POST /chat-read` with `{session}`: the chat is read, on every device. Its selection and
 /// focus stay as they are. Answers `{ok, session, agent_id, at_ms}`, what the apps are told.
 pub(crate) async fn chat_read(

@@ -54,6 +54,13 @@ pub(crate) async fn compact(State(app): State<App>, body: Bytes) -> Response {
     let Some(member) = directory.named(session) else {
         return refused("no such agent");
     };
+    match crate::notify_settings::action_owner(&asked) {
+        Err(why) => return why.into_response(),
+        Ok(Some(id)) if id != member.record.agent_id => {
+            return refused("notification_target_changed");
+        }
+        _ => {}
+    }
     if let Err(why) = member.agent.require_here() {
         return crate::edge::ApiError::from(why).into_response();
     }

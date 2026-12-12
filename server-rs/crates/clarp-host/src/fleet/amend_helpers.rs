@@ -51,7 +51,12 @@ impl Fleet {
         };
         let edits_mcp = matches!(change, Amend::McpServers(_));
         match change {
-            Amend::Mute(muted) => record.muted = muted,
+            Amend::Mute(muted, owner) => {
+                if owner.is_some_and(|id| id != record.agent_id) {
+                    return Ok(Err(NotAmended::Unknown));
+                }
+                record.muted = muted;
+            }
             Amend::Snooze(until) => record.snoozed_until = until,
             Amend::ExpireSnooze(until) => {
                 if record.snoozed_until == Some(until) && until <= self.now_ms() {

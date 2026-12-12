@@ -359,3 +359,52 @@ def two_hosts(binary):
             item[3].check_unique()
         emit("two-hosts", badge=counts, collapse_ids=len(set(collapses)), stale_rejected=True,
              session_reused=(session == new), stale_button_rejected=True, marked_by_new_button=2)
+
+
+def notification_actions(binary, root, owner, relay):
+    """Keep the original reply button, reuse its session and even its prompt id."""
+    from unread_push_loopback import launch, grant
+    with launch(binary, root, owner, relay) as host:
+        phone = Client(host.port, host.pair("Phone"))
+        desk = Client(host.port, host.pair("Desktop"))
+        target = grant(relay, "a"*64, 1)
+        phone.register("a"*64, target)
+        new = {"name": "Action", "backend": "scripted"}
+        session = host.request("/agents", new)["session"]
+        with contextlib.closing(Stream(desk)) as live:
+            notice = desk.notice(live, session, "original")
+            alert = relay.accepted_for(target, "notification_id", notice["notification_id"])
+            stale = {"session": session, "if_agent_id": alert["agent_id"]}
+            host.request("/agents/" + session, method="DELETE")
+            check(host.request("/agents", new)["session"], session, "session reused")
+            replacement = desk.notice(live, session, "replacement")
+            relay.accepted_for(target, "notification_id", replacement["notification_id"])
+            updated = {"session": session, "if_agent_id": replacement["agent_id"]}
+            require(stale != updated, "agent id must change")
+            results = []
+            for path, fields in [
+                ("/send", {"text": "stale reply", "client_msg_id": "old-click"}),
+                ("/agent-mute", {"muted": True}),
+                ("/turn-retry", {"message_id": "u-replacement"}),
+            ]:
+                answer = phone.request(path, stale | fields, expected=(200, 409))
+                results.append(answer.get("error") == "notification_target_changed")
+            emit("notification-targets", reply_refused=results[0], mute_refused=results[1], retry_refused=results[2])
+            require(all(results), "old notification action reached a replacement")
+            require("notification_action_target" in host.request("/server-info")["capabilities"]["features"],
+                    "missing capability for guarded actions")
+            require(not desk.row(session).get("muted"), "replacement muted")
+            log = desk.request("/log?session=" + session)["turns"]
+            require(not any(t["id"] == "u-old-click" for t in log), "stale words reached another agent")
+            for value in ("", None, False):
+                for path, fields in [("/send", {"text": "malformed"}), ("/agent-mute", {"muted": True}),
+                                     ("/turn-retry", {"message_id": "u-replacement"})]:
+                    phone.request(path, fields | {"session": session, "if_agent_id": value}, expected=(400, 422))
+            phone.request("/agent-mute", updated | {"muted": True})
+            require(desk.row(session).get("muted"), "same-owner mute ignored")
+            phone.request("/agent-mute", updated | {"muted": False})
+            phone.request("/send", updated | {"text": "chosen reply", "client_msg_id": "new-click"})
+            live.wait(lambda e: e.get("cause_message_id") == "u-new-click" and e.get("type") == "user-notification",
+                      "same-owner reply")
+            assert_cursor(desk.row(session), 2, 0)
+            emit("notification-actions", same_owner=True, malformed_refused=9, stale_writes=0)
