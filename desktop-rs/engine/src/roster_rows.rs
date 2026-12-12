@@ -129,6 +129,7 @@ impl Engine {
 
     /// An `agent-roster` event.
     pub(crate) fn roster_event(&mut self, event: &Object) {
+        self.invalidate_notification_route(event);
         if event.get("kind").and_then(Value::as_str) == Some("preview") {
             // The chat list's row only (viewport.rs): never history, and a
             // snapshot on its way keeps what is newer by revision and time.
@@ -280,7 +281,7 @@ impl Engine {
         let behind = match (self.roster.find(session), self.conversations.get(session)) {
             (Some(agent), Some(conversation)) => {
                 let other = !conversation.conversation_id().is_empty()
-                    && !agent.conversation_id.is_empty()
+                    && (!agent.conversation_id.is_empty() || self.has_chat_cursors())
                     && conversation.conversation_id() != agent.conversation_id;
                 Some(other).filter(|other| *other || conversation.latest_revision() < agent.head_revision)
             }

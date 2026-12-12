@@ -48,7 +48,7 @@ mod stories;
 mod turn_retry;
 pub use turn_retry::RetryState;
 mod notifications;
-pub use notifications::Popup;
+pub use notifications::{ClickState, Popup};
 pub mod search;
 mod panels;
 pub mod profile;

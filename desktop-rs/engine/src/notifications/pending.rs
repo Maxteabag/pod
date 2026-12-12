@@ -48,21 +48,28 @@ impl Engine {
                 notice.event.as_str(),
                 "job_done" | "helper_report" | "account" | "call"
             );
-        // An older snapshot can already name the right agent, with a
-        // confirming snapshot still in flight. Keep its queued questions
-        // ahead of later questions for the same owner.
-        let mut after_snapshot = conflicting.then_some(self.snapshot_generation);
-        if !conflicting && !owner.is_empty() && !notice.decision_id.is_empty() {
-            after_snapshot = self.notifications.pending.iter().rev().find_map(|p| {
-                let after = p.after_snapshot?;
-                (p.event.get("session").and_then(|s| s.as_str()) == Some(notice.session.as_str())
-                    && p.event.get("agent_id").and_then(|id| id.as_str()) == Some(owner.as_str()))
-                .then_some(after)
-            });
-        }
-        if after_snapshot.is_none() && !unnumbered {
+        // A question carries an owner but no chat cursor on both sides
+        // of an upgrade. Its popup boundary depends on the live contract.
+        let ambiguous = self.notification_features_stale() && !notice.decision_id.is_empty();
+        // A confirmed predecessor can still be waiting on server-info.
+        // Preserve arrival order for a competing reply as well as a card.
+        let previous = (!owner.is_empty() && !conflicting)
+            .then(|| {
+                self.notifications.pending.iter().rev().find(|p| {
+                    p.event.get("session").and_then(|s| s.as_str()) == Some(notice.session.as_str())
+                        && p.event.get("agent_id").and_then(|id| id.as_str())
+                            == Some(owner.as_str())
+                })
+            })
+            .flatten();
+        if !conflicting && !unnumbered && !ambiguous && previous.is_none() {
             return false;
         }
+        let after_snapshot = if conflicting {
+            Some(self.snapshot_generation)
+        } else {
+            previous.and_then(|p| p.after_snapshot)
+        };
         let pending = &mut self.notifications.pending;
         if pending.len() >= REPLAY_LIMIT {
             pending.pop_front();

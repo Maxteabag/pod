@@ -16,6 +16,7 @@ impl Engine {
             return;
         }
         self.notifications.generation = self.notifications.generation.wrapping_add(1);
+        self.notifications.routes.cancel_lookups();
         self.notifications.refresh = Some(self.notifications.generation);
         self.notifications.probing = false;
         self.notifications.attempts = 0;
@@ -123,10 +124,16 @@ impl Engine {
                 || match self
                     .roster
                     .find(session)
-                    .or_else(|| self.archived.find(session))
+                    .or_else(|| self.verified_route(session))
                 {
                     Some(row) => row.agent_id == agent,
-                    None => !self.notifications.action_targets,
+                    None => {
+                        !self.notifications.action_targets
+                            && self
+                                .archived
+                                .find(session)
+                                .is_none_or(|row| row.agent_id == agent)
+                    }
                 })
     }
 

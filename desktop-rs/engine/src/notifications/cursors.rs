@@ -279,12 +279,35 @@ impl Engine {
         if !self.has_chat_cursors() {
             return None;
         }
-        let agent = self.roster.find(session)?;
+        let agent = self
+            .roster
+            .find(session)
+            .or_else(|| self.verified_route(session))?;
         self.notifications
             .cursors
             .by_agent
             .get(&agent.agent_id)
             .map(|c| c.unread() && !agent.quiet && !agent.muted && agent.role != "helper")
+    }
+
+    pub fn selected_chat_unread(&self) -> bool {
+        let session = self.selected_session();
+        on_peer!(self.peer_ref(session), |engine, local| engine
+            .chat_cursor_unread(local)
+            .unwrap_or(false));
+        self.chat_cursor_unread(session).unwrap_or(false)
+    }
+
+    pub(super) fn accept_verified_cursor(&mut self, row: &Object) {
+        if self.has_chat_cursors() {
+            let session = json::string(row, "session");
+            let agent = json::string(row, "agent_id");
+            let moved = self.notifications.cursors.confirm_read(&session, &agent);
+            self.merge_chat_cursor(row);
+            if moved {
+                self.save_notification_reads();
+            }
+        }
     }
 
     /// Two distinct replies can have the same preview. A device-local
@@ -354,7 +377,12 @@ impl Engine {
         {
             return false;
         }
-        if let Some(owner) = self.roster.find(session).filter(|r| r.agent_id == agent) {
+        if let Some(owner) = self
+            .roster
+            .find(session)
+            .or_else(|| self.verified_route(session))
+            .filter(|r| r.agent_id == agent)
+        {
             if owner.quiet {
                 return false;
             }
@@ -501,38 +529,39 @@ impl Engine {
         if !self.has_chat_cursors() || self.notification_features_stale() || !self.connected() || self.catching_up.contains(session) {
             return;
         }
-        let Some(agent) = self.roster.find(session).filter(|r| !r.quiet) else {
+        let Some((_, owner, conversation)) = self.transcript_identity(session) else {
             return;
         };
-        let book = &mut self.notifications.cursors;
-        let Some(cursor) = book.by_agent.get_mut(&agent.agent_id) else {
+        if self.chat_cursor_unread(session) != Some(true) {
+            return;
+        }
+        let Some(cursor) = self.notifications.cursors.by_agent.get(owner) else {
             return;
         };
         if !self
             .conversations
             .get(session)
-            .is_some_and(|c| cursor.loaded(&agent.conversation_id, c))
+            .is_some_and(|log| cursor.loaded(conversation, log))
         {
             return;
-        }
+        };
+        let agent = owner.to_owned();
+        let book = &mut self.notifications.cursors;
+        let Some(cursor) = book.by_agent.get_mut(&agent) else {
+            return;
+        };
         let latest = cursor.latest;
         book.next_submission = book.next_submission.wrapping_add(1);
         cursor.submitted = Some(book.next_submission);
         let tag = format!(
             "{READ_TAG}{}",
-            json!([
-                self.server_id,
-                session,
-                agent.agent_id,
-                latest,
-                book.next_submission
-            ])
+            json!([self.server_id, session, agent, latest, book.next_submission])
         );
         self.api.post_json(
             &tag,
             "/chat-read",
             json!({
-                "session": session, "agent_id": agent.agent_id, "if_latest": latest
+                "session": session, "agent_id": agent, "if_latest": latest
             }),
             None,
         );

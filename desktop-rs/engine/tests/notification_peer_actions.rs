@@ -12,6 +12,7 @@ fn a_peer_button_uses_its_original_host_agent_and_decision_revision() {
     unsafe { std::env::set_var("CLARP_PEER_TOKEN", "probe-token") };
     let primary = Host::start_with("button-main", &["--chat-read-cursor"]);
     let peer = Host::start_with("button-peer", &["--peer", "--chat-read-cursor"]);
+    peer.control("/__control/roster-rows", json!({"active_only":true}));
     peer.control(
         "/__control/add-agent",
         json!({"session":"mike","persona":"Mike"}),
@@ -89,4 +90,44 @@ fn a_peer_button_uses_its_original_host_agent_and_decision_revision() {
             expected
         );
     }
+    peer.control(
+        "/__control/agent",
+        json!({"session":"mike","set":{"archived_at":1700000000}}),
+    );
+    d.until("peer archive omitted from the live list", |e| {
+        e.roster().find(remote).is_none()
+    });
+    use clarp_engine::ClickState;
+    assert_eq!(
+        d.engine
+            .check_notification_click(remote, "fake-host-1", target.1, None),
+        ClickState::Rejected
+    );
+    let mut checked = d
+        .engine
+        .check_notification_click(remote, target.0, target.1, None);
+    assert!(matches!(checked, ClickState::CheckingOwner(..)));
+    let until = std::time::Instant::now() + Duration::from_secs(15);
+    while matches!(checked, ClickState::CheckingOwner(..)) {
+        assert!(
+            std::time::Instant::now() < until,
+            "the peer lookup did not finish"
+        );
+        d.settle(Duration::from_millis(5));
+        checked = d
+            .engine
+            .check_notification_click(remote, target.0, target.1, Some(checked));
+    }
+    assert_eq!(checked, ClickState::Ready);
+    assert!(primary.requests("GET", "/agents/mike").is_empty());
+    assert!(!peer.requests("GET", "/agents/mike").is_empty());
+    d.engine.mark_notification_read(remote, target.0, target.1);
+    d.until("archived read sent only to the peer", |_| {
+        !peer.requests("POST", "/chat-read").is_empty()
+    });
+    assert_eq!(
+        peer.requests("POST", "/chat-read")[0]["body"],
+        json!({"session":"mike","if_agent_id":"mike-id"})
+    );
+    assert!(primary.requests("POST", "/chat-read").is_empty());
 }

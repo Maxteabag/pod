@@ -242,6 +242,7 @@ one_snapshot = threading.Event()
 notification_release = threading.Event()
 notification_release.set()
 notification_route = ""
+notification_expired = False
 notification_settings = {
     "events": [{"id": i, "message_key": f"notify.event.{i}", "default": d, "on": d} for i, d in NOTIFY_EVENTS],
     "agents": {},
@@ -3022,8 +3023,9 @@ class Handler(BaseHTTPRequestHandler):
             live_step(session, {"event": event}, set(body.get("skip", [])))
             return self.reply(200, {"ok": True})
         if url.path == "/__control/hold-notification-response":
-            global notification_route
+            global notification_route, notification_expired
             notification_route = body.get("path", "")
+            notification_expired = bool(body.get("expired", False))
             if notification_route:
                 notification_release.clear()
             else:
@@ -3514,6 +3516,8 @@ class Handler(BaseHTTPRequestHandler):
             if decision in held_answers:
                 answer["artifact"] = {"decision": {"decision_id": decision, "revision": held_answers[decision][0],
                                                    "undoable": True, "undo_until": int(time.time() * 1000) + body["undo_ms"]}}
+                if notification_expired:
+                    answer["artifact"]["decision"]["undo_until"] = 1
             return self.notification_reply(200, answer)
         if url.path.startswith("/artifacts/") and url.path.endswith("/submit"):
             # A form's answers: a receipt echoing the submission, or 409

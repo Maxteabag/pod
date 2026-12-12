@@ -372,6 +372,7 @@ impl Engine {
             .matches_item_owner(local, item));
         self.roster
             .find(session)
+            .or_else(|| self.verified_route(session))
             .or_else(|| self.archived.find(session))
             .is_some_and(|row| row.agent_id == owner)
     }
@@ -406,8 +407,10 @@ impl Engine {
     }
 
     fn session_artifacts<'a>(&'a self, session: &'a str) -> impl Iterator<Item = &'a Value> {
+        let matches = self.chat_artifacts_match_log(session);
         self.update_artifacts().iter().filter(move |item| {
-            item.get("session").and_then(Value::as_str) == Some(session)
+            matches
+                && item.get("session").and_then(Value::as_str) == Some(session)
                 && self.matches_item_owner(session, item)
         })
     }

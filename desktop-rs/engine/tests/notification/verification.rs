@@ -1,5 +1,30 @@
 //! Exercise ownership when one service response is held across an independent stream.
 use super::*;
+use clarp_engine::ClickState;
+
+fn verify_click(
+    d: &mut Driver,
+    session: &str,
+    host: &str,
+    agent: &str,
+    mut state: ClickState,
+) -> ClickState {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while matches!(
+        state,
+        ClickState::CheckingHost(_) | ClickState::CheckingOwner(_, _)
+    ) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "click stalled at {state:?}"
+        );
+        d.settle(std::time::Duration::from_millis(5));
+        state = d
+            .engine
+            .check_notification_click(session, host, agent, Some(state));
+    }
+    state
+}
 
 fn probe(host: &Host, d: &mut Driver, modern: bool) -> u64 {
     host.control(
@@ -61,6 +86,93 @@ fn a_cached_archive_page_cannot_authorize_a_click_after_deletion() {
         !d.engine.notification_target_matches("mike", HOME, "a2"),
         "a stale archived row authorized Open"
     );
+    let state = d.engine.check_notification_click("mike", HOME, "a2", None);
+    assert_eq!(
+        verify_click(&mut d, "mike", HOME, "a2", state),
+        ClickState::Rejected
+    );
+    assert_eq!(d.engine.selected_session(), "rachel");
+}
+
+#[test]
+fn an_unlisted_archived_chat_opens_only_after_the_original_host_verifies_its_owner() {
+    let (host, mut d) = active_only("archive-lookup");
+    assert!(!d.engine.notification_target_matches("mike", HOME, "a2"));
+    assert_eq!(
+        d.engine
+            .check_notification_click("mike", "different", "a2", None),
+        ClickState::Rejected
+    );
+    let before = host.requests("GET", "/agents/mike").len();
+    let first = d.engine.check_notification_click("mike", HOME, "a2", None);
+    assert!(matches!(first, ClickState::CheckingOwner(..)));
+    assert_eq!(
+        verify_click(&mut d, "mike", HOME, "a2", first),
+        ClickState::Ready
+    );
+    assert_eq!(host.requests("GET", "/agents/mike").len(), before + 1);
+    assert!(d.engine.notification_target_matches("mike", HOME, "a2"));
+    assert_eq!(
+        d.engine
+            .check_notification_click("mike", HOME, "a2", Some(first)),
+        ClickState::Rejected
+    );
+    d.engine.select("mike");
+    d.until("verified archived log", |e| {
+        e.transcript_identity("mike") == Some((HOME, "a2", "c-mike"))
+    });
+    barrier(&mut d, &host);
+    assert_eq!(d.engine.selected_session(), "mike");
+    assert!(d.engine.roster().find("mike").is_none());
+    assert!(d.engine.archived().find("mike").is_none());
+    assert_eq!(d.engine.chat_name("mike"), "Mike");
+    d.engine.mark_notification_read("mike", HOME, "a2");
+    d.until("guarded read for archived route", |_| {
+        host.requests("POST", "/chat-read")
+            .iter()
+            .any(|r| r["body"] == json!({"session":"mike","if_agent_id":"a2"}))
+    });
+    host.control("/__control/remove-agent", json!({"session":"mike"}));
+    d.until("archived agent deleted", |e| {
+        e.archived_count() == 0 && e.selected_session() != "mike"
+    });
+    let missing = d.engine.check_notification_click("mike", HOME, "a2", None);
+    assert_eq!(
+        verify_click(&mut d, "mike", HOME, "a2", missing),
+        ClickState::Rejected
+    );
+}
+
+#[test]
+fn a_click_lookup_cannot_cross_a_deletion_or_a_new_stream() {
+    for deleted in [true, false] {
+        let (host, mut d) = active_only(if deleted {
+            "lookup-delete"
+        } else {
+            "lookup-reconnect"
+        });
+        let path = "/agents/mike";
+        host.control(RELEASE, json!({"path":path}));
+        let first = d.engine.check_notification_click("mike", HOME, "a2", None);
+        assert!(matches!(first, ClickState::CheckingOwner(..)));
+        d.until("owner captured by the old response", |_| {
+            !host.requests("HELD", path).is_empty()
+        });
+        if deleted {
+            host.control("/__control/remove-agent", json!({"session":"mike"}));
+            d.until("the archive entry disappeared", |e| e.archived_count() == 0);
+        } else {
+            let id = probe(&host, &mut d, true);
+            confirm(&host, &mut d, true, id);
+        }
+        host.control(RELEASE, json!({}));
+        assert_eq!(
+            verify_click(&mut d, "mike", HOME, "a2", first),
+            ClickState::Rejected
+        );
+        assert_eq!(d.engine.selected_session(), "rachel");
+        assert!(host.requests("POST", "/chat-read").is_empty());
+    }
 }
 
 #[test]
@@ -227,7 +339,20 @@ fn a_later_reply_cannot_overtake_a_question_waiting_for_identity() {
 
 #[test]
 fn a_valid_undo_survives_only_a_same_host_reconnect() {
-    let (host, mut d) = connected("held-undo-reconnect");
+    undo_on_reconnect(false);
+}
+
+#[test]
+fn an_expired_undo_cannot_be_revived_by_a_late_handshake() {
+    undo_on_reconnect(true);
+}
+
+fn undo_on_reconnect(expired: bool) {
+    let (host, mut d) = connected(if expired {
+        "expired-hold"
+    } else {
+        "held-undo-reconnect"
+    });
     host.control(
         "/__control/attention",
         json!({"items":[{"id":"mine","decision_id":"mine",
@@ -240,7 +365,7 @@ fn a_valid_undo_survives_only_a_same_host_reconnect() {
     });
     assert_eq!(popups(&mut d, &host, &[question("mine")]), ["mine"]);
     let path = "/decisions/mine/resolve";
-    host.control(RELEASE, json!({"path":path}));
+    host.control(RELEASE, json!({"path":path, "expired":expired}));
     assert!(d.engine.answer_popup(
         "mike",
         (HOME, "a2"),
@@ -269,6 +394,15 @@ fn a_valid_undo_survives_only_a_same_host_reconnect() {
     };
     assert_eq!(offers(&d), 0);
     confirm(&host, &mut d, true, id);
+    if expired {
+        assert_eq!(offers(&d), 0);
+        assert!(
+            !d.engine
+                .answer_popup("mike", (HOME, "a2"), "mine", Some(4), "answered", "undo")
+        );
+        assert!(host.requests("POST", "/decisions/mine/undo").is_empty());
+        return;
+    }
     assert_eq!(offers(&d), 1, "the same owner can still use Undo");
     assert!(
         d.engine
