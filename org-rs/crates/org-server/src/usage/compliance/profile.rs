@@ -175,7 +175,16 @@ impl Profile {
                 "ai_literacy",
                 "EU AI Act Art. 4 (EU 2026/1744)",
             ),
-            ("eu_ai_act", "ai_disclosure", "EU AI Act Art. 50(1), (4)"),
+            (
+                "eu_ai_act",
+                "ai_disclosure",
+                "EU AI Act Art. 50(1), (4), (5)",
+            ),
+            (
+                "eu_ai_act",
+                "biometric_notice_applicability",
+                "EU AI Act Art. 50(3), (5)",
+            ),
             ("gdpr", "dpia", "GDPR Art. 35"),
             ("gdpr", "subprocessor_register", "GDPR Art. 5/28/44"),
             ("gdpr", "retention_schedule", "GDPR Art. 5(1)(e)"),

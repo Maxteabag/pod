@@ -1,5 +1,5 @@
 use super::{fix::Fix, observations::Observations, profile::Profile};
-use org_core::{verify_audit_chain, ApiError};
+use org_core::{sha256_hex, verify_audit_chain, ApiError};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -11,6 +11,7 @@ pub(super) struct Finding {
     pub setting_key: String,
     pub status: &'static str,
     control_type: &'static str,
+    evidence_source: &'static str,
     current_value: Value,
     required_value: Value,
     clauses: Vec<String>,
@@ -44,9 +45,10 @@ impl Finding {
             status,
             severity,
             control_type: "technical",
+            evidence_source: "org",
             current_value: current,
             required_value: required,
-            violated_frameworks: if passes == Some(true) {
+            violated_frameworks: if passes != Some(false) {
                 vec![]
             } else {
                 clauses.clone()
@@ -56,6 +58,19 @@ impl Finding {
             remediation_hint: hint,
             remediation_action: None,
             fix: None,
+        }
+    }
+
+    pub fn protect_identifier(&mut self, keys: Option<&[String]>) {
+        let dynamic = self.setting_key.starts_with("groups.")
+            || self.setting_key.starts_with("mcps.")
+            || self.setting_key.starts_with("managed_hosts.")
+            || self.setting_key.starts_with("skills.");
+        if dynamic && keys.is_none_or(|ks| ks.iter().any(|k| self.setting_key.contains(k))) {
+            self.setting_key = format!("redacted.{}", sha256_hex(self.setting_key.as_bytes()));
+            self.remediation_action = None;
+            self.fix = None;
+            self.remediation_hint = "Review this identifier privately. Gateway credentials are unavailable or match the identifier.";
         }
     }
 
@@ -103,11 +118,12 @@ fn attestations(
         out.push(Finding {
             setting_key: key,
             control_type: "organizational",
+            evidence_source: "owner_review",
             current_value: record,
             required_value: json!("current owner review"),
             clauses: vec![clause.into()],
             framework_ids: vec![pack],
-            violated_frameworks: if valid { vec![] } else { vec![clause.into()] },
+            violated_frameworks: vec![],
             status: if valid {
                 "compliant"
             } else {
@@ -206,12 +222,14 @@ pub(super) struct Assessment {
     pub findings: Vec<Finding>,
     pub audit_chain: Value,
     pub collector: Value,
+    pub credential_scan: Option<Value>,
 }
 
 pub(super) fn assess(
     conn: &Connection,
     p: &Profile,
     observations: Option<&Observations>,
+    credentials: Option<&[String]>,
     now: i64,
 ) -> Result<Assessment, ApiError> {
     let mut findings = Vec::new();
@@ -235,7 +253,7 @@ pub(super) fn assess(
             "audit.chain_valid",
             json!(ok),
             json!(true),
-            Some(ok),
+            (checked != 0 || !ok).then_some(ok),
             &refs,
             "Investigate the broken chain against an independently retained audit head.",
         ));
@@ -248,24 +266,38 @@ pub(super) fn assess(
             ("soc2", "SOC 2 CC6.1"),
         ],
     );
+    let mut credential_scan = None;
     if !credential_refs.is_empty() {
-        let report = crate::usage::evidence::current_exposure(conn)?;
+        let report = crate::usage::evidence::exposure(conn, credentials)?;
         let checked = report["credentials_checked"].as_u64().unwrap_or(0);
-        let matches = (checked > 0).then(|| report["matches"].as_u64()).flatten();
+        let matches = report["matches"].as_u64().filter(|_| checked > 0);
+        credential_scan = Some(report);
         findings.push(Finding::technical(
             "gateway.credential_matches", json!(matches), json!(0),matches.map(|n|n==0),
             &credential_refs,"Verify gateway credentials are loaded, rotate any exposed values and remove matches from member-visible configuration."
         ));
     }
     super::settings::inspect(conn, p, now, &mut findings)?;
+    let first_external = findings.len();
     external(
         p,
         observations.unwrap_or(&Observations::default()),
         &mut findings,
     );
+    for row in &mut findings[first_external..] {
+        row.evidence_source = if row.current_value.is_null() {
+            "unverified"
+        } else {
+            "signed_collector"
+        };
+    }
     attestations(conn, p, now, &mut findings)?;
+    for row in &mut findings {
+        row.protect_identifier(credentials);
+    }
     Ok(Assessment {
         findings,
+        credential_scan,
         audit_chain: json!({"ok":ok,"checked":checked,"head":head}),
         collector: match observations {
             Some(o) => {
