@@ -539,6 +539,7 @@ impl Engine {
     fn notification_host_matches(&self, event: &Object) -> bool {
         !self.server_id.is_empty()
             && event.get("server_instance_id").is_none_or(|id| id.as_str() == Some(self.server_id.as_str()))
+            && event.get("server_id").is_none_or(|id| id.as_str() == Some(self.server_id.as_str()))
     }
 
     /// Clears local unread state for a chat the user just opened on this Host
@@ -609,6 +610,19 @@ impl Engine {
 
     pub(crate) fn notification_event(&mut self, event: &Object) {
         let mut incoming = Incoming::parse(event);
+        if self.has_chat_cursors() {
+            let held = self.roster.find(&incoming.session);
+            let supplied = json::string(event, "agent_id");
+            if !self.notification_host_matches(event)
+                || held.is_some_and(|agent| !supplied.is_empty() && agent.agent_id != supplied)
+            {
+                return;
+            }
+            if !incoming.decision_id.is_empty() ||
+                matches!(incoming.event.as_str(), "job_done" | "helper_report" | "account" | "call") {
+                incoming.unread = Some(false);
+            }
+        }
         if self.notification_host_matches(event) {
             incoming.host = self.server_id.clone();
         }
@@ -631,7 +645,10 @@ impl Engine {
             return;
         }
         let selected = session == self.selected;
-        if cursor.is_none() && !selected && incoming.unread != Some(false) && !session.is_empty() && !self.roster.find(&session).is_some_and(|a| a.quiet) {
+        if cursor.is_none() && !selected && incoming.unread != Some(false) && !session.is_empty()
+            && self.chat_cursor_unread(&session).is_none()
+            && !self.roster.find(&session).is_some_and(|a| a.quiet || (self.has_chat_cursors() && (a.muted || a.role == "helper")))
+        {
             let key = UnreadSource {
                 host: incoming.host.clone(),
                 decision: incoming.decision_id.clone(),

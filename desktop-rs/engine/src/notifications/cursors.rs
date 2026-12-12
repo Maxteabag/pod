@@ -150,7 +150,7 @@ impl Engine {
         self.server_info_loaded && !self.server_id.is_empty() && self.notifications.cursors.enabled
     }
 
-    fn chat_cursor_unread(&self, session: &str) -> Option<bool> {
+    pub(crate) fn chat_cursor_unread(&self, session: &str) -> Option<bool> {
         if !self.has_chat_cursors() {
             return None;
         }
@@ -159,14 +159,24 @@ impl Engine {
             .cursors
             .by_agent
             .get(&agent.agent_id)
-            .map(|c| c.unread() && !agent.quiet)
+            .map(|c| c.unread() && !agent.quiet && !agent.muted && agent.role != "helper")
     }
 
-    pub(super) fn restore_cursor_badge(&mut self, session: &str) {
+    pub(crate) fn restore_cursor_badge(&mut self, session: &str) {
         if let Some(unread) = self.chat_cursor_unread(session) {
-            let legacy = self.notifications.unread.contains_key(session);
+            // Once a row has a durable count, local events from older
+            // Hosts cannot keep its badge alive. Popup boundaries remain
+            // independent and are never advanced from a roster snapshot.
+            self.notifications.unread.remove(session);
+            if self
+                .roster
+                .find(session)
+                .is_some_and(|r| r.unread == unread)
+            {
+                return;
+            }
             self.mutate_roster(|roster| {
-                if unread || legacy {
+                if unread {
                     roster.mark_unread(session);
                 } else {
                     roster.clear_unread(session);
@@ -244,9 +254,6 @@ impl Engine {
             .iter()
             .filter_map(Value::as_object)
         {
-            let Some((latest, read)) = Cursor::parse(row) else {
-                continue;
-            };
             let session = json::string(row, "session");
             let agent = json::string(row, "agent_id");
             if agent.is_empty()
@@ -258,6 +265,12 @@ impl Engine {
             {
                 continue;
             }
+            let Some((latest, read)) = Cursor::parse(row) else {
+                // An event for a new agent can precede its first row. An
+                // earlier snapshot still needs to project the known mark.
+                self.restore_cursor_badge(&session);
+                continue;
+            };
             let updated = self
                 .notifications
                 .cursors

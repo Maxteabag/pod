@@ -221,6 +221,7 @@ impl Engine {
     /// its chat catches up with the Host's head, coordination rows are read
     /// again where its setting changed, and a move of backend is shown.
     fn row_changed(&mut self, session: &str, transit: bool) {
+        self.restore_cursor_badge(session);
         let behind = match (self.roster.find(session), self.conversations.get(session)) {
             (Some(agent), Some(conversation)) => {
                 let other = !conversation.conversation_id().is_empty()
