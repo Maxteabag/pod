@@ -10,6 +10,25 @@ pub(super) struct Pending {
     after_snapshot: Option<u64>,
 }
 
+impl Pending {
+    pub(super) fn question_on(&self, artifact: &str) -> bool {
+        self.event.get("artifact_id").and_then(|id| id.as_str()) == Some(artifact)
+            && self
+                .event
+                .get("decision_id")
+                .and_then(|id| id.as_str())
+                .is_some_and(|id| !id.is_empty())
+    }
+
+    pub(super) fn closed(&self, artifact: &str, decision: &str) -> Option<(String, String)> {
+        if !self.question_on(artifact) {
+            return None;
+        }
+        let id = json::string(&self.event, "decision_id");
+        (decision.is_empty() || id == decision).then(|| (json::string(&self.event, "session"), id))
+    }
+}
+
 impl Engine {
     pub(super) fn defer_notification(&mut self, event: &Object, notice: &Incoming) -> bool {
         let owner = json::string(event, "agent_id");
@@ -29,7 +48,19 @@ impl Engine {
                 notice.event.as_str(),
                 "job_done" | "helper_report" | "account" | "call"
             );
-        if !conflicting && !unnumbered {
+        // An older snapshot can already name the right agent, with a
+        // confirming snapshot still in flight. Keep its queued questions
+        // ahead of later questions for the same owner.
+        let mut after_snapshot = conflicting.then_some(self.snapshot_generation);
+        if !conflicting && !owner.is_empty() && !notice.decision_id.is_empty() {
+            after_snapshot = self.notifications.pending.iter().rev().find_map(|p| {
+                let after = p.after_snapshot?;
+                (p.event.get("session").and_then(|s| s.as_str()) == Some(notice.session.as_str())
+                    && p.event.get("agent_id").and_then(|id| id.as_str()) == Some(owner.as_str()))
+                .then_some(after)
+            });
+        }
+        if after_snapshot.is_none() && !unnumbered {
             return false;
         }
         let pending = &mut self.notifications.pending;
@@ -38,7 +69,7 @@ impl Engine {
         }
         pending.push_back(Pending {
             event: event.clone(),
-            after_snapshot: conflicting.then_some(self.snapshot_generation),
+            after_snapshot,
         });
         if conflicting {
             // The regular coalesced roster request includes a second
