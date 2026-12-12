@@ -48,7 +48,7 @@ pub(super) fn matches(base: &str, token: &str) -> bool {
 pub(super) fn retire() {
     MEDIA_CLIENT.with(|slot| {
         if let Some((_, _, client)) = slot.borrow_mut().take() {
-            mpv::retire_media(&client);
+            mpv::retire_media(&platform::runtime::handle(), &client);
         }
     });
 }
@@ -67,7 +67,7 @@ pub(super) fn pooled_media_client(
             return client.clone();
         }
         if let Some((_, _, client)) = cached.take() {
-            mpv::retire_media(&client);
+            mpv::retire_media(&platform::runtime::handle(), &client);
         }
         let client = make();
         *cached = Some((base, token.to_owned(), client.clone()));
