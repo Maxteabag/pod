@@ -131,6 +131,7 @@ impl Engine {
             let id = self.peers.list[index].server_id.clone();
             if !id.is_empty() && seen.contains(&id) {
                 let mut peer = self.peers.list.remove(index);
+                self.peers.updates_stamp = None;
                 eprintln!("Engine: {} is the same Host as one already read; not reading it twice", peer.url);
                 peer.engine.shutdown();
                 dropped = true;
@@ -176,6 +177,7 @@ impl Engine {
             self.peers.attention.clear();
             self.peers.artifacts.clear();
             self.peers.owners.clear();
+            self.peers.artifact_locations.clear();
             self.peers.updates_stamp = None;
             return;
         }
@@ -196,6 +198,7 @@ impl Engine {
             self.peers.attention.clear();
             self.peers.artifacts.clear();
             self.peers.owners.clear();
+            self.peers.artifact_locations.clear();
             self.peers.updates_stamp = None;
             return;
         }
@@ -213,16 +216,25 @@ impl Engine {
         // Attention and artifacts: each names its Host; a peer's sessions
         // are qualified like its rows, and its ids remember their Host.
         let mut owners = HashMap::new();
-        let tag = |items: &[Value], server_id: &str, label: &str, peer: bool, owners: &mut HashMap<String, String>| -> Vec<Value> {
+        let mut locations = HashMap::new();
+        let mut row = 0;
+        let mut tag = |items: &[Value], server_id: &str, label: &str, peer: Option<usize>, artifacts: bool| -> Vec<Value> {
             items
                 .iter()
                 .map(|item| {
+                    if artifacts {
+                        if let Some(id) = item.get("artifact_id").and_then(Value::as_str).filter(|id| !id.is_empty()) {
+                            let location = super::artifacts::Location { peer, row };
+                            locations.entry(id.to_owned()).and_modify(|slot| *slot = None).or_insert(Some(location));
+                        }
+                        row += 1;
+                    }
                     let mut item = item.clone();
                     if let Some(object) = item.as_object_mut() {
                         if badges {
                             object.insert("host".into(), json!(label));
                         }
-                        if peer {
+                        if peer.is_some() {
                             for key in ["decision_id", "artifact_id", "id"] {
                                 if let Some(id) = object.get(key).and_then(Value::as_str).filter(|id| !id.is_empty()) {
                                     owners.insert(id.to_owned(), server_id.to_owned());
@@ -241,12 +253,13 @@ impl Engine {
                 })
                 .collect()
         };
-        let mut attention = tag(self.updates.attention(), &self.server_id, &label, false, &mut owners);
-        let mut artifacts = tag(self.updates.artifacts(), &self.server_id, &label, false, &mut owners);
-        for peer in &listed {
-            attention.extend(tag(peer.engine.updates.attention(), &peer.server_id, &peer.label, true, &mut owners));
-            artifacts.extend(tag(peer.engine.updates.artifacts(), &peer.server_id, &peer.label, true, &mut owners));
+        let mut attention = tag(self.updates.attention(), &self.server_id, &label, None, false);
+        let mut artifacts = tag(self.updates.artifacts(), &self.server_id, &label, None, true);
+        for (i, peer) in self.peers.list.iter().enumerate().filter(|(_, p)| !p.server_id.is_empty()) {
+            attention.extend(tag(peer.engine.updates.attention(), &peer.server_id, &peer.label, Some(i), false));
+            artifacts.extend(tag(peer.engine.updates.artifacts(), &peer.server_id, &peer.label, Some(i), true));
         }
+        self.peers.artifact_locations = locations;
         self.peers.attention = attention;
         self.peers.artifacts = artifacts;
         self.peers.owners = owners;

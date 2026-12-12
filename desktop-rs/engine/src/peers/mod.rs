@@ -21,15 +21,16 @@ use std::time::Duration;
 use clarp_core::all_hosts;
 use clarp_core::roster::Roster;
 use clarp_core::settings::{Settings, normalized_base_url};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::{Change, Config, Engine, Message};
 
-/// A peer that could not be reached is tried again this often.
-mod merge;
+mod artifacts;
 #[cfg(test)]
 mod form_tests;
+mod merge;
 
+/// A peer that could not be reached is tried again this often.
 const PEER_RETRY: Duration = Duration::from_secs(20);
 
 pub(crate) struct Peer {
@@ -66,7 +67,10 @@ pub(crate) struct Peers {
     pub(crate) merged: Option<Roster>,
     attention: Vec<Value>,
     artifacts: Vec<Value>,
-    /// Decision and artifact id -> the server id of the peer that holds it.
+    /// Only artifact_id on artifact rows can identify a form. None marks
+    /// a collision. Row and peer indices belong to the same merge.
+    artifact_locations: HashMap<String, Option<artifacts::Location>>,
+    /// Legacy routing for decisions and notifications, including aliases.
     owners: HashMap<String, String>,
     /// Last `(badges, primary_label, [(server_id, data_version)])` merged into
     /// `attention`/`artifacts` so unchanged ticks skip deep-cloning every Host's
@@ -105,25 +109,6 @@ impl Engine {
         Some(self.peers.list.iter().find(|p| p.server_id == server_id).map(|p| (&*p.engine, "")))
     }
 
-    /// Read an artifact's Host capabilities and connection identity
-    /// together. A missing peer has no live form authority.
-    pub fn form_owner(&self, artifact: &str) -> Option<&Self> {
-        match self.owner_ref(artifact) {
-            Some(peer) => peer.map(|(engine, _)| engine),
-            None => Some(self),
-        }
-    }
-
-    pub fn form_owner_origin(&self, artifact: &str) -> Option<String> {
-        self.form_owner(artifact).map(Self::form_event_origin)
-    }
-
-    /// A missing peer cannot fall back to the primary's form journal.
-    pub(crate) fn form_owner_mut(&mut self, id: &str) -> Option<&mut Engine> {
-        let Some(server_id) = self.owner_server(id) else { return Some(self) };
-        self.peers.list.iter_mut().find(|p| p.server_id == server_id).map(|p| &mut *p.engine)
-    }
-
     fn owner_server(&self, id: &str) -> Option<String> {
         if let Some(server_id) = self.peers.owners.get(id) {
             return Some(server_id.clone());
@@ -132,21 +117,6 @@ impl Engine {
             return None;
         }
         self.peers.list.iter().find(|p| !p.server_id.is_empty() && p.engine.holds_publication_artifact(id)).map(|p| p.server_id.clone())
-    }
-
-    /// A peer's publication artifact by its id, its session qualified as
-    /// the merged rows' are.
-    pub(crate) fn peers_publication_artifact(&self, artifact_id: &str) -> Option<Value> {
-        self.peers.list.iter().filter(|p| !p.server_id.is_empty()).find_map(|peer| {
-            let mut row = peer.engine.held_publication_artifact(artifact_id)?;
-            if let Some(object) = row.as_object_mut()
-                && let Some(session) = object.get("session").and_then(Value::as_str).filter(|s| !s.is_empty())
-            {
-                let qualified = all_hosts::qualify(&peer.server_id, session);
-                object.insert("session".into(), json!(qualified));
-            }
-            Some(row)
-        })
     }
 
     /// The peer whose turn queue is loaded.
@@ -272,6 +242,8 @@ impl Engine {
         self.peers.attention.clear();
         self.peers.artifacts.clear();
         self.peers.owners.clear();
+        self.peers.artifact_locations.clear();
+        self.peers.updates_stamp = None;
         self.peers.queue_peer.clear();
         self.peers.queue_session.clear();
         self.changes.extend([Change::Roster, Change::Updates]);
@@ -537,7 +509,9 @@ impl Engine {
             peer.handed_over = false;
             accepted.changes.push(Change::ServerInfo);
             peer.engine = accepted;
-            self.changes.extend([Change::Roster, Change::Hosts]);
+            // A replacement can repeat both the server id and list counter.
+            self.peers.updates_stamp = None;
+            self.changes.extend([Change::Roster, Change::Hosts, Change::Updates, Change::Publications]);
         }
         for (old, new) in renamed {
             self.with_panes(|tree| tree.remap_peer_sessions(&old, &new));

@@ -36,7 +36,9 @@ impl Engine {
             return;
         }
         self.reset_transient_state();
-        self.updates.clear_transient_caches();
+        self.clear_host_artifacts();
+        self.reset_form_events();
+        self.reset_render_specs();
         self.reset_narrator();
         self.reset_outage();
         self.sse.stop();
@@ -137,6 +139,7 @@ impl Engine {
         self.token.clear();
         self.sse.stop();
         self.reset_transient_state();
+        self.reset_artifact_summary();
         self.api.set_endpoint(endpoint, "");
         self.set_connecting(true);
         self.set_connection_state("pairing");

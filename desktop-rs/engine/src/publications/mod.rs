@@ -414,19 +414,13 @@ impl Engine {
         self.media_source(asset_id)
     }
 
-    /// Any listed agent's publication artifact by its id (for viewers that
-    /// know only the id); peers' rows name their qualified session.
-    pub fn held_publication_artifact(&self, artifact_id: &str) -> Option<Value> {
-        let here = self.publications.books.values().flat_map(|book| book.artifacts.rows.iter()).find(|row| text(row, "artifact_id") == artifact_id);
-        if let Some(row) = here {
-            return Some(row.clone());
-        }
-        self.peers_publication_artifact(artifact_id)
+    pub(crate) fn local_publication_artifact(&self, id: &str) -> Option<&Value> {
+        self.publications.books.values().filter(|book| book.artifacts.seen.contains(id))
+            .flat_map(|book| &book.artifacts.rows).find(|row| text(row, "artifact_id") == id)
     }
 
-    /// Whether this engine holds a publication artifact (a peer's owner).
-    pub(crate) fn holds_publication_artifact(&self, artifact_id: &str) -> bool {
-        !artifact_id.is_empty() && self.publications.books.values().any(|book| book.artifacts.rows.iter().any(|row| text(row, "artifact_id") == artifact_id))
+    pub(crate) fn holds_publication_artifact(&self, id: &str) -> bool {
+        self.local_publication_artifact(id).is_some()
     }
 
     /// Drops a deleted artifact immediately from every open publications book.
@@ -454,7 +448,7 @@ impl Engine {
     /// agent the roster has under `session` now.
     pub fn load_publications(&mut self, session: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.load_publications(local));
-        if session.is_empty() {
+        if session.is_empty() || !self.artifact_identity_ready() {
             return;
         }
         let agent_id = self.roster.find(session).map(|agent| agent.agent_id.clone()).unwrap_or_default();
@@ -481,6 +475,9 @@ impl Engine {
     /// names another agent for the session). True when it loaded.
     pub fn ensure_publications(&mut self, session: &str) -> bool {
         on_peer!(self.peer_mut(session), |engine, local| engine.ensure_publications(local));
+        if !self.artifact_identity_ready() {
+            return false;
+        }
         if session.is_empty() {
             return false;
         }
