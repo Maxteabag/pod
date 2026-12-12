@@ -271,6 +271,9 @@ module_manifest = {"feature": False, "contract": None, "modules": None}
 # forks (conversation_fork): off until /__control/chat-view turns them on.
 # `refuse`: POST /agent-chat-view answers 403 agents_may_not.
 chat_view = {"on": False, "fork": False, "refuse": False}
+# Hold just the new fork's transcript until the test has observed its
+# loading state. Other reads, especially the source's log, stay independent.
+release_fork_log = threading.Event()
 # session -> the agent's own turn beside a fork's (GET /live's main_turn).
 main_turns = {}
 # /log rows carry turn summaries (feature log_turn_summary, Host contract 47).
@@ -2155,6 +2158,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"paths": ["/home/fake/src", "/home/fake/notes"][: int(query.get("limit", "5"))]})
         if url.path == "/log":
             session = query.get("session", "")
+            if session == "fork-2" and chat_view.get("hold_fork_log"):
+                release_fork_log.wait(15)
+                return self.reply(409, {"error": "Transcript not ready"})
             if query.get("before") and older_delay:
                 time.sleep(older_delay)
             with state_lock:
@@ -2655,6 +2661,12 @@ class Handler(BaseHTTPRequestHandler):
             for key in ("on", "fork", "refuse", "grows", "helper", "branches", "delay_branch", "miss_switch"):
                 if key in body:
                     chat_view[key] = bool(body[key])
+            if "hold_fork_log" in body:
+                if body["hold_fork_log"]:
+                    release_fork_log.clear()
+                chat_view["hold_fork_log"] = bool(body["hold_fork_log"])
+                if not body["hold_fork_log"]:
+                    release_fork_log.set()
             return self.reply(200, {"ok": True})
         if chat_view.get("branches") and url.path in ("/agents/rachel/sessions/new", "/agents/rachel/sessions/hist-first/restore"):
             record({"method": "POST", "path": url.path, "body": body})

@@ -23,7 +23,7 @@ use slint::{ComponentHandle, Model};
 use super::{Stage, app_now, check, control, posts, requests, rows, run_stages, shot, view};
 
 mod branches;
-pub use branches::{branch_check, fleet_check};
+pub use branches::{branch_check, branch_loading_check, fleet_check};
 
 const SESSION: &str = "rachel";
 const WORK: &str = "live:work:t-1";

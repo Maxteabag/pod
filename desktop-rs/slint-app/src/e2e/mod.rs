@@ -644,6 +644,7 @@ pub fn start_check(name: &str, out: String) {
         "agent-messages" => quiet_checks::agent_messages_check(out),
         "conversation-view" => conversation_checks::conversation_view_check(out),
         "conversation-branches" => conversation_checks::branch_check(out),
+        "branch-loading" => conversation_checks::branch_loading_check(out),
         "fleet-brief" => conversation_checks::fleet_check(out),
         "audience-flip" => conversation_checks::audience_flip_check(out),
         "observe" => observe_checks::observe_check(out),
