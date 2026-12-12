@@ -6,14 +6,20 @@ use std::cell::{Cell, RefCell};
 
 pub fn prepare() {
     thread_local! { static STARTED: Cell<bool> = const { Cell::new(false) }; }
+    if !super::active() {
+        mpv::prewarm(&platform::runtime::handle());
+    }
     if STARTED.with(|flag| flag.replace(true)) {
         return;
     }
     platform::runtime::handle().spawn_blocking(|| {
         let store = checkpoints::load();
         let _ = slint::invoke_from_event_loop(move || checkpoints::prime(store));
-        let _ = mpv::unavailable();
     });
+}
+
+pub fn release_idle() {
+    mpv::release_idle(&platform::runtime::handle());
 }
 
 pub(super) fn resident_clip(path: &str, limit: usize) -> Option<Vec<std::sync::Arc<Vec<u8>>>> {

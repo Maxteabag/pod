@@ -236,6 +236,8 @@ pub enum Update {
 
 
 mod backing;
+mod prepare;
+pub(crate) use prepare::{prewarm, release_idle};
 mod cache;
 pub(crate) use cache::{resident_clip, retire_media};
 mod stream;
@@ -302,62 +304,24 @@ impl Player {
         deliver: impl Fn(Update) + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let lib = lib()?;
+        let empty = prepare::acquire(lib, autoplay, start_at)?;
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let source = NEXT.fetch_add(1, Ordering::SeqCst);
+        let protocol = CString::new(PROTOCOL).expect("protocol");
+        let registration = std::ptr::without_provenance_mut(source as usize);
+        // SAFETY: the empty decoder is initialized and owns its context.
+        // No stream can be requested before the load command below.
+        let code = unsafe { (lib.stream_cb_add_ro)(empty.handle(), protocol.as_ptr(), registration, stream_open) };
+        if code < 0 {
+            // i18n: video player error: the player did not start
+            return Err(format!("{}: {}", clarp_core::tr!("Couldn't start the video player"), error_text(lib, code)));
+        }
         let closing = Arc::new(Interrupt::default());
         let media = Arc::new(Source::new(api, runtime, base_url, path, closing.clone(), autoplay));
         sources().lock().expect("sources").insert(source, media.clone());
-        // SAFETY: mpv_create has no preconditions; null means out of memory.
-        let mpv = unsafe { (lib.create)() };
-        if mpv.is_null() {
-            sources().lock().expect("sources").remove(&source);
-            // i18n: video player error: the player did not start
-                return Err(clarp_core::tr!("Couldn't start the video player"));
-        }
-        let set = |name: &str, value: &str| {
-            let (n, v) = (CString::new(name).expect("option"), CString::new(value).expect("value"));
-            // SAFETY: a fresh, not yet initialized handle and C strings.
-            unsafe { (lib.set_option_string)(mpv, n.as_ptr(), v.as_ptr()) }
-        };
-        // Nothing of the user's mpv setup, no window, keys, scripts or
-        // terminal output: this mpv is a decoder inside the app.
-        for (name, value) in [
-            ("config", "no"),
-            ("terminal", "no"),
-            ("msg-level", "all=no"),
-            ("vo", "libmpv"),
-            ("hwdec", "no"),
-            ("input-default-bindings", "no"),
-            ("input-vo-keyboard", "no"),
-            ("osc", "no"),
-            ("load-scripts", "no"),
-            ("ytdl", "no"),
-            ("keep-open", "yes"),
-            ("idle", "yes"),
-            ("audio-client-name", "Pod"),
-            // An audio file's cover is shown by the app, not drawn as video.
-            ("audio-display", "no"),
-            ("pause", if autoplay { "no" } else { "yes" }),
-        ] {
-            set(name, value);
-        }
-        if let Some(secs) = start_at.filter(|s| s.is_finite() && *s > 0.0) {
-            set("start", &format!("{secs:.3}"));
-        }
-        // Checks: no sound device (CLARP_AUDIO_OUTPUT=null), or the sound
-        // written to a file to measure.
-        #[cfg(any(debug_assertions, feature = "e2e"))]
-        let test_video_sound_file = std::env::var_os("CLARP_TEST_VIDEO_SOUND_FILE");
-        #[cfg(not(any(debug_assertions, feature = "e2e")))]
-        let test_video_sound_file: Option<std::ffi::OsString> = None;
-        if let Some(file) = test_video_sound_file {
-            set("ao", "pcm");
-            set("ao-pcm-file", &file.to_string_lossy());
-        } else if std::env::var("CLARP_AUDIO_OUTPUT").is_ok_and(|o| o == "null") {
-            set("ao", "null");
-        }
+        let (mpv, render) = empty.transfer();
         let destroy = || {
-            // SAFETY: the handle is ours and used by nothing else yet.
+            // SAFETY: only called after releasing the render context.
             unsafe { (lib.terminate_destroy)(mpv) };
             sources().lock().expect("sources").remove(&source);
         };
@@ -365,32 +329,6 @@ impl Player {
             destroy();
             format!("{what}: {}", error_text(lib, code))
         };
-        // SAFETY: the handle is configured and not yet initialized.
-        let code = unsafe { (lib.initialize)(mpv) };
-        if code < 0 {
-            // i18n: video player error: the player did not start
-            return Err(fail(&clarp_core::tr!("Couldn't start the video player"), code));
-        }
-        let protocol = CString::new(PROTOCOL).expect("protocol");
-        // SAFETY: an initialized handle; stream_open has the required signature.
-        let registration = std::ptr::without_provenance_mut(source as usize);
-        let code = unsafe { (lib.stream_cb_add_ro)(mpv, protocol.as_ptr(), registration, stream_open) };
-        if code < 0 {
-            // i18n: video player error: the player did not start
-            return Err(fail(&clarp_core::tr!("Couldn't start the video player"), code));
-        }
-        let mut api_type = *b"sw\0";
-        let mut params = [
-            RenderParam { kind: RENDER_PARAM_API_TYPE, data: api_type.as_mut_ptr().cast() },
-            RenderParam { kind: RENDER_PARAM_INVALID, data: std::ptr::null_mut() },
-        ];
-        let mut render = std::ptr::null_mut();
-        // SAFETY: an initialized handle and a terminated parameter list.
-        let code = unsafe { (lib.render_create)(&mut render, mpv, params.as_mut_ptr()) };
-        if code < 0 {
-            // i18n: video player error: the video drawing did not start
-            return Err(fail(&clarp_core::tr!("Couldn't start the video renderer"), code));
-        }
         for (id, name, format) in [(1, "pause", FORMAT_FLAG), (2, "time-pos", FORMAT_DOUBLE), (3, "duration", FORMAT_DOUBLE), (4, "paused-for-cache", FORMAT_FLAG), (5, "volume", FORMAT_DOUBLE), (6, "mute", FORMAT_FLAG), (7, "eof-reached", FORMAT_FLAG), (8, "seeking", FORMAT_FLAG), (9, "speed", FORMAT_DOUBLE)] {
             let n = CString::new(name).expect("property");
             // SAFETY: an initialized handle.

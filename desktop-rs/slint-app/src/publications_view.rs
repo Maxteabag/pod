@@ -540,6 +540,9 @@ fn close_player(window: &AppWindow) {
     if bridge.get_playing() {
         crate::playback::close();
         bridge.set_playing(false);
+        if crate::app().is_some_and(|app| is_open(&app)) {
+            crate::playback::prepare();
+        }
     }
 }
 
