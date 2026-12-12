@@ -444,12 +444,7 @@ fn assignment(
 
     let edge = match_type == "user"
         && mode == "managed"
-        && state.host_hooks.wake.is_some()
-        && conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM host_jobs WHERE host_id=?1 AND phase='ready')",
-            [&host.id],
-            |r| r.get::<_, bool>(0),
-        )?;
+        && crate::activity::edge::advertised(conn, state, &principal.user_id, &host.id)?;
     Ok(Json(json!({
         "host_id": host.id,
         "intent_buffered_wake": edge,

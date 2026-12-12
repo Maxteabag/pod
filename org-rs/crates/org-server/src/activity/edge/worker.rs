@@ -101,7 +101,7 @@ fn claim(state: &AppState, id: &str) -> Result<Option<Claim>, ApiError> {
         Ok(Some(Claim {
             host,
             lease,
-            hooked,
+            hooked: hooked || manual_ingress(c, state, id)?,
             ready: ready.is_some_and(|t| t > now - WARM_MS),
             send,
         }))

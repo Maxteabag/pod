@@ -110,7 +110,11 @@ HTTP 200, 202 or 204 means activation can proceed. Only a valid authenticated
 wake an enrolled individual Host through that probe alone.
 
 `POST /v1/me/host` advertises `intent_buffered_wake: true` on eligible
-provisioned assignments with the hook configured. Desktop and iOS save the
+provisioned assignments with the hook configured. Operators of static Hosts
+can also set `HOST_MANUAL_WAKE_ON_INGRESS=1` to advertise this feature after
+individual enrollment. Their own authenticated activity GET activates them.
+A static assignment never calls the automatic provisioner in this mode.
+Desktop and iOS save the
 assignment ID and scope it to that Org and Host. Re-add an existing workspace
 to discover the flag. A live chat uses direct delivery unless a buffered send
 for the same chat is still in flight. A buffered retry keeps its original

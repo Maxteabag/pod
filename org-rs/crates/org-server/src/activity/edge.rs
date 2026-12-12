@@ -47,6 +47,33 @@ fn personal(c: &Connection, state: &AppState, member: &str, id: &str) -> Result<
     Ok(host)
 }
 
+/// Static deployments have no job at the provisioner. Only an explicitly
+/// enabled, separately enrolled, dedicated origin can activate by ingress.
+fn manual_ingress(c: &Connection, state: &AppState, id: &str) -> Result<bool, ApiError> {
+    Ok(state.host_hooks.manual_ingress
+        && c.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM host_jobs WHERE host_id=?1)",
+            [id],
+            |row| row.get::<_, bool>(0),
+        )?)
+}
+
+pub(crate) fn advertised(
+    c: &Connection,
+    state: &AppState,
+    member: &str,
+    id: &str,
+) -> Result<bool, ApiError> {
+    if state.host_hooks.wake.is_none() && !manual_ingress(c, state, id)? {
+        return Ok(false);
+    }
+    match personal(c, state, member, id) {
+        Ok(_) => Ok(true),
+        Err(err) if err.status.is_server_error() => Err(err),
+        Err(_) => Ok(false),
+    }
+}
+
 fn active(c: &Connection, member: &str, actor: &str) -> Result<bool, ApiError> {
     Ok(c.query_row(
         "SELECT EXISTS(SELECT 1 FROM tokens t JOIN devices d ON d.id=t.device_id

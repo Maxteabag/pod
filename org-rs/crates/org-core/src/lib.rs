@@ -41,6 +41,7 @@ use std::sync::Arc;
 #[derive(Clone, Default)]
 pub struct HostHooks {
     pub wake: Option<String>,
+    pub manual_ingress: bool,
     pub provision: Option<String>,
     pub private_ip: Option<String>,
     pub deprovision: Option<String>,
@@ -52,6 +53,7 @@ impl HostHooks {
         let setting = |name| std::env::var(name).ok().filter(|s| !s.trim().is_empty());
         Self {
             wake: setting("HOST_WAKE_URL"),
+            manual_ingress: setting("HOST_MANUAL_WAKE_ON_INGRESS").as_deref() == Some("1"),
             provision: setting("HOST_PROVISIONER_URL"),
             private_ip: setting("HOST_PROVISIONER_PRIVATE_IP"),
             deprovision: setting("HOST_DEPROVISIONER_URL"),

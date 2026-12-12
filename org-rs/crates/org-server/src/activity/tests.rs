@@ -876,3 +876,36 @@ async fn edge_does_not_accept_rerouting_or_unbound_device_ownership() {
     );
     f.no_charges();
 }
+
+#[tokio::test]
+async fn enrolled_static_workspace_activates_its_own_ingress_without_provisioner() {
+    let mut f = Fixture::new().await;
+    let assignment = "/v1/me/host";
+    let (_, before) = post(f.app.clone(), assignment, &f.member, json!({})).await;
+    assert_eq!(before["intent_buffered_wake"], false);
+    f.state.host_hooks.manual_ingress = true;
+    f.app = crate::build_app(f.state.clone());
+    let (_, after) = post(f.app.clone(), assignment, &f.member, json!({})).await;
+    assert_eq!(after["intent_buffered_wake"], true);
+    // Even in a mixed deployment the automatic hook has no record of this id.
+    f.state.host_hooks.wake = Some("http://127.0.0.1:0/invalid".to_owned());
+    f.app = crate::build_app(f.state.clone());
+    let manager = tokio::spawn(run(f.state.clone()));
+    let (code, _) = post(f.app.clone(), INTENT, &f.member, json!({"host_id":"mine"})).await;
+    assert_eq!(code, 200);
+    f.incoming()
+        .await
+        .send(Json(work(false)).into_response())
+        .unwrap();
+    f.exec("UPDATE tokens SET revoked=1 WHERE kind='host'");
+    let (_, retired) = post(f.app.clone(), assignment, &f.member, json!({})).await;
+    assert_eq!(retired["intent_buffered_wake"], false);
+    assert_eq!(
+        post(f.app.clone(), BUFFER, &f.member, turn("u-invalid"))
+            .await
+            .0,
+        403
+    );
+    f.no_charges();
+    manager.abort();
+}
