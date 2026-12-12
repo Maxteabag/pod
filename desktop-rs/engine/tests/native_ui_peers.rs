@@ -275,6 +275,73 @@ fn native_ui_remote_discard_retires_the_publication_even_when_the_view_closes() 
 }
 
 #[test]
+fn native_ui_close_during_event_reads_the_publication_and_a_conflict_never_retries_delete() {
+    let host = Host::start("native-ui-event-before-close");
+    let publish = |revision: i64, stamp: i64| {
+        host.control(
+            "/__control/gallery",
+            json!({"artifacts":[{
+                "session":"rachel","agent_id":"a1","artifact_id":"native-health","type":"native_ui",
+                "created_at":4,"updated_at":stamp,"schema":"pod_ui_v1","revision":revision,
+                "spec":{"blocks":[{"type":"card","body":"Only in Publications"}]}
+            }]}),
+        );
+    };
+    host.control("/__control/stream", json!({"seed":[]}));
+    publish(1, 6);
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.engine.load_publications("rachel");
+    d.until("publication loaded", |e| {
+        !e.publications("rachel").is_empty()
+    });
+    let row = d
+        .engine
+        .publication_artifact("native-health", "rachel")
+        .unwrap();
+    d.engine.open_native_canvas(&row);
+    d.until("first detail", |e| {
+        e.native_canvas().is_some_and(|c| !c.loading())
+    });
+    host.control(
+        "/__control/native-hold",
+        json!({"kind":"detail","hold":true}),
+    );
+    publish(2, 7);
+    host.control(
+        "/__control/event",
+        json!({"type":"artifact_updated","artifact_type":"native_ui",
+               "artifact_id":"native-health","session":"rachel","revision":2}),
+    );
+    d.until("detail held after event", |_| {
+        !host.requests("HELD", DETAIL).is_empty()
+    });
+    d.engine.close_native_canvas();
+    d.until("the book catches up while the old read is held", |e| {
+        e.publications("rachel").iter().any(|p| p.updated_at == 7)
+    });
+    // Another edit arrives without a notification. A stale confirmation
+    // should only refresh the book, never retry the destructive request.
+    publish(3, 8);
+    d.engine
+        .discard_library_artifact("rachel", "native-health", 7);
+    d.until("conflict refreshes the stamp", |e| {
+        e.publications("rachel").iter().any(|p| p.updated_at == 8)
+    });
+    host.control("/__control/native-hold", json!({"kind":"detail"}));
+    d.settle(Duration::from_millis(200));
+    assert!(d.engine.native_canvas().is_none());
+    assert_eq!(d.engine.publications("rachel")[0].updated_at, 8);
+    assert_eq!(host.requests("POST", DISCARD).len(), 1);
+    d.engine
+        .discard_library_artifact("rachel", "native-health", 8);
+    d.until("fresh confirmation deletes the new reading", |e| {
+        e.publications("rachel").is_empty()
+    });
+    assert_eq!(host.requests("POST", DISCARD).len(), 2);
+}
+
+#[test]
 fn native_ui_detail_404_retires_a_generic_item_already_read_on_the_host() {
     let host = Host::start("native-ui-reordered");
     host.control(
