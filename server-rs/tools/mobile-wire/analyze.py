@@ -34,6 +34,93 @@ def bytes_of(rows):
     }
 
 
+def audit_handoff(rows, proof, n):
+    check(
+        6 <= n <= 80 and n == proof["sent"] == proof["stored"] and proof["ordered"],
+        "unexpected handoff count or result",
+    )
+    check(
+        proof["offline"] == {"packets": 0, "drops": 0, "bytes": 0}
+        and proof["blocked"]["drops"] > 0
+        and proof["blocked"]["packets"] == 0
+        and proof["first_deferred"] == n - 1,
+        "missing blackout",
+    )
+    stops = [1, n // 3, 2 * n // 3, n]
+    check([r["accepted"] for r in proof["crashes"]] == stops, "incorrect restart boundaries")
+    attempts = []
+    order = [("http", "/log", "blackout")]
+    transfers = []
+    prior = 1
+    drops = 0
+    for route, (stage, stop) in enumerate(zip(proof["crashes"], stops), 2):
+        expected = list(range(prior, stop + 1))
+        check(
+            stage["attempts"] == expected
+            and stage["route"] == route
+            and stage["saved"] == n - stop + 1,
+            "pending queue or retry changed",
+        )
+        check(stage["loss"]["packets"] > 0 and stage["loss"]["drops"] >= 0, "bad counters")
+        drops += stage["loss"]["drops"]
+        attempts.extend(expected)
+        for item in expected:
+            transfers.append((route, item == stop))
+            order.append(("client-http", "/send", f"hold-{stop}"))
+        order.extend(
+            [
+                ("fault", "held-response-then-client-and-host-restart", f"hold-{stop}"),
+                ("http", "/peers", "restarted"),
+                ("http", "/log", f"post-restart-{stop}"),
+            ]
+        )
+        prior = stop
+    check(proof["attempts"] == attempts + [n], "missing or extra retry")
+    last = proof["final_counters"]
+    check(
+        last["drops"] >= 0
+        and last["packets"] > 0
+        and last["drops"] + drops == proof["impaired_drops"] > 0,
+        "missing replay loss",
+    )
+    posts = [r for r in rows if r["name"] == "/send"]
+    check(
+        all(
+            r["kind"] == "client-http" and r["method"] == "POST" and r["status"] == 200
+            for r in posts
+        ),
+        "invalid handoff send",
+    )
+    check(
+        [(r["path_index"], r.get("withheld", False)) for r in posts] == transfers + [(6, False)],
+        "wrong source or withheld response",
+    )
+    check(
+        sum(r["up"] for r in posts) == proof["request_bytes"]
+        and sum(r["down"] for r in posts) == proof["response_bytes"],
+        "send byte mismatch",
+    )
+    order.extend(
+        [
+            ("client-http", "/send", "last-ack"),
+            ("http", "/log", "final-check"),
+            ("client-http", "/log", "final-check"),
+        ]
+    )
+    actual = []
+    for row in rows[1:]:
+        if row["kind"] != "fault" and row["name"] not in ("/send", "/peers", "/log"):
+            continue
+        step = (row["kind"], row["name"], row["phase"])
+        if row["name"] in ("/peers", "/log"):
+            check(row["method"] == "GET" and row["status"] == 200, "bad post-restart read")
+            # The verifier may read the same transcript until the turn is visible.
+            if step[:2] == ("http", "/log") and actual and actual[-1] == step:
+                continue
+        actual.append(step)
+    check(actual == order, "wrong restart, send or verification sequence")
+
+
 def audit(capture):
     rows = capture["records"]
     check(rows[0]["name"] == "/peers" and rows[0]["status"] == 200, "missing initial fixture check")
@@ -62,6 +149,8 @@ def audit(capture):
             proof["sent"] == proof["stored"] and proof["lost"] == proof["duplicates"] == 0,
             "message conservation failed",
         )
+    if capture.get("options", {}).get("handoff"):
+        audit_handoff(rows, proof, capture["options"]["turns"])
     if capture.get("options", {}).get("stale_path"):
         timeout = proof["stale_path"]
         check(
@@ -225,6 +314,7 @@ def read(path):
             "idle",
             "loss",
             "stale_path",
+            "handoff",
             "client",
             "frames",
             "paced",
