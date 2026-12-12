@@ -61,9 +61,8 @@ pub(super) fn run(out: String) {
                 if elapsed < Duration::from_millis(600) {
                     return false;
                 }
-                window
-                    .global::<ArtifactPanelBridge>()
-                    .invoke_reader_toggle();
+                window.invoke_focus_artifact_panel();
+                headless::press_with(&[slint::platform::Key::Control], "f");
                 true
             }),
         ),
@@ -79,8 +78,12 @@ pub(super) fn run(out: String) {
                     "all headings are available",
                 );
                 shot(&first, "reader-outline");
-                b.invoke_reader_search("content".into());
-                b.invoke_reader_search("æøå.*".into());
+                check(b.get_reader_typing(), "the report field has focus");
+                headless::type_text("æøå.*b1");
+                headless::press(slint::platform::Key::Backspace);
+                headless::press(slint::platform::Key::Backspace);
+                check(b.get_reader_text() == "æøå.*", "characters and deletion stay in the query");
+                headless::press(slint::platform::Key::Return);
                 true
             }),
         ),
@@ -97,7 +100,7 @@ pub(super) fn run(out: String) {
                         && labels.row_data(0).is_some_and(|t| t.contains("ÆØÅ.* end")),
                     "only the latest query can publish matches",
                 );
-                b.invoke_reader_choose(0);
+                check(b.get_reader_selected() == 0, "Enter while searching selects the first result");
                 true
             }),
         ),
@@ -117,6 +120,18 @@ pub(super) fn run(out: String) {
                     "the rendered report scrolled to the selected block",
                 );
                 shot(&out, "reader-result");
+                b.invoke_toggle_edit();
+                check(!b.get_reader_active(), "entering Edit retires the visible query");
+                b.set_edit_text("Only the draft".into());
+                b.invoke_edit_changed("Only the draft".into());
+                check(b.get_export_text() == "Only the draft", "both copy controls choose the edited text");
+                b.set_edit_text("".into());
+                b.invoke_edit_changed("".into());
+                check(b.get_export_text().is_empty(), "an empty edit never copies the older source");
+                b.invoke_toggle_edit();
+                b.set_tab("preview".into());
+                b.invoke_tab_changed("preview".into());
+                b.invoke_reader_toggle();
                 b.invoke_reader_search("Measured".into());
                 show(app, window, "# New document\n\nOnly this page");
                 true

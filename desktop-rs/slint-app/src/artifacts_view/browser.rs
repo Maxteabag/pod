@@ -104,11 +104,11 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
                 None => eprintln!("clarp-slint: not playing {url}: only the Host's media plays"),
             }
         }
-        "plan" if detail(app, id).is_some() || clarp_core::artifact_summary::plan_marker(&artifact).is_some() => {
+        "plan" if clarp_presenter::artifacts::has_artifact_detail(&artifact) || clarp_core::artifact_summary::plan_marker(&artifact).is_some() => {
             crate::updates_view::open_report(app, window, id);
             RETURN_TO_CHAT.with(|r| r.set(true));
         }
-        "code_change" | "data" | "release" if detail(app, id).is_some() => {
+        "code_change" | "data" | "release" if clarp_presenter::artifacts::has_artifact_detail(&artifact) => {
             crate::updates_view::open_report(app, window, id);
             RETURN_TO_CHAT.with(|r| r.set(true));
         }

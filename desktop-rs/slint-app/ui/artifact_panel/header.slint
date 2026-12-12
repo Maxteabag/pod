@@ -234,10 +234,10 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 }
             }
             // Direct access to the original report source, code or table.
-            if ArtifactPanelBridge.copy-text != "" && (ArtifactPanelBridge.mode == "code" || ArtifactPanelBridge.mode == "table" || ArtifactPanelBridge.mode == "report"): CopyIcon {
+            if ArtifactPanelBridge.export-text != "" && (ArtifactPanelBridge.mode == "code" || ArtifactPanelBridge.mode == "table" || ArtifactPanelBridge.mode == "report"): CopyIcon {
                 key: "block-view-copy";
                 size: 15px;
-                text: ArtifactPanelBridge.copy-text;
+                text: ArtifactPanelBridge.export-text;
                 label: ArtifactPanelBridge.mode == "code"
                     // i18n: artifact side panel, copy code
                     ? @tr("Copy code")
@@ -384,7 +384,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 HorizontalLayout {
                     spacing: 6px;
                     alignment: start;
-                    if ArtifactPanelBridge.copy-text != "": CanvasActionPill {
+                    if ArtifactPanelBridge.export-text != "": CanvasActionPill {
                         // i18n: export menu item: copy raw content
                         label: @tr("Copy");
                         key-id: "export-copy";
@@ -393,7 +393,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             ArtifactPanelBridge.export-action("copy");
                         }
                     }
-                    if ArtifactPanelBridge.copy-text != "": CanvasActionPill {
+                    if ArtifactPanelBridge.export-text != "": CanvasActionPill {
                         // i18n: export menu item: save as Markdown file
                         label: @tr("Save .md");
                         key-id: "export-md";
@@ -402,7 +402,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             ArtifactPanelBridge.export-action("save-md");
                         }
                     }
-                    if ArtifactPanelBridge.copy-text != "": CanvasActionPill {
+                    if ArtifactPanelBridge.export-text != "": CanvasActionPill {
                         // i18n: export menu item: save as standalone HTML file
                         label: @tr("Save .html");
                         key-id: "export-html";

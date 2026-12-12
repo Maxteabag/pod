@@ -27,6 +27,24 @@ export component ReportNavigator inherits Rectangle {
         field.focus();
         field.select-all();
     }
+    property <bool> typing: field.has-focus;
+    changed typing => { ArtifactPanelBridge.reader-typing = root.typing; }
+    changed selected => {
+        if (root.selected >= 0 && ArtifactPanelBridge.reader-enter != 0) {
+            ArtifactPanelBridge.reader-enter = 0;
+            root.expanded = false;
+        }
+    }
+    function accept-match(by: int) {
+        if (ArtifactPanelBridge.reader-busy) {
+            ArtifactPanelBridge.reader-enter = by;
+        } else if (root.total > 0) {
+            root.step(by);
+            root.expanded = false;
+        } else {
+            root.expanded = true;
+        }
+    }
     function step(by: int) {
         if (root.total <= 0 || ArtifactPanelBridge.reader-busy) { return; }
         let index = root.selected < 0
@@ -46,9 +64,12 @@ export component ReportNavigator inherits Rectangle {
                 ArtifactPanelBridge.reader-toggle();
                 return accept;
             }
-            if (event.text == Key.UpArrow || event.text == Key.DownArrow || event.text == Key.Return) {
-                root.step(event.text == Key.UpArrow || (event.text == Key.Return && event.modifiers.shift) ? -1 : 1);
-                if (event.text == Key.Return) { root.expanded = false; }
+            if (event.text == Key.Return) {
+                root.accept-match(event.modifiers.shift ? -1 : 1);
+                return accept;
+            }
+            if (event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                root.step(event.text == Key.UpArrow ? -1 : 1);
                 return accept;
             }
             return reject;
@@ -70,7 +91,7 @@ export component ReportNavigator inherits Rectangle {
                     root.expanded = true;
                     ArtifactPanelBridge.reader-search(value);
                 }
-                accepted => { root.step(1); root.expanded = false; }
+                accepted => { root.accept-match(1); }
             }
             Text {
                 text: ArtifactPanelBridge.reader-busy ? "…" : (root.selected + 1) + "/" + root.total;

@@ -69,6 +69,8 @@ pub(super) fn reset(bridge: &ArtifactPanelBridge<'_>) {
     SEARCH.with(|slot| {
         slot.borrow_mut().take();
     });
+    bridge.set_reader_enter(0);
+    bridge.set_reader_typing(false);
     bridge.set_reader_active(false);
     bridge.set_reader_busy(false);
     bridge.set_reader_results(ModelRc::default());
@@ -137,6 +139,7 @@ fn search(bridge: &ArtifactPanelBridge<'_>, text: SharedString) {
     }) else {
         return;
     };
+    bridge.set_reader_enter(0);
     bridge.set_reader_text(text.clone());
     bridge.set_reader_target(-1);
     bridge.set_reader_selected(-1);
@@ -172,8 +175,15 @@ fn search(bridge: &ArtifactPanelBridge<'_>, text: SharedString) {
                     state.rows = rows;
                 }
             });
+            let count = labels.len() as i32;
             bridge.set_reader_results(ModelRc::new(VecModel::from(labels)));
             bridge.set_reader_busy(false);
+            let enter = bridge.get_reader_enter();
+            if enter != 0 && count > 0 {
+                bridge.invoke_reader_choose(if enter < 0 { count - 1 } else { 0 });
+            } else {
+                bridge.set_reader_enter(0);
+            }
         });
     });
 }

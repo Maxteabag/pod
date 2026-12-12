@@ -92,6 +92,7 @@ export global ArtifactPanelBridge {
     in property <bool> has-source;
     in property <string> source-text;
     in property <string> copy-text;
+    out property <string> export-text: ArtifactPanelBridge.dirty ? ArtifactPanelBridge.edit-text : ArtifactPanelBridge.copy-text;
     in property <bool> browser;
     in property <bool> can-open-external;
     // True for read-only reports (HTML reports, PDFs, images) whose chrome stays minimal.
@@ -148,6 +149,8 @@ export global ArtifactPanelBridge {
     in property <[MessageBlock]> blocks;
     in property <bool> reader-active;
     in property <bool> reader-busy;
+    in-out property <bool> reader-typing;
+    in-out property <int> reader-enter;
     in property <int> reader-focus;
     in property <int> reader-selected: -1;
     in property <int> reader-target: -1;
