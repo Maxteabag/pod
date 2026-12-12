@@ -350,6 +350,22 @@ def verify(stack, owner, member, ui):
         assert preview["spec"]["blocks"][0]["items"][0]["value"] == "17 / 24"
         assert "CLARP_ACTION" not in json.dumps(preview)
     record("opened", artifact_id=artifact_id, revision=1, desktop=ui)
+    generator = json.dumps(
+        {
+            "header": {"title": "Scheduled reading", "subtitle": "{{reading}}"},
+            "blocks": [{"type": "card", "body": "{{reading}}"}],
+            "data": {"reading": "first"},
+            "command": (
+                'printf x >> "$CLARP_DATA_DIR/native-ui-ticks"; '
+                'printf \'{"reading":"fresh"}\''
+            ),
+            "refresh_interval_sec": 5,
+        }
+    )
+    generated = host.cli("create-ui", host.session, "Generator", generator)["artifact"]
+    generator_id = generated["artifact_id"]
+    ticks = host.home / "data/native-ui-ticks"
+    assert not ticks.exists()
     event, when = host.events(artifact_id)
     if ui:
         display = service(
@@ -367,6 +383,7 @@ def verify(stack, owner, member, ui):
                 "CLARP_LANGUAGE": "en",
                 "XDG_RUNTIME_DIR": "/data/run",
                 "POD_UI_LAB_ARTIFACT": artifact_id,
+                "POD_UI_LAB_GENERATOR": generator_id,
                 "POD_UI_LAB_SESSION": host.session,
             },
             None,
@@ -472,8 +489,11 @@ def verify(stack, owner, member, ui):
     )
     if ui:
         (OUT / "instantiated").touch()
-        assert display.wait(timeout=35) == 0
+        assert display.wait(timeout=60) == 0
         assert "E2E_PASS" in (OUT / "desktop.log").read_text()
+        # The real Slint timer ran exactly once while the generator was
+        # open. A second interval elapsed with the window still running.
+        assert ticks.read_text() == "x"
     else:
         assert host.cli("share-type", "labs-command", ctl=True)["verified"]
     shared = request(ORG, reader, "GET", "/v1/org/artifact-types/labs-command")
@@ -532,20 +552,22 @@ def verify(stack, owner, member, ui):
     assert results == [200] + [409] * 7
     assert host.api("GET", path)["artifact"]["revision"] == 3
     record("concurrent_writers", accepted=1, conflicts=7, revision=3)
-    generator = json.dumps(
-        {
-            "blocks": [{"type": "card", "body": "{{reading}}"}],
-            "data": {"reading": "first"},
-            "command": 'printf \'{"reading":"fresh"}\'',
-            "refresh_interval_sec": 5,
-        }
-    )
-    generated = host.cli("create-ui", host.session, "Generator", generator)["artifact"]
-    refresh = "/artifacts/" + generated["artifact_id"] + "/refresh"
-    value = host.api("POST", refresh, {})["artifact"]
+    current = "/artifacts/" + generator_id
+    if not ui:
+        assert not ticks.exists()
+        assert host.api("POST", current + "/refresh", {})["changed"]
+    value = host.api("GET", current)["artifact"]
+    assert value["revision"] == 2 and ticks.read_text() == "x"
     assert value["payload"]["spec"]["blocks"][0]["body"] == "fresh"
-    assert host.api("POST", refresh, {})["changed"] is False
-    record("generator", revision=value["revision"], unchanged_deduplicated=True)
+    assert host.api("POST", current + "/refresh", {})["changed"] is False
+    assert ticks.read_text() == "xx"
+    record(
+        "generator",
+        revision=value["revision"],
+        unchanged_deduplicated=True,
+        viewer_interval_sec=5 if ui else None,
+        calls_after_close=0 if ui else None,
+    )
 
 
 def main():

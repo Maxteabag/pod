@@ -22,6 +22,7 @@ fn table_y() -> Option<f32> {
 
 pub(super) fn run(out: String) {
     let id = std::env::var("POD_UI_LAB_ARTIFACT").expect("disposable lab artifact");
+    let generator = std::env::var("POD_UI_LAB_GENERATOR").expect("disposable lab generator");
     let session = std::env::var("POD_UI_LAB_SESSION").expect("disposable lab session");
     assert!(std::env::var("CLARP_BASE_URL").is_ok_and(|v| v.starts_with("http://127.0.0.1:")));
     let top = Rc::new(Cell::new(0f32));
@@ -265,6 +266,60 @@ pub(super) fn run(out: String) {
                 "verified Org sharing without closing canvas",
             );
             shot(&finished, "shared");
+            true
+        }),
+    ));
+    stages.push((
+        "open scheduled generator",
+        Box::new(move |app, window, _| {
+            if app.engine.borrow().artifact_by_id(&generator).is_none() {
+                return false;
+            }
+            crate::artifact_panel::open_artifact(app, window, &generator);
+            true
+        }),
+    ));
+    stages.push((
+        "generator initial snapshot",
+        Box::new(move |_, window, _| {
+            let b = window.global::<NativeBridge>();
+            if b.get_loading() || b.get_title() != "Scheduled reading" {
+                return false;
+            }
+            check(
+                b.get_subtitle() == "first" && b.get_revision().ends_with('1'),
+                "opening a generator reads its stored snapshot",
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "automatic refresh while visible",
+        Box::new(move |app, window, _| {
+            let b = window.global::<NativeBridge>();
+            if b.get_busy() || b.get_loading() || b.get_subtitle() != "fresh" {
+                return false;
+            }
+            check(
+                b.get_revision().ends_with('2') && b.get_error().is_empty(),
+                "viewer timer ran the local generator and displayed revision 2",
+            );
+            crate::artifact_panel::close(app, window);
+            true
+        }),
+    ));
+    stages.push((
+        "no further refresh after closing",
+        Box::new(move |_, window, elapsed| {
+            // Keep the app alive for another full interval. The outside
+            // driver counts invocations on the Host after this stage.
+            if elapsed < Duration::from_millis(5500) {
+                return false;
+            }
+            check(
+                !window.global::<ArtifactPanelBridge>().get_open(),
+                "canvas stayed closed for another refresh interval",
+            );
             true
         }),
     ));
