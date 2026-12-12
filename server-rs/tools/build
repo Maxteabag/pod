@@ -230,13 +230,17 @@ if [ "$cmd" = fmt ]; then
         exit 2
     fi
     copy="$stage/fmt"
-    ssh "${ssh_opts[@]}" "$HOST" "mkdir $(printf '%q' "$copy")"
+    ssh "${ssh_opts[@]}" "$HOST" "mkdir $(printf '%q' "$copy") $(printf '%q' "$stage/contract")"
     work=$(mktemp -d /var/tmp/clarp-fmt-XXXXXXXX)
     # A fmt job that outlives this client keeps its stage; a later invocation removes it once it has ended.
     trap 'rm -rf -- "$work"; ssh "${ssh_opts[@]}" "$HOST" "flock -n $(printf "%q" "$stage/.lock") rm -rf -- $(printf "%q" "$stage")" || true' EXIT
     rsync -rlp --prune-empty-dirs --exclude target/ --include '*/' --include '*.rs' --include Cargo.toml \
         --include rustfmt.toml --include .rustfmt.toml --exclude '*' \
         -e "ssh ${ssh_opts[*]}" "$here/crates/" "$HOST:$copy/crates/"
+    # Cargo resolves the shared layout crate relative to the Host workspace
+    # even in the private formatting stage.
+    rsync -rlp --exclude target/ --include '*/' --include '*.rs' --include Cargo.toml --exclude '*' \
+        -e "ssh ${ssh_opts[*]}" "$here/../contract/pod-ui-v1/" "$HOST:$stage/contract/pod-ui-v1/"
     top=("$here/Cargo.toml" "$here/tools/build-queue.py")
     for f in Cargo.lock rustfmt.toml .rustfmt.toml; do
         if [ -e "$here/$f" ]; then top+=("$here/$f"); fi
@@ -305,8 +309,8 @@ ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/server-rs"
 # know, after the landing checkout and the working tree had taken turns in one copy.
 up=(rsync -rlpD --checksum)
 "${up[@]}" --delete --exclude target/ --exclude conformance/out/ --exclude dist/ -e "ssh ${ssh_opts[*]}" "$here/" "$HOST:$src/server-rs/"
-# The contract's schemas and fixtures sit beside server-rs in the repository; tests read them.
-"${up[@]}" --delete -e "ssh ${ssh_opts[*]}" "$here/../contract/" "$HOST:$src/contract/"
+# The contract includes the shared layout crate and the schemas and fixtures used in tests.
+"${up[@]}" --delete --exclude target/ -e "ssh ${ssh_opts[*]}" "$here/../contract/" "$HOST:$src/contract/"
 # So does the program an agent starts helpers with; a test runs it against the Rust Host.
 ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/skills/pod-sub-agents $src_q/scripts"
 "${up[@]}" --delete --exclude __pycache__ -e "ssh ${ssh_opts[*]}" "$here/../skills/pod-sub-agents/" "$HOST:$src/skills/pod-sub-agents/"
