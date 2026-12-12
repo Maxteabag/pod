@@ -1,5 +1,6 @@
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
+import { MetricCard } from "dashboards/cards.slint";
 import { Palette, ChatLook, ChatText } from "theme.slint";
 import {
     ArtifactOption, CardHint, FormChartMark, FormChartTick, FormChartDot, FormChartKey,
@@ -131,6 +132,10 @@ export component ArtifactCard inherits Rectangle {
                     clicked => { ArtifactBridge.discard(root.artifact.id); }
                 }
             }
+        }
+        if root.artifact.native-metrics.length > 0: HorizontalLayout {
+            spacing: 6px;
+            for tile in root.artifact.native-metrics: MetricCard { tile: tile; }
         }
         if root.artifact.kind == "countdown": CountdownBody { artifact: root.artifact; }
         if root.artifact.kind == "decision" || root.artifact.kind == "question": DecisionBody { artifact: root.artifact; measuring: root.measuring; }

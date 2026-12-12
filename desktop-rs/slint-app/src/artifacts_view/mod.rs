@@ -66,6 +66,14 @@ pub fn artifact_item(artifact: &Value) -> ArtifactItem {
     let first_row: Vec<slint::SharedString> =
         vm.first_row.into_iter().map(slint::SharedString::from).collect();
     let mut item = ArtifactItem {
+        native_metrics: if vm.native_metrics.is_empty() {
+            slint::ModelRc::default()
+        } else {
+            slint::ModelRc::new(slint::VecModel::from(vm.native_metrics.into_iter().map(|m|
+                crate::DashMetricTile {
+                    label: m.label.into(), value: m.value.into(), delta: m.delta.into(), tone: m.tone.into(),
+                }).collect::<Vec<_>>()))
+        },
         id: vm.id.into(),
         label: vm.label.into(),
         kind: vm.kind.into(),
@@ -301,6 +309,7 @@ pub fn update_cards(model: &slint::VecModel<ArtifactItem>, cards: Vec<ArtifactIt
         if let Some(old) = model.row_data(index) {
             crate::model_sync::reuse_nested_model_rc(&old.hints, &mut card.hints);
             crate::model_sync::reuse_nested_model_rc(&old.options, &mut card.options);
+            crate::model_sync::reuse_nested_model_rc(&old.native_metrics, &mut card.native_metrics);
             crate::model_sync::reuse_nested_model_rc(&old.head, &mut card.head);
             crate::model_sync::reuse_nested_model_rc(&old.first_row, &mut card.first_row);
             if old != card {

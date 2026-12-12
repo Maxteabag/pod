@@ -428,6 +428,27 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
         crate::platform::keyboard::sync_clipboard_for_paste(window.window());
     }
     let Some(chord) = keymap::chord(text, control, alt, shift) else { return false };
+    let native = window.global::<crate::NativeBridge>();
+    let panel = window.global::<crate::ArtifactPanelBridge>();
+    let canvas = panel.get_open() && panel.get_mode() == "native_ui" && panel.get_aux_tab() == "canvas";
+    if !app.switcher.borrow().open && (canvas || window.get_surface() == "dashboards")
+        && matches!(app.overlay.borrow().as_str(), "" | "report")
+    {
+        if canvas && chord == "Escape" && native.get_saving() {
+            native.set_saving(false);
+            window.invoke_focus_artifact_panel();
+            return true;
+        }
+        if native.get_keyboard() && chord != "Escape" && !alt
+            && (!control || matches!(chord.as_str(), "Ctrl+A" | "Ctrl+C" | "Ctrl+V" | "Ctrl+X" | "Ctrl+Z" | "Ctrl+Y"))
+        {
+            return false;
+        }
+        if canvas && window.get_artifact_panel_focused() &&
+            matches!(chord.as_str(), "Tab" | "Shift+Tab" | "Up" | "Down" | "Home" | "End" | "PageUp" | "PageDown") {
+            return false;
+        }
+    }
     // Cmd+C, Cmd+V, Cmd+Q... on a Mac are the text field's and the system's.
     if crate::platform::keyboard::left_to_the_system(&chord, held) {
         return false;

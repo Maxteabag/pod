@@ -306,6 +306,10 @@ pub fn next_attention(app: &Rc<App>, window: &AppWindow) {
 // ---- the report viewer ------------------------------------------------------
 
 pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str) {
+    if app.engine.borrow().artifact_by_id(artifact_id).is_some_and(|a| a["type"] == "native_ui") {
+        crate::artifact_panel::open_artifact(app, window, artifact_id);
+        return;
+    }
     REPORT.with(|r| *r.borrow_mut() = artifact_id.to_owned());
     commands::open_overlay(app, window, "report");
     app.engine

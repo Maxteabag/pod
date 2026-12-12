@@ -38,13 +38,14 @@ export component MetricCard inherits Rectangle {
         : root.tile.tone == "accent" ? Palette.accent
         : Palette.muted;
     horizontal-stretch: 1;
-    min-width: Grid.u70;
+    min-width: 0px;
+    preferred-width: 0px;
     background: Palette.raised;
     border-width: Grid.pixel;
     border-color: Palette.rule;
     border-radius: Look.r-card;
     VerticalLayout {
-        padding: Space.gutter;
+        padding: Space.room;
         spacing: Space.small;
         Text {
             text: root.tile.label;

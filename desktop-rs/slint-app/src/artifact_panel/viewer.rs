@@ -92,6 +92,10 @@ pub(super) fn show_list(app: &App, window: &AppWindow, session: &str) {
 /// pane from which the artifact was opened).
 pub(super) fn mark_panel_open(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
+    if bridge.get_mode() != "native_ui" && app.engine.borrow().native_canvas().is_some() {
+        app.engine.borrow_mut().close_native_canvas();
+        crate::native_ui::clear(window);
+    }
     bridge.set_open(true);
     if window.get_surface() == "chats" {
         let (opener, had) = {
@@ -129,6 +133,18 @@ pub(super) fn find_artifact(app: &App, id: &str) -> Option<Value> {
 
 pub(crate) fn open_artifact_item(app: &App, window: &AppWindow, id: &str) {
     let Some(artifact) = find_artifact(app, id) else { return };
+    if artifact.get("type").and_then(Value::as_str) == Some("native_ui") {
+        crate::updates_view::clear_current_report();
+        panel_webview::teardown();
+        crate::commands::open_overlay(app, window, "report");
+        crate::native_ui::clear(window);
+        app.engine.borrow_mut().open_native_canvas(&artifact);
+        let title = artifact.get("title").and_then(Value::as_str).unwrap_or_default();
+        window.global::<crate::NativeBridge>().set_type_name(title.into());
+        show_report(app, window, id, title, "", "native_ui", false, false, 0, ModelRc::default(), "");
+        crate::native_ui::show(app, window);
+        return;
+    }
     let has_detail = crate::artifacts_view::detail(app, id).is_some();
     match panel_route_for_artifact(&artifact, has_detail) {
         PanelRoute::Pdf => open_pdf(app, window, id),
@@ -202,9 +218,10 @@ pub fn show_report(
     };
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_aux_tab("canvas".into());
-    bridge.set_mode("report".into());
+    let native = kind == "native_ui";
+    bridge.set_mode(if native { "native_ui" } else { "report" }.into());
     bridge.set_tab("preview".into());
-    bridge.set_kind(badge.into());
+    bridge.set_kind(if native { "NATIVE".into() } else { badge.into() });
     // i18n: Artifact viewer, default title for a report without its own heading
     bridge.set_title(if title.is_empty() { clarp_core::tr!("Report").into() } else { title.into() });
     bridge.set_subtitle(summary.into());
@@ -212,8 +229,8 @@ pub fn show_report(
     bridge.set_source_text(raw_source.into());
     bridge.set_copy_text(raw_source.into());
     bridge.set_browser(browser);
-    bridge.set_can_open_external(html || browser || !artifact_id.is_empty() || !raw_source.is_empty());
-    bridge.set_read_only(is_read_only);
+    bridge.set_can_open_external(!native && (html || browser || !artifact_id.is_empty() || !raw_source.is_empty()));
+    bridge.set_read_only(native || is_read_only);
     bridge.set_toolbar_expanded(false);
     bridge.set_revise_open(false);
     bridge.set_network_access_info(network_access_info.into());
@@ -281,7 +298,7 @@ pub fn show_block(
         let text = block.text.clone();
         bridge.set_mode("code".into());
         bridge.set_tab("source".into());
-        bridge.set_kind(badge.into());
+        bridge.set_kind(if native { "NATIVE".into() } else { badge.into() });
         bridge.set_title(title.clone().into());
         bridge.set_subtitle(SharedString::new());
         bridge.set_has_source(false);
@@ -328,7 +345,7 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
         a.get("message_id").and_then(Value::as_str) == Some(message_id)
             && (is_pdf_artifact(a)
                 || a.as_object().is_some_and(clarp_core::text::artifact_is_viewable_report)
-                || matches!(a.get("type").and_then(Value::as_str), Some("plan" | "code_change" | "data" | "release" | "html_form")))
+                || matches!(a.get("type").and_then(Value::as_str), Some("native_ui" | "plan" | "code_change" | "data" | "release" | "html_form")))
     }) && let Some(id) = art.get("artifact_id").and_then(Value::as_str)
     {
         open_artifact_item(app, window, id);
@@ -368,6 +385,10 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
 }
 
 fn reset_closed_panel(window: &AppWindow) {
+    if let Some(app) = crate::app() {
+        app.engine.borrow_mut().close_native_canvas();
+    }
+    crate::native_ui::clear(window);
     crate::updates_view::clear_current_report();
     let bridge = window.global::<ArtifactPanelBridge>();
     if bridge.get_open() {
