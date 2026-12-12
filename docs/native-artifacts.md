@@ -136,6 +136,9 @@ Leave a mobile layout in `spec` for universal artifacts.
   child saves the complete definition. Restate each local hook or set it to
   null for removal. Native POST is create-only. GET and DELETE address that child.
   Legacy field schemas still support POST and generated create forms.
+  Each ID belongs to one kind of template. Reusing a field schema ID for a
+  native template or the reverse returns 409. A concurrent edit through
+  a redacted copy cannot remove a newly installed local hook.
 - `GET /artifact-types?capabilities=1` returns `org_connected` and `can_publish`
   without transferring the registry. Only a local instance or local save
   supplies `portable_digest`. Send this value as `expected_digest` to

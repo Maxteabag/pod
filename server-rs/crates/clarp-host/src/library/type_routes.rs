@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 
 use super::native_ui::catalog;
-use super::type_store::{self, StoredArtifactType, TypeSpec};
+use super::type_store::{self, StoredArtifactType, TypeSpec, TypeWrite, WriteError};
 use crate::edge::{ApiError, App};
 
 /// Narrow SOLID port backing `/artifact-types` and `/artifact-types/{type_id}` CRUD.
@@ -38,7 +38,7 @@ pub trait ArtifactTypesPort: Clone + Send + Sync + 'static {
     fn upsert_artifact_type(
         &self,
         spec: TypeSpec,
-        create_only: bool,
+        operation: TypeWrite,
     ) -> BoxFuture<'_, Result<(StoredArtifactType, bool), ApiError>>;
 
     fn get_artifact_type(
@@ -72,26 +72,20 @@ impl ArtifactTypesPort for App {
     fn upsert_artifact_type(
         &self,
         spec: TypeSpec,
-        create_only: bool,
+        operation: TypeWrite,
     ) -> BoxFuture<'_, Result<(StoredArtifactType, bool), ApiError>> {
         let root = type_store::artifact_types_root(&self.config.data_dir);
         let now_ms = self.clock.now_ms();
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || {
-                type_store::upsert(&root, &spec, now_ms, create_only)
-            })
-            .await
-            .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?
-            .map_err(|err| {
-                ApiError::new(
-                    if err == "artifact type already exists" {
-                        StatusCode::CONFLICT
-                    } else {
-                        StatusCode::INTERNAL_SERVER_ERROR
-                    },
-                    err,
-                )
-            })
+            tokio::task::spawn_blocking(move || type_store::upsert(&root, &spec, now_ms, operation))
+                .await
+                .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?
+                .map_err(|err| match err {
+                    WriteError::Conflict(reason) => ApiError::new(StatusCode::CONFLICT, reason),
+                    WriteError::Storage(reason) => {
+                        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, reason)
+                    }
+                })
         })
     }
 
@@ -245,7 +239,7 @@ async fn save<P: ArtifactTypesPort>(
         }
         raw["type_id"] = json!(id);
     }
-    let spec = if raw.get("schema").is_some() || raw.get("spec").is_some() {
+    let (spec, operation) = if raw.get("schema").is_some() || raw.get("spec").is_some() {
         let declares_generator = raw.get("command").is_some();
         let declares_action = raw.get("action_command").is_some();
         let def = clarp_artifacts::native_ui::Definition::parse(raw)
@@ -253,22 +247,15 @@ async fn save<P: ArtifactTypesPort>(
         if def.type_id.is_empty() {
             return Err(ApiError::new(StatusCode::BAD_REQUEST, "type_id required"));
         }
-        // Public reads omit local programs. A round trip through a client
-        // editing that projection must not silently remove one. Explicit
-        // null is the way to clear a hook on a deliberate PUT.
-        if !creating
-            && (!declares_generator || !declares_action)
-            && let Some(current) = port.get_artifact_type(def.type_id.clone()).await?
-            && let TypeSpec::Native(old) = current.spec
-            && ((!declares_generator && old.command.is_some())
-                || (!declares_action && old.action_command.is_some()))
-        {
-            return Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "restate existing local hooks, or send null to remove them",
-            ));
-        }
-        TypeSpec::Native(super::native_ui::clean(def)?)
+        let operation = if creating {
+            TypeWrite::Create
+        } else {
+            TypeWrite::SaveNative {
+                command_given: declares_generator,
+                action_given: declares_action,
+            }
+        };
+        (TypeSpec::Native(super::native_ui::clean(def)?), operation)
     } else {
         let spec: ArtifactTypeSpec = serde_json::from_value(raw).map_err(|err| {
             ApiError::new(StatusCode::BAD_REQUEST, format!("invalid JSON: {err}"))
@@ -282,10 +269,9 @@ async fn save<P: ArtifactTypesPort>(
             )
                 .into_response());
         }
-        TypeSpec::Fields(spec)
+        (TypeSpec::Fields(spec), TypeWrite::SaveFields)
     };
-    let create_only = creating && matches!(spec, TypeSpec::Native(_));
-    let (stored, created) = port.upsert_artifact_type(spec, create_only).await?;
+    let (stored, created) = port.upsert_artifact_type(spec, operation).await?;
     let status = if created {
         StatusCode::CREATED
     } else {

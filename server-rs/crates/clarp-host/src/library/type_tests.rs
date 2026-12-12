@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
 use super::type_routes::{ArtifactTypesPort, routes_for};
-use super::type_store::{self, StoredArtifactType, TypeSpec};
+use super::type_store::{self, StoredArtifactType, TypeSpec, TypeWrite};
 use crate::edge::ApiError;
 
 #[derive(Clone, Default)]
@@ -44,7 +44,7 @@ impl ArtifactTypesPort for MockArtifactTypesPort {
     fn upsert_artifact_type(
         &self,
         spec: TypeSpec,
-        create_only: bool,
+        operation: TypeWrite,
     ) -> BoxFuture<'_, Result<(StoredArtifactType, bool), ApiError>> {
         let fail = self.fail;
         let items = self.items.clone();
@@ -58,12 +58,9 @@ impl ArtifactTypesPort for MockArtifactTypesPort {
             }
             let mut guard = items.lock().unwrap();
             let created = !guard.contains_key(spec.id());
-            if create_only && !created {
-                return Err(ApiError::new(
-                    StatusCode::CONFLICT,
-                    "artifact type already exists",
-                ));
-            }
+            operation
+                .check(guard.get(spec.id()))
+                .map_err(|reason| ApiError::new(StatusCode::CONFLICT, reason))?;
             let stored = StoredArtifactType {
                 spec: spec.clone(),
                 updated_at: now_ms,
@@ -269,12 +266,17 @@ fn type_store_persists_lists_overwrites_and_deletes_atomically() {
     let pr = starter_template("pr_review").unwrap();
 
     let (stored_pr, created_pr) =
-        type_store::upsert(&root, &TypeSpec::Fields(pr), 1000, false).unwrap();
+        type_store::upsert(&root, &TypeSpec::Fields(pr), 1000, TypeWrite::SaveFields).unwrap();
     assert!(created_pr);
     assert_eq!(stored_pr.spec.id(), "pr_review");
 
-    let (_, created_inv) =
-        type_store::upsert(&root, &TypeSpec::Fields(inv.clone()), 2000, false).unwrap();
+    let (_, created_inv) = type_store::upsert(
+        &root,
+        &TypeSpec::Fields(inv.clone()),
+        2000,
+        TypeWrite::SaveFields,
+    )
+    .unwrap();
     assert!(created_inv);
 
     // Deterministic sorted order: invoice before pr_review.
@@ -285,7 +287,7 @@ fn type_store_persists_lists_overwrites_and_deletes_atomically() {
     // Overwrite updates in place.
     inv.version = 3;
     let (_, created_again) =
-        type_store::upsert(&root, &TypeSpec::Fields(inv), 3000, false).unwrap();
+        type_store::upsert(&root, &TypeSpec::Fields(inv), 3000, TypeWrite::SaveFields).unwrap();
     assert!(!created_again);
     assert_eq!(
         json!(type_store::get(&root, "invoice").unwrap().unwrap().spec)["version"],
@@ -315,6 +317,25 @@ async fn native_ui_registry_uses_the_same_routes_without_disclosing_hooks() {
     assert_eq!(row["spec"]["name"], "Lab");
     assert!(row["spec"].get("command").is_none());
     assert_eq!(row["spec"]["schema"], "pod_ui_v1");
+    let mut fields = starter_template("invoice").unwrap();
+    fields.type_id = "labs-command".to_owned();
+    let legacy = json!(fields).to_string();
+    assert_eq!(
+        send(&router, Method::POST, "/artifact-types", Some(legacy))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        send(&router, Method::PUT, path, Some(row["spec"].to_string()))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        send(&router, Method::GET, path, None).await.1["has_command"],
+        true
+    );
     let mut other = body;
     other["type_id"] = json!("other");
     assert_eq!(
@@ -354,6 +375,49 @@ async fn native_ui_registry_uses_the_same_routes_without_disclosing_hooks() {
 }
 
 #[test]
+fn native_ui_a_concurrent_redacted_save_never_erases_a_new_generator() {
+    let root = std::env::temp_dir().join(format!("pod-native-ui-{}", crate::ids::hex(12)));
+    let new = clarp_artifacts::native_ui::Definition::parse(json!({
+        "type_id":"queue","name":"Live queue", "spec":{"header":{"title":"Queue"}},
+        "command":"fresh-generator"
+    }))
+    .unwrap();
+    let redacted = TypeSpec::Native(new.portable());
+    let complete = TypeSpec::Native(new);
+    let write = |spec: &TypeSpec, command_given| {
+        type_store::upsert(
+            &root,
+            spec,
+            1000,
+            TypeWrite::SaveNative {
+                command_given,
+                action_given: false,
+            },
+        )
+    };
+    write(&redacted, false).unwrap();
+    std::thread::scope(|scope| {
+        let install = scope.spawn(|| write(&complete, true));
+        let stale = scope.spawn(|| write(&redacted, false));
+        install.join().unwrap().unwrap();
+        assert!(matches!(
+            stale.join().unwrap(),
+            Ok(_) | Err(type_store::WriteError::Conflict(_))
+        ));
+    });
+    assert!(matches!(
+        write(&redacted, false),
+        Err(type_store::WriteError::Conflict(_))
+    ));
+    assert_eq!(
+        type_store::get(&root, "queue").unwrap().unwrap().spec,
+        complete
+    );
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn native_ui_promote_concurrently_keeps_one_complete_template() {
     let root = std::env::temp_dir().join(format!("pod-native-ui-{}", crate::ids::hex(12)));
     std::fs::create_dir(&root).unwrap();
@@ -364,7 +428,7 @@ fn native_ui_promote_concurrently_keeps_one_complete_template() {
             "action_command":format!("echo {n}")
         }))
         .unwrap();
-        type_store::upsert(&root, &TypeSpec::Native(def), 1000, true)
+        type_store::upsert(&root, &TypeSpec::Native(def), 1000, TypeWrite::Create)
     };
     let results = std::thread::scope(|scope| {
         let jobs: Vec<_> = (1..=8).map(|n| scope.spawn(move || first(n))).collect();

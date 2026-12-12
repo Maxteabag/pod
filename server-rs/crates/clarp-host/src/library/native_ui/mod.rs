@@ -308,7 +308,7 @@ pub(crate) async fn promote(
         return Ok(json!({"valid":true,"type_id":def.type_id,"spec":def.portable()}));
     }
     let (stored, _) = app
-        .upsert_artifact_type(TypeSpec::Native(def), true)
+        .upsert_artifact_type(TypeSpec::Native(def), TypeWrite::Create)
         .await?;
     Ok(type_routes::wire_stored_type(&stored))
 }
