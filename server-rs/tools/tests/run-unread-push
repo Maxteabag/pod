@@ -26,6 +26,14 @@ if [[ ${1:-} = --desktop ]]; then
     args+=(--desktop /fixture/desktop)
     shift 2
 fi
+if [[ ${1:-} = --mobile ]]; then
+    client=$(realpath -e "$2")
+    [[ -x $client && $(basename "$client") = unread-ios && ${args[0]:-} = --desktop ]]
+    sha256sum "$client"
+    ro+=(--mount "type=bind,src=$client,dst=/fixture/unread-ios,readonly")
+    args+=(--mobile /fixture/unread-ios)
+    shift 2
+fi
 # No command-line override may introduce a network endpoint or a real credential.
 while (( $# )); do
     case "$1" in
