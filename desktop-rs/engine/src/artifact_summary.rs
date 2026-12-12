@@ -641,8 +641,16 @@ impl Engine {
     /// `/server-info` answered: whether this Host offers summary rows, and
     /// whose cache this is (another Host or credential empties it).
     pub(crate) fn artifact_summary_server_info(&mut self, info: &Object) {
-        let scope = summary::scope(&json::string(info, "server_id"), &self.base_url, &self.token);
+        let server = json::string(info, "server_id");
+        let scope = summary::scope(&server, &self.base_url, &self.token);
         if !self.artifact_summary.scope.is_empty() && self.artifact_summary.scope != scope {
+            // A credential change already retired the old connection. Only
+            // different server IDs invalidate reads on the new connection.
+            if self.artifact_summary.scope.rsplit_once('|').is_some_and(|(id, _)| id != server) {
+                self.reset_transcript_images();
+                self.media_identity = self.media_identity.wrapping_add(1);
+                self.api.discard_host_bytes();
+            }
             // A new Host can answer at the same address. Full rows and
             // publication books have no omission marker to invalidate.
             self.clear_host_artifacts();

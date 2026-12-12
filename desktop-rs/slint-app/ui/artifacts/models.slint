@@ -280,7 +280,8 @@ export global ArtifactBridge {
     // A click on a card's hint: what its key does.
     callback hint(string, string);
     // A click on an image in a message (its block, its tile): enlarge it.
-    callback image-clicked(string, int);
+    callback image-clicked(string, string, int, int);
+    callback image-visible(int, int);
     // A native form's controls: (card, answer key, value), Send and the
     // Retry of a form that could not be read.
     callback form-text(string, string, string);

@@ -9,6 +9,10 @@ use serde_json::{Value, json};
 use crate::{Change, Engine, Message};
 use super::{FIRST_UPDATES_DELAY, Feed, Owed, StatusTone};
 
+fn image_change(tag: &str) -> Change {
+    if tag.starts_with("transcript-image:inline:") { Change::Media } else { Change::Updates }
+}
+
 impl Engine {
     fn current_artifact_tag<'a>(&self, tag: &'a str) -> Option<&'a str> {
         let Some(rest) = tag.strip_prefix("artifact-scope:") else { return Some(tag) };
@@ -140,9 +144,9 @@ impl Engine {
 
     /// Move the original buffer through the UI-thread pump to the decoder.
     pub(crate) fn transcript_image_bytes(&mut self, tag: &str, bytes: Vec<u8>) {
-        if let Some(reply) = self.updates.transcript_images.get_mut(tag) {
+        if let Some(reply) = self.transcript_images.get_mut(tag) {
             *reply = Some(Ok(bytes));
-            self.changes.push(Change::Updates);
+            self.changes.push(image_change(tag));
         }
     }
 
@@ -158,9 +162,9 @@ impl Engine {
     pub(crate) fn updates_failure(&mut self, tag: &str, detail: &str, status: u16) -> bool {
         let Some(tag) = self.current_artifact_tag(tag) else { return true };
         if tag.starts_with("transcript-image:") {
-            if let Some(reply) = self.updates.transcript_images.get_mut(tag) {
+            if let Some(reply) = self.transcript_images.get_mut(tag) {
                 *reply = Some(Err((detail.to_owned(), status)));
-                self.changes.push(Change::Updates);
+                self.changes.push(image_change(tag));
             }
             return true;
         }

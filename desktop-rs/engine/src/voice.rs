@@ -14,11 +14,12 @@ use crate::{Change, Engine};
 pub struct MediaPairing {
     owner: std::sync::Weak<dyn Send + Sync>,
     generation: u64,
+    identity: u64,
 }
 
 impl PartialEq for MediaPairing {
     fn eq(&self, other: &Self) -> bool {
-        self.owner.ptr_eq(&other.owner) && self.generation == other.generation
+        self.owner.ptr_eq(&other.owner) && self.generation == other.generation && self.identity == other.identity
     }
 }
 impl Eq for MediaPairing {}
@@ -29,6 +30,7 @@ impl std::hash::Hash for MediaPairing {
         // reference keeps the address unique without retaining credentials.
         std::ptr::hash(self.owner.as_ptr().cast::<()>(), state);
         state.write_u64(self.generation);
+        state.write_u64(self.identity);
     }
 }
 
@@ -43,6 +45,7 @@ impl Engine {
         Some(MediaPairing {
             owner: engine.api.media_owner(),
             generation: engine.api.media_generation(),
+            identity: engine.media_identity,
         })
     }
 

@@ -43,6 +43,8 @@ impl ApiClient {
         endpoint.base = None;
         endpoint.auth_header = None;
         self.generation.fetch_add(1, Ordering::SeqCst);
+        self.cancel_byte_reads();
+        self.bytes_etag.lock().expect("etag lock").clear();
     }
 
     /// Changes on every re-pair, even at the same address. A stream may

@@ -117,8 +117,6 @@ pub(crate) struct Updates {
     artifact_bytes: std::collections::HashMap<String, Result<Vec<u8>, String>>,
     artifact_bytes_order: VecDeque<String>,
     artifact_bytes_total: usize,
-    /// A transcript image request is owned by this Host connection.
-    transcript_images: std::collections::HashMap<String, Option<ImageResult>>,
     /// job id -> its latest `GET /background-jobs/<id>` (timeline, log
     /// tail), or why it could not be read.
     job_details: std::collections::HashMap<String, Result<Object, String>>,
@@ -273,7 +271,7 @@ impl Updates {
     }
 }
 
-type ImageResult = Result<Vec<u8>, (String, u16)>;
+pub(crate) type ImageResult = Result<Vec<u8>, (String, u16)>;
 
 /// The connection and request that fetched a transcript image.
 pub struct TranscriptImageRequest {
@@ -487,6 +485,12 @@ impl Engine {
         self.updates.take_artifact_bytes(&format!("{purpose}:{artifact_id}"))
     }
 
+    /// The displayed roster already qualifies peer sessions.
+    pub fn transcript_image_agent(&self, session: &str) -> &str {
+        self.roster().find(session).or_else(|| self.archived().find(session))
+            .map_or("", |agent| agent.agent_id.as_str())
+    }
+
     /// The endpoint that owns a displayed chat, including a peer's chat.
     pub fn transcript_image_host(&self, session: &str) -> Option<&str> {
         match self.peer_ref(session) {
@@ -525,6 +529,15 @@ impl Engine {
 
     /// Request bytes using the displayed chat's own connection and token.
     pub fn fetch_transcript_image(&mut self, session: &str, host: &str, path: &str) -> Option<TranscriptImageRequest> {
+        self.request_image(session, host, path, false)
+    }
+
+    /// Only mounted transcript pictures can settle without rebuilding cards.
+    pub fn fetch_inline_picture(&mut self, session: &str, host: &str, path: &str) -> Option<TranscriptImageRequest> {
+        self.request_image(session, host, path, true)
+    }
+
+    fn request_image(&mut self, session: &str, host: &str, path: &str, inline: bool) -> Option<TranscriptImageRequest> {
         let pairing = self.transcript_image_pairing(session)?;
         let owner = match self.peer_mut(session) {
             Some(peer) => peer?.0,
@@ -533,8 +546,9 @@ impl Engine {
         if owner.base_url() != host {
             return None;
         }
-        let tag = format!("transcript-image:{}", uuid::Uuid::new_v4().simple());
-        owner.updates.transcript_images.insert(tag.clone(), None);
+        let kind = if inline { "inline:" } else { "" };
+        let tag = format!("transcript-image:{kind}{}", uuid::Uuid::new_v4().simple());
+        owner.transcript_images.insert(tag.clone(), None);
         owner.api.get_bytes(&tag, path);
         Some(TranscriptImageRequest { session: session.to_owned(), pairing, tag })
     }
@@ -542,12 +556,12 @@ impl Engine {
     /// Drop the consumer even if the peer was renamed or replaced. A late
     /// reply for this unique tag will no longer accumulate in the engine.
     pub fn abandon_transcript_image(&mut self, request: &TranscriptImageRequest) {
-        if self.updates.transcript_images.remove(&request.tag).is_some() {
+        if self.transcript_images.remove(&request.tag).is_some() {
             self.api.abandon_bytes(&request.tag);
             return;
         }
         for peer in &mut self.peers.list {
-            if peer.engine.updates.transcript_images.remove(&request.tag).is_some() {
+            if peer.engine.transcript_images.remove(&request.tag).is_some() {
                 peer.engine.api.abandon_bytes(&request.tag);
                 return;
             }
@@ -566,14 +580,14 @@ impl Engine {
             self.abandon_transcript_image(request);
             return abandoned;
         }
-        let updates = match self.peer_mut(&request.session) {
-            Some(Some((peer, _))) => &mut peer.updates,
+        let owner = match self.peer_mut(&request.session) {
+            Some(Some((peer, _))) => peer,
             Some(None) => return abandoned,
-            None => &mut self.updates,
+            None => self,
         };
-        let Some(slot) = updates.transcript_images.get_mut(&request.tag) else { return abandoned };
+        let Some(slot) = owner.transcript_images.get_mut(&request.tag) else { return abandoned };
         let Some(result) = slot.take() else { return (TranscriptImageReply::Pending, None) };
-        updates.transcript_images.remove(&request.tag);
+        owner.transcript_images.remove(&request.tag);
         match result {
             Ok(bytes) => (TranscriptImageReply::Received(Ok(bytes)), None),
             Err((message, status)) => (TranscriptImageReply::Received(Err(message)), Some(status)),
@@ -581,8 +595,10 @@ impl Engine {
     }
 
     pub(crate) fn reset_transcript_images(&mut self) {
-        if !self.updates.transcript_images.is_empty() {
-            self.updates.transcript_images.clear();
+        if !self.transcript_images.is_empty() {
+            for (tag, _) in self.transcript_images.drain() {
+                self.api.abandon_bytes(&tag);
+            }
             self.changes.push(Change::Updates);
         }
     }
