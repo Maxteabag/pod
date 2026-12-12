@@ -195,6 +195,15 @@ impl Updates {
         Some(value)
     }
 
+    pub(crate) fn forget_native_rows(&mut self) {
+        let previous = self.artifacts.len();
+        self.artifacts.retain(|row| row["type"] != "native_ui");
+        self.item_overrides.retain(|_, row| !row.as_ref().is_some_and(|row| row["type"] == "native_ui"));
+        if self.artifacts.len() != previous {
+            self.data_version += 1;
+        }
+    }
+
     pub(crate) fn clear_transient_caches(&mut self) {
         self.artifact_bytes.clear();
         self.artifact_bytes_order.clear();

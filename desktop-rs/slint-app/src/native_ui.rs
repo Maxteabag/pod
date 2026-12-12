@@ -211,6 +211,7 @@ fn change(artifact: bool, edit: impl FnOnce(&mut NativeState)) {
     };
     STATES.with_borrow_mut(|states| edit(states.entry(k).or_default()));
     if artifact {
+        ACTIONS.with_borrow_mut(|slot| *slot = None);
         show(&app, &window);
     } else {
         crate::dashboards_view::show(&app, &window);
@@ -422,13 +423,28 @@ pub fn show(app: &App, window: &AppWindow) {
     bridge.set_loading(c.loading());
     bridge.set_busy(c.busy());
     bridge.set_message(c.message.as_str().into());
-    bridge.set_error(c.error.as_str().into());
+    bridge.set_error(
+        if c.error.is_empty() {
+            c.read_error.as_str()
+        } else {
+            c.error.as_str()
+        }
+        .into(),
+    );
     bridge.set_shareable(c.shareable_type().into());
     if bridge.get_saved().as_str() != c.saved_type {
         bridge.set_saved(c.saved_type.as_str().into());
         bridge.set_saving(false);
     }
     let Some(a) = &c.artifact else { return };
+    // Unrelated feed, action and loading updates leave all native controls
+    // untouched. Local edits invalidate this projection explicitly.
+    if ACTIONS.with_borrow(|slot| {
+        slot.as_ref()
+            .is_some_and(|(target, r, _)| *target == k && *r == a.revision)
+    }) {
+        return;
+    }
     let header = a.spec.header.as_ref();
     panel.set_title(a.title.as_str().into());
     bridge.set_title(header.map_or("", |h| &h.title).into());

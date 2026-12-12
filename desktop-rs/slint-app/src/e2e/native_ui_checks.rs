@@ -325,6 +325,55 @@ pub(super) fn run(out: String) {
                     app.engine.borrow().native_canvas().is_none(),
                     "closing releases the live canvas",
                 );
+                check(
+                    control(
+                        "/__control/native-ui",
+                        &json!({"revision":5,"event":"artifact-updated",
+                    "org_connected":false,"type_id":"node-watch"}),
+                    )
+                    .is_ok(),
+                    "fixture disconnects the Org",
+                );
+                true
+            }),
+        ),
+        (
+            "new type in chat",
+            Box::new(|_, w, _| {
+                let card = rows(w)
+                    .iter()
+                    .find_map(|r| r.artifacts.iter().find(|a| a.kind == "native_ui"));
+                let Some(c) = card else { return false };
+                if !c
+                    .native_metrics
+                    .row_data(0)
+                    .is_some_and(|m| m.value == "8105")
+                {
+                    return false;
+                }
+                check(
+                    true,
+                    "a closed canvas still receives ordinary chat card updates",
+                );
+                w.global::<ArtifactBridge>().invoke_open(c.id);
+                true
+            }),
+        ),
+        preserved(5),
+        (
+            "disconnected Org",
+            Box::new(|app, w, elapsed| {
+                if elapsed < Duration::from_millis(500) {
+                    return false;
+                }
+                let ui = w.global::<NativeBridge>();
+                check(
+                    ui.get_shareable().is_empty()
+                        && element("native-control:Share with Org").is_none(),
+                    "a saved type without an Org offers no share control",
+                );
+                ui.invoke_share();
+                w.global::<ArtifactPanelBridge>().invoke_close();
                 crate::dashboards_view::open(app, w);
                 true
             }),
@@ -340,6 +389,10 @@ pub(super) fn run(out: String) {
                     bridge.get_active_title() == "Service health"
                         && block(bridge.get_blocks(), "chart").is_some(),
                     "same layout on native dashboards, independent of the artifact tab",
+                );
+                check(
+                    posts(SHARE).len() == 1,
+                    "a disconnected Host rejects a direct share callback",
                 );
                 shot(&dashboard, "native-dashboard");
                 true

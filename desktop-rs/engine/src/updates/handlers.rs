@@ -401,6 +401,9 @@ impl Engine {
             }
             stale |= update_feeds::patch_artifact(&mut list, &id, item, cap).needs_reload();
         }
+        for item in &mut list {
+            self.reconcile_native_item(item);
+        }
         if self.updates.artifacts != list {
             self.updates.artifacts = list;
             self.updates.data_version += 1;
@@ -411,7 +414,13 @@ impl Engine {
     }
 
     /// One artifact as the Host has it now (`None`: gone) into the list.
-    pub(crate) fn patch_artifact(&mut self, artifact_id: &str, item: Option<Value>) {
+    pub(crate) fn patch_artifact(&mut self, artifact_id: &str, mut item: Option<Value>) {
+        if let Some(item) = &mut item {
+            self.reconcile_native_item(item);
+        } else if self.native_canvas.as_ref().is_some_and(|c| c.id == artifact_id) {
+            self.native_canvas = None;
+            self.changes.push(Change::Updates);
+        }
         if self.updates.feeds[Feed::Artifacts as usize].pending {
             self.updates.item_overrides.insert(artifact_id.to_owned(), item.clone());
         }
