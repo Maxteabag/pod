@@ -32,7 +32,10 @@ impl Reminder {
     ) -> Self {
         Self {
             agent_id: asked.agent_id.clone(),
-            issued: crate::fleet::chat_cursor::Stamp::current(asked.order),
+            issued: asked
+                .issued
+                .clone()
+                .unwrap_or_else(|| crate::fleet::chat_cursor::Stamp::current(asked.order)),
             decision_id: asked.decision_id.clone(),
             revision: asked.revision,
             expires_at: asked.expires_at,
@@ -71,6 +74,9 @@ impl Reminder {
         // In this process use the exact boundary the desktop saw on SSE.
         // On recovery, old and new process orders are incomparable.
         asked.order = self.issued.in_this_process().unwrap_or(order);
+        // A read of a pre-restart reply can still cover this question
+        // during a refusal. Keep the original order on any new timer.
+        asked.issued = Some(self.issued);
         asked.escalated = self.escalated;
         let job = Job::Request(asked);
         Some(match self.target {

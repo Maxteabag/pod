@@ -110,7 +110,7 @@ impl Fleet {
             if self
                 .cursors
                 .get(&reminder.agent_id)
-                .is_some_and(|row| row.opened_since(order))
+                .is_some_and(|row| row.opened_since(order) || row.covers_issue(&reminder.issued))
             {
                 continue;
             }
