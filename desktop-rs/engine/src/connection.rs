@@ -29,19 +29,30 @@ impl Engine {
         self.changes.push(Change::Hosts);
     }
 
+    /// Stop using the old bearer even while a keyring operation is pending.
+    /// The API generation also invalidates already queued identity replies.
+    fn retire_endpoint(&mut self) {
+        self.api.retire_media();
+        self.token.clear();
+        self.sse.stop();
+        self.server_info_loaded = false;
+        self.reset_form_events();
+        self.reset_outage();
+        self.changes.push(Change::Endpoint);
+    }
+
     /// Points the engine at another Host: its roster, rooms and chats go.
     pub fn set_base_url(&mut self, url: &str) {
         let normalized = normalized_base_url(url);
         if self.base_url == normalized {
             return;
         }
+        self.retire_endpoint();
+        self.set_has_stored_credential(false);
         self.reset_transient_state();
         self.clear_host_artifacts();
-        self.reset_form_events();
         self.reset_render_specs();
         self.reset_narrator();
-        self.reset_outage();
-        self.sse.stop();
         self.reset_live();
         self.base_url = normalized.clone();
         self.cache_key = normalized.clone();
@@ -99,6 +110,11 @@ impl Engine {
     }
 
     pub(crate) fn look_up_credential(&mut self) {
+        if self.api.resolve("/server-info").is_some() {
+            self.retire_endpoint();
+            self.reset_artifact_summary();
+        }
+        let generation = self.api.media_generation();
         let base = self.base_url.clone();
         if !self.keyring {
             self.credential_looked_up(&base, String::new());
@@ -108,7 +124,7 @@ impl Engine {
         let (sender, wake) = (self.sender.clone(), self.wake.clone());
         self.runtime.spawn(async move {
             let token = backend.lookup(&base).await;
-            if sender.send(Message::Credential { base, token }).is_ok() {
+            if sender.send(Message::Credential { base, token, generation }).is_ok() {
                 wake();
             }
         });
@@ -136,16 +152,14 @@ impl Engine {
             self.set_error(&tr!("Enter a valid Pod server URL"));
             return;
         };
-        self.token.clear();
-        self.sse.stop();
+        self.retire_endpoint();
         self.reset_transient_state();
         self.reset_artifact_summary();
-        self.reset_form_events();
         self.api.set_endpoint(endpoint, "");
         self.set_connecting(true);
         self.set_connection_state("pairing");
         self.set_error("");
-        self.api.post_json("pairing", "/pairing/exchange", json!({"code": code, "device_name": "Pod desktop"}), None);
+        self.api.post_json(&format!("pairing:{}", self.api.media_generation()), "/pairing/exchange", json!({"code": code, "device_name": "Pod desktop"}), None);
     }
 
     pub(crate) fn handle_pairing(&mut self, object: &Object) {
@@ -200,16 +214,25 @@ impl Engine {
                     self.set_error(&message);
                 }
             }
-            Ok(()) if normalized_base_url(server) == self.base_url => self.set_has_stored_credential(true),
+            Ok(()) if !self.token.is_empty() && normalized_base_url(server) == self.base_url => self.set_has_stored_credential(true),
             Ok(()) => {}
         }
     }
 
     /// Removes this Host's device token and disconnects.
     pub fn forget_credential(&mut self) {
+        let server_id = self.server_id.clone();
+        self.retire_endpoint();
+        self.clear_host_artifacts();
+        self.api.clear_conditional_etags();
+        self.snapshot_applied = false;
+        self.set_connecting(false);
+        self.set_connection_state("offline");
+        self.set_error("");
+        self.set_has_stored_credential(false);
+        self.forget_cached_host(server_id);
         let base = self.base_url.clone();
         if !self.keyring {
-            self.credential_removed(&base, Ok(()));
             return;
         }
         let backend = clarp_net::credentials::Backend::from_settings(&self.settings);
@@ -225,18 +248,19 @@ impl Engine {
     pub(crate) fn credential_removed(&mut self, server: &str, result: Result<(), String>) {
         if let Err(message) = result {
             eprintln!("Engine: forgetting the device token failed: {message}");
-            self.set_error(&message);
-            return;
+            if normalized_base_url(server) == self.base_url {
+                self.set_error(&message);
+            }
         }
-        if normalized_base_url(server) != self.base_url {
-            return;
-        }
+    }
+
+    fn forget_cached_host(&mut self, server_id: String) {
         // The Host's chats and agent list cached on this computer go with
         // its sign-in, including any peer-engine cache kept under its
         // server id (`clarp-server:<id>`, issue #955).
         let mut server_ids: Vec<String> = Vec::new();
-        if !self.server_id.is_empty() {
-            server_ids.push(self.server_id.clone());
+        if !server_id.is_empty() {
+            server_ids.push(server_id);
         }
         for saved in clarp_core::hosts::list(&self.settings) {
             if saved.url == self.base_url && !saved.server_id.is_empty() && !server_ids.contains(&saved.server_id) {
@@ -255,17 +279,6 @@ impl Engine {
         self.cache_save_due.clear();
         self.cache_saved_version.clear();
         self.forget_notification_reads(&server_ids);
-        self.token.clear();
-        self.sse.stop();
-        self.reset_form_events();
-        self.reset_artifact_summary();
-        self.api.clear_conditional_etags();
-        self.snapshot_applied = false;
-        self.changes.push(Change::Endpoint);
-        self.set_connecting(false);
-        self.set_connection_state("offline");
-        self.set_error("");
-        self.set_has_stored_credential(false);
     }
 
     fn set_has_stored_credential(&mut self, stored: bool) {

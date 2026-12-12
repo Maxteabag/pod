@@ -14,6 +14,16 @@ use crate::{
 impl Engine {
     // ---- replies -----------------------------------------------------------
 
+    // Delivery checks the generation before enqueue. Check again here,
+    // before even the lifecycle observer sees a previous Host's identity.
+    fn current_connection_tag<'a>(&self, tag: &'a str) -> Option<&'a str> {
+        let (kind, generation) = tag.split_once(':').unwrap_or((tag, ""));
+        if matches!(kind, "server-info" | "pairing") {
+            return (generation.parse::<u64>().ok() == Some(self.api.media_generation())).then_some(kind);
+        }
+        Some(tag)
+    }
+
     pub(crate) fn handle_reply(&mut self, reply: ApiReply) {
         match reply {
             ApiReply::Json { tag, object } => self.handle_json(&tag, &object),
@@ -52,6 +62,7 @@ impl Engine {
     }
 
     pub(crate) fn handle_json(&mut self, tag: &str, object: &Object) {
+        let Some(tag) = self.current_connection_tag(tag) else { return };
         // An answer from a popup the Host holds: the popup offers Undo.
         self.notification_answer_json(tag, object);
         if self.form_events_json(tag, object) {
@@ -249,6 +260,7 @@ impl Engine {
     }
 
     pub(crate) fn handle_failure(&mut self, tag: &str, message: &str, status: u16) {
+        let Some(tag) = self.current_connection_tag(tag) else { return };
         let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
         eprintln!("Engine: {tag} failed: {detail}");
         self.stop_failure(tag);

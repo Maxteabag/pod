@@ -186,11 +186,26 @@ pub(super) struct Book {
 #[derive(Default)]
 pub(crate) struct Publications {
     books: HashMap<String, Book>,
+    resume: HashSet<String>,
     generation: u64,
     /// tag -> (session, generation)
     requests: HashMap<String, (String, u64)>,
     /// tag -> (session, asset id)
     images: HashMap<String, (String, String)>,
+}
+
+impl Publications {
+    pub(crate) fn retire_reads(&mut self) {
+        self.requests.clear();
+        self.resume.extend(self.images.drain().map(|(_, (session, _))| session));
+        for (session, book) in &mut self.books {
+            if book.loading() {
+                book.media.pending = None;
+                book.artifacts.pending = None;
+                self.resume.insert(session.clone());
+            }
+        }
+    }
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -430,6 +445,11 @@ impl Engine {
         }
         let mut changed = false;
         for book in self.publications.books.values_mut() {
+            // An older page may still contain this id, even if the book
+            // hasn't listed it yet. Skip that row when the page arrives.
+            if book.artifacts.pending.is_some() {
+                book.artifacts.seen.insert(artifact_id.to_owned());
+            }
             let before = book.artifacts.rows.len();
             book.artifacts.rows.retain(|row| text(row, "artifact_id") != artifact_id);
             if book.artifacts.rows.len() != before {
@@ -456,7 +476,7 @@ impl Engine {
         let previous = self.publications.books.remove(session);
         // The same agent keeps its filter; another starts on everything.
         let same = previous.as_ref().is_some_and(|b| b.agent_id == agent_id);
-        let book = Book {
+        let mut book = Book {
             generation: self.publications.generation,
             agent_id,
             plain: previous.as_ref().is_some_and(|b| b.plain),
@@ -464,6 +484,11 @@ impl Engine {
             want: WANT_STEP,
             ..Book::default()
         };
+        // An immediate refresh can join the same HTTP request. Keep its
+        // deletion exclusions even though the replacement book has new tags.
+        if let Some(old) = previous.filter(|b| b.artifacts.pending.is_some()) {
+            book.artifacts.seen.extend(old.artifacts.seen.into_iter().filter(|id| self.artifact_gone(id)));
+        }
         self.publications.requests.retain(|_, (s, _)| s != session);
         self.publications.books.insert(session.to_owned(), book);
         self.request_publications(session);
@@ -524,7 +549,18 @@ impl Engine {
         self.changes.push(Change::Publications);
     }
 
+    pub(crate) fn resume_publication_reads(&mut self) {
+        for session in std::mem::take(&mut self.publications.resume) {
+            self.request_publications(&session);
+            self.fetch_publication_images(&session);
+        }
+    }
+
     fn request_publications(&mut self, session: &str) {
+        if !self.artifact_identity_ready() {
+            self.publications.resume.insert(session.to_owned());
+            return;
+        }
         let Some(book) = self.publications.books.get_mut(session) else { return };
         let generation = book.generation;
         let asks = book.asks(session);

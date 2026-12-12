@@ -16,6 +16,13 @@ impl Engine {
         (epoch.parse::<u64>().ok() == Some(self.updates.host_epoch)).then_some(tag)
     }
 
+    // Deletion can retire an item and a later event request that same id
+    // again within one connection. Only the current request may finish it.
+    fn current_item<'a>(&self, rest: &'a str) -> Option<&'a str> {
+        let (request, id) = rest.split_once(':')?;
+        (*self.updates.items_pending.get(id)? == request.parse::<u64>().ok()?).then_some(id)
+    }
+
     pub(crate) fn updates_json(&mut self, tag: &str, object: &Object) -> bool {
         let Some(tag) = self.current_artifact_tag(tag) else { return true };
         if let Some(current) = self.current_list(tag) {
@@ -36,7 +43,8 @@ impl Engine {
             if stale {
                 self.request_list(feed, false);
             }
-        } else if let Some(artifact_id) = tag.strip_prefix("artifact-item:") {
+        } else if let Some(rest) = tag.strip_prefix("artifact-item:") {
+            let Some(artifact_id) = self.current_item(rest) else { return true };
             self.question_card_read(artifact_id, object);
             let mut item = object.get("artifact").cloned().unwrap_or(Value::Null);
             if !self.updates.plain_artifacts {
@@ -72,8 +80,7 @@ impl Engine {
         } else if let Some(artifact_id) = tag.strip_prefix("artifact-discard:") {
             self.updates.pending_actions.remove(&format!("artifact-discard:{artifact_id}"));
             self.updates.remove_artifact_status(artifact_id);
-            self.patch_artifact(artifact_id, None);
-            self.remove_publication_artifact(artifact_id);
+            self.remove_deleted_artifact(artifact_id);
             self.changes.push(Change::Updates);
             self.load_updates();
         } else if let Some(rest) = tag.strip_prefix("form-submit:") {
@@ -95,6 +102,7 @@ impl Engine {
         } else if tag.starts_with("save-artifact:") {
             if let Some(artifact) = object.get("artifact").cloned()
                 && let Some(id) = artifact.get("artifact_id").and_then(Value::as_str).map(str::to_owned)
+                && !self.artifact_gone(&id)
             {
                 self.patch_artifact(&id, Some(artifact));
             }
@@ -168,10 +176,11 @@ impl Engine {
             }
             self.updates.error = detail.to_owned();
             self.finish_list(feed);
-        } else if let Some(artifact_id) = tag.strip_prefix("artifact-item:") {
+        } else if let Some(rest) = tag.strip_prefix("artifact-item:") {
+            let Some(artifact_id) = self.current_item(rest) else { return true };
             let artifact_id = artifact_id.to_owned();
             if status == 404 {
-                self.patch_artifact(&artifact_id, None);
+                self.remove_deleted_artifact(&artifact_id);
             } else if unsupported && !self.updates.plain_artifacts {
                 eprintln!("Updates: the Host refused representation={} for an artifact; asking in full", update_feeds::FLAT_REPRESENTATION);
                 self.updates.plain_artifacts = true;
@@ -269,7 +278,7 @@ impl Engine {
                     }
                     match event.get("artifact_id").and_then(Value::as_str).unwrap_or("") {
                         "" => self.request_list(Feed::Artifacts, false),
-                        id => self.patch_artifact(id, None),
+                        id => self.remove_deleted_artifact(id),
                     }
                 }
                 _ => {}
@@ -417,6 +426,17 @@ impl Engine {
         self.updates.artifact_cap = cap;
         self.artifact_list_applied();
         stale
+    }
+
+    /// A named deletion is authoritative across both lists on this Host.
+    /// Patching also records a removal over any older Updates list in flight.
+    pub(crate) fn remove_deleted_artifact(&mut self, id: &str) {
+        self.updates.items_pending.remove(id);
+        self.updates.items_owed.remove(id);
+        self.retire_deleted_body(id);
+        self.remove_publication_artifact(id);
+        self.patch_artifact(id, None);
+        self.changes.push(Change::Updates);
     }
 
     /// One artifact as the Host has it now (`None`: gone) into the list.

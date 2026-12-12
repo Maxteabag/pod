@@ -132,6 +132,17 @@ fn id_of(row: &Value) -> &str {
 impl Engine {
     // ---- queries ---------------------------------------------------------
 
+    /// Opaque owner key for in-memory state. A reconnect suspends access
+    /// until the same server, address and credential are verified again.
+    pub fn verified_artifact_scope(&self) -> Option<&str> {
+        let s = &self.artifact_summary;
+        (s.ready && !s.scope.is_empty()).then_some(s.scope.as_str())
+    }
+
+    pub(crate) fn artifact_gone(&self, id: &str) -> bool {
+        self.artifact_summary.gone.contains(id)
+    }
+
     /// Lists ask for summary rows: advertised and not refused.
     pub fn artifact_summary_enabled(&self) -> bool {
         self.artifact_summary.advertised && !self.artifact_summary.refused
@@ -577,17 +588,22 @@ impl Engine {
                 // i18n: error banner: an artifact the user had open is gone; {} is "This artifact" or its quoted title
                 self.set_error(&tr!("{} was deleted on the Host", named));
             }
-            self.artifact_summary.cache.remove_artifact(&id);
-            self.artifact_summary.gone.insert(id.clone());
-            self.artifact_summary.wanted.remove(&id);
-            self.artifact_summary.unpinned.remove(&id);
-            self.updates.artifacts_mut().retain(|a| id_of(a) != id);
-            self.remove_publication_artifact(&id);
-            self.changes.push(Change::Updates);
+            self.remove_deleted_artifact(&id);
             return true;
         }
         let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
         self.hydration_failed(&id, &key, &detail)
+    }
+
+    pub(crate) fn retire_deleted_body(&mut self, id: &str) {
+        let s = &mut self.artifact_summary;
+        s.cache.remove_artifact(id);
+        s.gone.insert(id.to_owned());
+        s.wanted.remove(id);
+        s.unpinned.remove(id);
+        s.failed.remove(id);
+        s.requests.retain(|_, request| request.artifact_id != id);
+        s.in_flight.retain(|_, n| s.requests.contains_key(n));
     }
 
     fn hydration_failed(&mut self, artifact_id: &str, key: &str, why: &str) -> bool {
@@ -640,11 +656,15 @@ impl Engine {
             self.api.clear_conditional_etags();
         }
         self.reconcile_artifacts();
+        self.resume_update_reads();
+        self.resume_publication_reads();
     }
 
     /// Another Host or token: nothing in flight survives, and nothing is
     /// read until `/server-info` says whose cache it is.
     pub(crate) fn reset_artifact_summary(&mut self) {
+        self.updates.retire_reads();
+        self.publications.retire_reads();
         let s = &mut self.artifact_summary;
         s.advertised = false;
         s.refused = false;

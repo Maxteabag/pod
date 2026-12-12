@@ -10,8 +10,18 @@ impl Engine {
         while let Ok(message) = self.receiver.try_recv() {
             match message {
                 Message::Reply(reply) => self.handle_reply(reply),
-                Message::Sse(signal) => self.handle_sse(signal),
-                Message::Credential { base, token } => self.credential_looked_up(&base, token),
+                Message::Sse(signal) => {
+                    // stop() queues its disconnect after the old stream's
+                    // final events. Only that disconnect still applies.
+                    if self.sse.running() || matches!(signal, clarp_net::SseSignal::Connected(false)) {
+                        self.handle_sse(signal);
+                    }
+                }
+                Message::Credential { base, token, generation } => {
+                    if generation == self.api.media_generation() {
+                        self.credential_looked_up(&base, token);
+                    }
+                }
                 Message::RoomsDue(generation) => {
                     if generation == self.rooms_refresh {
                         self.load_agent_conversations();
