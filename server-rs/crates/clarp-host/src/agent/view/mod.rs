@@ -552,7 +552,7 @@ impl Worker {
                     != status.live.as_ref().is_some_and(working_for_badge))
             && hub.queue_directory().is_some_and(|directory| {
                 badge_chat(&record, &directory)
-                    && directory.push.active().any(|row| {
+                    && directory.push.alert_routes().any(|row| {
                         row.platform == "ios"
                             && row.provider != "fcm"
                             && directory.can_receive(&row.principal)

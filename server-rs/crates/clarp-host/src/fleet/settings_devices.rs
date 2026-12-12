@@ -359,7 +359,8 @@ impl Fleet {
         let changed = match outcome {
             Pushed::Sent => self.push.pushed(token, now),
             Pushed::Dead => self.push.dead(token, now),
-            Pushed::GrantRevoked => self.push.grant_revoked(token),
+            Pushed::GrantRevoked => self.push.grant_revoked(token, now),
+            Pushed::GrantOnly { bound } => self.push.grant_route(token, (!bound).then_some(now)),
         };
         if let Some(row) = changed
             && let Err(why) = self.keep_push(&[row])

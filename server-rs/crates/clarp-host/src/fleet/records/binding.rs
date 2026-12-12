@@ -138,6 +138,8 @@ pub enum Pushed {
     Dead,
     /// The phone took its leave to push back.
     GrantRevoked,
+    /// Only a grant remains safe after the relay retired an address.
+    GrantOnly { bound: bool },
 }
 
 pub(crate) enum PersonaRemoval {

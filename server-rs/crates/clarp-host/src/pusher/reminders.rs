@@ -105,7 +105,7 @@ impl Pusher {
         asked.escalated = at_desk;
         let pending: Vec<_> = directory
             .push
-            .active()
+            .alert_routes()
             .filter(|row| directory.can_receive(&row.principal))
             .map(|row| Reminder::new(&asked, now, wait, Some(retry::Ticket::new(row, 0))))
             .collect();
