@@ -113,7 +113,9 @@ Leave a mobile layout in `spec` for universal artifacts.
 - `PATCH /artifacts/{id}` takes `{expected_revision,data}`. Keys in `data`
   replace those keys on the instance, including entire arrays. PUT replaces
   the data object. CLI edits merge unless given `--replace`. A fleeting
-  layout can also replace `spec` or `desktop_layout`. The optional revision
+  layout can also replace `spec` or `desktop_layout` with CLI flags
+  `--layout` and `--desktop-layout`. This works for a plain card without
+  parameter bindings. The optional revision
   fence is checked on the owning agent's writer. On 409 read the current row
   before deciding how to reconcile. The original id, chat and creation time
   remain stable.

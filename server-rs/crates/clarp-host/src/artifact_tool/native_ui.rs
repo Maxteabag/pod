@@ -25,11 +25,17 @@ pub(super) async fn run(
         ),
         "update-ui" => (
             &["--expected-revision"],
-            &["--replace", "--json", "--validate-only"],
+            &[
+                "--replace",
+                "--layout",
+                "--desktop-layout",
+                "--json",
+                "--validate-only",
+            ],
             &["artifact_id", "data"],
         ),
         "promote-type" => (
-            &["--name"],
+            &["--name", "--expected-revision"],
             &["--json", "--validate-only"],
             &["artifact_id", "type_id"],
         ),
@@ -103,16 +109,25 @@ pub(super) async fn run(
         if let Some(name) = args.option("--name") {
             fields.insert("name".into(), json!(name));
         }
+        if let Some(revision) = args.whole("--expected-revision")? {
+            fields.insert("expected_revision".into(), json!(revision));
+        }
         let artifact = native_ui::snapshot(&member, first).map_err(error)?;
         return native_ui::promote(app, &artifact, &fields, check)
             .await
             .map_err(error);
     }
     let mut change = json!({});
-    let key = if args.flags.contains("--replace") {
-        "data"
-    } else {
-        "data_patch"
+    let key = match (
+        args.flags.contains("--replace"),
+        args.flags.contains("--layout"),
+        args.flags.contains("--desktop-layout"),
+    ) {
+        (false, false, false) => "data_patch",
+        (true, false, false) => "data",
+        (false, true, false) => "spec",
+        (false, false, true) => "desktop_layout",
+        _ => return Err("choose only one of --replace, --layout and --desktop-layout".into()),
     };
     change[key] = argument(call, &args.positional[1])?;
     if let Some(revision) = args.whole("--expected-revision")? {

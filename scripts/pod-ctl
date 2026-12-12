@@ -302,8 +302,8 @@ def main():
     # configured Org and shared validation rules. No Org credentials enter argv.
     native = {
         "create-ui": "SESSION TITLE (JSON|@FILE|--type ID [--org]) [--data JSON]",
-        "update-ui": "ARTIFACT_ID DATA [--expected-revision N] [--replace]",
-        "promote-type": "ARTIFACT_ID TYPE_ID [--name NAME]",
+        "update-ui": "ARTIFACT_ID JSON [--expected-revision N] [--replace|--layout|--desktop-layout]",
+        "promote-type": "ARTIFACT_ID TYPE_ID [--name NAME] [--expected-revision N]",
         "share-type": "TYPE_ID [--expected-digest DIGEST]",
         "list-types": "[--org]",
     }
