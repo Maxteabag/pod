@@ -40,8 +40,30 @@ const SETTINGS_PATH: &str = "/notification-settings";
 #[derive(PartialEq, Eq, Hash)]
 struct UnreadSource {
     host: String,
+    agent_id: String,
     decision: String,
     epoch: Option<String>,
+}
+
+// Keep the legacy tuples for unscoped Hosts. An added owner must never
+// turn into a wildcard when an older desktop reads the same cache.
+fn with_owner(mut row: Value, owner: &str) -> Value {
+    if !owner.is_empty()
+        && let Some(parts) = row.as_array_mut()
+    {
+        parts.push(json!(owner));
+    }
+    row
+}
+
+fn split_owner(mut row: Value, legacy_len: usize) -> Option<(String, Value)> {
+    let fields = row.as_array_mut()?;
+    let owner = match fields.len() {
+        n if n == legacy_len => String::new(),
+        n if n == legacy_len + 1 => fields.pop()?.as_str()?.to_owned(),
+        _ => return None,
+    };
+    Some((owner, row))
 }
 
 #[derive(Default)]
@@ -53,8 +75,8 @@ pub(crate) struct Notifications {
     attempts: u32,
     action_targets: bool,
     storage_host: String,
-    // One high-water mark per Host, chat and process generation.
-    boundaries: HashMap<(String, String, String), (u64, u64)>,
+    // One high-water mark per Host, session, process generation and owner.
+    boundaries: HashMap<(String, String, String, String), (u64, u64)>,
     // Unread contributors per chat. Keep only the maximum within each
     // Host/decision/generation; unordered alerts survive chat reads.
     unread: HashMap<String, HashMap<UnreadSource, Option<(u64, u64)>>>,
@@ -504,16 +526,32 @@ impl Engine {
             self.notifications.decisions.restore(&saved);
             self.save_decision_notices();
         }
-        let boundaries = saved.get("boundaries").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-        for row in boundaries {
-            if let Ok((host, session, epoch, position)) = serde_json::from_value(row.clone()) {
-                self.notifications.boundaries.insert((host, session, epoch), position);
+        for entry in json::array(&saved, "boundaries") {
+            if let Some((owner, row)) = split_owner(entry, 4)
+                && let Ok((host, session, epoch, position)) = serde_json::from_value(row)
+            {
+                self.notifications
+                    .boundaries
+                    .insert((host, session, epoch, owner), position);
             }
         }
-        let unread = saved.get("unread").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-        for row in unread {
-            if let Ok((session, host, decision, epoch, position)) = serde_json::from_value(row.clone()) {
-                self.notifications.unread.entry(session).or_default().insert(UnreadSource { host, decision, epoch }, position);
+        for entry in json::array(&saved, "unread") {
+            if let Some((agent_id, row)) = split_owner(entry, 5)
+                && let Ok((session, host, decision, epoch, position)) = serde_json::from_value(row)
+            {
+                self.notifications
+                    .unread
+                    .entry(session)
+                    .or_default()
+                    .insert(
+                        UnreadSource {
+                            host,
+                            agent_id,
+                            decision,
+                            epoch,
+                        },
+                        position,
+                    );
             }
         }
         self.restore_notification_badges();
@@ -525,14 +563,30 @@ impl Engine {
         if state.storage_host.is_empty() {
             return;
         }
-        let boundaries: Vec<_> = state.boundaries.iter().map(|((host, session, epoch), pos)| (host, session, epoch, pos)).collect();
-        let unread: Vec<_> = state.unread.iter().flat_map(|(session, entries)| {
-            entries.iter().map(move |(source, pos)| (session, &source.host, &source.decision, &source.epoch, pos))
-        }).collect();
+        let boundaries = state
+            .boundaries
+            .iter()
+            .map(|((host, session, epoch, agent), pos)| {
+                with_owner(json!([host, session, epoch, pos]), agent)
+            })
+            .collect();
+        let unread = state
+            .unread
+            .iter()
+            .flat_map(|(session, entries)| {
+                entries.iter().map(move |(source, pos)| {
+                    with_owner(
+                        json!([session, source.host, source.decision, source.epoch, pos]),
+                        &source.agent_id,
+                    )
+                })
+            })
+            .collect();
         let mut snapshot = Object::new();
-        snapshot.insert("boundaries".into(), json!(boundaries));
-        snapshot.insert("unread".into(), json!(unread));
+        snapshot.insert("boundaries".into(), Value::Array(boundaries));
+        snapshot.insert("unread".into(), Value::Array(unread));
         snapshot.insert("chat_cursors".into(), state.cursors.save());
+        snapshot.insert("waiting_chat_reads".into(), state.cursors.save_waiting());
         if let Err(error) = cache.save(&state.storage_host, "reads", &snapshot) {
             eprintln!("Engine: saving notification reads: {error}");
         }
@@ -555,8 +609,14 @@ impl Engine {
     }
 
     pub(crate) fn restore_notification_badges(&mut self) {
-        for session in self.notifications.unread.keys() {
-            self.roster.mark_unread(session);
+        for (session, entries) in &self.notifications.unread {
+            if self.roster.find(session).is_some_and(|agent| {
+                entries
+                    .keys()
+                    .any(|source| source.agent_id.is_empty() || source.agent_id == agent.agent_id)
+            }) {
+                self.roster.mark_unread(session);
+            }
         }
         if self.roster.take_changed() {
             self.changes.push(Change::Roster);
@@ -590,7 +650,8 @@ impl Engine {
                 && (guard.is_empty()
                     || (json::string(object, "agent_id") == guard
                         && !object.contains_key("decision_id")
-                        && self.valid_chat_cursor(object)))
+                        && self.accepts_cursor_events()
+                        && object.contains_key("chat_cursor")))
             {
                 self.chat_read_event(&session, object);
             }
@@ -663,7 +724,7 @@ impl Engine {
         let id = json::string(event, "agent_id");
         (!(event.contains_key("server_instance_id") || event.contains_key("server_id"))
             || self.notification_host_matches(event))
-            && (id.is_empty() || self.roster.find(session).is_none_or(|r| r.agent_id == id))
+            && (id.is_empty() || self.roster.find(session).is_some_and(|r| r.agent_id == id))
     }
 
     /// Clears local unread state for a chat the user just opened on this Host
@@ -689,11 +750,12 @@ impl Engine {
             return;
         }
         let decision = json::string(event, "decision_id");
-        if decision.is_empty() && self.accepts_cursor_events() && event.contains_key("chat_cursor") {
-            if !self.valid_chat_cursor(event) {
-                return;
-            }
-            self.merge_chat_cursor(event);
+        if decision.is_empty()
+            && self.accepts_cursor_events()
+            && event.contains_key("chat_cursor")
+            && !self.accept_cursor_read(session, event)
+        {
+            return;
         }
         if !self.notifications.offered && !self.has_chat_cursors() {
             return;
@@ -701,7 +763,13 @@ impl Engine {
         let target = if !decision.is_empty() {
             ReadTarget::Decision(decision)
         } else {
-            let Some(order) = AlertOrder::parse(event, "read_through_ms", "read_through_seq") else { return };
+            let Some(mut order) = AlertOrder::parse(event, "read_through_ms", "read_through_seq")
+            else {
+                return;
+            };
+            if !self.accepts_cursor_events() {
+                order.agent_id.clear();
+            }
             ReadTarget::Through(order)
         };
         self.apply_read(session, host, target);
@@ -737,21 +805,43 @@ impl Engine {
             self.remember_decision(session, id);
         }
         if let ReadTarget::Through(order) = &target {
-            let scope = (host.clone(), session.into(), order.epoch.clone());
-            if self.notifications.boundaries.get(&scope).is_some_and(|saved| *saved >= order.position) {
+            let scope = (
+                host.clone(),
+                session.into(),
+                order.epoch.clone(),
+                order.agent_id.clone(),
+            );
+            if self
+                .notifications
+                .boundaries
+                .get(&scope)
+                .is_some_and(|saved| *saved >= order.position)
+            {
                 return;
             }
             self.notifications.boundaries.insert(scope, order.position);
         }
         if let Some(unread) = self.notifications.unread.get_mut(session) {
             unread.retain(|source, position| {
-                source.host != host || match &target {
-                    ReadTarget::Decision(id) => source.decision != *id,
-                    ReadTarget::Through(end) => source.epoch.as_ref() != Some(&end.epoch) || !position.is_some_and(|p| p <= end.position),
-                }
+                source.host != host
+                    || match &target {
+                        ReadTarget::Decision(id) => source.decision != *id,
+                        ReadTarget::Through(end) => {
+                            (!end.agent_id.is_empty() && source.agent_id != end.agent_id)
+                                || source.epoch.as_ref() != Some(&end.epoch)
+                                || !position.is_some_and(|p| p <= end.position)
+                        }
+                    }
+            });
+            let cleared = self.roster.find(session).is_some_and(|agent| {
+                !unread.keys().any(|source| {
+                    source.agent_id.is_empty() || source.agent_id == agent.agent_id
+                })
             });
             if unread.is_empty() {
                 self.notifications.unread.remove(session);
+            }
+            if cleared {
                 self.mutate_roster(|r| r.clear_unread(session));
             }
         }
@@ -778,9 +868,22 @@ impl Engine {
             incoming.order = None;
         }
         let session = incoming.session.clone();
-        if let Some(order) = &incoming.order {
-            let scope = (incoming.host.clone(), session.clone(), order.epoch.clone());
-            if self.notifications.boundaries.get(&scope).is_some_and(|end| order.position <= *end) {
+        if let Some(order) = &mut incoming.order {
+            if !self.accepts_cursor_events() {
+                order.agent_id.clear();
+            }
+            let scope = (
+                incoming.host.clone(),
+                session.clone(),
+                order.epoch.clone(),
+                order.agent_id.clone(),
+            );
+            if self
+                .notifications
+                .boundaries
+                .get(&scope)
+                .is_some_and(|end| order.position <= *end)
+            {
                 return;
             }
         }
@@ -799,6 +902,11 @@ impl Engine {
         {
             let key = UnreadSource {
                 host: incoming.host.clone(),
+                agent_id: if self.accepts_cursor_events() {
+                    incoming.agent_id.clone()
+                } else {
+                    String::new()
+                },
                 decision: incoming.decision_id.clone(),
                 epoch: incoming.order.as_ref().map(|o| o.epoch.clone()),
             };
