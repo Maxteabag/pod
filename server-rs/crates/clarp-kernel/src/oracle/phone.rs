@@ -53,7 +53,28 @@ pub fn event(raw: &str) -> Option<Value> {
             }
             Some(_) => None,
         },
-        "oracle_v2.interrupt" => Some(json!({ "type": kind })),
+        "oracle_v2.interrupt" => {
+            // An optional UUID correlates the local replay with its flush.
+            // Even a malformed tag must not prevent an interruption.
+            let id = fields
+                .get("interrupt_id")
+                .and_then(Value::as_str)
+                .filter(|id| {
+                    id.len() == 36
+                        && id.bytes().enumerate().all(|(i, b)| {
+                            if matches!(i, 8 | 13 | 18 | 23) {
+                                b == b'-'
+                            } else {
+                                b.is_ascii_hexdigit()
+                            }
+                        })
+                });
+            Some(match id {
+                Some(id) => json!({"type":kind,"interrupt_id":id}),
+                None => json!({"type":kind}),
+            })
+        }
+        "oracle_v2.input_ended" => Some(json!({ "type": kind })),
         "oracle_v2.preferences" => {
             let mut event = Map::new();
             event.insert("type".to_string(), json!(kind));

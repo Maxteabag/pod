@@ -19,7 +19,7 @@
 //! The Python Host's `oracle_live_stable.Conversation`, held to it by
 //! `tests/fixtures/oracle-conversation-vectors.json`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -30,7 +30,8 @@ use super::relay::{self, APPEND_CHARS, AUTO_PARTS, Handed, Relay, Said};
 use super::{attention, earcons, phone, said, voice};
 use crate::python;
 
-/// How long the voice must have been silent before the phone is told its reply is over.
+pub(super) mod operator;
+mod realtime;
 mod types;
 pub use types::*;
 pub(in crate::oracle) use types::{
@@ -43,6 +44,8 @@ pub(in crate::oracle) use types::{
 #[derive(Debug, Clone)]
 pub struct Conversation {
     pub(super) voice_protocol: VoiceProtocol,
+    realtime_input: Option<realtime::Utterance>,
+    seen_items: BTreeSet<String>,
     usage: super::usage::LiveUsage,
     pub(super) provider_session: String,
     pub(super) principal: String,
@@ -53,6 +56,9 @@ pub struct Conversation {
     pub(super) direct_prefix: String,
     ids: Ids,
     pub(super) fragments: Vec<Fragment>,
+    /// Retained prefix from before opening or resuming. Older fragments can
+    /// lack a revision, so a revision check alone cannot isolate them.
+    pub(super) history_len: usize,
     pub(super) revision: i64,
     pub(super) routed_revision: i64,
     pub(super) resume_revision: i64,
@@ -62,6 +68,9 @@ pub struct Conversation {
     pub(super) last_transcript: i64,
     last_append: i64,
     speaking: bool,
+    // The player can drain the last short buffer before the routing silence
+    // timer expires. Only forwarded PCM incurs a new drain obligation.
+    pending_drain: bool,
     user_spoke_at: Option<i64>,
     opening_answered: bool,
     pub(super) narration: String,
@@ -84,9 +93,19 @@ pub struct Conversation {
     findings: BTreeMap<String, Option<String>>,
     cursors: Map<String, Value>,
     active: Option<String>,
+    /// Proposals on this socket only. Checkpoints and the router see the
+    /// last written positions even while a function waits for another tool.
+    readouts: VecDeque<turns::Readout>,
     wanted: Vec<String>,
-    seen: BTreeSet<String>,
-    pub(super) routing: usize,
+    /// Revision at the first sighting of a function, including functions
+    /// queued behind another route. A finished ID stays reserved with no
+    /// revision, so a duplicate callback cannot take another route's place.
+    seen_at: BTreeMap<String, Option<realtime::RequestPoint>>,
+    /// Absolute fragment position, so evicting history never retargets
+    /// a cancellation to a newer fragment at the same array index.
+    evicted_fragments: usize,
+    withdrawn: Option<realtime::RequestPoint>,
+    routing: usize,
     pub(super) admitted: BTreeSet<i64>,
     pub(super) admissions: Vec<Admission>,
     /// What waits for the user that the voice was told of, or is not to be told of: each
@@ -94,7 +113,9 @@ pub struct Conversation {
     told: BTreeSet<String>,
     last_looked: Option<i64>,
     last_told: Option<i64>,
-    pub(super) held: bool,
+    held: bool,
+    /// The next request needs speech after this boundary.
+    retired_revision: Option<i64>,
     closed: bool,
     /// The wall's time of the last moment the talk was to be kept, until it was taken.
     dirty: Option<i64>,
@@ -141,6 +162,7 @@ impl Conversation {
             direct_prefix: begin.direct_prefix.to_string(),
             ids: begin.ids,
             fragments: Vec::new(),
+            history_len: 0,
             revision: 0,
             routed_revision: 0,
             resume_revision: 0,
@@ -150,6 +172,7 @@ impl Conversation {
             last_transcript: NEVER,
             last_append: NEVER,
             speaking: false,
+            pending_drain: false,
             user_spoke_at: None,
             opening_answered: false,
             narration: "on".to_string(),
@@ -157,6 +180,8 @@ impl Conversation {
             progress_interval: 0,
             cues: Vec::new(),
             voice_protocol: VoiceProtocol::GptLive,
+            realtime_input: None,
+            seen_items: BTreeSet::new(),
             usage: super::usage::LiveUsage::new(super::usage::Billing::Api),
             owned: BTreeSet::new(),
             background: BTreeSet::new(),
@@ -169,8 +194,11 @@ impl Conversation {
             findings: BTreeMap::new(),
             cursors: Map::new(),
             active: None,
+            readouts: VecDeque::new(),
             wanted: Vec::new(),
-            seen: BTreeSet::new(),
+            seen_at: BTreeMap::new(),
+            evicted_fragments: 0,
+            withdrawn: None,
             routing: 0,
             admitted: BTreeSet::new(),
             admissions: Vec::new(),
@@ -178,6 +206,7 @@ impl Conversation {
             last_looked: None,
             last_told: None,
             held: false,
+            retired_revision: None,
             closed: false,
             dirty: None,
         };
@@ -210,6 +239,11 @@ impl Conversation {
         call.resume_revision = call.revision;
         let routed = saved["routed_revision"].as_i64();
         call.routed_revision = routed.unwrap_or(call.resume_revision);
+        // A checkpoint tied to a connection can outlive a switch of voice
+        // providers. Only its results can resume, never its pending commands.
+        if saved["provider_session"].is_string() {
+            call.keep_as_history();
+        }
         call.results_sent = texts("results_sent");
         // What a stop silenced, where a Host that keeps it kept it: none where one did not.
         call.silenced = texts("silenced_results");
@@ -249,9 +283,21 @@ impl Conversation {
         self.earcons
     }
 
+    fn keep_as_history(&mut self) {
+        self.routed_revision = self.routed_revision.max(self.resume_revision);
+        self.retire_requests();
+    }
+
     pub fn use_gemini(&mut self) {
         self.voice_protocol = VoiceProtocol::Gemini;
         self.usage = super::usage::LiveUsage::new(super::usage::Billing::Gemini);
+        // Gemini cannot bind a function to words from an earlier call,
+        // including legacy snapshots with no connection tag.
+        self.keep_as_history();
+    }
+
+    pub fn use_openai_realtime(&mut self) {
+        self.voice_protocol = VoiceProtocol::OpenAIRealtime;
     }
 
     pub fn use_elevenlabs(&mut self) {
@@ -299,6 +345,14 @@ impl Conversation {
     /// A delegation is this call's own.
     pub fn owns(&mut self, delegation_id: &str) {
         self.owned.insert(delegation_id.to_string());
+    }
+
+    /// Record a link verified by the Host before a replacement can preempt
+    /// receipt delivery. A successor uses `call_work` to resume announcements.
+    pub fn owns_and_checkpoint(&mut self, id: &str, now: Now) {
+        if !id.is_empty() && self.owned.insert(id.to_owned()) {
+            self.checkpoint(now);
+        }
     }
 
     pub fn results_seen(&self) -> &BTreeSet<String> {
@@ -362,6 +416,14 @@ impl Conversation {
         let forwarded: Map<String, Value> =
             self.forwarded.clone().into_iter().skip(older).collect();
         let silenced = of_work(&self.silenced);
+        // Only this socket can bind a Realtime request to its input item.
+        // On any successor (including another provider), keep those words
+        // as history. The active socket still needs its live routing boundary.
+        let boundary = if self.openai_realtime() {
+            self.revision
+        } else {
+            self.routed_revision
+        };
         let mut kept = json!({
             "revision": self.revision,
             "fragments": self.fragments,
@@ -371,7 +433,7 @@ impl Conversation {
             "relay_cursors": self.cursors,
             "narration": self.narration,
             "earcons": self.earcons,
-            "routed_revision": self.routed_revision,
+            "routed_revision": boundary,
             "call_active_ms": wall_ms,
             "call_work": work,
         });
@@ -394,12 +456,18 @@ impl Conversation {
     /// The call ends: when, is kept with its thread, so that a call that begins soon after
     /// goes on as this one.
     pub fn ends(&mut self, now: Now) {
+        self.readouts.clear();
+        self.retire_input();
         self.checkpoint(now);
     }
 
     /// Tells the voice something of the Host's own. A text too long for one piece is cut,
     /// and says so: long texts are relayed in parts, and this is only the last guard.
     pub fn append(&mut self, kind: &str, content: &str, wire: &mut dyn Wire) {
+        wire.voice(self.append_event(kind, content));
+    }
+
+    fn append_event(&mut self, kind: &str, content: &str) -> Value {
         let content = if content.chars().count() > APPEND_CHARS {
             let note = voice::cut_note();
             let room = APPEND_CHARS.saturating_sub(note.chars().count());
@@ -407,12 +475,12 @@ impl Conversation {
         } else {
             content.to_string()
         };
-        wire.voice(json!({
+        json!({
             "type": format!("session.{kind}.append"),
             "delegation_id": null,
             "event_id": self.ids.next(),
             "content": content,
-        }));
+        })
     }
 
     /// What a phone sent.
@@ -451,19 +519,46 @@ impl Conversation {
                 }));
                 Phoned::Taken
             }
+            "session.input_audio.append" if self.held => Phoned::Taken,
+            "oracle_v2.input_ended" => {
+                // A controller's explicit Done applies only to confirmed
+                // Realtime calls. A route loss or mute cannot commit speech.
+                if !self.held && self.voice_protocol == VoiceProtocol::OpenAIRealtime {
+                    wire.voice(event);
+                }
+                Phoned::Taken
+            }
             "oracle_v2.interrupt" => {
-                if self.voice_protocol.adapted() {
+                self.readouts.clear();
+                self.retire_input();
+                if matches!(
+                    self.voice_protocol,
+                    VoiceProtocol::Gemini | VoiceProtocol::OpenAIRealtime
+                ) {
+                    // The phone already discarded the interrupted tail.
+                    self.pending_drain = false;
+                }
+                if self.openai_realtime() && event.get("interrupt_id").is_some() {
+                    wire.voice(event);
+                } else if self.voice_protocol.adapted() {
                     wire.hook(Hook::LocalInterrupt);
                 }
                 if let Some(relay) = self.active_mut() {
                     relay.held = true;
                 }
-                if !self.held && self.voice_protocol != VoiceProtocol::ElevenLabs {
+                if !self.held
+                    && matches!(
+                        self.voice_protocol,
+                        VoiceProtocol::GptLive | VoiceProtocol::Gemini
+                    )
+                {
                     self.append("instructions", STOP_SPEAKING, wire);
                 }
                 Phoned::Taken
             }
             "session.close" => {
+                self.readouts.clear();
+                self.retire_input();
                 // The voice gets a plain close, whatever handoff the phone named.
                 wire.voice(json!({ "type": "session.close" }));
                 Phoned::Close {
@@ -486,6 +581,12 @@ impl Conversation {
         self.relays.get_mut(key)
     }
 
+    fn drain_audio(&mut self, wire: &mut dyn Wire) {
+        if std::mem::take(&mut self.pending_drain) {
+            wire.phone(json!({ "type": "oracle_v2.quiet" }));
+        }
+    }
+
     /// What the voice sent.
     pub fn voice(&mut self, event: &Value, wire: &mut dyn Wire, now: Now) {
         if event["type"] != "session.started"
@@ -497,18 +598,36 @@ impl Conversation {
             wire.phone(frame);
         }
         match event["type"].as_str().unwrap_or("") {
+            "oracle_v2.realtime_input" if self.openai_realtime() => {
+                self.realtime_changed(event["item_id"].as_str());
+            }
+            "session.input_transcript.delta" if self.openai_realtime() => {
+                self.realtime_words(event, wire, now);
+            }
             "session.output_audio.delta" => {
                 let sound = python::b64decode(event["delta"].as_str().unwrap_or(""));
                 if sound.is_some_and(|sound| audible(&sound)) {
                     self.last_output = now.ms;
                     self.speaking = true;
+                    self.pending_drain = true;
                     wire.phone(event.clone());
-                } else if self.speaking && now.ms - self.last_output < HANGOVER_MS {
+                } else if self.pending_drain && now.ms - self.last_output < HANGOVER_MS {
                     // Silence right after its words is part of how the voice speaks.
                     wire.phone(event.clone());
                 }
             }
+            "oracle_v2.gemini_audio_complete" if self.voice_protocol == VoiceProtocol::Gemini => {
+                self.drain_audio(wire);
+            }
+            "oracle_v2.interrupt_ack" if self.openai_realtime() => wire.phone(event.clone()),
+            "oracle_v2.realtime_audio_complete"
+                if self.voice_protocol == VoiceProtocol::OpenAIRealtime =>
+            {
+                self.drain_audio(wire);
+            }
             "session.output_audio.interrupted" => {
+                self.readouts.clear();
+                self.pending_drain = false;
                 // The voice stopped for the user: what the phone still holds of its reply
                 // is no longer the answer.
                 self.speaking = false;
@@ -521,14 +640,10 @@ impl Conversation {
             kind @ ("session.input_transcript.delta" | "session.output_transcript.delta") => {
                 self.transcribed(kind == "session.input_transcript.delta", event, wire, now);
             }
-            "session.delegation.created" => {
-                let ident = event["delegation"]["id"].as_str().unwrap_or("");
-                if !ident.is_empty() && self.seen.insert(ident.to_string()) {
-                    self.routing += 1;
-                    self.wanted.push(ident.to_string());
-                }
-            }
+            "session.delegation.created" => self.requested(event, wire),
             "session.closed" => {
+                self.readouts.clear();
+                self.retire_input();
                 self.closed = true;
                 wire.phone(event.clone());
             }
@@ -560,12 +675,22 @@ impl Conversation {
             name if python::truthy(name) => said(name),
             _ => digest(&python::canonical(event)),
         };
-        if !self.seen_sources.insert(source) {
+        if !self.seen_sources.insert(source) || (of_user && self.held) {
             return;
         }
         let role = if of_user { "user" } else { "assistant" };
         let text = said(&event["delta"]);
         if of_user && !python::strip(&text).is_empty() {
+            if let Some(previous) = self.retired_revision {
+                self.routed_revision = self.routed_revision.max(previous);
+            }
+            // Until admission, deltas can still complete the same sentence.
+            // Once admitted, even a close correction needs its own fragment.
+            if self.voice_protocol == VoiceProtocol::Gemini
+                && self.admitted.contains(&self.revision)
+            {
+                self.retire_input();
+            }
             self.revision += 1;
             self.last_transcript = now.ms;
             self.user_spoke_at.get_or_insert(now.ms);
@@ -574,8 +699,12 @@ impl Conversation {
         let session = self.provider_session.as_str();
         // Words go on where the same side last spoke on this connection, while those words
         // were not routed yet, soon enough after them, and not without end.
+        let realtime = self.openai_realtime();
+        let has_live_fragment = self.fragments.len() > self.history_len;
         let goes_on = self.fragments.last_mut().filter(|last| {
-            last.role == role
+            has_live_fragment
+                && !(of_user && realtime)
+                && last.role == role
                 && last.provider_session.as_deref() == Some(session)
                 && last.revision.is_none_or(|revision| revision > routed)
                 && whole(&event["start_ms"]) - last.end_ms < FRAGMENT_GAP_MS
@@ -596,7 +725,9 @@ impl Conversation {
             });
         }
         let over = self.fragments.len().saturating_sub(FRAGMENTS_KEPT);
+        self.evicted_fragments += over;
         self.fragments.drain(..over);
+        self.history_len = self.history_len.saturating_sub(over);
         self.checkpoint(now);
         wire.phone(event.clone());
     }
@@ -615,6 +746,7 @@ impl Conversation {
             .filter(|id| !self.results_sent.contains(id) && !self.background.contains(id))
             .collect();
         self.silenced.extend(stopped.iter().cloned());
+        self.stop_readouts(&stopped);
         self.results_seen.extend(stopped.iter().cloned());
         self.pending.retain(|row| row.session != session);
         let active = self.active.as_ref().filter(|key| stopped.contains(*key));
