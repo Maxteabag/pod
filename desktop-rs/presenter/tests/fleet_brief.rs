@@ -85,3 +85,142 @@ fn fleet_brief_focus_leaves_undo_and_calls_but_filters_activity() {
     assert!(chosen("answered", "d1"));
     assert!(chosen("call", ""));
 }
+
+/// Offline replay of fleet snapshots, with no pairing or backend. By default
+/// this covers one complete cycle. CLARP_FLEET_REPLAY_SECONDS extends the same
+/// process at a low cadence for observation under a long-lived desktop.
+#[test]
+#[ignore = "manual sustained fleet replay"]
+fn fleet_snapshot_replay() {
+    use clarp_core::sidebar::{Sidebar, TreeInput};
+    use std::time::{Duration, Instant};
+
+    let duration = Duration::from_secs(
+        std::env::var("CLARP_FLEET_REPLAY_SECONDS")
+            .map(|s| s.parse().expect("whole seconds"))
+            .unwrap_or(0),
+    );
+    let mut snapshot = json!({"agents": []});
+    let rows = snapshot["agents"].as_array_mut().unwrap();
+    for n in 0..1500 {
+        let mut worker = json!({
+            "agent_id": format!("a{n}"), "session":format!("w{n}"),
+            "persona": format!("Worker {n}"), "conversation_id":format!("c{n}"),
+            "alive":true, "latest_state":"idle", "head_revision": 1
+        });
+        if n % 5 != 0 {
+            worker["role"] = json!("helper");
+            worker["parent_agent_id"] = json!(format!("a{}", n - n % 5));
+            worker["helper_state"] = json!("done");
+        }
+        rows.push(worker);
+    }
+    rows[3]["stalled_since"] = json!(100);
+    rows[3]["stalled_action"] = json!("stop");
+    rows[1499]["backend_quota"] = json!({"state":"near"});
+    rows[1495]["branch_from"] =
+        json!({"agent_id":"a0","conversation_id":"c0","message_id":"p","message_revision":1});
+    let pending = json!({"decision_id":"one","session":"w4","status":"pending"});
+    let routine = json!({"session":"w2","kind":"progress"});
+    let mut roster = Roster::new();
+    roster.suppress_ops();
+    roster.set_stall_feature(true);
+    let mut sidebar = Sidebar::default();
+    let started = Instant::now();
+    let mut tick = 0u64;
+    let mut report = Duration::ZERO;
+    let mut reconnects = 0u64;
+    let mut rotations = 0u64;
+    let mut max_ms = 0;
+    loop {
+        let active = [10, 50, 25, 75][(tick % 4) as usize];
+        let agents = snapshot["agents"].as_array_mut().unwrap();
+        for (n, row) in agents.iter_mut().enumerate().take(75) {
+            let running = n < active;
+            row["busy"] = json!(running);
+            row["latest_state"] = if running {
+                json!("thinking")
+            } else {
+                json!("idle")
+            };
+            row["latest_state_ts"] = json!(tick + 1);
+            if running {
+                row["last_activity"] = json!(1000 * (tick + 1) + ((n * 17) % active) as u64);
+            }
+            if n % 5 != 0 {
+                row["helper_state"] = if running {
+                    json!("running")
+                } else {
+                    json!("done")
+                };
+            }
+        }
+        // Every other cycle, rotate the source for one snapshot. Only a
+        // matching source can expose the link. Never attach to the new chat.
+        let changed_chat = tick % 8 == 3;
+        agents[0]["conversation_id"] = if changed_chat {
+            json!("other")
+        } else {
+            json!("c0")
+        };
+        rotations += u64::from(changed_chat);
+        let input = snapshot.as_object().unwrap();
+        let before = Instant::now();
+        roster.apply_snapshot(input);
+        if tick == 0 {
+            roster.mark_unread("w1499");
+        }
+        assert_eq!(roster.len(), 1500);
+        assert!(roster.take_changed());
+        assert!(roster.take_ops().is_empty());
+        let links = roster.branch_links("w1495");
+        assert_eq!(links.len(), usize::from(!changed_chat));
+        if !changed_chat {
+            assert_eq!(links[0].session, "w0");
+        }
+        let trees: Vec<TreeInput> = roster.sidebar_rows().iter().map(TreeInput::from).collect();
+        sidebar.rebuild(&trees);
+        assert!(sidebar.tree.hidden.contains("w1499"));
+        assert!(!sidebar.tree.hidden.contains("w3"));
+        let cards = [pending.clone(), pending.clone(), routine.clone()];
+        let brief = Brief::read(&roster, &cards);
+        assert_eq!((brief.working, brief.helpers), (active, active * 4 / 5));
+        assert_eq!(
+            (brief.decisions, brief.unread, brief.watch.len()),
+            (1, 1, 2)
+        );
+        assert_eq!(brief.watch.get("w3"), Some(&Watch::Stalled));
+        assert_eq!(brief.watch.get("w1499"), Some(&Watch::Near));
+        max_ms = max_ms.max(before.elapsed().as_millis());
+
+        // A duplicate read has no observable roster change. Connection loss
+        // preserves the rows, but must not claim the last busy totals are live.
+        roster.apply_snapshot(input);
+        assert!(!roster.take_changed());
+        if tick % 12 == 2 {
+            roster.mark_transport_unavailable();
+            let held = Brief::read(&roster, &cards);
+            assert_eq!((held.working, held.offline, held.watch.len()), (0, 1500, 0));
+            roster.apply_snapshot(input);
+            assert!(roster.take_changed());
+            assert_eq!(Brief::read(&roster, &cards).working, active);
+            reconnects += 1;
+        }
+        tick += 1;
+        let elapsed = started.elapsed();
+        let done = tick >= 12 && elapsed >= duration;
+        if done || elapsed >= report {
+            println!(
+                "fleet_replay samples={tick} elapsed_s={} reconnects={reconnects} rotations={rotations} max_projection_ms={max_ms}",
+                elapsed.as_secs()
+            );
+            report = elapsed + Duration::from_secs(300);
+        }
+        if done {
+            break;
+        }
+        if tick >= 12 {
+            std::thread::sleep(Duration::from_secs(15).min(duration.saturating_sub(elapsed)));
+        }
+    }
+}
