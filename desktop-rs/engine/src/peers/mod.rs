@@ -486,7 +486,12 @@ impl Engine {
             self.changes.push(Change::Connection);
             if candidate.connection_state() != "live" { continue; }
             let mut accepted = peer.repair.take().expect("live repair candidate");
-            accepted.accept_form_event_repair(&peer.engine, &self.form_events);
+            if let Err(error) = accepted.accept_form_event_repair(&peer.engine, &self.form_events) {
+                accepted.set_connection_state("offline");
+                accepted.set_error(&error);
+                peer.repair = Some(accepted);
+                continue;
+            }
             accepted.repair_identity = None;
             self.changes.push(Change::PeerRepaired(peer.url.clone()));
             if !peer.server_id.is_empty() && peer.server_id != accepted.server_id {

@@ -8,6 +8,7 @@
 //! new entries imported the same way.
 
 mod journal;
+mod repair;
 #[cfg(test)]
 mod tests;
 
@@ -49,15 +50,10 @@ struct Delivery {
 
 struct Entry {
     journal: Arc<Journal>,
-    opened: bool,
+    pages: usize,
     error_shown: bool,
     delivery: Delivery,
 }
-
-// Accepted address changes live with this desktop session, independently of
-// whether a peer engine or page is still alive. Nothing on disk authorizes a
-// redirect on the next launch.
-type Repairs = Arc<Mutex<HashMap<String, String>>>;
 
 type Opening = Arc<OnceLock<Result<Arc<Journal>, String>>>;
 
@@ -74,9 +70,8 @@ pub struct FormEvents {
     locations: HashMap<String, String>,
     // Explicitly verified repairs may drain outstanding queues. Never use
     // their policy or drafts for the replacement address.
-    repairs: Repairs,
     predecessors: Vec<FormEventStore>,
-    verified_repair: Option<String>,
+    authority: Option<repair::Authority>,
 }
 
 pub type FormEventStore = Arc<Mutex<FormEvents>>;
@@ -123,6 +118,65 @@ pub(crate) fn default_root() -> Option<PathBuf> {
 }
 
 impl FormEvents {
+    /// Balance each successful page open, including a new open that turns
+    /// out to be a cache hit. An outstanding policy may still import the
+    /// page's last draft, and a pending batch still needs its sender.
+    pub fn release_page(store: &FormEventStore, key: &str) {
+        let mut owner = lock(store);
+        if let Some(entry) = owner.logs.get_mut(key) {
+            entry.pages = entry.pages.saturating_sub(1);
+            owner.release_idle(key);
+        }
+    }
+
+    // Acquire and retire under the same owner lock. A worker, a loopback
+    // request or an opener still joining the OnceLock holds another Arc.
+    // Each drops it before checking again. The last drop closes the file
+    // here, before a concurrent open can try to lock the directory.
+    fn release_idle(&mut self, key: &str) {
+        if self.logs.get(key).is_some_and(Entry::idle) {
+            self.logs.remove(key);
+            self.locations
+                .retain(|_, location| location.as_str() != key);
+        }
+    }
+
+    fn finish(store: &FormEventStore, key: &str, journal: Arc<Journal>) {
+        let mut owner = lock(store);
+        drop(journal);
+        owner.release_idle(key);
+    }
+
+    // Recheck after sender lookup. Another connection may have taken
+    // ownership while this caller waited for the store lock.
+    fn delivery_entry(&mut self, key: &str, generation: u64) -> Option<&mut Entry> {
+        if generation == 0 || self.generation != generation {
+            return None;
+        }
+        self.logs.get_mut(key)
+    }
+
+    // Requests on a retired connection may never answer. Drop their claims
+    // on the writer, leaving pages, workers and queued events intact.
+    fn reset_delivery(&mut self) {
+        self.logs.retain(|_, entry| {
+            entry.delivery = Delivery::default();
+            !entry.idle()
+        });
+        self.locations.retain(|_, key| self.logs.contains_key(key));
+    }
+
+    fn retire(&mut self, generation: u64) -> Vec<FormEventStore> {
+        if self.generation != generation {
+            return Vec::new();
+        }
+        self.generation = 0;
+        self.ready = None;
+        self.authority = None;
+        self.reset_delivery();
+        std::mem::take(&mut self.predecessors)
+    }
+
     // Look the current sender up *after* a disk operation. A replacement
     // can have taken over while a scan, import or receipt was in progress.
     fn ready(store: &FormEventStore, key: String) {
@@ -141,8 +195,8 @@ impl FormEvents {
     ) -> Result<Arc<Journal>, String> {
         let (root, origin, opening) = {
             let mut owner = lock(store);
-            if let Some(entry) = owner.logs.get(key) {
-                return Ok(entry.journal.clone());
+            if let Some(entry) = owner.logs.get_mut(key) {
+                return entry.acquire(form);
             }
             let root = owner.root.clone().ok_or("event logging is off")?;
             let opening = owner.opening.entry(key.to_owned()).or_default().clone();
@@ -158,19 +212,19 @@ impl FormEvents {
             .is_some_and(|current| Arc::ptr_eq(current, &opening))
         {
             owner.opening.remove(key);
-            if let Ok(journal) = &result {
-                owner.logs.insert(
-                    key.to_owned(),
-                    Entry {
-                        journal: journal.clone(),
-                        opened: false,
-                        error_shown: false,
-                        delivery: Delivery::default(),
-                    },
-                );
-            }
         }
-        result
+        drop(opening);
+        let entry = owner.logs.entry(key.to_owned()).or_insert(Entry {
+            journal: result?,
+            pages: 0,
+            error_shown: false,
+            delivery: Delivery::default(),
+        });
+        let opened = entry.acquire(form);
+        if opened.is_err() {
+            owner.release_idle(key);
+        }
+        opened
     }
 
     fn journal(&self, key: &str, origin: &str) -> Result<Arc<Journal>, String> {
@@ -197,7 +251,7 @@ impl FormEvents {
         self.journal(key, origin)?.draft(values)
     }
 
-    /// Loopback writes only take the owner lock to obtain the journal.
+    /// Loopback writes never hold the owner lock across disk operations.
     pub fn log_to(
         store: &FormEventStore,
         key: &str,
@@ -206,7 +260,9 @@ impl FormEvents {
         origin: &str,
     ) -> Result<(), String> {
         let journal = lock(store).journal(key, origin)?;
-        journal.log(event, event_id)
+        let result = journal.log(event, event_id);
+        Self::finish(store, key, journal);
+        result
     }
 
     pub fn draft_to(
@@ -217,7 +273,9 @@ impl FormEvents {
     ) -> Result<usize, String> {
         let journal = lock(store).journal(key, origin)?;
         let result = journal.draft(values);
-        if result.is_err() && journal.pending() > 0 {
+        let wake = result.is_err() && journal.pending() > 0;
+        Self::finish(store, key, journal);
+        if wake {
             // An invalid later element can leave a valid queued prefix.
             Self::ready(store, key.to_owned());
         }
@@ -239,6 +297,7 @@ impl Engine {
         }
     }
 
+    /// The page owns one open until FormEvents::release_page on this store.
     pub fn open_owned_form_events(
         &mut self,
         artifact: &str,
@@ -288,7 +347,10 @@ impl Engine {
         self.form_events_supported
             && self.form_event_token != 0
             && owner.generation == self.form_event_token
-            && owner.origin == self.form_event_origin()
+            && owner
+                .authority
+                .as_ref()
+                .is_some_and(|proof| proof.origin == owner.origin && proof.current(self))
     }
 
     fn sender_for(&self, key: &str) -> Option<FormEventStore> {
@@ -309,6 +371,7 @@ impl Engine {
 
     /// Returns an opaque key for use with this store. A real open refreshes
     /// the policy, sharing any outstanding lookup for the same form/version.
+    /// Call FormEvents::release_page when this page is no longer in use.
     pub fn open_form_events(
         &mut self,
         artifact_id: &str,
@@ -329,9 +392,10 @@ impl Engine {
             Some(ref key) => key.clone(),
             None => journal::location(&root, &self.form_event_origin(), &form)?,
         };
-        let journal = FormEvents::open(&self.form_events, &key, Some((artifact_id, version)))?;
-        if journal.artifact != artifact_id || &journal.version != version {
-            return Err("The journal belongs to another form.".into());
+        FormEvents::open(&self.form_events, &key, Some((artifact_id, version)))?;
+        if !self.active_journals() {
+            FormEvents::release_page(&self.form_events, &key);
+            return Err("the form's Host is unavailable".into());
         }
         if cached.is_none() {
             lock(&self.form_events).locations.insert(form, key.clone());
@@ -343,11 +407,10 @@ impl Engine {
 
     fn refresh_policy(&self, key: &str) {
         let mut owner = lock(&self.form_events);
-        let Some(entry) = owner.logs.get_mut(key) else {
+        let Some(entry) = owner.delivery_entry(key, self.form_event_token) else {
             return;
         };
-        entry.opened = true;
-        if entry.delivery.config.is_some() {
+        if entry.pages == 0 || entry.delivery.config.is_some() {
             return;
         }
         let request = token();
@@ -370,7 +433,7 @@ impl Engine {
             return;
         };
         let mut owner = lock(&store);
-        let Some(entry) = owner.logs.get_mut(key) else {
+        let Some(entry) = owner.delivery_entry(key, self.form_event_token) else {
             return;
         };
         let send = &mut entry.delivery;
@@ -400,26 +463,32 @@ impl Engine {
             return;
         };
         let mut owner = lock(&store);
-        let Some(entry) = owner.logs.get_mut(key) else {
+        let Some(entry) = owner.delivery_entry(key, self.form_event_token) else {
             return;
         };
         // Disk completions carry the connection generation. Only a distinct
         // live timer token below may actually dispatch a batch.
         if token == self.form_event_token {
-            let status = entry.delivery.status.take();
-            let journal = entry.journal.clone();
+            let update = entry.delivery.status.take().map(|status| {
+                (
+                    status,
+                    entry.journal.artifact.clone(),
+                    entry.journal.version.clone(),
+                )
+            });
+            owner.release_idle(key);
             drop(owner);
-            if let Some(status) = status
+            if let Some((status, artifact, version)) = update
                 && Arc::ptr_eq(&store, &self.form_events)
                 && self
-                    .form_owner(&journal.artifact)
+                    .form_owner(&artifact)
                     .is_some_and(|owner| Arc::ptr_eq(&owner.form_events, &store))
-                && self.owner_ref(&journal.artifact).is_none()
+                && self.owner_ref(&artifact).is_none()
                 && self
-                    .artifact_row(&journal.artifact)
-                    .is_some_and(|row| row["version"] == journal.version)
+                    .artifact_row(&artifact)
+                    .is_some_and(|row| row["version"] == version)
             {
-                self.set_artifact_status(&journal.artifact, &status);
+                self.set_artifact_status(&artifact, &status);
             }
             self.form_events_changed(key);
             return;
@@ -460,16 +529,31 @@ impl Engine {
                     .iter()
                     .any(|f| f.as_str() == Some("html_form_events"))
             });
-        if self.active_journals() {
+        let proof = repair::Authority::new(self, info);
+        if self.active_journals()
+            && lock(&self.form_events)
+                .authority
+                .as_ref()
+                .is_some_and(|active| {
+                    active.identity == proof.identity && active.requested == proof.requested
+                })
+        {
             return;
         }
-        self.form_event_token = 0;
-        // A repair candidate can answer server-info before it is accepted.
-        if let Some(expected) = &self.repair_identity {
-            lock(&self.form_events).verified_repair = (!expected.is_empty()
-                && clarp_net::probe::same_host(info, expected))
-            .then(|| expected.clone());
-        } else if !self.peer && self.form_events_supported {
+        self.retire_form_events();
+        // A peer may have to wait for the primary to accept it. Do not
+        // overwrite another connection's proof while waiting.
+        let mut owner = lock(&self.form_events);
+        if owner.generation != 0 {
+            let root = owner.root.clone();
+            drop(owner);
+            self.form_events = store(root);
+            lock(&self.form_events).authority = Some(proof);
+        } else {
+            owner.authority = Some(proof);
+            drop(owner);
+        }
+        if !self.peer && self.repair_identity.is_none() && self.form_events_supported {
             self.attach_journals(&self.form_event_store());
         }
     }
@@ -485,83 +569,98 @@ impl Engine {
     }
 
     fn attach_journals(&mut self, primary: &FormEventStore) {
-        let (root, repairs) = {
-            let primary = lock(primary);
-            (primary.root.clone(), primary.repairs.clone())
-        };
+        let root = lock(primary).root.clone();
         if self.active_journals() && lock(&self.form_events).root == root {
             return;
         }
-        self.form_event_token = 0;
+        let Some(proof) = lock(&self.form_events)
+            .authority
+            .clone()
+            .filter(|proof| proof.requested.is_none() && proof.current(self))
+        else {
+            return;
+        };
+        self.retire_form_events();
         let Some(root) = root else {
             self.form_events = store(None);
             return;
         };
-        let origin = self.form_event_origin();
-        let predecessors: Vec<_> = {
-            let mut moves = lock(&repairs);
-            // Returning to a recorded address restores its own sender.
-            moves.remove(&origin);
-            moves
-                .iter()
-                .filter(|(_, target)| target.as_str() == origin)
-                .map(|(old, _)| shared(root.clone(), old))
-                .collect()
+        let generation = token();
+        let sources = match repair::sources(&root, &proof) {
+            Ok(sources) => sources,
+            Err(error) => {
+                eprintln!("Engine: cannot cancel the previous form event repair: {error}");
+                return;
+            }
         };
-        self.form_events = shared(root, &origin);
-        {
-            let mut owner = lock(&self.form_events);
-            owner.repairs = repairs;
-            owner.predecessors = predecessors.clone();
-        }
-        self.form_event_token = token();
-        self.resume_form_events(&self.form_events, true);
+        let predecessors: Vec<_> = sources
+            .iter()
+            .map(|old| shared(root.clone(), old))
+            .collect();
+        self.form_events = shared(root, &proof.origin);
+        self.form_event_token = generation;
+        self.resume_form_events(&self.form_events, Some(proof), &predecessors);
         for source in predecessors {
-            lock(&source).predecessors.clear();
-            self.resume_form_events(&source, false);
+            if !self.active_journals() {
+                break;
+            }
+            self.resume_form_events(&source, None, &[]);
         }
     }
 
     /// Called only when accepting a live repair whose server-info matched
     /// the previously paired identity. A matching id seen on an unrelated
     /// connection is never sufficient to move a queue.
-    pub(crate) fn accept_form_event_repair(&mut self, previous: &Engine, primary: &FormEventStore) {
+    pub(crate) fn accept_form_event_repair(
+        &mut self,
+        previous: &Engine,
+        primary: &FormEventStore,
+    ) -> Result<(), String> {
         let Some(expected) = self.repair_identity.as_deref() else {
-            return;
+            return Ok(());
         };
-        if !self.form_events_supported
-            || lock(&self.form_events).verified_repair.as_deref() != Some(expected)
-        {
-            return;
-        }
         let Some(root) = lock(primary).root.clone() else {
-            return;
+            return Ok(());
         };
-        if !previous.server_id.is_empty() && previous.server_id != expected {
-            eprintln!(
-                "Engine: form events retained at the previous address after a change of Host identity"
-            );
-            return;
-        }
-        let old = format!("{expected}|{}", previous.base_url);
-        let new = self.form_event_origin();
-        if old == new {
-            // Keep the writer alive across replacement even without a page.
-            self.form_events = shared(root, &old);
-            return;
-        }
-        let repairs = lock(primary).repairs.clone();
-        let mut moves = lock(&repairs);
-        moves.remove(&new);
-        for target in moves.values_mut() {
-            if target.as_str() == old {
-                target.clone_from(&new);
+        let Some(mut proof) = lock(&self.form_events).authority.clone().filter(|proof| {
+            proof.requested.as_deref() == Some(expected)
+                && proof.current(self)
+                && clarp_net::probe::same_host(&proof.identity, expected)
+                && (previous.server_id.is_empty() || previous.server_id == expected)
+        }) else {
+            return Err("The replacement Host could not be verified for form events.".into());
+        };
+        // A previously unidentified address has no known Host to transfer.
+        if !expected.is_empty() {
+            let old = format!("{expected}|{}", previous.base_url);
+            if old == proof.origin {
+                // Pin the old store until the primary attaches us. It keeps
+                // its authority and writer until the actual handover.
+                let source = shared(root, &old);
+                if !Arc::ptr_eq(&source, &self.form_events) {
+                    lock(&self.form_events).predecessors.push(source);
+                }
+            } else {
+                if !proof.verifies(&old) || !proof.verifies(&proof.origin) {
+                    return Err("The form event repair has an ambiguous Host identity.".into());
+                }
+                // This must succeed before the caller forgets the old address.
+                repair::record(&root, &old, &proof.origin)
+                    .map_err(|error| format!("Cannot save the form event repair: {error}"))?;
             }
         }
-        moves.insert(old, new);
+        proof.requested = None;
+        lock(&self.form_events).authority = Some(proof);
+        Ok(())
     }
 
-    fn resume_form_events(&self, store: &FormEventStore, current: bool) {
+    fn resume_form_events(
+        &self,
+        store: &FormEventStore,
+        proof: Option<repair::Authority>,
+        predecessors: &[FormEventStore],
+    ) {
+        let current = proof.is_some();
         let generation = self.form_event_token;
         let (sender, wake) = (self.sender.clone(), self.wake.clone());
         let (root, origin, keys) = {
@@ -569,6 +668,13 @@ impl Engine {
             let Some(root) = owner.root.clone() else {
                 return;
             };
+            // Publish the identity, queues and sender as one change. An
+            // older attach may have been delayed reading the repair index.
+            if owner.generation > generation {
+                return;
+            }
+            owner.authority = proof;
+            owner.predecessors = predecessors.to_vec();
             owner.generation = generation;
             owner.ready = Some(Arc::new(move |key| {
                 if sender
@@ -581,11 +687,12 @@ impl Engine {
                     wake();
                 }
             }));
-            let mut keys = Vec::new();
-            for (key, entry) in &mut owner.logs {
-                entry.delivery = Delivery::default();
-                keys.push((key.clone(), entry.opened));
-            }
+            owner.reset_delivery();
+            let keys: Vec<_> = owner
+                .logs
+                .iter()
+                .map(|(key, entry)| (key.clone(), entry.pages != 0))
+                .collect();
             (root, owner.origin.clone(), keys)
         };
         for (key, opened) in keys {
@@ -595,34 +702,61 @@ impl Engine {
             FormEvents::ready(store, key);
         }
         let store = store.clone();
+        let target = (!current).then(|| self.form_event_origin());
         self.runtime.spawn_blocking(move || {
-            for key in journal::candidates(&root, &origin) {
+            let mut scan = journal::candidates(&root, &origin);
+            for key in scan.keys {
                 {
                     let owner = lock(&store);
                     if owner.generation != generation {
-                        break;
+                        return;
                     }
                     if owner.logs.contains_key(&key) {
                         continue;
                     }
                 }
                 match FormEvents::open(&store, &key, None) {
-                    Ok(journal) if journal.pending() > 0 => FormEvents::ready(&store, key),
-                    Ok(_) => {}
+                    Ok(journal) => {
+                        let pending = journal.pending() > 0;
+                        FormEvents::finish(&store, &key, journal);
+                        if pending {
+                            FormEvents::ready(&store, key);
+                        }
+                    }
                     Err(error) => {
+                        scan.complete = false;
                         eprintln!("Engine: a form event journal cannot be resumed: {error}")
                     }
                 }
             }
+            // Reap a repair on the next clean scan. A page or worker may
+            // still append after a receipt, so a single empty batch alone
+            // never retires a whole origin.
+            if let Some(target) = target
+                && scan.complete
+                && let Err(error) = repair::drained(&root, &store, generation, &target)
+            {
+                eprintln!("Engine: cannot retire a drained form event repair: {error}");
+            }
         });
     }
 
+    pub(crate) fn retire_form_events(&mut self) {
+        let generation = std::mem::take(&mut self.form_event_token);
+        if generation != 0 {
+            let predecessors = lock(&self.form_events).retire(generation);
+            for source in predecessors {
+                lock(&source).retire(generation);
+            }
+        }
+    }
+
     pub(crate) fn reset_form_events(&mut self) {
-        self.form_event_token = 0;
+        self.retire_form_events();
         self.form_events_supported = false;
         self.server_id.clear();
         if self.repair_identity.is_some() {
-            lock(&self.form_events).verified_repair = None;
+            lock(&self.form_events).authority = None;
         }
     }
 
@@ -634,7 +768,7 @@ impl Engine {
             return;
         };
         let mut owner = lock(&store);
-        let Some(entry) = owner.logs.get_mut(key) else {
+        let Some(entry) = owner.delivery_entry(key, self.form_event_token) else {
             return;
         };
         let Some((_, batch)) = entry
@@ -655,12 +789,12 @@ impl Engine {
                 self.runtime.spawn_blocking(move || {
                     let result = journal.acknowledge(&batch, &receipt);
                     let mut owner = lock(&store);
-                    if owner.generation == generation
-                        && let Some(entry) = owner.logs.get_mut(&key)
-                    {
+                    drop(journal);
+                    if let Some(entry) = owner.delivery_entry(&key, generation) {
                         entry.delivery.confirming = false;
                         entry.settle(result);
                     }
+                    owner.release_idle(&key);
                     drop(owner);
                     FormEvents::ready(&store, key);
                 });
@@ -686,19 +820,23 @@ impl Engine {
             return;
         }
         let mut owner = lock(&self.form_events);
-        let Some(entry) = owner.logs.get_mut(key) else {
+        let Some(entry) = owner.delivery_entry(key, self.form_event_token) else {
             return;
         };
         if entry.delivery.config != Some(request) {
             return;
         }
         entry.delivery.config = None;
-        let Some(config) = config else { return };
-        let journal = entry.journal.clone();
+        let Some(config) = config else {
+            owner.release_idle(key);
+            return;
+        };
+        let journal = &entry.journal;
         if json::string(config, "artifact_id") != journal.artifact
             || config.get("version") != Some(&journal.version)
         {
             eprintln!("Engine: the Host's event policy names another form");
+            owner.release_idle(key);
             return;
         }
         let draft_key = config
@@ -706,8 +844,10 @@ impl Engine {
             .and_then(Value::as_str)
             .map(str::to_owned);
         if !journal.set_policy(draft_key) {
+            owner.release_idle(key);
             return;
         }
+        let journal = journal.clone();
         drop(owner);
         let generation = self.form_event_token;
         let (store, key) = (self.form_event_store(), key.to_owned());
@@ -715,13 +855,12 @@ impl Engine {
             if let Err(error) = journal.apply_policy() {
                 eprintln!("Engine: the form's draft events are not queued: {error}");
                 let mut owner = lock(&store);
-                if owner.generation == generation
-                    && let Some(entry) = owner.logs.get_mut(&key)
-                {
+                if let Some(entry) = owner.delivery_entry(&key, generation) {
                     // i18n: form card status: the form's event recording failed; {} is the error
                     entry.delivery.status = Some(tr!("Event log: {}", error));
                 }
             }
+            FormEvents::finish(&store, &key, journal);
             FormEvents::ready(&store, key);
         });
     }
@@ -757,6 +896,26 @@ fn request<'a>(tag: &'a str, prefix: &str) -> Option<(&'a str, u64)> {
 }
 
 impl Entry {
+    fn idle(&self) -> bool {
+        self.pages == 0
+            && self.delivery.config.is_none()
+            && self.delivery.in_flight.is_none()
+            && !self.delivery.confirming
+            && self.delivery.status.is_none()
+            && Arc::strong_count(&self.journal) == 1
+            && self.journal.pending() == 0
+    }
+
+    fn acquire(&mut self, form: Option<(&str, &Value)>) -> Result<Arc<Journal>, String> {
+        if let Some((artifact, version)) = form {
+            if self.journal.artifact != artifact || &self.journal.version != version {
+                return Err("The journal belongs to another form.".into());
+            }
+            self.pages += 1;
+        }
+        Ok(self.journal.clone())
+    }
+
     fn settle(&mut self, result: Result<(), String>) {
         self.delivery.status = match result {
             Ok(()) => {

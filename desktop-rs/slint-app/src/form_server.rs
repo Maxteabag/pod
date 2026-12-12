@@ -29,11 +29,18 @@ mod registry;
 pub(crate) use registry::{FormContext, cached_url, reconcile, serve};
 
 /// A form's event journal, and the Host its events belong to.
-#[derive(Clone)]
 pub struct Events {
     pub store: clarp_engine::FormEventStore,
     pub key: String,
     pub origin: String,
+}
+
+// One per successful open. Requests share the enclosing Arc<Form>, so
+// eviction releases the page only after its last loopback request ends.
+impl Drop for Events {
+    fn drop(&mut self) {
+        clarp_engine::FormEvents::release_page(&self.store, &self.key);
+    }
 }
 
 /// The engine sends what the page queued (it is on disk either way).
