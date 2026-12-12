@@ -19,7 +19,7 @@ pub(super) fn inspect(
     now: i64,
     out: &mut Vec<Finding>,
 ) -> Result<(), ApiError> {
-    let mut access = clauses(
+    let access = clauses(
         p,
         &[
             ("gdpr", "GDPR Art. 32"),
@@ -27,13 +27,10 @@ pub(super) fn inspect(
             ("soc2", "SOC 2 CC6.2/CC6.3"),
         ],
     );
-    if p.custom_rules.require_offboarding_sla_ms.is_some() {
-        access.push(("custom", "custom.require_offboarding_sla_ms"));
-    }
     if !access.is_empty() {
         identities(conn, now, &access, out)?;
     }
-    let mut routing = clauses(
+    let routing = clauses(
         p,
         &[
             ("gdpr", "GDPR Art. 5/28/44"),
@@ -42,9 +39,6 @@ pub(super) fn inspect(
             ("soc2", "SOC 2 CC6.1"),
         ],
     );
-    if p.custom_rules.require_eu_residency == Some(true) {
-        routing.push(("custom", "custom.require_eu_residency"));
-    }
     if !routing.is_empty() || p.custom_rules.require_local_stt == Some(true) {
         policies(
             conn,
@@ -54,7 +48,7 @@ pub(super) fn inspect(
         )?;
     }
     tools(conn, p, out)?;
-    budgets(conn, p, out)?;
+    budgets(conn, p, now, out)?;
     integrity(conn, p, out)?;
     Ok(())
 }
@@ -188,6 +182,7 @@ fn secure(raw: &str) -> bool {
 fn check_route(
     prefix: &str,
     route: &RoutingPolicy,
+    can_enable: bool,
     refs: &[Reference<'_>],
     out: &mut Vec<Finding>,
 ) {
@@ -198,9 +193,9 @@ fn check_route(
         json!(true),
         Some(route.managed_mode),
         refs,
-        "Configure an HTTPS gateway and a default tier, then enable managed routing.",
+        "Review raw-model grants, configure an HTTPS gateway and a default tier, then enable managed routing.",
     );
-    if prefix == "routing" && transport && route.profiles.iter().any(|t| t.default) {
+    if can_enable && transport && route.profiles.iter().any(|t| t.default) {
         managed = managed.with_fix(Fix::EnableManagedMode);
     }
     out.push(managed);
@@ -284,7 +279,7 @@ fn policies(
                 json!(true),
                 Some(effective),
                 &reasons,
-                "Require local transcription across the organization.",
+                "Require local transcription. This also blocks remote speech synthesis and live voice for the organization.",
             )
             .with_fix(Fix::RequireLocalStt),
         );
@@ -293,8 +288,9 @@ fn policies(
         return Ok(());
     }
     let org = load_org_routing_conn(conn)?;
-    check_route("routing", &org, refs, out);
     let grants: i64 = conn.query_row("SELECT count(*) FROM raw_model_grants", [], |r| r.get(0))?;
+    // Managed mode also enables dormant owner-issued raw-model exceptions.
+    check_route("routing", &org, grants == 0, refs, out);
     out.push(Finding::technical(
         "routing.raw_model_grants",
         json!(grants),
@@ -335,6 +331,7 @@ fn policies(
             check_route(
                 &format!("groups.{slug}.routing"),
                 &merge_routing_policies(&org, &[route]),
+                false,
                 refs,
                 out,
             );
@@ -370,24 +367,52 @@ fn tools(conn: &Connection, p: &Profile, out: &mut Vec<Finding>) -> Result<(), A
     if p.custom_rules.require_tool_write_approval == Some(true) {
         refs.push(("custom", "custom.require_tool_write_approval"));
     }
-    if refs.is_empty() {
+    let transport_refs = clauses(
+        p,
+        &[
+            ("gdpr", "GDPR Art. 32"),
+            ("iso_27001", "ISO 27001 A.8.24"),
+            ("soc2", "SOC 2 CC6.7"),
+        ],
+    );
+    if refs.is_empty() && transport_refs.is_empty() {
         return Ok(());
     }
     let mut stmt = conn.prepare(
-        "SELECT id,transport,allowed_tools_json,requires_approval_tools_json FROM mcp_servers s
+        "SELECT id,transport,allowed_tools_json,requires_approval_tools_json,url FROM mcp_servers s
          WHERE enabled!=0 AND policy!='denied' AND NOT EXISTS (
              SELECT 1 FROM mcp_servers d WHERE d.enabled!=0 AND d.scope='org' AND d.policy='denied'
              AND lower(d.name)=lower(s.name) AND s.scope!='org') ORDER BY id",
     )?;
     let mut rows = stmt.query([])?;
+    let mut active = 0;
     while let Some(row) = rows.next()? {
+        active += 1;
         let id: String = row.get(0)?;
         let transport: String = row.get(1)?;
+        if !transport_refs.is_empty() && transport == "streamable_http" {
+            let protected = row
+                .get::<_, Option<String>>(4)?
+                .as_deref()
+                .is_some_and(secure);
+            out.push(Finding::technical(
+                format!("mcps.{id}.https"),
+                json!(protected),
+                json!(true),
+                Some(protected),
+                &transport_refs,
+                "Use a trusted HTTPS endpoint for tool traffic.",
+            ));
+        }
+        if refs.is_empty() {
+            continue;
+        }
         let allowed: Vec<String> = serde_json::from_str(&row.get::<_, String>(2)?)?;
         let mut approvals: Vec<String> = serde_json::from_str(&row.get::<_, String>(3)?)?;
+        let approved: std::collections::HashSet<_> = approvals.iter().collect();
         let missing = allowed
             .iter()
-            .filter(|t| !approvals.contains(t))
+            .filter(|t| !approved.contains(t))
             .cloned()
             .collect::<Vec<_>>();
         // Empty allowlists permit arbitrary tools. Names cannot establish read-only behavior.
@@ -406,39 +431,87 @@ fn tools(conn: &Connection, p: &Profile, out: &mut Vec<Finding>) -> Result<(), A
         }
         out.push(finding);
     }
+    if active == 0 && p.custom_rules.require_tool_write_approval == Some(true) {
+        out.push(Finding::technical(
+            "mcps.unapproved_servers",
+            json!(0),
+            json!(0),
+            Some(true),
+            &refs,
+            "No active Org tool servers. Review any direct or external tool paths separately.",
+        ));
+    }
     Ok(())
 }
 
-fn budgets(conn: &Connection, p: &Profile, out: &mut Vec<Finding>) -> Result<(), ApiError> {
+fn budgets(
+    conn: &Connection,
+    p: &Profile,
+    now: i64,
+    out: &mut Vec<Finding>,
+) -> Result<(), ApiError> {
     if p.custom_rules.require_atomic_budget != Some(true) {
         return Ok(());
     }
     let refs = &[("custom", "custom.require_atomic_budget")];
+    let month = crate::usage::budgets::month(conn, now)?;
     let mut stmt = conn.prepare(
-        "SELECT user_id,group_id,enforcement FROM usage_budgets ORDER BY user_id,group_id",
+        "SELECT b.user_id,b.group_id,b.enforcement,b.monthly_usd_micros,
+                coalesce(s.spent_usd_micros,0)
+         FROM usage_budgets b LEFT JOIN usage_monthly_spend s
+         ON s.month=?1 AND s.kind=CASE WHEN b.user_id IS NULL THEN 'group' ELSE 'user' END
+         AND s.target_id=coalesce(b.user_id,b.group_id)
+         ORDER BY b.user_id,b.group_id",
     )?;
-    let mut rows = stmt.query([])?;
+    let mut rows = stmt.query([month])?;
     while let Some(row) = rows.next()? {
         let user: Option<String> = row.get(0)?;
         let group: Option<String> = row.get(1)?;
         let mode: String = row.get(2)?;
+        let cap: i64 = row.get(3)?;
+        let spent: i64 = row.get(4)?;
+        let exhausted = spent >= cap;
         let target = if let Some(id) = &user {
             format!("user.{id}")
         } else {
             format!("group.{}", group.as_deref().unwrap_or_default())
         };
-        out.push(
-            Finding::technical(
-                format!("budgets.{target}.enforcement"),
-                json!(mode),
-                json!("hard"),
-                Some(mode == "hard"),
-                refs,
-                "Enforce the existing monthly cap. Service can stop when the cap is reached.",
-            )
-            .with_fix(Fix::HardBudget { user, group }),
+        let mut finding = Finding::technical(
+            format!("budgets.{target}.enforcement"),
+            json!({"enforcement":mode,"monthly_usd_micros":cap,"spent_usd_micros":spent,
+                "exhausted":exhausted}),
+            json!({"enforcement":"hard"}),
+            Some(mode == "hard"),
+            refs,
+            if exhausted {
+                "Review the exhausted cap. Hard enforcement would immediately block new calls."
+            } else {
+                "Enforce the monthly cap. Shared calls may be serialized and service stops at the limit."
+            },
         );
+        // Spend does not advance the configuration ETag. Re-evaluation under
+        // the writer lock withdraws this offer as soon as the cap is exhausted.
+        if !exhausted {
+            finding = finding.with_fix(Fix::HardBudget { user, group });
+        }
+        out.push(finding);
     }
+    let uncovered: i64 = conn.query_row(
+        "SELECT count(*) FROM users u WHERE active=1 AND role!='external_guest'
+         AND NOT EXISTS(SELECT 1 FROM usage_budgets b WHERE b.enforcement='hard'
+             AND (b.user_id=u.id OR b.group_id IN
+                 (SELECT group_id FROM group_members WHERE user_id=u.id)))",
+        [],
+        |r| r.get(0),
+    )?;
+    out.push(Finding::technical(
+        "budgets.members_without_hard_reservation",
+        json!(uncovered),
+        json!(0),
+        Some(uncovered == 0),
+        refs,
+        "Give each active member a hard user or group cap to reserve before provider dispatch.",
+    ));
     let mut stmt = conn.prepare(
         "SELECT u.id FROM users u WHERE active=1 AND role!='external_guest'
         AND NOT EXISTS (SELECT 1 FROM usage_budgets b WHERE b.user_id=u.id OR b.group_id IN

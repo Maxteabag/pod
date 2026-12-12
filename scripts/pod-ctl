@@ -181,7 +181,7 @@ def fixes(org, args, receipts):
                 "invalid_remediation")
         actions[key] = body
         receipts.append({field: row[field] for field in ("setting_key", "current_value", "required_value",
-                         "remediation_hint", "remediation_action", "violated_frameworks")})
+                         "remediation_hint", "remediation_action", "violated_frameworks", "clauses")})
     require(args.setting_key is None or args.setting_key in actions, "no_fix")
     if args.apply:
         for receipt in receipts:
@@ -226,7 +226,10 @@ def html_evidence(envelope):
     escape = html.escape
 
     def date(ms):
-        return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        try:
+            return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        except (OverflowError, OSError, ValueError):
+            return f"{int(ms)} ms UTC"
 
     def display(value):
         if value is None:
@@ -300,6 +303,7 @@ def compliance(args, receipts):
         after = change(org, before, "frameworks", "PUT", {"frameworks": selected})
         require(after["profile"] == dict(before["profile"], frameworks=selected), "readback_mismatch")
         return after
+    require(args.etag is None or args.etag == before["etag"], "stale_revision")
     review = {key: getattr(args, key) for key in ("setting_key", "owner", "reviewed_at_ms", "expires_at_ms")}
     after = change(org, before, "attestations", "POST", review)
     require(any(row["control_type"] == "organizational" and row["setting_key"] == args.setting_key
@@ -331,6 +335,7 @@ def compliance_parser(commands):
             op.add_argument("--public-key", default=os.environ.get("POD_ORG_SIGNING_KEY"))
         elif name == "attest":
             op.add_argument("setting_key")
+            op.add_argument("--etag", help="require the quoted revision of the reviewed clause")
             op.add_argument("--owner", required=True)
             op.add_argument("--reviewed-at-ms", type=int, required=True)
             op.add_argument("--expires-at-ms", type=int, required=True)
