@@ -531,7 +531,11 @@ impl Fleet {
                 } => {
                     let _ = answer.send(self.push_disable(&token, &owner, only_owner.as_deref()));
                 }
-                Ask::Pushed { token, outcome } => self.pushed(&token, outcome),
+                Ask::Pushed { token, generation, outcome } => {
+                    if self.push.current(&token, generation) {
+                        self.pushed(&token, outcome);
+                    }
+                }
                 Ask::PersonaWrite {
                     original,
                     said,

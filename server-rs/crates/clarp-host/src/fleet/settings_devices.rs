@@ -287,22 +287,7 @@ impl Fleet {
         &mut self,
         asked: &PushRegistration,
     ) -> Result<Result<(), devices::Refused>, Unavailable> {
-        // A phone already registered under this pairing can retry without rewriting
-        // its row. A new pairing must still pass through the ownership transfer.
-        if !asked.owner.is_empty()
-            && asked.platform.trim() == "ios"
-            && devices::provider_for("ios", &asked.provider) == "apns"
-        {
-            let token = devices::canonical_token(&asked.token);
-            if self.push.row(&token).is_some_and(|row| {
-                row.principal == asked.owner
-                    && row.disabled_at.is_none()
-                    && row.platform == "ios"
-                    && (row.provider == "apns" || row.provider.is_empty())
-            }) {
-                return Ok(Ok(()));
-            }
-        }
+        let token = devices::canonical_token(&asked.token);
         let registered = self.push.register(
             &devices::Registration {
                 token: &asked.token,
@@ -318,7 +303,23 @@ impl Fleet {
             self.works.clock.now_ms(),
         );
         match registered {
-            Ok(changed) => {
+            Ok(mut changed) => {
+                // Repeating the same registration renews the generation in
+                // memory. A changed grant, environment or URL is a real write.
+                if let [after] = changed.as_mut_slice()
+                    && after.token == token
+                    && let Some(before) = self.push.row(&token)
+                {
+                    let mut renewed = before.clone();
+                    renewed.registration = after.registration;
+                    renewed.updated_at = after.updated_at;
+                    if renewed == *after {
+                        after.updated_at = before.updated_at;
+                        self.push.apply(&changed);
+                        self.publish();
+                        return Ok(Ok(()));
+                    }
+                }
                 let previous: BTreeSet<_> = changed
                     .iter()
                     .filter_map(|row| {

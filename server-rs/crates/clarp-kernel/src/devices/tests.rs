@@ -1,0 +1,128 @@
+use super::*;
+
+#[test]
+fn a_limited_device_may_change_only_what_its_own_stream_follows() {
+    assert!(!limited_refused(
+        "POST",
+        "/events/0123456789abcdef0123456789abcdef/live"
+    ));
+    assert!(limited_refused("POST", "/events//live"));
+    assert!(limited_refused("POST", "/events/a/b/live"));
+    assert!(limited_refused("POST", "/events/abc/other"));
+    assert!(limited_refused("GET", "/events/abc/live"));
+    assert!(!limited_refused("GET", "/events"));
+}
+
+#[test]
+fn an_address_is_kept_only_when_it_is_safe_to_follow() {
+    assert_eq!(
+        device_base_url(" https://host.example:7682/ "),
+        "https://host.example:7682"
+    );
+    assert_eq!(
+        device_base_url("http://100.80.1.2:7682"),
+        "http://100.80.1.2:7682",
+        "an overlay network's address"
+    );
+    assert_eq!(
+        device_base_url("http://192.168.1.20:7682/clarp/"),
+        "http://192.168.1.20:7682/clarp"
+    );
+    assert_eq!(
+        device_base_url("http://printer.local:7682"),
+        "http://printer.local:7682"
+    );
+    for refused in [
+        "http://8.8.8.8:7682",
+        "http://127.0.0.1:7682",
+        "http://example.com",
+        "https://user:secret@host.example/",
+        "https://host.example/?token=1",
+        "https://host.example/#part",
+        "ftp://host.example/",
+        "host.example",
+        "",
+    ] {
+        assert_eq!(device_base_url(refused), "", "{refused}");
+    }
+}
+
+#[test]
+fn a_grant_is_one_only_in_its_own_form() {
+    let grant = format!(
+        "pg1.{}.{}.{}",
+        "1".repeat(64),
+        "2".repeat(16),
+        "3".repeat(64)
+    );
+    assert_eq!(push_grant(&format!("  {grant} ")), grant);
+    assert_eq!(push_grant("pg1.short"), "");
+    assert_eq!(push_grant(&grant.to_uppercase()), "");
+    assert_eq!(push_grant(""), "");
+}
+
+#[test]
+fn even_an_identical_registration_fences_an_inflight_result_in_the_same_millisecond() {
+    let token = "aa".repeat(32);
+    let grant = format!(
+        "pg1.{}.{}.{}",
+        "1".repeat(64),
+        "2".repeat(16),
+        "3".repeat(64)
+    );
+    let registration = Registration {
+        token: &token,
+        owner: "phone",
+        push_grant: &grant,
+        base_url: "https://first.example",
+        ..Registration::default()
+    };
+    let mut book = PushBook::new();
+    book.apply(&book.register(&registration, 17).unwrap());
+    let original = book.row(&token).unwrap().clone();
+    book.apply(&book.register(&registration, 17).unwrap());
+    let renewed = book.row(&token).unwrap().clone();
+    assert_eq!(json!(original), json!(renewed));
+    assert!(!book.current(&token, original.registration));
+    assert!(book.current(&token, renewed.registration));
+
+    let transfer = Registration {
+        owner: "tablet",
+        token: &token,
+        ..Registration::default()
+    };
+    book.apply(&book.register(&transfer, 17).unwrap());
+    let transferred = book.row(&token).unwrap().clone();
+    assert_eq!(transferred.principal, "tablet");
+    assert!(transferred.push_grant.is_empty() && transferred.base_url.is_empty());
+    assert!(!book.current(&token, renewed.registration));
+    book.apply(&[book.dead(&token, 18).unwrap()]);
+    assert!(!book.current(&token, transferred.registration));
+    book.apply(&book.register(&transfer, 18).unwrap());
+    assert!(!book.current(&token, transferred.registration));
+}
+
+#[test]
+fn one_phone_grant_cannot_target_the_same_install_twice_across_environments() {
+    let token = "aa".repeat(32);
+    let rotated = "bb".repeat(32);
+    let grant = format!(
+        "pg1.{}.{}.{}",
+        "1".repeat(64),
+        "2".repeat(16),
+        "3".repeat(64)
+    );
+    let mut book = PushBook::new();
+    for (token, environment) in [(&token, "sandbox"), (&rotated, "production")] {
+        let registration = Registration {
+            token,
+            environment,
+            push_grant: &grant,
+            owner: "phone",
+            ..Registration::default()
+        };
+        book.apply(&book.register(&registration, 1).unwrap());
+    }
+    assert_eq!(book.active().count(), 1);
+    assert_eq!(book.active().next().unwrap().token, rotated);
+}
