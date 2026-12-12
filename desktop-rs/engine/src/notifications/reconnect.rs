@@ -17,6 +17,7 @@ impl Engine {
         }
         self.notifications.generation = self.notifications.generation.wrapping_add(1);
         self.notifications.refresh = Some(self.notifications.generation);
+        self.notifications.probing = false;
         self.notifications.attempts = 0;
     }
 
@@ -30,7 +31,9 @@ impl Engine {
         if self.notifications.refresh == Some(generation)
             && self.server_info_loaded
             && self.connected()
+            && !self.notifications.probing
         {
+            self.notifications.probing = true;
             self.api
                 .get(&format!("{TAG}{generation}"), "/server-info", &[]);
         }
@@ -40,6 +43,7 @@ impl Engine {
         if !self.current_probe(tag) {
             return;
         }
+        self.notifications.probing = false;
         if json::string(info, "server_id") != self.server_id {
             // A pending explicit click belongs to the Host it came from.
             self.notifications.cursors.pending_selection = None;
@@ -73,6 +77,7 @@ impl Engine {
         if !self.current_probe(tag) {
             return;
         }
+        self.notifications.probing = false;
         let delay = Duration::from_secs((1u64 << self.notifications.attempts.min(6)).min(60));
         self.notifications.attempts = self.notifications.attempts.saturating_add(1);
         self.after(
@@ -85,6 +90,27 @@ impl Engine {
 /// A read from an old daemon button cannot cross Host or agent ownership.
 /// Older Hosts still use their original request format.
 impl Engine {
+    /// A click made during the current Host identity check can wait for
+    /// that response. Never transfer it to another connection attempt.
+    pub fn notification_check(&self, session: &str, host: &str) -> Option<u64> {
+        on_peer!(self.peer_ref(session), |engine, local| engine
+            .notification_check(local, host));
+        self.notifications.refresh.filter(|_| {
+            self.connected()
+                && self.notifications.probing
+                && !host.is_empty()
+                && host == self.server_id
+        })
+    }
+
+    pub fn notification_check_finished(&self, session: &str, generation: u64) -> bool {
+        on_peer!(self.peer_ref(session), |engine, local| engine
+            .notification_check_finished(local, generation));
+        self.connected()
+            && !self.notification_features_stale()
+            && self.notifications.generation == generation
+    }
+
     pub fn notification_target_matches(&self, session: &str, host: &str, agent: &str) -> bool {
         on_peer!(self.peer_ref(session), |engine, local| engine
             .notification_target_matches(local, host, agent));

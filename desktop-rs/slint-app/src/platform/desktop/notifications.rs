@@ -44,7 +44,7 @@ pub const CHOICE: &str = "choice:";
 pub const FAILURE: &str = "failure:";
 
 /// What a popup was for, kept to act on its buttons.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 struct Shown {
     id: u32,
@@ -62,6 +62,9 @@ struct Shown {
 thread_local! {
     /// The open popups, newest last (one per chat).
     static SHOWN: RefCell<Vec<Shown>> = const { RefCell::new(Vec::new()) };
+    // A system daemon may dismiss a notification as soon as it reports
+    // a click. Retain that exact action until the in-flight check returns.
+    static VERIFYING: RefCell<Vec<(Shown, String, u64)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The window has the keyboard: a popup about the chat on screen is not
@@ -291,10 +294,7 @@ pub fn action_invoked(id: u32, key: &str) {
         }
         action
     };
-    if key != "mark-read" {
-        close_id(id);
-    }
-    act(&popup.session, &popup.message_id, &popup.decision_id, &popup.response_type, key, Some(&popup));
+    dispatch_click(popup, key, None);
 }
 
 /// What a popup's button does: open the chat at the message, mark it
@@ -303,20 +303,63 @@ pub fn action_invoked(id: u32, key: &str) {
 /// the answer or the retry cannot go, and for Switch model and Sign in).
 pub fn act_on(session: &str, message_id: &str, decision_id: &str, response_type: &str, key: &str) {
     let shown = SHOWN.with(|shown| shown.borrow().iter().find(|s| s.session == session && s.message_id == message_id && s.decision_id == decision_id).cloned());
-    if key != "mark-read" {
-        close_where(|s| s.session == session && s.message_id == message_id && s.decision_id == decision_id, serde_json::json!({"closed": session}));
+    if let Some(popup) = shown {
+        dispatch_click(popup, key, None);
+    } else {
+        act(session, message_id, decision_id, response_type, key, None);
     }
-    act(session, message_id, decision_id, response_type, key, shown.as_ref());
+}
+
+/// A button cannot outlive a failed check or move to another Host.
+/// The daemon's numerical id may have been reassigned while we waited.
+fn dispatch_click(popup: Shown, key: &str, waiting: Option<u64>) {
+    let Some(app) = crate::app() else { return };
+    if key != "settings" {
+        let engine = app.engine.borrow();
+        if let Some(probe) = engine.notification_check(&popup.session, &popup.host)
+            && waiting.is_none_or(|generation| generation == probe)
+        {
+            VERIFYING.with(|pending| {
+                let mut pending = pending.borrow_mut();
+                if !pending.iter().any(|(other, action, _)| *other == popup && action == key) {
+                    pending.push((popup, key.to_owned(), probe));
+                }
+            });
+            return;
+        }
+        let valid = engine.notification_target_matches(&popup.session, &popup.host, &popup.agent_id)
+            && waiting.is_none_or(|generation| engine.notification_check_finished(&popup.session, generation));
+        drop(engine);
+        if !valid {
+            perform(Action::Show);
+            app.engine.borrow_mut().report_error(&clarp_core::tr!(
+                "Pod could not verify this chat. Open the chat and try again."
+            ));
+            crate::pump_now(&app);
+            return;
+        }
+    }
+    if key != "mark-read" {
+        if popup.id == 0 {
+            close_where(|shown| *shown == popup, serde_json::json!({"closed": popup.session}));
+        } else if SHOWN.with(|shown| shown.borrow().contains(&popup)) {
+            close_id(popup.id);
+        }
+    }
+    act(&popup.session, &popup.message_id, &popup.decision_id, &popup.response_type, key, Some(&popup));
+}
+
+/// Run after each pump, including a failed server-info request with no
+/// other user-visible changes. A synchronous action can pump recursively.
+pub fn resume_notification_clicks() {
+    let pending = VERIFYING.with(|pending| std::mem::take(&mut *pending.borrow_mut()));
+    for (popup, key, generation) in pending {
+        dispatch_click(popup, &key, Some(generation));
+    }
 }
 
 fn act(session: &str, message_id: &str, decision_id: &str, response_type: &str, key: &str, shown: Option<&Shown>) {
     let Some(app) = crate::app() else { return };
-    if let Some(owner) = shown
-        && key != "settings"
-        && !app.engine.borrow().notification_target_matches(session, &owner.host, &owner.agent_id)
-    {
-        return;
-    }
     match key {
         "mark-read" => {
             app.engine.borrow_mut().mark_notification_read(

@@ -233,6 +233,8 @@ chat_read_receipts = []
 chat_read_release = threading.Event()
 chat_features_release = threading.Event()
 chat_features_release.set()
+events_release = threading.Event()
+events_release.set()
 notification_settings = {
     "events": [{"id": i, "message_key": f"notify.event.{i}", "default": d, "on": d} for i, d in NOTIFY_EVENTS],
     "agents": {},
@@ -2290,6 +2292,8 @@ class Handler(BaseHTTPRequestHandler):
             record({"method": "GET", "path": url.path})
             return self.reply(200, lane_settings_answer())
         if url.path == "/events":
+            if not events_release.wait(30):
+                return self.reply(503, {"error": "fixture held stream open"})
             inbox = queue.Queue()
             # `live=` (blank) asks for status ops only; no parameter, none.
             params = parse_qs(url.query, keep_blank_values=True)
@@ -2980,6 +2984,12 @@ class Handler(BaseHTTPRequestHandler):
                 event.setdefault("type", "live")
                 event.setdefault("conv", "conv-1")
             live_step(session, {"event": event}, set(body.get("skip", [])))
+            return self.reply(200, {"ok": True})
+        if url.path == "/__control/hold-events":
+            if body.get("hold"):
+                events_release.clear()
+            else:
+                events_release.set()
             return self.reply(200, {"ok": True})
         if url.path == "/__control/chat-read-feature":
             global chat_read_cursor
