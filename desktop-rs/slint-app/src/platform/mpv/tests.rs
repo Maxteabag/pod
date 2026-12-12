@@ -137,3 +137,23 @@ async fn replay_of_a_file_larger_than_ram_keeps_upcoming_parts_and_the_index() {
     assert!(!cache.contains(&scope, 5));
     assert_eq!(cache.total_bytes, 5 * CHUNK as usize);
 }
+
+#[tokio::test]
+async fn backwards_sweep_reclaims_the_short_tail_for_a_whole_slab() {
+    let api = paired("https://host/");
+    let scope = Scope::new(&api, "https://host/", "/media/long");
+    let total = Some(4 * CHUNK + 1);
+    let mut cache = SlabCache::new(3 * CHUNK as usize);
+    for slab in 0..4 {
+        cache.insert(&scope, slab, Arc::new(vec![0; CHUNK as usize]), total);
+    }
+    cache.insert(&scope, 4, Arc::new(vec![0]), total);
+    assert!(cache.contains(&scope, 0));
+    for slab in (0..=4).rev() {
+        if cache.get(&scope, slab).is_none() {
+            cache.insert(&scope, slab, Arc::new(vec![0; CHUNK as usize]), total);
+        }
+    }
+    assert_eq!(cache.total_bytes, 3 * CHUNK as usize);
+    assert!((0..3).all(|slab| cache.contains(&scope, slab)));
+}

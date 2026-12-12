@@ -70,11 +70,13 @@ impl File {
     fn replay_victim(&self, current: u64, oldest: u64, forward: bool) -> u64 {
         let Some(total) = self.total else { return oldest };
         let tail = total.saturating_sub(1) / CHUNK;
-        if oldest != 0 && oldest != tail && (!forward || oldest < current) {
+        // After a backwards sweep the little tail has already been read.
+        // Let it give way to a full slab from the start of the file.
+        if oldest != 0 && (!forward || (oldest != tail && oldest < current)) {
             return oldest;
         }
         self.slabs.iter()
-            .filter(|(index, _)| **index != 0 && **index != tail && **index != current)
+            .filter(|(index, _)| **index != 0 && (!forward || **index != tail) && **index != current)
             .min_by_key(|(index, entry)| {
                 if forward && **index > current {
                     (true, u64::MAX - **index)
