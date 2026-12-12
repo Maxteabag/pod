@@ -8133,6 +8133,8 @@ fn an_alert_uses_the_hosts_key_in_direct_mode_and_when_the_relay_is_down_in_auto
             0,
         ),
         ("auto", true, "", 503, 200, "", 1, 1, 1, 0, 0),
+        // A gateway failure on /send can hide a successful push. No second route.
+        ("auto", true, "", 502, 200, "", 0, 1, 0, 1, 0),
         ("auto", true, "", 401, 200, "", 1, 1, 1, 0, 0),
         ("auto", true, "", 403, 200, "", 0, 1, 0, 1, 0),
         ("relay", true, "", 503, 200, "", 0, 1, 0, 1, 0),
@@ -8147,7 +8149,12 @@ fn an_alert_uses_the_hosts_key_in_direct_mode_and_when_the_relay_is_down_in_auto
         let service = stand_in_push_service();
         service.answers(&[(direct_status, &json!({"reason": reason}).to_string())]);
         let relay = StandInRelay::start();
-        relay.answers(relay_status, json!({"results": [{"status": 200}]}));
+        let reply = match relay_status {
+            503 => json!({"error": {"code": "push_unconfigured"}}),
+            502 => json!({"error": {"code": "unknown"}}),
+            _ => json!({"results": [{"status": 200}]}),
+        };
+        relay.answers(relay_status, reply);
         let (key, public) = push_key(&place);
         let settings = place.root.join("push.toml");
         std::fs::write(

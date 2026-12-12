@@ -167,6 +167,18 @@ impl Fleet {
         {
             return Ok(Receipt::Changed);
         }
+        // Several devices may automatically acknowledge the same visible
+        // end. A repeat must not cover a later question or page phones twice.
+        if expected.is_some()
+            && let Some(order) = self.reminders.last_read(&record.agent_id)
+            && let Some(cursor) = self.cursors.get(&record.agent_id)
+            && cursor.latest == cursor.read_through
+        {
+            let mut event = crate::notify_settings::chat_read_event(record, order.at_ms);
+            pusher::stamp_order_boundary(order, &mut event);
+            event["chat_cursor"] = json!(cursor);
+            return Ok(Receipt::Read(event));
+        }
         let event = crate::notify_settings::chat_read_event(record, self.now_ms());
         self.read_receipt(record, event, false).map(Receipt::Read)
     }
@@ -186,6 +198,7 @@ impl Fleet {
             ..cursor
         };
         let mut writes = Vec::new();
+        self.reminders.read_writes(id, &mut writes);
         if after != cursor || !self.cursors.contains_key(id) {
             let stored = serde_json::to_vec(&after).map_err(|e| Unavailable::new(e.to_string()))?;
             writes.push((TABLE.to_owned(), id.clone(), Some(stored)));
@@ -208,6 +221,7 @@ impl Fleet {
             self.publish();
         }
         let order = pusher::observe_order(self.works.clock.as_ref());
+        self.reminders.read(id, order);
         pusher::stamp_order_boundary(order, &mut event);
         event["chat_cursor"] = json!(after);
         self.works.hub.publish(event.clone(), self.now_ms());

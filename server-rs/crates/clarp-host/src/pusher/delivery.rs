@@ -216,9 +216,68 @@ pub(super) fn live_rings(rx: mpsc::Receiver<Rung>, works: &Works) {
     }
 }
 
+/// Revalidate after a slow previous device and on every retry. A session
+/// can be reused by a different agent. A newer read can cover a queued reply.
+fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> bool {
+    let (session, agent_id, event) = match job {
+        Job::Turn(done, _) if done.unread => {
+            let covered = done
+                .extra
+                .get("chat_cursor")
+                .and_then(|cursor| cursor["latest"].as_u64())
+                .is_some_and(|latest| {
+                    directory
+                        .cursors
+                        .get(&done.agent_id)
+                        .is_some_and(|cursor| cursor.read_through >= latest)
+                });
+            if covered {
+                return false;
+            }
+            (&done.session, &done.agent_id, done.event)
+        }
+        Job::Request(asked) => (&asked.session, &asked.agent_id, Event::NeedsYou),
+        _ => return true,
+    };
+    let Some(member) = directory.by_id(agent_id) else {
+        return false;
+    };
+    let record = &member.record;
+    if record.session != *session
+        || record.is_quiet()
+        || record.is_helper()
+        || !crate::notify_settings::alerts(directory, event, record)
+    {
+        return false;
+    }
+    if let Job::Request(asked) = job {
+        if record.bound() && asked.body_loc.is_none() {
+            return false;
+        }
+        return member
+            .agent
+            .view()
+            .books
+            .artifacts
+            .of_decision(&asked.decision_id)
+            .and_then(|a| a.decision.as_ref())
+            .is_some_and(|d| waits((&d.status, d.revision, d.expires_at), asked.revision, now));
+    }
+    if let Job::Turn(done, _) = job
+        && record.bound()
+        && !done
+            .body_loc
+            .as_ref()
+            .is_some_and(|loc| loc.key == "notify.body.answered" || loc.key == WITHHELD_FAILURE)
+    {
+        return false;
+    }
+    record.active_snoozed_until(now).is_none()
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Targets<'a> {
-    Apple,
+    Apple(&'a mpsc::Sender<Dispatch>, Option<&'a retry::Ticket>),
     Android(&'a [(String, String)]),
     Live(&'a [String]),
 }
@@ -226,14 +285,16 @@ pub(super) enum Targets<'a> {
 pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted {
     let (mode, key) = works.direct.alert_settings();
     let relay = works.relay.as_deref();
-    let mut routes = Routes::new(
-        &mode,
-        relay.is_some(),
-        relay.is_some_and(Relay::has_credential),
-        key.is_some(),
-    );
-    let android = !matches!(targets, Targets::Apple) && works.android.configured();
-    if !routes.enabled() && !android {
+    let routes = || {
+        Routes::new(
+            &mode,
+            relay.is_some(),
+            relay.is_some_and(Relay::has_credential),
+            key.is_some(),
+        )
+    };
+    let android = !matches!(targets, Targets::Apple(..)) && works.android.configured();
+    if !routes().enabled() && !android {
         return Counted::default();
     }
     let directory = works.fleet.directory();
@@ -319,8 +380,9 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         .active()
         .filter(|row| directory.can_receive(&row.principal))
         .filter(|row| match targets {
-            Targets::Apple => {
-                routes.enabled()
+            Targets::Apple(_, ticket) => {
+                routes().enabled()
+                    && ticket.is_none_or(|t| t.targets(row))
                     && row.provider != "fcm"
                     && (!matches!(job, Job::BadgeWake | Job::Read(_)) || row.platform == "ios")
             }
@@ -339,12 +401,26 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         return counted;
     }
     let (mut sent, mut failed, mut disabled) = (0, 0, 0);
-    for row in rows {
+    for original in rows {
         let current = works.fleet.directory();
-        if !current.can_receive(&row.principal)
-            || !current.push.current(&row.token, row.registration)
-        {
+        if !current.can_receive(&original.principal) {
             continue;
+        }
+        // A registration may change behind a slow send to a different phone.
+        // Use the current address for this pairing, never the new owner of
+        // its old token. A live ring has a separate frozen target list.
+        let Some(row) = current.push.active().find(|row| {
+            row.principal == original.principal
+                && row.provider == original.provider
+                && row.environment == original.environment
+                && row.platform == original.platform
+                && (row.token == original.token
+                    || (!original.principal.is_empty() && !matches!(targets, Targets::Live(_))))
+        }) else {
+            continue;
+        };
+        if !still_eligible(&current, job, works.clock.now_ms()) {
+            break;
         }
         if desk_can_suppress
             && works
@@ -376,6 +452,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             push_type: meta.push_type.as_str(),
             priority: meta.priority.as_str(),
         };
+        let mut retry_after = None;
         let delivery = if row.provider == "fcm" {
             let mut context = serde_json::json!({"agent_id":agent_id});
             if let Job::Turn(told, _) = job {
@@ -394,14 +471,20 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
                 grant_revoked: false,
             }
         } else {
-            routes.send(!row.push_grant.is_empty(), |path| match path {
+            routes().send(!row.push_grant.is_empty(), |path| match path {
                 Path::Grant => relay.map_or(Outcome::NoPath, |relay| {
-                    relay.to_grant(&row.push_grant, &push)
+                    relay
+                        .to_grant(&row.push_grant, &push)
+                        .alert(&mut retry_after)
                 }),
                 Path::Account => relay.map_or(Outcome::NoPath, |relay| {
-                    relay.to_token(&row.token, &row.environment, &push)
+                    relay
+                        .to_token(&row.token, &row.environment, &push)
+                        .alert(&mut retry_after)
                 }),
                 Path::Direct => key.as_ref().map_or(Outcome::NoPath, |key| {
+                    // A safe fallback supersedes the earlier relay failure.
+                    retry_after = None;
                     let request = clarp_kernel::direct_push::Push {
                         push_type: push.push_type,
                         payload: push.payload,
@@ -417,6 +500,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
                         Ok((200, _, _)) => Outcome::Sent,
                         Ok((status, reason, _)) => {
                             let reason = reason.as_str().unwrap_or("");
+                            retry_after = crate::relay::provider_retry(status, reason);
                             if status == 410
                                 || clarp_kernel::direct_push::GONE_FOR_GOOD.contains(&reason)
                             {
@@ -435,6 +519,12 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         };
         if delivery.grant_revoked {
             works.fleet.pushed(row, Pushed::GrantRevoked);
+        }
+        if let (Some(wait), Targets::Apple(jobs, prior)) = (retry_after, targets)
+            && retry::schedule(jobs, prior, works, job, row, wait)
+        {
+            eprintln!("clarp-host: push {name}: retry scheduled for one registration");
+            continue;
         }
         let shown = clarp_push::token_preview(&row.token);
         match delivery.outcome {
@@ -477,4 +567,3 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
     (counted.sent, counted.failed, counted.disabled) = (sent, failed, disabled);
     counted
 }
-

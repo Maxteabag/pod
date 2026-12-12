@@ -99,6 +99,15 @@ pub(super) enum Ask {
         session: String,
         answer: Answer<bool>,
     },
+    DeferDecision {
+        reminder: crate::pusher::Reminder,
+        order: crate::pusher::Order,
+        answer: Answer<()>,
+    },
+    TakeReminder {
+        key: String,
+        answer: Answer<Option<crate::pusher::Reminder>>,
+    },
     ChatNotice {
         event: serde_json::Value,
         push: Option<Box<crate::pusher::TurnDone>>,
@@ -308,6 +317,8 @@ impl Ask {
             Self::StoredAgent { .. } => "StoredAgent",
             Self::PastLedger { .. } => "PastLedger",
             Self::Remove { .. } => "Remove",
+            Self::DeferDecision { .. } => "DeferDecision",
+            Self::TakeReminder { .. } => "TakeReminder",
             Self::ChatNotice { .. } => "ChatNotice",
             Self::ChatRead { .. } => "ChatRead",
             Self::Select { .. } => "Select",

@@ -72,6 +72,13 @@ impl Reads {
         }
     }
 
+    /// A newer chat-wide read takes the place of a pending silent read.
+    /// A targeted card clear is independent of every other read.
+    pub fn superseded(&self, read: &Read) -> bool {
+        read.decision_id.is_empty()
+            && self.opened.get(&read.session).is_some_and(|order| *order > read.order)
+    }
+
     /// Returns `true` if `session` was opened/read at or after `order`.
     pub fn opened_since(&self, session: &str, order: Order) -> bool {
         self.opened
