@@ -66,32 +66,6 @@ pub(super) struct MessageContext {
 }
 
 #[derive(Clone)]
-struct CachedPdfPage {
-    number: i32,
-    image: slint::Image,
-    width: f32,
-    height: f32,
-}
-
-#[derive(Clone)]
-enum PdfCacheEntry {
-    Loading,
-    Rendering {
-        cached_path: Option<PathBuf>,
-    },
-    Ready {
-        pages: Vec<CachedPdfPage>,
-        total_pages: i32,
-        truncated: bool,
-        cached_path: Option<PathBuf>,
-    },
-    Failed {
-        error: String,
-        cached_path: Option<PathBuf>,
-    },
-}
-
-#[derive(Clone)]
 struct RenderedPdfPage {
     number: i32,
     pixels: slint::SharedPixelBuffer<slint::Rgba8Pixel>,
@@ -103,15 +77,6 @@ struct RenderedPdf {
     pages: Vec<RenderedPdfPage>,
     total_pages: i32,
     truncated: bool,
-    cached_path: Option<PathBuf>,
-}
-
-#[derive(Clone)]
-struct PendingInlineFetch {
-    artifact_id: String,
-    purpose: &'static str,
-    file_name: String,
-    cache_key: String,
 }
 
 thread_local! {
@@ -144,14 +109,6 @@ thread_local! {
     /// `Change::Conversation` ticks skip rebuilding `PanelArtifactItem`s and
     /// re-parsing RFC3339 timestamps when nothing in the list changed.
     static LIST_FINGERPRINT: RefCell<String> = const { RefCell::new(String::new()) };
-    /// In-memory cache of rasterized PDFs keyed by `artifact_id + url` (bounded LRU).
-    static PDF_CACHE: RefCell<crate::model_sync::LruCache<String, PdfCacheEntry>> =
-        RefCell::new(crate::model_sync::LruCache::new(8));
-    /// In-memory cache of decoded image file artifacts keyed by `artifact_id + url` (bounded LRU).
-    static IMAGE_FILE_CACHE: RefCell<crate::model_sync::LruCache<String, slint::Image>> =
-        RefCell::new(crate::model_sync::LruCache::new(24));
-    /// In-flight inline fetches for PDFs and image files (`purpose` is `"panel-pdf"` or `"panel-image"`).
-    static PENDING_INLINE_FETCHES: RefCell<Vec<PendingInlineFetch>> = const { RefCell::new(Vec::new()) };
     /// A bridge update holds a snapshot without cloning document bodies or
     /// keeping a RefCell borrow across potentially reentrant model updates.
     static CANVAS_REVISIONS: RefCell<HashMap<String, Rc<Vec<CanvasRevision>>>> = RefCell::new(HashMap::new());
@@ -170,28 +127,9 @@ pub fn is_open(window: &AppWindow) -> bool {
     window.global::<ArtifactPanelBridge>().get_open()
 }
 
-/// Drops cached rasterized PDFs and decoded artifact images when the window is
-/// hidden or occluded (preserving the currently displayed artifact if open and
-/// any in-flight PDF load/render).
+/// Keep only the current inline preview when the window is hidden or occluded.
 pub(crate) fn trim_caches(window: &AppWindow) {
-    let keep_prefix = if is_open(window) {
-        CURRENT_ID.with(|id| {
-            let id = id.borrow();
-            (!id.is_empty()).then(|| format!("{id}\0"))
-        })
-    } else {
-        None
-    };
-    PDF_CACHE.with(|cache| {
-        cache.borrow_mut().retain(|k, entry| {
-            matches!(entry, PdfCacheEntry::Loading | PdfCacheEntry::Rendering { .. })
-                || keep_prefix.as_deref().is_some_and(|prefix| k.starts_with(prefix))
-        });
-    });
-    IMAGE_FILE_CACHE.with(|cache| match keep_prefix.as_deref() {
-        Some(prefix) => cache.borrow_mut().retain(|k, _| k.starts_with(prefix)),
-        None => cache.borrow_mut().clear(),
-    });
+    pdf::trim_caches(is_open(window));
 }
 
 pub fn is_fullscreen(window: &AppWindow) -> bool {
@@ -420,6 +358,7 @@ pub(super) fn schedule_bounds_settle() {
 }
 
 pub(super) fn clear_pdf_bridge(bridge: &ArtifactPanelBridge<'_>) {
+    pdf::retire();
     crate::model_sync::clear_model_rc(&bridge.get_pdf_pages(), |m| bridge.set_pdf_pages(m));
     if bridge.get_pdf_page_count() != 0 {
         bridge.set_pdf_page_count(0);

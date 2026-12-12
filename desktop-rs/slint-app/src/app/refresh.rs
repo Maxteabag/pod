@@ -368,6 +368,11 @@ impl App {
         }
         whole.lap("switcher");
         self.voice(changes);
+        if changes.iter().any(|c| matches!(c, Change::Endpoint | Change::Hosts | Change::Publications))
+            && !changes.contains(&Change::Updates)
+        {
+            artifact_panel::settle_inline_fetches(self, &window);
+        }
         if plan.settings_page {
             settings_view::show(self, &window);
         }
