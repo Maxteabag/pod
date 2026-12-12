@@ -40,7 +40,7 @@ pub use downloads::settle_downloads;
 pub(crate) use downloads::{open_artifact_externally, settle_files};
 pub use navigation::{
     COORDINATION_PREFIX, activate, card_rect, has_cards, image_key,
-    image_view_moved, leave, nudge, on_screen, open_image, receipt_linked, seeking,
+    image_view_moved, leave, nudge, on_screen, receipt_linked, seeking,
     selected, selected_hints, show_decision, show_work, step, stop, take_return, tile, toggle_live,
 };
 #[cfg(feature = "e2e")]
