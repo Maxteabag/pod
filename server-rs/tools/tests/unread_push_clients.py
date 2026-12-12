@@ -70,59 +70,106 @@ def stress(host, keys, relay, target, sessions, rounds, seed):
          accepted=relay.check_unique(), devices=len(replicas))
 
 
-def paired_engine(binary, host, relay, target, keys):
-    """Run the production desktop Engine beside two simulated paired clients."""
+class PairedProcess:
+    """Give a native peer only the disposable pairing via stdin. Log stage names only."""
+    def __init__(self, stack, home, label, command):
+        self.label = label
+        self.process = subprocess.Popen(
+            command, env={"PATH": "/usr/bin:/bin", "HOME": home}, cwd=home, bufsize=0,
+            stdout=subprocess.PIPE, stdin=subprocess.PIPE, stderr=subprocess.STDOUT)
+        stack.callback(self.process.wait, timeout=10)
+        stack.callback(self.process.kill)
+        self.output = stack.enter_context(selectors.DefaultSelector())
+        self.output.register(self.process.stdout, selectors.EVENT_READ)
+
+    def receive(self, stage, *messages):
+        for message in messages:
+            wire = message if isinstance(message, str) else json.dumps(message)
+            self.process.stdin.write((wire + "\n").encode())
+        deadline = time.monotonic() + 60
+        seen = b""
+        while True:
+            require(self.output.select(deadline-time.monotonic()), f"{self.label} timeout at {stage}")
+            piece = self.process.stdout.read(4096)
+            if not piece:
+                reason = re.findall(rb"timed out waiting for: [^\n]+|LAB_MOBILE [a-zA-Z0-9-]+", seen)
+                raise AssertionError(f"{self.label} stopped at {stage} {reason[-1:]}")
+            seen += piece
+            if f"LAB_{self.label} {stage}\n".encode() in seen:
+                return
+
+    def finished(self):
+        check(self.process.wait(timeout=20), 0, self.label + " peer")
+
+
+def paired_engine(binary, host, relay, target, keys, mobile=None):
+    """Real desktop Engine, optional portable mobile core and a paired tablet."""
     tablet = Client(host.port, keys[2])
     phone = Client(host.port, keys[1])
-    session = host.request("/agents", {"backend": "scripted", "name": "Cedar"})["session"]
-    with contextlib.closing(Stream(tablet)) as stream:
-        initial = tablet.notice(stream, session, "before-engine")
-        relay.accepted_for(target, "notification_id", initial["notification_id"])
-        with tempfile.TemporaryDirectory() as home, contextlib.ExitStack() as stack:
-            process = subprocess.Popen(
-                [binary, "--ignored", "--exact", "paired_desktop_against_fixture",
-                 "--nocapture", "--test-threads=1"],
-                env={"PATH": "/usr/bin:/bin", "HOME": home}, cwd=home, bufsize=0,
-                stdout=subprocess.PIPE, stdin=subprocess.PIPE, stderr=subprocess.STDOUT)
-            stack.callback(process.wait, timeout=10)
-            stack.callback(process.kill)
-            output = stack.enter_context(selectors.DefaultSelector())
-            output.register(process.stdout, selectors.EVENT_READ)
+    with contextlib.ExitStack() as stack:
+        folder = stack.enter_context(tempfile.TemporaryDirectory())
+        session = host.request("/agents", {"backend": "scripted", "name": "Cedar", "cwd": folder})["session"]
+        stream = stack.enter_context(contextlib.closing(Stream(tablet)))
 
-            def receive(stage, msg):
-                process.stdin.write((msg + "\n").encode())
-                deadline = time.monotonic() + 60
-                seen = b""
-                while True:
-                    require(output.select(deadline-time.monotonic()), f"desktop timeout at {stage}")
-                    piece = process.stdout.read(4096)
-                    if not piece:
-                        reason = re.findall(rb"timed out waiting for: [^\n]+", seen)
-                        raise AssertionError(f"desktop stopped at {stage} {reason[:1]}")
-                    seen += piece
-                    if f"LAB_DESKTOP {stage}\n".encode() in seen:
-                        break
+        def reply(key):
+            notice = tablet.notice(stream, session, key)
+            return relay.accepted_for(target, "notification_id", notice["notification_id"])
 
-            receive("snapshot", json.dumps([host.port, keys[0], session]))
-            assert_cursor(phone.row(session), 1, 0)
-            receive("loaded", "open")
-            assert_cursor(phone.row(session), 1, 0)
-            receive("opened", "show")
-            assert_cursor(phone.row(session), 1, 1)
-            later = tablet.notice(stream, session, "during-engine")
-            receive("scrolled-up", later["source_message_id"])
-            assert_cursor(phone.row(session), 2, 1)
-            receive("read", "follow")
-            assert_cursor(phone.row(session), 2, 2)
-            check(process.wait(timeout=20), 0, "desktop engine test")
-        events = [e for e in stream.events if e.get("session") == session]
-        read = stream.wait(lambda e: e["type"] == "chat-read" and e["session"] == session
-                           and e.get("chat_cursor") == {"latest": 2, "read_through": 2},
-                           "automatic desktop read")
-        silent = relay.accepted_read(target, read)
-        assert_cursor(silent, 2, 2)
+        def read(latest):
+            event = stream.wait(lambda e: e["type"] == "chat-read" and e["session"] == session
+                                and e.get("chat_cursor") == {"latest": latest, "read_through": latest},
+                                "automatic read")
+            clear = relay.accepted_read(target, event)
+            assert_cursor(clear, latest, latest)
+            return clear
+
+        first = reply("before-engine")
+        home = stack.enter_context(tempfile.TemporaryDirectory())
+        desktop = PairedProcess(stack, home, "DESKTOP", [
+            binary, "--ignored", "--exact", "paired_desktop_against_fixture",
+            "--nocapture", "--test-threads=1"])
+        desktop.receive("snapshot", [host.port, keys[0], session])
+        assert_cursor(phone.row(session), 1, 0)
+        if mobile:
+            sandbox = stack.enter_context(tempfile.TemporaryDirectory())
+            swift = PairedProcess(stack, sandbox, "MOBILE", [mobile])
+            swift.receive("unread", {"port": host.port, "token": keys[1], "session": session}, first)
+            assert_cursor(tablet.row(session), 1, 0)
+        desktop.receive("loaded", "open")
+        assert_cursor(phone.row(session), 1, 0)
+        desktop.receive("opened", "show")
+        assert_cursor(phone.row(session), 1, 1)
+        if mobile:
+            swift.receive("cleared", read(1))
+        later = reply("during-engine")
+        desktop.receive("scrolled-up", later["message_id"])
+        assert_cursor(phone.row(session), 2, 1)
+        if mobile:
+            swift.receive("conflict", later)
+            assert_cursor(tablet.row(session), 2, 1)
+        desktop.receive("read", "follow")
+        assert_cursor(phone.row(session), 2, 2)
+        desktop.finished()
+        cleared = read(2)
         emit("paired-desktop", snapshot=1, after_open=0, scrolled_up=1, at_bottom=0,
-             alerts=sum(e["type"] == "user-notification" for e in events))
+             alerts=sum(e["type"] == "user-notification" and e.get("session") == session for e in stream.events))
+        if mobile:
+            swift.receive("converged", cleared)
+            swift.receive("opened", reply("mobile-tail"))
+            read(3)
+            # Removing the fixture's empty working directory produces a
+            # real launch failure without launching any external provider.
+            Path(folder).rmdir()
+            swift.receive("marked", reply("failure"))
+            read(4)
+            host.request("/agents/" + session, method="DELETE")
+            replacement = host.request("/agents", {"backend": "scripted", "name": "Cedar"})["session"]
+            check(replacement, session, "same name on replacement")
+            swift.receive("replaced", reply("replacement"))
+            swift.finished()
+            assert_cursor(tablet.row(session), 1, 0)
+            emit("paired-mobile", host_http=True, app_core=True, draft_rejected=True, stale_conflicts=2,
+                 desktop_clears=2, guarded_mobile_reads=1, marked_failure=1, replacement_unread=1)
 
 
 def exercise_coordination(host, stream, relay, phone, root, sender):
