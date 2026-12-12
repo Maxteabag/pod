@@ -2,7 +2,7 @@
 //! Wait for provider speech evidence. Neither an arbitrary gap nor a guard
 //! timeout is authority to create a new conversation item.
 
-use super::{HashSet, Speech, Value, limits, nonempty};
+use super::{HashMap, HashSet, Speech, Value, limits, nonempty};
 
 const SAMPLES_PER_MS: u64 = 24;
 const MIN_SAMPLES: u64 = 100 * SAMPLES_PER_MS;
@@ -30,13 +30,6 @@ enum Buffer {
     AfterClear,
 }
 
-// A clear can cross the automatic receipt for a Done already on the wire.
-// Keep only the correlation, never any audio or authority to start a turn.
-struct RetiredDone {
-    event: String,
-    item: String,
-}
-
 #[derive(Default)]
 pub(super) struct Boundary {
     // Absolute PCM16 positions on this socket. Retiring an item (or
@@ -47,34 +40,42 @@ pub(super) struct Boundary {
     buffer: Buffer,
     ended: bool,
     sequence: u64,
-    retired: Option<RetiredDone>,
+    // Onset -> Done event. Each key is already in the socket's bounded
+    // seen_items set. A later clear or commit cannot settle an older Done.
+    retired: HashMap<String, String>,
+    // Matching retired receipts may cross the current acknowledgement in
+    // either order. Each excuses only its own empty-buffer error, once.
+    crossed: HashSet<String>,
     acknowledged: Option<String>,
     clears: usize,
     clear_ids: HashSet<String>,
 }
 
 impl Boundary {
+    fn replace_buffer(&mut self, next: Buffer, speech: &Speech) {
+        // Another onset can replace the buffer even before a hold arrives.
+        // Keep the correlation, never the audio or authority to start a turn.
+        let previous = std::mem::replace(&mut self.buffer, next);
+        if let (Buffer::Manual(event), Speech::Listening(item)) = (previous, speech) {
+            self.retired.insert(item.clone(), event);
+        }
+    }
+
     pub(super) fn discard(&mut self, speech: &Speech) -> bool {
         if self.clears >= limits::OUTSTANDING {
             return false;
         }
         self.clears += 1;
-        let previous = std::mem::replace(&mut self.buffer, Buffer::AfterClear);
-        if let (Buffer::Manual(event), Speech::Listening(item)) = (previous, speech) {
-            self.retired = Some(RetiredDone {
-                event,
-                item: item.clone(),
-            });
-        }
+        self.replace_buffer(Buffer::AfterClear, speech);
         self.seal();
         true
     }
 
     pub(super) fn retired_commit(&mut self, item: &str) -> bool {
-        let Some(done) = self.retired.take_if(|done| done.item == item) else {
+        let Some(event) = self.retired.remove(item) else {
             return false;
         };
-        self.acknowledged = Some(done.event);
+        self.crossed.insert(event);
         true
     }
 
@@ -134,7 +135,7 @@ impl Boundary {
         (samples <= self.sent).then_some(samples)
     }
 
-    pub(super) fn started(&mut self, event: &Value) -> bool {
+    pub(super) fn started(&mut self, event: &Value, previous: &Speech) -> bool {
         // A second start without a stop cannot borrow the first buffer.
         // Prefix padding can move a start back, never reopen sealed PCM.
         if matches!(self.buffer, Buffer::Speaking { .. }) {
@@ -151,7 +152,7 @@ impl Boundary {
                 self.sent
             }),
         };
-        self.buffer = Buffer::Speaking { start };
+        self.replace_buffer(Buffer::Speaking { start }, previous);
         std::mem::take(&mut self.ended)
     }
 
@@ -172,12 +173,13 @@ impl Boundary {
         self.ended = false;
     }
 
-    pub(super) fn unannounced_tail(&self) -> bool {
-        matches!(self.buffer, Buffer::AfterManual | Buffer::AfterClear)
-    }
-
-    pub(super) fn pending(&self) -> bool {
-        matches!(self.buffer, Buffer::Manual(_))
+    pub(super) fn accepts_new_id(&self) -> bool {
+        // A successful commit names no client event. A new ID could be
+        // reassigned from any unresolved Done, even after a clear receipt.
+        // A matching old VAD receipt alone need not cover the manual tail.
+        self.retired.is_empty()
+            && self.crossed.is_empty()
+            && matches!(self.buffer, Buffer::Quiet | Buffer::Manual(_))
     }
 
     pub(super) fn finish(&mut self) -> End {
@@ -202,8 +204,6 @@ impl Boundary {
     pub(super) fn committed(&mut self) {
         match std::mem::take(&mut self.buffer) {
             Buffer::Manual(id) => {
-                // A newer manual receipt ends the previous exception.
-                self.retired = None;
                 self.acknowledged = Some(id);
                 self.buffer = Buffer::AfterManual;
             }
@@ -215,15 +215,13 @@ impl Boundary {
     pub(super) fn redundant(&mut self, error: &Value) -> bool {
         // An automatic commit can cross Done on the wire. Only ignore an
         // empty-buffer error for the specific already acknowledged request.
-        if error["code"] == "input_audio_buffer_commit_empty"
-            && self
-                .acknowledged
-                .as_deref()
-                .is_some_and(|id| error["event_id"] == id)
-        {
-            self.acknowledged = None;
-            return true;
-        }
-        false
+        error["code"] == "input_audio_buffer_commit_empty"
+            && error["event_id"].as_str().is_some_and(|id| {
+                self.crossed.remove(id)
+                    || self
+                        .acknowledged
+                        .take_if(|event| event.as_str() == id)
+                        .is_some()
+            })
     }
 }

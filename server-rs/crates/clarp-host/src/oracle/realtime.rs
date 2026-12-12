@@ -27,7 +27,8 @@ pub(super) struct Session {
     provider: Provider,
     opened: Instant,
     waits: HashMap<realtime::ProviderWait, Deadline>,
-    input: Option<String>,
+    // Last published input sequence and whether its item is still bound.
+    input: (usize, bool),
 }
 
 fn convert_effects(effects: Vec<ElevenEffect>) -> Vec<Effect> {
@@ -47,7 +48,7 @@ impl Session {
             provider: Provider::ElevenLabs(ElevenSession::new(model.into(), voice.into(), direct)),
             opened: Instant::now(),
             waits: HashMap::new(),
-            input: None,
+            input: (0, false),
         }
     }
 
@@ -60,7 +61,7 @@ impl Session {
             ),
             opened: Instant::now(),
             waits: HashMap::new(),
-            input: None,
+            input: (0, false),
         }
     }
 
@@ -71,10 +72,12 @@ impl Session {
         }
     }
 
+    /// Recheck after draining input behind a cue. A new onset can block
+    /// delivery without changing the transcript revision.
     pub(super) fn ready_for_readouts(&self) -> bool {
         match &self.provider {
             Provider::ElevenLabs(_) => true,
-            Provider::OpenAI(session) => session.ready() && !self.expired(),
+            Provider::OpenAI(session) => session.ready() && !session.listening() && !self.expired(),
         }
     }
 
@@ -176,11 +179,12 @@ impl Session {
             return effects;
         };
         let item = session.input_item();
-        // Local suspension and interruption revoke input as soon as the
-        // adapter consumes them, even if no provider event follows.
-        // Publish the cut before any new words or delegation.
-        if self.input.as_deref() != item {
-            self.input = item.map(str::to_owned);
+        // The first onset cuts a queued read even when both item IDs are
+        // null. Local suspension can revoke a binding without another onset.
+        // Publish either cut before any new words or delegation.
+        let input = (session.input_sequence(), item.is_some());
+        if self.input != input {
+            self.input = input;
             effects.insert(
                 0,
                 Effect::Event(serde_json::json!({
@@ -285,6 +289,10 @@ mod tests {
         assert!(!open.ready_for_readouts());
     }
 
+    fn onset(item: &str) -> Value {
+        json!({"type":"input_audio_buffer.speech_started","item_id":item})
+    }
+
     fn commit(item: &str) -> Value {
         json!({"type":"input_audio_buffer.committed","item_id":item})
     }
@@ -296,6 +304,93 @@ mod tests {
 
     fn created(id: &str) -> Value {
         json!({"type":"response.created","response":{"id":id,"status":"in_progress"}})
+    }
+
+    #[test]
+    fn the_first_onset_emits_a_cut_and_blocks_readouts_without_a_committed_item() {
+        let cut = json!({"type":"oracle_v2.realtime_input","item_id":null});
+        for direct in [false, true] {
+            let mut s = ready(direct);
+            s.send(&json!({"type":"session.input_audio.append","audio":"6APo".repeat(1600)}));
+            let cue = s.opened + Duration::from_millis(4_501);
+            assert!(s.ready_for_readouts());
+            let start = onset("first");
+            assert!(matches!(&s.receive_at(&start, cue)[..], [Effect::Event(e)] if e == &cut));
+            assert!(!s.ready_for_readouts());
+            assert_eq!(s.deadline(), None);
+            assert!(s.receive_at(&start, cue).is_empty());
+            assert!(s.receive_at(&heard("first", "Premature."), cue).is_empty());
+            let stop = json!({"type":"input_audio_buffer.speech_stopped","item_id":"first",
+                "audio_end_ms":100});
+            assert!(s.receive_at(&stop, cue).is_empty());
+            assert!(!s.ready_for_readouts());
+            assert_eq!(s.deadline(), Some(cue + PROVIDER_WAIT));
+            let bound = s.receive_at(&commit("first"), cue);
+            assert!(matches!(&bound[..], [Effect::Event(e), ..]
+                if e["type"] == "oracle_v2.realtime_input" && e["item_id"] == "first"));
+            assert!(s.ready_for_readouts());
+            assert!(s.receive_at(&start, cue).is_empty());
+            assert!(s.ready_for_readouts());
+        }
+    }
+
+    #[test]
+    fn only_new_accepted_onsets_cut_readouts_during_rollback_and_overlap() {
+        let mut s = ready(true);
+        s.send(&json!({"type":"oracle_v2.suspend_input"}));
+        s.send(&json!({"type":"session.input_audio.append","audio":"6APo".repeat(1600)}));
+        assert!(s.receive(&onset("fenced")).is_empty());
+        s.receive(&json!({"type":"input_audio_buffer.cleared","event_id":"clear"}));
+        assert!(s.receive(&onset("fenced")).is_empty());
+        assert!(s.ready_for_readouts());
+        for item in ["a", "b"] {
+            assert!(matches!(&s.receive(&onset(item))[..], [Effect::Event(e)]
+                if e["type"] == "oracle_v2.realtime_input" && e["item_id"].is_null()));
+            assert!(s.receive(&onset(item)).is_empty());
+            assert!(!s.ready_for_readouts());
+        }
+        s.hook(Hook::LocalInterrupt);
+        assert!(!s.ready_for_readouts());
+        s.send(&json!({"type":"oracle_v2.suspend_input"}));
+        s.receive(&json!({"type":"input_audio_buffer.cleared","event_id":"next"}));
+        assert!(s.ready_for_readouts());
+    }
+
+    #[test]
+    fn done_before_onset_binds_only_the_confirmed_manual_id() {
+        let mut s = ready(true);
+        s.send(&json!({"type":"session.input_audio.append","audio":"6APo".repeat(1600)}));
+        assert!(s.send(&json!({"type":"oracle_v2.input_ended"})).is_empty());
+        assert!(
+            matches!(&s.receive(&onset("vad"))[..], [Effect::Event(cut), Effect::Send(done)]
+            if cut["type"] == "oracle_v2.realtime_input" && cut["item_id"].is_null()
+                && done["type"] == "input_audio_buffer.commit")
+        );
+        assert!(!s.ready_for_readouts());
+        assert!(
+            matches!(&s.receive(&commit("assigned"))[..], [Effect::Event(e)]
+            if e["type"] == "oracle_v2.realtime_input" && e["item_id"] == "assigned")
+        );
+        assert!(s.receive(&heard("vad", "Discard.")).is_empty());
+        assert!(matches!(&s.receive(&heard("assigned", "Keep."))[..],
+            [Effect::Event(words), Effect::Event(request)]
+            if words["source_item"] == "assigned" && request["source_item"] == "assigned"
+                && request["delegation"]["id"] == "realtime-assigned"));
+    }
+
+    #[test]
+    fn elevenlabs_keeps_its_own_listening_and_transcript_rules() {
+        let mut s = Session::eleven("model", "voice", true);
+        s.send(&json!({"type":"session.start","session":{}}));
+        s.receive(&json!({"type":"session.updated","session":{"model":"model"}}));
+        assert!(s.receive(&onset("a")).is_empty());
+        assert!(s.ready_for_readouts());
+        assert_eq!(s.deadline(), None);
+        assert!(s.receive(&commit("a")).is_empty());
+        assert!(matches!(&s.receive(&heard("a", "Keep."))[..],
+            [Effect::Event(words), Effect::Event(request)]
+            if words.get("source_item").is_none() && request.get("source_item").is_none()
+                && request["delegation"]["id"] == "eleven-a"));
     }
 
     // Move the existing waits back without sleeping or moving the socket clock.
@@ -519,6 +614,66 @@ mod tests {
         assert_eq!(s.deadline(), Some(admitted + PROVIDER_WAIT));
     }
 
+    fn press(s: &mut Session, item: &str, expected: &str) {
+        s.send(&json!({"type":"session.input_audio.append","audio":"6APo".repeat(1600)}));
+        s.receive(&onset(item));
+        assert!(
+            matches!(&s.send(&json!({"type":"oracle_v2.input_ended"}))[..],
+            [Effect::Send(v)] if v["type"] == "input_audio_buffer.commit"
+                && v["event_id"] == expected)
+        );
+    }
+
+    #[test]
+    fn a_retired_done_and_the_listening_gate_belong_only_to_their_socket() {
+        let mut held = ready(true);
+        let mut other = ready(true);
+        press(&mut held, "a", "oracle-done-1");
+        press(&mut other, "a", "oracle-done-1");
+        held.send(&json!({"type":"oracle_v2.suspend_input"}));
+        held.receive(&json!({"type":"input_audio_buffer.cleared","event_id":"clear"}));
+        press(&mut held, "b", "oracle-done-2");
+        let assigned = commit("assigned");
+        let words = heard("assigned", "Keep it.");
+        assert!(held.receive(&assigned).is_empty());
+        assert!(matches!(&other.receive(&assigned)[..], [Effect::Event(e)]
+            if e["type"] == "oracle_v2.realtime_input" && e["item_id"] == "assigned"));
+        assert!(held.receive(&words).is_empty());
+        assert!(!held.ready_for_readouts());
+        assert!(other.ready_for_readouts());
+        assert!(
+            matches!(&other.receive(&words)[..], [_, Effect::Event(request)]
+            if request["source_item"] == "assigned"
+                && request["delegation"]["id"] == "realtime-assigned")
+        );
+    }
+
+    #[test]
+    fn reassigned_receipts_after_rollback_cannot_move_the_commit_deadline() {
+        let mut s = ready(true);
+        press(&mut s, "a", "oracle-done-1");
+        s.send(&json!({"type":"oracle_v2.suspend_input"}));
+        s.receive(&json!({"type":"input_audio_buffer.cleared","event_id":"clear"}));
+        press(&mut s, "b", "oracle-done-2");
+        let Some(due) = s.deadline() else {
+            panic!("missing commit deadline")
+        };
+        for event in [
+            commit("assigned-a"),
+            commit("assigned-b"),
+            heard("assigned-a", "Discard."),
+            heard("assigned-b", "Keep."),
+        ] {
+            assert!(
+                s.receive_at(&event, due - Duration::from_millis(1))
+                    .is_empty()
+            );
+            assert_eq!(s.deadline(), Some(due));
+        }
+        let effects = s.receive_at(&commit("b"), due);
+        assert_timeout(&s, &effects, false);
+    }
+
     #[test]
     fn words_exactly_at_the_deadline_cannot_release_a_waiting_function() {
         let mut s = ready(false);
@@ -539,9 +694,19 @@ mod tests {
 
     #[test]
     fn a_question_needs_audio_the_conversation_would_forward() {
+        let failed = json!({"type":"conversation.item.input_audio_transcription.failed",
+            "item_id":"a","error":{"message":"private"}});
+        for failure in [heard("a", ""), failed] {
+            for status in ["completed", "incomplete"] {
+                retry_after_silence(&failure, status);
+            }
+        }
+    }
+
+    fn retry_after_silence(failure: &Value, status: &str) {
         let mut s = ready(true);
         s.receive(&commit("a"));
-        let prompt = s.receive(&heard("a", ""));
+        let prompt = s.receive(failure);
         let [Effect::Send(first)] = &prompt[..] else {
             panic!("expected a tool-free question")
         };
@@ -551,9 +716,9 @@ mod tests {
                 "type":"response.output_audio.delta","response_id":id,"delta":delta
             })
         };
-        let complete = |id: &str| {
+        let terminal = |id: &str, status: &str| {
             json!({
-                "type":"response.done","response":{"id":id,"status":"completed","output":[]}
+                "type":"response.done","response":{"id":id,"status":status,"output":[]}
             })
         };
         let silence = clarp_kernel::python::b64encode(&[0; 1920]);
@@ -561,7 +726,7 @@ mod tests {
             assert!(s.receive(&frame("question", delta)).is_empty());
         }
         assert!(
-            matches!(&s.receive(&complete("question"))[..], [Effect::Send(retry)]
+            matches!(&s.receive(&terminal("question", status))[..], [Effect::Send(retry)]
             if retry == first && retry["response"]["tool_choice"] == "none")
         );
         assert!(s.deadline().is_some());
@@ -573,7 +738,7 @@ mod tests {
             if e["type"] == "session.output_audio.delta" && e["delta"] == speech)
         );
         assert!(
-            matches!(&s.receive(&complete("retry"))[..], [Effect::Event(e)]
+            matches!(&s.receive(&terminal("retry", "completed"))[..], [Effect::Event(e)]
             if e["type"] == "oracle_v2.realtime_audio_complete")
         );
         s.receive(&commit("fresh"));

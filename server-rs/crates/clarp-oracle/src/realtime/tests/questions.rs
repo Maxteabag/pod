@@ -117,34 +117,50 @@ fn failure_before_the_first_routed_answer_is_created_already_guards_the_next_ite
 #[test]
 fn a_silent_question_retries_once_without_releasing_tools_or_replaying_an_old_response() {
     for direct in [false, true] {
-        for speaks in [true, false] {
+        for (first, second, speaks) in [
+            ("completed", "completed", true),
+            ("completed", "completed", false),
+            ("completed", "incomplete", false),
+            ("incomplete", "completed", true),
+            ("incomplete", "completed", false),
+            ("incomplete", "incomplete", false),
+        ] {
             let mut s = awaiting_repeat(direct, &failed("a"));
+            let original = s.provider_waits().collect::<Vec<_>>();
+            assert_eq!(original.len(), 1);
             s.receive(&response("first"), 500);
             assert!(s.receive(&audio("foreign"), 510).is_empty());
             assert_eq!(s.receive(&output_words("first"), 520).len(), 1);
             let terminal = done(
                 "first",
-                "completed",
+                first,
                 json!([call("forbidden"),
                 {"type":"message","content":[{"type":"output_audio","transcript":"Repeat?"}]}]),
             );
-            assert_eq!(
-                s.receive(&terminal, 530),
-                [
-                    tool_output("forbidden", "Clarp refused this function call."),
-                    repeat("a")
-                ]
-            );
-            assert!(s.awaiting_provider());
+            let retry = s.receive(&terminal, 530);
+            if first == "incomplete" {
+                assert_eq!(retry, [repeat("a")]);
+            } else {
+                assert_eq!(
+                    retry,
+                    [
+                        tool_output("forbidden", "Clarp refused this function call."),
+                        repeat("a")
+                    ]
+                );
+            }
+            let pending = s.provider_waits().collect::<Vec<_>>();
+            assert_eq!(pending.len(), 1);
+            assert_ne!(pending, original);
             for replay in [response("first"), audio("first"), terminal] {
                 assert!(s.receive(&replay, 540).is_empty());
             }
-            assert!(s.awaiting_provider());
+            assert_eq!(s.provider_waits().collect::<Vec<_>>(), pending);
             let mut created = response("retry");
             created["response"]["metadata"] = json!({"oracle_item_id":"a"});
             assert!(s.receive(&created, 600).is_empty());
             assert!(!s.awaiting_provider());
-            let finished = done("retry", "completed", json!([]));
+            let finished = done("retry", second, json!([]));
             if speaks {
                 s.receive(&audio("retry"), 700);
                 assert_eq!(s.receive(&finished, 1800), [audio_complete()]);
@@ -157,6 +173,24 @@ fn a_silent_question_retries_once_without_releasing_tools_or_replaying_an_old_re
                 assert!(s.receive(&commit("b"), 1850).is_empty());
             }
         }
+    }
+}
+
+#[test]
+fn an_incomplete_question_with_audio_is_neither_repeated_nor_settled() {
+    for direct in [false, true] {
+        let mut s = awaiting_repeat(direct, &failed("a"));
+        s.receive(&response("partial"), 500);
+        assert_eq!(s.receive(&audio("partial"), 510).len(), 1);
+        let terminal = done("partial", "incomplete", json!([call("forbidden")]));
+        assert!(s.receive(&terminal, 520).is_empty());
+        assert_eq!(s.receive(&speech("b"), 600), [interrupted()]);
+        let mut effects = s.receive(&commit("b"), 800);
+        let tail = heard("b", "archive it");
+        effects.extend(s.receive(&tail, 820));
+        assert_eq!(effects.len(), 2);
+        assert!(effects.contains(&transcript("input", &tail, "archive it", 820)));
+        assert!(effects.contains(&clarify("b")));
     }
 }
 

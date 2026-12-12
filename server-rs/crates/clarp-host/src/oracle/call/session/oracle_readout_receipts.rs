@@ -378,3 +378,42 @@ fn a_correction_blocked_behind_the_cue_can_still_cancel_the_read_but_not_its_fin
         assert_eq!(saved["results_sent"] == json!(["unread"]), input == "usage");
     }
 }
+
+#[test]
+fn first_realtime_onset_and_commit_in_one_drain_revoke_an_unwritten_automatic_result() {
+    for commit_during_drain in [false, true] {
+        let mut machine = open(&json!({"call_active_ms":0,"call_work":["unread"]}), 0);
+        machine.use_openai_realtime();
+        let output = tick(&mut machine, 4_600).pop().unwrap();
+        let revision = machine.revision();
+        let write = machine.next_readout().unwrap().clone();
+        let deferred = DeferredReadout::new(&machine, write.clone(), output, std::iter::empty());
+        let mut said = Said::default();
+        machine.voice(
+            &json!({"type":"oracle_v2.realtime_input","item_id":null}),
+            &mut said,
+            at(4_610),
+        );
+        if commit_during_drain {
+            machine.voice(
+                &json!({"type":"oracle_v2.realtime_input","item_id":"new"}),
+                &mut said,
+                at(4_620),
+            );
+        }
+        assert_eq!(machine.revision(), revision);
+        let mut buffered = Some(Vec::new());
+        deferred.resume(&mut machine, &mut said, &mut buffered);
+        assert!(!said.0.iter().any(|o| matches!(o, Output::Voice(_))));
+        machine.readout_written(&write, at(4_630));
+        machine.handoff_hold();
+        machine.handoff_resume();
+        let retry = tick(&mut machine, 10_000).pop().unwrap();
+        let (current, _) = take_readout(&machine, &mut buffered, &retry).unwrap();
+        assert_ne!(write, current);
+        machine.readout_written(&current, at(10_010));
+        let stored = machine.to_keep().unwrap();
+        assert_eq!(stored["results_sent"], json!(["unread"]));
+        assert!(tick(&mut machine, 20_000).is_empty());
+    }
+}

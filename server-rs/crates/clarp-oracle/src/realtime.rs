@@ -193,6 +193,18 @@ impl Session {
         )
     }
 
+    /// Each accepted onset or commit advances this socket's sequence.
+    /// An onset can interrupt a readout even with no committed input.
+    pub fn input_sequence(&self) -> usize {
+        self.utterance
+    }
+
+    /// Keep automatic readouts out of speech, including the wait for a
+    /// matching commit after a stop or Done.
+    pub fn listening(&self) -> bool {
+        matches!(self.speech, Speech::Listening(_))
+    }
+
     /// The current committed speech item, if any. A new onset revokes the
     /// previous input immediately, even if no new transcript ever arrives.
     pub fn input_item(&self) -> Option<&str> {
@@ -445,10 +457,11 @@ impl Session {
                 // Retire onsets even while fenced. A delayed replay of
                 // one must not count as the fresh onset after a clear.
                 if self.seen_items.insert(item.to_owned()) && self.input.accepts_start() {
+                    let ended = self.input.started(event, &self.speech);
                     self.supersede_input(effects);
                     self.utterance += 1;
                     self.speech = Speech::Listening(item.to_owned());
-                    if self.input.started(event) {
+                    if ended {
                         self.finish_input(effects);
                     }
                 }
@@ -489,23 +502,20 @@ impl Session {
         if self.input.retired_commit(item) {
             return;
         }
-        if self.input.unannounced_tail() {
-            self.seen_items.insert(item.to_owned());
+        let onset = match &self.speech {
+            Speech::Listening(id) => Some(id.as_str()),
+            _ => None,
+        };
+        // A commit can introduce an item or reassign a manual ID. Retire
+        // ambiguous candidates on sight. A matching onset ID can still
+        // settle the current Done within its original provider deadline.
+        if onset != Some(item)
+            && (!self.seen_items.insert(item.to_owned()) || !self.input.accepts_new_id())
+        {
             return;
         }
-        match &self.speech {
-            Speech::Listening(expected) => {
-                // A manual commit may receive a new ID. Previously seen
-                // items still belong to their original utterance.
-                if expected != item
-                    && (!self.seen_items.insert(item.to_owned()) || !self.input.pending())
-                {
-                    return;
-                }
-            }
-            _ if !self.seen_items.insert(item.to_owned()) => return,
-            // A commit alone can also be the first event for an item.
-            _ => self.supersede_input(effects),
+        if onset.is_none() {
+            self.supersede_input(effects);
         }
         self.input.committed();
         self.utterance += 1;
@@ -826,14 +836,20 @@ impl Session {
                         effects.push(Event(json!({"type":"session.output_audio.interrupted"})));
                     }
                 }
-                Some("incomplete") => (),
+                Some("incomplete") => {
+                    // A partial question that already reached the relay
+                    // must neither repeat nor settle the clarification.
+                    if self.last_audio.as_ref() != Some(&output.id) {
+                        self.finish_question(output.source, false, effects);
+                    }
+                }
                 _ => self.fail("provider_error", effects),
             };
         }
         self.completed(output, event, ms, effects);
     }
 
-    fn completed(&mut self, mut output: Output, event: &Value, ms: i64, effects: &mut Vec<Effect>) {
+    fn completed(&mut self, output: Output, event: &Value, ms: i64, effects: &mut Vec<Effect>) {
         let response = &event["response"];
         let emitted_audio = self.last_audio.as_ref() == Some(&output.id);
         if emitted_audio {
@@ -846,8 +862,17 @@ impl Session {
             effects.push(Event(json!({"type":"oracle_v2.realtime_audio_complete"})));
         }
         self.functions(response, Some(&output.source), effects);
+        self.finish_question(output.source, emitted_audio, effects);
+    }
+
+    fn finish_question(
+        &mut self,
+        mut source: Source,
+        emitted_audio: bool,
+        effects: &mut Vec<Effect>,
+    ) {
         if self.ask_for_clarification
-            && let Source::Question { item, retried, .. } = &mut output.source
+            && let Source::Question { item, retried, .. } = &mut source
             && item.as_deref() == self.input_item()
         {
             // A transcript or a terminal status alone cannot separate two
@@ -858,7 +883,7 @@ impl Session {
                     return self.fail("provider_error", effects);
                 }
                 *retried = true;
-                return self.request(output.source, effects);
+                return self.request(source, effects);
             }
             self.ask_for_clarification = false;
             if let Speech::Committed(turn) = &mut self.speech

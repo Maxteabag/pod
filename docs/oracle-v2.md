@@ -75,15 +75,23 @@ before the new transcript arrives. An old result may remain in history but
 cannot issue more work. If a transcript fails or an earlier clause is
 missing, both operator and direct calls ask the speaker to restate the
 whole request. The repeat question runs without tools. A completed
-response must have supplied audible PCM to the relay. A silent response
-gets one repeat before the adapter reports failure. This check cannot
+response must have supplied audible PCM to the relay. A silent completed or incomplete question
+gets one tool-free retry before the adapter reports failure. An audible
+fragment of a question cannot settle the request. This check cannot
 establish that the listener heard the question. A new utterance cannot
 undo work that was already handed off.
 A new socket retains earlier Realtime words as history only. The function
 output distinguishes admission of a request from completion of that work.
 
 Handoff discards the pending microphone input. A rollback waits for all
-outstanding buffer clears and a fresh microphone onset. A blocked provider
+outstanding buffer clears and a fresh microphone onset. If an earlier Done
+is still unresolved, a reassigned item ID could belong to either turn.
+Only an attributable receipt can release the new request. An ambiguous
+receipt can mean losing the turn and reconnecting when the original
+commit wait expires. Even a first onset with no committed ID can delay
+an automatic result behind a cue.
+
+A blocked provider
 transition, such as an unacknowledged clear or cancellation, has the same
 20 s timeout as setup. Idle listening and active generation do not start that
 timer. The Host closes a stalled socket without repeating commands. Repeated
