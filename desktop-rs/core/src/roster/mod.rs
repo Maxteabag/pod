@@ -280,7 +280,7 @@ impl Roster {
         }
         self.transport_available = true;
         if let Some(row) = self.index_of_session(&agent.session) {
-            agent.unread = self.agents[row].unread;
+            agent.unread = agent.agent_id == self.agents[row].agent_id && self.agents[row].unread && !agent.quiet;
             self.agents[row] = agent;
             self.notify_row(row, &ALL_ROLES);
         } else {
@@ -382,7 +382,10 @@ impl Roster {
     /// an event already brought.
     fn keep_newer(&mut self, agent: &mut Agent) {
         if let Some(old) = self.find(&agent.session) {
-            agent.unread = old.unread;
+            if agent.agent_id != old.agent_id {
+                return;
+            }
+            agent.unread = old.unread && !agent.quiet;
             agent.last_activity = agent.last_activity.max(old.last_activity);
             if !agent.conversation_id.is_empty()
                 && agent.conversation_id == old.conversation_id

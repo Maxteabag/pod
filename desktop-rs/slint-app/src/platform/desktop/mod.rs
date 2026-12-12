@@ -296,6 +296,7 @@ fn watch_window() {
                     later(|| {
                         if let Some(app) = crate::app() {
                             crate::host_down_view::window_focused(&app);
+                            crate::app::events::check_visible_read();
                         }
                     });
                 }
@@ -310,6 +311,7 @@ fn watch_window() {
                         crate::motion::sync_now();
                     }
                     if shown {
+                        crate::app::events::check_visible_read();
                         cancel_unfocused_trim();
                         crate::note_window_active();
                     } else {

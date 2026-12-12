@@ -1,0 +1,155 @@
+//! The normal engine receives SSE while a conditional read receipt is held.
+//! The fixture's roster can then replay an older chat across two engine starts.
+mod common;
+
+use clarp_engine::Change;
+use common::{Driver, Host};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+fn cursor(latest: u64, read: u64) -> Value {
+    json!({"latest":latest,"read_through":read})
+}
+
+fn alert(latest: u64, read: u64, message: &str) -> Value {
+    json!({"type":"user-notification", "session":"rachel", "agent_id":"a1",
+        "event":"reply", "notification_id":format!("reply-{latest}"),"source_message_id":message,
+        "order_epoch":"before", "event_at_ms":1000, "event_seq":latest,
+        "unread":true,"badge":true,"alert":true,"chat_cursor":cursor(latest,read)})
+}
+
+fn receipt(latest: u64) -> Value {
+    json!({"type":"chat-read","session":"rachel","agent_id":"a1",
+        "order_epoch":"after","read_through_ms":2000,"read_through_seq":latest,
+        "chat_cursor":cursor(latest,latest)})
+}
+
+fn deliver(d: &mut Driver, host: &Host, events: &[Value]) {
+    d.changes.clear();
+    for e in events {
+        host.control("/__control/event", e.clone());
+    }
+    // A marker provides a deterministic ordering barrier without a sleep.
+    host.control("/__control/event", json!({
+        "type":"user-notification","session":"barrier","preview":"done","unread":false,"alert":true
+    }));
+    d.until_within("SSE barrier", Duration::from_secs(15), |_, changes| {
+        changes
+            .iter()
+            .any(|c| matches!(c, Change::Notification(p) if p.session == "barrier"))
+    });
+}
+
+fn unread(d: &Driver) -> bool {
+    d.engine.roster().find("rachel").unwrap().unread
+}
+
+#[test]
+fn visible_tail_guarded_receipt_and_offline_read() {
+    let host = Host::start_with("chat-cursor", &["--chat-read-cursor"]);
+    let cache = std::env::temp_dir().join(format!("clarp-chat-cursor-{}", std::process::id()));
+    std::fs::create_dir(&cache).unwrap();
+    let mut d = Driver::with_transcript_cache(&host.base, &cache);
+    d.connect();
+    d.until("rendered chat", |e| {
+        e.selected_session() == "rachel"
+            && e.conversation("rachel")
+                .is_some_and(|c| c.index_of("r2").is_some())
+    });
+    assert!(
+        host.requests("POST", "/select").is_empty(),
+        "startup is not an explicit read"
+    );
+
+    // Being selected does not imply reading, and an event can beat the log.
+    deliver(&mut d, &host, &[alert(1, 0, "not-loaded")]);
+    assert!(unread(&d));
+    d.engine.read_visible_chat("rachel");
+    d.engine.read_visible_chat("mike");
+    deliver(&mut d, &host, &[alert(2, 0, "r2")]);
+    assert!(unread(&d));
+    assert!(host.requests("POST", "/chat-read").is_empty());
+
+    // The UI now confirms it follows the visible end. Two frames, one POST.
+    let mut held = receipt(2);
+    held["hold"] = json!(true);
+    host.control("/__control/chat-read-receipt", held);
+    d.engine.read_visible_chat("rachel");
+    d.engine.read_visible_chat("rachel");
+    d.until("guarded POST", |_| {
+        !host.requests("POST", "/chat-read").is_empty()
+    });
+    let reads = host.requests("POST", "/chat-read");
+    assert_eq!(reads.len(), 1);
+    assert_eq!(
+        reads[0]["body"],
+        json!({"session":"rachel","agent_id":"a1","if_latest":2})
+    );
+    deliver(&mut d, &host, &[alert(3, 0, "r3")]);
+    host.control("/__control/release-chat-read", json!({}));
+    d.until_within(
+        "receipt through 2",
+        Duration::from_secs(15),
+        |_, changes| {
+            changes
+                .iter()
+                .any(|c| matches!(c, Change::NotificationRead(s,_,_) if s == "rachel"))
+        },
+    );
+    assert!(unread(&d), "receipt cannot cover 3");
+
+    let mut foreign = receipt(3);
+    foreign["server_instance_id"] = json!("another");
+    let mut replaced = receipt(3);
+    replaced["agent_id"] = json!("replacement");
+    let mut malformed = receipt(3);
+    malformed["chat_cursor"] = cursor(2, 3);
+    let mut decision = receipt(3);
+    decision["decision_id"] = json!("only-this-card");
+    deliver(
+        &mut d,
+        &host,
+        &[receipt(2), foreign, replaced, malformed, decision],
+    );
+    assert!(unread(&d));
+    drop(d);
+
+    // A different device read it while this desktop was away.
+    host.control(
+        "/__control/agent",
+        json!({"session":"rachel", "set":{"chat_cursor":cursor(3,3)}}),
+    );
+    let mut d = Driver::with_transcript_cache(&host.base, &cache);
+    d.connect();
+    d.until("fresh roster clears old unread", |e| {
+        e.roster().find("rachel").is_some_and(|r| !r.unread)
+    });
+    deliver(&mut d, &host, &[alert(3, 0, "r3"), receipt(2)]);
+    assert!(!unread(&d));
+    assert!(
+        !d.changes
+            .iter()
+            .any(|c| matches!(c, Change::Notification(p) if p.session == "rachel"))
+    );
+
+    host.control(
+        "/__control/agent",
+        json!({"session":"rachel", "set":{"chat_cursor":cursor(2,1), "persona":"Old snapshot"}}),
+    );
+    d.until("old snapshot applied", |e| {
+        e.roster()
+            .find("rachel")
+            .is_some_and(|r| r.persona == "Old snapshot")
+    });
+    assert!(!unread(&d), "an old snapshot must not resurrect reply 3");
+    deliver(&mut d, &host, &[alert(4, 3, "r4"), receipt(3)]);
+    assert!(unread(&d));
+    deliver(&mut d, &host, &[receipt(4)]);
+    assert!(!unread(&d));
+    assert!(
+        host.requests("POST", "/select").is_empty(),
+        "neither restart marks the restored pane read"
+    );
+    drop(d);
+    std::fs::remove_dir_all(&cache).unwrap();
+}

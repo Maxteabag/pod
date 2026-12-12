@@ -222,6 +222,7 @@ from live_projection import LiveView  # noqa: E402
 
 live_features = False
 notification_events_offered = True
+chat_read_cursor = False
 # Notifications per event (feature notification_events): the owner's
 # document, as GET/POST /notification-settings answer it.
 NOTIFY_EVENTS = [("reply", True), ("needs_you", True), ("failed", True), ("update", True),
@@ -1870,6 +1871,8 @@ class Handler(BaseHTTPRequestHandler):
             features.append("html_form_events")
             if notification_events_offered:
                 features.append("notification_events")
+                if chat_read_cursor:
+                    features.append("chat_read_cursor")
             features.append("decision_undo")
             if turn_summaries:
                 features.append("log_turn_summary")
@@ -3680,10 +3683,12 @@ def main():
     parser.add_argument("--roster", type=int, default=0)
     parser.add_argument("--peer", action="store_true")
     parser.add_argument("--without-notification-events", action="store_true")
+    parser.add_argument("--chat-read-cursor", action="store_true")
     parser.add_argument("--timed-row", action="store_true", help="show an ongoing turn for elapsed-time layout review")
     parser.add_argument("--rich", action="store_true")
     args = parser.parse_args()
-    global notification_events_offered
+    global notification_events_offered, chat_read_cursor
+    chat_read_cursor = args.chat_read_cursor
     notification_events_offered = not args.without_notification_events
     log_path = args.log
     if args.peer:
