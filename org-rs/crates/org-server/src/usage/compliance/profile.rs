@@ -138,7 +138,7 @@ impl Profile {
         self.frameworks.iter().any(|p| p == pack)
     }
 
-    pub fn gates(&self) -> Vec<(String, &str)> {
+    pub fn gates(&self) -> Vec<(String, (&'static str, &str))> {
         let mut gates = vec![];
         for (pack, key, clause) in [
             (
@@ -157,13 +157,13 @@ impl Profile {
             ("soc2", "access_review", "SOC 2 CC6.2/CC6.3"),
         ] {
             if self.has(pack) {
-                gates.push((format!("attestations.{key}"), clause));
+                gates.push((format!("attestations.{key}"), (pack, clause)));
             }
         }
         for gate in &self.custom_rules.attestations {
             gates.push((
                 format!("attestations.custom.{}", gate.id),
-                gate.clause.as_str(),
+                ("custom", gate.clause.as_str()),
             ));
         }
         gates

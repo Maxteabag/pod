@@ -144,7 +144,7 @@ async fn attest(
     Json(body): Json<Attestation>,
 ) -> Result<Json<Value>, ApiError> {
     write(state,bearer,headers,move |conn,p,actor,now|{
-        let Some((key,clause))=p.gates().into_iter().find(|(k,_)| k==&body.setting_key) else {
+        let Some((key,(_,clause)))=p.gates().into_iter().find(|(k,_)| k==&body.setting_key) else {
             return Err(ApiError::bad_request("unknown_gate","select an active organizational review"));
         };
         if !profile::label(&body.owner) || body.reviewed_at_ms<=0 || body.reviewed_at_ms>now || body.expires_at_ms<=now {
