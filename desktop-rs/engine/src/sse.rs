@@ -196,10 +196,16 @@ impl Engine {
                 }
             }
             "agent-focus" => {
-                if !self.accept_chat_focus(session, event) {
+                if self.accept_chat_focus(session, event) {
+                    self.mutate_roster(|r| r.apply_focus_event(event));
+                } else if !self.accepts_cursor_events()
+                    || !event.contains_key("chat_cursor")
+                    || event.contains_key("decision_id")
+                {
                     return;
                 }
-                self.mutate_roster(|r| r.apply_focus_event(event));
+                // Focus belongs to the current route. An ordered read may
+                // still close an old owner's popup after that route changed.
                 self.chat_read_event(session, event);
             }
             clarp_core::notify_events::CHAT_READ => self.chat_read_event(session, event),

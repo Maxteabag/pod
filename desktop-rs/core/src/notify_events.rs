@@ -215,11 +215,12 @@ pub struct Choice {
     pub label: String,
 }
 
-/// A read and an alert are comparable only on the same Host and generation.
+/// A chat can be recreated under the same name within one Host generation.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AlertOrder {
     pub epoch: String,
     pub position: (u64, u64),
+    pub agent_id: String,
 }
 
 impl AlertOrder {
@@ -233,7 +234,11 @@ impl AlertOrder {
         if sequence == 0 {
             return None;
         }
-        Some(Self { epoch: epoch.into(), position: (event.get(ms)?.as_u64()?, sequence) })
+        Some(Self {
+            epoch: epoch.into(),
+            position: (event.get(ms)?.as_u64()?, sequence),
+            agent_id: json::string(event, "agent_id"),
+        })
     }
 }
 
@@ -246,7 +251,11 @@ pub enum ReadTarget {
 impl ReadTarget {
     pub fn covers(&self, order: Option<&AlertOrder>, decision: &str) -> bool {
         match self {
-            Self::Through(end) => order.is_some_and(|o| o.epoch == end.epoch && o.position <= end.position),
+            Self::Through(end) => order.is_some_and(|o| {
+                (end.agent_id.is_empty() || o.agent_id == end.agent_id)
+                    && o.epoch == end.epoch
+                    && o.position <= end.position
+            }),
             Self::Decision(id) => id == decision,
         }
     }

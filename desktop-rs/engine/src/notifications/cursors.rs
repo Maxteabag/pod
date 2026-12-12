@@ -97,9 +97,14 @@ impl Cursor {
         self.latest > self.read_through
     }
 
-    fn loaded(&self, conversation: &clarp_core::conversation::Conversation) -> bool {
+    fn loaded(
+        &self,
+        expected: &str,
+        conversation: &clarp_core::conversation::Conversation,
+    ) -> bool {
         if !self.unread()
             || self.submitted.is_some()
+            || (!expected.is_empty() && expected != conversation.conversation_id())
             || conversation.loading()
             || conversation.is_empty()
         {
@@ -132,6 +137,9 @@ pub(super) struct Book {
     pub(super) enabled: bool,
     // A session name may be reused. The immutable agent id owns its counts.
     by_agent: HashMap<String, Cursor>,
+    // A read may arrive while the roster still names the previous agent.
+    // Bind it to both fields until a snapshot confirms the pair.
+    waiting_reads: HashMap<(String, String), u64>,
     // Session and whether the user picked it while server-info was in flight.
     pub(super) pending_selection: Option<(String, bool)>,
     next_submission: u64,
@@ -139,7 +147,16 @@ pub(super) struct Book {
 
 impl Book {
     pub(super) fn restore(&mut self, saved: &Object) {
-        self.by_agent.clear();
+        self.clear();
+        for entry in json::array(saved, "waiting_chat_reads") {
+            if let Ok((session, agent, position)) =
+                serde_json::from_value::<(String, String, u64)>(entry)
+                && !session.is_empty()
+                && !agent.is_empty()
+            {
+                self.waiting_reads.insert((session, agent), position);
+            }
+        }
         let Some(cursors) = saved.get("chat_cursors").and_then(Value::as_object) else {
             return;
         };
@@ -176,6 +193,31 @@ impl Book {
 
     pub(super) fn clear(&mut self) {
         self.by_agent.clear();
+        self.waiting_reads.clear();
+    }
+
+    pub(super) fn save_waiting(&self) -> Value {
+        Value::Array(
+            self.waiting_reads
+                .iter()
+                .map(|((session, agent), read)| json!([session, agent, read]))
+                .collect(),
+        )
+    }
+
+    fn confirm_read(&mut self, session: &str, agent: &str) -> bool {
+        let Some(position) = self
+            .waiting_reads
+            .remove(&(session.to_owned(), agent.to_owned()))
+        else {
+            return false;
+        };
+        self.by_agent.entry(agent.to_owned()).or_default().merge(
+            &Object::new(),
+            position,
+            position,
+        );
+        true
     }
 
     pub(super) fn configure(&mut self, enabled: bool) {
@@ -209,7 +251,9 @@ impl Engine {
             for session in sessions {
                 self.restore_cursor_badge(&session);
             }
-        } else if !self.notifications.cursors.by_agent.is_empty() {
+        } else if !self.notifications.cursors.by_agent.is_empty()
+            || !self.notifications.cursors.waiting_reads.is_empty()
+        {
             self.notifications.cursors.clear();
             for session in sessions {
                 if !self.notifications.unread.contains_key(&session) {
@@ -226,7 +270,7 @@ impl Engine {
 
     /// A reply can arrive before a reconnect confirms an upgraded Host.
     /// Persist its order, while the handshake still gates reads and focus.
-    pub(super) fn accepts_cursor_events(&self) -> bool {
+    pub(crate) fn accepts_cursor_events(&self) -> bool {
         self.has_chat_cursors()
             || (self.notification_features_stale() && self.server_info_loaded && !self.server_id.is_empty())
     }
@@ -266,17 +310,52 @@ impl Engine {
         }
     }
 
-    pub(super) fn valid_chat_cursor(&self, row: &Object) -> bool {
+    fn valid_chat_cursor(&self, row: &Object) -> bool {
         let session = json::string(row, "session");
         let agent = json::string(row, "agent_id");
         !session.is_empty()
             && !agent.is_empty()
             && self.notification_host_matches(row)
-            && self
-                .roster
-                .find(&session)
-                .is_none_or(|r| r.agent_id == agent && !r.quiet)
+            && match self.roster.find(&session) {
+                Some(r) => r.agent_id == agent && !r.quiet,
+                None => self.roster.find_by_agent_id(&agent).is_none(),
+            }
             && Cursor::parse(row).is_some()
+    }
+
+    /// An authenticated, complete read can retire this owner's popup
+    /// immediately. Only the roster can authorize changing the visible row.
+    pub(super) fn accept_cursor_read(&mut self, session: &str, row: &Object) -> bool {
+        let agent = json::string(row, "agent_id");
+        let Some((latest, read)) = Cursor::parse(row) else {
+            return false;
+        };
+        if agent.is_empty()
+            || read != latest
+            || row.contains_key("decision_id")
+            || row.get("session").and_then(Value::as_str) != Some(session)
+            || !self.notification_host_matches(row)
+        {
+            return false;
+        }
+        if let Some(owner) = self.roster.find(session).filter(|r| r.agent_id == agent) {
+            if owner.quiet {
+                return false;
+            }
+            self.merge_chat_cursor(row);
+        } else {
+            if self.roster.find_by_agent_id(&agent).is_some() {
+                return false;
+            }
+            let waiting = &mut self.notifications.cursors.waiting_reads;
+            let key = (session.to_owned(), agent);
+            if waiting.get(&key).is_none_or(|prior| read > *prior) {
+                waiting.insert(key, read);
+                self.save_notification_reads();
+                self.request_snapshot();
+            }
+        }
+        true
     }
 
     /// Wait for server-info even when notification settings are hidden.
@@ -316,6 +395,16 @@ impl Engine {
         let Some((latest, read)) = Cursor::parse(row) else {
             return Some(true);
         };
+        if !self.notifications.cursors.waiting_reads.is_empty()
+            && self
+                .notifications
+                .cursors
+                .waiting_reads
+                .get(&(session.clone(), agent.clone()))
+                .is_some_and(|seen| latest <= *seen)
+        {
+            return Some(true);
+        }
         let cursor = self
             .notifications
             .cursors
@@ -359,15 +448,17 @@ impl Engine {
             {
                 continue;
             }
+            let book = &mut self.notifications.cursors;
+            if !book.waiting_reads.is_empty() {
+                changed |= book.confirm_read(&session, &agent);
+            }
             let Some((latest, read)) = Cursor::parse(row) else {
                 // An event for a new agent can precede its first row. An
                 // earlier snapshot still needs to project the known mark.
                 self.restore_cursor_badge(&session);
                 continue;
             };
-            let updated = self
-                .notifications
-                .cursors
+            let updated = book
                 .by_agent
                 .entry(agent)
                 .or_default()
@@ -404,7 +495,7 @@ impl Engine {
         if !self
             .conversations
             .get(session)
-            .is_some_and(|c| cursor.loaded(c))
+            .is_some_and(|c| cursor.loaded(&agent.conversation_id, c))
         {
             return;
         }
@@ -521,8 +612,9 @@ mod tests {
                 {"role":"user","id":"later","revision":42,"text":"Two"}
             ]});
             log.apply_log(page.as_object().unwrap(), LoadKind::Replace);
+            assert!(!cursor.loaded("new-transcript", &log));
             assert_eq!(
-                cursor.loaded(&log),
+                cursor.loaded("c", &log),
                 ready,
                 "revision {revision}, kind {kind}"
             );
@@ -531,10 +623,32 @@ mod tests {
         let note = json!({"source_message_id":"note"});
         cursor.merge(note.as_object().unwrap(), 2, 0);
         assert_eq!(cursor.message_revision, 0);
-        assert!(!cursor.loaded(&log));
+        assert!(!cursor.loaded("c", &log));
         let malformed = json!({"chat_cursor":{"latest":3,"read_through":0},
             "source_message_id":"answer","chat_cursor_message_revision":true});
         assert_eq!(Cursor::parse(malformed.as_object().unwrap()), None);
+    }
+
+    #[test]
+    fn only_the_named_session_consumes_an_early_read_after_restart() {
+        let mut book = Book::default();
+        book.waiting_reads.insert(("oak".into(), "next".into()), 7);
+        let mut saved = Object::new();
+        saved.insert("waiting_chat_reads".into(), book.save_waiting());
+        let mut recovered = Book::default();
+        recovered.restore(&saved);
+        assert!(!recovered.confirm_read("oak", "other"));
+        assert!(!recovered.confirm_read("ash", "next"));
+        assert!(recovered.by_agent.is_empty());
+        assert!(recovered.confirm_read("oak", "next"));
+        assert!(!recovered.confirm_read("oak", "next"));
+        let cursor = recovered.by_agent.get_mut("next").unwrap();
+        cursor.merge(&Object::new(), 7, 1);
+        assert!(!cursor.unread());
+        cursor.merge(&Object::new(), 8, 7);
+        assert!(cursor.unread());
+        assert_eq!(cursor.latest - cursor.read_through, 1);
+        assert!(recovered.waiting_reads.is_empty());
     }
 
     #[test]
