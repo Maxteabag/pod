@@ -427,6 +427,133 @@ fn signal(stage: &str) {
     std::io::stdout().flush().unwrap();
 }
 
+/// The desktop checks its displayed end again on an engine refresh.
+/// A loaded transcript can still be catching up on an empty delta.
+/// A timer alone must never generate another read attempt.
+fn visible_receipt(driver: &mut Driver, session: &str, what: &str, timeout: Duration) -> usize {
+    let deadline = std::time::Instant::now() + timeout;
+    let start = driver.changes.len();
+    let mut views = 0;
+    loop {
+        assert_eq!(driver.engine.selected_session(), session);
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        assert!(!left.is_zero(), "timed out waiting for: {what}");
+        views += 1;
+        driver.engine.read_visible_chat(session);
+        let before = driver.changes.len();
+        driver.until_within(what, left, |_, changes| changes.len() > before);
+        if !driver.engine.selected_chat_unread()
+            && driver.changes[start..].iter().any(
+                |change| matches!(change, Change::NotificationRead(chat, _, _) if chat == session),
+            )
+        {
+            return views;
+        }
+    }
+}
+
+#[test]
+fn an_empty_delta_wakes_the_displayed_tail_in_active_and_archived_chats() {
+    use clarp_engine::ClickState;
+    for archived in [false, true] {
+        let host = Host::start_with(
+            if archived {
+                "held-archived-delta"
+            } else {
+                "held-delta"
+            },
+            &["--chat-read-cursor"],
+        );
+        host.control("/__control/roster-rows", json!({"active_only":true}));
+        let mut d = Driver::new(&host.base);
+        d.connect();
+        d.engine.select("mike");
+        d.until("first transcript", |e| {
+            e.conversation("mike")
+                .is_some_and(|c| c.index_of("m2").is_some() && !c.loading())
+        });
+        d.engine.select("rachel");
+        d.until("other transcript", |e| {
+            e.conversation("rachel")
+                .is_some_and(|c| c.index_of("r2").is_some() && !c.loading())
+        });
+        let mut fields = json!({"chat_cursor":cursor(1,0),"chat_cursor_message_id":"m2"});
+        if archived {
+            fields["archived_at"] = json!(1700000000);
+        }
+        host.control("/__control/agent", json!({"session":"mike","set":fields}));
+        if archived {
+            d.until("hidden archive", |e| {
+                e.archived_count() == 1 && e.roster().find("mike").is_none()
+            });
+            let mut lookup = d
+                .engine
+                .check_notification_click("mike", "fake-host-1", "a2", None);
+            let deadline = std::time::Instant::now() + Duration::from_secs(15);
+            while matches!(
+                lookup,
+                ClickState::CheckingOwner(..) | ClickState::CheckingHost(_)
+            ) {
+                assert!(std::time::Instant::now() < deadline, "archive verification");
+                d.settle(Duration::from_millis(5));
+                lookup =
+                    d.engine
+                        .check_notification_click("mike", "fake-host-1", "a2", Some(lookup));
+            }
+            assert_eq!(lookup, ClickState::Ready);
+        } else {
+            d.until("active unread", |e| {
+                e.roster().find("mike").is_some_and(|a| a.unread)
+            });
+        }
+        let hold = "/__control/hold-notification-response";
+        host.control(hold, json!({"path":"/log","session":"mike","once":true}));
+        d.engine.select("mike");
+        d.until("catch-up response held", |_| {
+            !host.requests("HELD", "/log").is_empty()
+        });
+        assert!(d.engine.selected_chat_unread());
+        assert!(
+            d.engine
+                .conversation("mike")
+                .is_some_and(|c| !c.is_empty() && !c.loading())
+        );
+        d.engine.read_visible_chat("mike");
+        deliver(&mut d, &host, &[]);
+        assert!(
+            host.requests("POST", "/chat-read").is_empty(),
+            "cached rows alone cannot acknowledge the tail"
+        );
+        host.control(
+            "/__control/chat-read-receipt",
+            json!({
+                "chat_cursor":cursor(1,1),"order_epoch":"test","read_through_ms":3,"read_through_seq":1
+            }),
+        );
+        d.changes.clear();
+        host.control(hold, json!({}));
+        if archived {
+            // No active row can change. The empty delta itself must
+            // wake the window before the window sends anything.
+            d.until_change(&Change::Roster);
+            assert!(host.requests("POST", "/chat-read").is_empty());
+        }
+        let checks = visible_receipt(
+            &mut d,
+            "mike",
+            "empty delta finished",
+            Duration::from_secs(20),
+        );
+        assert!(archived || checks > 1);
+        let reads = host.requests("POST", "/chat-read");
+        assert_eq!(reads.len(), 1);
+        assert_eq!(
+            reads[0]["body"],
+            json!({"session":"mike","agent_id":"a2","if_latest":1})
+        );
+    }
+}
+
 #[test]
 #[ignore = "requires the networkless three-client fixture"]
 fn paired_desktop_against_fixture() {
@@ -450,11 +577,13 @@ fn paired_desktop_against_fixture() {
     );
     signal("loaded");
     assert_eq!(lines.next().unwrap().unwrap(), "show");
-    driver.engine.read_visible_chat(&session);
-    driver.until_within("first displayed tail", Duration::from_secs(40), |e, changes| {
-        !is_unread(e)
-            && changes.iter().any(|change| matches!(change, Change::NotificationRead(chat, _, _) if chat == &session))
-    });
+    visible_receipt(
+        &mut driver,
+        &session,
+        "first displayed tail",
+        Duration::from_secs(40),
+    );
+    assert!(!is_unread(&driver.engine));
     signal("opened");
     let next_row = lines.next().unwrap().unwrap();
     driver.until_within(
@@ -468,8 +597,13 @@ fn paired_desktop_against_fixture() {
     );
     signal("scrolled-up");
     assert_eq!(lines.next().unwrap().unwrap(), "follow");
-    driver.engine.read_visible_chat(&session);
-    driver.until("receipt for the loaded tail", |e| !is_unread(e));
+    visible_receipt(
+        &mut driver,
+        &session,
+        "receipt for the loaded tail",
+        Duration::from_secs(20),
+    );
+    assert!(!is_unread(&driver.engine));
     signal("read");
 }
 
@@ -534,17 +668,11 @@ fn paired_archive_against_fixture() {
         signal(&format!("archive-loaded-{i}"));
         assert_eq!(lines.next().unwrap().unwrap(), "show");
         driver.changes.clear();
-        driver.engine.read_visible_chat(session);
-        driver.until_within(
+        visible_receipt(
+            &mut driver,
+            session,
             "archived end receipt",
             Duration::from_secs(40),
-            |e, changes| {
-                e.selected_session() == session
-                    && !e.selected_chat_unread()
-                    && changes
-                        .iter()
-                        .any(|c| matches!(c,Change::NotificationRead(chat,_,_) if chat==session))
-            },
         );
         driver.engine.select(&anchor);
         signal(&format!("archive-read-{i}"));

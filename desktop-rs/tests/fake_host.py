@@ -243,6 +243,7 @@ notification_release = threading.Event()
 notification_release.set()
 notification_route = ""
 notification_once = False
+notification_session = ""
 notification_expired = False
 notification_settings = {
     "events": [{"id": i, "message_key": f"notify.event.{i}", "default": d, "on": d} for i, d in NOTIFY_EVENTS],
@@ -1853,8 +1854,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def notification_reply(self, status, body):
         global notification_route
-        path = urlparse(self.path).path
-        if path == notification_route and not notification_release.is_set():
+        url = urlparse(self.path)
+        path = url.path
+        if (path == notification_route and not notification_release.is_set()
+                and (not notification_session or parse_qs(url.query).get("session") == [notification_session])):
             if notification_once:
                 notification_route = ""
             record({"method": "HELD", "path": path})
@@ -3034,9 +3037,10 @@ class Handler(BaseHTTPRequestHandler):
             live_step(session, {"event": event}, set(body.get("skip", [])))
             return self.reply(200, {"ok": True})
         if url.path == "/__control/hold-notification-response":
-            global notification_route, notification_expired, notification_once
+            global notification_route, notification_expired, notification_once, notification_session
             notification_route = body.get("path", "")
             notification_once = bool(body.get("once", False))
+            notification_session = body.get("session", "")
             notification_expired = bool(body.get("expired", False))
             if notification_route:
                 notification_release.clear()
