@@ -161,8 +161,11 @@ def main(stage):
                 process.wait(timeout=15)
             if process.poll() is None:
                 process.kill()
-                process.wait(timeout=12)
-            invoke(ADB, "kill-server", must=False, timeout=12)
+                # A busy KVM worker can take time to release its image.
+                # Always reap this process without hiding a UI assertion.
+                process.wait()
+            with contextlib.suppress(AssertionError):
+                invoke(ADB, "kill-server", must=False, timeout=12)
 
 
 if __name__ == "__main__":

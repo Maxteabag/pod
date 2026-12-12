@@ -18,6 +18,7 @@ class JoinedRelay(PairedRelay):
 
     token = "lab-android-emulator-transport"
     ui: Android
+    bridge: Bridge
 
     def match_phone(self, apple):
         data = self.fcm.wait(self.token, apple)[2]
@@ -47,6 +48,18 @@ class JoinedRelay(PairedRelay):
         # The third FCM message will arrive only after its read. The
         # streaming app should still announce the unread reply on its list.
         title = "reply replacement" if previous == 4 else "Cedar"
+        if previous == 4:
+            # Deliver the new owner's first reply while the list and
+            # stream still name its predecessor. A confirmed targeted
+            # lookup must permit the alert before releasing the roster.
+            try:
+                ui.inject(data)
+                require("/server-info" in self.bridge.probes, "missing Host identity check")
+                require("/agents/" + session in self.bridge.probes, "missing replacement owner check")
+                wait("new owner's first alert", lambda: len(ui.delivered(session)) == 1)
+                emit("joined-replacement", roster_held=True, checked_owner=True)
+            finally:
+                self.bridge.updates.set()
         ui.labels(f"unread-{previous}", [title, "1 unread reply", "Chats, 1 unread"])
         if previous != 2:
             ui.inject(data)
@@ -92,6 +105,8 @@ class JoinedRelay(PairedRelay):
         ui.labels(f"clear-{latest}", ["Cedar"], ["unread"])
         require(not ui.delivered(apple["session"]), "delayed Android alert outlived its read")
         emit("joined-read", read_through=latest, offline=latest == 1, clear_first=latest == 3)
+        if latest == 4:
+            self.bridge.updates.clear()
         return apple
 
 
@@ -106,6 +121,7 @@ def exercise(stage, adb, shell, out):
             launch(Path("/binlab/clarp-host"), root, secrets.token_hex(24), relay) as host,
             Bridge(host) as bridge,
         ):
+            relay.bridge = bridge
             # The scripted sender holds the stand-in FCM address. No
             # Google account, OS registration or phone is involved.
             keys = [host.pair(name) for name in ("Desktop", "Phone", "FCM transport")]
