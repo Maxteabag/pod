@@ -1,0 +1,305 @@
+use super::*;
+use org_core::{control, sha256_hex};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+const LIST: &str = "/v1/org/artifact-types";
+const ONE: &str = "/v1/org/artifact-types/team.report";
+
+fn definition() -> Value {
+    json!({
+        "schema":"pod_ui_v1", "type_id":"team.report", "name":"Team report",
+        "parameters":{"team":"string","score":"number","details":"boolean","rows":"array","args":"object"},
+        "refresh_interval_sec":30,"desktop_only":false,
+        "spec":{
+            "header":{"title":"Report for {{team}}","badge_tone":"good"},
+            "blocks":[{"type":"kpi","items":[{"label":"Score","value":"{{score}}"}]}],
+            "sections":[{"title":"Details","blocks":[
+                {"type":"collapsible","id":"details","expanded":"{{details}}","blocks":[
+                    {"type":"table","headers":["Name","Score"],"rows":"{{rows}}","sortable":true,"dense":false,"filterable":true}
+                ]},
+                {"type":"buttons","items":[
+                    {"label":"Reload","action":{"type":"refresh"}},
+                    {"label":"Chat","action":{"type":"open_chat","session":"ops"}},
+                    {"label":"Review","action":{"type":"send_agent","session":"ops","text":"Review {{team}}"}},
+                    {"label":"Site","action":{"type":"open_url","url":"https://example.test/report"}},
+                    {"label":"Local","action":{"type":"action","id":"inspect","payload":"{{args}}"}}
+                ]}
+            ]}]
+        },
+        "desktop_layout":{"blocks":[{"type":"tabs","id":"details","items":[
+            {"id":"overview","title":"Overview","blocks":[{"type":"split","items":[
+                {"title":"Left","blocks":[{"type":"chart","style":"line","items":"{{rows}}"}]},
+                {"blocks":[{"type":"code","body":"example()"}]}
+            ]}]}
+        ]}]}
+    })
+}
+
+#[tokio::test]
+async fn catalog_survives_reopen_and_two_members_see_only_the_current_definition() {
+    let disk = Disk::new();
+    let s = disk.open().await;
+    let (uid, owner) = s.account("owner", Role::OrgOwner);
+    let (aid, admin) = s.account("admin", Role::OrgAdmin);
+    let (_, alice) = s.account("alice", Role::Member);
+    let (_, bob) = s.account("bob", Role::Member);
+    assert_eq!(
+        s.expect(Method::GET, LIST, &alice, Value::Null, 200).await,
+        json!({"artifact_types":[]})
+    );
+    let mut spec = definition();
+    let expected = json!({"type_id":"team.report","spec":spec});
+    assert_eq!(
+        s.expect(Method::PUT, ONE, &owner, spec.clone(), 200).await,
+        expected
+    );
+    drop(s);
+    let s = disk.open().await;
+    for token in [&alice, &bob] {
+        assert_eq!(
+            s.expect(Method::GET, LIST, token, Value::Null, 200).await,
+            json!({"artifact_types":[expected]})
+        );
+        assert_eq!(
+            s.expect(Method::GET, ONE, token, Value::Null, 200).await,
+            expected
+        );
+    }
+    spec["name"] = json!("Updated report");
+    let updated = json!({"type_id":"team.report","spec":spec});
+    assert_eq!(
+        s.expect(Method::PUT, ONE, &admin, spec.clone(), 200).await,
+        updated
+    );
+    assert_eq!(
+        s.expect(Method::GET, LIST, &bob, Value::Null, 200).await,
+        json!({"artifact_types":[updated]})
+    );
+    assert_eq!(
+        s.expect(Method::DELETE, ONE, &admin, Value::Null, 200)
+            .await,
+        json!({"ok":true,"type_id":"team.report"})
+    );
+    s.expect(Method::GET, ONE, &alice, Value::Null, 404).await;
+    s.expect(Method::DELETE, ONE, &owner, Value::Null, 404)
+        .await;
+    assert_eq!(
+        s.expect(Method::GET, LIST, &bob, Value::Null, 200).await,
+        json!({"artifact_types":[]})
+    );
+
+    let audit = s
+        .expect(Method::GET, "/v1/audit", &owner, Value::Null, 200)
+        .await;
+    let changes: Vec<_> = audit["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["resource"] == "team.report")
+        .collect();
+    assert_eq!(changes.len(), 3);
+    for (entry, action, actor, body) in [
+        (changes[0], "artifact_type.publish", &uid, definition()),
+        (changes[1], "artifact_type.publish", &aid, spec.clone()),
+        (changes[2], "artifact_type.delete", &aid, spec),
+    ] {
+        assert_eq!(entry["action"], action);
+        assert_eq!(entry["actor_user_id"], actor.as_str());
+        assert_eq!(entry["outcome"], "success");
+        assert_eq!(
+            entry["metadata"],
+            json!({"sha256":sha256_hex(body.to_string().as_bytes())})
+        );
+    }
+    s.audit();
+}
+
+#[tokio::test]
+async fn only_member_credentials_can_read_and_only_org_managers_can_publish() {
+    let s = Server::memory().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let (_, guest) = s.account("guest", Role::ExternalGuest);
+    let (uid, member) = s.account("member", Role::Member);
+    let (_, group) = create_test_user_and_token(
+        &s.state,
+        "group@example.test",
+        "group",
+        Role::GroupAdmin,
+        &[],
+        &["team"],
+    )
+    .unwrap();
+    s.sql(&format!("INSERT INTO runners(id,name,enrollment_token_hash,enrolled,created_at) VALUES('r','test','unused',1,0);
+        INSERT INTO tokens(token_hash,kind,host_id,expires_at,created_at) VALUES('{}','runner','r',9999999999999,0)",sha256_hex(b"runner")));
+    s.expect(Method::PUT, ONE, &owner, definition(), 200).await;
+    for (token, read, write) in [
+        ("", 401, 401),
+        ("invalid", 401, 401),
+        ("runner", 403, 403),
+        (guest.as_str(), 403, 403),
+        (group.as_str(), 200, 403),
+        (member.as_str(), 200, 403),
+    ] {
+        s.expect(Method::GET, LIST, token, Value::Null, read).await;
+        s.expect(Method::GET, ONE, token, Value::Null, read).await;
+        s.expect(Method::PUT, ONE, token, definition(), write).await;
+        s.expect(Method::DELETE, ONE, token, Value::Null, write)
+            .await;
+    }
+    s.sql(&format!("UPDATE users SET active=0 WHERE id='{uid}'"));
+    s.expect(Method::GET, ONE, &member, Value::Null, 401).await;
+    s.expect(Method::GET, LIST, &member, Value::Null, 401).await;
+    assert_eq!(
+        s.count("SELECT count(*) FROM audit_log WHERE action LIKE 'artifact_type.%'"),
+        1
+    );
+    assert_eq!(s.count("SELECT count(*) FROM artifact_types"), 1);
+}
+
+#[tokio::test]
+async fn host_bearer_obeys_current_assignment_and_effective_role() {
+    let s = Server::memory().await;
+    let (uid, _) = s.account("admin", Role::OrgAdmin);
+    s.sql(&format!(
+        "INSERT INTO tokens(token_hash,kind,user_id,host_id,expires_at,created_at)
+        VALUES('{}','host','{uid}','example',9999999999999,0)",
+        sha256_hex(b"host")
+    ));
+    s.expect(Method::PUT, ONE, "host", definition(), 200).await;
+    s.sql(&format!("INSERT INTO managed_hosts(id,org_id,user_id,host_name,host_url,created_at_ms,updated_at_ms)
+        VALUES('example','{}','{uid}','test','https://example.test',0,0)",s.state.org_id));
+    s.expect(Method::GET, ONE, "host", Value::Null, 200).await;
+    s.expect(Method::PUT, ONE, "host", definition(), 403).await;
+    s.expect(Method::DELETE, ONE, "host", Value::Null, 403)
+        .await;
+    s.sql("UPDATE managed_hosts SET disabled=1 WHERE id='example'");
+    s.expect(Method::GET, LIST, "host", Value::Null, 401).await;
+}
+
+#[tokio::test]
+async fn reject_instance_data_execution_hooks_and_malformed_native_layouts_without_replacement() {
+    let s = Server::memory().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let initial = s.expect(Method::PUT, ONE, &owner, definition(), 200).await;
+    for (key, invalid) in [
+        ("schema", json!("pod_ui_v2")),
+        ("type_id", json!("other")),
+        ("name", json!(" ")),
+        ("parameters", json!({"x":"script"})),
+        ("desktop_only", json!("false")),
+        ("refresh_interval_sec", json!(-1)),
+        ("data", json!({"score":123})),
+        ("command", json!("generate")),
+        ("action_command", json!("run")),
+        ("html", json!("<div>")),
+        ("spec", json!({})),
+        ("spec", json!({"blocks":{}})),
+        (
+            "spec",
+            json!({"sections":[{"blocks":[{"type":"webview"}]}]}),
+        ),
+        ("spec", json!({"header":{"command":"generate"}})),
+        (
+            "spec",
+            json!({"blocks":[{"type":"card","body":{"command":"run"}}]}),
+        ),
+        (
+            "spec",
+            json!({"blocks":[{"type":"card","id":"a"},{"type":"divider","id":"a"}]}),
+        ),
+        (
+            "spec",
+            json!({"blocks":[{"type":"list","items":[{"action":{"type":"open_url","url":"javascript:alert(1)"}}]}]}),
+        ),
+        (
+            "spec",
+            json!({"blocks":[{"type":"actions","items":[{"action":{"id":"x","payload":{"command":"run"}}}]}]}),
+        ),
+        (
+            "spec",
+            json!({"blocks":[{"type":"actions","items":[{"action":{"type":"shell"}}]}]}),
+        ),
+        (
+            "desktop_layout",
+            json!({"blocks":[{"type":"columns","items":[{"blocks":[{"type":"card","action_command":"run"}]}]}]}),
+        ),
+        (
+            "desktop_layout",
+            json!({"blocks":[{"type":"table","headers":["a"],"rows":[[{"script":"run"}]]}]}),
+        ),
+    ] {
+        let mut modified = definition();
+        modified[key] = invalid;
+        let error = s.expect(Method::PUT, ONE, &owner, modified, 400).await;
+        assert_eq!(error["error"], "invalid_artifact_type");
+    }
+    let mut huge = definition();
+    huge["name"] = json!("a".repeat(256 * 1024));
+    s.expect(Method::PUT, ONE, &owner, huge, 413).await;
+    let mut bad = definition();
+    bad["type_id"] = json!("bad id");
+    s.expect(Method::PUT, &format!("{LIST}/bad%20id"), &owner, bad, 400)
+        .await;
+    assert_eq!(
+        s.expect(Method::GET, ONE, &owner, Value::Null, 200).await,
+        initial
+    );
+    assert_eq!(
+        s.count("SELECT count(*) FROM audit_log WHERE action='artifact_type.publish'"),
+        1
+    );
+}
+
+#[tokio::test]
+async fn administrative_preconditions_and_audit_failure_are_atomic() {
+    let s = Server::memory().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let (_, tag) = s.state.db.with_conn(control::revision).unwrap();
+    let original = s.expect(Method::PUT, ONE, &owner, definition(), 200).await;
+    let stale = s
+        .client
+        .delete(format!("{}{ONE}", s.base))
+        .bearer_auth(&owner)
+        .header("If-Match", tag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stale.status().as_u16(), 412);
+    s.sql("CREATE TRIGGER fail_catalog_audit BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT,'audit unavailable'); END;");
+    let mut replacement = definition();
+    replacement["name"] = json!("Should roll back");
+    s.expect(Method::PUT, ONE, &owner, replacement, 500).await;
+    s.expect(Method::DELETE, ONE, &owner, Value::Null, 500)
+        .await;
+    assert_eq!(
+        s.expect(Method::GET, ONE, &owner, Value::Null, 200).await,
+        original
+    );
+    s.audit();
+}
+
+#[tokio::test]
+async fn demotion_during_put_prevents_publish() {
+    let s = Server::memory().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let (uid, admin) = s.account("admin", Role::OrgAdmin);
+    let mut stream = tokio::net::TcpStream::connect(s.base.trim_start_matches("http://"))
+        .await
+        .unwrap();
+    let body = definition().to_string();
+    let header = format!("PUT {ONE} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {admin}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",body.len());
+    stream.write_all(header.as_bytes()).await.unwrap();
+    let mut interim = [0; 25];
+    stream.read_exact(&mut interim).await.unwrap();
+    assert_eq!(&interim, b"HTTP/1.1 100 Continue\r\n\r\n");
+    s.patch(&owner, &uid, json!({"role":"member"}), 200).await;
+    stream.write_all(body.as_bytes()).await.unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).await.unwrap();
+    assert!(response.starts_with("HTTP/1.1 403"));
+    assert_eq!(s.count("SELECT count(*) FROM artifact_types"), 0);
+    assert_eq!(
+        s.count("SELECT count(*) FROM audit_log WHERE action='artifact_type.publish'"),
+        0
+    );
+}
