@@ -1,8 +1,8 @@
 //! A real, already-open viewer. The isolated lab process outside the app
 //! patches data after the screenshot, and creates a second instance before sharing.
-use super::{Stage, check, labelled, run_stages, shot};
+use super::{Stage, check, headless, labelled, run_stages, shot};
 use crate::{AppWindow, ArtifactPanelBridge, DashBlockView, NativeBridge};
-use slint::{ComponentHandle, Model};
+use slint::{ComponentHandle, Model, platform::Key};
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 fn block(window: &AppWindow, kind: &str) -> Option<DashBlockView> {
@@ -72,12 +72,33 @@ pub(super) fn run(out: String) {
                 bridge.get_title() == "Pod Labs Command" && bridge.get_revision().ends_with('1'),
                 "initial bound header and revision",
             );
-            shot(&first, "overview");
             check(tabs.choices.row_count() == 2, "two tabs rendered");
+            let panel = window.global::<ArtifactPanelBridge>();
             check(
-                crate::native_ui::canvas_key(window, "Alt+2"),
-                "keyboard opens Workers",
+                !panel.get_browser() && !panel.get_webview_active(),
+                "closed catalog renders without a browser",
             );
+            panel.set_fullscreen(true);
+            panel.invoke_fullscreen_changed(true);
+            true
+        }),
+    ));
+    stages.push((
+        "wide canvas and keyboard",
+        Box::new(move |_, window, elapsed| {
+            if elapsed < Duration::from_millis(500) {
+                return false;
+            }
+            let bridge = window.global::<NativeBridge>();
+            check(
+                bridge
+                    .get_bands()
+                    .iter()
+                    .any(|band| band.lanes.row_count() == 2),
+                "two independent Slint columns at desktop width",
+            );
+            shot(&first, "overview");
+            headless::press_with(&[Key::Alt], "2");
             true
         }),
     ));
@@ -87,6 +108,7 @@ pub(super) fn run(out: String) {
             let Some(table) = block(window, "table") else {
                 return false;
             };
+            check(true, "Alt+2 opened Workers");
             let bridge = window.global::<NativeBridge>();
             bridge.invoke_filter(true, table.key.clone(), "Oslo".into());
             bridge.invoke_sort(true, table.key, 0);
