@@ -200,6 +200,14 @@ impl Definition {
 }
 
 pub fn offers_action(payload: &Fields, name: &str, args: &Value) -> bool {
+    // With a desktop-only override the base spec is visible on no client.
+    // A single desktop layout is normalized into spec at registration.
+    if payload.get("desktop_only") == Some(&Value::Bool(true)) {
+        return payload
+            .get("desktop_layout")
+            .or_else(|| payload.get("spec"))
+            .is_some_and(|layout| layout::offers_action(layout, name, args));
+    }
     ["spec", "desktop_layout"]
         .iter()
         .filter_map(|k| payload.get(*k))
