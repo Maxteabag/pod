@@ -14,6 +14,7 @@ pub(super) struct Edge {
     session: Option<OrgConfig>,
     last: Option<(String, Instant)>,
     peer_keyring: bool,
+    pub(super) pending: std::collections::HashSet<String>,
 }
 
 pub(super) struct Update {
@@ -177,6 +178,24 @@ impl Engine {
         });
     }
 
+    /// Live chats retain direct delivery. Reconnecting mid-flush must
+    /// neither overtake an older send nor bypass a previous edge decision.
+    pub(super) fn should_buffer(&self, session: &str, client: &str) -> bool {
+        if !self.edge_configured() {
+            return false;
+        }
+        !self.connected
+            || self.outage_active()
+            || self
+                .deliveries
+                .iter()
+                .any(|(key, (owner, _))| owner == session && self.edge.pending.contains(key))
+            || self.conversations.get(session).is_some_and(|chat| {
+                chat.index_of(&format!("u-{client}"))
+                    .is_some_and(|row| chat.rows()[row].send_state == "edge_unconfirmed")
+            })
+    }
+
     pub(super) fn send_via_edge(
         &mut self,
         session: &str,
@@ -184,6 +203,7 @@ impl Engine {
         body: Value,
         counter: u64,
     ) {
+        self.edge.pending.insert(client.clone());
         self.with_conversation(session, |c| c.edge_progress(&client, "waking"));
         let (sender, wake) = (self.sender.clone(), self.wake.clone());
         let base = self.base_url.clone();
@@ -253,6 +273,7 @@ impl Engine {
                 self.finish_send_in_flight(&session, &client);
             }
             Ok(Progress::Delivered(reply)) => {
+                self.edge.pending.remove(&client);
                 self.retry_stream_now();
                 let status = if reply.get("queued") == Some(&Value::Bool(true)) {
                     "host_queued"
@@ -263,6 +284,7 @@ impl Engine {
                 self.handle_json(&tag, &reply);
             }
             Err(error) => {
+                self.edge.pending.remove(&client);
                 self.send_answered(&client);
                 self.deliveries.remove(&client);
                 self.with_conversation(&session, |c| {
@@ -323,6 +345,9 @@ mod tests {
             &cfg,
         );
         assert!(engine.can_buffer_chat("chat", Reason::HostAsleep));
+        assert!(engine.should_buffer("chat", "client"));
+        engine.connected = true;
+        assert!(!engine.should_buffer("chat", "client"));
         assert!(!engine.can_buffer_chat("chat", Reason::AuthExpired));
         assert!(
             !engine
@@ -336,6 +361,7 @@ mod tests {
         engine
             .deliveries
             .insert("client".into(), ("chat".into(), 7));
+        engine.edge.pending.insert("client".into());
         let scope = engine.edge_route().map(|route| route.scope());
         let progress = |counter| Update {
             scope: scope.clone(),
@@ -350,6 +376,10 @@ mod tests {
         let row = &engine.conversations["chat"].rows()[0];
         assert!(row.pending);
         assert_eq!(row.send_state, "buffered_at_edge");
+        assert!(engine.should_buffer("chat", "next"));
+        engine.reset_transient_state(true);
+        assert!(engine.conversations["chat"].rows()[0].pending);
+        assert!(engine.deliveries.contains_key("client"));
         cfg.user_id = "other".into();
         cfg.save(&mut engine.settings);
         assert!(engine.edge_route().is_none());
@@ -359,5 +389,6 @@ mod tests {
         let row = &engine.conversations["chat"].rows()[0];
         assert!(row.delivery_failed);
         assert_eq!(row.send_state, "edge_unconfirmed");
+        assert!(engine.should_buffer("chat", "client"));
     }
 }

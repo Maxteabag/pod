@@ -469,7 +469,7 @@ impl Engine {
         self.delivery_counter += 1;
         let token = self.delivery_counter;
         self.deliveries.insert(client_id.clone(), (session.to_owned(), token));
-        if self.edge_configured() {
+        if body["hands_free"] != true && self.should_buffer(session, &client_id) {
             self.send_via_edge(session, client_id, body, token);
         } else {
             self.api.post_json(&format!("send:{client_id}"), "/send", body, None);

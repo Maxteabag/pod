@@ -112,7 +112,10 @@ wake an enrolled individual Host through that probe alone.
 `POST /v1/me/host` advertises `intent_buffered_wake: true` on eligible
 provisioned assignments with the hook configured. Desktop and iOS save the
 assignment ID and scope it to that Org and Host. Re-add an existing workspace
-to discover the flag. Older or unadvertised assignments retain direct delivery.
+to discover the flag. A live chat uses direct delivery unless a buffered send
+for the same chat is still in flight. A buffered retry keeps its original
+route even after reconnect. Routed voice commands, older clients and
+unadvertised assignments keep their existing Host paths.
 No Host or iOS minimum version changes. The member routes require the signed-in
 device's Org access bearer. Host bearers, runners, external guests, shared
 assignments and administrators acting for someone else cannot use them.

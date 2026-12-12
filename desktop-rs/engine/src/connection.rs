@@ -49,7 +49,7 @@ impl Engine {
         if self.base_url == normalized {
             return;
         }
-        self.reset_transient_state();
+        self.reset_transient_state(false);
         self.updates.clear_transient_caches();
         self.reset_narrator();
         self.reset_outage();
@@ -162,7 +162,7 @@ impl Engine {
         self.set_base_url(&url);
         self.token.clear();
         self.sse.stop();
-        self.reset_transient_state();
+        self.reset_transient_state(false);
         self.api.set_endpoint(endpoint, "");
         self.set_connecting(true);
         self.set_connection_state("pairing");
@@ -277,6 +277,7 @@ impl Engine {
         self.cache_save_due.clear();
         self.cache_saved_version.clear();
         self.forget_notification_reads(&server_ids);
+        self.settings.remove(&format!("managedEdge/{}", self.base_url));
         self.token.clear();
         self.sse.stop();
         self.api.clear_conditional_etags();

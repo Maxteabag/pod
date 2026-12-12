@@ -32,16 +32,6 @@ enum Outcome {
     Gone,
 }
 
-fn active(c: &Connection, member: &str, actor: &str) -> Result<bool, ApiError> {
-    Ok(c.query_row(
-        "SELECT EXISTS(SELECT 1 FROM tokens t JOIN devices d ON d.id=t.device_id
-      WHERE t.token_hash=?1 AND t.user_id=?2 AND t.kind='access' AND t.host_id IS NULL
-        AND t.revoked=0 AND t.expires_at>?3 AND d.revoked=0 AND d.user_id=t.user_id)",
-        params![actor, member, now_ms()],
-        |r| r.get(0),
-    )?)
-}
-
 fn claim(state: &AppState, id: &str) -> Result<Option<Claim>, ApiError> {
     state.db.write(|c| {
         let now = now_ms();
@@ -248,6 +238,14 @@ impl Claim {
             let Some(attempts) = attempts else {
                 return Ok(());
             };
+            // An expired or revoked device may share an outstanding probe
+            // with another device. Its stale failure must not retire the
+            // other device's work, and its success cannot authorize a send.
+            let result = match self.current(c, state) {
+                Ok(true) => result,
+                Err(err) if err.status.is_server_error() => return Err(err),
+                _ => Outcome::Gone,
+            };
             let mut delay = 0;
             let mut ready = None;
             let mut failures = 0;
@@ -341,8 +339,8 @@ pub(crate) async fn run(state: AppState) {
             Err(_) => eprintln!("could not read managed wake queue"),
         }
         tokio::select! {
-            _=state.edge_work.notified()=>{},
-            _=tokio::time::sleep(Duration::from_millis(500))=>{},
+            _ = state.edge_work.notified() => {},
+            _ = tokio::time::sleep(Duration::from_millis(500)) => {},
             result = jobs.join_next(), if !jobs.is_empty() => {
                 if !matches!(result, Some(Ok(Ok(())))) {
                     eprintln!("managed wake worker failed");

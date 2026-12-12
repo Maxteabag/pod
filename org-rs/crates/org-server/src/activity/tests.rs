@@ -784,3 +784,95 @@ async fn edge_rejects_an_assignment_that_moves_while_the_host_boots() {
     f.no_charges();
     manager.abort();
 }
+
+#[tokio::test]
+async fn revoking_one_device_does_not_fail_a_second_devices_buffered_send() {
+    let mut f = Fixture::new().await;
+    let other = f
+        .state
+        .db
+        .write(|c| {
+            let user: String = c.query_row(
+                "SELECT user_id FROM managed_hosts WHERE id='mine'",
+                [],
+                |r| r.get(0),
+            )?;
+            c.execute(
+                "INSERT INTO devices(id,user_id,name,created_at) VALUES('second',?1,'Second',1)",
+                [&user],
+            )?;
+            Ok(org_core::issue_device_tokens(c, &user, "second")?.0)
+        })
+        .unwrap();
+    let first = post(f.app.clone(), BUFFER, &f.member, turn("u-first"))
+        .await
+        .1;
+    let manager = tokio::spawn(run(f.state.clone()));
+    let stale = f.incoming().await;
+    let second = post(f.app.clone(), BUFFER, &other, turn("u-second"))
+        .await
+        .1;
+    f.exec("UPDATE devices SET revoked=1 WHERE id!='second'");
+    assert_eq!(f.status(&other, &first["id"]).await.1["status"], "revoked");
+    stale.send(StatusCode::FORBIDDEN.into_response()).unwrap();
+    f.incoming()
+        .await
+        .send(Json(work(false)).into_response())
+        .unwrap();
+    let (_, body, reply) = timeout(Duration::from_secs(5), f.turns.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(body["client_msg_id"], "u-second");
+    reply
+        .send(Json(json!({"ok":true,"session":"chat"})).into_response())
+        .unwrap();
+    f.member = other;
+    f.wait_for(&second["id"], "delivered").await;
+    assert!(f.turns.try_recv().is_err());
+    f.no_charges();
+    manager.abort();
+}
+
+#[tokio::test]
+async fn edge_does_not_accept_rerouting_or_unbound_device_ownership() {
+    let f = Fixture::new().await;
+    for name in [
+        "hands_free",
+        "orchestrator_fallback",
+        "sender",
+        "origin",
+        "call_id",
+    ] {
+        let mut body = turn("u-1");
+        body[name] = json!(true);
+        assert_eq!(post(f.app.clone(), BUFFER, &f.member, body).await.0, 400);
+    }
+    let (other, _) = create_test_user_and_token(
+        &f.state,
+        "other@example.invalid",
+        "Other",
+        Role::Member,
+        &[],
+        &[],
+    )
+    .unwrap();
+    f.state
+        .db
+        .write(|c| {
+            c.execute("UPDATE devices SET user_id=?1 WHERE user_id!=?1", [other])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        post(f.app.clone(), INTENT, &f.member, json!({"host_id":"mine"}))
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        post(f.app.clone(), BUFFER, &f.member, turn("u-1")).await.0,
+        403
+    );
+    f.no_charges();
+}
