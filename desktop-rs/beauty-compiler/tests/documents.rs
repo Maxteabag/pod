@@ -113,7 +113,7 @@ fn both_catalogs_derive_neutral_count_tokens_without_document_overrides() {
     use beauty_compiler::color::{apca, contrast, oklch};
     for mut spec in themes() {
         let p = validate(spec.clone()).unwrap().paint;
-        let rgb = |[a, r, g, b]| {
+        let rgb = |[a, r, g, b]: [u8; 4]| {
             assert_eq!(a, 255);
             [r, g, b]
         };

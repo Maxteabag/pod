@@ -2,7 +2,7 @@
 //! The desktop and the component lab have separate Slint entry points. Each
 //! compiles this adapter against its own generated Palette and Design types.
 
-pub(crate) fn apply(palette: &crate::Palette<'_>, design: &crate::Design<'_>, id: &str) {
+pub(crate) fn apply(palette: &crate::Palette<'_>, design: &crate::Design<'_>, id: &str, overrides: impl FnOnce()) {
     let g = clarp_core::reading_theme::grammar(id);
     design.set_material(g.material.token().into());
     design.set_rhythm(g.rhythm.token().into());
@@ -47,4 +47,21 @@ pub(crate) fn apply(palette: &crate::Palette<'_>, design: &crate::Design<'_>, id
     palette.set_selected_text(tint(paint.selected_text));
     palette.set_shadow(tint(paint.shadow));
     palette.set_scrim(tint(paint.scrim));
+    overrides();
+    let rail = palette.get_sunken();
+    let raised = palette.get_raised();
+    let muted = palette.get_muted();
+    if rail != tint(paint.sunken) || raised != tint(paint.raised) || muted != tint(paint.muted) {
+        // The rail is painted directly over the window. An override may be translucent.
+        let rgb = |c: slint::Color| [c.red(), c.green(), c.blue()];
+        let alpha = u32::from(rail.alpha());
+        let background = rgb(palette.get_window());
+        let surface = std::array::from_fn(|i| {
+            ((u32::from(rgb(rail)[i]) * alpha + u32::from(background[i]) * (255 - alpha) + 127) / 255) as u8
+        });
+        let (fill, ink) = clarp_core::reading_theme::count_for_overrides(surface, rgb(raised), rgb(muted));
+        let opaque = |[r, g, b]: [u8; 3]| slint::Color::from_rgb_u8(r, g, b);
+        palette.set_count_surface(opaque(fill));
+        palette.set_count_text(opaque(ink));
+    }
 }

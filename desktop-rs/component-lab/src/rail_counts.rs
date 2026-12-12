@@ -46,4 +46,20 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
             assert!(digits > 0, "{id}/{feed}: missing digit ink");
         }
     }
+
+    let palette = window.global::<Palette>();
+    let design = window.global::<Design>();
+    let theme = "studio-dark";
+    apply_theme(&window, theme);
+    let original = (palette.get_count_surface(), palette.get_count_text());
+    let white = slint::Color::from_rgb_u8(255, 255, 255);
+    slint_theme::apply(&palette, &design, theme, || {
+        palette.set_sunken(white);
+        palette.set_muted(white);
+    });
+    let fill = palette.get_count_surface();
+    assert!(fill.red() > 210 && fill.red() == fill.green() && fill.green() == fill.blue());
+    assert!(palette.get_count_text().red() < 100);
+    apply_theme(&window, theme);
+    assert_eq!((palette.get_count_surface(), palette.get_count_text()), original);
 }

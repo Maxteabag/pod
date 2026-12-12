@@ -35,7 +35,7 @@ fn apply_theme(window: &LabWindow, theme_id: &str) {
     let theme = clarp_core::reading_theme::theme(theme_id);
     let palette = window.global::<Palette>();
     let design = window.global::<Design>();
-    slint_theme::apply(&palette, &design, theme_id);
+    slint_theme::apply(&palette, &design, theme_id, || {});
     window.global::<Look>().set_radius(design.get_radius());
     let light = theme["light"].as_bool().unwrap();
     palette.set_light(light);
