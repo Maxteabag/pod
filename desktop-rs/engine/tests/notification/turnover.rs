@@ -422,3 +422,46 @@ fn a_delayed_answer_cannot_replace_a_more_recent_question() {
         );
     }
 }
+
+#[test]
+fn a_legacy_question_preserves_its_unread_flag_while_server_info_is_held() {
+    let host = Host::start("held-legacy-question");
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.engine.select("rachel");
+    d.until("connected before outage", |e| {
+        e.notification_target_matches("mike", HOME, "a2")
+    });
+    host.control(
+        "/__control/chat-read-feature",
+        json!({"enabled":false,"hold":true}),
+    );
+    host.control("/__control/outage", json!({"seconds":0.05}));
+    d.until("legacy negotiation held", |e| {
+        e.notification_check("mike", HOME).is_some()
+    });
+    let probe = d.engine.notification_check("mike", HOME).unwrap();
+    let early = json!({"type":"user-notification","event":"reply","session":"mike","alert":true,
+        "unread":true,"notification_id":"first","order_epoch":"one","event_at_ms":42,"event_seq":1});
+    let mut later = early.clone();
+    later["notification_id"] = json!("second");
+    later["decision_id"] = json!("question");
+    later["event_seq"] = json!(2);
+    popups(&mut d, &host, &[early, later]);
+    let read = json!({"type":"chat-read","session":"mike","order_epoch":"one","read_through_ms":42,"read_through_seq":1});
+    popups(&mut d, &host, &[read]);
+    host.control("/__control/chat-read-feature", json!({"enabled":false}));
+    d.until("legacy contract confirmed", |e| {
+        e.notification_check_finished("mike", probe)
+    });
+    assert!(
+        d.engine.roster().find("mike").unwrap().unread,
+        "legacy evidence at position two"
+    );
+    popups(
+        &mut d,
+        &host,
+        &[json!({"type":"chat-read","session":"mike","decision_id":"question"})],
+    );
+    assert!(!d.engine.roster().find("mike").unwrap().unread);
+}
