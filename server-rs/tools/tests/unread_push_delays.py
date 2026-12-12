@@ -296,6 +296,78 @@ def epoch_retries(binary, root, owner, relay):
         relay.check_unique()
 
 
+def read_transaction(binary, root, owner, relay):
+    """A read must commit its counter, focus and covered reminders together."""
+    from unread_push_loopback import assert_cursor, launch
+    path = root / "data" / "fleet.db"
+    with launch(binary, root, owner, relay) as host:
+        keys = [host.pair(name) for name in ("Desktop", "Phone", "Tablet")]
+        desk, phone, tablet = [Client(host.port, key) for key in keys]
+        token = grant(relay, "a"*64, 1)
+        phone.register("a"*64, token)
+        name, old = [host.request("/agents", {"backend": "scripted", "name": n})["session"]
+                     for n in ("Autumn", "Spring")]
+        desk.request("/select", {"session": old, "read": False})
+        require(presence(desk, 1, True), "arm the reminder")
+        with contextlib.closing(Stream(phone)) as live, contextlib.closing(sqlite3.connect(path)) as db:
+            card = ask(host, name, "committed question")
+            event = desk.notice(live, name, "newest")
+            wait_for_timer(root, relay, card, escalated=True)
+            agent = event["agent_id"]
+            mark = {"session": name, "agent_id": agent, "if_latest": 1}
+
+            def rows():
+                return db.execute("""
+                    SELECT tbl, key, value FROM kv WHERE (tbl='setting' AND key='focus')
+                    OR (tbl='chat-cursor' AND key=?) OR tbl='push-reminder' ORDER BY tbl,key
+                    """, (agent,)).fetchall()
+
+            original = rows()
+            check([t for t, _, _ in original], ["chat-cursor", "push-reminder", "setting"], "stored inputs")
+            # Fail the cursor after reminder deletion, then fail the final
+            # focus write after both earlier writes would have succeeded.
+            for condition, route, body in [
+                ("NEW.tbl='chat-cursor'", "/chat-read", mark),
+                ("NEW.tbl='setting' AND NEW.key='focus'", "/select", {"session": name}),
+            ]:
+                db.execute(f"""CREATE TRIGGER no_read BEFORE INSERT ON kv WHEN {condition}
+                    BEGIN SELECT RAISE(ABORT, 'fixture read rollback'); END""")
+                db.commit()
+                try:
+                    reply = desk.request(route, body, expected=(503,))
+                    require("fixture read rollback" in reply["error"], "wrong refusal")
+                    require(rows() == original, "partial transaction on disk")
+                    assert_cursor(tablet.row(name), 1, 0)
+                finally:
+                    db.execute("DROP TRIGGER no_read")
+                    db.commit()
+            # Barriers through both the stream and Apple sender come after
+            # the failed writes. Neither can have announced a successful read.
+            boundary = tablet.mark(old)
+            relay.accepted_read(token, boundary)
+            live.wait(lambda e: e.get("session") == old and e["type"] == "chat-read", "read barrier")
+            require(not any(e.get("session") == name and e["type"] in ("agent-focus", "chat-read")
+                            for e in live.events), "failed read published")
+            require(not any(item["payload"].get("kind") == "read" and item["payload"].get("session") == name
+                            for _, item in relay.accepted.events), "a failed read cleared the phone")
+    with launch(binary, root, owner, relay) as host:
+        desk, phone, tablet = [Client(host.port, key) for key in keys]
+        assert_cursor(phone.row(name), 1, 0)
+        wait_for_timer(root, relay, card, escalated=True)
+        receipt = desk.request("/chat-read", mark)
+        relay.accepted_read(token, receipt)
+        check(tablet.request("/chat-read", mark), receipt, "idempotent receipt after a retry")
+        relay.accepted_read(token, desk.mark(old))
+        assert_cursor(phone.row(name), 1, 1)
+        with contextlib.closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True)) as db:
+            check(db.execute("SELECT count(*) FROM kv WHERE tbl='push-reminder'").fetchone()[0], 0,
+                  "the recovered read did not cancel its question")
+        clears = sum(item["payload"].get("kind") == "read" and item["payload"].get("session") == name
+                     for _, item in relay.accepted.events)
+        check(clears, 1, "one clear across rollback, recovery and duplicate HTTP read")
+        emit("read-transaction", rollbacks=2, early_clears=0, recovered_clears=clears, through=1)
+
+
 def store_recovery(binary, root, owner, relay):
     """Inject a pre-delete failure for one reminder, without restarting the process."""
     from unread_push_loopback import launch
