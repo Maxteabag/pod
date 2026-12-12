@@ -504,9 +504,16 @@ The Host retries a refused reply, note, failure, question or read on the
 affected phone. The six APNs delays are 1, 2, 4, 8, 16 and 32 seconds. A longer
 `Retry-After` wins. A provider 5xx waits at least 15 minutes as specified in
 [Apple's APNs response guidance](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns).
-A 503 `RelayNotSent` describes a request the relay did not hand over.
+A 503 `RelayNotSent` identifies a known non-acceptance. This includes a
+dead-token refusal when another pairing renewed the same installation
+before the Worker could confirm the rejection for the original registration.
 A timeout after submission, an ambiguous gateway error or a
 `RelayDeliveryFailed` result provides no safe basis for another send.
+
+The Android sender admits ordinary chat events and urgent decisions
+independently of Apple's responses. A queued clear or message can follow
+a rotated address belonging to its original pairing. A separate pairing
+that joins later receives none of that queued work.
 
 For Android chat traffic, [FCM retry guidance](https://firebase.google.com/docs/cloud-messaging/scale-fcm)
 sets a ten-second minimum and a 60-second default for a 429 without
@@ -521,6 +528,9 @@ and refused decision sends after a crash. Only the question’s identity,
 revision and routing coordinates are kept. Rebuilt notifications use current
 content and privacy settings. On a failed storage write the Host logs the
 failure and falls back to memory. The sender claims each recipient separately.
+After a restart each claim waits for the agent’s decision data, including for
+archived chats. A failed claim keeps the original key and backs off locally
+until storage recovers or the read or decision makes the send unnecessary.
 A crash between claim and acknowledgement leaves the outcome unknown. A read can suppress a pending
 alert but cannot recall one already handed to the provider. The badge
 recovers from the next snapshot even when a background push goes missing.
