@@ -354,17 +354,37 @@ pub(crate) fn language_name(tag: &str) -> String {
 pub(crate) fn table_columns(rows: &[Vec<String>]) -> Vec<i32> {
     const ROOM: usize = 24;
     const CAP: usize = 32;
-    let count = rows.iter().map(Vec::len).max().unwrap_or(0);
-    (0..count)
-        .map(|column| {
-            rows.iter()
-                .filter_map(|row| row.get(column))
-                .map(|cell| {
-                    let word = cell.split_whitespace().map(|w| w.chars().count()).max().unwrap_or(0);
-                    word.max(cell.chars().count().min(ROOM)).clamp(3, CAP)
-                })
-                .max()
-                .unwrap_or(3) as i32
-        })
-        .collect()
+    let mut widths = Vec::new();
+    for row in rows {
+        if widths.len() < row.len() {
+            widths.resize(row.len(), 3);
+        }
+        for (current, cell) in widths.iter_mut().zip(row) {
+            if *current == CAP as i32 || cell.len() <= *current as usize {
+                continue;
+            }
+            let size = if cell.len() <= ROOM {
+                cell.chars().count()
+            } else {
+                let mut longest = 0;
+                let mut word = 0;
+                let mut total = 0;
+                for ch in cell.chars() {
+                    total += 1;
+                    if ch.is_whitespace() {
+                        word = 0;
+                    } else {
+                        word += 1;
+                        longest = longest.max(word);
+                        if longest == CAP {
+                            break;
+                        }
+                    }
+                }
+                longest.max(total.min(ROOM))
+            };
+            *current = (*current).max(size as i32);
+        }
+    }
+    widths
 }
