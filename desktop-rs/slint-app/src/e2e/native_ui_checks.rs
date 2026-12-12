@@ -151,6 +151,9 @@ fn preserved(revision: u64) -> Stage {
 
 pub(super) fn run(out: String) {
     let docked = out.clone();
+    let light = out.clone();
+    let accent = std::rc::Rc::new(std::cell::Cell::new(slint::Color::default()));
+    let before_theme = accent.clone();
     let (chat, canvas, table, share, dashboard) =
         (out.clone(), out.clone(), out.clone(), out.clone(), out);
     let stages: Vec<Stage> = vec![
@@ -326,15 +329,38 @@ pub(super) fn run(out: String) {
         preserved(3),
         (
             "interactive",
-            Box::new(move |_, _, _| {
+            Box::new(move |app, window, _| {
                 check(
                     posts(ACTION).is_empty(),
                     "filter, sort and live updates never invoke an action",
                 );
                 shot(&table, "native-table");
+                before_theme.set(window.global::<crate::Palette>().get_accent());
+                app.engine.borrow_mut().set_reading_theme("studio-light");
+                crate::pump();
                 true
             }),
         ),
+        (
+            "live theme",
+            Box::new(move |_, window, elapsed| {
+                if elapsed < Duration::from_millis(400) {
+                    return false;
+                }
+                check(
+                    window.global::<crate::Palette>().get_accent() != accent.get(),
+                    "Studio Light applies to the existing native canvas",
+                );
+                let ui = window.global::<NativeBridge>();
+                let Some(table) = block(ui.get_bands(), "table") else {
+                    return false;
+                };
+                check_table_heading(&table);
+                shot(&light, "native-table-light");
+                true
+            }),
+        ),
+        preserved(3),
         button("Probe node"),
         (
             "action receipt",
