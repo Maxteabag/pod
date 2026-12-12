@@ -262,6 +262,8 @@ pub fn shortcut_hints(playing: bool, viewing_image: bool) -> Vec<(&'static str, 
             ("J/L", tr!("{} s", 10)),
             // i18n: artifacts gallery video player, shortcut bar label: M mutes the sound (imperative verb)
             ("M", tr!("verb" => "Mute")),
+            // i18n: artifacts player, shortcut bar label for cycling playback rates
+            ("S", tr!("Playback speed")),
             // i18n: artifacts gallery video player, shortcut bar label: F toggles full screen (noun)
             ("F", tr!("Fullscreen")),
             // i18n: shortcut bar label: Esc closes the panel (imperative verb)

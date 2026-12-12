@@ -1,0 +1,7 @@
+#. Artifacts player, shortcut bar label for cycling playback rates
+msgid "Playback speed"
+msgstr "Vitesse de lecture"
+
+#. Media player. S cycles the playback rate. {} is the current speed.
+msgid "Playback speed {} (S)"
+msgstr "Vitesse de lecture {} (S)"

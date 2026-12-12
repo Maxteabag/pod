@@ -77,6 +77,7 @@ pub struct Media {
     pub state: MediaState,
     /// Played before the current stretch, and when that began.
     pub played: Duration,
+    rate: f64,
     pub since: Option<std::time::Instant>,
     tag: String,
     generation: u64,
@@ -85,7 +86,7 @@ pub struct Media {
 impl Media {
     /// Seconds played so far.
     pub fn position(&self) -> Duration {
-        self.played + self.since.map(|s| s.elapsed()).unwrap_or_default()
+        self.played + self.since.map(|s| s.elapsed().mul_f64(self.rate)).unwrap_or_default()
     }
 }
 
@@ -273,6 +274,7 @@ impl Audio {
             artifact: artifact.to_owned(),
             state: MediaState::Preparing,
             played: Duration::ZERO,
+            rate: 1.0,
             since: None,
             tag,
             generation: self.output_generation,
@@ -289,7 +291,22 @@ impl Audio {
         if let Some(length) = length {
             to = to.min(length.as_secs_f64().max(0.0));
         }
-        let to = Duration::from_secs_f64(to);
+        self.seek_media_to(artifact, Duration::from_secs_f64(to));
+    }
+
+    pub fn set_media_rate(&mut self, artifact: &str, rate: f64) {
+        let Some(media) = self.media.as_mut().filter(|m| m.artifact == artifact && m.generation == self.output_generation) else { return };
+        if media.rate == rate || !rate.is_finite() || !(1.0..=2.0).contains(&rate) { return; }
+        media.played = media.position();
+        media.since = media.since.map(|_| std::time::Instant::now());
+        media.rate = rate;
+        if matches!(media.state, MediaState::Playing | MediaState::Paused) || media.tag.is_empty() && matches!(media.state, MediaState::Preparing) {
+            self.output.set_rate(rate);
+        }
+    }
+
+    pub fn seek_media_to(&mut self, artifact: &str, to: Duration) {
+        let Some(media) = self.media.as_mut().filter(|m| m.artifact == artifact && m.generation == self.output_generation && matches!(m.state, MediaState::Playing | MediaState::Paused)) else { return };
         media.played = to;
         if media.since.is_some() {
             media.since = Some(std::time::Instant::now());
@@ -529,7 +546,8 @@ impl Audio {
                     media.generation = generation;
                 }
                 let events = std::sync::Arc::new(move |event: OutputEvent| later(move |audio| audio.media_event(generation, event)));
-                self.output.play(Playback::Media { bytes }, 1.0, events);
+                let rate = self.media.as_ref().map_or(1.0, |m| m.rate);
+                self.output.play(Playback::Media { bytes }, rate, events);
             }
             ApiReply::Failed { tag, message, status } if !media_tag.is_empty() && tag == media_tag => {
                 eprintln!("clarp-slint audio: an artifact's audio could not be fetched: {message} ({status})");

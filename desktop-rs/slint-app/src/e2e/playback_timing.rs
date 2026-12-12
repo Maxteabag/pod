@@ -146,6 +146,32 @@ pub(super) fn run() {
             }),
         ));
     }
+    for expected in [1.25_f32, 1.5, 2.0, 1.0] {
+        stages.push((
+            "set speed",
+            Box::new(move |_, window, _| {
+                check(
+                    bridge(window).invoke_key("s".into(), false),
+                    "S changes playback speed",
+                );
+                true
+            }),
+        ));
+        stages.push((
+            "speed acknowledged",
+            Box::new(move |_, window, _| {
+                let b = bridge(window);
+                if playback::observed_rate() != Some(f64::from(expected)) {
+                    return false;
+                }
+                check(
+                    b.get_rate() == expected && !b.get_playing(),
+                    "decoder and paused speed button agree",
+                );
+                true
+            }),
+        ));
+    }
     stages.push((
         "start playback",
         Box::new(|_, window, _| {
@@ -181,10 +207,10 @@ pub(super) fn run() {
             let mut timings = Vec::new();
             for n in 0..120 {
                 let dispatch = Instant::now();
-                b.invoke_seek_to(1.2 + n as f32 * 0.075);
+                b.invoke_preview_seek(1.2 + n as f32 * 0.075, n == 0);
                 timings.push(dispatch.elapsed().as_secs_f64() * 1000.0);
             }
-            b.invoke_seek_to(3.2);
+            b.invoke_finish_seek(3.2, false);
             println!(
                 "perf scrub {}",
                 serde_json::json!({
