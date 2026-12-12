@@ -4,7 +4,7 @@ use clarp_core::{
     all_hosts, artifact_summary,
     dashboards::{NativeArtifact, native_artifact},
     endpoint::percent_encode_segment,
-    json::Object,
+    json::{self, Object},
     tr, update_feeds,
 };
 use serde_json::{Value, json};
