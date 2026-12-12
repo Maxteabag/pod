@@ -48,6 +48,7 @@ mod avatar_checks;
 // ---- the in-app player (a synthetic clip, libmpv)
 mod playback_checks;
 mod reader_timing;
+mod media_timing;
 mod reader_checks;
 mod playback_floating;
 pub(crate) mod playback_timing;
@@ -632,6 +633,7 @@ pub fn start_check(name: &str, out: String) {
         "avatars" => avatar_checks::avatars_check(out),
         "host-down" => host_down_checks::host_down_check(out),
         "reader-timings" => reader_timing::run(out),
+        "media-timings" => media_timing::run(out),
         "playback" => playback_checks::playback_check(out, false),
         "playback-floating" => playback_floating::run(out),
         "reader-navigation" => reader_checks::run(out),
