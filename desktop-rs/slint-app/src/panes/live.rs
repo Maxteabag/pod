@@ -217,6 +217,8 @@ impl App {
                         pane.book.restore_saved(restored.heights);
                     }
                     pane.shown.clear();
+                    pane.presented_agent.clear();
+                    pane.presented_conversation.clear();
                     pane.tail = None;
                     pane.view.news = false;
                     pane.presented_with = None;

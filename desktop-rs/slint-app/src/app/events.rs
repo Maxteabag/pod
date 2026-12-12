@@ -24,7 +24,7 @@ fn visible_chat(app: &App, window: &AppWindow, session: &str) -> bool {
         && app.overlay.borrow().is_empty()
         && !window.global::<crate::ArtifactPanelBridge>().get_fullscreen()
         && !session.is_empty()
-        && app.active_session() == session
+        && app.displays_chat(session)
 }
 
 /// Recheck after layout. A tall reply may stop following the end when
