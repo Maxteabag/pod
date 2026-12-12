@@ -67,7 +67,8 @@ refer to the same clause.
 ## Pack coverage
 
 - `eu_ai_act` checks evidence of machine-readable marking and prompts for
-  literacy measures and disclosure review. Assess the provider or deployer
+  literacy measures, disclosures, notice timing and accessibility. Review
+  whether the conditional biometric or emotion-recognition notice applies. Assess the provider or deployer
   role, content type, exceptions, dates and individual use case. See
   [Regulation (EU) 2024/1689, Articles 4 and 50](https://eur-lex.europa.eu/eli/reg/2024/1689/oj/eng)
   and [the amendments in Regulation (EU) 2026/1744](https://eur-lex.europa.eu/eli/reg/2026/1744/oj/eng/pdf).
@@ -98,18 +99,22 @@ current gateway credentials to member-visible configuration. It cannot
 detect arbitrary historical exposure. Only applicable checks produce rows.
 A routing label cannot establish actual residency. A matching skill hash
 cannot establish an immutable deployment. A hard cap cannot establish atomic
-reservation. The checks do not inspect users' conversations.
+reservation across the whole deployment. The local coverage check counts
+active members without an individual or group hard cap. The Org gateway
+and live voice paths [reserve before provider dispatch](usage.md). A
+collector must verify coverage of all service instances and external
+dispatchers separately. The checks do not inspect users' conversations.
 
 ## Read, change and recheck
 
 Use the Org service directly. `GET /v1/org/compliance/posture` returns
 `schema`, `org_id`, `as_of_ms`, `revision`, `etag`, `available_frameworks`,
 `profile`, `collector`, `audit_chain`, `scope` and `diagnostics`. Each row
-includes `setting_key`, `control_type`, `current_value`, `required_value`,
+includes `setting_key`, `control_type`, `evidence_source`, `current_value`, `required_value`,
 `status`, `severity`, `framework_ids`, `clauses`, `violated_frameworks`,
 `remediation_hint` and `remediation_action`. The framework IDs identify
-packs. The clause strings on flagged rows identify the rules needing
-attention. A warning can reflect missing evidence or a pending review.
+packs. `clauses` lists all applicable references. Only measured failures
+populate `violated_frameworks`. A warning can reflect missing evidence or a pending review.
 `non_compliant` denotes a failed technical condition.
 `attestation_required` denotes a missing or expired organizational record.
 A current attestation includes the responsible owner, review and expiry
@@ -137,14 +142,16 @@ administer profiles.
 
 ```sh
 scripts/pod-ctl compliance attest attestations.custom.supplier_review \
-  --owner "$review_owner" --reviewed-at-ms "$reviewed_ms" --expires-at-ms "$expires_ms"
+  --etag "$quoted_etag" --owner "$review_owner" --reviewed-at-ms "$reviewed_ms" --expires-at-ms "$expires_ms"
 ```
 
 Preview before applying. Use `--setting-key KEY` to limit a preview or
 application to one offered change. Pass `--etag "$quoted_etag"` from the
 preview to reject a changed configuration. The CLI can enable managed routing when a secure
-gateway and default tier exist, turn off unrestricted model selection,
-require local transcription, enforce existing monthly caps and expand
+gateway and default tier exist and there are no individual grants,
+turn off unrestricted model selection,
+require local transcription (also blocks remote speech synthesis and
+live voice), enforce unexhausted monthly caps and expand
 approval coverage on explicit HTTP tool allowlists. These choices can
 interrupt service or require additional approvals. Without reliable
 read-only metadata all allowed tools are treated as potentially writable.
