@@ -352,10 +352,6 @@ pub(in crate::edge) async fn send_as_with(
         voice_call,
         intention: None,
     };
-    let writer = match &message.origin {
-        Origin::Agent { agent_id } if !agent_id.is_empty() => Some(agent_id.clone()),
-        _ => None,
-    };
     let guard = if binding.is_some() {
         Some(app.mouth.binding_admission.write().await)
     } else {
@@ -500,10 +496,11 @@ pub(in crate::edge) async fn send_as_with(
         trace_named: made.trace_named,
         user_word,
         wait_for_turn: false,
+        helper_receipt: None,
     };
-    let sent = match member
-        .agent
-        .send_while_busy(message, admission, proof, marks, while_busy)
+    let sent = match app
+        .fleet
+        .send_with_handoff(&member, message, admission, proof, marks, while_busy)
         .await
     {
         Ok(Ok(sent)) => sent,
@@ -550,13 +547,6 @@ pub(in crate::edge) async fn send_as_with(
             .await?;
     }
     drop(guard);
-    if let Some(writer) = writer {
-        // A helper that writes to the agent that made it has reported, and one that is
-        // written to by it has more work.
-        app.fleet
-            .noted(writer, member.record.agent_id.clone())
-            .await?;
-    }
     if by_a_person
         && chosen
         && !member.record.is_oracle_internal

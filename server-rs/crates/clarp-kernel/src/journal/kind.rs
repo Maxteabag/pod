@@ -83,6 +83,9 @@ recorded_kinds! {
     /// first read as one: the turns other agents gave it are its conversation from then on,
     /// whatever its role becomes, so a row that entered that view never leaves it.
     const HELPER_CHAT= 908;
+    /// Proof that a particular helper handoff was accepted with its message.
+    /// The fleet consumes the proof after a crash between the two stores.
+    const HELPER_RECEIPT= 909;
 
     /// A [`JobRecord`](crate::jobs::JobRecord): a background job as a change left it.
     const JOB= 300;
