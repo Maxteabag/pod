@@ -51,6 +51,20 @@ impl Avatars {
             }
         }
     }
+
+    fn ready(&mut self, tag: &str) -> Option<HashSet<String>> {
+        let (key, mut sessions) = self.finish(tag)?;
+        // A later worker can retry a portrait after the first subscribers
+        // failed. Let those rows share the recovery without a reconnect.
+        self.failures.retain(|session, failed| {
+            if *failed != key { return true; }
+            if self.urls.get(session) == Some(&key) {
+                sessions.insert(session.clone());
+            }
+            false
+        });
+        Some(sessions)
+    }
 }
 
 /// A downloaded portrait to crop square and write to `path`.
@@ -173,7 +187,7 @@ impl Engine {
             self.avatars.failed(&tag);
             return;
         }
-        let Some((_, sessions)) = self.avatars.finish(&tag) else { return };
+        let Some(sessions) = self.avatars.ready(&tag) else { return };
         if !sessions.is_empty() {
             let source = url::Url::from_file_path(&path).map(|u| u.to_string()).unwrap_or_default();
             for session in sessions {
@@ -267,5 +281,19 @@ mod tests {
         cache.waiting.insert(key.clone(), HashSet::from(["second".into()]));
         assert!(cache.finish("old").is_none());
         assert_eq!(cache.finish("new"), Some((key, HashSet::from(["second".into()]))));
+    }
+
+    #[test]
+    fn portrait_recovery_reaches_the_workers_that_failed_earlier() {
+        let mut cache = Avatars::default();
+        let key = "one/portrait".to_owned();
+        cache.urls.insert("first".into(), key.clone());
+        cache.urls.insert("second".into(), key.clone());
+        cache.failures.insert("first".into(), key.clone());
+        cache.failures.insert("other".into(), "two/portrait".into());
+        cache.requests.insert("latest".into(), key.clone());
+        cache.waiting.insert(key, HashSet::from(["second".into()]));
+        assert_eq!(cache.ready("latest"), Some(HashSet::from(["first".into(), "second".into()])));
+        assert_eq!(cache.failures, HashMap::from([("other".into(), "two/portrait".into())]));
     }
 }
