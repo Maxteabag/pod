@@ -266,7 +266,8 @@ impl Sender {
         };
         let body =
             rules::message(token, data, priority, if activity { collapse } else { "" }).to_string();
-        self.send_body(&body, false).0
+        self.send_body(&body, false, || true)
+            .map_or(Outcome::NoPath, |attempt| attempt.0)
     }
 
     /// Ordered alerts and reads release the conversation lane during a
@@ -276,36 +277,49 @@ impl Sender {
         token: &str,
         push: &crate::relay::Push<'_>,
         context: &Value,
-    ) -> (Outcome, Option<Duration>) {
+        current: impl FnMut() -> bool,
+    ) -> Option<(Outcome, Option<Duration>)> {
         let Some(data) = rules::data(push.payload, context, push.collapse_id, self.clock.now_ms())
         else {
-            return (
+            return Some((
                 Outcome::Refused {
                     status: 0,
                     reason: "PayloadTooLarge".into(),
                 },
                 None,
-            );
+            ));
         };
         let body = rules::message(token, data, push.priority, "").to_string();
-        self.send_body(&body, true)
+        self.send_body(&body, true, current)
     }
 
-    fn send_body(&self, body: &str, ordered: bool) -> (Outcome, Option<Duration>) {
+    /// Return None only before submission, or after a confirmed 401.
+    /// The caller then rebuilds the message for the same pairing.
+    fn send_body(
+        &self,
+        body: &str,
+        ordered: bool,
+        mut current: impl FnMut() -> bool,
+    ) -> Option<(Outcome, Option<Duration>)> {
         let mut sending = rules::Sending::default();
         let mut refresh = false;
-        loop {
+        Some(loop {
             let Some(account) = self.account() else {
-                return (Outcome::NoPath, None);
+                break (Outcome::NoPath, None);
             };
             let project = account.id.project.clone();
             let Some(bearer) = self.bearer(account, refresh) else {
-                return (
+                break (
                     Outcome::Down("FCM authentication unavailable".into()),
                     ordered.then_some(Duration::ZERO),
                 );
             };
             refresh = false;
+            // The shared token exchange can block. A rotation or read
+            // can also race the second exchange following a 401.
+            if !current() {
+                return None;
+            }
             let response = self.http.deliver(&project, &bearer, body.as_bytes());
             let next = match &response {
                 Some(answer) => sending.answered(
@@ -315,7 +329,7 @@ impl Sender {
                 ),
                 None if ordered => {
                     // Delivery may have succeeded before the response was lost.
-                    return (
+                    break (
                         Outcome::Refused {
                             status: 0,
                             reason: "FcmOutcomeUnknown".into(),
@@ -329,11 +343,11 @@ impl Sender {
                 rules::Next::Refresh => refresh = true,
                 rules::Next::Retry(_) if ordered => {
                     let Some(response) = response else {
-                        return (Outcome::NoPath, None);
+                        break (Outcome::NoPath, None);
                     };
                     let status = response.status;
                     let wait = provider_wait(status, &response.retry_after);
-                    return (
+                    break (
                         Outcome::Refused {
                             status,
                             reason: "FcmRefused".into(),
@@ -342,13 +356,13 @@ impl Sender {
                     );
                 }
                 rules::Next::Retry(secs) => std::thread::sleep(Duration::from_secs(secs)),
-                rules::Next::Finished(200, _, _) => return (Outcome::Sent, None),
-                rules::Next::Finished(410, reason, _) => return (Outcome::Dead(reason), None),
+                rules::Next::Finished(200, _, _) => break (Outcome::Sent, None),
+                rules::Next::Finished(410, reason, _) => break (Outcome::Dead(reason), None),
                 rules::Next::Finished(status, reason, _) => {
-                    return (Outcome::Refused { status, reason }, None);
+                    break (Outcome::Refused { status, reason }, None);
                 }
             }
-        }
+        })
     }
 }
 
