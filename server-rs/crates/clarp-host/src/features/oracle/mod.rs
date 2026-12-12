@@ -22,6 +22,7 @@ pub const CAPABILITIES: &[&str] = &[
     "oracle_context_memory",
     "oracle_earcons",
     "oracle_handoff",
+    "oracle_handoff_resume_receipt",
     "oracle_gemini_voice",
     "oracle_gemini_playback_drain",
     "oracle_openai_realtime",

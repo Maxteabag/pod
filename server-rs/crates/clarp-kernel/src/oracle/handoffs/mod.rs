@@ -134,6 +134,16 @@ impl Record {
         self.state == state && self.reason == reason
     }
 
+    /// The replacement offer failed before its own preparation. A
+    /// previous generation had already paused this same call's capture.
+    fn inherited_pause(&self) -> bool {
+        self.outward()
+            && self.state == "failed"
+            && matches!(self.reason.as_str(), "no_ack" | "client_failed")
+            && self.oracle_audio.as_deref() == Some("paused")
+            && self.oracle_call == "unknown"
+    }
+
     /// A record the phone's talk still depends on, or that may still be acknowledged late.
     fn pinned(&self) -> bool {
         !over(&self.state) || LATE.contains(&(self.state.as_str(), self.reason.as_str()))
@@ -354,7 +364,7 @@ fn shown(calls: &BTreeMap<String, Call>, record: &Record, now: i64) -> Value {
     let deadline = record
         .deadline
         .filter(|_| waits_ms(&record.state).is_some());
-    json!({
+    let mut body = json!({
         "handoff_id": record.handoff_id, "parent_handoff_id": record.parent_handoff_id,
         "host_id": record.host_id, "principal": record.principal,
         "generation": record.generation, "revision": record.revision,
@@ -362,7 +372,11 @@ fn shown(calls: &BTreeMap<String, Call>, record: &Record, now: i64) -> Value {
         "reason": record.reason, "oracle_call": oracle_call, "agent": record.agent,
         "oracle": record.oracle, "issued_at": record.issued_at, "server_now": now,
         "ttl_ms": deadline.map(|deadline| (deadline - now).max(0)), "expires_at": deadline,
-    })
+    });
+    if record.inherited_pause() {
+        body["inherited_pause"] = json!(true);
+    }
+    body
 }
 
 impl Work<'_> {
@@ -596,10 +610,17 @@ impl Work<'_> {
             }
             // The Host had given up on a phone that was preparing: the phone says it has
             // the call of the Oracle again. Nothing changes but what that call is.
-            ("rolled_back", "failed") if record.reason == "prepare_timeout" => {
+            ("rolled_back", "failed")
+                if record.reason == "prepare_timeout"
+                    || (record.inherited_pause() && self.current_voice(&record).is_some()) =>
+            {
                 if outward {
                     self.sound(handoff_id, "live");
-                    self.resume(&record);
+                    // Offer failure already released the provider. The
+                    // phone is now confirming its own capture separately.
+                    if !record.inherited_pause() {
+                        self.resume(&record);
+                    }
                 }
                 if let Some(at) = self.book.at(handoff_id) {
                     let call = oracle_call(self.calls, &self.book.records[at]);
@@ -683,4 +704,3 @@ impl Work<'_> {
         }
     }
 }
-

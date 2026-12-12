@@ -69,3 +69,9 @@ For contact voices on `tts_google_chirp_locales` Hosts, the built-in Google
 catalogue lists English and Norwegian Chirp IDs separately. Keep the exact
 locale and ID returned by the chosen Host. Older catalogues may omit a saved
 English ID, so preserve it unless the user explicitly chooses a replacement.
+
+With `oracle_handoff_resume_receipt` (contract 249), `inherited_pause`
+on a failed offer means that a previous handoff already paused the same
+call. Only the phone that owns that pause can confirm capture recovery.
+Never send that acknowledgement for it or infer recovery from a failed
+offer. The iOS handoff integration remains disabled.

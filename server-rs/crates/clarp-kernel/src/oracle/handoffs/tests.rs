@@ -109,6 +109,7 @@ fn failed_or_expired_successor_releases_only_the_inherited_hold_once() {
                 if expires { "no_ack" } else { "client_failed" }
             );
             assert_eq!(failed["oracle_call"], "unknown");
+            assert_eq!(failed["inherited_pause"], true);
             if !expires {
                 assert!(ack(&mut desk, last, "failed").is_empty());
                 offer(&mut desk, last + 1);
@@ -243,4 +244,53 @@ fn an_old_preparation_deadline_cannot_resume_a_call_during_a_newer_return() {
             .all(|e| !matches!(e, Effect::Call(_, ToCall::Resume | ToCall::Failed { .. })))
     );
     assert!(desk.calls["phone"].held);
+}
+
+#[test]
+fn only_the_failed_successor_on_the_same_call_can_confirm_a_restored_capture() {
+    for expired in [false, true] {
+        let mut desk = preparing();
+        offer(&mut desk, 2);
+        if expired {
+            desk.expire("phone", &id(2), 1, 10_002);
+        } else {
+            ack(&mut desk, 2, "failed");
+        }
+        let mut gone = desk.clone();
+        gone.unregister("phone", "first");
+        let proof = phase(2, "rolled_back");
+        let (rejected, none) = gone.ack("phone", &proof, 10_003);
+        assert!(matches!(rejected, Err(Refused { status: 409, .. })));
+        assert!(none.is_empty());
+
+        let (rejected, none) = desk.ack("phone", &phase(1, "rolled_back"), 10_003);
+        assert!(matches!(rejected, Err(Refused { status: 409, .. })));
+        assert!(none.is_empty());
+        let before = desk.snapshot("phone", 10_003)["handoff"].clone();
+        assert_eq!(before["inherited_pause"], true);
+        let (accepted, effects) = desk.ack("phone", &proof, 10_004);
+        assert!(accepted.is_ok());
+        assert!(controls(&effects).is_empty());
+        let after = desk.snapshot("phone", 10_004)["handoff"].clone();
+        assert_eq!(after["state"], "failed");
+        assert_eq!(after["reason"], before["reason"]);
+        assert_eq!(after["oracle_call"], "running");
+        assert_eq!(
+            after["revision"].as_i64(),
+            before["revision"].as_i64().map(|n| n + 1)
+        );
+        assert!(after.get("inherited_pause").is_none());
+        let (again, effects) = desk.ack("phone", &proof, 10_005);
+        assert_eq!(
+            accepted.map(|v| v["handoff"]["revision"].clone()),
+            again.map(|v| v["handoff"]["revision"].clone())
+        );
+        assert!(effects.is_empty());
+
+        offer(&mut desk, 3);
+        ack(&mut desk, 3, "failed");
+        let (ordinary, none) = desk.ack("phone", &phase(3, "rolled_back"), 10_006);
+        assert!(matches!(ordinary, Err(Refused { status: 409, .. })));
+        assert!(none.is_empty());
+    }
 }
