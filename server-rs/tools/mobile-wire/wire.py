@@ -9,6 +9,7 @@ import os
 import socket
 import time
 import zlib
+from contextlib import contextmanager
 
 
 def require(ok, why):
@@ -84,6 +85,18 @@ class Wire:
         self.rows, self.cache = [], {}
         self.phase, self.turn = "setup", 0
         self.start = time.monotonic()
+        self._held = None
+
+    @contextmanager
+    def reuse_http(self):
+        """One strictly sequential HTTP/1.1 connection. Never retry a failed write."""
+        require(self._held is None, "already reusing a connection")
+        with socket.create_connection(self.address, 12, source_address=(self.source, 0)) as sock:
+            self._held = sock
+            try:
+                yield
+            finally:
+                self._held = None
 
     def note(self, kind, name, **fields):
         item = dict(
@@ -117,10 +130,18 @@ class Wire:
         )
         sent = head.encode() + data
         start = time.monotonic()
-        sock = None
+        sock = stream = None
         submitted = False
         try:
-            sock = socket.create_connection(self.address, timeout, source_address=(self.source, 0))
+            if self._held is None:
+                sock = socket.create_connection(
+                    self.address, timeout, source_address=(self.source, 0)
+                )
+            else:
+                # The request closes its own handle after reading the exact
+                # body length. No pipelining, upgrade or stream shares it.
+                sock = self._held.dup()
+                sock.settimeout(timeout)
             stream = sock.makefile("rb")
             sock.sendall(sent)
             submitted = True
@@ -159,6 +180,8 @@ class Wire:
                 up=0,
                 down=0,
             )
+            if stream is not None:
+                stream.close()
             if sock is not None:
                 sock.close()
             raise
@@ -213,7 +236,16 @@ class Wire:
         return json.loads(raw) if raw else None
 
     def events(
-        self, session, ready, stop, cursor=None, replay_only=False, *, pages=False, observed=None
+        self,
+        session,
+        ready,
+        stop,
+        cursor=None,
+        replay_only=False,
+        *,
+        pages=False,
+        observed=None,
+        opened=None,
     ):
         headers = {"Accept": "text/event-stream"}
         if self.mobile:
@@ -224,15 +256,17 @@ class Wire:
         if pages:
             path += "&rows=log"
         sock, stream, row, resp, _ = self.request(path, coding="gzip", headers=headers, timeout=32)
-        require(
-            row["status"] == 200
-            and resp["transfer-encoding"] == "chunked"
-            and row["encoding"] == "gzip",
-            "stream not gzipped and chunked",
-        )
-        decoder = zlib.decompressobj(31)
-        pending = b""
         with sock, stream:
+            require(
+                row["status"] == 200
+                and resp["transfer-encoding"] == "chunked"
+                and row["encoding"] == "gzip",
+                "stream not gzipped and chunked",
+            )
+            decoder = zlib.decompressobj(31)
+            pending = b""
+            if opened:
+                opened(sock)
             ready.set()
             while not stop.is_set():
                 line = stream.readline()

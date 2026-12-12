@@ -14,7 +14,7 @@ import subprocess
 import sys
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from wire import Wire, require
@@ -258,11 +258,18 @@ def workload(wire, args):
         wire.get(path, conditional=True)
         wire.get(path, conditional=True)
     wire.websocket()
+    meter = None
+    if args.link_stats:
+        from link_stats import LinkMeter
+
+        meter = LinkMeter(wire, session, transcript, args.link_stats == "pages")
     wire.phase = "open"
     ready, stop = threading.Event(), threading.Event()
     revision = 0
     with concurrent.futures.ThreadPoolExecutor() as jobs:
-        stream = jobs.submit(wire.events, session, ready, stop)
+        stream = jobs.submit(
+            wire.events, session, ready, stop, **(meter.stream_options if meter else {})
+        )
         try:
             if not ready.wait(5):
                 stream.result(timeout=1)
@@ -270,36 +277,50 @@ def workload(wire, args):
             time.sleep(0.25)
             if args.idle:
                 wire.phase = "idle"
+                if meter:
+                    meter.sample()
                 time.sleep(args.idle)
+            if meter:
+                meter.sample()
             wire.phase = "active"
             start = time.monotonic()
-            for turn in range(args.turns):
-                wait_at(start, turn * args.seconds / args.turns)
-                wire.turn = turn + 1
-                wire.get("/send", prompt(session, turn))
-                update_lists(wire, session, args.agents, turn)
-                wait_at(start, (turn + 0.52) * args.seconds / args.turns)
-                for path in (SNAP, ART):
-                    wire.get(path, conditional=True)
-                log = wire.get(transcript(session, revision), conditional=True)
-                revision = log["latest_revision"]
-                require(
-                    any(
-                        r["role"] == "user" and r["id"] == prompt(session, turn)["client_msg_id"]
-                        for r in log["turns"]
-                    ),
-                    "cursor omitted a message",
-                )
-                if stream.done():
-                    stream.result()
-                    raise RuntimeError("SSE stopped early")
+            with wire.reuse_http() if args.reuse_http else nullcontext():
+                for turn in range(args.turns):
+                    wait_at(start, turn * args.seconds / args.turns)
+                    wire.turn = turn + 1
+                    wire.get("/send", prompt(session, turn))
+                    update_lists(wire, session, args.agents, turn)
+                    wait_at(start, (turn + 0.52) * args.seconds / args.turns)
+                    for path in (SNAP, ART):
+                        wire.get(path, conditional=True)
+                    log = (
+                        meter.read(revision)
+                        if meter
+                        else wire.get(transcript(session, revision), conditional=True)
+                    )
+                    revision = log["latest_revision"]
+                    require(
+                        any(
+                            r["role"] == "user"
+                            and r["id"] == prompt(session, turn)["client_msg_id"]
+                            for r in log["turns"]
+                        ),
+                        "cursor omitted a message",
+                    )
+                    if stream.done():
+                        stream.result()
+                        raise RuntimeError("SSE stopped early")
             wait_at(start, args.seconds)
             elapsed = time.monotonic() - start
+            if meter:
+                meter.sample()
         finally:
             stop.set()
         stream.result(timeout=33)
     wire.phase = "verify"
     proof = verify(wire, session, args.turns)
+    if meter:
+        proof.update(meter.verify())
     wire.get(SNAP, conditional=True)
     wire.get(ART, conditional=True)
     return dict(seconds=elapsed, **proof)
@@ -831,6 +852,16 @@ def main():
         action="store_true",
         help="Change routes and interrupt both processes four times during impaired replay",
     )
+    parser.add_argument(
+        "--link-stats",
+        choices=("cursor", "pages"),
+        help="Measure both loopback directions once using one transcript reader",
+    )
+    parser.add_argument(
+        "--reuse-http",
+        action="store_true",
+        help="Keep one HTTP/1.1 socket for all active requests in --link-stats",
+    )
     parser.add_argument("--observe-client", action="store_true")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--idle", type=float, default=60)
@@ -859,11 +890,18 @@ def main():
                 args.mixed,
                 args.interrupt,
                 args.race,
+                args.link_stats,
             )
         )
         > 1
     ):
         parser.error("Select one measurement workload")
+    if args.reuse_http and not args.link_stats:
+        parser.error("--reuse-http needs --link-stats")
+    if args.link_stats and (args.client or args.observe_client or args.idle <= 0):
+        parser.error("--link-stats needs an idle interval and no additional client")
+    if args.link_stats == "pages" and (not args.mobile or args.turns < 2):
+        parser.error("--link-stats pages requires --mobile and at least two turns")
     if args.stale_path and (
         not args.client or not args.loss or args.observe_client or args.turns < 2
     ):
@@ -885,6 +923,8 @@ def main():
         print(json.dumps(voice_probe(args, host), separators=(",", ":")))
         return
     with host(args) as (wire, contract):
+        if args.link_stats == "pages":
+            require(contract >= 247, "mobile cursor Host required")
         if args.paired:
             require(args.mobile, "paired mode requires --mobile")
             from paired import measure
@@ -917,12 +957,17 @@ def main():
         else:
             run = client_replay if args.client else disrupted if args.loss else workload
             proof = run(wire, args)
-        print(
-            json.dumps(
-                {"options": vars(args), "contract": contract, "proof": proof, "records": wire.rows},
-                separators=(",", ":"),
-            )
-        )
+        capture = {
+            "options": vars(args),
+            "contract": contract,
+            "proof": proof,
+            "records": wire.rows,
+        }
+        if args.link_stats:
+            from analyze import audit
+
+            audit(capture)
+        print(json.dumps(capture, separators=(",", ":")))
 
 
 if __name__ == "__main__":

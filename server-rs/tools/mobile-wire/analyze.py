@@ -121,6 +121,120 @@ def audit_handoff(rows, proof, n):
     check(actual == order, "wrong restart, send or verification sequence")
 
 
+def active_turns(capture):
+    options = capture["options"]
+    n = options["turns"]
+    groups = defaultdict(list)
+    for row in capture["records"]:
+        if row["phase"] == "active":
+            groups[row["turn"]].append(row)
+    check(set(groups) == set(range(1, n + 1)), "incomplete turn coverage")
+    page_ids = [None] * n
+    if options.get("link_stats"):
+        page_ids = capture["proof"]["page_ids"]
+        used = [v for v in page_ids if v is not None]
+        check(
+            len(page_ids) == n
+            and all(type(v) is int and v > 0 for v in used)
+            and used == sorted(set(used))
+            and page_ids[0] is None
+            and bool(used) == (options["link_stats"] == "pages"),
+            "bad carried page coverage",
+        )
+    for number, items in groups.items():
+        http = Counter(label(r) for r in items if r["kind"] == "http")
+        expected = [
+            "POST /send",
+            "GET /agents/snapshot",
+            "POST /artifacts",
+            "GET /artifacts",
+            "POST /desktop-presence",
+        ]
+        page_id = page_ids[number - 1]
+        if page_id is None:
+            expected.append("GET /log")
+        else:
+            check(
+                sum(
+                    event.get("page") is True
+                    and event["name"] == "transcript-updated"
+                    and event.get("id") == page_id
+                    for r in items
+                    if r["kind"] == "sse"
+                    for event in r["events"]
+                )
+                == 1,
+                "missing or ambiguous transcript page",
+            )
+        check(http == Counter(expected), "unexpected turn requests")
+    return [bytes_of(groups[i]) for i in range(1, n + 1)]
+
+
+def link_totals(capture):
+    from link_stats import FIELDS
+
+    options = capture["options"]
+    samples = capture["proof"]["counters"]
+    check(options["link_stats"] in ("cursor", "pages") and len(samples) == 3, "bad counter series")
+    for sample in samples:
+        check(
+            0 <= sample["begin"] <= sample["end"] < math.inf
+            and all(type(sample[k]) is int and sample[k] >= 0 for k in FIELDS)
+            and type(sample["stream_bytes"]) is int
+            and sample["bytes"] == sample["rx_bytes"]
+            and sample["packets"] == sample["rx_packets"],
+            "invalid interface sample",
+        )
+    active_turns(capture)
+    opens = [r for r in capture["records"] if r["phase"] == "open" and r["name"] == "/events"]
+    initial = sum(
+        r["down"] for r in capture["records"] if r["phase"] == "open" and r["kind"] == "sse"
+    )
+    check(
+        len(opens) == 1
+        and opens[0]["status"] == 200
+        and opens[0]["down"] + initial == samples[0]["stream_bytes"],
+        "unaccounted stream open",
+    )
+    result = {}
+    for index, phase in enumerate(("idle", "active")):
+        a, b = samples[index : index + 2]
+        rows = [r for r in capture["records"] if r["phase"] == phase]
+        check(
+            a["end"] < b["begin"]
+            and b["begin"] - a["end"] >= options["idle" if phase == "idle" else "seconds"] - 0.001
+            and all(
+                r["kind"] in ("http", "sse") and a["end"] <= r["t"] <= b["begin"] for r in rows
+            ),
+            "records outside the counter interval",
+        )
+        chunks = sum(r["down"] for r in rows if r["kind"] == "sse")
+        check(b["stream_bytes"] - a["stream_bytes"] == chunks, "stream capture misses kernel bytes")
+        values = {k: b[k] - a[k] for k in FIELDS}
+        check(all(v >= 0 for v in values.values()), "interface counter reset")
+        http = sum(row["kind"] == "http" for row in rows)
+        if phase == "idle":
+            check(
+                not http
+                and all(e["name"] in ("comment", "heartbeat") for r in rows for e in r["events"]),
+                "non-idle traffic",
+            )
+        opens = 1 if http and options.get("reuse_http") else http
+        check(opens == values["ActiveOpens"] == values["PassiveOpens"], "extra TCP connection")
+        app = bytes_of(rows)["total"]
+        check(
+            values["bytes"] >= app and (not app or values["packets"] > 0),
+            "interface traffic below application traffic",
+        )
+        result[phase] = {
+            **values,
+            "application": app,
+            "requests": http,
+            "seconds": (b["begin"] + b["end"] - a["begin"] - a["end"]) / 2,
+        }
+    return result
+
+
 def audit(capture):
     rows = capture["records"]
     check(rows[0]["name"] == "/peers" and rows[0]["status"] == 200, "missing initial fixture check")
@@ -184,7 +298,10 @@ def audit(capture):
         check(proof["unchanged_pcm"] and proof["metadata_preserved"], "audio mismatch")
         audio = [r for r in rows if r["phase"] == "voice" and r["name"] in (1, 2)]
         check(len(audio) == proof["exchanges"] * 2, "missing audio records")
-    return {"revalidations": tag_counts[304], "deltas": tag_counts[226]}
+    verified = {"revalidations": tag_counts[304], "deltas": tag_counts[226]}
+    if capture.get("options", {}).get("link_stats"):
+        verified["interface"] = link_totals(capture)
+    return verified
 
 
 def summarize(rows):
@@ -273,29 +390,8 @@ def read(path):
     if options.get("mixed"):
         data["mixed"] = mixed_totals(capture)
     if "active" in phases:
-        groups = defaultdict(list)
-        for r in phases["active"]:
-            groups[r["turn"]].append(r)
-        turns = options["turns"]
-        check(set(groups) == set(range(1, turns + 1)), "incomplete turn coverage")
-        for items in groups.values():
-            http = Counter(label(r) for r in items if r["kind"] == "http")
-            check(
-                http
-                == Counter(
-                    [
-                        "POST /send",
-                        "GET /agents/snapshot",
-                        "POST /artifacts",
-                        "GET /artifacts",
-                        "POST /desktop-presence",
-                        "GET /log",
-                    ]
-                ),
-                "unexpected turn requests",
-            )
-        data["turns"] = [bytes_of(groups[n]) for n in range(1, turns + 1)]
-        data["bytes_per_turn"] = data["phases"]["active"]["total"] / turns
+        data["turns"] = active_turns(capture)
+        data["bytes_per_turn"] = data["phases"]["active"]["total"] / options["turns"]
     for phase, elapsed in (
         ("idle", options.get("idle")),
         ("active", proof.get("seconds")),
@@ -315,6 +411,7 @@ def read(path):
             "loss",
             "stale_path",
             "handoff",
+            "reuse_http",
             "client",
             "frames",
             "paced",
@@ -328,6 +425,9 @@ def read(path):
             "interrupt",
         )
     }
+    if options.get("link_stats"):
+        data["stream"] = options["link_stats"]
+        data["workload"]["link_stats"] = True
     return data
 
 

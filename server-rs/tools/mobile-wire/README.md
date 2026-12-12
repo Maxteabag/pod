@@ -237,3 +237,41 @@ The 24-message case requires 28 successful responses at the observer.
 The initial failed connection has no HTTP response. Per-window kernel
 counters and the interrupted attempt numbers are in `proof.crashes`.
 This experiment is separate from the ordinary loss trial without an observer.
+
+## Application bytes and Linux interface counters
+
+Use one reader in each disposable network namespace so a second reader
+cannot add bytes to the observation. These three runs separate the effect
+of list deltas and compressed events from that of carrying complete log
+pages. Keep the workload dimensions and connection policy the same.
+
+```sh
+bash fixture.sh "$HEAD" --link-stats cursor --reuse-http > "$EVIDENCE/ordinary.json"
+bash fixture.sh "$HEAD" --mobile --link-stats cursor --reuse-http > "$EVIDENCE/lists.json"
+bash fixture.sh "$HEAD" --mobile --link-stats pages --reuse-http > "$EVIDENCE/pages.json"
+python3 analyze.py "$EVIDENCE/ordinary.json" "$EVIDENCE/pages.json"
+```
+
+Repeat without `--reuse-http` to give each active HTTP request a new
+connection. With that switch, the driver opens one HTTP/1.1 connection
+after the active window begins and closes it after the last response.
+Requests are sequential. If the socket fails, the trial fails without
+resending the request. In both policies the event stream stays on its
+own socket across the idle and active windows.
+
+The `interface` section in each analyzed result reports the transmit
+counter on Linux loopback, including TCP/IP and acknowledgements. Both
+directions traverse the same interface. Adding receive bytes again would
+double the total. The snapshots also include TCP opens, segments and
+retransmissions. The audit checks for extra connections, counter resets,
+mismatched send and receive totals, traffic outside the sampling windows
+and missing direct reads without corresponding page event IDs. It matches
+the stream headers and every measured chunk to the open socket's Linux
+TCP receive counter. Bytes arriving during a counter sample invalidate
+the trial. The driver checks ordered IDs, revisions, roles, text, visibility,
+the final cursor and conversation identity against the final transcript.
+Use the paired comparison above to validate all page metadata separately.
+
+These are independent fixtures with fresh identifiers, clock values and
+compression state. Linux can group segments. Interface counts do not
+measure modem wakeups or include TLS, relays or a physical link.
