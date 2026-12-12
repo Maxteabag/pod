@@ -433,19 +433,21 @@ fn citation_from_target(target: &str, explicit_title: &str, snippet: &str) -> Op
     None
 }
 
-// Keep the source slice as the identity. A duplicate valid Markdown target
+// Compare decoded destinations. A duplicate valid Markdown target
 // is still covered, so it must not also be read as a bare link.
 fn add_citation<'a>(
-    target: &'a str,
+    target: std::borrow::Cow<'a, str>,
     title: &str,
     snippet: &str,
-    seen: &mut HashSet<&'a str>,
+    seen: &mut HashSet<std::borrow::Cow<'a, str>>,
     out: &mut Vec<Citation>,
 ) -> bool {
-    if seen.contains(target) {
+    if seen.contains(target.as_ref()) {
         return true;
     }
-    let Some(citation) = citation_from_target(target, title, snippet) else { return false };
+    let Some(citation) = citation_from_target(&target, title, snippet) else {
+        return false;
+    };
     seen.insert(target);
     out.push(citation);
     true
@@ -470,30 +472,11 @@ pub fn extract_citations(markdown: &str) -> Vec<Citation> {
             continue;
         }
         let snippet = std::cell::LazyCell::new(|| clean_snippet(raw_line));
-        let bytes = raw_line.as_bytes();
-        let mut cursor = 0usize;
         let mut covered: Vec<(usize, usize)> = Vec::new();
-        while cursor < bytes.len() {
-            let Some(open_br) = raw_line[cursor..].find('[') else {
-                break;
-            };
-            let open_br = cursor + open_br;
-            let Some(close_br) = raw_line[open_br + 1..].find("](") else {
-                // No later opening bracket can find a closing delimiter either.
-                break;
-            };
-            let close_br = open_br + 1 + close_br;
-            let url_start = close_br + 2;
-            let Some(close_par) = raw_line[url_start..].find(')') else {
-                break;
-            };
-            let close_par = url_start + close_par;
-            let title = &raw_line[open_br + 1..close_br];
-            let target = &raw_line[url_start..close_par];
-            if add_citation(target.trim(), title, &snippet, &mut seen, &mut out) {
-                covered.push((url_start, close_par));
+        for link in crate::updates::markdown_destinations(raw_line, true) {
+            if add_citation(link.target, link.title, &snippet, &mut seen, &mut out) {
+                covered.push(link.covered);
             }
-            cursor = close_par + 1;
         }
         for scheme in ["https://", "http://", "file://"] {
             // Both the covered targets and each scheme's matches are in byte order.
@@ -517,7 +500,7 @@ pub fn extract_citations(markdown: &str) -> Vec<Citation> {
                     .map(|e| start + e)
                     .unwrap_or(raw_line.len());
                 let token = trim_url_punctuation(&raw_line[start..end]);
-                add_citation(token, "", &snippet, &mut seen, &mut out);
+                add_citation(token.into(), "", &snippet, &mut seen, &mut out);
                 pos = end.max(start + scheme.len());
             }
         }
