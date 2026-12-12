@@ -634,7 +634,7 @@ pub fn start_check(name: &str, out: String) {
         "playback-floating" => playback_floating::run(out),
         "reader-navigation" => reader_checks::run(out),
         "playback-timings" => playback_timing::run(),
-        "playback-audio" => playback_checks::playback_check(out, true),
+        "playback-audio" | "playback-fallback" => playback_checks::playback_check(out, true),
         "link-hints" => link_hint_checks::link_hints_check(out),
         "live" => {
             row_overlap_checks::watch();

@@ -8,7 +8,35 @@ use url::Url;
 
 use crate::{Change, Engine};
 
+/// An opaque stamp for reuse of a media client. Re-pairing or rebuilding
+/// a peer engine retires it even if the URL and credentials are unchanged.
+#[derive(Clone)]
+pub struct MediaPairing {
+    owner: std::sync::Weak<dyn Send + Sync>,
+    generation: u64,
+}
+
+impl PartialEq for MediaPairing {
+    fn eq(&self, other: &Self) -> bool {
+        self.owner.ptr_eq(&other.owner) && self.generation == other.generation
+    }
+}
+impl Eq for MediaPairing {}
+
 impl Engine {
+    pub fn media_pairing_for(&self, session: &str) -> Option<MediaPairing> {
+        let engine = match self.peer_ref(session) {
+            Some(Some((peer, _))) => peer,
+            Some(None) => return None,
+            None => self,
+        };
+        if engine.token.is_empty() { return None; }
+        Some(MediaPairing {
+            owner: engine.api.media_owner(),
+            generation: engine.api.media_generation(),
+        })
+    }
+
     /// The Host and token audio uses; None while there is none.
     pub fn endpoint(&self) -> Option<(Url, String)> {
         let url = Url::parse(&self.base_url).ok().filter(|u| u.host_str().is_some_and(|h| !h.is_empty()))?;

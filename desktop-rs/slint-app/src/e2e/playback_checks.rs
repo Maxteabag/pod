@@ -83,6 +83,7 @@ pub(super) fn video() -> Request {
 }
 
 pub fn playback_check(out: String, audio: bool) {
+    let fallback = audio && std::env::var_os("CLARP_NO_LIBMPV").is_some();
     let o = |n: usize| (0..n).map(|_| out.clone()).collect::<Vec<_>>();
     let [o1, o2, o3, o4, o5] = <[String; 5]>::try_from(o(5)).expect("five");
     let first: Rc<Cell<u64>> = Rc::default();
@@ -93,7 +94,20 @@ pub fn playback_check(out: String, audio: bool) {
             if app.engine.borrow().connection_state() != "live" {
                 return false;
             }
-            check(crate::platform::mpv::unavailable().is_none(), &format!("libmpv loads here: {:?}", crate::platform::mpv::unavailable()));
+            if fallback {
+                check(crate::platform::mpv::unavailable().is_some(), "fallback case really has no libmpv");
+                let prior = playback::saved_position(&video().key);
+                playback::open(app, video());
+                let b = bridge(window);
+                check(!b.get_message().is_empty() && !b.get_has_rate(), "unavailable video cannot offer working transport controls");
+                b.invoke_seek_to(4.0);
+                b.invoke_preview_seek(7.0, true);
+                b.invoke_finish_seek(8.0, false);
+                playback::close();
+                check(prior == playback::saved_position(&video().key), "seeking a missing renderer leaves the saved position alone");
+            } else {
+                check(crate::platform::mpv::unavailable().is_none(), &format!("libmpv loads here: {:?}", crate::platform::mpv::unavailable()));
+            }
             if !audio {
                 playback::open(app, video());
                 check(bridge(window).get_kind() == "video" && playback::active(), "the video opens in the player");
@@ -264,6 +278,21 @@ pub fn playback_check(out: String, audio: bool) {
             check(b.get_has_waveform(), "the decoded waveform appears under the audio scrubber");
             shot(&o5, "playback-4-audio");
             check(!key(window, "f"), "audio has no fullscreen");
+            if fallback {
+                check(key(window, "s") && b.get_rate() == 1.25, "fallback speed can be adjusted");
+                crate::platform::audio::with(|audio| audio.stop_media("media:playback-audio"));
+                key(window, " ");
+                check(!b.get_has_waveform(), "a new fallback download clears the previous mask");
+            } else {
+                key(window, " ");
+            }
+            true
+        })),
+        ("audio replay identity", Box::new(move |_, window, _| {
+            if !fallback { return true; }
+            let b = bridge(window);
+            if !b.get_has_waveform() || !b.get_playing() { return false; }
+            check(b.get_rate() == 1.25, "a replay keeps its selected speed");
             key(window, " ");
             true
         })),

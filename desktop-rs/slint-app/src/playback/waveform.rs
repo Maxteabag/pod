@@ -16,6 +16,7 @@ const BARS: usize = 160;
 #[derive(Default)]
 pub(super) struct Request {
     started: bool,
+    download: Option<u64>,
     cancelled: Option<Arc<AtomicBool>>,
 }
 
@@ -46,9 +47,32 @@ pub(super) fn on_state(playing: &mut Playing) {
     }
 }
 
+/// A second play may start another download on the very same mounted card.
+/// A simple pause and resume retain both the request and its mask.
+pub(super) fn follow_download(id: Option<u64>, bridge: &PlaybackBridge<'_>) {
+    let changed = NOW.with(|slot| {
+        let mut now = slot.borrow_mut();
+        let Some(p) = now.as_mut() else { return false };
+        if p.ticker.is_none() || p.waveform.download == id {
+            return false;
+        }
+        p.waveform = Request {
+            download: id,
+            started: false,
+            cancelled: None,
+        };
+        true
+    });
+    if changed {
+        bridge.set_has_waveform(false);
+        bridge.set_waveform(slint::Image::default());
+        super::floating::waveform(bridge);
+    }
+}
+
 /// The audio-only fallback already owns a single download. Hand the worker
 /// a bounded snapshot only if it still belongs to the mounted player.
-pub(crate) fn from_download(artifact: &str, bytes: &[u8]) {
+pub(crate) fn from_download(artifact: &str, id: u64, bytes: &[u8]) {
     if bytes.is_empty() || bytes.len() > MAX_BYTES {
         return;
     }
@@ -57,6 +81,7 @@ pub(crate) fn from_download(artifact: &str, bytes: &[u8]) {
         if let Some(playing) = current.as_mut()
             && playing.ticker.is_some()
             && playing.artifact == artifact
+            && playing.waveform.download == Some(id)
             && !playing.waveform.started
             && playing.length <= MAX_SECONDS
         {
@@ -94,7 +119,7 @@ fn start(playing: &mut Playing, chunks: Vec<Arc<Vec<u8>>>) {
         };
         let mask = render(peaks);
         let _ = slint::invoke_from_event_loop(move || {
-            if !current(generation) {
+            if cancelled.load(Ordering::Acquire) || !current(generation) {
                 return;
             }
             let Some(window) = crate::window() else {
