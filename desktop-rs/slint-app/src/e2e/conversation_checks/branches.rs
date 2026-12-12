@@ -4,6 +4,124 @@ use serde_json::json;
 use slint::Model;
 use std::time::Duration;
 
+/// A fork's first read can fail after creation has succeeded. Recover the
+/// same chat with the ordinary Retry button without writing a second fork.
+pub fn branch_loading_check(out: String) {
+    let (loading, failed) = (out.clone(), out);
+    let stages: Vec<Stage> = vec![
+        (
+            "enable chat forks",
+            Box::new(|app, _, _| {
+                if !has("r4") {
+                    return false;
+                }
+                check(
+                    control(
+                        "/__control/chat-view",
+                        &json!({
+                            "on":true, "branches":true, "hold_fork_log":true
+                        }),
+                    )
+                    .is_ok(),
+                    "hold only the new fork's first page",
+                );
+                app.engine.borrow_mut().reconnect();
+                true
+            }),
+        ),
+        (
+            "fork from chat",
+            Box::new(|app, _, _| {
+                let button = format!("fork-chat:{}", app.active_id());
+                if !app.engine.borrow().branch_ready(SESSION)
+                    || !has("r4")
+                    || frame(&button).is_none()
+                {
+                    return false;
+                }
+                check(
+                    press(&button),
+                    "fork the latest assistant reply from the chat strip",
+                );
+                true
+            }),
+        ),
+        (
+            "fork loading",
+            Box::new(move |_, _, _| {
+                if view().session != "fork-2"
+                    || !super::requests("GET", "/log")
+                        .iter()
+                        .any(|r| r["query"]["session"] == "fork-2")
+                {
+                    return false;
+                }
+                check(
+                    view().loading_messages && !view().messages_failed,
+                    "the fork reports loading before its first page",
+                );
+                check(
+                    view().messages.row_count() == 0 && frame("empty-chat-retry").is_none(),
+                    "no unrelated rows or premature Retry",
+                );
+                shot(&loading, "01-loading");
+                check(
+                    control("/__control/chat-view", &json!({"hold_fork_log":false})).is_ok(),
+                    "release the first read with a refusal",
+                );
+                true
+            }),
+        ),
+        (
+            "retry the transcript",
+            Box::new(move |_, _, _| {
+                if frame("empty-chat-retry").is_none() {
+                    return false;
+                }
+                check(
+                    view().session == "fork-2"
+                        && view().messages_failed
+                        && !view().loading_messages,
+                    "the refusal offers Retry on the fork",
+                );
+                shot(&failed, "02-retry");
+                check(press("empty-chat-retry"), "retry the read");
+                true
+            }),
+        ),
+        (
+            "the same fork loaded",
+            Box::new(|app, _, _| {
+                if !has("fork-2-3") || app.engine.borrow().log_waiting("fork-2") {
+                    return false;
+                }
+                check(
+                    !view().loading_messages
+                        && !view().messages_failed
+                        && frame("empty-chat-retry").is_none(),
+                    "loading and Retry clear after a successful read",
+                );
+                check(
+                    view().session == "fork-2"
+                        && view().messages.row_count() == 4
+                        && app.engine.borrow().panes().pane_count() == 2,
+                    "the original fork contains exactly the four committed messages",
+                );
+                let created = posts("/agents/rachel/branch");
+                check(
+                    created.len() == 1
+                        && created[0]["body"]["message_id"] == "r4"
+                        && created[0]["body"]["message_revision"] == 4
+                        && posts("/send").is_empty(),
+                    "one creation at the latest reply, no work submitted",
+                );
+                true
+            }),
+        ),
+    ];
+    run_stages(stages);
+}
+
 /// Headless desktop with a fixture Host. Exercise the actual accessible
 /// message control and the split, then jump back to the stored source row.
 pub fn branch_check(out: String) {
