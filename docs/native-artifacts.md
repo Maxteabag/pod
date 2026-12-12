@@ -154,3 +154,30 @@ trusted commands. Both receive `CLARP_DATA_DIR`, `POD_ARTIFACT_ID` and
 `POD_ARTIFACT_SESSION`. Keep commands short and handle stdin as untrusted
 JSON. The execution budget is 15 seconds. Each template fits in 128 KiB and
 a bound instance in 1 MiB. A hook failure leaves the previous content intact.
+
+## Verification
+
+Use the production binaries built on the same source tip. The focused
+Rust Host tests in `tests/host/native_artifacts.rs` exercise the CLI,
+revision conflicts and restarts. The Slint `native-ui` check drives controls
+against a fake Host. The separate `native-ui-live` check uses the real
+services in `server-rs/tools/native-ui-lab.py`.
+
+For the integrated run, build the debug Host, shim and Org server, then
+`clarp-slint` with `--no-default-features --features e2e`. The launcher
+`server-rs/tools/native-ui-fixture.py` runs on the build machine. It expects
+the named builds under each workspace's `target/debug`, the source fixture,
+a pinned local Python 3.12 container image and verified machine and Docker
+identities as arguments. It freezes those inputs, records their hashes,
+checks a new container and empty data directory, and starts two new Hosts
+and an Org service on an isolated loopback network. It accepts no existing
+Host address, membership credential or data directory. `--host-only` skips
+Slint and drives the lifecycle from the CLI instead.
+
+The live window records its selected tab, row filter, sort and table
+position before the outside driver edits the instance. A successful run
+writes `steps.jsonl`, `desktop.log`, the hashes and four screenshots.
+The driver checks the updated value in the window, invokes a local
+action, promotes the layout, creates another instance, shares it, and
+fetches and instantiates it through a second member's Host. A final
+race submits eight edits against one revision and expects one winner.
