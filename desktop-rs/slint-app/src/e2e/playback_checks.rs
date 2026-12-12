@@ -16,12 +16,12 @@ use super::{Stage, check, run_stages, shot};
 use crate::PlaybackBridge;
 use crate::playback::{self, Kind, Request};
 
-fn bridge(window: &crate::AppWindow) -> PlaybackBridge<'_> {
+pub(super) fn bridge(window: &crate::AppWindow) -> PlaybackBridge<'_> {
     window.global::<PlaybackBridge>()
 }
 
 /// A short fingerprint of the picture shown (0 when there is none).
-fn picture(window: &crate::AppWindow) -> u64 {
+pub(super) fn picture(window: &crate::AppWindow) -> u64 {
     let Some(pixels) = bridge(window).get_frame().to_rgba8() else { return 0 };
     let bytes = pixels.as_bytes();
     let step = (bytes.len() / 4096).max(1);
@@ -35,7 +35,7 @@ fn picture_size(window: &crate::AppWindow) -> (u32, u32) {
 }
 
 /// Whether the picture has colour in it (the test picture), not black.
-fn colourful(window: &crate::AppWindow) -> bool {
+pub(super) fn colourful(window: &crate::AppWindow) -> bool {
     let Some(pixels) = bridge(window).get_frame().to_rgba8() else { return false };
     let lit = pixels.as_slice().iter().filter(|p| u16::from(p.r) + u16::from(p.g) + u16::from(p.b) > 120).count();
     lit * 4 > pixels.as_slice().len()
@@ -69,7 +69,7 @@ fn sound(path: &str) -> (f64, f64) {
     (rms, values.len() as f64 / f64::from(channels) / f64::from(rate))
 }
 
-fn video() -> Request {
+pub(super) fn video() -> Request {
     Request {
         key: "media:playback-video".into(),
         session: "rachel".into(),

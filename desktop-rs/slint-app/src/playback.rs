@@ -500,6 +500,8 @@ fn take_frame(generation: u64, buffer: slint::SharedPixelBuffer<slint::Rgba8Pixe
     let bridge = window.global::<PlaybackBridge>();
     bridge.set_frame(slint::Image::from_rgba8(buffer));
     bridge.set_has_frame(true);
+    #[cfg(feature = "e2e")]
+    crate::e2e::playback_timing::frame(&window);
 }
 
 fn take_state(generation: u64, state: mpv::State) {
