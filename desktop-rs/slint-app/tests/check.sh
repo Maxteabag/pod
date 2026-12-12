@@ -147,7 +147,7 @@ wrap=(); [ -n "${CLARP_CHECK_WRAP:-}" ] && read -ra wrap <<< "$CLARP_CHECK_WRAP"
 passes=(once); [ "$name" = startup ] && passes=(cold warm)
 # keymap saves its bindings (fonts its font) to a scratch settings file and
 # starts again (restart) to find them; the others keep settings in memory.
-settings=off; case $name in keymap|fonts) passes=(once restart); settings="$scratch/settings.json" ;; esac
+settings=off; case $name in keymap|fonts|theme-studio) passes=(once restart); settings="$scratch/settings.json" ;; esac
 # The voice check first verifies playback, then records a synthetic note.
 # New installations start muted. Opt this throwaway profile into playback.
 if [ "$name" = voice ]; then
