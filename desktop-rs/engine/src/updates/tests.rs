@@ -36,6 +36,72 @@ use super::*;
     }
 
 #[test]
+fn artifact_reconnect_releases_pending_writes_and_only_refreshes_the_list() {
+    let mut engine = Engine::new(crate::Config {
+        base_url: "http://127.0.0.1:1".into(),
+        token: "fixture".into(),
+        settings: clarp_core::settings::Settings::in_memory(),
+        workspace_store: None,
+        keyring: false,
+        transcript_cache: None,
+        form_events: None,
+    }, || {}).unwrap();
+    let info = json!({"server_id":"primary"});
+    let info = info.as_object().unwrap();
+    engine.artifact_summary_server_info(info);
+    let old = engine.updates.artifact_tag("artifact-discard:report:7");
+    engine.discard_artifact("report:7", 3);
+    assert!(engine.update_action_pending("artifact-discard", "report:7"));
+    engine.post_html_form("survey", json!(1), json!({"answer":1}));
+    engine.updates.pending_actions.insert("decision:vote".into());
+    engine.set_artifact_problem("other", "keep this error");
+    engine.changes.clear();
+    engine.reset_artifact_summary();
+    assert!(engine.changes.contains(&Change::Updates));
+    assert_eq!(engine.updates.feed(Feed::Artifacts).owed, Owed::User);
+    assert!(!engine.updates.feed(Feed::Artifacts).pending);
+    assert!(!engine.updates.artifact_status.contains_key("survey"));
+    assert!(!engine.updates.artifact_status.contains_key("report:7"));
+    assert_eq!(engine.updates.artifact_status_order.len(), 1);
+    assert!(engine.update_action_pending("decision", "vote"));
+    engine.discard_artifact("report:7", 3);
+    assert!(!engine.updates.pending_actions.contains("artifact-discard:report:7"));
+    engine.artifact_summary_server_info(info);
+    assert!(engine.updates.feed(Feed::Artifacts).pending);
+    assert!(!engine.update_action_pending("artifact-discard", "report:7"));
+    assert_eq!(engine.artifact_status("other"), "keep this error");
+    // Only another explicit confirmation can issue the write. Neither
+    // success nor failure queued on the old connection can settle it.
+    engine.discard_artifact("report:7", 4);
+    let new = engine.updates.artifact_tag("artifact-discard:report:7");
+    assert_ne!(new, old);
+    assert!(engine.updates_failure(&old, "stale", 409));
+    assert!(engine.updates_json(&old, &Object::new()));
+    assert!(engine.update_action_pending("artifact-discard", "report:7"));
+    assert!(engine.updates_failure(&new, "changed", 409));
+    assert!(!engine.update_action_pending("artifact-discard", "report:7"));
+    assert_eq!(engine.artifact_status_tone("report:7"), StatusTone::Danger);
+    engine.reset_artifact_summary();
+    engine.artifact_summary_server_info(info);
+    assert!(engine.artifact_status("report:7").contains("changed"));
+}
+
+#[test]
+fn an_evicted_discard_progress_message_cannot_leave_a_stuck_action() {
+    let mut updates = Updates::default();
+    updates.pending_actions.insert("artifact-discard:old".into());
+    updates.pending_artifact_status("old", "deleting".into());
+    for i in 0..MAX_STATUS_ENTRIES {
+        updates.put_artifact_status(i.to_string(), ("done".into(), StatusTone::Success));
+    }
+    assert!(!updates.artifact_status.contains_key("old"));
+    assert!(updates.retire_reads());
+    assert!(updates.pending_actions.is_empty());
+    assert_eq!(updates.artifact_status_order.len(), MAX_STATUS_ENTRIES);
+    assert_eq!(updates.feed(Feed::Artifacts).owed, Owed::User);
+}
+
+#[test]
 fn replacement_picture_survives_both_server_info_orders_but_not_a_new_host() {
     for bytes_first in [true, false] {
         let mut engine = Engine::new(crate::Config {
