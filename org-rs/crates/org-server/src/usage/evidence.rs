@@ -42,18 +42,22 @@ fn exposure(conn: &Connection, keys: Option<&[String]>) -> Result<Value, ApiErro
     )
 }
 
+pub(super) fn current_exposure(conn: &Connection) -> Result<Value, ApiError> {
+    let keys = crate::gateway::credentials()
+        .zip(crate::live::credentials())
+        .map(|(mut a, b)| {
+            a.extend(b);
+            a
+        });
+    exposure(conn, keys.as_deref())
+}
+
 pub(super) async fn snapshot(
     State(state): State<AppState>,
     bearer: Bearer,
 ) -> Result<Json<Snapshot>, ApiError> {
     transaction(&state, TransactionBehavior::Deferred, |conn, now| {
         signed_admin(conn, &bearer)?;
-        let keys = crate::gateway::credentials()
-            .zip(crate::live::credentials())
-            .map(|(mut a, b)| {
-                a.extend(b);
-                a
-            });
         let mut users = Vec::new();
         let mut stmt=conn.prepare("SELECT id,active,
             (SELECT max(ts_ms) FROM audit_log WHERE resource=u.id AND action='user_offboarded' AND outcome='success' AND json_valid(metadata_json) AND json_extract(metadata_json,'$.was_active')=1),
@@ -97,7 +101,7 @@ pub(super) async fn snapshot(
             routing,
             monthly_caps: budgets::list(conn, now)?,
             audit_chain: json!({"ok":ok,"checked":checked,"head":head}),
-            zero_provider_key_exposure: exposure(conn, keys.as_deref())?,
+            zero_provider_key_exposure: current_exposure(conn)?,
         }))
     })
 }

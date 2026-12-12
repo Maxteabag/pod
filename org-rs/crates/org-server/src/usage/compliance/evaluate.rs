@@ -240,6 +240,23 @@ pub(super) fn assess(
             "Investigate the broken chain against an independently retained audit head.",
         ));
     }
+    let credential_refs = clauses(
+        p,
+        &[
+            ("iso_27001", "ISO 27001 A.5.17"),
+            ("gdpr", "GDPR Art. 32"),
+            ("soc2", "SOC 2 CC6.1"),
+        ],
+    );
+    if !credential_refs.is_empty() {
+        let report = crate::usage::evidence::current_exposure(conn)?;
+        let checked = report["credentials_checked"].as_u64().unwrap_or(0);
+        let matches = (checked > 0).then(|| report["matches"].as_u64()).flatten();
+        findings.push(Finding::technical(
+            "gateway.credential_matches", json!(matches), json!(0),matches.map(|n|n==0),
+            &credential_refs,"Verify gateway credentials are loaded, rotate any exposed values and remove matches from member-visible configuration."
+        ));
+    }
     super::settings::inspect(conn, p, now, &mut findings)?;
     external(
         p,
