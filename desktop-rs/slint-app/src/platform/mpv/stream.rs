@@ -150,7 +150,6 @@ struct Stream {
     prefetch: Option<Prefetch>,
     checked_next: bool,
     contiguous: u64,
-    probing: bool,
 }
 
 impl Drop for Stream {
@@ -272,11 +271,11 @@ impl Stream {
 
     fn maybe_prefetch(&mut self) {
         // The initial demux probe can continue into the next block even
-        // when opening paused. Once the user seeks, a paused scrub into
-        // the head should not keep requesting and discarding that block.
+        // when opening paused. Farther into the clip only read ahead
+        // while playing.
         let head = self.buffer_start == 0;
         let playing = self.source.playing.load(Ordering::Relaxed);
-        if !playing && !(head && self.probing) {
+        if !head && !playing {
             return;
         }
         self.checked_next = true;
@@ -312,8 +311,14 @@ impl Stream {
         }
         let position = offset as u64;
         if self.position != position {
-            self.probing = false;
-            drop(self.prefetch.take_if(|job| !job.covers(position)));
+            // Rewinding within the current block still leaves its immediate
+            // successor useful. Keep that one request private to the reader
+            // until demand validates it. A jump elsewhere still cancels it.
+            let end = self.buffer_start + self.buffer.len() as u64;
+            let within = (self.buffer_start..end).contains(&position);
+            drop(self.prefetch.take_if(|job| {
+                !job.covers(position) && !(within && job.start == end)
+            }));
             self.contiguous = 0;
             self.checked_next = false;
             self.position = position;
@@ -371,7 +376,6 @@ pub(super) unsafe extern "C" fn stream_open(user: *mut c_void, uri: *mut c_char,
         prefetch: None,
         checked_next: false,
         contiguous: 0,
-        probing: true,
     };
     if let Err(error) = stream.load_slab(0) {
         if error != "cancelled" {
@@ -457,20 +461,19 @@ mod tests {
             prefetch: None,
             checked_next: false,
             contiguous: 0,
-            probing: true,
         };
         let mut out = vec![0; (CHUNK / 2) as usize];
         // The runtime does not poll the future until this task yields.
         assert_eq!(stream.read(&mut out).unwrap(), out.len());
-        assert!(stream.prefetch.is_some());
+        let ticket = stream.prefetch.as_ref().unwrap().task.id();
         for at in [7, 0, 128, 0] {
             assert_eq!(stream.seek(at), at);
             assert_eq!(stream.read(&mut out).unwrap(), out.len());
-            assert!(stream.prefetch.is_none());
+            assert_eq!(stream.prefetch.as_ref().unwrap().task.id(), ticket);
             assert!(out.iter().all(|&b| b == 7));
         }
-        stream.source.set_playing(true);
-        assert_eq!(stream.read(&mut [0; 1]).unwrap(), 1);
-        assert!(stream.prefetch.is_some());
+        let far = (3 * CHUNK) as i64;
+        assert_eq!(stream.seek(far), far);
+        assert!(stream.prefetch.is_none());
     }
 }
