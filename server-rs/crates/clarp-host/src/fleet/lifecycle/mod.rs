@@ -391,6 +391,7 @@ impl Fleet {
                 return Err(Told::new(409, "source_changed", "Reopen the source chat.").into());
             };
             current.agent.accepting_work().map_err(|e| Told::new(409, "source_changed", e.0))?;
+            current.agent.require_here().map_err(|e| Told::new(409, "source_changed", e.0))?;
             if self.has_delegated_ancestor(&original.session)
                 .map_err(|e| Told::new(503, "delegation_unavailable", e.message()))? {
                 return Err(Told::new(409, "delegate", "A bookkeeping delegate cannot branch.").into());

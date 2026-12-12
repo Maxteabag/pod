@@ -78,6 +78,9 @@ pub struct SessionHistoryEntry {
 /// Full archived session persisted under `<agent_dir>/session-history/<history_id>.json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 struct SessionSnapshot {
+    /// Origin belongs to this saved conversation, not every chat of the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    branch_from: Option<branches::Source>,
     entry: SessionHistoryEntry,
     messages: Vec<SessionMessage>,
 }

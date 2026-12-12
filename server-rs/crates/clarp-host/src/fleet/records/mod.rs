@@ -452,7 +452,7 @@ pub enum Amend {
     /// voices of Cartesia's this Host has listed, what a minted contact's is picked from first).
     ContactAuto(VoiceCatalogue),
     /// Updates the contact's active `conversation_id` when rotating to a new or restored session.
-    ConversationId(String),
+    ConversationId(String, Option<crate::session_history::branches::Source>),
 }
 
 /// Why an agent was not changed.

@@ -734,6 +734,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("org_front_desk", 246),
     ("org_skill_content", 246),
     ("conversation_branches", 247),
+    ("guarded_session_switch", 247),
     ("teams", 1),
 ];
 

@@ -117,8 +117,28 @@ impl Branch {
 }
 
 fn text_row(row: &Versioned) -> Option<SessionMessage> {
-    if row.live || row.entry.is_goal_wake() {
+    // The anchor comes from an unfiltered keyed read. Apply the same
+    // exclusions before re-keying either the cut or an earlier row.
+    if row.live
+        || row.coordination.is_some()
+        || !row.entry.automation_kind().is_empty()
+        || clarp_kernel::turn::left_out_of_chats(row.entry.origin_name())
+        || clarp_kernel::artifacts::forms::is_answer_row(row.entry.id())
+    {
         return None;
+    }
+    match &row.entry {
+        Entry::Message(m) if !m.origin.is_user_send() => return None,
+        Entry::Reply(r) if !r.origin.is_user_send() => return None,
+        Entry::Imported(m)
+            if m.row["audience"] == "agents"
+                || m.row["automated"] == true
+                || m.row["origin"] == "agent"
+                || m.row["origin"] == "system" =>
+        {
+            return None;
+        }
+        _ => {}
     }
     let mut msg = versioned_to_message(row)?;
     if !matches!(msg.role.as_str(), "user" | "assistant") {
@@ -202,6 +222,7 @@ pub(super) async fn create(
     let _guard = lock.lock().await;
     let member = find()?;
     member.agent.accepting_work()?;
+    member.agent.require_here()?;
     // Resolving the ID and reading strictly before it avoids any dependence
     // on clock order or the distance from the current tail.
     let missing = || ApiError::new(StatusCode::CONFLICT, "message_unavailable");
@@ -216,7 +237,7 @@ pub(super) async fn create(
         .before(
             source.message_id.clone(),
             EXTRACT_PAGE_SIZE,
-            Which::WithoutAutomatedOrCoordination,
+            Which::chat(false).hide_coordination(),
         )
         .await?
         .ok_or_else(missing)?;
@@ -244,4 +265,71 @@ pub(super) async fn create(
     Ok(Json(json!({"session":record.session,"agent_id":record.agent_id,
         "conversation_id":record.conversation_id,"branch_from":record.branch_from.as_ref().map(Source::public),
         "truncated":truncated})).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clarp_kernel::conversation::Message;
+
+    fn user(id: &str, text: &str) -> Versioned {
+        Versioned::of(
+            Entry::Message(Message {
+                id: id.into(),
+                text: text.into(),
+                ..Message::default()
+            }),
+            1,
+            1,
+        )
+    }
+
+    #[test]
+    fn conversation_branch_excludes_internal_rows_before_rekeying() {
+        let public = user("u-source", "Public text");
+        let mut coordination = user("u-hidden", "Coordination");
+        coordination.coordination = Some("another-agent".into());
+        let mut automated = user("u-automated", "Maintenance");
+        if let Entry::Message(message) = &mut automated.entry {
+            message.origin = Origin::Trigger {
+                name: "heartbeat".into(),
+            };
+        }
+        let hidden = [
+            user("u-html-form-private", "Private answers"),
+            coordination,
+            automated,
+            Versioned::of(
+                Entry::Imported(Imported {
+                    id: "imported".into(),
+                    row: json!({"role":"assistant","audience":"agents","text":"Not a chat reply"}),
+                }),
+                2,
+                2,
+            ),
+        ];
+        for anchor in &hidden {
+            assert!(excerpt(&[], anchor, false).is_err());
+        }
+        let (rows, cut) = excerpt(&hidden, &public, false).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].text, "Public text");
+        assert_ne!(rows[0].id, "u-source");
+        assert!(!cut);
+    }
+
+    #[test]
+    fn conversation_branch_bounds_unicode_and_keeps_the_selected_message() {
+        let text = "Ø".repeat(clarp_kernel::fork::SEED_MOST + 1);
+        let (rows, cut) = excerpt(
+            &[user("u-earlier", "earlier")],
+            &user("u-cut", &text),
+            false,
+        )
+        .unwrap();
+        assert!(cut);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].text.chars().count(), clarp_kernel::fork::SEED_MOST);
+        assert!(rows[0].text.ends_with('…'));
+    }
 }
