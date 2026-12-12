@@ -22,6 +22,9 @@ fn verify_fixture() -> Result<(), &'static str> {
             return Err("expected loopback lifecycle hooks");
         }
     }
+    if env::var("HOST_WAKE_URL").is_ok_and(|url| !local_origin(&url)) {
+        return Err("expected loopback wake hook");
+    }
     let raw = env::var("POD_ORG_GATEWAY").map_err(|_| "expected gateway configuration")?;
     let gateway: Value = serde_json::from_str(&raw).map_err(|_| "expected JSON")?;
     if gateway["mock_loopback"] != true {

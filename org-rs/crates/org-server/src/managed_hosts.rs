@@ -1,5 +1,5 @@
 mod enrollment;
-mod hooks;
+pub(crate) mod hooks;
 mod provision;
 mod reservation;
 pub(crate) mod retire;
@@ -442,8 +442,17 @@ fn assignment(
         }),
     )?;
 
+    let edge = match_type == "user"
+        && mode == "managed"
+        && state.host_hooks.wake.is_some()
+        && conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM host_jobs WHERE host_id=?1 AND phase='ready')",
+            [&host.id],
+            |r| r.get::<_, bool>(0),
+        )?;
     Ok(Json(json!({
         "host_id": host.id,
+        "intent_buffered_wake": edge,
         "host_url": url,
         "host_mode": mode,
         "host_name": host.name,

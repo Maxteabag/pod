@@ -193,7 +193,11 @@ impl Phone {
         assert_eq!(response.status(), 429);
     }
 
-    pub async fn talk(&self, provider: &Provider) -> i64 {
+    pub(super) async fn talk(
+        &self,
+        provider: &Provider,
+        edge: Option<(&super::Organization, &str, &str)>,
+    ) -> i64 {
         let transcribe = || self.transcription(provider, "spoken-once");
         let heard = expect_json(transcribe(), 200).await;
         assert_eq!(heard["text"], QUESTION);
@@ -209,12 +213,45 @@ impl Phone {
             "session": self.session, "text": heard["text"], "trace_id": trace,
             "client_msg_id": "question", "input_kind": "voice", "synthesize_audio": true
         });
-        let send = self
-            .http
-            .post(format!("{}/send", self.url))
-            .bearer_auth(&self.token)
-            .json(&message);
-        let sent = expect_json(send, 200).await;
+        let sent = if let Some((org, access, host)) = edge {
+            let binding = json!({"host_id": host});
+            let wake = org
+                .post("hosts/me/wake-intent")
+                .bearer_auth(access)
+                .json(&binding);
+            assert_eq!(expect_json(wake, 200).await["status"], "waking");
+            let mut body = message;
+            body["host_id"] = json!(host);
+            let post = || {
+                org.post("hosts/me/buffered-sends")
+                    .bearer_auth(access)
+                    .json(&body)
+            };
+            let queued = expect_json(post(), 202).await;
+            assert_eq!(queued["status"], "buffered_at_edge");
+            let path = format!("hosts/me/buffered-sends/{}", text(&queued, "id"));
+            let receipt = timeout(Duration::from_secs(30), async {
+                loop {
+                    let receipt = org.get(&path, access).await;
+                    match text(&receipt, "status") {
+                        "delivered" => break receipt,
+                        "buffered_at_edge" | "dispatched" => sleep(Duration::from_millis(50)).await,
+                        _ => panic!("buffered delivery refused"),
+                    }
+                }
+            })
+            .await
+            .expect("no Host receipt");
+            assert_eq!(expect_json(post(), 200).await, receipt);
+            receipt["host_response"].clone()
+        } else {
+            let send = self
+                .http
+                .post(format!("{}/send", self.url))
+                .bearer_auth(&self.token)
+                .json(&message);
+            expect_json(send, 200).await
+        };
         assert_eq!(sent["ok"], true);
         assert_eq!(sent["session"], self.session);
         assert_eq!(sent["dispatch"], "gateway");
