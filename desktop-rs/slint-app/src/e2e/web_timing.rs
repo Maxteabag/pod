@@ -172,7 +172,9 @@ pub(super) fn run() {
         (
             "seed embedded reports",
             Box::new(|app, window, _| {
-                if app.engine.borrow().connection_state() != "live" {
+                // A loopback Host can connect before winit attaches the
+                // native parent. No timed visit begins until both are ready.
+                if app.engine.borrow().connection_state() != "live" || !panel_webview::is_supported(window) {
                     return false;
                 }
                 check(
