@@ -22,6 +22,9 @@ use slint::{ComponentHandle, Model};
 
 use super::{Stage, app_now, check, control, posts, requests, rows, run_stages, shot, view};
 
+mod branches;
+pub use branches::{branch_check, fleet_check};
+
 const SESSION: &str = "rachel";
 const WORK: &str = "live:work:t-1";
 const BOX: &str = "live:fold:t-2";
@@ -701,92 +704,6 @@ pub fn audience_flip_check(out: String) {
             check(has(&id(FLIP_S, "note")), &format!("the note stays: {:?}", ids()));
             not_for_bella("Session, the turn over");
             shot(&out8, "audience-flip-08-session-ended");
-            true
-        })),
-    ];
-    run_stages(stages);
-}
-
-/// Headless desktop with a fixture Host. Exercise the actual accessible
-/// message control and the split, then jump back to the stored source row.
-pub fn branch_check(out: String) {
-    let (before, after, fleet) = (out.clone(),out.clone(),out);
-    let stages: Vec<Stage> = vec![
-        ("chat before branches", Box::new(move |app, _, elapsed| {
-            if !has("r1") || !has("r2") || elapsed < Duration::from_millis(300) { return false }
-            check(frame("msg-fork:r1").is_none(), "older Host hides the branch action");
-            shot(&before,"01-older-host");
-            check(control("/__control/chat-view",&json!({"on":true,"branches":true})).is_ok(),"enable branches in the fixture");
-            app.engine.borrow_mut().reconnect();
-            true
-        })),
-        ("message action",Box::new(|app,_,elapsed| {
-            if !app.engine.borrow().branches_offered(SESSION) || frame("msg-fork:r1").is_none() || elapsed < Duration::from_millis(300) {return false}
-            check(press("msg-fork:r1"),"Fork from here on the first message");
-            true
-        })),
-        ("compare",Box::new(move |app,_,elapsed| {
-            if app.engine.borrow().panes().pane_count()!=2 || view().branch_links.row_count()!=1 || elapsed<Duration::from_millis(500) {return false}
-            let requests=posts("/agents/rachel/branch");
-            check(requests.len()==1 && requests[0]["body"]["message_id"]=="r1","exactly one branch at r1");
-            check(posts("/send").is_empty(),"no task sent");
-            check(view().session!="rachel" && view().messages.row_count()==1,"only the selected prefix is in the fork");
-            shot(&after,"02-compare");
-            check(press(&format!("branch-jump:{}",app.active_id())),"jump back to source");
-            true
-        })),
-        ("jump",Box::new(|app,_,elapsed| {
-            if view().session!=SESSION || elapsed<Duration::from_millis(300) {return false}
-            check(app.marked_row()=="r1","cut is marked in source");
-            check(press(&format!("chat-detail:{}",app.active_id())),"toggle detail on this chat");
-            check(control("/__control/agent",&json!({"session":"mike","set":{"role":"helper","parent_agent_id":"a1","helper_state":"running","busy":true,"latest_state":"working","backend_quota":{"state":"near"}}})).is_ok(),"helper has low quota");
-            true
-        })),
-        ("fleet",Box::new(move |app, window, elapsed| {
-            if !app.engine.borrow().chat_view_conversation(SESSION) || window.get_brief_watch()!=1 || elapsed<Duration::from_millis(400) {return false}
-            check(press("front-desk-watch"),"inspect folded workers");
-            check(window.get_chats().iter().any(|a|a.session=="mike" && !a.watch.is_empty()),"watch reveals the helper itself");
-            shot(&fleet,"03-watch");
-            true
-        })),
-    ];
-    run_stages(stages);
-}
-
-/// Large roster fixture. Routine output remains readable even when a
-/// decision and a stall belong to otherwise folded helpers.
-pub fn fleet_check(out: String) {
-    let (first, second) = (out.clone(), out);
-    let stages: Vec<Stage> = vec![
-        ("load fleet", Box::new(|app, _, _| {
-            if app.engine.borrow().roster().len() != 1500 {return false}
-            check(control("/__control/activity",&json!({"working":50,"jobs":12})).is_ok(),"set 50 working agents");
-            check(control("/__control/attention",&json!({"items":[{"decision_id":"ask","session":"agent-4",
-                "title":"Choose a duration","question":"One day or one week?","status":"pending"}]})).is_ok(),"one decision card");
-            check(control("/__control/agent",&json!({"session":"agent-8","set":{"backend_quota":{"state":"near"}}})).is_ok(),"one low quota");
-            check(control("/__control/agent",&json!({"session":"agent-2","set":{"stalled_since":10,"stalled_action":"stop"}})).is_ok(),"one stalled worker");
-            true
-        })),
-        ("live brief",Box::new(move |app,window,elapsed| {
-            if window.get_brief_decisions()!=1 || window.get_brief_watch()!=2 || elapsed<Duration::from_millis(600) {return false}
-            check(app.engine.borrow().roster().agents().iter().filter(|a| a.busy).count()==50,"50 active in 1,500");
-            check(press("front-desk-focus") && window.get_brief_quiet(),"enable decision popups only");
-            shot(&first,"fleet-overview");
-            check(press("front-desk-watch"),"open operational issues");
-            true
-        })),
-        ("worker identity",Box::new(move |_,window,elapsed| {
-            if window.get_chats().row_count()!=2 || elapsed<Duration::from_millis(400) {return false}
-            let sessions:Vec<_>=window.get_chats().iter().map(|a| a.session.to_string()).collect();
-            check(sessions.iter().any(|s|s=="agent-8") && sessions.iter().any(|s|s=="agent-2"),"watch includes the finished helper with low quota");
-            shot(&second,"fleet-watch");
-            check(press("front-desk-copy"),"copy status without sending");
-            true
-        })),
-        ("copied",Box::new(|_,_,_| {
-            let Some(text)=std::env::var_os("CLARP_TEST_CLIPBOARD").and_then(|p|std::fs::read_to_string(p).ok()) else{return false};
-            check(text.contains("agent-4") && text.contains("agent-8") && text.contains("agent-2"),"brief names decision owner and both workers");
-            check(posts("/send").is_empty(),"no prompts to check status");
             true
         })),
     ];

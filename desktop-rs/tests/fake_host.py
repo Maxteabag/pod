@@ -2647,7 +2647,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/__control/chat-view":
             # Test control: the chat_view and conversation_fork features (read
             # from /server-info on connecting), and whether writes are refused.
-            for key in ("on", "fork", "refuse", "grows", "helper", "branches", "delay_branch"):
+            for key in ("on", "fork", "refuse", "grows", "helper", "branches", "delay_branch", "miss_switch"):
                 if key in body:
                     chat_view[key] = bool(body[key])
             return self.reply(200, {"ok": True})
@@ -2658,6 +2658,9 @@ class Handler(BaseHTTPRequestHandler):
                 if (body.get("expected_agent_id") != parent["agent_id"]
                         or body.get("expected_conversation_id") != parent["conversation_id"]):
                     return self.reply(409, {"error": "source_changed"})
+                if chat_view.get("miss_switch"):
+                    # A delayed or stale receipt must not replace the visible log.
+                    return self.reply(200, {"ok": True, "conversation_id": "not-in-roster"})
                 parent["conversation_id"] = "switched-" + parent["conversation_id"]
                 turns["rachel"] = [] if url.path.endswith("/new") else [
                     {"id":"saved","role":"user","text":"First discussion","revision":1}]
@@ -2689,7 +2692,7 @@ class Handler(BaseHTTPRequestHandler):
                 agents.append(row)
                 turns[child] = rows
             broadcast({"type": "agent-roster", "session": child, "kind": "forked"})
-            return self.reply(200, row)
+            return self.reply(200, {**row, "truncated": False})
         if url.path == "/agent-chat-view":
             record({"method": "POST", "path": url.path, "body": body})
             session, value = body.get("session", ""), body.get("chat_view")

@@ -39,6 +39,7 @@ impl Engine {
                 return;
             }
             self.confirm_branches(self.snapshot_generation, false);
+            self.confirm_switches(self.snapshot_generation, false);
             self.snapshot_not_modified_count += 1;
             self.complete_snapshot_request();
             self.restored_from_cache = false;
@@ -228,6 +229,7 @@ impl Engine {
             self.complete_snapshot_request();
             self.apply_snapshot(object);
             self.confirm_branches(requested, false);
+            self.confirm_switches(requested, false);
             // A fresh roster for a catch-up round (`outage.rs`).
             let generation = self.snapshot_generation;
             self.catch_up_snapshot(generation);
@@ -296,6 +298,7 @@ impl Engine {
             // stale, and the engine retries on its own.
             if generation.parse::<u64>().ok() == Some(self.snapshot_generation) {
                 self.confirm_branches(self.snapshot_generation, true);
+                self.confirm_switches(self.snapshot_generation, true);
                 self.snapshot_failed(&detail);
                 self.catch_up_snapshot_failed(status);
             }

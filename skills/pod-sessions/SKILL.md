@@ -30,12 +30,17 @@ task uses `pod-sub-agent fork`. For a one-off status question use
 `pod-status-fork`. The Conversation and Session views show different amounts
 of detail in the same chat. Changing the view creates no new agent.
 
-On a desktop Host with `contact_session_history` and
-`guarded_session_switch`, **Saved chats** lists this agent’s conversations.
-The reader confirms a switch across devices. The Host refuses a stale choice.
-Switching saves the current messages and keeps the same agent. A saved fork
-carries its source link when restored. On iOS, previous conversations are in
-the chat profile.
+**Saved chats** lists the current and earlier conversations on one agent.
+Find it in the desktop chat strip or the iOS chat menu and profile.
+A switch saves the current messages and keeps the same agent across devices.
+A saved fork carries its source link when restored. It can jump back only
+while the source agent has the original conversation open.
+
+The desktop picker needs `contact_session_history` and
+`guarded_session_switch`. iOS also supports the older history API. With
+`guarded_session_switch` both clients supply the original agent and
+conversation IDs. The Host refuses a stale selection. After a lost response,
+reopen the list to check the active chat before trying again.
 
 The desktop **Watch** filter includes folded helpers with stalls or quota
 warnings. **Copy brief** on desktop and the **Front desk** row in iOS Chats
