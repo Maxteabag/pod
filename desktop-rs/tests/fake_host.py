@@ -3412,8 +3412,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(409, {"error": "contact is busy"})
             return self.reply(200, {"ok": True, "session": body.get("session")})
         if url.path.startswith("/decisions/") and url.path.endswith("/undo"):
-            # decision_undo: pending again while held, else too late.
-            record({"method": "POST", "path": url.path, "body": body})
+            # The common POST handler has already logged the request.
+            # Pending again while held, else too late.
             decision = url.path.split("/")[2]
             with state_lock:
                 held = held_answers.pop(decision, None)

@@ -674,12 +674,15 @@ def cold_card(binary, root, owner, relay):
              matched=match.get("choice") == "accepted")
         require(answer.get("changed") and taken.get("changed"), "cold archived card not found")
         check(match, {"kind": "approval", "choice": "accepted"}, "cold approval match")
+        phone.request(typed_path + "/resolve", choice | {"expected_revision": 12}, expected=(409,))
         result = phone.request(typed_path + "/resolve",
                                {"choice": match["choice"], "expected_revision": prompt["revision"]})
         require(result["changed"], "typed answer did not reach the archived agent")
         check(answer["artifact"]["decision"]["status"], "accepted", "one approval")
         phone.request("/decisions/unrelated/match", {"text": "Yes"}, expected=(409,))
-        phone.request("/decisions/" + delivered + "/resolve", choice | {"expected_revision": 12}, expected=(409,))
+        replay = phone.request("/decisions/" + delivered + "/resolve", choice | {"expected_revision": 12})
+        check(replay["changed"], False, "the same answer is an idempotent replay")
+        phone.request("/decisions/" + delivered + "/resolve", choice | {"choice":"rejected"}, expected=(409,))
         phone.request("/decisions/unrelated/resolve", choice, expected=(409,))
         require(all(desk.row(session).get("archived_at") is not None for session in (active, held, typed)),
                 "notification action restored a chat")
