@@ -1,5 +1,5 @@
 //! Point-in-time administrative evidence. Region labels describe intent only.
-use super::{budgets, signed_admin, transaction, Bearer};
+use super::{budgets, signed_admin, wall_transaction, Bearer};
 use axum::{extract::State, Json};
 use org_core::{sha256_hex, verify_audit_chain, ApiError, AppState};
 use rusqlite::{Connection, TransactionBehavior};
@@ -67,7 +67,7 @@ pub(super) async fn snapshot(
     State(state): State<AppState>,
     bearer: Bearer,
 ) -> Result<Json<Snapshot>, ApiError> {
-    transaction(&state, TransactionBehavior::Deferred, |conn, now| {
+    wall_transaction(&state, TransactionBehavior::Deferred, |conn, now| {
         signed_admin(conn, &bearer)?;
         let keys = credentials();
         let mut users = Vec::new();
@@ -114,7 +114,8 @@ pub(super) async fn snapshot(
             ),
             users,
             routing,
-            monthly_caps: budgets::list(conn, now)?.for_evidence(keys.as_deref()),
+            monthly_caps: budgets::list(conn, super::receipt_time(conn, now)?)?
+                .for_evidence(keys.as_deref()),
             audit_chain: json!({"ok":ok,"checked":checked,"head":head}),
             zero_provider_key_exposure: exposure(conn, keys.as_deref())?,
         }))
