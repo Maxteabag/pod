@@ -263,6 +263,7 @@ struct Fleet {
     /// The register of push devices.
     push: PushBook,
     cursors: Arc<HashMap<String, chat_cursor::Stored>>,
+    chat_boot: u64,
     reminders: reminders::Reminders,
     /// Older Rust Hosts kept peers in the fleet table, before peers.json.
     legacy_peers: Arc<BTreeMap<String, Peer>>,

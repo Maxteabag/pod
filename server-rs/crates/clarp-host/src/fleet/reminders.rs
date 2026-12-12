@@ -106,7 +106,8 @@ impl Fleet {
     ) -> Result<(), Unavailable> {
         let mut writes = Vec::with_capacity(reminders.len());
         let mut accepted = Vec::with_capacity(reminders.len());
-        for reminder in reminders {
+        for mut reminder in reminders {
+            reminder.issued = reminder.issued.on_boot(self.chat_boot);
             if self
                 .cursors
                 .get(&reminder.agent_id)

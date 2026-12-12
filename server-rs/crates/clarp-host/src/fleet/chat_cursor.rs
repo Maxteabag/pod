@@ -40,6 +40,11 @@ pub(crate) struct Stored {
 pub(crate) struct Stamp {
     epoch: String,
     order: pusher::Order,
+    // The writer gives each new process a rank after all surviving
+    // positions. This is private to the database. Phone popup orders
+    // are still comparable only within their original random epoch.
+    #[serde(default)]
+    boot: u64,
 }
 
 impl Stamp {
@@ -47,7 +52,15 @@ impl Stamp {
         Self {
             epoch: pusher::order_epoch().to_owned(),
             order,
+            boot: 0,
         }
+    }
+
+    pub(super) fn on_boot(mut self, boot: u64) -> Self {
+        if self.epoch == pusher::order_epoch() {
+            self.boot = boot;
+        }
+        self
     }
 
     pub(crate) fn in_this_process(&self) -> Option<pusher::Order> {
@@ -55,8 +68,28 @@ impl Stamp {
     }
 
     pub(crate) fn covers(&self, other: &Self) -> bool {
-        self.epoch == other.epoch && self.order >= other.order
+        if self.epoch == other.epoch {
+            self.order >= other.order
+        } else {
+            self.boot > other.boot
+        }
     }
+}
+
+/// A crash can leave the newest process represented by just one timer,
+/// just one receipt, or just one unread reply. Include all three before
+/// arming timers. A restart without any new positions needs no write.
+pub(super) fn next_boot<'a>(
+    cursors: impl Iterator<Item = &'a Stored>,
+    reminders: impl Iterator<Item = &'a Stamp>,
+) -> u64 {
+    cursors
+        .flat_map(|row| row.notice.iter().chain(row.receipt.iter()))
+        .chain(reminders)
+        .map(|stamp| stamp.boot)
+        .max()
+        .unwrap_or_default()
+        .saturating_add(1)
 }
 
 impl Stored {
@@ -160,7 +193,7 @@ impl Fleet {
             .ok_or_else(|| Unavailable::new("chat cursor overflow".to_owned()))?;
         let row = Stored {
             cursor,
-            notice: Some(Stamp::current(order)),
+            notice: Some(Stamp::current(order).on_boot(self.chat_boot)),
             message_id: message_id.filter(|id| !id.is_empty()).map(str::to_owned),
             message_revision,
             ..self.cursors.get(id).cloned().unwrap_or_default()
@@ -314,8 +347,9 @@ impl Fleet {
         let cancelled = self
             .reminders
             .read_writes(id, through.as_ref(), &mut writes);
-        let stamp = through
-            .unwrap_or_else(|| Stamp::current(pusher::observe_order(self.works.clock.as_ref())));
+        let stamp = through.unwrap_or_else(|| {
+            Stamp::current(pusher::observe_order(self.works.clock.as_ref())).on_boot(self.chat_boot)
+        });
         let order = stamp.order;
         let row = Stored {
             cursor: after,
@@ -372,6 +406,7 @@ mod tests {
             receipt: Some(Stamp {
                 epoch: pusher::order_epoch().into(),
                 order,
+                boot: 1,
             }),
             ..Stored::default()
         };
@@ -383,5 +418,40 @@ mod tests {
         row.receipt.as_mut().unwrap().epoch = "prior-process".into();
         assert!(!row.opened_since(order));
         assert!(serde_json::from_value::<Stored>(json!({"latest":1,"read_through":2})).is_err());
+    }
+
+    #[test]
+    fn a_read_keeps_its_place_between_questions_across_processes_and_clock_changes() {
+        let old = Stamp {
+            epoch: "first".into(),
+            order: pusher::Order::new(8000, 5),
+            boot: 4,
+        };
+        let recent = Stamp {
+            epoch: "second".into(),
+            order: pusher::Order::new(1000, 1),
+            boot: 5,
+        };
+        let mut row = Stored {
+            receipt: Some(old.clone()),
+            notice: Some(recent.clone()),
+            ..Stored::default()
+        };
+        assert_eq!(next_boot([&row].into_iter(), std::iter::empty()), 6);
+        row.notice = None;
+        assert_eq!(next_boot([&row].into_iter(), std::iter::empty()), 5);
+        assert_eq!(next_boot([&row].into_iter(), [&recent].into_iter()), 6);
+        assert!(recent.covers(&old));
+        assert!(!old.covers(&recent));
+        assert!(!old.clone().on_boot(6).covers(&recent));
+        let current = Stamp::current(pusher::Order::new(0, 0)).on_boot(6);
+        assert!(current.covers(&recent));
+        assert!(!recent.covers(&current));
+        // Separate old epochs have no recorded order before this upgrade.
+        let mut legacy = serde_json::to_value(&old).unwrap();
+        legacy.as_object_mut().unwrap().remove("boot");
+        let restored: Stamp = serde_json::from_value(legacy).unwrap();
+        assert_eq!(restored.boot, 0);
+        assert!(!restored.covers(&Stamp::current(pusher::Order::new(0, 0))));
     }
 }

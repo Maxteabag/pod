@@ -438,11 +438,12 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         read!(super::chat_cursor::Stored, super::chat_cursor::TABLE)
             .read.into_iter().filter(|(id, _)| !deleted.contains(id)).collect::<HashMap<_, _>>()
     );
-    let reminders = super::reminders::Reminders::open(
-        read!(crate::pusher::Reminder, super::reminders::TABLE).read,
-        &works,
-        &members,
+    let pending = read!(crate::pusher::Reminder, super::reminders::TABLE).read;
+    let chat_boot = super::chat_cursor::next_boot(
+        cursors.values(),
+        pending.iter().map(|(_, reminder)| &reminder.issued),
     );
+    let reminders = super::reminders::Reminders::open(pending, &works, &members);
     let mut push = PushBook::new();
     for (_, row) in read!(PushRow, PUSH).read {
         push.apply(&[row]);
@@ -526,6 +527,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         computer_jobs,
         push,
         cursors,
+        chat_boot,
         reminders,
         legacy_peers,
         settings,
