@@ -1,0 +1,211 @@
+import { ListView } from "std-widgets.slint";
+import { Palette, Look } from "../theme.slint";
+import { Field } from "../fields.slint";
+import { DashBlockView, NativeBridge } from "models.slint";
+
+// These controls are also mounted inside a chat. Keep key presses in this
+// surface instead of executing shortcuts belonging to the selected chat.
+export component NativeButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 32px;
+    preferred-width: label.preferred-width + 24px;
+    min-width: 36px;
+    border-radius: Look.r-control;
+    border-width: keys.has-focus ? 2px : 1px;
+    border-color: keys.has-focus ? (root.primary ? Palette.text : Palette.accent) : Palette.rule;
+    background: !root.enabled ? Palette.sunken : root.primary ? Palette.accent
+        : touch.has-hover ? Palette.hover : Palette.control;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    label := Text {
+        x: 6px;
+        width: Math.max(0px, parent.width - 12px);
+        text: root.text;
+        color: !root.enabled ? Palette.faint : root.primary ? Palette.accent-text
+            : root.danger ? Palette.danger : Palette.chrome-text;
+        font-size: 12 * Look.unit;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        changed has-focus => { NativeBridge.keyboard = self.has-focus; }
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                if (!event.repeat && root.enabled) { root.clicked(); }
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { keys.focus(); root.clicked(); }
+    }
+}
+
+export component NativeFilter inherits Field {
+    in property <bool> artifact;
+    in property <DashBlockView> block;
+    property <string> query: root.block.filter;
+    input-id: "native-filter:" + root.block.key;
+    accessible-label: root.placeholder-text;
+    placeholder-text: root.block.body == "" ? @tr("Filter rows…") : root.block.body;
+    clearable: true;
+    search-icon: true;
+    text: root.query;
+    changed query => { if (self.text != self.query) { self.text = self.query; } }
+    changed has-focus => { NativeBridge.keyboard = self.has-focus; }
+    edited(value) => { NativeBridge.filter(root.artifact, root.block.key, value); }
+}
+
+export component NativeTable inherits VerticalLayout {
+    in property <DashBlockView> block;
+    in property <bool> artifact;
+    property <length> row-height: (root.block.dense ? 25 : 35) * Look.unit;
+    property <int> count: root.block.table-rows.length;
+    property <int> column;
+    property <int> columns: root.block.table-headers.length;
+    property <length> cell: Math.max(92px, rows.visible-width / Math.max(1, root.columns));
+    spacing: 5px;
+
+    function select(index: int) {
+        if (root.count == 0) { return; }
+        let i = Math.clamp(index, 0, root.count - 1);
+        NativeBridge.select-row(root.artifact, root.block.key, i);
+        if (i * root.row-height < -rows.content-y) {
+            rows.content-y = -i * root.row-height;
+        } else if ((i + 1) * root.row-height > -rows.content-y + rows.visible-height) {
+            rows.content-y = rows.visible-height - (i + 1) * root.row-height;
+        }
+    }
+
+    function move-column(delta: int) {
+        root.column = Math.clamp(root.column + delta, 0, Math.max(0, root.columns - 1));
+        rows.content-x = Math.clamp(rows.content-x, -(root.column * root.cell), Math.min(0px, rows.visible-width - (root.column + 1) * root.cell));
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        if root.block.filterable: NativeFilter {
+            block: root.block;
+            artifact: root.artifact;
+            accepted => { keys.focus(); root.select(0); }
+        }
+        Text {
+            text: root.count + " / " + root.block.total;
+            color: Palette.muted;
+            font-size: 11.5 * Look.unit;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+        }
+    }
+    frame := Rectangle {
+        height: 36px + Math.max(1, Math.min(root.count, 9)) * root.row-height + (root.columns * root.cell > self.width ? 16px : 0px);
+        background: Palette.raised;
+        border-radius: Look.r-control;
+        border-width: 1px;
+        border-color: keys.has-focus ? Palette.accent : Palette.rule;
+        clip: true;
+        accessible-role: table;
+        accessible-id: "native-table:" + root.block.key;
+        accessible-label: @tr("Data table");
+        keys := FocusScope {
+            changed has-focus => { NativeBridge.keyboard = self.has-focus; }
+            key-pressed(event) => {
+                if (event.text == Key.UpArrow) { root.select(root.block.selected-row - 1); return accept; }
+                if (event.text == Key.DownArrow) { root.select(root.block.selected-row + 1); return accept; }
+                if (event.text == Key.Home) { root.select(0); return accept; }
+                if (event.text == Key.End) { root.select(root.count - 1); return accept; }
+                if (event.text == Key.PageUp) { root.select(root.block.selected-row - 8); return accept; }
+                if (event.text == Key.PageDown) { root.select(root.block.selected-row + 8); return accept; }
+                if (event.text == Key.LeftArrow) { root.move-column(-1); return accept; }
+                if (event.text == Key.RightArrow) { root.move-column(1); return accept; }
+                if (root.block.sortable && (event.text == Key.Return || event.text == " ")) {
+                    NativeBridge.sort(root.artifact, root.block.key, root.column);
+                    return accept;
+                }
+                reject
+            }
+        }
+        HorizontalLayout {
+            x: rows.content-x + 1px;
+            height: 34px;
+            alignment: start;
+            for title[i] in root.block.table-headers: Rectangle {
+                width: root.cell;
+                background: (keys.has-focus && i == root.column) || hit.has-hover ? Palette.hover : Palette.control;
+                accessible-role: button;
+                accessible-label: title;
+                accessible-enabled: root.block.sortable;
+                accessible-action-default => { if (root.block.sortable) { NativeBridge.sort(root.artifact, root.block.key, i); } }
+                Text {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    text: title + (root.block.sort-column == i ? (root.block.descending ? "  ↓" : "  ↑") : root.block.sortable ? "  ↕" : "");
+                    font-size: 12 * Look.unit;
+                    font-weight: 600;
+                    color: root.block.sort-column == i ? Palette.accent : Palette.chrome-text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                hit := TouchArea {
+                    enabled: root.block.sortable;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        keys.focus();
+                        root.column = i;
+                        NativeBridge.sort(root.artifact, root.block.key, i);
+                    }
+                }
+            }
+        }
+        rows := ListView {
+            x: 1px;
+            y: 34px;
+            width: parent.width - 2px;
+            height: parent.height - 36px;
+            for row[index] in root.block.table-rows: Rectangle {
+                height: root.row-height;
+                width: root.cell * root.columns;
+                background: index == root.block.selected-row ? Palette.accent.with-alpha(0.18)
+                    : hit-row.has-hover ? Palette.hover : Math.mod(index,2) == 0 ? Palette.raised : Palette.sunken;
+                HorizontalLayout {
+                    alignment: start;
+                    for value in row.cells: Rectangle {
+                        width: root.cell;
+                        Text {
+                            x: 8px;
+                            width: parent.width - 16px;
+                            text: value;
+                            color: Palette.text;
+                            font-size: 12 * Look.unit;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+                hit-row := TouchArea {
+                    clicked => { keys.focus(); root.select(index); }
+                }
+            }
+        }
+        if root.count == 0: Text {
+            y: 34px;
+            height: root.row-height;
+            text: @tr("No matching rows");
+            color: Palette.muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}

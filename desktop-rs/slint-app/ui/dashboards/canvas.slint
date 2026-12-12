@@ -1,0 +1,107 @@
+import { ScrollView } from "std-widgets.slint";
+import { Field } from "../fields.slint";
+import { Look, Palette } from "../theme.slint";
+import { NativeBridge } from "models.slint";
+import { DashToneBadge } from "cards.slint";
+import { NativeBody } from "body.slint";
+import { NativeButton } from "controls.slint";
+
+export component NativeCanvas inherits VerticalLayout {
+    vertical-stretch: 1;
+    spacing: 8px;
+    padding: 12px;
+    property <int> scroll-request: NativeBridge.scroll-request;
+    changed scroll-request => {
+        let delta = NativeBridge.scroll-delta;
+        view.content-y = Math.clamp(view.content-y - delta * view.visible-height,
+            Math.min(0px, view.visible-height - view.content-height), 0px);
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        NativeButton {
+            text: @tr("Refresh");
+            enabled: !NativeBridge.busy && !NativeBridge.loading;
+            clicked => { NativeBridge.refresh(); }
+        }
+        NativeButton {
+            text: NativeBridge.saving ? @tr("Cancel") : @tr("Save as Type");
+            enabled: !NativeBridge.busy && NativeBridge.revision != "";
+            clicked => { NativeBridge.saving = !NativeBridge.saving; }
+        }
+        if NativeBridge.shareable != "": NativeButton {
+            text: @tr("Share with Org");
+            accessible-description: NativeBridge.shareable;
+            enabled: !NativeBridge.busy;
+            clicked => { NativeBridge.share(); }
+        }
+        if root.width > 500px: Rectangle { horizontal-stretch: 1; }
+    }
+    if NativeBridge.saving: VerticalLayout {
+        spacing: 6px;
+        Field {
+            text <=> NativeBridge.type-id;
+            placeholder-text: @tr("Type ID");
+            accessible-label: self.placeholder-text;
+            input-id: "native-type-id";
+            changed has-focus => { NativeBridge.keyboard = self.has-focus; }
+        }
+        Field {
+            text <=> NativeBridge.type-name;
+            placeholder-text: @tr("Display name");
+            accessible-label: self.placeholder-text;
+            input-id: "native-type-name";
+            changed has-focus => { NativeBridge.keyboard = self.has-focus; }
+        }
+        NativeButton {
+            text: @tr("Save type");
+            primary: true;
+            enabled: !NativeBridge.busy && NativeBridge.type-id != "" && NativeBridge.type-name != "";
+            clicked => { NativeBridge.save(); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            text: NativeBridge.busy ? @tr("Working…") : NativeBridge.loading ? @tr("Updating…") : NativeBridge.revision;
+            color: Palette.muted;
+            font-size: 11 * Look.unit;
+        }
+        Text {
+            text: NativeBridge.error != "" ? NativeBridge.error : NativeBridge.message;
+            color: NativeBridge.error != "" ? Palette.danger : Palette.success;
+            font-size: 12 * Look.unit;
+            horizontal-stretch: 1;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+    }
+    view := ScrollView {
+        vertical-stretch: 1;
+        content-height: content.preferred-height;
+        content-width: Math.max(self.visible-width, content.min-width);
+        content := VerticalLayout {
+            alignment: start;
+            spacing: 10px;
+            padding-right: 4px;
+            if NativeBridge.title != "" || NativeBridge.badge != "": HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: NativeBridge.title;
+                    font-size: 19 * Look.unit;
+                    color: Palette.text;
+                    font-weight: 650;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+                if NativeBridge.badge != "": DashToneBadge { label: NativeBridge.badge; tone: NativeBridge.tone; }
+            }
+            if NativeBridge.subtitle != "": Text {
+                text: NativeBridge.subtitle;
+                font-size: 13 * Look.unit;
+                color: Palette.muted;
+                wrap: word-wrap;
+            }
+            NativeBody { bands: NativeBridge.bands; artifact: true; }
+        }
+    }
+}

@@ -167,7 +167,7 @@ pub fn classify_artifact(artifact: &Object) -> ArtifactFilter {
                 ArtifactFilter::Plans
             }
         }
-        "report" | "document" | "research" | "data" | "code_change" | "release" => {
+        "native_ui" | "report" | "document" | "research" | "data" | "code_change" | "release" => {
             ArtifactFilter::Reports
         }
         _ => {
@@ -342,6 +342,7 @@ fn project_item(
                     | "document"
                     | "research"
                     | "report"
+                    | "native_ui"
                     | "render_spec"
                     | "decision"
                     | "question"

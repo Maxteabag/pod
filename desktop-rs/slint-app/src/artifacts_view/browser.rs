@@ -36,6 +36,10 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
     }
     let network = network_grant(&artifact);
     match text(&artifact, "type").as_str() {
+        "native_ui" => {
+            crate::artifact_panel::open_artifact(app, window, id);
+            RETURN_TO_CHAT.with(|r| r.set(true));
+        }
         // When in-panel HTML preview is enabled (Standard mode by default, or
         // explicitly On), open HTML forms and rich reports inside the right-hand
         // side panel with a lazy child WebView; otherwise open in the system browser.

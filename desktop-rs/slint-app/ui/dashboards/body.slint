@@ -1,0 +1,385 @@
+import { Palette, Look } from "../theme.slint";
+import { DashBand, DashBlockView, NativeBridge, DashboardsBridge } from "models.slint";
+import { DashToneBadge, MetricCard } from "cards.slint";
+import { NativeButton, NativeFilter, NativeTable } from "controls.slint";
+
+component NativeBlock inherits VerticalLayout {
+    in property <DashBlockView> block;
+    in property <bool> artifact;
+    property <bool> busy: root.artifact ? NativeBridge.busy : DashboardsBridge.action-running;
+    function action(index: int) {
+        if (root.artifact) { NativeBridge.run-action(index); } else { DashboardsBridge.run-action(index); }
+    }
+    spacing: 8px;
+    alignment: start;
+    if root.block.kind == "section-header" || root.block.kind == "header": VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.block.title;
+                font-size: (root.block.kind == "header" ? 18 : 12) * Look.unit;
+                font-weight: 650;
+                color: root.block.kind == "header" ? Palette.text : Palette.muted;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+            if root.block.body != "": DashToneBadge { label: root.block.body; tone: root.block.tone; }
+        }
+        if root.block.subtitle != "": Text {
+            text: root.block.subtitle;
+            font-size: 12 * Look.unit;
+            color: Palette.muted;
+            wrap: word-wrap;
+        }
+    }
+    if root.block.kind == "metrics": HorizontalLayout {
+        spacing: 8px;
+        for item in root.block.metrics: MetricCard { tile: item; }
+    }
+    // Progress bars card
+    if root.block.kind == "progress": Rectangle {
+        background: Palette.raised;
+        border-width: 1px;
+        border-color: Palette.rule;
+        border-radius: Look.r-card;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 12px;
+            for p in root.block.progress: VerticalLayout {
+                spacing: 5px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: p.label;
+                        color: Palette.text;
+                        font-size: 13 * Look.unit;
+                        font-weight: 600;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    if p.detail != "": Text {
+                        text: p.detail;
+                        color: Palette.muted;
+                        font-size: 12 * Look.unit;
+                    }
+                    Text {
+                        text: p.percent-label;
+                        color: Palette.chrome-text;
+                        font-size: 12 * Look.unit;
+                        font-weight: 600;
+                    }
+                }
+                Rectangle {
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Palette.sunken;
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: parent.width * Math.clamp(p.ratio, 0, 1);
+                        height: parent.height;
+                        border-radius: 4px;
+                        background: p.tone == "good" ? Palette.success
+                            : p.tone == "warn" ? Palette.warning
+                            : p.tone == "bad" ? Palette.danger
+                            : Palette.accent;
+                    }
+                }
+            }
+        }
+    }
+
+    // Bar chart card
+    if root.block.kind == "chart" && root.block.plot == "": Rectangle {
+        background: Palette.raised;
+        border-width: 1px;
+        border-color: Palette.rule;
+        border-radius: Look.r-card;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            if root.block.title != "": Text {
+                text: root.block.title;
+                color: Palette.text;
+                font-size: 13.5 * Look.unit;
+                font-weight: 600;
+            }
+            for bar in root.block.bars: HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    text: bar.label;
+                    color: Palette.muted;
+                    font-size: 12 * Look.unit;
+                    width: 32%;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 12px;
+                    y: 3px;
+                    border-radius: 4px;
+                    background: Palette.sunken;
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: parent.width * Math.abs(bar.ratio);
+                        height: parent.height;
+                        border-radius: 4px;
+                        background: bar.tone == "good" ? Palette.success
+                            : bar.tone == "warn" ? Palette.warning
+                            : bar.tone == "bad" ? Palette.danger
+                            : Palette.accent;
+                    }
+                }
+                Text {
+                    text: bar.value-label;
+                    color: Palette.text;
+                    font-family: Palette.code-family;
+                    font-size: 11.5 * Look.unit;
+                    font-weight: 600;
+                    width: 64px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // Key/value & List rows card
+    if root.block.kind == "list" || root.block.kind == "timeline": Rectangle {
+        background: Palette.raised;
+        border-width: 1px;
+        border-color: Palette.rule;
+        border-radius: Look.r-card;
+        VerticalLayout {
+            padding: 6px;
+            spacing: 2px;
+            for row in root.block.rows: Rectangle {
+                min-height: 44px;
+                border-radius: Look.r-control;
+                background: r-touch.has-hover && row.action-index >= 0 ? Palette.hover : transparent;
+                r-touch := TouchArea {
+                    enabled: row.action-index >= 0 && !root.busy;
+                    mouse-cursor: row.action-index >= 0 ? pointer : default;
+                    clicked => { root.action(row.action-index); }
+                }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 10px;
+                    if root.block.kind == "timeline": Rectangle {
+                        width: 12px;
+                        Rectangle { x: 5px; width: 2px; background: Palette.rule; }
+                        Rectangle { y: 5px; width: 12px; height: 12px; border-radius: 6px;
+                            background: row.tone == "bad" ? Palette.danger : row.tone == "good" ? Palette.success : Palette.accent; }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: row.title;
+                            color: Palette.text;
+                            font-size: 13 * Look.unit;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                        }
+                        if row.subtitle != "": Text {
+                            text: row.subtitle;
+                            color: Palette.muted;
+                            font-size: 11.5 * Look.unit;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if row.value != "": Text {
+                        text: row.value;
+                        color: Palette.chrome-text;
+                        font-family: Palette.code-family;
+                        font-size: 12 * Look.unit;
+                        vertical-alignment: center;
+                    }
+                    if row.action-index >= 0: NativeButton {
+                        text: "↗";
+                        accessible-label: row.title;
+                        enabled: !root.busy;
+                        clicked => { root.action(row.action-index); }
+                    }
+                    if row.badge != "": DashToneBadge {
+                        y: 3px;
+                        label: row.badge;
+                        tone: row.tone;
+                    }
+                }
+            }
+        }
+    }
+
+    // Card / markdown / text block
+    if root.block.kind == "card": Rectangle {
+        background: Palette.raised;
+        border-width: 1px;
+        border-color: root.block.tone == "good" ? Palette.success.with-alpha(0.4)
+            : root.block.tone == "warn" ? Palette.warning.with-alpha(0.4)
+            : root.block.tone == "bad" ? Palette.danger.with-alpha(0.4)
+            : root.block.tone == "accent" ? Palette.accent.with-alpha(0.4)
+            : Palette.rule;
+        border-radius: Look.r-card;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 6px;
+            if root.block.title != "": Text {
+                text: root.block.title;
+                color: Palette.text;
+                font-size: 14 * Look.unit;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            if root.block.body != "": Text {
+                text: root.block.body;
+                color: Palette.chrome-text;
+                font-size: 13 * Look.unit;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if root.block.kind == "chart" && root.block.plot != "": Rectangle {
+        background: Palette.raised;
+        border-radius: Look.r-card;
+        border-color: Palette.rule;
+        border-width: 1px;
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            HorizontalLayout {
+                Text {
+                    text: root.block.title;
+                    color: Palette.text;
+                    font-size: 14 * Look.unit;
+                    font-weight: 600;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.block.bars[root.block.bars.length - 1].value-label;
+                    color: Palette.accent;
+                    font-family: Palette.code-family;
+                    font-weight: 600;
+                }
+            }
+            Rectangle {
+                height: root.block.style == "sparkline" ? 42px : 118px;
+                if root.block.style == "line": Rectangle { height: 1px; y: 50%; background: Palette.rule; }
+                Path {
+                    width: parent.width;
+                    height: parent.height;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: 1000;
+                    viewbox-height: 200;
+                    fit: fill;
+                    commands: root.block.plot;
+                    stroke: Palette.accent;
+                    stroke-width: 2px;
+                    fill: transparent;
+                }
+                if root.block.style == "line": Rectangle {
+                    for point[i] in root.block.bars: Rectangle {
+                        x: i / Math.max(1, root.block.bars.length - 1) * parent.width - 3px;
+                        y: (0.95 - point.ratio * 0.9) * parent.height - 3px;
+                        width: 6px; height: 6px; border-radius: 3px;
+                        background: point.tone == "bad" ? Palette.danger : Palette.accent;
+                        accessible-role: text;
+                        accessible-label: point.label + " " + point.value-label;
+                    }
+                }
+            }
+            if root.block.style == "line": HorizontalLayout {
+                Text { text: root.block.bars[0].label; color: Palette.muted; overflow: elide; font-size: 11 * Look.unit; }
+                Text { text: root.block.bars[root.block.bars.length - 1].label; horizontal-alignment: right; color: Palette.muted; overflow: elide; font-size: 11 * Look.unit; }
+            }
+        }
+    }
+    if root.block.kind == "pills": HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        for pill in root.block.pills: DashToneBadge { label: pill.label; tone: pill.tone; }
+    }
+    if root.block.kind == "actions": HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        for btn in root.block.actions: NativeButton {
+            text: btn.label;
+            primary: btn.style == "primary";
+            danger: btn.style == "destructive";
+            enabled: !root.busy && btn.action-index >= 0;
+            clicked => { root.action(btn.action-index); }
+        }
+    }
+    if root.block.kind == "tabs": HorizontalLayout {
+        spacing: 5px;
+        alignment: start;
+        for item in root.block.choices: NativeButton {
+            text: item.label;
+            primary: root.block.active == item.key;
+            clicked => { NativeBridge.choose(root.artifact, root.block.key, item.key); }
+        }
+    }
+    if root.block.kind == "collapsible": NativeButton {
+        text: (root.block.active == "true" ? "▾   " : "▸   ") + (root.block.title == "" ? @tr("Details") : root.block.title);
+        clicked => { NativeBridge.expand(root.artifact, root.block.key, root.block.active != "true"); }
+    }
+    if root.block.kind == "filter": NativeFilter { artifact: root.artifact; block: root.block; }
+    if root.block.kind == "table": NativeTable { artifact: root.artifact; block: root.block; }
+    if root.block.kind == "markdown": StyledText {
+        text: root.block.markdown;
+        default-color: Palette.text;
+        default-font-size: 14 * Look.unit;
+        default-font-family: Palette.body-family;
+        link-color: Palette.link;
+        link-clicked(url) => { NativeBridge.link(url); }
+    }
+    if root.block.kind == "code" || root.block.kind == "diff": Rectangle {
+        background: Palette.sunken;
+        border-radius: Look.r-control;
+        VerticalLayout {
+            padding: 10px;
+            for line in root.block.lines: Text {
+                text: line == "" ? " " : line;
+                color: root.block.kind == "diff" && line.starts-with("+") ? Palette.success
+                     : root.block.kind == "diff" && line.starts-with("-") ? Palette.danger
+                     : root.block.kind == "diff" && line.starts-with("@@") ? Palette.accent : Palette.text;
+                font-family: Palette.code-family;
+                font-size: 12 * Look.unit;
+                wrap: char-wrap;
+            }
+        }
+    }
+    if root.block.kind == "divider": Rectangle { height: 1px; background: Palette.rule; }
+}
+
+export component NativeBody inherits VerticalLayout {
+    in property <[DashBand]> bands;
+    in property <bool> artifact;
+    property <int> capacity: Math.max(1, Math.floor(self.width / 260px));
+    changed capacity => { NativeBridge.layout(root.artifact, root.capacity); }
+    spacing: 12px;
+    alignment: start;
+    for band in root.bands: HorizontalLayout {
+        spacing: 12px;
+        for lane in band.lanes: VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: start;
+            spacing: 10px;
+            for item in lane.blocks: NativeBlock {
+                block: item;
+                artifact: root.artifact;
+            }
+        }
+    }
+}
