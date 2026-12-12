@@ -73,7 +73,8 @@ component RailButton inherits Rectangle {
         animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
     if root.badge > 0: Rectangle {
-        x: parent.width - Grid.u9;
+        // Keep the top-right square of the Artifacts glyph unobscured.
+        x: parent.width - self.width;
         y: Grid.u2;
         width: Grid.u8;
         height: Grid.u8;
