@@ -4,8 +4,6 @@
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-use slint::ComponentHandle;
-
 use super::playback_checks::{bridge, colourful, picture, video};
 use super::{Stage, check, requests, run_stages};
 use crate::playback;
