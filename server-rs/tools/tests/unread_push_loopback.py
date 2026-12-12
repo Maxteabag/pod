@@ -643,7 +643,7 @@ def main():
     parser.add_argument("--fcm", action="store_true", help="Compare APNs and FCM delivery and recovery")
     parser.add_argument("--mixed-push", action="store_true",
                         help="Require matched APNs and FCM frames for every concurrent read race")
-    parser.add_argument("--worker", type=Path, help="Local push Worker fixture with --mobile")
+    parser.add_argument("--worker", type=Path, help="Local Worker with the mobile peer or a provider size check")
     parser.add_argument("--mobile", type=Path, help="Paired portable iOS peer, together with --desktop")
     parser.add_argument("--desktop", type=Path, help="Optional chat_cursor integration test binary")
     parser.add_argument("--reminders", action="store_true", help="Exercise real 180s hold across restart")
@@ -659,7 +659,8 @@ def main():
     if args.mixed_push:
         require(args.rounds >= 2 and not args.baseline, "mixed delivery needs at least two client races")
     if args.worker:
-        require(args.mobile and args.worker == Path("/worker"), "expected an isolated Worker mount")
+        require(args.worker == Path("/worker") and (args.mobile or args.race in ("choices", "grouping")),
+                "expected a paired client or byte-budget check with the isolated Worker")
     if args.mobile:
         require(args.desktop and not (args.baseline or args.soak_until or args.rounds or args.reminders
                                       or args.provider_backoff), "paired mobile and desktop clients only")
@@ -693,7 +694,9 @@ def main():
 def run_once(args, binary):
     from unread_push_clients import exercise_coordination, paired_engine, stress, two_hosts
     if args.worker:
-        from unread_push_clients import signed_clients
+        from unread_push_clients import signed_budget, signed_clients
+        if args.race:
+            return signed_budget(binary, args.worker, args.race)
         return signed_clients(binary, args.desktop.resolve(), args.mobile.resolve(), args.worker)
     if args.multi_host:
         return two_hosts(binary)
