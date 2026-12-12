@@ -57,20 +57,25 @@ struct File {
 }
 
 impl File {
-    /// On replay the oldest slab can be the very next one the player
-    /// needs. Evicting it on every miss would download the entire file
-    /// again. Prefer the far end of the cached run, keeping the final
-    /// slab (often the MP4 index) until playback catches up with it.
-    fn forward_victim(&self, current: u64, oldest: u64) -> u64 {
+    /// A file larger than the cache would otherwise lose its opening
+    /// probe and MP4 index, then evict the next slab on every replay miss.
+    /// Prefer a consumed part, or the far end of the upcoming run.
+    fn replay_victim(&self, current: u64, oldest: u64, forward: bool) -> u64 {
         let Some(total) = self.total else { return oldest };
         let tail = total.saturating_sub(1) / CHUNK;
-        self.slabs.keys().copied()
-            .filter(|&index| current < index && index < tail)
-            .max()
-            .or_else(|| self.slabs.iter()
-                .filter(|(index, _)| **index + 1 < current)
-                .min_by_key(|(_, entry)| entry.last_used)
-                .map(|(&index, _)| index))
+        if oldest != 0 && oldest != tail && (!forward || oldest < current) {
+            return oldest;
+        }
+        self.slabs.iter()
+            .filter(|(index, _)| **index != 0 && **index != tail && **index != current)
+            .min_by_key(|(index, entry)| {
+                if forward && **index > current {
+                    (true, u64::MAX - **index)
+                } else {
+                    (false, entry.last_used)
+                }
+            })
+            .map(|(&index, _)| index)
             .unwrap_or(oldest)
     }
 }
@@ -142,9 +147,9 @@ impl SlabCache {
                 .expect("nonempty cache");
             let victim = victim.clone();
             let file = self.files.get_mut(&victim).expect("file");
-            // Keep normal LRU between files and when scrubbing backwards.
-            if forward && &victim == scope && index > slab && file.total.is_some_and(|t| t > self.max_bytes as u64) {
-                index = file.forward_victim(slab, index);
+            // Keep normal LRU between files. No slab is globally pinned.
+            if &victim == scope && file.total.is_some_and(|t| t > self.max_bytes as u64) {
+                index = file.replay_victim(slab, index, forward);
             }
             let old = file.slabs.remove(&index).expect("slab");
             self.total_bytes -= old.bytes.capacity();
