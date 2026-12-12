@@ -470,17 +470,41 @@ def run_devices(host, relay, keys, baseline):
         final_read = desktop.mark(session)
         relay.accepted_read(other, final_read)
         emit("decision", targeted_read=True, priority="time-sensitive")
-        return session, second, aid, latest, rotated, other
+        return session, second, aid, latest, rotated, other, final_read
 
 
 def run_delivery(host, relay, keys, state):
-    session, second, aid, prior, rotated, other = state
+    session, second, aid, prior, rotated, other, prior_read = state
     desktop, phone, tablet = [Client(host.port, key) for key in keys]
     # The offline client missed a read and then lost the old SSE buffer in a restart.
     snapshot = tablet.row(session)
     assert_cursor(snapshot, 3, 3)
     with contextlib.closing(Stream(tablet, prior["event_id"])) as stream:
         require(stream.events[0]["truncated"], "restart replay was not marked truncated")
+        # The auto-read response may itself have been lost in the restart.
+        # Retrying it after a new card cannot advance the popup boundary.
+        release = threading.Event()
+        for recipient in (rotated, other):
+            relay.configure(recipient, "needs_you", (200, 200, "", release))
+        title = "Which recipient?"
+        card = host.request("/decisions", {"session": session, "question": title,
+                            "title": title}, expected=(201,))["artifact"]["decision"]
+        decision = card["decision_id"]
+        try:
+            relay.requests.wait(lambda r: r[2]["payload"].get("decision_id") == decision,
+                                "first phone received question")
+            again = tablet.mark(session, agent_id=aid, if_latest=3)
+            check(again, prior_read, "guarded receipt across process restart")
+            read = desktop.mark(session)
+            require(read["order_epoch"] != again["order_epoch"], "new read in old epoch")
+        finally:
+            release.set()
+        relay.accepted_read(rotated, read)
+        relay.accepted_read(other, read)
+        hits = [r for r in relay.requests.events if r[2]["payload"].get("decision_id") == decision]
+        check(len(hits), 1, "read while first phone was in flight")
+        host.request("/decisions/" + decision + "/withdraw", {"session": session})
+        emit("held-decision", accepted=1, cancelled=1, replayed_original_receipt=True)
         after = desktop.notice(stream, session, "restart")
         assert_cursor(after, 4, 3)
         require(after["order_epoch"] != prior["order_epoch"], "Host restart did not change popup epoch")
