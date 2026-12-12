@@ -23,6 +23,8 @@ pub const CAPABILITIES: &[&str] = &[
     "oracle_earcons",
     "oracle_handoff",
     "oracle_gemini_voice",
+    "oracle_gemini_playback_drain",
+    "oracle_openai_realtime",
     "oracle_internal_primary",
     "oracle_eleven_realtime",
     "oracle_eleven_norwegian_transcription",

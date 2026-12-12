@@ -39,6 +39,7 @@ pub(crate) mod handoffs;
 mod managed;
 pub(crate) mod memory;
 mod port;
+mod realtime;
 mod router;
 mod tools;
 mod upstream;
@@ -253,6 +254,18 @@ fn voice_plan(app: &App, directory: &Directory) -> (Value, managed::Access) {
     let mut choice = voices.status();
     if managed_default {
         choice["default"] = json!("gemini");
+    }
+    // Only an owner can select the personal Realtime protocol. A phone
+    // cannot change a model or send a URL through the provider picker.
+    if choice["provider"] == "openai"
+        && choice["selected"] == "openai"
+        && !matches!(access, managed::Access::Denied)
+        && text("openai_model").as_deref() == Some(clarp_oracle::realtime::MODEL)
+    {
+        choice["openai"] = json!({
+            "model": clarp_oracle::realtime::MODEL,
+            "voice": clarp_oracle::realtime::VOICE,
+        });
     }
     access.project(&mut choice);
     (choice, access)

@@ -347,6 +347,13 @@ it also precedes `session.start` upstream:
    "reason": "…"}`. Oracle decides what to say. `connect()` returns an error
    either way; for `broken` it says the call could not be resumed.
 
+The Oracle phone socket survives a successful rollback. The Host fences
+any earlier microphone audio at its input queue. A personal Gemini provider
+connection that previously received microphone audio starts a fresh input
+session on rollback, as described in [Oracle v2](oracle-v2.md). This can
+add connection latency and provider costs. The selected voice and the
+Host's conversation and delegation records stay with the same call.
+
 A new Oracle call opened by the same principal while the handoff is `offered`
 or `preparing` supersedes it (`cancelled`, `superseded`). While it is
 `active`, a new Oracle call without `handoff_id` ends it (`ended`,

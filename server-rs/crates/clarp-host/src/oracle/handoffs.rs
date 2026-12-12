@@ -10,7 +10,7 @@
 //! (`docs/oracle-handoff.md`) answer as the Python Host's (`server/lib/routes/oracle.py`).
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -31,6 +31,7 @@ use crate::agent::Unavailable;
 use crate::calls::caller;
 use crate::edge::{ApiError, App, Principal};
 use crate::ids;
+use crate::line::{InputBoundary, InputMarkers};
 use crate::personas::object;
 
 /// What this desk keeps, declared once (`kept.rs`: the registry walks it at every start).
@@ -48,20 +49,48 @@ const FULL_ONLY: &str = clarp_oracle::FULL_HANDOFF_ONLY;
 /// not be had.
 const LOOKS_AGAIN_AFTER: Duration = Duration::from_secs(5);
 
+/// The position belongs to this socket, never to a stored handoff or wire event.
+pub(super) type Notice = (ToCall, Option<InputBoundary>);
+
+#[derive(Clone)]
+pub(super) struct CallLine {
+    tells: mpsc::UnboundedSender<Notice>,
+    markers: Option<Arc<InputMarkers>>,
+}
+
+impl CallLine {
+    pub(super) fn new(
+        markers: Option<Arc<InputMarkers>>,
+    ) -> (Self, mpsc::UnboundedReceiver<Notice>) {
+        let (tells, receive) = mpsc::unbounded_channel();
+        (Self { tells, markers }, receive)
+    }
+
+    pub(super) fn send(&self, what: ToCall) {
+        // Mark before publishing the control or acknowledging the phone. A
+        // busy call may see fresh input in its FIFO by the time it resumes.
+        let boundary = match what {
+            ToCall::Hold | ToCall::Resume => self.markers.as_ref().map(|line| line.mark()),
+            _ => None,
+        };
+        let _ = self.tells.send((what, boundary));
+    }
+}
+
 /// The handoffs of this Host.
 #[derive(Default)]
 pub struct Handoffs {
     /// The desk, read from what was kept the first time it is asked for.
     desk: tokio::sync::Mutex<Option<Desk>>,
     /// The way to the task of each call that is open, by the call's own name.
-    lines: Mutex<HashMap<String, mpsc::UnboundedSender<ToCall>>>,
+    lines: Mutex<HashMap<String, CallLine>>,
     /// A handoff changed: who waits for one looks again, and so does the task of the
     /// deadlines.
     changed: Notify,
 }
 
 impl Handoffs {
-    fn lines(&self) -> MutexGuard<'_, HashMap<String, mpsc::UnboundedSender<ToCall>>> {
+    fn lines(&self) -> MutexGuard<'_, HashMap<String, CallLine>> {
         self.lines
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -91,7 +120,7 @@ async fn told(app: &App, effects: Vec<Effect>, now: i64) {
             Effect::Call(voice, what) => {
                 let line = app.oracle.handoffs.lines().get(&voice).cloned();
                 if let Some(line) = line {
-                    let _ = line.send(what);
+                    line.send(what);
                 }
             }
             Effect::Apps(event) => {
@@ -133,10 +162,13 @@ async fn with_desk<T>(
         *held = Some(desk);
     }
     let desk = held.get_or_insert_with(Desk::default);
-    let before = desk.books.clone();
-    let (answer, effects) = request(desk, now);
-    written(app, &before, desk).await?;
-    let changed = before != desk.books;
+    // Keep both the ack and the socket's hold unchanged on a failed write.
+    // Otherwise a retry can report success without ever queuing Resume.
+    let mut next = desk.clone();
+    let (answer, effects) = request(&mut next, now);
+    written(app, &desk.books, &next).await?;
+    let changed = desk.books != next.books;
+    *desk = next;
     told(app, effects, now).await;
     if changed {
         handoffs.changed.notify_waiters();
@@ -147,8 +179,12 @@ async fn with_desk<T>(
 /// A call of the Oracle was opened: from now on it can be offered a handoff, where its
 /// phone asked for that. Says the way what the desk tells this call comes by: what is
 /// there already is to be told before anything else of the call.
-pub(super) async fn opened(app: &App, call: Call) -> mpsc::UnboundedReceiver<ToCall> {
-    let (line, tells) = mpsc::unbounded_channel();
+pub(super) async fn opened(
+    app: &App,
+    call: Call,
+    markers: Option<Arc<InputMarkers>>,
+) -> mpsc::UnboundedReceiver<Notice> {
+    let (line, tells) = CallLine::new(markers);
     let name = call.voice_session_id.clone();
     app.oracle.handoffs.lines().insert(name, line);
     let _ = with_desk(app, |desk, now| ((), desk.register(call, now))).await;
@@ -192,7 +228,10 @@ pub fn run(app: &App) {
                 let expire = |desk: &mut Desk, now| {
                     ((), desk.expire(&principal, &handoff_id, revision, now))
                 };
-                let _ = with_desk(&app, expire).await;
+                if with_desk(&app, expire).await.is_err() {
+                    // The uncommitted deadline is still due.
+                    tokio::time::sleep(LOOKS_AGAIN_AFTER).await;
+                }
             }
         }
     });
