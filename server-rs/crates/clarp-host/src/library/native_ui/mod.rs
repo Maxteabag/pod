@@ -194,10 +194,9 @@ async fn edit(
     let mut fields = object(&body)?;
     if method == axum::http::Method::PATCH
         && let Some(value) = fields.remove("data")
+        && fields.insert("data_patch".into(), value).is_some()
     {
-        if fields.insert("data_patch".into(), value).is_some() {
-            return Err(invalid("ambiguous data patch"));
-        }
+        return Err(invalid("ambiguous data patch"));
     }
     update(
         &app,
