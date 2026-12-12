@@ -77,6 +77,9 @@ impl Engine {
             match signal {
                 Signal::TreeChanged | Signal::WorkspaceSaveWarningChanged => self.changes.push(Change::Panes),
                 Signal::ActivePaneChanged => {
+                    // Returning to the same chat is a new visit. A delayed
+                    // fork must not take focus from that newer selection.
+                    self.branches.visit = self.branches.visit.wrapping_add(1);
                     self.changes.push(Change::Panes);
                     let session = self.panes.tree.active_session();
                     // Focusing an artifact pane keeps the active chat selection intact.

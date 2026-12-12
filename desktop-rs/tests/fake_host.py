@@ -1836,7 +1836,7 @@ class Handler(BaseHTTPRequestHandler):
             if chat_view["on"]:
                 features.append("chat_view")
             if chat_view.get("branches"):
-                features.append("conversation_branches")
+                features.extend(("conversation_branches", "contact_session_history", "guarded_session_switch"))
             if chat_view["fork"]:
                 features.append("conversation_fork")
             if roster_rows["fields"]:
@@ -1873,6 +1873,13 @@ class Handler(BaseHTTPRequestHandler):
             if module_manifest["modules"] is not None:
                 info["modules"] = list(module_manifest["modules"])
             return self.reply(200, info)
+        if chat_view.get("branches") and url.path == "/agents/rachel/sessions":
+            with state_lock:
+                parent = next(a for a in agents if a["session"] == "rachel")
+                return self.reply(200, {"session":"rachel", "agent_id":parent["agent_id"],
+                    "active":{"conversation_id":parent["conversation_id"], "message_count":len(turns["rachel"]),
+                              "preview":turns["rachel"][-1]["text"] if turns["rachel"] else ""},
+                    "sessions":[{"history_id":"hist-first","title":"First discussion","message_count":3}]})
         if url.path == "/agents/snapshot":
             if snapshot_delay[1] > 0:
                 snapshot_delay[1] -= 1
@@ -2644,6 +2651,20 @@ class Handler(BaseHTTPRequestHandler):
                 if key in body:
                     chat_view[key] = bool(body[key])
             return self.reply(200, {"ok": True})
+        if chat_view.get("branches") and url.path in ("/agents/rachel/sessions/new", "/agents/rachel/sessions/hist-first/restore"):
+            record({"method": "POST", "path": url.path, "body": body})
+            with state_lock:
+                parent = next(a for a in agents if a["session"] == "rachel")
+                if (body.get("expected_agent_id") != parent["agent_id"]
+                        or body.get("expected_conversation_id") != parent["conversation_id"]):
+                    return self.reply(409, {"error": "source_changed"})
+                parent["conversation_id"] = "switched-" + parent["conversation_id"]
+                turns["rachel"] = [] if url.path.endswith("/new") else [
+                    {"id":"saved","role":"user","text":"First discussion","revision":1}]
+                parent["head_revision"] = len(turns["rachel"])
+                result = {"ok":True,"conversation_id":parent["conversation_id"]}
+            broadcast({"type":"agent-roster","session":"rachel","kind":"session-changed"})
+            return self.reply(200, result)
         if chat_view.get("branches") and url.path.startswith("/agents/") and url.path.endswith("/branch"):
             record({"method": "POST", "path": url.path, "body": body})
             if chat_view.get("delay_branch"):

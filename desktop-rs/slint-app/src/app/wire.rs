@@ -42,7 +42,7 @@ fn wire_sidebar(window: &AppWindow) {
         app.engine.borrow_mut().settings_mut().set(clarp_presenter::fleet_brief::DECISIONS_ONLY, quiet);
         window.set_brief_quiet(quiet);
     }));
-    window.on_brief_copy(|| with_window(|app, _| {
+    window.on_brief_copy(|| with_window(|app, window| {
         let text = {
             let engine = app.engine.borrow();
             let brief = clarp_presenter::fleet_brief::Brief::read(engine.roster(), engine.attention_items());
@@ -53,12 +53,19 @@ fn wire_sidebar(window: &AppWindow) {
             // i18n: copying a fleet summary to the clipboard failed
             app.engine.borrow_mut().report_error(&clarp_core::tr!("Could not copy the brief. {}", error));
             pump_now(app);
+        } else {
+            window.set_brief_copied(true);
         }
     }));
     window.on_fold_toggled(|session| with_window(|app, _| app.fold(&session, None)));
     window.on_done_helpers_toggled(|parent| {
         with_window(|app, _| {
             if app.sidebar.borrow_mut().toggle_done_helpers(&parent) {
+                // A finished-only family has no active-helper chevron.
+                // Opening its footer must open the owning branch as well.
+                if let Some(agent) = app.engine.borrow().roster().find_by_agent_id(&parent) {
+                    app.unfolded.borrow_mut().insert(agent.session.clone());
+                }
                 app.refresh(&[Change::Roster]);
             }
         })

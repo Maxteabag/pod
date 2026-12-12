@@ -162,6 +162,10 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
         ("select-text", "V"),
         ("show-work", "W"),
         ("chat-view", "C"),
+        ("fork-message", "Ctrl+Shift+B"),
+        ("saved-chats", ""),
+        ("list-watch", ""),
+        ("copy-brief", ""),
         ("refresh", "F5"),
         ("refresh-agents", "Shift+F5"),
         ("agent-profile", "Ctrl+I"),
@@ -474,7 +478,12 @@ pub fn results(engine: &Engine, query: &str, toggles: Toggles, contacts_only: bo
     if contacts_only {
         return contacts(engine, query);
     }
-    let commands = rank(commands(toggles).into_iter().chain(settings).collect(), query);
+    let offered = |item: &Item| match item.target.as_str() {
+        "fork-message" => engine.branches_offered(engine.selected_session()),
+        "saved-chats" => engine.history_offered(engine.selected_session()),
+        _ => true,
+    };
+    let commands = rank(commands(toggles).into_iter().filter(offered).chain(settings).collect(), query);
     let agents = agents(engine, query);
     let contacts = contacts(engine, query);
     let hosts = hosts(engine, query);

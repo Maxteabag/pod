@@ -175,6 +175,10 @@ impl Engine {
     }
 
     pub(crate) fn reset_transient_state(&mut self) {
+        // Replies from the old endpoint generation are discarded. A fresh
+        // snapshot will reconcile any fork accepted before the disconnect.
+        self.branches = Default::default();
+        self.history = Default::default();
         self.reset_transcript_images();
         self.presentation_cache.clear();
         self.roster_loaded = false;

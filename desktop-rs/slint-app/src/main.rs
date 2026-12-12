@@ -164,6 +164,8 @@ pub struct App {
     pub recent: RefCell<Vec<String>>,
     /// Chats whose sub-agents show in the explorer; the rest fold them.
     pub unfolded: RefCell<std::collections::HashSet<String>>,
+    /// Parents the reader explicitly closed over the current selection.
+    pub folded_selection: RefCell<std::collections::HashSet<String>>,
     pub prefs: RefCell<Prefs>,
     /// Active desktop feature registrations and slot snapshot (`composition.rs`).
     pub features: RefCell<clarp_core::features::DesktopFeatureRegistry>,

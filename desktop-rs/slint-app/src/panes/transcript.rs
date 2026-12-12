@@ -35,6 +35,15 @@ impl App {
     pub(super) fn header(&self, engine: &Engine, view: &mut PaneView, session: &str) {
         let agent = engine.roster().find(session);
         view.branches_offered = engine.branches_offered(session);
+        view.history_offered = engine.history_offered(session);
+        let history = engine.saved_chats(session);
+        view.history_current = history.map_or("", |p| p.active.as_str()).into();
+        view.history_status = history.map_or("", |p| p.status.as_str()).into();
+        view.history_ready = history.is_some_and(|p| p.ready);
+        let choices = history.into_iter().flat_map(|p| &p.choices).map(|(id, title)| {
+            crate::ChatChoice { label: title.as_str().into(), value: id.as_str().into(), current: false }
+        }).collect();
+        crate::model_sync::sync_nested_model_rc(&mut view.history_choices, choices);
         view.fork_pending = engine.branch_pending(session);
         view.view_switch = engine.chat_view_offered(session);
         view.view_name = clarp_core::chat_view::label(engine.chat_view(session)).into();

@@ -429,6 +429,18 @@ export component TranscriptRow inherits HorizontalLayout {
                     accessible-id: root.measuring ? "" : "status:" + root.message.id;
                     accessible-label: self.text;
                 }
+                if root.branches-offered && root.message.forkable && !root.measuring: TipButton {
+                    width: 22px * ChatText.scale;
+                    height: ChatText.note;
+                    icon-size: 13px * ChatText.scale;
+                    icon: @image-url("../icons/branch.svg");
+                    // i18n: copy this chat through a specific message
+                    label: @tr("Fork from here");
+                    accessible-id: "msg-fork:" + root.message.id;
+                    tip: self.label;
+                    tip-start: root.message.author != "user";
+                    clicked => { root.fork-from(root.message.id); }
+                }
                 if root.message.author == "user" && root.has-icons && !root.measuring: action-strip := HorizontalLayout {
                     property <bool> bright: hover.has-hover || copy-touch.has-hover || root.copied || root.vim-selected;
                     opacity: self.bright ? 1 : 0;
@@ -464,20 +476,19 @@ export component TranscriptRow inherits HorizontalLayout {
                 }
             }
         }
-        // A fixed overlay keeps measurement identical before and after the
-        // capability arrives. The source cursor belongs to this rendered row.
-        if root.branches-offered && root.message.forkable && !root.measuring: TipButton {
-            x: root.message.author == "user" ? -54px * ChatText.scale : root.message.stamp != "" ? 44px * ChatText.scale : 0px;
-            y: Math.max(0px, parent.height - self.height);
+        // When timestamps are off, the user's icons sit outside the bubble.
+        // Assistant actions share the hover pill, keeping prose selectable.
+        if root.branches-offered && root.message.forkable && !root.measuring && root.message.author == "user" && root.message.stamp == "": TipButton {
+            x: -52px * ChatText.scale;
+            y: (parent.height - self.height) / 2;
             width: 23px * ChatText.scale;
-            height: 21px * ChatText.scale;
+            height: 22px * ChatText.scale;
             icon-size: 14px * ChatText.scale;
             icon: @image-url("../icons/branch.svg");
-            // i18n: start an independent chat through this message
+            // i18n: copy the conversation through this user message into a new chat
             label: @tr("Fork from here");
             accessible-id: "msg-fork:" + root.message.id;
             tip: self.label;
-            tip-start: root.message.author != "user";
             clicked => { root.fork-from(root.message.id); }
         }
         // Hover-only floating action pill for assistant messages (rendered on top in z-order;
@@ -485,9 +496,10 @@ export component TranscriptRow inherits HorizontalLayout {
         // Expand & Save only on substantive replies).
         if root.message.author != "user" && root.has-icons && !root.measuring && !((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped) && (root.message.prompt.key == "" || root.message.prompt.expanded): floating-actions := Rectangle {
             property <bool> has-panel-actions: root.message.can-open-panel || root.message.artifacts.length > 0;
+            property <bool> fork-hover: false;
             property <bool> panel-hover: false;
             property <bool> save-hover: false;
-            property <bool> active: hover.has-hover || float-copy-touch.has-hover || self.panel-hover || self.save-hover || root.copied || root.saved-artifact || root.vim-selected;
+            property <bool> active: hover.has-hover || float-copy-touch.has-hover || self.fork-hover || self.panel-hover || self.save-hover || root.copied || root.saved-artifact || root.vim-selected;
             x: parent.width - self.width - root.icon-room - 2px;
             y: 0px;
             width: float-row.preferred-width;
@@ -501,6 +513,18 @@ export component TranscriptRow inherits HorizontalLayout {
                 padding-left: 3px;
                 padding-right: 3px;
                 spacing: 2px;
+                if root.branches-offered && root.message.forkable && root.message.stamp == "": TipButton {
+                    changed hovered => { floating-actions.fork-hover = self.hovered; }
+                    width: 24px * ChatText.scale;
+                    height: 24px * ChatText.scale;
+                    icon-size: 14px * ChatText.scale;
+                    icon: @image-url("../icons/branch.svg");
+                    // i18n: copy this chat through the chosen reply
+                    label: @tr("Fork from here");
+                    accessible-id: "msg-fork:" + root.message.id;
+                    tip: self.label;
+                    clicked => { root.fork-from(root.message.id); }
+                }
                 // Copy full message text with 1.5s checkmark feedback.
                 Rectangle {
                     width: 24px * ChatText.scale;

@@ -20,6 +20,7 @@ export component Sidebar inherits Rectangle {
     in property <int> archived-count;
     in property <int> unread-rooms;
     // The triage chips' counts: working, needing you, snoozed.
+    in property <bool> brief-copied;
     in property <string> brief-line;
     in property <int> brief-watch;
     in property <int> brief-decisions;
@@ -465,7 +466,7 @@ export component Sidebar inherits Rectangle {
                     // i18n: shows workers that stalled or have quota warnings
                     ScopePill { label: @tr("Watch"); count: root.brief-watch; on: root.scope == "watch"; accessible-id: "front-desk-watch"; clicked => { root.choose-scope(root.scope == "watch" ? "all" : "watch"); } }
                     // i18n: copy a front desk summary to the clipboard
-                    ScopePill { label: @tr("Copy brief"); accessible-id: "front-desk-copy"; clicked => { root.brief-copy(); } }
+                    ScopePill { label: root.brief-copied ? @tr("Copied") : @tr("Copy brief"); accessible-id: "front-desk-copy"; clicked => { root.brief-copy(); } }
                 }
                 ScopePill {
                     // i18n: local preference for desktop notifications

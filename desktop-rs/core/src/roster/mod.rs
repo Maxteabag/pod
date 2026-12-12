@@ -26,6 +26,7 @@ pub use types::*;
 pub struct Roster {
     agents: Vec<Agent>,
     by_session: HashMap<String, usize>,
+    pub(crate) branch_index: std::sync::OnceLock<crate::branches::Links>,
     pending_queue_events: HashMap<String, Object>,
     outgoing_ranks: HashMap<String, (u64, i64)>,
     live_job_counts: HashMap<String, JobCounts>,
@@ -219,6 +220,7 @@ impl Roster {
     }
 
     fn insert_row(&mut self, at: usize, agent: Agent) {
+        self.branch_index.take();
         self.changed = true;
         if !self.suppress_ops {
             self.ops.push(Op::Insert { at, rows: vec![self.present(&agent)] });
@@ -235,6 +237,7 @@ impl Roster {
     }
 
     fn remove_row(&mut self, at: usize) {
+        self.branch_index.take();
         self.changed = true;
         if !self.suppress_ops {
             self.ops.push(Op::Remove { at, count: 1 });
@@ -281,6 +284,7 @@ impl Roster {
         self.transport_available = true;
         if let Some(row) = self.index_of_session(&agent.session) {
             agent.unread = self.agents[row].unread;
+            self.branch_index.take();
             self.agents[row] = agent;
             self.notify_row(row, &ALL_ROLES);
         } else {
@@ -346,15 +350,16 @@ impl Roster {
                 let order_changed = self.agents.len() != next.len()
                     || self.agents.iter().zip(&next).any(|(a,b)| a.session != b.session);
                 self.running_helpers_by_parent = Self::running_map(&next);
+                self.branch_index.take();
                 self.agents = next;
                 if order_changed {
                     self.rebuild_index();
-                    self.outgoing_ranks.retain(|s, _| self.by_session.contains_key(s));
                 }
                 self.changed = true;
             } else if !self.agents.is_empty() && (!was_live || cleared_host_updating) {
                 self.changed = true;
             }
+            self.outgoing_ranks.retain(|s, _| self.by_session.contains_key(s));
             return;
         }
         let desired: HashSet<&str> = next.iter().map(|a| a.session.as_str()).collect();
@@ -386,6 +391,7 @@ impl Roster {
                     let helpers_changed =
                         old_helpers.get(&agent.agent_id) != self.running_helpers_by_parent.get(&agent.agent_id);
                     if global_refresh || helpers_changed || self.agents[desired_row] != agent {
+                        self.branch_index.take();
                         self.agents[desired_row] = agent;
                         self.notify_row(desired_row, &ALL_ROLES);
                     }
@@ -479,6 +485,7 @@ impl Roster {
             return RowChange::Moved;
         }
         if self.agents[row] != agent {
+            self.branch_index.take();
             self.agents[row] = agent;
             self.notify_row(row, &ALL_ROLES);
             self.recount_helpers();

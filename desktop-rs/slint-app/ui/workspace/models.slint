@@ -51,6 +51,11 @@ export global ChatMenu {
     callback fork-from(string, string);
     callback follow-branch(string, string, bool);
     callback toggle-detail(string);
+    callback open-history(string);
+    callback switch-history(string, string);
+    in-out property <string> history-owner;
+    in-out property <string> history-key;
+    in-out property <int> history-press;
     callback opened(string);
     callback pick(string, string);
     // Opens the chat's agent's artifacts (its profile's Artifacts).
@@ -94,6 +99,11 @@ export component ChatMenuItem inherits Rectangle {
 // pane to act (focus its composer or transcript, jump to the latest) when
 // they change.
 export struct PaneView {
+    history-offered: bool,
+    history-current: string,
+    history-status: string,
+    history-ready: bool,
+    history-choices: [ChatChoice],
     branches-offered: bool,
     fork-pending: bool,
     branch-detached: bool,

@@ -10,7 +10,7 @@ export component BranchStrip inherits Rectangle {
     property <int> at: root.index < root.pane.branch-links.length ? root.index : 0;
     property <bool> linked: root.pane.branch-links.length > 0;
     property <bool> lineage: root.linked || root.pane.branch-detached;
-    property <bool> narrow: self.width < 470px;
+    property <bool> narrow: self.width < 540px;
     property <string> session: root.pane.session;
     changed session => { root.index = 0; }
     background: Palette.raised.with-alpha(0.42);
@@ -78,6 +78,18 @@ export component BranchStrip inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
+        if root.pane.history-offered: TipButton {
+            width: self.captioned-width;
+            height: 25px;
+            icon: @image-url("../icons/history.svg");
+            // i18n: conversations of the same agent, separate from switching detail
+            label: @tr("Saved chats");
+            caption: root.narrow || root.lineage ? "" : self.label;
+            accessible-id: "saved-chats:" + root.pane.id;
+            tip: self.label;
+            tip-below: true;
+            clicked => { ChatMenu.open-history(root.pane.id); }
+        }
         if root.pane.branch-links.length > 1: TipButton {
             width: self.captioned-width;
             height: 25px;
@@ -87,7 +99,7 @@ export component BranchStrip inherits Rectangle {
             label: @tr("Next related chat");
             tip: self.label;
             tip-below: true;
-            clicked => { root.index = Math.mod(root.at + 1, root.pane.branch-links.length); }
+            clicked => { root.index = root.at + 1 < root.pane.branch-links.length ? root.at + 1 : 0; }
         }
         if root.linked: TipButton {
             width: self.captioned-width;

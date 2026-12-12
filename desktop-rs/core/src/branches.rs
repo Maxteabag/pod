@@ -3,6 +3,7 @@
 use crate::json::{self, Object};
 use crate::protocol::{Agent, Message};
 use crate::roster::Roster;
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
@@ -43,30 +44,83 @@ pub fn eligible(m: &Message) -> bool {
         && !m.delivery_failed
         && !m.activity
         && !m.automated
+        && !matches!(m.origin.as_str(), "agent" | "system")
+        && !matches!(m.kind.as_str(), "live" | "error" | "tool")
+        && m.turn_error.is_none()
         && m.tool_name.is_empty()
         && matches!(m.role.as_str(), "user" | "assistant")
 }
 
-impl Roster {
-    /// Parent first, then independent child conversations. Never link across
-    /// a contact rotation, a move, or to another Host's namesake.
-    pub fn branch_links(&self, session: &str) -> Vec<&Agent> {
-        let Some(current) = self.find(session) else {
-            return vec![];
+/// A session-keyed adjacency list only for the agents participating in a
+/// branch. A header redraw should not walk the entire fleet. Names and
+/// activity may change without reordering the reader’s selected sibling.
+pub(crate) type Links = HashMap<String, Vec<String>>;
+
+fn index(agents: &[Agent]) -> Links {
+    let mut out = Links::new();
+    if !agents.iter().any(|a| a.branch_from.is_some()) {
+        return out;
+    }
+    let mut by_id: HashMap<&str, Option<&Agent>> = HashMap::with_capacity(agents.len());
+    for agent in agents {
+        // Ambiguous IDs never resolve to the first matching chat.
+        by_id
+            .entry(&agent.agent_id)
+            .and_modify(|item| *item = None)
+            .or_insert(Some(agent));
+    }
+    for child in agents {
+        let Some(source) = &child.branch_from else {
+            continue;
         };
-        let parent = current.branch_from.as_ref().and_then(|from| {
-            self.find_by_agent_id(&from.agent_id)
-                .filter(|a| from.refers_to(a))
-        });
-        let mut links: Vec<_> = parent.into_iter().collect();
-        links.extend(self.agents().iter().filter(|a| {
-            a.moved_to.is_empty()
-                && !a.archived
-                && a.branch_from
-                    .as_ref()
-                    .is_some_and(|from| from.refers_to(current))
-        }));
-        links.retain(|a| a.session != session);
-        links
+        if child.archived
+            || child.is_helper()
+            || !child.moved_to.is_empty()
+            || child.agent_id.is_empty()
+            || child.conversation_id.is_empty()
+            || child.agent_id == source.agent_id
+            || !matches!(by_id.get(child.agent_id.as_str()), Some(Some(_)))
+        {
+            continue;
+        }
+        let Some(Some(parent)) = by_id.get(source.agent_id.as_str()) else {
+            continue;
+        };
+        if !source.refers_to(parent) || parent.session == child.session {
+            continue;
+        }
+        out.entry(child.session.clone())
+            .or_default()
+            .push(parent.session.clone());
+        out.entry(parent.session.clone())
+            .or_default()
+            .push(child.session.clone());
+    }
+    for agent in agents {
+        if let Some(links) = out.get_mut(&agent.session) {
+            let parent = agent
+                .branch_from
+                .as_ref()
+                .and_then(|source| by_id.get(source.agent_id.as_str()).copied().flatten());
+            links.sort_unstable_by(|a, b| {
+                let order = |s: &String| !parent.is_some_and(|p| p.session == *s);
+                order(a).cmp(&order(b)).then_with(|| a.cmp(b))
+            });
+            links.dedup();
+        }
+    }
+    out
+}
+
+impl Roster {
+    /// Parent first, then independent child conversations on this Host.
+    pub fn branch_links(&self, session: &str) -> Vec<&Agent> {
+        self.branch_index
+            .get_or_init(|| index(self.agents()))
+            .get(session)
+            .into_iter()
+            .flatten()
+            .filter_map(|s| self.find(s))
+            .collect()
     }
 }

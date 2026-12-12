@@ -68,10 +68,19 @@ impl<'a> Brief<'a> {
     pub fn read(roster: &'a Roster, items: &'a [Value]) -> Self {
         let mut brief = Self::default();
         let mut seen = HashSet::new();
+        let now = chrono::Utc::now().timestamp_millis();
         for item in items {
             let session = item["session"].as_str().unwrap_or("");
             let decision = item["decision_id"].as_str().unwrap_or("");
-            if session.is_empty() || decision.is_empty() || !seen.insert((session, decision)) {
+            if session.is_empty()
+                || decision.is_empty()
+                || item["status"].as_str().is_some_and(|s| s != "pending")
+                || !item["archived_at"].is_null()
+                || item["expires_at"]
+                    .as_i64()
+                    .is_some_and(|expiry| expiry > 0 && expiry <= now)
+                || !seen.insert((session, decision))
+            {
                 continue;
             }
             brief.ask.insert(session);
@@ -101,7 +110,7 @@ impl<'a> Brief<'a> {
     pub fn line(&self) -> String {
         // i18n: live worker count includes its busy helpers, with unread chats counted separately
         tr!(
-            "{0} working · {1} helpers · {2} unread",
+            "Working {0} · Helpers {1} · Unread {2}",
             self.working,
             self.helpers,
             self.unread
@@ -114,7 +123,7 @@ impl<'a> Brief<'a> {
         let mut lines = vec![tr!("Front desk · {}", timestamp), self.line()];
         // i18n: decisions counted by card and messages by queued item
         lines.push(tr!(
-            "{0} decisions · {1} queued · {2} offline",
+            "Decisions {0} · Queued {1} · Offline {2}",
             self.decisions,
             self.queued,
             self.offline
