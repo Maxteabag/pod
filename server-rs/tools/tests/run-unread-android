@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Unprivileged isolated emulator, real Host, simulated push providers.
+# Usage and required guest binaries are documented in unread-push.md.
+set -euo pipefail
+umask 077
+root=$(dirname "$(realpath -e "$0")")
+host=$(realpath -e "${1:?Host executable}")
+shim=$(dirname "$host")/clarp-shim
+docker=(docker --host unix:///var/run/docker.sock)
+image=$("${docker[@]}" image inspect --format '{{.Id}}' "${2:?local emulator-compatible image}")
+apk=$(realpath -e "${3:?debug application package}")
+sdk=$(realpath -e "${4:?emulator SDK}")
+tools=$(realpath -e "${5:?platform-tools directory}")
+out=${6:?new output directory}
+stage=${7:?all, cold or joined}
+shift 7
+uid=$(id -u)
+[[ $uid -ne 0 && -c /dev/kvm && $image =~ ^sha256:[[:xdigit:]]{64}$ ]]
+[[ -x $host && $(basename "$host") == clarp-host && -x $shim && -s $apk ]]
+[[ -x $sdk/emulator/emulator && -d $sdk/system-images/android-34/default/x86_64 && -x $tools/adb ]]
+mounts=()
+input() {
+    local src
+    src=$(realpath -e "$1")
+    [[ "$src" != *,* && "$src" != / ]]
+    mounts+=(--mount "type=bind,src=$src,dst=$2,readonly")
+    if [[ -f $src ]]; then sha256sum "$src"; fi
+}
+
+input "$host" /binlab/clarp-host
+input "$shim" /binlab/clarp-shim
+input "$apk" /binlab/app-debug.apk
+input "$sdk/emulator" /sdk/emulator
+input "$sdk/system-images/android-34/default/x86_64" /sdk/system-images/android-34/default/x86_64
+input "$tools" /sdk/platform-tools
+for path in "$root"/unread_android/{bridge,emulator,joined,verify}.py "$root"/unread_push_{clients,loopback,delays,fcm}.py; do
+    input "$path" "/runner/$(basename "$path")"
+done
+case $stage in
+    all|cold) [[ $# -eq 0 ]] ;;
+    joined)
+        [[ $# -eq 5 ]]
+        [[ -x $1 && $(basename "$1") =~ ^chat_cursor-[[:xdigit:]]+$ ]]
+        [[ -x $2 && $(basename "$2") == unread-ios && -f $3/libswiftCore.so ]]
+        [[ -f $4/scripts/push-lab/paired-peer.mjs && -x $5 ]]
+        input "$1" /binlab/desktop
+        input "$2" /binlab/unread-ios
+        input "$3" /binlab/lib
+        input "$root/unread_android/mobile" /runner/mobile
+        for part in package.json wrangler.jsonc tsconfig.json src test scripts/push-lab scripts/voice-lab migrations node_modules; do
+            input "$4/$part" "/worker/$part"
+        done
+        input "$5" /usr/local/bin/node
+        ;;
+    *) echo "Expected all, cold or joined" >&2; exit 2 ;;
+esac
+[[ "$out" != *,* ]]
+mkdir -m 700 -- "$out"
+out=$(realpath -e "$out")
+[[ "$out" != *,* ]]
+printf 'Image %s, scenario %s\n' "$image" "$stage"
+# No production display, device mount, adb socket or network. The only
+# writable host directory is the newly created evidence directory.
+"${docker[@]}" run --rm --pull=never --init --network none --read-only \
+    --name "unread-emulator-$uid-$(cat /proc/sys/kernel/random/uuid)" \
+    --cap-drop ALL --security-opt no-new-privileges --ulimit nofile=65536:65536 \
+    --user "$uid:$(id -g)" --group-add "$(stat -c %g /dev/kvm)" --device /dev/kvm \
+    --tmpfs /tmp:rw,exec,mode=1777 --tmpfs /var/tmp:rw,exec,mode=1777 \
+    "${mounts[@]}" --mount "type=bind,src=$out,dst=/out" --workdir /tmp \
+    --entrypoint /usr/bin/env "$image" -i HOME=/tmp/user \
+    PATH=/sdk/platform-tools:/usr/local/bin:/usr/bin:/bin ANDROID_SDK_ROOT=/sdk ANDROID_HOME=/sdk \
+    ANDROID_EMULATOR_HOME=/tmp/user/.android ANDROID_AVD_HOME=/tmp/user/.android/avd \
+    ANDROID_USER_HOME=/tmp/user/.android QT_QPA_PLATFORM=offscreen LANG=C.UTF-8 \
+    python3 -IBu /runner/emulator.py "$stage"

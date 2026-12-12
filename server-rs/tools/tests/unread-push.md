@@ -53,3 +53,17 @@ Pass one `--race` name per invocation. The `handoff` and `portrait` cases use th
 - `--race cold-card` archives two questions and restarts. A phone resolves a delivered card and its desk withdraws another before the first reminder. Both operations must find the archived agent without restoring the chat.
 - `--race exchange` uses the FCM image. It changes registration and eligibility while the stand-in holds both the initial access token exchange and a refresh after a 401. No withdrawn, read or revoked notification may be submitted after the wait.
 - `--race actions` replaces a chat under a still visible notification and checks that the old Reply, Mute and Retry buttons cannot operate on the new agent.
+
+## Android app on a disposable tablet
+
+The emulator runner uses KVM, a local Docker image with Python 3.12, OpenSSL and the emulator's shared libraries, the Android SDK emulator and platform tools, a default x86_64 API 34 system image and the companion app's debug APK with its shell push receiver. Run on a build VM with those inputs. The output directory must be new. The launcher creates a fresh virtual device in memory. It contacts only the Host it starts in the same loopback namespace. It never connects a USB device, host adb server or existing phone.
+
+```sh
+bash server-rs/tools/tests/run-unread-android "$host" "$image" "$apk" "$sdk" "$sdk/platform-tools" "$new_output" all
+```
+
+- `all` inspects the accessibility tree in six languages, sets the system text scale to 1.8, toggles dark mode and uses Ctrl+Tab and real swipes. It checks an injected 503, scrolling, muted rows, replayed alerts, foreground suppression and a remote read.
+- `cold` opens the actual notification shade, stops the background process, presses Mark Read and requires exactly one guarded request. The Wear action is inspected on the phone.
+- `joined` accepts five more positional arguments. Supply the desktop test binary, portable mobile peer, its Linux runtime library directory, the Worker test snapshot with dependencies, and the Node executable. All inputs are mounted read-only. The desktop engine, phone core and Android app see the same Host. A scripted sender holds the synthetic Android transport registration. The runner compares each signed HTTP/2 frame against the Host's FCM data and injects the FCM data through the APK's debug receiver. It takes Android offline during a desktop read, restarts it before providing a silent push, delays a reply until after a read, then reuses the session with a new agent. Require `signed-mobile`, `joined-complete` and exit zero.
+
+The Android checks retain the accessibility labels and screenshots in the new output directory. All names and messages are synthetic. The FCM delivery service and Apple notification center stay outside this test.
