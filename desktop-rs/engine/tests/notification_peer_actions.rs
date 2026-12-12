@@ -71,4 +71,22 @@ fn a_peer_button_uses_its_original_host_agent_and_decision_revision() {
         peer.requests("POST", "/agent-mute")[0]["body"],
         json!({"session":"mike","if_agent_id":"mike-id","muted":true})
     );
+    for (id, owner, expected) in [("previous", "a2", false), ("current", "mike-id", true)] {
+        peer.control(
+            "/__control/attention",
+            json!({"items":[{
+                "id":id, "decision_id":id,"session":"mike","agent_id":owner,
+                "kind":"decision","title":"Question","revision":1
+            }]}),
+        );
+        d.until("updated peer attention", |e| {
+            e.attention_items()
+                .iter()
+                .any(|i| i["session"] == remote && i["decision_id"] == id)
+        });
+        assert_eq!(
+            d.engine.pending_attention_sessions().any(|s| s == remote),
+            expected
+        );
+    }
 }

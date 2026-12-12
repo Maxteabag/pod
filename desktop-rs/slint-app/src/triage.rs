@@ -52,10 +52,7 @@ pub fn active_snoozes(engine: &Engine, rows: &[AgentRow]) -> HashMap<String, Str
 
 pub fn pending(engine: &Engine) -> HashSet<String> {
     engine
-        .attention_items()
-        .iter()
-        .filter_map(|item| item.get("session").and_then(Value::as_str))
-        .filter(|s| !s.is_empty())
+        .pending_attention_sessions()
         .map(str::to_owned)
         .collect()
 }
