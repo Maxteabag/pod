@@ -374,3 +374,138 @@ class HandoffTests(TestCase):
             trial["records"].pop(n)
             with self.assertRaises(ValueError):
                 audit(trial)
+
+
+class InterfaceTests(TestCase):
+    @staticmethod
+    def sample():
+        def snapshot(t, size, packets, connections):
+            return {
+                "begin": t,
+                "end": t + 0.001,
+                "bytes": size,
+                "stream_bytes": 75 if t < 6 else 90,
+                "rx_bytes": size,
+                "packets": packets,
+                "rx_packets": packets,
+                "InSegs": packets,
+                "OutSegs": packets,
+                "RetransSegs": 0,
+                "ActiveOpens": connections,
+                "PassiveOpens": connections,
+            }
+
+        def get(path, turn=0, method="GET"):
+            return {
+                "name": path,
+                "turn": turn,
+                "method": method,
+                "kind": "http",
+                "phase": "active" if turn else "setup",
+                "status": 200,
+                "t": turn + 2,
+                "up": 100,
+                "headers": 60,
+                "body": 15,
+                "down": 75,
+            }
+
+        records = [get("/peers"), {**get("/events"), "phase": "open", "t": 0.1}]
+        for n in (1, 2):
+            records.extend(
+                get(route, n, "POST") for route in ("/send", "/desktop-presence", "/artifacts")
+            )
+            records.extend(get(route, n) for route in ("/artifacts", "/agents/snapshot"))
+            if n == 1:
+                records.append(get("/log", n))
+        records.append(
+            {
+                "name": "chunk",
+                "kind": "sse",
+                "turn": 2,
+                "phase": "active",
+                "t": 4.5,
+                "events": [{"name": "transcript-updated", "page": True, "id": 824}],
+                "body": 10,
+                "decoded": 11,
+                "up": 0,
+                "down": 15,
+            }
+        )
+        return {
+            "options": {
+                "link_stats": "pages",
+                "mobile": True,
+                "reuse_http": True,
+                "turns": 2,
+                "idle": 1,
+                "seconds": 3,
+            },
+            "proof": {
+                "page_ids": [None, 824],
+                "counters": [
+                    snapshot(0.5, 300, 2, 1),
+                    snapshot(2, 300, 2, 1),
+                    snapshot(6, 4100, 40, 2),
+                ],
+            },
+            "records": records,
+        }
+
+    def test_loopback_is_counted_once_and_one_connection_can_serve_eleven_requests(self):
+        trial = self.sample()
+        summary = audit(trial)["interface"]
+        self.assertEqual(summary["idle"]["bytes"], 0)
+        self.assertEqual(summary["active"]["bytes"], 3800)
+        self.assertEqual(summary["active"]["application"], 11 * 175 + 15)
+        self.assertEqual(summary["active"]["requests"], 11)
+        self.assertEqual(summary["active"]["ActiveOpens"], 1)
+
+    def test_inconsistent_counters_boundaries_or_reused_connection_reject_the_sample(self):
+        for change in [
+            {"rx_bytes": 4101},
+            {"stream_bytes": 75},
+            {"bytes": 1000, "rx_bytes": 1000},
+            {"packets": 1, "rx_packets": 1},
+            {"begin": 5, "end": 4},
+            {"begin": 4},
+            {"RetransSegs": -1},
+            {"ActiveOpens": 3, "PassiveOpens": 3},
+        ]:
+            with self.subTest(change=change):
+                trial = self.sample()
+                sample = trial["proof"]["counters"][-1]
+                self.assertTrue(any(sample[k] != value for k, value in change.items()))
+                sample.update(change)
+                with self.assertRaises(ValueError):
+                    audit(trial)
+
+    def test_a_missing_get_needs_a_corresponding_carried_page(self):
+        for key in ("page", "cursor", "coverage", "clock", "event", "identity"):
+            trial = self.sample()
+            if key == "event":
+                trial["records"][-1]["events"][0]["name"] = "agent-state"
+            if key == "identity":
+                trial["proof"]["page_ids"][1] = 123
+            if key == "page":
+                trial["records"][-1]["events"][0]["page"] = False
+            if key == "cursor":
+                trial["options"]["link_stats"] = "cursor"
+            if key == "clock":
+                trial["records"][-1]["t"] = 6.0001
+            if key == "coverage":
+                trial["proof"]["page_ids"].reverse()
+            with self.assertRaises(ValueError):
+                audit(trial)
+
+    def test_removing_a_kernel_received_chunk_fails_even_without_any_carried_pages(self):
+        trial = self.sample()
+        trial["options"]["link_stats"] = "cursor"
+        trial["proof"]["page_ids"] = [None, None]
+        old = next(r for r in trial["records"] if r["name"] == "/log")
+        trial["records"].insert(-1, {**old, "turn": 2, "t": 4})
+        trial["records"][-1]["events"] = [{"name": "agent-state", "id": 824}]
+        audit(trial)
+        trial["records"].pop()
+        with self.assertRaisesRegex(ValueError, "misses kernel bytes"):
+            audit(trial)
