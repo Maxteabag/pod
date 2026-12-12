@@ -118,7 +118,7 @@ fn delivered(answer: &Value) -> Outcome {
     }
     if status == 200 {
         Outcome::Sent
-    } else if status == 410 || DEAD.contains(&reason.as_str()) {
+    } else if status == 410 || (status == 400 && DEAD.contains(&reason.as_str())) {
         Outcome::Dead(if reason.is_empty() {
             status.to_string()
         } else {
@@ -183,6 +183,40 @@ struct Response {
 }
 
 impl Response {
+    /// A second pairing may restore this installation while the response
+    /// is in transit. Check only a confirmed rejection that the relay says
+    /// removed the binding. The check cannot deliver a notification.
+    fn grant_result(self, check: impl FnOnce() -> Result<Self, Attempt>) -> Attempt {
+        if self.status == 401 {
+            return Attempt::final_result(Outcome::GrantRevoked);
+        }
+        let cleared = self.answer["results"][0]["grantBindingCleared"] == true;
+        let result = self.sent(None);
+        if !cleared || !matches!(result.outcome, Outcome::Dead(_)) {
+            return result;
+        }
+        let wait = match check() {
+            Ok(reply)
+                if reply.status == 401
+                    || (reply.status == 200 && reply.answer["bound"] == false) =>
+            {
+                return result;
+            }
+            Ok(reply) => reply.wait,
+            Err(failure) => failure.retry_after.unwrap_or_default(),
+        };
+        // A renewed or temporarily unavailable binding must go through
+        // normal retry admission, including read and withdrawal checks.
+        // Never fall back to the rejected token on a failed probe.
+        Attempt::retry(
+            Outcome::Refused {
+                status: 503,
+                reason: "RelayNotSent".into(),
+            },
+            wait,
+        )
+    }
+
     fn rejected(self, binding: bool) -> Attempt {
         let status = self.status;
         let code = error_code(&self.answer);
@@ -418,8 +452,9 @@ impl Relay {
         let body = json!({ "notifications": [notification(push)] });
         match self.post("/v1/push/send", grant, &body) {
             Err(failure) => failure,
-            Ok(reply) if reply.status == 401 => Attempt::final_result(Outcome::GrantRevoked),
-            Ok(reply) => reply.sent(None),
+            Ok(reply) => {
+                reply.grant_result(|| self.post("/v1/push/grants/check", grant, &json!({})))
+            }
         }
     }
 }
@@ -502,6 +537,47 @@ mod tests {
         assert!(matches!(grant.outcome, Outcome::Dead(_)));
         dead["results"][0]["deviceToken"] = json!("phone");
         assert!(matches!(attempt(200, dead).outcome, Outcome::Dead(_)));
+    }
+
+    #[test]
+    fn a_cleared_grant_checks_for_renewal_before_retiring_the_route() {
+        let reply = |status, answer| Response {
+            status,
+            answer,
+            wait: Duration::from_secs(7),
+        };
+        let dead = || {
+            reply(
+                200,
+                json!({"results":[{
+                    "status":410, "reason":"Unregistered", "grantBindingCleared":true
+                }]}),
+            )
+        };
+        for check in [reply(200, json!({"bound":false})), reply(401, Value::Null)] {
+            let attempt = dead().grant_result(|| Ok(check));
+            assert!(matches!(attempt.outcome, Outcome::Dead(_)));
+            assert!(attempt.retry_after.is_none());
+        }
+        for (check, seconds) in [
+            (Ok(reply(200, json!({"bound":true}))), 7),
+            (Ok(reply(503, Value::Null)), 7),
+            (Ok(reply(200, json!({"bound":"false"}))), 7),
+            (Err(Attempt::unknown()), 0),
+        ] {
+            let attempt = dead().grant_result(|| check);
+            assert!(matches!(attempt.outcome, Outcome::Refused { .. }));
+            assert_eq!(attempt.retry_after, Some(Duration::from_secs(seconds)));
+        }
+        for answer in [
+            json!({"results":[{"status":410}]}),
+            json!({"results":[{"status":200,"grantBindingCleared":true}]}),
+            json!({"results":[{"status":0,"reason":"Unregistered","grantBindingCleared":true}]}),
+            json!({"results":[{"status":410,"grantBindingCleared":true},{"status":200}]}),
+        ] {
+            let result = reply(200, answer).grant_result(|| unreachable!());
+            assert!(result.retry_after.is_none());
+        }
     }
 
     #[test]
