@@ -116,6 +116,55 @@ fn native_ui_tools_edit_the_makers_instance_and_reuse_the_type_in_another_turn()
 }
 
 #[test]
+fn native_ui_registry_changes_require_a_publishing_identity_on_both_routes() {
+    let place = Place::new("native-registry-turn");
+    let owner = "registry-owner";
+    let host = place.start_with_token(owner);
+    let tools = clarp_host::tool_token(owner);
+    let session = host.new_agent("Publisher");
+    host.send(&session, "hello", "publisher-1");
+    wait_for("the publisher's first scripted turn", || {
+        host.state(&session) == "done"
+    });
+    let turn = first_turn_token(&place, &agent_id(&host, &session));
+    let write = |method, path, body: &Value| {
+        fetch(
+            &host,
+            &tools,
+            method,
+            path,
+            &[
+                ("X-Clarp-Turn", &turn),
+                ("Content-Type", "application/json"),
+            ],
+            body.to_string().as_bytes(),
+        )
+        .status
+    };
+    let spec = json!({"type_id":"desktop-lab","name":"Desktop lab","desktop_only":true,
+        "desktop":{"blocks":[{"type":"card","body":"Latest"}]}, "command":"printf '{}'"});
+    let collection = "/artifact-types";
+    let path = "/artifact-types/desktop-lab";
+    for (method, target) in [("POST", collection), ("PUT", collection), ("PUT", path)] {
+        assert_eq!(host.ask_as(&tools, method, target, Some(&spec)).0, 403);
+    }
+    assert_eq!(write("POST", collection, &spec), 201);
+    assert_eq!(write("PUT", path, &spec), 200);
+    assert_eq!(write("PUT", collection, &spec), 200);
+    let row = host.get(path);
+    assert_eq!(row["spec"]["desktop_only"], true);
+    assert_eq!(row["spec"]["spec"]["blocks"][0]["body"], "Latest");
+    assert_eq!(row["has_command"], true);
+    assert!(row["spec"].get("command").is_none());
+    for target in [path, "/artifact-types?type_id=desktop-lab"] {
+        assert_eq!(host.ask_as(&tools, "DELETE", target, None).0, 403);
+    }
+    assert_eq!(host.get(path)["spec"], row["spec"]);
+    assert_eq!(write("DELETE", path, &json!({})), 200);
+    assert_eq!(host.ask("GET", path, None).0, 404);
+}
+
+#[test]
 fn an_agents_tools_read_the_fleet_through_bound_privacy() {
     let place = Place::new("tools-read-fleet");
     let codex = place.root.join("codex");
