@@ -106,10 +106,21 @@ pub(super) fn run(out: String) {
                 table.table_rows.row_count() == 24,
                 "Alt+2 opened all 24 workers",
             );
-            let bridge = window.global::<NativeBridge>();
-            bridge.invoke_filter(true, table.key.clone(), "Oslo".into());
-            bridge.invoke_sort(true, table.key.clone(), 0);
-            bridge.invoke_select_row(true, table.key, 0);
+            native_ui_checks::click(&format!("native-filter:{}", table.key))
+        }),
+    ));
+    stages.push((
+        "type filter and select the first row",
+        Box::new(|_, _, _| {
+            headless::type_text("Oslo");
+            headless::press(Key::Return);
+            true
+        }),
+    ));
+    stages.push((
+        "sort the worker column",
+        Box::new(|_, _, _| {
+            headless::press(Key::Return);
             true
         }),
     ));
@@ -134,7 +145,7 @@ pub(super) fn run(out: String) {
             );
             initial.set(y);
             let bridge = window.global::<NativeBridge>();
-            bridge.set_scroll_delta(0.13);
+            bridge.set_scroll_delta(0.06);
             bridge.set_scroll_request(bridge.get_scroll_request() + 1);
             true
         }),
@@ -201,15 +212,10 @@ pub(super) fn run(out: String) {
                 "scroll position survived refresh",
             );
             shot(&updated, "updated");
-            let action = block(window, "actions")
-                .expect("actions")
-                .actions
-                .row_data(1)
-                .expect("check action");
-            bridge.invoke_run_action(action.action_index);
             true
         }),
     ));
+    stages.push(native_ui_checks::button("Run check"));
     stages.push((
         "action result",
         Box::new(move |_, window, _| {
@@ -218,18 +224,20 @@ pub(super) fn run(out: String) {
                 return false;
             }
             check(b.get_error().is_empty(), "local action completed");
-            b.set_type_id("labs-command".into());
-            b.set_type_name("Pod Labs Command".into());
-            b.invoke_save();
+            check(
+                b.get_type_id() == "pod-labs-command" && b.get_type_name() == "Pod Labs Command",
+                "the canvas supplied a reusable type ID and name without editing",
+            );
             true
         }),
     ));
+    stages.push(native_ui_checks::button("Save as Type"));
     stages.push((
         "promoted then instantiated",
         Box::new(move |_, window, _| {
             let b = window.global::<NativeBridge>();
-            if b.get_saved() != "labs-command"
-                || b.get_shareable() != "labs-command"
+            if b.get_saved() != "pod-labs-command"
+                || b.get_shareable() != "pod-labs-command"
                 || b.get_busy()
             {
                 return false;
@@ -241,10 +249,10 @@ pub(super) fn run(out: String) {
                 b.get_error().is_empty() && b.get_saved() == b.get_shareable(),
                 "saved type and a new instance precede Org publication",
             );
-            b.invoke_share();
             true
         }),
     ));
+    stages.push(native_ui_checks::button("Share with Org"));
     stages.push((
         "Org readback",
         Box::new(move |_, window, elapsed| {

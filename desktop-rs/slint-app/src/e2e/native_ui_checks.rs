@@ -27,7 +27,7 @@ fn element(id: &str) -> Option<ElementHandle> {
         .find_first()
 }
 
-fn click(id: &str) -> bool {
+pub(super) fn click(id: &str) -> bool {
     let Some(e) = element(id) else { return false };
     let (p, size) = (e.absolute_position(), e.size());
     headless::click(p.x + size.width / 2., p.y + size.height / 2.);
