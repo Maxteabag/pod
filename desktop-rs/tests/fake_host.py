@@ -267,7 +267,7 @@ send_while_working = {"on": False, "value": "steer", "fallback": None}
 # One agent's change in its roster event (feature roster_fields, Rust Host
 # contract 182) and the read of one row, GET /agents/<session> (agent_row,
 # 183): off until /__control/roster-rows turns them on.
-roster_rows = {"fields": False, "row": False}
+roster_rows = {"fields": False, "row": False, "active_only": False}
 # The kinds whose events carry `fields`, and those an app reads one row for.
 ROSTER_CARRIED = ("helper-state", "mute-changed", "chat_view", "agent-transit", "availability")
 # A stalled turn (feature stalled_turn, Host contract 149): on, as a current
@@ -1933,6 +1933,8 @@ class Handler(BaseHTTPRequestHandler):
                 features.append("roster_fields")
             if roster_rows["row"]:
                 features.append("agent_row")
+            if roster_rows["active_only"]:
+                features.append("snapshot_without_archived")
             if lanes["on"]:
                 features.append("lane_settings")
                 if lanes_auto["on"]:
@@ -1980,7 +1982,14 @@ class Handler(BaseHTTPRequestHandler):
                 snapshot = {"agents": agents, "personas": personas,
                             "tool_explanations": tool_explanation_settings,
                             "available_mcp_servers": [{"name": "github", "description": "GitHub"}]}
+                if roster_rows["active_only"] and query.get("include_archived") == "false":
+                    snapshot["agents"] = [a for a in agents if a.get("archived_at") is None]
+                    snapshot["archived_count"] = len(agents) - len(snapshot["agents"])
                 return self.reply(200, snapshot)
+        if url.path == "/agents/archived" and roster_rows["active_only"]:
+            with state_lock:
+                page = [a for a in agents if a.get("archived_at") is not None]
+                return self.reply(200, {"agents": page, "total": len(page), "next_cursor": None})
         if url.path.startswith("/agents/") and roster_rows["row"] and url.path.count("/") == 2:
             # One agent's row, exactly as the snapshot has it.
             session = unquote(url.path[len("/agents/"):])
@@ -2680,6 +2689,7 @@ class Handler(BaseHTTPRequestHandler):
             # at the next /server-info).
             roster_rows["fields"] = bool(body.get("fields", True))
             roster_rows["row"] = bool(body.get("row", True))
+            roster_rows["active_only"] = bool(body.get("active_only", False))
             return self.reply(200, {"ok": True})
         if url.path == "/__control/roster-event":
             # Test control: one agent's change ({session, kind, set, parent:
@@ -2696,6 +2706,11 @@ class Handler(BaseHTTPRequestHandler):
                     roster_event(roster_burst_event(i, tag))
                     time.sleep(interval)
             threading.Thread(target=burst, daemon=True).start()
+            return self.reply(200, {"ok": True})
+        if url.path == "/__control/remove-agent":
+            with state_lock:
+                agents[:] = [a for a in agents if a["session"] != body["session"]]
+            broadcast({"type": "agent-roster", "session": body["session"], "kind": "deleted"})
             return self.reply(200, {"ok": True})
         if url.path == "/__control/agent":
             # Test control: change an agent's fields, then announce it.
