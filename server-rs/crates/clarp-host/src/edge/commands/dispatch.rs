@@ -102,6 +102,14 @@ pub(in crate::edge) async fn send_as_with(
         };
         (member, target.text, target.by_name)
     };
+    if let Some(owner) = request.if_agent_id.as_deref()
+        && owner != member.record.agent_id
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "notification_target_changed",
+        ));
+    }
     if let Some(recipient) = recipient {
         recipient.clone_from(&member.record.agent_id);
     }

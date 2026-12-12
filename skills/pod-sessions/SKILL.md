@@ -45,6 +45,12 @@ the whole chat. Never combine the two guards. A 409 means the chat has changed.
 Refresh before acting and preserve the new messages. Older Hosts have no guarded read.
 The Host exposes this to connected clients independently of app version.
 
+On Hosts advertising `notification_action_target` (contract 247), use the
+same notification's `session` and `if_agent_id` on a requested reply
+(`POST /send`), mute (`POST /agent-mute`) or retry (`POST /turn-retry`).
+A 409 or 404 can mean that the original agent no longer owns this chat.
+Do not retry the action on a replacement.
+
 ## Find a past conversation by what was said
 
 On a Rust Host that lists feature `message_search` in `GET /server-info`

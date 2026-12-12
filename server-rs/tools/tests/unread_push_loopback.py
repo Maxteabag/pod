@@ -175,7 +175,9 @@ class Client:
             response = conn.getresponse()
             raw = response.read()
             require(response.status in expected, f"{path} returned HTTP {response.status}")
-            result = json.loads(raw) if raw else None
+            # The typed send route returns a plain deserialization error
+            # for a guard of the wrong type. No error text leaves the test.
+            result = json.loads(raw) if raw and response.status != 422 else None
             return (result, response.getheader("ETag")) if tagged else result
         finally:
             conn.close()
@@ -631,7 +633,8 @@ def run_delivery(host, relay, keys, state):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--race", choices=("archive", "claims", "epochs", "helpers", "handoff", "portrait"),
+    parser.add_argument("--race", choices=("archive", "claims", "epochs", "helpers", "handoff", "portrait",
+                                            "actions", "covered", "exchange", "cold-card"),
                         help="Run one isolated dispatch regression")
     parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--multi-host", action="store_true", help="Pair one simulated phone to two Hosts")
@@ -708,7 +711,8 @@ def run_once(args, binary):
             if args.race:
                 from unread_push_delays import archive_recovery, epoch_retries, helper_snooze, store_recovery
                 from unread_push_fcm import portrait_budget, transport_handoff
-                races = {"archive": archive_recovery, "epochs": epoch_retries, "claims": store_recovery,
+                from unread_push_clients import notification_actions
+                races = {"actions": notification_actions, "archive": archive_recovery, "epochs": epoch_retries, "claims": store_recovery,
                          "helpers": helper_snooze, "portrait": portrait_budget, "handoff": transport_handoff}
                 return races[args.race](binary, root, owner, relay)
             if args.queue_restart:

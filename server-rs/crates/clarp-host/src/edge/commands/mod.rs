@@ -185,6 +185,16 @@ pub(super) async fn sent_from(
         .chars()
         .take(64)
         .collect();
+    if let Some(owner) = request.if_agent_id.as_deref()
+        && (owner.trim().is_empty()
+            || request.session.trim().is_empty()
+            || !call_id.is_empty()
+            || request.call_opening.is_some()
+            || (request.hands_free == Some(true) && request.force_session != Some(true)))
+    {
+        return ApiError::new(StatusCode::BAD_REQUEST, "invalid notification target")
+            .into_response();
+    }
     // `/send` passes the start's door once its own agent is open (`crate::start`). One that
     // belongs to a call asks the calls themselves, which a start recovers last: it waits until
     // they are recovered, and never sees a call half put back (issue 935).

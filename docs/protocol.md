@@ -1449,6 +1449,16 @@ of that exact displayed row. A notification button may send `if_agent_id`
 with the session to mark the whole chat read only for its original owner.
 The original session-only request still marks the whole chat read.
 
+#### Notification action targets (feature `notification_action_target`, Rust Host contract 247)
+
+A client acting on a notification may include its immutable `if_agent_id`
+alongside `session` in `POST /send`, `POST /agent-mute` or `POST /turn-retry`.
+A reply with this guard targets an explicit chat and cannot request voice
+routing or open a call. If a new agent has taken the session, the Host
+refuses the action with HTTP 409 `notification_target_changed`. A missing
+agent or one removed during the operation can return HTTP 404. Never resend
+without the guard. An older Host continues to use the original request body.
+
 #### Host-side chat snooze (feature `chat_snooze`, Rust Host contract 234)
 
 A chat's snooze deadline lives on the Host so every app shares the same snoozed state:
