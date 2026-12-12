@@ -756,6 +756,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "http",
+ "memchr",
  "org-agents",
  "org-core",
  "org-desk",
