@@ -19,6 +19,8 @@ pub struct NativeCanvas {
     pub artifact: Option<NativeArtifact>,
     pub org_connected: bool,
     pub saved_type: String,
+    saved_digest: String,
+    pub host_name: String,
     pub message: String,
     pub error: String,
     pub read_error: String,
@@ -40,8 +42,17 @@ impl NativeCanvas {
         format!("/artifacts/{}", percent_encode_segment(&self.id))
     }
 
+    fn digest(&self) -> &str {
+        if !self.saved_type.is_empty() {
+            return &self.saved_digest;
+        }
+        self.artifact
+            .as_ref()
+            .map_or("", |a| a.portable_digest.as_str())
+    }
+
     pub fn shareable_type(&self) -> &str {
-        if !self.org_connected {
+        if !self.org_connected || self.digest().is_empty() {
             return "";
         }
         if !self.saved_type.is_empty() {
@@ -72,6 +83,46 @@ impl Engine {
     pub(crate) fn reset_native_host(&mut self) {
         self.native_canvas = None;
         self.updates.forget_native_rows();
+    }
+
+    /// set_endpoint invalidates every outstanding tag, even on a reconnect
+    /// to the same Host. A write with a lost receipt must never be repeated.
+    pub(crate) fn reconnect_native(&mut self) {
+        if self.current_native().is_none() {
+            self.native_canvas = None;
+            return;
+        }
+        if let Some(c) = &mut self.native_canvas {
+            c.read.clear();
+            c.again = false;
+            if c.busy() {
+                c.error = tr!("Connection interrupted. Check the result before retrying.");
+                c.write.clear();
+            }
+            c.org_connected = false;
+            c.types = request("types");
+            self.api
+                .get(&c.types, "/artifact-types", &[("capabilities", "1")]);
+        }
+        self.read_native();
+    }
+
+    pub(crate) fn native_failure(&mut self, tag: &str, why: &str, status: u16) -> bool {
+        let Some(canvas) = self.current_native() else {
+            return tag.starts_with("native-ui:");
+        };
+        if status == 404 && canvas.read == tag {
+            let id = canvas.id.clone();
+            self.remove_publication_artifact(&id);
+            self.patch_artifact(&id, None);
+            return true;
+        }
+        let stale = status == 409 && canvas.write == tag && tag.starts_with("native-ui:action:");
+        let handled = self.native_reply(tag, Err(why));
+        if stale {
+            self.read_native();
+        }
+        handled
     }
 
     pub fn close_native_canvas(&mut self) {
@@ -111,7 +162,9 @@ impl Engine {
             self
         };
         let types = request("types");
-        owner.api.get(&types, "/artifact-types", &[]);
+        owner
+            .api
+            .get(&types, "/artifact-types", &[("capabilities", "1")]);
         owner.native_canvas = Some(NativeCanvas {
             id: id.to_owned(),
             scope: owner.native_scope(),
@@ -123,6 +176,12 @@ impl Engine {
                 native_artifact(row)
             },
             saved_type: String::new(),
+            saved_digest: String::new(),
+            host_name: if owner.server_name.is_empty() {
+                owner.base_url.clone()
+            } else {
+                owner.server_name.clone()
+            },
             org_connected: false,
             message: String::new(),
             error: String::new(),
@@ -258,7 +317,7 @@ impl Engine {
                 (
                     "promote",
                     format!("{}/promote-type", c.path()),
-                    json!({"type_id":type_id.trim(),"name":name.trim()}),
+                    json!({"type_id":type_id.trim(),"name":name.trim(),"expected_revision":c.artifact.as_ref().map(|a|a.revision)}),
                 )
             }
             NativeCommand::Share => {
@@ -269,11 +328,13 @@ impl Engine {
                 (
                     "share",
                     format!("/artifact-types/{}/share", percent_encode_segment(id)),
-                    json!({}),
+                    json!({"expected_digest": c.digest()}),
                 )
             }
         };
-        c.message.clear();
+        if kind != "refresh" {
+            c.message.clear();
+        }
         c.error.clear();
         c.write = request(kind);
         self.api.post_json(&c.write, &path, body, None);
@@ -294,7 +355,7 @@ impl Engine {
             c.types.clear();
             c.org_connected = result
                 .ok()
-                .and_then(|o| o.get("org_connected"))
+                .and_then(|o| o.get("can_publish").or_else(|| o.get("org_connected")))
                 .and_then(Value::as_bool)
                 == Some(true);
             self.changes.push(Change::Updates);
@@ -302,6 +363,7 @@ impl Engine {
         }
         let reading = c.read == tag;
         let mut reload = false;
+        let mut generate = false;
         if reading {
             c.read.clear();
             reload = std::mem::take(&mut c.again);
@@ -337,6 +399,7 @@ impl Engine {
                     .filter(|s| !s.is_empty())
                 {
                     c.saved_type = id.to_owned();
+                    c.saved_digest = json::string(obj, "portable_digest");
                     c.message = tr!("Saved type {}", id);
                 } else {
                     c.error = tr!("Missing saved type ID");
@@ -360,8 +423,10 @@ impl Engine {
                     c.message = message
                         .map(str::to_owned)
                         .unwrap_or_else(|| tr!("Action completed"));
-                    reload = !c.loading();
-                    if !reload {
+                    generate = obj.get("refresh").and_then(Value::as_bool) == Some(true)
+                        && c.artifact.as_ref().is_some_and(|a| a.has_command);
+                    reload = !generate && !c.loading();
+                    if !generate && !reload {
                         c.again = true;
                     }
                 } else {
@@ -398,7 +463,9 @@ impl Engine {
             }
             self.patch_artifact(&id, Some(row));
         }
-        if reload {
+        if generate {
+            self.native_command(NativeCommand::Refresh);
+        } else if reload {
             self.read_native();
         }
         true
@@ -505,6 +572,85 @@ mod tests {
     }
 
     #[test]
+    fn native_ui_reconnect_retires_old_requests_and_a_404_removes_the_canvas() {
+        let mut e = engine();
+        e.open_native_canvas(&row("a", 2));
+        e.native_command(NativeCommand::Refresh);
+        let old = e.native_canvas().unwrap().write.clone();
+        let read = e.native_canvas().unwrap().read.clone();
+        e.reconnect_native();
+        let c = e.native_canvas().unwrap();
+        assert!(c.loading() && c.read != read && !c.busy() && !c.error.is_empty());
+        let tag = c.read.clone();
+        e.panels_json(&old, json!({"artifact":row("a",7)}).as_object().unwrap());
+        assert_eq!(
+            e.native_canvas()
+                .unwrap()
+                .artifact
+                .as_ref()
+                .unwrap()
+                .revision,
+            2
+        );
+        e.panels_failure(&read, "expired", 404);
+        assert!(e.native_canvas().is_some());
+        e.panels_failure(&tag, "gone", 404);
+        assert!(e.native_canvas().is_none());
+    }
+
+    #[test]
+    fn native_ui_only_local_matching_snapshots_can_be_shared() {
+        let mut e = engine();
+        let mut item = row("a", 1);
+        item["payload"]["source"] = json!("org");
+        item["payload"]["type_id"] = json!("board");
+        item["payload"]["portable_digest"] = json!("remote");
+        e.open_native_canvas(&item);
+        let t = e.native_canvas().unwrap().types.clone();
+        e.panels_json(&t, json!({"org_connected":true}).as_object().unwrap());
+        assert!(e.native_canvas().unwrap().shareable_type().is_empty());
+        item["payload"]["source"] = json!("local");
+        e.open_native_canvas(&item);
+        let t = e.native_canvas().unwrap().types.clone();
+        e.panels_json(
+            &t,
+            json!({"org_connected":true,"can_publish":false})
+                .as_object()
+                .unwrap(),
+        );
+        assert!(e.native_canvas().unwrap().shareable_type().is_empty());
+    }
+
+    #[test]
+    fn native_ui_action_requests_one_generator_refresh_despite_pending_get() {
+        let mut e = engine();
+        e.open_native_canvas(&row("a", 1));
+        let read = e.native_canvas().unwrap().read.clone();
+        e.native_command(NativeCommand::Action {
+            id: "check".into(),
+            payload: json!({}),
+        });
+        let action = e.native_canvas().unwrap().write.clone();
+        e.panels_json(
+            &action,
+            json!({"ok":true,"refresh":true,"message":"done"})
+                .as_object()
+                .unwrap(),
+        );
+        let refresh = e.native_canvas().unwrap().write.clone();
+        assert!(refresh.starts_with("native-ui:refresh:"));
+        e.panels_json(
+            &refresh,
+            json!({"artifact":row("a",2)}).as_object().unwrap(),
+        );
+        e.panels_json(&read, json!({"artifact":row("a",1)}).as_object().unwrap());
+        let canvas = e.native_canvas().unwrap();
+        assert!(!canvas.busy() && !canvas.loading());
+        assert_eq!(canvas.artifact.as_ref().unwrap().revision, 2);
+        assert_eq!(canvas.message, "done");
+    }
+
+    #[test]
     fn native_ui_sse_coalesces_and_only_explicit_commands_write() {
         let mut e = engine();
         e.open_native_canvas(&row("a", 1));
@@ -532,7 +678,12 @@ mod tests {
             name: "Board".into(),
         });
         let save = e.native_canvas().unwrap().write.clone();
-        e.panels_json(&save, json!({"type_id":"board"}).as_object().unwrap());
+        e.panels_json(
+            &save,
+            json!({"type_id":"board","portable_digest":"abc"})
+                .as_object()
+                .unwrap(),
+        );
         e.native_command(NativeCommand::Share);
         assert!(!e.native_canvas().unwrap().busy());
         let types = e.native_canvas().unwrap().types.clone();

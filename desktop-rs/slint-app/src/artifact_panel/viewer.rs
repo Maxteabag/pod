@@ -140,6 +140,10 @@ pub(super) fn find_artifact(app: &App, id: &str) -> Option<Value> {
 
 pub(crate) fn open_artifact_item(app: &App, window: &AppWindow, id: &str) {
     let Some(artifact) = find_artifact(app, id) else { return };
+    open_artifact_row(app, window, id, artifact);
+}
+
+pub(crate) fn open_artifact_row(app: &App, window: &AppWindow, id: &str, artifact: Value) {
     if artifact.get("type").and_then(Value::as_str) == Some("native_ui") {
         crate::updates_view::clear_current_report();
         panel_webview::teardown();

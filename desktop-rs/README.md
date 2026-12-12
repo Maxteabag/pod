@@ -77,8 +77,9 @@ Give interactive blocks and tabs stable IDs so updates can preserve their
 state when blocks move.
 
 **Save as Type** asks for an ID and display name. **Share with Org**
-appears for a saved type when the publishing Host reports an Org
-connection. Sharing sends an empty request body to the Host for that type.
+appears for a local type when the publishing Host has Org publishing
+access. Sharing checks the digest of the exact template that was displayed.
+An Org template can never select a same-named private template for sharing.
 Only an explicit interaction dispatches an action. Stream events reload the
 current bound artifact with a GET. A refresh interval uses POST to run a
 local generator when present. Other refreshes read the current snapshot.

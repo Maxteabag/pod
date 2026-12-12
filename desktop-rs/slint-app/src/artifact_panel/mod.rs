@@ -719,5 +719,5 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
 
 
 pub use viewer::{close, on_overlay_closed, open_list, open_message, show_block, show_report, toggle};
-pub(crate) use viewer::open_artifact_item as open_artifact;
+pub(crate) use viewer::{open_artifact_item as open_artifact, open_artifact_row};
 use viewer::{find_artifact, mark_panel_open, open_artifact_item, show_list, step_item};

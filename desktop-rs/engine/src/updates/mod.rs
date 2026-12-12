@@ -384,6 +384,22 @@ impl Engine {
 
     /// An artifact by its id: one of the Updates (every listed Host's),
     /// else one an agent's publications listed.
+    /// A library row carries its qualified session. Two Hosts may issue the
+    /// same artifact ID, so never fall back to another Host after selection.
+    pub fn library_artifact(&self, id: &str, session: &str) -> Option<&Value> {
+        self.update_artifacts()
+            .iter()
+            .find(|row| row["artifact_id"] == id && row["session"] == session)
+    }
+
+    pub fn artifact_host_scope(&self, session: &str) -> Option<String> {
+        match self.peer_ref(session) {
+            None => Some(self.native_scope()),
+            Some(Some((peer, _))) => Some(peer.native_scope()),
+            Some(None) => None,
+        }
+    }
+
     pub fn artifact_by_id(&self, artifact_id: &str) -> Option<Value> {
         if artifact_id.is_empty() {
             return None;
@@ -547,6 +563,35 @@ impl Engine {
             }
             return;
         }
+        self.discard_local_artifact(artifact_id, expected_updated_at);
+    }
+
+    pub fn library_discard_pending(&self, session: &str, id: &str) -> bool {
+        let owner = match self.peer_ref(session) {
+            None => self,
+            Some(Some((peer, _))) => peer,
+            Some(None) => return false,
+        };
+        owner
+            .updates
+            .pending_actions
+            .contains(&format!("artifact-discard:{id}"))
+    }
+
+    pub fn discard_library_artifact(&mut self, session: &str, id: &str, expected_updated_at: i64) {
+        if self.library_artifact(id, session).is_none() {
+            return;
+        }
+        if let Some(peer) = self.peer_mut(session) {
+            if let Some((engine, _)) = peer {
+                engine.discard_local_artifact(id, expected_updated_at);
+            }
+            return;
+        }
+        self.discard_local_artifact(id, expected_updated_at);
+    }
+
+    fn discard_local_artifact(&mut self, artifact_id: &str, expected_updated_at: i64) {
         let key = format!("artifact-discard:{artifact_id}");
         if artifact_id.is_empty() || self.updates.pending_actions.contains(&key) {
             return;

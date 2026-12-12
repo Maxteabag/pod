@@ -127,7 +127,7 @@ pub fn flatten(item: &mut Value) {
             && object.get("type").and_then(Value::as_str) == Some("native_ui")
         {
             for key in ["schema", "revision", "spec", "desktop_layout", "desktop_only",
-                        "type_id", "refresh_interval_sec", "has_command", "has_action_command"] {
+                        "type_id", "portable_digest", "source", "refresh_interval_sec", "has_command", "has_action_command"] {
                 if let Some(value) = payload.remove(key) {
                     object.insert(key.to_owned(), value);
                 }

@@ -14,10 +14,18 @@ use slint::ComponentHandle;
 
 use crate::{App, AppWindow, ArtifactLibraryItem, ArtifactsLibraryBridge, model_sync, pump_now};
 
+#[derive(Clone, PartialEq)]
+struct DeleteTarget {
+    id: String,
+    session: String,
+    scope: String,
+    updated_at: i64,
+}
+
 thread_local! {
     static FILTER: Cell<ArtifactFilter> = const { Cell::new(ArtifactFilter::All) };
     static QUERY: RefCell<String> = const { RefCell::new(String::new()) };
-    static ARMED_DELETE: RefCell<Option<String>> = const { RefCell::new(None) };
+    static ARMED_DELETE: RefCell<Option<DeleteTarget>> = const { RefCell::new(None) };
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
 }
 
@@ -43,9 +51,9 @@ pub fn wire(window: &AppWindow) {
             show(&app, &window);
         }
     });
-    bridge.on_open_artifact(|id| {
+    bridge.on_open_artifact(|id, session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            open_artifact(&app, &window, &id);
+            open_artifact(&app, &window, &id, &session);
         }
     });
     bridge.on_open_chat(|session| {
@@ -53,9 +61,9 @@ pub fn wire(window: &AppWindow) {
             crate::updates_view::open_chat(&app, &window, &session);
         }
     });
-    bridge.on_delete_artifact(|id| {
+    bridge.on_delete_artifact(|id, session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            delete_artifact(&app, &window, &id);
+            delete_artifact(&app, &window, &id, &session);
         }
     });
     bridge.on_cancel_delete_artifact(|| {
@@ -87,12 +95,34 @@ pub fn show(app: &App, window: &AppWindow) {
     let armed = ARMED_DELETE.with(|a| a.borrow().clone());
     let vm = {
         let engine = app.engine.borrow();
-        presenter::project_artifacts_library(&*engine, filter, &query, armed.as_deref(), Utc::now())
+        presenter::project_artifacts_library(
+            &*engine,
+            filter,
+            &query,
+            armed.as_ref().map(|target| target.id.as_str()),
+            Utc::now(),
+        )
     };
     let rows: Vec<ArtifactLibraryItem> = vm
         .items
         .into_iter()
         .map(|a| ArtifactLibraryItem {
+            confirm_delete: a.confirm_delete
+                && armed.as_ref().is_some_and(|target| {
+                    let engine = app.engine.borrow();
+                    target.session == a.session
+                        && engine.artifact_host_scope(&a.session).as_deref()
+                            == Some(target.scope.as_str())
+                        && engine
+                            .library_artifact(&a.id, &a.session)
+                            .is_some_and(|row| {
+                                json::js_number(row.get("updated_at")) as i64 == target.updated_at
+                            })
+                }),
+            deleting: app
+                .engine
+                .borrow()
+                .library_discard_pending(&a.session, &a.id),
             id: a.id.into(),
             kind: a.kind.into(),
             raw_kind: a.raw_kind.into(),
@@ -108,8 +138,6 @@ pub fn show(app: &App, window: &AppWindow) {
             progress: a.progress.into(),
             can_open: a.can_open,
             can_delete: a.can_delete,
-            confirm_delete: a.confirm_delete,
-            deleting: a.deleting,
         })
         .collect();
     let bridge = window.global::<ArtifactsLibraryBridge>();
@@ -189,47 +217,54 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
     }
 }
 
-fn open_artifact(app: &App, window: &AppWindow, artifact_id: &str) {
+fn open_artifact(app: &App, window: &AppWindow, artifact_id: &str, session: &str) {
     if artifact_id.is_empty() {
         return;
     }
-    let raw_kind = app
+    let Some(row) = app
         .engine
         .borrow()
-        .artifact_by_id(artifact_id)
-        .and_then(|v| v.get("type").and_then(Value::as_str).map(str::to_owned))
-        .unwrap_or_default();
-    match raw_kind.as_str() {
-        "video" | "audio" | "directory" | "workflow_run" => {
+        .library_artifact(artifact_id, session)
+        .cloned()
+    else {
+        return;
+    };
+    match row.get("type").and_then(Value::as_str) {
+        Some("video" | "audio" | "directory" | "workflow_run") => {
             crate::artifacts_view::open(app, window, artifact_id);
         }
-        _ => {
-            crate::artifact_panel::open_artifact(app, window, artifact_id);
-        }
+        _ => crate::artifact_panel::open_artifact_row(app, window, artifact_id, row),
     }
 }
 
-fn delete_artifact(app: &Rc<App>, window: &AppWindow, artifact_id: &str) {
+fn delete_artifact(app: &Rc<App>, window: &AppWindow, artifact_id: &str, session: &str) {
     if artifact_id.is_empty() {
         return;
     }
-    let already_armed = ARMED_DELETE.with(|a| a.borrow().as_deref() == Some(artifact_id));
-    if !already_armed {
-        ARMED_DELETE.with(|a| *a.borrow_mut() = Some(artifact_id.to_owned()));
+    let target = {
+        let engine = app.engine.borrow();
+        let Some(row) = engine.library_artifact(artifact_id, session) else {
+            return;
+        };
+        let Some(scope) = engine.artifact_host_scope(session) else {
+            return;
+        };
+        DeleteTarget {
+            id: artifact_id.to_owned(),
+            session: session.to_owned(),
+            scope,
+            updated_at: json::js_number(row.get("updated_at")) as i64,
+        }
+    };
+    if !ARMED_DELETE.with_borrow(|armed| armed.as_ref() == Some(&target)) {
+        ARMED_DELETE.with_borrow_mut(|armed| *armed = Some(target));
         show(app, window);
         return;
     }
-    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
-    let updated_at = {
-        let engine = app.engine.borrow();
-        engine
-            .artifact_by_id(artifact_id)
-            .map(|v| json::js_number(v.get("updated_at")) as i64)
-            .unwrap_or(0)
-    };
+    ARMED_DELETE.with_borrow_mut(|armed| *armed = None);
     app.engine
         .borrow_mut()
-        .discard_artifact(artifact_id, updated_at);
+        .discard_library_artifact(session, artifact_id, target.updated_at);
     show(app, window);
     pump_now(app);
 }

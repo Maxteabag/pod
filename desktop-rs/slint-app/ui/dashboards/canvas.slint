@@ -36,6 +36,42 @@ export component NativeCanvas inherits VerticalLayout {
         }
         if root.width > 500px: Rectangle { horizontal-stretch: 1; }
     }
+    if NativeBridge.recipient != "": VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: @tr("Send message to {}?", NativeBridge.recipient);
+            font-size: 13 * Look.unit;
+            font-weight: 600;
+            color: Palette.text;
+            wrap: word-wrap;
+        }
+        preview := ScrollView {
+            height: 92px;
+            content-width: self.visible-width;
+            content-height: message.preferred-height;
+            message := Text {
+                width: preview.visible-width;
+                text: NativeBridge.prompt;
+                font-size: 13 * Look.unit;
+                color: Palette.chrome-text;
+                wrap: char-wrap;
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            NativeButton {
+                text: @tr("Cancel");
+                clicked => { NativeBridge.answer-send(false); }
+            }
+            NativeButton {
+                text: @tr("Send message");
+                primary: true;
+                enabled: !NativeBridge.busy && !NativeBridge.loading;
+                clicked => { NativeBridge.answer-send(true); }
+            }
+        }
+    }
     if NativeBridge.saving: VerticalLayout {
         spacing: 6px;
         Field {
