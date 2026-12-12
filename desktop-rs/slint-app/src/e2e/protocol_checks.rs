@@ -6,6 +6,7 @@ use slint::ComponentHandle;
 use std::time::{Duration, Instant};
 
 const INVITE: &str = "pod://org-join?code=a%2Bb%26c&org_id=test&url=https%3A%2F%2Fexample.invalid";
+const ALTERNATE: &str = "pod://org-join?invite_code=a%3Fb&org_url=https%3A%2F%2Fteam.invalid";
 
 fn launch(link: &str) {
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
@@ -79,6 +80,29 @@ pub(super) fn run() {
                 check(
                     bridge.get_join_input() == INVITE,
                     "opening the invite did not change the configured organization",
+                );
+                launch(ALTERNATE);
+                true
+            }),
+        ),
+        (
+            "review alternate invite fields",
+            Box::new(|_, window, _| {
+                let bridge = window.global::<OrgBridge>();
+                if bridge.get_join_input() != ALTERNATE {
+                    return false;
+                }
+                let preview = bridge
+                    .invoke_invite_preview(bridge.get_join_input(), bridge.get_server_url());
+                check(
+                    preview.contains("https://team.invalid")
+                        && !preview.contains("a?b")
+                        && !preview.contains("a%3Fb"),
+                    "the preview shows the team address and keeps the code private",
+                );
+                check(
+                    !bridge.get_signed_in() && !bridge.get_busy(),
+                    "the new invite awaits review",
                 );
                 true
             }),

@@ -627,16 +627,14 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 fn invitation(input: &str, address: &str) -> Result<(org_client::OrgJoinLink, String), String> {
     let raw = input.trim();
     let parsed = org_client::parse_org_join_link(raw);
-    if parsed.code.is_empty() || (raw.contains("://") && parsed.code == raw) {
+    let (codes, destinations) = url::Url::parse(raw)
+        .map(|link| org_client::org_join_field_counts(&link))
+        .unwrap_or_default();
+    if codes > 1 || parsed.code.is_empty() || (raw.contains("://") && parsed.code == raw) {
         // i18n: Organization, the pasted value is incomplete or for a different purpose
         return Err(clarp_core::tr!("Check the invite link or ask your team for a new one."));
     }
-    if url::Url::parse(raw).is_ok_and(|link| {
-        let destinations = link.query_pairs().filter(|(key, _)| {
-            matches!(key.as_ref(), "url" | "org_url" | "server" | "base_url" | "baseUrl")
-        }).count();
-        destinations > 1 || (destinations == 1 && parsed.server_url.is_none())
-    }) {
+    if destinations > 1 || (destinations == 1 && parsed.server_url.is_none()) {
         // i18n: Organization, invitation contains an unusable destination
         return Err(clarp_core::tr!("Ask your team for a link with a valid address."));
     }
@@ -666,7 +664,13 @@ mod invite_tests {
             assert_eq!(target, "https://team.example");
         }
         assert_eq!(invitation(" 1234 ", old).unwrap().1, old);
+        let alternate = "pod://org-join?invite_code=a%3Fb&org_url=https%3A%2F%2Fteam.example";
+        let (invite, target) = invitation(alternate, old).unwrap();
+        assert_eq!(invite.code, "a?b");
+        assert_eq!(target, "https://team.example");
         for bad in ["pod://org-join?code=1234&url=https://old.example&server=https://new.example",
+                    "pod://org-join?code=1234&invite_code=other",
+                    "pod://org-join?code=1234&org_url=https://team.example&url=",
                     "pod://pair?code=1234", "pod://org-join?code=1234&url=file:///secret",
                     "pod://org-join?url=https://team.example", "pod://org-join?code=1234&url="] {
             assert!(invitation(bad, old).is_err());
