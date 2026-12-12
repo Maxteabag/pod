@@ -6,7 +6,7 @@
 
 use std::collections::VecDeque;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::FileExt;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
@@ -18,10 +18,22 @@ use clarp_net::{ApiClient, MediaRange};
 const BUDGET: u64 = 256 << 20;
 const SLOTS: usize = 8;
 
-#[derive(Default)]
+enum Block {
+    Absent,
+    // A validated response can be replayed while its write is pending.
+    Writing(Arc<Vec<u8>>),
+    Stored,
+}
+
+struct Write {
+    index: usize,
+    _permit: tokio::sync::SemaphorePermit<'static>,
+}
+
 struct FileBlocks {
-    handle: Option<File>,
-    present: Vec<bool>,
+    slots: Vec<Block>,
+    writes: VecDeque<Write>,
+    running: bool,
 }
 
 struct Asset {
@@ -29,6 +41,8 @@ struct Asset {
     total: u64,
     etag: String,
     expires: Instant,
+    // One writer per asset. Positional reads can run concurrently with it.
+    file: OnceLock<File>,
     blocks: Mutex<FileBlocks>,
 }
 
@@ -37,26 +51,53 @@ impl Asset {
         self.scope.is_live() && Instant::now() < self.expires
     }
 
-    fn read(&self, start: u64, length: u64) -> Option<MediaRange> {
+    fn range(&self, start: u64, length: u64) -> Option<(usize, usize, u64)> {
         if start >= self.total || length == 0 || length > CHUNK * 2 || !self.valid() {
             return None;
         }
         let end = start.checked_add(length)?.min(self.total);
-        let first = (start / CHUNK) as usize;
-        let last = ((end - 1) / CHUNK) as usize;
-        let mut state = self.blocks.lock().ok()?;
-        if !state.present.get(first..=last)?.iter().all(|v| *v) {
-            return None;
-        }
-        let mut bytes = vec![0; (end - start) as usize];
-        let file = state.handle.as_mut()?;
-        if file
-            .seek(SeekFrom::Start(start))
-            .and_then(|_| file.read_exact(&mut bytes))
-            .is_err()
-        {
-            state.present[first..=last].fill(false);
-            return None;
+        Some(((start / CHUNK) as usize, ((end - 1) / CHUNK) as usize, end))
+    }
+
+    fn has(&self, start: u64, length: u64) -> bool {
+        let Some((first, last, _)) = self.range(start, length) else {
+            return false;
+        };
+        let Ok(state) = self.blocks.lock() else {
+            return false;
+        };
+        state.slots[first..=last]
+            .iter()
+            .all(|b| !matches!(b, Block::Absent))
+    }
+
+    fn read(&self, start: u64, length: u64) -> Option<MediaRange> {
+        let (first, last, end) = self.range(start, length)?;
+        let mut bytes = Vec::with_capacity((end - start) as usize);
+        for index in first..=last {
+            let base = index as u64 * CHUNK;
+            let from = base.max(start);
+            let to = (base + CHUNK).min(end);
+            let pending = match &self.blocks.lock().ok()?.slots[index] {
+                Block::Absent => return None,
+                Block::Writing(chunk) => Some(chunk.clone()),
+                Block::Stored => None,
+            };
+            if let Some(chunk) = pending {
+                bytes.extend_from_slice(&chunk[(from - base) as usize..(to - base) as usize]);
+            } else {
+                let offset = bytes.len();
+                bytes.resize(offset + (to - from) as usize, 0);
+                if self
+                    .file
+                    .get()?
+                    .read_exact_at(&mut bytes[offset..], from)
+                    .is_err()
+                {
+                    self.blocks.lock().ok()?.slots[index] = Block::Absent;
+                    return None;
+                }
+            }
         }
         Some(MediaRange {
             start,
@@ -67,38 +108,76 @@ impl Asset {
         })
     }
 
-    fn put(&self, index: u64, bytes: &[u8]) {
-        let Some(start) = index.checked_mul(CHUNK) else {
-            return;
+    fn enqueue(&self, index: usize, bytes: Arc<Vec<u8>>) -> bool {
+        static WRITES: tokio::sync::Semaphore =
+            tokio::sync::Semaphore::const_new(SLAB_CACHE_MAX_BYTES);
+        let Some(start) = (index as u64).checked_mul(CHUNK) else {
+            return false;
         };
         if start >= self.total
             || bytes.len() as u64 != CHUNK.min(self.total - start)
             || !self.valid()
         {
-            return;
+            return false;
         }
         let Ok(mut state) = self.blocks.lock() else {
-            return;
+            return false;
         };
-        if state.present.get(index as usize) == Some(&true) {
-            return;
+        if !matches!(state.slots[index], Block::Absent) {
+            return false;
         }
-        if state.handle.is_none() {
-            let Ok(file) = tempfile::tempfile() else {
-                return;
+        let Ok(cost) = u32::try_from(bytes.capacity()) else {
+            return false;
+        };
+        let Ok(permit) = WRITES.try_acquire_many(cost) else {
+            return false;
+        };
+        state.slots[index] = Block::Writing(bytes);
+        state.writes.push_back(Write {
+            index,
+            _permit: permit,
+        });
+        !std::mem::replace(&mut state.running, true)
+    }
+
+    /// Never hold the index lock across file creation, read or write. A cold
+    /// prefetch can go straight to the Host even if storage is saturated.
+    fn drain(&self) {
+        loop {
+            let (job, bytes) = {
+                let mut state = self.blocks.lock().unwrap_or_else(PoisonError::into_inner);
+                let Some(job) = state.writes.pop_front() else {
+                    state.running = false;
+                    return;
+                };
+                let Block::Writing(bytes) = &state.slots[job.index] else {
+                    continue;
+                };
+                (job, bytes.clone())
             };
-            state.handle = Some(file);
-            state
-                .present
-                .resize(self.total.div_ceil(CHUNK) as usize, false);
+            if self.valid()
+                && self.file.get().is_none()
+                && let Ok(file) = tempfile::tempfile()
+            {
+                let _ = self.file.set(file);
+            }
+            let written = self.valid()
+                && self.file.get().is_some_and(|file| {
+                    file.write_all_at(&bytes, job.index as u64 * CHUNK).is_ok()
+                });
+            let mut state = self.blocks.lock().unwrap_or_else(PoisonError::into_inner);
+            state.slots[job.index] = if written {
+                Block::Stored
+            } else {
+                Block::Absent
+            };
         }
-        if let Some(file) = state.handle.as_mut()
-            && file
-                .seek(SeekFrom::Start(start))
-                .and_then(|_| file.write_all(bytes))
-                .is_ok()
-        {
-            state.present[index as usize] = true;
+    }
+
+    #[cfg(test)]
+    fn put(&self, index: usize, bytes: &[u8]) {
+        if self.enqueue(index, Arc::new(bytes.to_vec())) {
+            self.drain();
         }
     }
 }
@@ -147,7 +226,12 @@ impl Registry {
             total,
             etag: etag.to_owned(),
             expires,
-            blocks: Mutex::default(),
+            file: OnceLock::new(),
+            blocks: Mutex::new(FileBlocks {
+                slots: (0..total.div_ceil(CHUNK)).map(|_| Block::Absent).collect(),
+                writes: VecDeque::new(),
+                running: false,
+            }),
         });
         self.0.push_front(Arc::clone(&asset));
         Some(asset)
@@ -171,14 +255,8 @@ pub(super) fn retire(client: &ApiClient) {
 
 pub(super) async fn read(scope: &Scope, start: u64, length: u64) -> Option<MediaRange> {
     let asset = registry().find(scope)?;
-    // The normal forward miss should go straight to the Host. A worker
-    // handoff for every never-written offset delays each cold prefetch.
-    if let Ok(state) = asset.blocks.try_lock() {
-        let first = (start / CHUNK) as usize;
-        let last = (start.checked_add(length)?.min(asset.total).checked_sub(1)? / CHUNK) as usize;
-        if !state.present.get(first..=last)?.iter().all(|v| *v) {
-            return None;
-        }
+    if !asset.has(start, length) {
+        return None;
     }
     let item = Arc::clone(&asset);
     let result = tokio::task::spawn_blocking(move || item.read(start, length))
@@ -186,7 +264,7 @@ pub(super) async fn read(scope: &Scope, start: u64, length: u64) -> Option<Media
         .ok()??;
     registry()
         .find(scope)
-        .filter(|current| Arc::ptr_eq(&asset, current))
+        .filter(|current| Arc::ptr_eq(&asset, current) && current.valid())
         .map(|_| result)
 }
 
@@ -201,28 +279,19 @@ pub(super) fn store(
     head: Arc<Vec<u8>>,
     tail: Option<Arc<Vec<u8>>>,
 ) {
-    static WRITES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(SLAB_CACHE_MAX_BYTES);
-    let cost = head.capacity() + tail.as_ref().map_or(0, |v| v.capacity());
-    let Ok(permit) = WRITES.try_acquire_many(cost as u32) else {
+    if total <= SLAB_CACHE_MAX_BYTES as u64 || total > BUDGET {
         return;
-    };
+    }
     let Some(asset) = registry().admit(scope, total, &tag.0, tag.1) else {
         return;
     };
-    // A replay from disk must not queue another write of its own bytes.
-    if let Ok(state) = asset.blocks.try_lock()
-        && state.present.get(first as usize) == Some(&true)
-        && (tail.is_none() || state.present.get(first as usize + 1) == Some(&true))
-    {
-        return;
+    let mut start = asset.enqueue(first as usize, head);
+    if let Some(tail) = tail {
+        start |= asset.enqueue(first as usize + 1, tail);
     }
-    let _write = runtime.spawn_blocking(move || {
-        let _permit = permit;
-        asset.put(first, &head);
-        if let Some(tail) = tail {
-            asset.put(first + 1, &tail);
-        }
-    });
+    if start {
+        runtime.spawn_blocking(move || asset.drain());
+    }
 }
 
 #[cfg(test)]
@@ -234,6 +303,31 @@ mod tests {
         let client = ApiClient::new(tokio::runtime::Handle::current(), |_| {});
         client.set_endpoint("https://fixture.invalid".parse().unwrap(), "fixture");
         client
+    }
+
+    #[tokio::test]
+    async fn writes_can_be_replayed_but_unrelated_misses_do_not_wait_for_storage() {
+        let api = client();
+        let scope = Scope::new(&api, "fixture", "/media/clip");
+        let mut registry = Registry::default();
+        let expires = Instant::now() + Duration::from_secs(30);
+        let total = CHUNK * 40 + 71;
+        let entry = registry.admit(&scope, total, "v1", expires).unwrap();
+        assert!(entry.enqueue(39, Arc::new(vec![17; CHUNK as usize])));
+        assert!(!entry.enqueue(40, Arc::new(vec![4; 71])));
+        assert!(!entry.enqueue(39, Arc::new(vec![5; CHUNK as usize])));
+        assert!(!entry.has(0, CHUNK * 2));
+        assert!(!entry.has(38 * CHUNK, CHUNK * 2));
+        let start = 40 * CHUNK - 3;
+        assert!(entry.has(start, 80));
+        assert!(entry.file.get().is_none());
+        let prior = entry.read(start, 80).unwrap();
+        entry.drain();
+        let after = entry.read(start, 80).unwrap();
+        assert_eq!(prior.bytes, after.bytes);
+        assert_eq!(prior.bytes, [&[17u8; 3][..], &[4; 71][..]].concat());
+        assert!(!entry.has(total, CHUNK));
+        assert!(!entry.has(u64::MAX, u64::MAX));
     }
 
     #[tokio::test]
