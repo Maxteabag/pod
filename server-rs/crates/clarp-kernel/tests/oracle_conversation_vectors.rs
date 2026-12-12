@@ -771,3 +771,122 @@ fn the_languages_an_owner_wrote_are_taken_as_the_python_host_takes_them() {
         (11, 13)
     );
 }
+
+#[test]
+fn short_gemini_output_drains_once_without_advancing_routing_or_replaying_a_flush() {
+    use clarp_kernel::oracle::gemini::{Effect, playback_boundary};
+    let vectors = vectors();
+    let mut played = Played::begun(&vectors, &vectors["stories"][0]["opened"]);
+    played.call.use_gemini();
+    played.told = Told::default();
+    let audio = json!({"type":"session.output_audio.delta","delta":python::b64encode(&[64;1920])});
+    let complete = |key: &str| {
+        let Some(Effect::Event(event)) = playback_boundary(&json!({"serverContent":{(key):true}}))
+        else {
+            panic!("missing drain")
+        };
+        event
+    };
+    let done = complete("generationComplete");
+    let fallback = complete("turnComplete");
+    let quiet = json!({"type":"oracle_v2.quiet"});
+    played.voice(&done);
+    assert!(played.told.phone.is_empty());
+    for _ in 0..5 {
+        played.voice(&audio);
+    }
+    assert_eq!(played.told.phone, vec![audio.clone(); 5]);
+    played.voice(&done);
+    assert_eq!(played.told.phone.last(), Some(&quiet));
+    assert!(played.call.speaking());
+    played.voice(&fallback);
+    played.ms += 2_000;
+    let now = played.now();
+    played.call.tick(&mut played.told, now);
+    assert!(!played.call.speaking());
+    assert_eq!(played.told.phone.len(), 6);
+    played.voice(&audio);
+    played.voice(&fallback);
+    assert_eq!(played.told.phone.last(), Some(&quiet));
+    played.voice(&audio);
+    played.voice(&json!({"type":"session.output_audio.interrupted"}));
+    played.voice(&done);
+    assert_eq!(
+        played.told.phone[9..],
+        [json!({"type":"oracle_v2.playback_flush"}), quiet]
+    );
+    assert!(
+        playback_boundary(&json!({"serverContent":{"interrupted":true,"turnComplete":true}}))
+            .is_none()
+    );
+}
+
+#[test]
+fn a_cue_after_completion_drains_while_the_routing_timer_is_still_running() {
+    use clarp_kernel::oracle::gemini::{Effect, Gemini, playback_boundary};
+    let vectors = vectors();
+    let mut played = Played::begun(&vectors, &vectors["stories"][0]["opened"]);
+    played.call.use_gemini();
+    let mut gemini = Gemini::new("gemini-4-live".into(), "Kore".into(), 0.);
+    let mut deliver = |packet: Value, played: &mut Played<'_>| {
+        let mut effects = gemini.message(&packet, played.ms as f64 / 1000., String::new);
+        effects.extend(playback_boundary(&packet));
+        for effect in effects {
+            if let Effect::Event(event) = effect {
+                played.voice(&event);
+            }
+        }
+    };
+    let packet = json!({"serverContent":{"modelTurn":{"parts":[{"inlineData":{"data":python::b64encode(&[64;1920])}}]}}});
+    deliver(packet.clone(), &mut played);
+    played.ms = 100;
+    deliver(
+        json!({"serverContent":{"generationComplete":true}}),
+        &mut played,
+    );
+    assert!(played.call.speaking());
+    played.ms = 750;
+    let now = played.now();
+    played.call.cue("handed_off", "test", &mut played.told, now);
+    played.ms = 2_000;
+    let now = played.now();
+    played.call.tick(&mut played.told, now);
+    let types: Vec<_> = played
+        .told
+        .phone
+        .iter()
+        .map(|p| p["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        types,
+        [
+            "session.output_audio.delta",
+            "oracle_v2.quiet",
+            "oracle_v2.cue",
+            "session.output_audio.delta",
+            "oracle_v2.quiet"
+        ]
+    );
+}
+
+#[test]
+fn local_interrupt_retires_only_the_discarded_gemini_drain() {
+    let vectors = vectors();
+    let mut played = Played::begun(&vectors, &vectors["stories"][0]["opened"]);
+    played.call.use_gemini();
+    let audio = json!({"type":"session.output_audio.delta","delta":python::b64encode(&[64;1920])});
+    let done = json!({"type":"oracle_v2.gemini_audio_complete"});
+    played.voice(&audio);
+    let now = played.now();
+    played
+        .call
+        .phone(r#"{"type":"oracle_v2.interrupt"}"#, &mut played.told, now);
+    played.voice(&done);
+    assert_eq!(played.told.phone, [audio.clone()]);
+    played.voice(&audio);
+    played.voice(&done);
+    assert_eq!(
+        played.told.phone,
+        [audio.clone(), audio, json!({"type":"oracle_v2.quiet"})]
+    );
+}

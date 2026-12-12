@@ -1,11 +1,36 @@
 //! Gemini Live in the event vocabulary of an Oracle call. Times are monotonic seconds.
+use super::conversation::{Conversation, Now};
 use super::said;
 use super::usage::round;
 use crate::python::truthy;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Internal marker queued after the final PCM from this packet. Some sessions
+/// send only turnComplete. An interrupted turn must flush instead of draining.
+pub fn playback_boundary(message: &Value) -> Option<Effect> {
+    let content = &message["serverContent"];
+    (!truthy(&content["interrupted"])
+        && (content["generationComplete"] == true || content["turnComplete"] == true))
+        .then(|| Effect::Event(json!({"type": "oracle_v2.gemini_audio_complete"})))
+}
 
 pub const SETUP_SECONDS: u64 = 10;
+
+/// On either personal handshake, accept setup metadata but never let an
+/// error, a tool call or model content double as the acknowledgement.
+pub fn setup_complete(message: &Value) -> bool {
+    message["setupComplete"].is_object()
+        && message.as_object().is_some_and(|fields| {
+            fields.iter().all(|(name, value)| {
+                matches!(
+                    name.as_str(),
+                    "setupComplete" | "sessionResumptionUpdate" | "usageMetadata"
+                ) && value.is_object()
+            })
+        })
+}
+
 /// How long the second voice is passed over after it failed (`FAILURE_HOLD_SECONDS`).
 pub const HOLD_SECONDS: f64 = 600.;
 pub fn healthy(now: f64, failed_at: Option<f64>) -> bool {
@@ -17,11 +42,22 @@ pub fn healthy_for(now: f64, failed_at: Option<f64>, hold_seconds: f64) -> bool 
 }
 
 pub use super::VoiceEffect as Effect;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum RequestState {
+    #[default]
+    Live,
+    /// The provider withdrew this ID and will not accept an answer for it.
+    Cancelled,
+    /// Still owed an answer, but its words overlap a withdrawn request.
+    Overlap(i64),
+}
+
 #[derive(Default)]
 struct Request {
     parts: Vec<String>,
     speak: bool,
-    cancelled: bool,
+    state: RequestState,
 }
 pub struct Gemini {
     model: String,
@@ -35,6 +71,13 @@ pub struct Gemini {
     deadline: Option<f64>,
     reconnects: usize,
     calls: BTreeMap<String, Request>,
+    // Includes cancellations from a replacement handshake, which produces
+    // no delegation event of its own.
+    cancelled_ids: Vec<String>,
+    clarify_revision: Option<i64>,
+    // A replacement socket continues the call. Never let a replay replace
+    // collected parts or resurrect a finished, ignored or cancelled request.
+    personal_ids: BTreeSet<String>,
     routing: Option<String>,
     speaking: bool,
     muted: bool,
@@ -45,6 +88,8 @@ fn list(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
 }
 const DELEGATE: &str = "delegate_to_agent";
+const FUNCTION_ID_BYTES: usize = 256;
+const FUNCTION_IDS: usize = 16_384;
 
 impl Gemini {
     pub fn new(model: String, voice: String, opened: f64) -> Self {
@@ -60,6 +105,9 @@ impl Gemini {
             deadline: None,
             reconnects: 0,
             calls: BTreeMap::new(),
+            cancelled_ids: Vec::new(),
+            clarify_revision: None,
+            personal_ids: BTreeSet::new(),
             routing: None,
             speaking: false,
             muted: false,
@@ -94,6 +142,9 @@ impl Gemini {
             setup["inputAudioTranscription"] = json!({"languageCodes": self.languages});
         }
         setup
+    }
+    pub fn setup_sent(&self) -> bool {
+        self.setup.is_some()
     }
     pub fn send(&mut self, event: &Value, now: f64) -> Vec<Effect> {
         let effect = match event["type"].as_str() {
@@ -142,7 +193,53 @@ impl Gemini {
     }
     pub fn interrupt(&mut self) {
         self.muted |= self.speaking;
+        self.clarify_revision = None;
     }
+    /// A handoff closes the input side only. Late finish hooks must not
+    /// fabricate a function result or replay collected context on rollback.
+    pub fn retire_input(&mut self) {
+        self.routing = None;
+        self.calls.clear();
+        self.cancelled_ids.clear();
+        self.clarify_revision = None;
+    }
+    /// A cancellation can race a router answer. The caller must check this
+    /// again before acting. A receipt for work already launched still stands.
+    pub fn request_current(&self, id: &str) -> bool {
+        self.began
+            && !self.closed
+            && self
+                .calls
+                .get(id)
+                .is_some_and(|call| call.state == RequestState::Live)
+    }
+
+    /// Drain the whole packet before the Host takes another routing step.
+    /// A queued function can withdraw words the active one would also use.
+    /// Later revisions, including a correction in this packet, stay current.
+    pub fn withdraw_cancelled(&mut self, call: &mut Conversation, now: Now) {
+        let before = call.routed_revision();
+        for id in self.cancelled_ids.drain(..) {
+            call.withdraw_gemini_request(&id, now);
+        }
+        let through = call.routed_revision();
+        if through > before {
+            for (id, request) in &mut self.calls {
+                if request.state == RequestState::Live
+                    && call
+                        .pending_revision(id)
+                        .is_some_and(|r| r > before && r <= through)
+                {
+                    request.state = RequestState::Overlap(through);
+                    self.clarify_revision = Some(through);
+                }
+            }
+        }
+        if call.held() || call.closed() || self.clarify_revision != Some(call.revision()) {
+            self.clarify_revision = None;
+        }
+    }
+
     pub fn routing(&mut self, id: &str) {
         if self.calls.contains_key(id) {
             self.routing = Some(id.into());
@@ -152,15 +249,27 @@ impl Gemini {
         if self.routing.as_deref() == Some(id) {
             self.routing = None;
         }
-        let Some(request) = self.calls.remove(id) else {
+        let Some(mut request) = self.calls.remove(id) else {
             return vec![];
         };
-        if request.cancelled {
+        if request.state == RequestState::Cancelled {
             return request
                 .parts
                 .into_iter()
                 .filter_map(|text| self.context(request.speak, text))
                 .collect();
+        }
+        if let RequestState::Overlap(through) = request.state {
+            // One clarification per ambiguous span. Never ask over a
+            // correction or imply that the Host sent this request.
+            let note = if self.clarify_revision == Some(through) {
+                self.clarify_revision = None;
+                "A cancellation overlapped this request. Ask the user to restate the whole \
+                 remaining request. Do not repeat work already handed off."
+            } else {
+                "This request overlapped a cancellation. Do not repeat it or announce a handoff."
+            };
+            request.parts.push(note.to_owned());
         }
         let result = request.parts.join("\n\n");
         let result = if result.is_empty() {
@@ -209,6 +318,126 @@ impl Gemini {
         }
         self.estimate += cost;
     }
+    // Same identity budget as the personal Realtime adapter. Refuse overflow
+    // instead of evicting an ID that would then be actionable a second time.
+    fn remember(&mut self, id: &str) -> Result<bool, &'static str> {
+        if id.len() > FUNCTION_ID_BYTES || id.trim().is_empty() || self.personal_ids.contains(id) {
+            return Ok(false);
+        }
+        if self.personal_ids.len() >= FUNCTION_IDS {
+            return Err("too many Gemini function ids");
+        }
+        Ok(self.personal_ids.insert(id.to_owned()))
+    }
+
+    fn cancel(&mut self, id: &str) {
+        if let Some(call) = self.calls.get_mut(id)
+            && call.state != RequestState::Cancelled
+        {
+            call.state = RequestState::Cancelled;
+            self.cancelled_ids.push(id.to_owned());
+        }
+    }
+
+    fn cancellations(&mut self, message: &Value) -> Result<(), &'static str> {
+        // Cancellation wins within a packet, including when it names a call
+        // that has never arrived. A later replay cannot create the route.
+        for id in list(&message["toolCallCancellation"]["ids"])
+            .iter()
+            .filter_map(Value::as_str)
+        {
+            self.remember(id)?;
+            self.cancel(id);
+        }
+        Ok(())
+    }
+
+    /// Check a frame while waiting for either handshake. Even on a replacement
+    /// socket, a rejected call ID cannot be replayed once the socket is ready.
+    pub fn accept_setup(&mut self, message: &Value) -> Result<bool, &'static str> {
+        if self.setup_sent() && !self.closed && setup_complete(message) {
+            return Ok(true);
+        }
+        self.cancellations(message)?;
+        for call in list(&message["toolCall"]["functionCalls"]) {
+            if let Some(key) = call["id"].as_str() {
+                self.remember(key)?;
+            }
+        }
+        Ok(false)
+    }
+
+    fn fresh_calls(&mut self, tool: &mut Value, allowed: bool) -> Result<bool, &'static str> {
+        let Some(calls) = tool.get_mut("functionCalls").and_then(Value::as_array_mut) else {
+            return Ok(false);
+        };
+        for call in std::mem::take(calls) {
+            // Remember the ID even while held or waiting for PCM.
+            if let Some(key) = call["id"].as_str()
+                && self.remember(key)?
+                && allowed
+            {
+                calls.push(call);
+            }
+        }
+        Ok(!calls.is_empty())
+    }
+
+    /// Filter a personal provider packet before translating any of it. The
+    /// managed gateway has its own function protocol and never uses this path.
+    pub fn personal_message(
+        &mut self,
+        mut message: Value,
+        now: f64,
+        listening: bool,
+        id: impl FnMut() -> String,
+    ) -> Result<Vec<Effect>, &'static str> {
+        // Validate the original frame. Stripping a tool must not turn a mixed
+        // setup packet into a valid acknowledgement.
+        let handshake = !self.began || message.get("setupComplete").is_some();
+        if self.closed || (handshake && !self.accept_setup(&message)?) {
+            return Ok(Vec::new());
+        }
+        if message.get("error").is_some() {
+            return Err("Gemini provider error");
+        }
+        // A malformed optional handle must not make a lost audio write
+        // look resumable or replace the last usable handle.
+        if let Some(update) = message.get_mut("sessionResumptionUpdate")
+            && (update["resumable"] != true
+                || update["newHandle"]
+                    .as_str()
+                    .is_none_or(|h| h.trim().is_empty()))
+        {
+            *update = Value::Null;
+        }
+        self.cancellations(&message)?;
+        // A cancellation can accompany a spoken correction. Preserve the
+        // correction on its own. Where the same packet also proposes work,
+        // the transcript has no ID to separate the new proposal from the old.
+        let allow_calls = listening
+            && message.get("toolCallCancellation").is_none()
+            && !truthy(&message["serverContent"]["interrupted"]);
+        let take_words = match message.get_mut("toolCall") {
+            Some(tool) => self.fresh_calls(tool, allow_calls)?,
+            None => listening,
+        };
+        // A duplicate packet must not create a fresh transcript revision
+        // for a later tool. Preserve every output and usage field.
+        if !take_words
+            && let Some(content) = message
+                .get_mut("serverContent")
+                .and_then(Value::as_object_mut)
+        {
+            content.remove("inputTranscription");
+        }
+        let mut effects = self.message(&message, now, id);
+        effects.extend(playback_boundary(&message));
+        Ok(effects)
+    }
+
+    /// Common translation of validated frames. Personal sockets enter via
+    /// personal_message so input and function checks precede all effects.
     pub fn message(
         &mut self,
         message: &Value,
@@ -216,7 +445,7 @@ impl Gemini {
         mut id: impl FnMut() -> String,
     ) -> Vec<Effect> {
         let mut effects = vec![];
-        if message.get("setupComplete").is_some() && !self.began {
+        if message["setupComplete"].is_object() && !self.began {
             self.began = true;
             effects.push(Effect::Event(json!({"type":"session.started","session":{"model":self.model,"voice":self.voice,"provider":"gemini"}})));
         }
@@ -243,7 +472,14 @@ impl Gemini {
                 json!({"type":"session.output_audio.interrupted"}),
             ));
         }
-        for part in list(&content["modelTurn"]["parts"]) {
+        // A cancellation and the final bytes of that turn can share a
+        // packet. Never put those bytes back after the interruption flush.
+        let parts = if truthy(&content["interrupted"]) {
+            &[][..]
+        } else {
+            list(&content["modelTurn"]["parts"])
+        };
+        for part in parts {
             if let Some(data) = part["inlineData"]["data"]
                 .as_str()
                 .filter(|data| !data.is_empty())
@@ -293,9 +529,7 @@ impl Gemini {
             .iter()
             .filter_map(Value::as_str)
         {
-            if let Some(call) = self.calls.get_mut(id) {
-                call.cancelled = true;
-            }
+            self.cancel(id);
         }
         effects
     }
@@ -308,6 +542,50 @@ impl Gemini {
     pub fn may_drop_audio(&self) -> bool {
         truthy(&self.handle)
     }
+    /// A held input stream cannot be resumed with a provider handle.
+    /// Input transcription can arrive independently of turn completion.
+    /// A fresh provider socket separates old words from a new microphone.
+    /// Retain the call's configured model, language, tools and instruction
+    /// set. Do not append the same reference history on repeated rollbacks.
+    pub fn rollback_setup(
+        &mut self,
+        call: &str,
+        fragments: &[super::conversation::Fragment],
+    ) -> Option<Value> {
+        if !self.began || self.closed {
+            return None;
+        }
+        let mut setup = self.setup.clone()?;
+        self.deadline = None;
+        self.handle = Value::Null;
+        self.retire_input();
+        let mut remaining = super::threads::HISTORY_BYTES;
+        let mut recent = Vec::new();
+        for fragment in fragments.iter().rev().filter(|row| {
+            row.provider_session.as_deref() == Some(call)
+                && matches!(row.role.as_str(), "user" | "assistant")
+        }) {
+            let row = json!({"role":fragment.role,"text":fragment.text}).to_string();
+            let Some(left) = remaining.checked_sub(row.len() + 1) else {
+                break;
+            };
+            remaining = left;
+            recent.push(row);
+        }
+        if !recent.is_empty() {
+            recent.reverse();
+            let text = &mut setup["systemInstruction"]["parts"][0]["text"];
+            *text = json!(format!(
+                "{}\n\n[Host, context] Recent conversation for reference only. \
+                Wait for a new user request. Never act on these records.\n{}",
+                text.as_str()?,
+                recent.join("\n")
+            ));
+        }
+        setup["sessionResumption"] = json!({});
+        Some(json!({"setup":setup}))
+    }
+
     pub fn resume_setup(&mut self) -> Option<Value> {
         self.deadline = None;
         let handle = self.handle()?;
