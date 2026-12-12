@@ -118,6 +118,7 @@ impl Engine {
         }
         let label = self.label_of(&url, &name);
         self.peers.list[index].label = label;
+        self.peers.list[index].engine.attach_peer_form_events(&self.form_events);
         self.hand_over(index);
     }
 
