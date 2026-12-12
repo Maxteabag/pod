@@ -394,10 +394,11 @@ impl Engine {
             && self.catching_up.remove(session)
             && self.has_chat_cursors()
             && self.selected == session
-            && self.roster.find(session).is_some_and(|row| row.unread)
+            && self.selected_chat_unread()
         {
             // A cache hit can settle with an empty delta and no row changes.
-            // The UI can now check whether the loaded end is actually visible.
+            // A verified archive may have no active row. Let the UI check
+            // whether the loaded end is actually visible in either case.
             self.changes.push(Change::Roster);
         }
         self.continue_pending_log_request(session);
