@@ -569,9 +569,11 @@ export component Pane inherits Rectangle {
             act(kind, target) => { AgentDialogs.waiting-act(root.pane.session, kind, target); }
             manage => { AgentDialogs.queue-open(root.pane.session); }
         }
-        // Pair rooms are the Host's read-only projection: no composer.
+        // A pair room stays read-only. New chat owns a separate draft
+        // while its canvas covers the room in the active pane.
         composer-box := Rectangle {
-          visible: !root.pane.pair;
+          property <bool> available: root.instant-here || !root.pane.pair;
+          visible: self.available;
           min-width: 0px;
           accessible-role: groupbox;
           accessible-id: "composer-box:" + root.pane.id;
@@ -580,7 +582,7 @@ export component Pane inherits Rectangle {
           // visible and ready to click or type into.
           property <bool> folded: Look.keyboard-focus && !composer.editor-focused && composer.draft == "" && root.pane.read-only-host == "";
           property <length> card-width: Look.measure > 0px ? Math.min(parent.width - Grid.u12, Look.measure + Grid.u16) : Math.min(parent.width - Grid.u12, Grid.u410);
-          property <length> natural: root.pane.pair ? 0px : self.folded ? Grid.u8 : Look.keyboard-focus ? (composer.preferred-height + Frame.top + Frame.bottom) : (composer.preferred-height + Grid.u5);
+          property <length> natural: !self.available ? 0px : self.folded ? Grid.u8 : Look.keyboard-focus ? (composer.preferred-height + Frame.top + Frame.bottom) : (composer.preferred-height + Grid.u5);
           // After a send it shrinks from its height then, with a spring.
           height: root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
           clip: root.boxing || self.folded;
