@@ -55,12 +55,15 @@ pub(super) struct CachedSlabs {
     head: Option<Bytes>,
     tail_offset: u64,
     tail: Option<Bytes>,
+    recent: super::seek::Recent,
     last_used: u64,
 }
 
 impl CachedSlabs {
     fn bytes_len(&self) -> usize {
-        self.head.as_ref().map_or(0, Bytes::len) + self.tail.as_ref().map_or(0, Bytes::len)
+        self.head.as_ref().map_or(0, Bytes::len)
+            + self.tail.as_ref().map_or(0, Bytes::len)
+            + self.recent.bytes()
     }
 
     fn slice(&self, first: u64, length: u64) -> Option<Bytes> {
@@ -135,7 +138,12 @@ impl MediaReadCache {
         Some(entry.clone())
     }
 
-    pub(super) fn put_meta(&mut self, hub: &Arc<Hub>, asset_id: String, mut entry: CachedAssetMeta) {
+    pub(super) fn put_meta(
+        &mut self,
+        hub: &Arc<Hub>,
+        asset_id: String,
+        mut entry: CachedAssetMeta,
+    ) {
         entry.last_used = self.next_tick();
         self.meta.insert((app_scope(hub), asset_id), entry);
         if self.meta.len() > META_CACHE_MAX_ENTRIES {
@@ -162,7 +170,13 @@ impl MediaReadCache {
         self.meta.retain(|(_, id), _| id != asset_id);
     }
 
-    pub(super) fn get_slice(&mut self, hub: &Arc<Hub>, blob: &str, first: u64, length: u64) -> Option<Bytes> {
+    pub(super) fn get_slice(
+        &mut self,
+        hub: &Arc<Hub>,
+        blob: &str,
+        first: u64,
+        length: u64,
+    ) -> Option<Bytes> {
         let key = (app_scope(hub), blob.to_owned());
         let alive = self.slabs.get(&key).is_some_and(|entry| {
             entry.hub.strong_count() > 0 && entry.hub.as_ptr() == Arc::as_ptr(hub)
@@ -205,56 +219,82 @@ impl MediaReadCache {
         if head.is_none() && tail.is_none() {
             return;
         }
+        self.update_slabs(hub, blob, total, |entry| {
+            if let Some(head_bytes) = head
+                && head_bytes.len() <= HEAD_SLAB_BYTES
+                && entry
+                    .head
+                    .as_ref()
+                    .is_none_or(|old| old.len() < head_bytes.len())
+            {
+                entry.head = Some(head_bytes);
+            }
+            if let Some((tail_offset, tail_bytes)) = tail
+                && tail_bytes.len() <= TAIL_SLAB_BYTES
+                && entry
+                    .tail
+                    .as_ref()
+                    .is_none_or(|old| old.len() < tail_bytes.len())
+            {
+                entry.tail_offset = tail_offset;
+                entry.tail = Some(tail_bytes);
+            }
+        });
+    }
+
+    pub(super) fn get_window(
+        &mut self,
+        hub: &Arc<Hub>,
+        blob: &str,
+        total: u64,
+        first: u64,
+        length: u64,
+    ) -> Option<std::collections::VecDeque<Bytes>> {
+        let tick = self.next_tick();
+        let entry = self.slabs.get_mut(&(app_scope(hub), blob.to_owned()))?;
+        if entry.hub.as_ptr() != Arc::as_ptr(hub) || entry.total != total {
+            return None;
+        }
+        let blocks = entry.recent.read(first, length)?;
+        entry.last_used = tick;
+        Some(blocks)
+    }
+
+    pub(super) fn put_window(
+        &mut self,
+        hub: &Arc<Hub>,
+        blob: String,
+        total: u64,
+        window: super::seek::Window,
+    ) {
+        self.update_slabs(hub, blob, total, |entry| entry.recent.insert(window));
+    }
+
+    fn update_slabs(
+        &mut self,
+        hub: &Arc<Hub>,
+        blob: String,
+        total: u64,
+        update: impl FnOnce(&mut CachedSlabs),
+    ) {
         let key = (app_scope(hub), blob);
         let tick = self.next_tick();
-        let mut entry = match self.slabs.remove(&key) {
-            Some(prev)
-                if prev.hub.strong_count() > 0
-                    && prev.hub.as_ptr() == Arc::as_ptr(hub)
-                    && prev.total == total =>
-            {
-                self.slab_bytes = self.slab_bytes.saturating_sub(prev.bytes_len());
-                prev
-            }
-            Some(prev) => {
-                self.slab_bytes = self.slab_bytes.saturating_sub(prev.bytes_len());
-                CachedSlabs {
-                    hub: Arc::downgrade(hub),
-                    total,
-                    head: None,
-                    tail_offset: 0,
-                    tail: None,
-                    last_used: tick,
-                }
-            }
-            None => CachedSlabs {
+        let old = self.slabs.remove(&key);
+        if let Some(prev) = &old {
+            self.slab_bytes = self.slab_bytes.saturating_sub(prev.bytes_len());
+        }
+        let mut entry = old
+            .filter(|prev| prev.hub.as_ptr() == Arc::as_ptr(hub) && prev.total == total)
+            .unwrap_or_else(|| CachedSlabs {
                 hub: Arc::downgrade(hub),
                 total,
                 head: None,
                 tail_offset: 0,
                 tail: None,
+                recent: super::seek::Recent::default(),
                 last_used: tick,
-            },
-        };
-        if let Some(head_bytes) = head
-            && head_bytes.len() <= HEAD_SLAB_BYTES
-            && entry
-                .head
-                .as_ref()
-                .is_none_or(|old| old.len() < head_bytes.len())
-        {
-            entry.head = Some(head_bytes);
-        }
-        if let Some((tail_offset, tail_bytes)) = tail
-            && tail_bytes.len() <= TAIL_SLAB_BYTES
-            && entry
-                .tail
-                .as_ref()
-                .is_none_or(|old| old.len() < tail_bytes.len())
-        {
-            entry.tail_offset = tail_offset;
-            entry.tail = Some(tail_bytes);
-        }
+            });
+        update(&mut entry);
         let added = entry.bytes_len();
         if added == 0 || added > SLAB_CACHE_MAX_BYTES {
             return;
@@ -327,4 +367,3 @@ pub(super) fn warm_published_slabs(hub: &Arc<Hub>, blob_name: String, blob: &Byt
         .unwrap_or_else(PoisonError::into_inner)
         .put_slabs(hub, blob_name, total, head, tail);
 }
-

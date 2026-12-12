@@ -42,7 +42,7 @@ const STREAM_CHANNEL_CAP: usize = 3;
 const META_CACHE_MAX_ENTRIES: usize = 256;
 /// Maximum number of blob head/tail slab entries kept in RAM.
 const SLAB_CACHE_MAX_ENTRIES: usize = 512;
-/// Byte cap for the hot head/tail media slab cache.
+/// Shared byte cap for media prefixes, suffixes and completed seek windows.
 const SLAB_CACHE_MAX_BYTES: usize = 32 * 1024 * 1024;
 /// Prefix bytes cached per hot blob, covering a video player's first 1 MiB read-ahead.
 const HEAD_SLAB_BYTES: usize = 1024 * 1024;
@@ -62,6 +62,7 @@ mod cache;
 mod faststart;
 mod port;
 mod probe;
+mod seek;
 mod serve;
 #[cfg(test)]
 mod tests;
