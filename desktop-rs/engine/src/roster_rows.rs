@@ -15,7 +15,7 @@
 //! Peers are whole engines of their own, so each Host's rows follow its own
 //! features; the merged list of all Hosts is rebuilt from theirs.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use clarp_core::json::Object;
 use clarp_core::roster::RowChange;
@@ -44,10 +44,22 @@ pub(crate) struct RosterRows {
     pub fields: bool,
     /// `agent_row` was in it, and this device may read a row.
     pub row: bool,
-    /// Rows being read; one read per row at a time.
-    in_flight: HashSet<String>,
+    /// The request number and immutable owner when the read started.
+    in_flight: HashMap<String, (u64, Option<String>)>,
+    next_request: u64,
     /// Rows to read again once their read lands: a change came meanwhile.
     again: HashSet<String>,
+}
+
+impl RosterRows {
+    fn take(&mut self, suffix: &str) -> Option<(String, Option<String>)> {
+        let (number, session) = suffix.split_once(':')?;
+        if number.parse::<u64>().ok()? != self.in_flight.get(session)?.0 {
+            return None;
+        }
+        let (_, owner) = self.in_flight.remove(session)?;
+        Some((session.to_owned(), owner))
+    }
 }
 
 /// What an `agent-roster` event asks of this desktop.
@@ -101,7 +113,18 @@ impl Engine {
 
     /// A new connection: the features are read again, and no row is on its way.
     pub(crate) fn reset_roster_rows(&mut self) {
-        self.roster_rows = RosterRows::default();
+        self.roster_rows = RosterRows {
+            next_request: self.roster_rows.next_request,
+            ..RosterRows::default()
+        };
+    }
+
+    fn row_owner(&self, session: &str) -> Option<&str> {
+        self.roster
+            .find(session)
+            .or_else(|| self.archived.find(session))
+            .map(|row| row.agent_id.as_str())
+            .filter(|id| !id.is_empty())
     }
 
     /// An `agent-roster` event.
@@ -126,6 +149,17 @@ impl Engine {
             Step::Snapshot => self.request_snapshot(),
             Step::Row(session) => self.read_row(&session),
             Step::Patch { session, fields, parent } => {
+                let conflicts = |key: &str, id: Option<&Value>| {
+                    id.is_some_and(|id| self.row_owner(key) != id.as_str())
+                };
+                if conflicts(&session, event.get("agent_id"))
+                    || parent.as_ref().is_some_and(|(maker, _)| {
+                        conflicts(maker, event.get("parent").and_then(|p| p.get("agent_id")))
+                    })
+                {
+                    self.request_snapshot();
+                    return;
+                }
                 self.patch_one(&session, &fields);
                 if let Some((maker, fields)) = parent {
                     self.patch_one(&maker, &fields);
@@ -136,7 +170,7 @@ impl Engine {
 
     /// Patches one row: in the list of agents, else among those put away.
     fn patch_one(&mut self, session: &str, fields: &Object) {
-        if self.roster_rows.in_flight.contains(session) {
+        if self.roster_rows.in_flight.contains_key(session) {
             // The row on its way may have been made before this change.
             self.roster_rows.again.insert(session.to_owned());
         }
@@ -160,20 +194,41 @@ impl Engine {
             self.request_snapshot();
             return;
         }
-        if !self.roster_rows.in_flight.insert(session.to_owned()) {
+        if self.roster_rows.in_flight.contains_key(session) {
             self.roster_rows.again.insert(session.to_owned());
             return;
         }
-        let path = format!("/agents/{}", clarp_core::endpoint::percent_encode_segment(session));
-        self.api.get(&format!("{TAG}{session}"), &path, &[]);
+        let owner = self.row_owner(session).map(str::to_owned);
+        let next = self.roster_rows.next_request.wrapping_add(1);
+        self.roster_rows.next_request = next;
+        self.roster_rows
+            .in_flight
+            .insert(session.to_owned(), (next, owner));
+        let path = format!(
+            "/agents/{}",
+            clarp_core::endpoint::percent_encode_segment(session)
+        );
+        self.api.get(&format!("{TAG}{next}:{session}"), &path, &[]);
     }
 
     /// A read row landed (`GET /agents/{session}`); true when the tag was one.
     pub(crate) fn roster_rows_json(&mut self, tag: &str, object: &Object) -> bool {
-        let Some(session) = tag.strip_prefix(TAG) else { return false };
-        let session = session.to_owned();
-        if !self.roster_rows.in_flight.remove(&session) {
+        let Some(suffix) = tag.strip_prefix(TAG) else {
+            return false;
+        };
+        let Some((session, owner)) = self.roster_rows.take(suffix) else {
             // From before a reconnect.
+            return true;
+        };
+        // Replacing an owner is a list operation. A delayed answer for a
+        // portrait or other single-row change cannot repopulate the old chat.
+        if owner.is_none()
+            || self.row_owner(&session) != owner.as_deref()
+            || object.get("session").and_then(Value::as_str) != Some(session.as_str())
+            || object.get("agent_id").and_then(Value::as_str) != owner.as_deref()
+        {
+            self.roster_rows.again.remove(&session);
+            self.request_snapshot();
             return true;
         }
         let mut change = self.mutate_roster(|r| r.replace_row(object));
@@ -185,9 +240,7 @@ impl Engine {
         }
         match change {
             RowChange::Applied => {
-                if object.get("session").and_then(Value::as_str) == Some(session.as_str()) {
-                    self.merge_chat_cursor(object);
-                }
+                self.merge_chat_cursor(object);
                 self.row_changed(&session, true);
             }
             // An agent this desktop never heard of, or one put away or taken
@@ -204,11 +257,13 @@ impl Engine {
     /// lost (404), a device refused rows (403) or any other failure: the
     /// whole list tells.
     pub(crate) fn roster_rows_failure(&mut self, tag: &str, status: u16) -> bool {
-        let Some(session) = tag.strip_prefix(TAG) else { return false };
-        if !self.roster_rows.in_flight.remove(session) {
+        let Some(suffix) = tag.strip_prefix(TAG) else {
+            return false;
+        };
+        let Some((session, _)) = self.roster_rows.take(suffix) else {
             return true;
-        }
-        self.roster_rows.again.remove(session);
+        };
+        self.roster_rows.again.remove(&session);
         if status == 403 {
             // A limited device reads the snapshot (docs/protocol.md).
             self.roster_rows.row = false;
