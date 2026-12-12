@@ -2,11 +2,12 @@
 //! is queued and a scroll across rows of different heights.
 
 use slint::platform::Key;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::{Stage, check, run_stages, shot};
-use crate::{App, AppWindow, ArtifactPanelBridge, artifact_panel, headless};
+use crate::{App, AppWindow, ArtifactPanelBridge, artifact_panel, headless, perf};
 
 fn show(app: &App, window: &AppWindow, source: &str) {
     let blocks = crate::view::coalesce_plain_prose(
@@ -145,6 +146,139 @@ fn destination(out: &str, index: i32, line: usize, step: i32) -> Stage {
                 }
             }
             true
+        }),
+    )
+}
+
+/// Both clicks happen before the event loop can finish either handoff. The
+/// opener log is the completion signal, independent of worker order or speed.
+fn external_copies(host: bool) -> Stage {
+    let mut requested = false;
+    let mut pending: Option<(String, SharedString, SharedString)> = None;
+    let case = if host { "Findings.md" } else { "json.json" };
+    (
+        if host {
+            "open report and edit"
+        } else {
+            "open code and edit"
+        },
+        Box::new(move |app, window, _| {
+            let Some(log) = std::env::var_os("CLARP_TEST_OPEN_URL").filter(|p| !p.is_empty())
+            else {
+                check(false, "reader external opens require the fake opener");
+                return true;
+            };
+            let recorded = || std::fs::read_to_string(&log).unwrap_or_default();
+            let b = window.global::<ArtifactPanelBridge>();
+            if let Some((before, source, draft)) = &pending {
+                let log = recorded();
+                let Some(added) = log.strip_prefix(before.as_str()) else {
+                    check(false, "the fake opener log was replaced");
+                    return true;
+                };
+                let lines: Vec<_> = added.lines().collect();
+                if lines.len() < 2 {
+                    return false;
+                }
+                let folder = clarp_core::media::cache_dir()
+                    .unwrap_or_else(std::env::temp_dir)
+                    .join("artifacts");
+                let files: Vec<_> = lines
+                    .iter()
+                    .filter_map(|line| {
+                        let path = Path::new(line.strip_prefix("file://")?);
+                        if !path.starts_with(&folder) || path.file_name()?.to_str()? != case {
+                            return None;
+                        }
+                        std::fs::read(path).ok()
+                    })
+                    .collect();
+                check(
+                    lines.len() == 2
+                        && lines[0] != lines[1]
+                        && files.len() == 2
+                        && files
+                            .iter()
+                            .any(|bytes| bytes.as_slice() == source.as_bytes())
+                        && files
+                            .iter()
+                            .any(|bytes| bytes.as_slice() == draft.as_bytes()),
+                    &format!("{case} opened both exact click snapshots at distinct cache paths"),
+                );
+                check(
+                    b.get_export_text() == "later typing",
+                    "completion leaves the editor alone",
+                );
+                artifact_panel::close(app, window);
+                return true;
+            }
+            if host {
+                if !requested {
+                    app.engine.borrow_mut().load_artifacts_library();
+                    requested = true;
+                    return false;
+                }
+                if app.engine.borrow().artifact_row("doc1").is_none() {
+                    return false;
+                }
+                crate::updates_view::open_report(app, window, "doc1");
+            } else {
+                let block = crate::MessageBlock {
+                    kind: "code".into(),
+                    language: "json".into(),
+                    text: format!("{}[1]", " ".repeat(2 << 20)).into(),
+                    ..Default::default()
+                };
+                artifact_panel::show_block(
+                    app,
+                    window,
+                    block,
+                    Default::default(),
+                    ModelRc::default(),
+                );
+            }
+            let before = recorded();
+            let toast = b.get_save_toast();
+            let click = |edit: bool| {
+                let text = b.get_export_text();
+                let start = Instant::now();
+                let cpu = perf::thread_cpu();
+                if edit {
+                    b.invoke_export_action("external".into());
+                } else {
+                    b.invoke_open_external();
+                }
+                let cpu = perf::thread_cpu().saturating_sub(cpu);
+                println!(
+                    "perf reader external_copy case={case} edit={edit} bytes={} dispatch_ms={:.3} cpu_ms={:.3}",
+                    text.len(),
+                    perf::ms(start.elapsed()),
+                    perf::ms(cpu),
+                );
+                text
+            };
+            let source = click(false);
+            b.invoke_toggle_edit();
+            // Clearing the draft must not fall back to the original or a URL.
+            b.set_edit_text(SharedString::new());
+            b.invoke_edit_changed(SharedString::new());
+            b.invoke_open_external();
+            let edit: SharedString = format!("{}[2]", " ".repeat(2 << 20)).into();
+            b.set_edit_text(edit.clone());
+            b.invoke_edit_changed(edit.clone());
+            let draft = click(true);
+            check(
+                !source.is_empty() && source != draft && draft == edit,
+                "two different snapshots",
+            );
+            b.set_edit_text("later typing".into());
+            b.invoke_edit_changed("later typing".into());
+            check(
+                recorded() == before && b.get_save_toast() == toast,
+                "no synchronous open or success toast",
+            );
+            pending = Some((before, source, draft));
+            false
         }),
     )
 }
@@ -363,6 +497,8 @@ pub(super) fn run(out: String) {
                 true
             }),
         ),
+        external_copies(false),
+        external_copies(true),
     ];
     run_stages(stages);
 }

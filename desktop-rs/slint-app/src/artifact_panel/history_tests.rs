@@ -77,7 +77,7 @@ fn same_id_and_address_do_not_transfer_a_hosts_history_or_local_edits() {
     assert!(owner("").key("shared", &document("unbound")).is_none());
 }
 
-fn engine() -> Engine {
+pub(super) fn engine() -> Engine {
     Engine::new(
         Config {
             base_url: "https://same.invalid".into(),
@@ -321,22 +321,23 @@ fn previous_pages_and_unavailable_forms_never_become_files_or_open_the_live_page
         }
     );
     // The organization viewer explicitly supplies no Host identifier.
-    let local = ExternalOpenInput {
-        mode: "report",
-        title: "Notes",
+    let copy = super::external::DisplayedCopy {
+        mode: "report".into(),
+        title: "Notes".into(),
         is_html: true,
-        content: raw,
-        canvas_key: "standalone",
+        content: raw.into(),
         ..Default::default()
     };
     assert_eq!(
-        resolve_external_open_action(&local),
-        ExternalOpenAction::MaterializeAndOpen {
-            artifact_id: "panel-standalone".into(),
-            file_name: "Notes.html".into(),
-            content: raw.into()
-        }
+        resolve_external_open_action(&ExternalOpenInput {
+            mode: &copy.mode,
+            is_html: copy.is_html,
+            content: &copy.content,
+            ..Default::default()
+        }),
+        ExternalOpenAction::MaterializeAndOpen,
     );
+    assert_eq!(copy.name(super::external::CopySource::Local), "Notes.html");
 }
 
 #[test]
