@@ -156,6 +156,25 @@ fn decision(id: &str, owner: &str) {
     );
 }
 
+fn place_question(app: &crate::App, owner: &str, id: &str) {
+    send(
+        "/__control/artifacts",
+        json!({"session":"mike","artifacts":[{
+            "artifact_id":id, "type":"decision", "status":"ready", "title":"Confirm",
+            "session":"mike","agent_id":owner,"updated_at":1000,"created_at":999,
+            "decision":{"decision_id":id,"revision":1,"question":"Continue?",
+                "status":"pending","response_type":"approval"}
+        }]}),
+    );
+    app.engine.borrow_mut().load_updates();
+}
+
+fn question_on(window: &crate::AppWindow, message: &str, card: &str) -> bool {
+    super::rows(window)
+        .iter()
+        .any(|row| row.id == message && row.artifacts.iter().any(|item| item.id == card))
+}
+
 fn largest(out: &str, compact: bool) -> Stage {
     let folder = out.to_owned();
     let name = if compact {
@@ -742,6 +761,133 @@ pub(super) fn unread_check(out: String) {
             check(
                 window.get_explorer_compact() && posts("/chat-read").len() == 2,
                 "Ctrl+J at 180% opens the same chat without an extra receipt",
+            );
+            send(
+                "/__control/turns",
+                json!({"session":"mike","turns":[
+                    {"id":"former-reply","role":"assistant","text":"Original reply"}
+                ]}),
+            );
+            place_question(app, "other", "original-question");
+            true
+        }),
+    ));
+    stages.push((
+        "original question displayed",
+        Box::new(|app, window, _| {
+            if !question_on(window, "former-reply", "original-question") {
+                return false;
+            }
+            check(true, "the original question is attached to its own reply");
+            app.engine.borrow_mut().select("rachel");
+            crate::pump_now(&app_now());
+            true
+        }),
+    ));
+    stages.push((
+        "another agent reuses a hidden name",
+        Box::new(|app, _, _| {
+            if app.engine.borrow().selected_session() != "rachel" {
+                return false;
+            }
+            send("/__control/hold-roster", json!({"hold":true}));
+            send(
+                "/__control/agent",
+                json!({"session":"mike","set":{
+                    "agent_id":"last-owner","conversation_id":"later-chat",
+                    "chat_cursor":{"latest":0,"read_through":0}
+                }}),
+            );
+            send(
+                "/__control/turns",
+                json!({"session":"mike","turns":[
+                    {"id":"later-reply","role":"assistant","text":"A different chat"}
+                ]}),
+            );
+            send(
+                "/__control/preview",
+                json!({"session":"mike","fields":{
+                    "conversation_id":"later-chat","head_revision":1,"last_message_id":"later-reply"
+                }}),
+            );
+            // A second, valid preview on the same stream is the barrier.
+            send(
+                "/__control/preview",
+                json!({"session":"rachel","fields":{
+                    "status_text":"Preview received","latest_state_ts":1900000000000_i64
+                }}),
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "preview before list",
+        Box::new(|app, _, _| {
+            {
+                let engine = app.engine.borrow();
+                if !engine
+                    .roster()
+                    .find("rachel")
+                    .is_some_and(|a| a.status_text == "Preview received")
+                {
+                    return false;
+                }
+                check(
+                    engine.roster().find("mike").is_some_and(|a| {
+                        a.agent_id == "other" && a.conversation_id != "later-chat"
+                    }),
+                    "the replacement preview could not rename the original conversation",
+                );
+            }
+            app.engine.borrow_mut().select("mike");
+            app.engine.borrow_mut().refresh_session("mike");
+            crate::pump_now(&app_now());
+            true
+        }),
+    ));
+    stages.push((
+        "log before list",
+        Box::new(|app,window,_| {
+            let rows=super::rows(window);
+            if !rows.iter().any(|r|r.id=="later-reply") {
+                return false;
+            }
+            check(
+                app.engine.borrow().transcript_identity("mike").is_none()
+                    && !rows.iter().any(|r|r.artifacts.iter().any(|a|a.id=="original-question")),
+                "the visible replacement reply has no original decision even before the list catches up",
+            );
+            crate::chat_menu::open(app,window,&app.active_id());
+            check(!window.global::<crate::ChatMenu>().get_snooze_target().is_empty(),
+                "the pane menu is bound before the list changes");
+            send("/__control/hold-roster",json!({}));
+            true
+        }),
+    ));
+    stages.push((
+        "pane menu after handoff",
+        Box::new(|app,window,_| {
+            if !app.engine.borrow().transcript_identity("mike")
+                .is_some_and(|(_,a,c)|a=="last-owner" && c=="later-chat") {
+                return false;
+            }
+            crate::chat_menu::pick(app,window,"snooze","hour");
+            check(!crate::triage::is_snoozed(&app.engine.borrow(),"mike")
+                && !question_on(window,"later-reply","original-question"),
+                "the old pane menu cannot snooze the new owner or restore its predecessor's question");
+            place_question(app,"last-owner","new-question");
+            true
+        }),
+    ));
+    stages.push((
+        "current question on current log",
+        Box::new(|_, window, _| {
+            if !question_on(window, "later-reply", "new-question") {
+                return false;
+            }
+            check(
+                !question_on(window, "later-reply", "original-question"),
+                "only the new agent's question appears on its displayed reply",
             );
             true
         }),
