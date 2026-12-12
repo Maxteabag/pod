@@ -21,6 +21,7 @@ export component NativeButton inherits Rectangle {
         : touch.has-hover ? Palette.hover : Palette.control;
     accessible-role: button;
     accessible-label: root.text;
+    accessible-id: "native-control:" + root.text;
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     label := Text {

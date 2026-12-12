@@ -1311,11 +1311,61 @@ def big_report():
     return html + "<!--" + "p" * max(0, 1_158_099 - len(html) - 7) + "-->"
 
 
+native_ui = {"org_connected": True, "enabled": False}
+
+
+def native_spec(revision):
+    return {
+        "header": {"title": "Service health", "subtitle": "Production · last hour",
+                   "badge": "Live", "badge_tone": "good"},
+        "blocks": [
+            {"type": "stats", "columns": 3, "items": [
+                {"label": "Requests", "value": 8100 + revision, "delta": "+4.2%", "tone": "good"},
+                {"label": "P95 latency", "value": "84 ms", "delta": "−7 ms", "tone": "accent"},
+                {"label": "Errors", "value": 2, "delta": "0.02%", "tone": "warn"}]},
+            {"type": "tabs", "id": "mode", "items": [
+                {"id": "stats", "title": "Trends", "blocks": [
+                    {"type": "split", "items": [
+                        {"title": "TRAFFIC", "blocks": [
+                            {"type": "chart", "style": "line", "title": "Requests / min", "items": [
+                                {"label": f"{i*5}m", "value": v}
+                                for i, v in enumerate([44, 28, 54, 61, 42, 65, 70, 56, 71, 83, 78])]},
+                            {"type": "progress", "items": [{"label": "Capacity", "value": 68}]}]},
+                        {"title": "REGION", "blocks": [
+                            {"type": "kv", "items": [{"label": "Oslo", "value": "61 ms"},
+                                                     {"label": "Bergen", "value": "72 ms"}]},
+                            {"type": "timeline", "items": [
+                                {"title": "Release live", "subtitle": "09:45 UTC", "tone": "good"},
+                                {"title": "Canary", "subtitle": "09:22 UTC"}]}]}]},
+                    {"type": "markdown", "body": "**Healthy** · No open incidents."}]},
+                {"id": "hosts", "title": "Nodes", "blocks": [
+                    {"type": "collapsible", "id": "detail", "title": "Node details", "blocks": [
+                        {"type": "table", "id": "nodes", "headers": ["Zone", "Load"], "dense": True,
+                         "sortable": True, "filterable": True, "rows": [["West", 10], ["West", 2], ["East", 3]]},
+                        {"type": "buttons", "items": [{"label": "Probe node", "style": "primary",
+                            "action": {"type": "action", "id": "probe", "payload": {"node": 2}}}]},
+                        {"type": "diff", "body": "-timeout = 5\n+timeout = 10"},
+                        {"type": "code", "body": "node_status(2)"}]}]}]}]}
+
+
+def native_item(session, revision):
+    bound = native_spec(revision)
+    payload = {"schema": "pod_ui_v1", "revision": revision, "has_command": True,
+               "has_action_command": True, "desktop_layout": bound,
+               "spec": {"blocks": [{"body": "Mobile only"}]},
+               "definition": {"spec": {"blocks": [{"body": "Unbound {{secret}}"}]}}}
+    return {"artifact_id": "native-health", "session": session, "type": "native_ui",
+            "title": "Node watch", "status": "ready", **payload, "payload": payload}
+
+
 def artifact_fixtures(kind, session, now_ms):
     """Realistic artifacts of one type, as the Host's flat-v1 list returns
     them: long titles, failed and expired states, missing parts."""
     s = session
     day = 86_400_000
+    if kind == "native_ui":
+        native_ui["enabled"] = True
+        return [native_item(s, 1)]
     if kind == "countdown":
         return [
             {"artifact_id": "cd-launch", "type": "countdown", "status": "active", "session": s,
@@ -1919,6 +1969,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"provider": "elevenlabs", "fallback": "none"})
         if url.path == "/intentions":
             return self.reply(200, {"items": [], "uncaptured_activity": [], "updated_at": 1})
+        if url.path == "/artifact-types":
+            return self.reply(200, {"artifact_types": [], "org_connected": native_ui["org_connected"]})
+        if native_ui["enabled"] and url.path in ("/dashboards", "/dashboards/health"):
+            dashboard = {"id": "health", "kind": "native", "title": "Service health", "has_action_command": True}
+            if url.path == "/dashboards":
+                return self.reply(200, {"dashboards": [dashboard]})
+            return self.reply(200, {**dashboard, "spec": native_spec(1)})
         if url.path == "/dashboards":
             return self.reply(200, {"dir": "/tmp/dashboards", "dashboards": []})
         if url.path == "/voices":
@@ -2936,6 +2993,14 @@ class Handler(BaseHTTPRequestHandler):
                 ids = gone + [a.get("artifact_id", "") for a in artifacts]
             announce(ids, body.get("session", ""))
             return self.reply(200, {"ok": True})
+        if url.path == "/__control/native-ui":
+            with state_lock:
+                native_ui["org_connected"] = body.get("org_connected", True)
+                found = next(a for a in artifacts if a["artifact_id"] == "native-health")
+                found.update(native_item(found["session"], body["revision"]))
+                found["updated_at"] += 1
+            broadcast({"type": body["event"], "artifact_id": "native-health"})
+            return self.reply(200, {"ok": True})
         if url.path == "/__control/canonical-summary":
             # Test control: the artifacts become the canonical summary-v1
             # snapshot's rows (tests/fixtures/summary-v1, Host dfc489bb), as
@@ -3118,6 +3183,19 @@ class Handler(BaseHTTPRequestHandler):
             send_while_working["value"] = value
             broadcast({"type": "send-settings-updated", "while_busy": value})
             return self.reply(200, {"while_busy": value})
+        if url.path == "/artifacts/native-health/action":
+            return self.reply(200, {"ok": True, "message": "Probe sent"})
+        if url.path == "/dashboards/health/action":
+            return self.reply(200, {"ok": True, "message": "Dashboard probe sent", "refresh": False})
+        if url.path == "/artifacts/native-health/refresh":
+            with state_lock:
+                found = next(a for a in artifacts if a["artifact_id"] == "native-health")
+                found.update(native_item(found["session"], found["revision"] + 1))
+                return self.reply(200, {"artifact": found})
+        if url.path == "/artifacts/native-health/promote-type":
+            return self.reply(200, {"type_id": body["type_id"], "spec": {"schema": "pod_ui_v1"}})
+        if url.path == "/artifact-types/node-watch/share":
+            return self.reply(200, {"ok": True})
         if url.path.startswith("/artifacts/") and url.path.endswith("/events"):
             failure = failures.get(url.path)
             if failure and failure[1] > 0:

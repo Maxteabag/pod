@@ -20,6 +20,7 @@ mod profile_checks;
 mod scroll_checks;
 // ---- artifacts in the chat
 mod artifact_checks;
+mod native_ui_checks;
 // ---- artifacts from the keyboard alone
 mod artifact_key_checks;
 // ---- the error banner
@@ -621,6 +622,7 @@ pub fn start_check(name: &str, out: String) {
         "extras" => profile_checks::extras_check(out),
         "backend-row" => profile_checks::backend_row_check(out),
         "profile-keys" => profile_checks::profile_keys_check(out),
+        "native-ui" => native_ui_checks::run(out),
         "artifacts" => {
             row_overlap_checks::watch();
             artifact_checks::artifacts_check(out)

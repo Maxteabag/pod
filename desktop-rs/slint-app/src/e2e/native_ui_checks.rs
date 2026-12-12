@@ -1,0 +1,366 @@
+//! `--check native-ui` uses a fake Host and the production Slint window.
+//! Click actual controls, type and navigate by key, then check the wire.
+use i_slint_backend_testing::{ElementHandle, ElementQuery};
+use serde_json::json;
+use slint::{ComponentHandle, Model, ModelRc, platform::Key};
+use std::time::Duration;
+
+use super::{Stage, check, control, headless, posts, rows, run_stages, shot};
+use crate::{
+    ArtifactBridge, ArtifactPanelBridge, DashBand, DashBlockView, DashboardsBridge, NativeBridge,
+};
+
+const ACTION: &str = "/artifacts/native-health/action";
+const REFRESH: &str = "/artifacts/native-health/refresh";
+const PROMOTE: &str = "/artifacts/native-health/promote-type";
+const SHARE: &str = "/artifact-types/node-watch/share";
+
+fn element(id: &str) -> Option<ElementHandle> {
+    let id = id.to_string();
+    ElementQuery::from_root(&crate::window()?)
+        .match_predicate(move |e| {
+            e.accessible_id().is_some_and(|v| v == id.as_str())
+                && e.size().width > 0.0
+                && e.size().height > 0.0
+        })
+        .find_first()
+}
+
+fn click(id: &str) -> bool {
+    let Some(e) = element(id) else { return false };
+    let (p, size) = (e.absolute_position(), e.size());
+    headless::click(p.x + size.width / 2., p.y + size.height / 2.);
+    true
+}
+
+fn button(label: &'static str) -> Stage {
+    (
+        label,
+        Box::new(move |_, _, elapsed| {
+            elapsed >= Duration::from_millis(180) && click(&format!("native-control:{label}"))
+        }),
+    )
+}
+
+fn block(bands: ModelRc<DashBand>, kind: &str) -> Option<DashBlockView> {
+    for band in bands.iter() {
+        for lane in band.lanes.iter() {
+            if let Some(b) = lane.blocks.iter().find(|b| b.kind == kind) {
+                return Some(b);
+            }
+        }
+    }
+    None
+}
+
+fn push(revision: u64, event: &'static str) -> Stage {
+    (
+        event,
+        Box::new(move |_, _, _| {
+            check(
+                control(
+                    "/__control/native-ui",
+                    &json!({"revision":revision,"event":event}),
+                )
+                .is_ok(),
+                event,
+            );
+            true
+        }),
+    )
+}
+
+fn preserved(revision: u64) -> Stage {
+    (
+        "live canvas",
+        Box::new(move |_, window, _| {
+            let ui = window.global::<NativeBridge>();
+            if ui.get_loading() || ui.get_revision() != format!("Revision {revision}").as_str() {
+                return false;
+            }
+            let Some(table) = block(ui.get_bands(), "table") else {
+                return false;
+            };
+            check(
+                table.filter == "west"
+                    && table.table_rows.row_count() == 2
+                    && table.sort_column == 1
+                    && table.selected_row == 1
+                    && table
+                        .table_rows
+                        .row_data(0)
+                        .unwrap()
+                        .cells
+                        .row_data(1)
+                        .unwrap()
+                        == "2",
+                &format!(
+                    "Revision {revision} retains the active tab, disclosure, filter, numeric sort and selected row"
+                ),
+            );
+            true
+        }),
+    )
+}
+
+pub(super) fn run(out: String) {
+    let (chat, canvas, table, share, dashboard) =
+        (out.clone(), out.clone(), out.clone(), out.clone(), out);
+    let stages: Vec<Stage> = vec![
+        (
+            "fixture",
+            Box::new(|app, _, _| {
+                if app.engine.borrow().connection_state() != "live" {
+                    return false;
+                }
+                check(
+                    control(
+                        "/__control/artifact-chat",
+                        &json!({"session":"native-lab","types":["native_ui"]}),
+                    )
+                    .is_ok(),
+                    "fake Host seeded the chat",
+                );
+                true
+            }),
+        ),
+        (
+            "chat",
+            Box::new(|app, _, _| {
+                if app.engine.borrow().roster().find("native-lab").is_none() {
+                    return false;
+                }
+                app.engine.borrow_mut().select("native-lab");
+                crate::pump();
+                true
+            }),
+        ),
+        (
+            "inline",
+            Box::new(move |_, window, elapsed| {
+                if elapsed < Duration::from_millis(500) {
+                    return false;
+                }
+                let Some(card) = rows(window)
+                    .iter()
+                    .find_map(|r| r.artifacts.iter().find(|a| a.kind == "native_ui"))
+                else {
+                    return false;
+                };
+                check(
+                    card.action == "Open canvas"
+                        && !card.browser
+                        && card.native_metrics.row_count() == 3
+                        && card.native_metrics.row_data(0).unwrap().value == "8101",
+                    "bound desktop layout is previewed inline as native metrics",
+                );
+                shot(&chat, "native-chat");
+                window.global::<ArtifactBridge>().invoke_open(card.id);
+                true
+            }),
+        ),
+        (
+            "panel",
+            Box::new(|_, w, elapsed| {
+                let panel = w.global::<ArtifactPanelBridge>();
+                let ui = w.global::<NativeBridge>();
+                if elapsed < Duration::from_millis(500)
+                    || ui.get_loading()
+                    || ui.get_bands().row_count() == 0
+                {
+                    return false;
+                }
+                check(
+                    panel.get_open()
+                        && panel.get_mode() == "native_ui"
+                        && !panel.get_browser()
+                        && !panel.get_webview_active()
+                        && !panel.get_can_open_external(),
+                    "native panel owns the canvas without a web view",
+                );
+                check(
+                    ui.get_title() == "Service health"
+                        && block(ui.get_bands(), "chart").is_some_and(|b| !b.plot.is_empty()),
+                    "bound chart and header rendered",
+                );
+                check(
+                    ui.get_shareable().is_empty()
+                        && element("native-control:Share with Org").is_none(),
+                    "no share before saving a type",
+                );
+                check(
+                    posts(ACTION).is_empty()
+                        && posts(REFRESH).is_empty()
+                        && posts(PROMOTE).is_empty()
+                        && posts(SHARE).is_empty(),
+                    "preview and open do not execute any commands",
+                );
+                panel.set_fullscreen(true);
+                panel.invoke_fullscreen_changed(true);
+                true
+            }),
+        ),
+        (
+            "wide",
+            Box::new(move |_, w, elapsed| {
+                if elapsed < Duration::from_millis(400) {
+                    return false;
+                }
+                check(
+                    w.global::<NativeBridge>()
+                        .get_bands()
+                        .iter()
+                        .any(|b| b.lanes.row_count() == 2),
+                    "wide canvas shows independent columns",
+                );
+                shot(&canvas, "native-canvas");
+                true
+            }),
+        ),
+        button("Nodes"),
+        button("▸   Node details"),
+        (
+            "filter focus",
+            Box::new(|_, _, _| click("native-filter:id:5:nodes")),
+        ),
+        (
+            "keyboard filter",
+            Box::new(|_, w, _| {
+                headless::type_text("west");
+                let ui = w.global::<NativeBridge>();
+                check(
+                    block(ui.get_bands(), "table")
+                        .is_some_and(|b| b.filter == "west" && b.table_rows.row_count() == 2),
+                    "real keystrokes filter rows without invoking chat shortcuts",
+                );
+                headless::press(Key::Return);
+                true
+            }),
+        ),
+        (
+            "keyboard sort",
+            Box::new(|_, _, _| {
+                headless::press(Key::RightArrow);
+                headless::press(Key::Return);
+                true
+            }),
+        ),
+        preserved(1),
+        push(2, "artifact_updated"),
+        preserved(2),
+        push(3, "artifact-updated"),
+        preserved(3),
+        (
+            "interactive",
+            Box::new(move |_, _, _| {
+                check(
+                    posts(ACTION).is_empty(),
+                    "filter, sort and live updates never invoke an action",
+                );
+                shot(&table, "native-table");
+                true
+            }),
+        ),
+        button("Probe node"),
+        (
+            "action receipt",
+            Box::new(|_, w, _| {
+                if w.global::<NativeBridge>().get_message() != "Probe sent" {
+                    return false;
+                }
+                let requests = posts(ACTION);
+                check(
+                    requests.len() == 1
+                        && requests[0]["body"] == json!({"action":"probe","payload":{"node":2}}),
+                    "one action carries its original typed payload",
+                );
+                true
+            }),
+        ),
+        button("Refresh"),
+        preserved(4),
+        button("Save as Type"),
+        ("focus type ID", Box::new(|_, _, _| click("native-type-id"))),
+        (
+            "enter type ID",
+            Box::new(|_, _, _| {
+                headless::type_text("node-watch");
+                true
+            }),
+        ),
+        button("Save type"),
+        (
+            "type receipt",
+            Box::new(move |_, w, _| {
+                if w.global::<NativeBridge>().get_shareable() != "node-watch" {
+                    return false;
+                }
+                let saves = posts(PROMOTE);
+                check(
+                    saves.len() == 1
+                        && saves[0]["body"] == json!({"type_id":"node-watch","name":"Node watch"}),
+                    "promotion sends ID and name only",
+                );
+                check(
+                    posts(REFRESH).len() == 1 && posts(REFRESH)[0]["body"] == json!({}),
+                    "one explicit refresh",
+                );
+                shot(&share, "native-saved");
+                true
+            }),
+        ),
+        button("Share with Org"),
+        (
+            "share receipt",
+            Box::new(|app, w, _| {
+                if w.global::<NativeBridge>().get_message() != "Shared with Org" {
+                    return false;
+                }
+                check(
+                    posts(SHARE).len() == 1 && posts(SHARE)[0]["body"] == json!({}),
+                    "only the saved type, via the Host",
+                );
+                w.global::<ArtifactPanelBridge>().invoke_close();
+                check(
+                    app.engine.borrow().native_canvas().is_none(),
+                    "closing releases the live canvas",
+                );
+                crate::dashboards_view::open(app, w);
+                true
+            }),
+        ),
+        (
+            "dashboard",
+            Box::new(move |_, w, elapsed| {
+                let bridge = w.global::<DashboardsBridge>();
+                if elapsed < Duration::from_millis(500) || bridge.get_blocks().row_count() == 0 {
+                    return false;
+                }
+                check(
+                    bridge.get_active_title() == "Service health"
+                        && block(bridge.get_blocks(), "chart").is_some(),
+                    "same layout on native dashboards, independent of the artifact tab",
+                );
+                shot(&dashboard, "native-dashboard");
+                true
+            }),
+        ),
+        button("Nodes"),
+        button("▸   Node details"),
+        button("Probe node"),
+        (
+            "dashboard action",
+            Box::new(|_, w, _| {
+                if w.global::<DashboardsBridge>().get_toast() != "Dashboard probe sent" {
+                    return false;
+                }
+                check(
+                    posts("/dashboards/health/action").len() == 1 && posts(ACTION).len() == 1,
+                    "dashboard and artifact actions use separate routes",
+                );
+                true
+            }),
+        ),
+    ];
+    run_stages(stages);
+}
