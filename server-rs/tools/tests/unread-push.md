@@ -49,12 +49,16 @@ Use the desktop's headless check runner with a debug build that has the
   End triggers a guarded read. The fixture refuses the first attempt and
   checks the retry. The test also exercises local snooze, a replaced agent,
   Ctrl+J and Ctrl+K, a 180-pixel sidebar, and compact mode at 180% label size.
+  With the agent list held back, it opens a replacement transcript and
+  checks the visible reply for a question belonging to the previous agent.
+  After the list catches up, the old menu must leave the new chat awake.
 - `unread-peers` installs two Hosts with identical chat names. It uses real
   shortcut events to select each Host, ignores a decision naming the wrong
   owner, and checks that a new agent cannot inherit an earlier local snooze.
   It also loads an older result while a new reply is unread, uses End to
   read the reply on its own Host and opens an archived peer notification
-  without opening the archive list first.
+  without opening the archive list first. The archived question must
+  appear under its own reply on the peer.
 
 ## Focused concurrency checks
 
@@ -99,6 +103,7 @@ bash server-rs/tools/tests/run-unread-android "$host" "$image" "$apk" "$sdk" "$s
 
 - `all` inspects the accessibility tree in six languages, sets the system text scale to 1.8, toggles dark mode and uses Ctrl+Tab and real swipes. It checks an injected 503, scrolling, muted rows, replayed alerts, foreground suppression and a remote read.
 - `cold` opens the actual notification shade, stops the background process, presses Mark Read and requires exactly one guarded request. The Wear action is inspected on the phone.
+- `roster` reuses chat names with the agent list, a portrait lookup and a hidden transcript arriving out of order. The bridge holds real HTTP responses and controls SSE ordering while preserving viewport negotiation. It withholds lifecycle events, replays a counted Host notification and sends preview patches as barriers. The app must keep the replacement after a late 404, recover an unread badge after a stale snapshot, and keep the replacement’s own transcript preview. The runner saves three screenshots and their accessibility labels and requires zero automatic reads.
 - `joined` accepts five more positional arguments. Supply the desktop test binary, portable mobile peer, its Linux runtime library directory, the Worker test snapshot with dependencies, and the Node executable. All inputs are mounted read-only. The desktop engine, phone core and Android app see the same Host. A scripted sender holds the synthetic Android transport registration. The runner compares each signed HTTP/2 frame against the Host's FCM data and injects the FCM data through the APK's debug receiver. It takes Android offline during a desktop read, restarts it before providing a silent push, delays a reply until after a read, then reuses the session with a new agent. Require `signed-mobile`, `joined-complete` and exit zero.
 
 The Android checks retain the accessibility labels and screenshots in the new output directory. All names and messages are synthetic. The FCM delivery service and Apple notification center stay outside this test.
