@@ -2,6 +2,9 @@
 import concurrent.futures
 import contextlib
 import json
+from pathlib import Path
+import secrets
+import threading
 import random
 import re
 import selectors
@@ -120,3 +123,104 @@ def paired_engine(binary, host, relay, target, keys):
         assert_cursor(silent, 2, 2)
         emit("paired-desktop", snapshot=1, after_open=0, scrolled_up=1, at_bottom=0,
              alerts=sum(e["type"] == "user-notification" for e in events))
+
+
+def exercise_coordination(host, stream, relay, phone, root, sender):
+    """A held, scripted tool lets a real running turn say tell-user exactly once."""
+    session = host.request("/agents", {"name": "Willow", "backend": "claude"})["session"]
+    receipt = root / "work" / "turn-ready"
+    release = root / "work" / "release"
+    host.request("/send", {"session": session, "client_msg_id": "coordination", "text": "fixture",
+                           "sender": sender, "origin": "agent"})
+    deadline = time.monotonic() + 40
+    try:
+        while not receipt.exists():
+            require(time.monotonic() < deadline, "stand-in did not start")
+            time.sleep(.04)
+        require(not host.row(session).get("chat_cursor"), "working state created unread")
+        headers = {"X-Clarp-Turn": receipt.read_text()}
+        message = {"session": session, "note_id": "status", "text": "Fixture available"}
+        first = host.request("/agent-notes", message, headers=headers)
+        require(first["created"] and first["notified"], "first tell-user was not delivered")
+        again = host.request("/agent-notes", message, headers=headers)
+        require(not again["created"] and not again["notified"], "tell-user duplicate")
+        event = stream.wait(lambda e: e.get("source_message_id") == first["message_id"]
+                            and e["type"] == "user-notification", "tell-user")
+        assert_cursor(event, 1, 0)
+        payload = relay.accepted_for(phone, "notification_id", event["notification_id"])
+        check(payload["event"], "update", "note event")
+        assert_cursor(payload, 1, 0)
+    finally:
+        release.touch()
+    stream.wait(lambda e: e.get("session") == session and e.get("type") == "agent-state"
+                and e.get("kind") == "done", "end of coordination")
+    # The read is queued on the same fleet thread as notices. A second
+    # completion would advance the counter independently of delivery.
+    assert_cursor(host.mark(session), 1, 1)
+    check(sum(e.get("session") == session and e["type"] == "user-notification"
+              for e in stream.events), 1, "coordination completion generated an alert")
+    emit("coordination", explicit_notes=1, implicit_alerts=0, duplicate_note_notifications=0)
+
+
+def two_hosts(binary):
+    """Two authenticated instances may share a session and a physical phone."""
+    from unread_push_loopback import Relay, grant, launch
+    with contextlib.ExitStack() as cleanup:
+        homes = []
+        for i in range(2):
+            root = Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
+            relay = cleanup.enter_context(Relay())
+            worker = threading.Thread(target=relay.serve_forever, daemon=True)
+            worker.start()
+            cleanup.callback(worker.join, 5)
+            cleanup.callback(relay.shutdown)
+            host = cleanup.enter_context(launch(binary, root, secrets.token_hex(24), relay))
+            desktop, phone, tablet = [Client(host.port, host.pair(s)) for s in ("Desktop", "Phone", "Tablet")]
+            token = "aa"*32
+            pushed = grant(relay, token, 11+i)
+            phone.register(token, pushed)
+            session = host.request("/agents", {"backend":"scripted", "name":"Oak"})["session"]
+            stream = cleanup.enter_context(contextlib.closing(Stream(tablet)))
+            notice = desktop.notice(stream, session, "same")
+            alert = relay.accepted_for(pushed, "notification_id", notice["notification_id"])
+            check(alert["server_instance_id"], relay.host, "correct delivery scope")
+            homes.append((host, desktop, phone, relay, pushed, alert, stream))
+
+        ids = [config[3].host for config in homes]
+        check(len(set(ids)), 2, "two distinct authenticated Hosts")
+        sessions = [config[5]["session"] for config in homes]
+        check(sessions[0], sessions[1], "same spelling")
+        session = sessions[0]
+        receipts = []
+        collapses = []
+        for host, desktop, phone, relay, target, alert, stream in homes:
+            read = desktop.mark(session, agent_id=alert["agent_id"], if_latest=1)
+            clear = relay.accepted_read(target, read)
+            receipts.append(clear)
+            collapses.append(next(item["collapseId"] for _, item in relay.accepted.events if item["payload"] == clear))
+        check(len(set(collapses)), 2, "same-named clears must not replace one another")
+        clients = {key: Replica() for key in ids}
+        def badge():
+            return sum(c.badge() for c in clients.values())
+        counts = []
+        for frame in [homes[0][5], homes[1][5], receipts[0], homes[0][5], receipts[1]]:
+            clients[frame["server_instance_id"]].accept(frame)
+            counts.append(badge())
+        check(counts, [1, 2, 1, 1, 0], "aggregate app badge")
+        # Delete only the synthetic agent created above. The old conditional
+        # request must not read the new agent, even at the very same position.
+        host, desktop, phone, relay, target, old, stream = homes[0]
+        host.request("/agents/" + session, method="DELETE")
+        new = host.request("/agents", {"backend": "scripted", "name": "Oak"})["session"]
+        check(new, session, "replacement reuses the old session name")
+        require(phone.row(new)["agent_id"] != old["agent_id"], "agent id re-used")
+        notice = desktop.notice(stream, new, "replacement")
+        relay.accepted_for(target, "notification_id", notice["notification_id"])
+        stale = {"agent_id":old["agent_id"], "if_latest":1, "session":new}
+        check(desktop.request("/chat-read", stale, expected=(409,))["error"], "chat_cursor_changed", "old identity")
+        assert_cursor(phone.row(new), 1, 0)
+        assert_cursor(homes[1][2].row(session), 1, 1)
+        for item in homes:
+            item[3].check_unique()
+        emit("two-hosts", badge=counts, collapse_ids=len(set(collapses)), stale_rejected=True,
+             session_reused=(session == new))
