@@ -54,6 +54,7 @@ mod artifact_routes;
 pub(crate) use artifact_routes::artifact_rest_param;
 mod cache;
 mod decision_routes;
+pub(crate) mod native_ui;
 mod pages;
 mod port;
 mod type_routes;
@@ -79,7 +80,8 @@ pub(crate) use decision_routes::{asked_of, decide, request};
 pub(crate) use pages::shown;
 pub use port::{ArtifactsPort, routes_for};
 pub use type_routes::{ArtifactTypesPort, routes_for as artifact_type_routes_for};
-pub use type_store::StoredArtifactType;
+pub(crate) use type_routes::list as list_types;
+pub use type_store::{StoredArtifactType, TypeSpec};
 
 use artifact_routes::Params;
 use cache::{
@@ -582,6 +584,8 @@ fn percent_decoded(part: &str) -> String {
 
 /// The routes of the library, custom artifact types, and the inbox.
 pub fn routes() -> Router<App> {
-    routes_for::<App>().merge(type_routes::routes_for::<App>())
+    routes_for::<App>()
+        .merge(type_routes::routes_for::<App>())
+        .merge(native_ui::routes())
 }
 

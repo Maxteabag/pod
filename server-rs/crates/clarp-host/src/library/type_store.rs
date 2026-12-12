@@ -1,6 +1,9 @@
-//! File-backed persistence for custom [`ArtifactTypeSpec`] definitions under
+//! One registry for field-based forms and native dashboard templates under
 //! `<data_dir>/artifact-types/<type_id>.json`.
 
+use clarp_artifacts::native_ui::Definition;
+use serde::Serialize;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
@@ -11,10 +14,36 @@ use clarp_artifacts::custom_types::{
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum TypeSpec {
+    Fields(ArtifactTypeSpec),
+    Native(Definition),
+}
+
+impl TypeSpec {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Fields(spec) => &spec.type_id,
+            Self::Native(spec) => &spec.type_id,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if !is_valid_slug(self.id()) {
+            return Err("invalid artifact type id".into());
+        }
+        match self {
+            Self::Fields(spec) => validate_type_spec(spec).map_err(|e| e.to_string()),
+            Self::Native(spec) => spec.validate(),
+        }
+    }
+}
+
 /// Persisted custom artifact type record returned by the store and port layer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredArtifactType {
-    pub spec: ArtifactTypeSpec,
+    pub spec: TypeSpec,
     pub updated_at: i64,
 }
 
@@ -55,7 +84,7 @@ pub(crate) fn list(root: &Path) -> Result<Vec<StoredArtifactType>, String> {
         }
     }
 
-    out.sort_by(|a, b| a.spec.type_id.cmp(&b.spec.type_id));
+    out.sort_by(|a, b| a.spec.id().cmp(b.spec.id()));
     Ok(out)
 }
 
@@ -76,35 +105,50 @@ pub(crate) fn get(root: &Path, type_id: &str) -> Result<Option<StoredArtifactTyp
 /// Returns `(stored, created)` where `created` is `true` if no file existed previously.
 pub(crate) fn upsert(
     root: &Path,
-    spec: &ArtifactTypeSpec,
+    spec: &TypeSpec,
     now_ms: i64,
+    create_only: bool,
 ) -> Result<(StoredArtifactType, bool), String> {
-    if !is_valid_slug(&spec.type_id) {
-        return Err("invalid artifact type id".to_string());
-    }
+    spec.validate()?;
+    let id = spec.id();
     std::fs::create_dir_all(root)
         .map_err(|err| format!("failed creating artifact-types directory: {err}"))?;
-
-    let target = root.join(format!("{}.json", spec.type_id));
-    let created = !target.exists();
-
-    let encoded = serde_json::to_vec_pretty(spec)
-        .map_err(|err| format!("failed encoding artifact type spec: {err}"))?;
+    let target = root.join(format!("{id}.json"));
+    let created = !target.try_exists().map_err(|err| err.to_string())?;
+    let encoded = serde_json::to_vec(spec).map_err(|err| err.to_string())?;
     if encoded.len() > MAX_SPEC_BYTES {
-        return Err("artifact type spec exceeds size limit".to_string());
+        return Err("artifact type spec exceeds size limit".into());
     }
 
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = root.join(format!(".{}.{}.{}.tmp", spec.type_id, std::process::id(), seq));
-    if let Err(err) = std::fs::write(&tmp, &encoded) {
+    let tmp = root.join(format!(".{id}.{}.{seq}.tmp", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(&tmp).map_err(|err| err.to_string())?;
+    // Promotion must never overwrite a type saved by a concurrent caller. Link a
+    // fully written file into place in a single create-if-absent operation.
+    let committed = file
+        .write_all(&encoded)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| {
+            if create_only {
+                std::fs::hard_link(&tmp, &target)
+            } else {
+                std::fs::rename(&tmp, &target)
+            }
+        });
+    if create_only || committed.is_err() {
         let _ = std::fs::remove_file(&tmp);
-        return Err(format!("failed writing artifact type temp file: {err}"));
     }
-    if let Err(err) = std::fs::rename(&tmp, &target) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("failed committing artifact type file: {err}"));
-    }
-
+    committed.map_err(|err| {
+        if err.kind() == std::io::ErrorKind::AlreadyExists {
+            "artifact type already exists".to_string()
+        } else {
+            format!("failed saving artifact type: {err}")
+        }
+    })?;
     Ok((
         StoredArtifactType {
             spec: spec.clone(),
@@ -128,21 +172,25 @@ pub(crate) fn delete(root: &Path, type_id: &str) -> Result<bool, String> {
 }
 
 fn read_spec_file(path: &Path, expected_id: &str) -> Result<StoredArtifactType, String> {
-    let meta =
-        std::fs::metadata(path).map_err(|err| format!("failed reading file metadata: {err}"))?;
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|err| format!("failed reading file metadata: {err}"))?;
+    if !meta.is_file() {
+        return Err("invalid artifact type file".into());
+    }
     if meta.len() > MAX_SPEC_BYTES as u64 {
         return Err("artifact type file exceeds maximum allowed size".to_string());
     }
     let bytes = std::fs::read(path).map_err(|err| format!("failed reading file: {err}"))?;
-    let spec: ArtifactTypeSpec =
-        serde_json::from_slice(&bytes).map_err(|err| format!("invalid JSON: {err}"))?;
-    if spec.type_id != expected_id {
-        return Err(format!(
-            "spec type_id '{}' does not match filename '{expected_id}'",
-            spec.type_id
-        ));
+    let raw: serde_json::Value = serde_json::from_slice(&bytes).map_err(|err| err.to_string())?;
+    let spec = if raw.get("schema").is_some() {
+        TypeSpec::Native(Definition::parse(raw)?)
+    } else {
+        TypeSpec::Fields(serde_json::from_value(raw).map_err(|err| err.to_string())?)
+    };
+    if spec.id() != expected_id {
+        return Err("artifact type id does not match file name".into());
     }
-    validate_type_spec(&spec).map_err(|err| format!("invalid spec: {err}"))?;
+    spec.validate()?;
 
     let updated_at = meta
         .modified()

@@ -298,6 +298,21 @@ def desktop(args):
 
 def main():
     os.umask(0o077)
+    # Delegate native artifacts verbatim so the Host uses the agent's signed turn,
+    # configured Org and shared validation rules. No Org credentials enter argv.
+    native = {
+        "create-ui": "SESSION TITLE (JSON|@FILE|--type ID [--org]) [--data JSON]",
+        "update-ui": "ARTIFACT_ID DATA [--expected-revision N] [--replace]",
+        "promote-type": "ARTIFACT_ID TYPE_ID [--name NAME]",
+        "share-type": "TYPE_ID",
+        "list-types": "[--org]",
+    }
+    if len(sys.argv) > 1 and sys.argv[1] in native and not any(v in ("-h", "--help") for v in sys.argv[2:]):
+        try:
+            os.execvp("pod-agent-artifacts", ["pod-agent-artifacts", *sys.argv[1:]])
+        except OSError:
+            print(json.dumps({"error": "pod-agent-artifacts unavailable"}))
+            return 1
     cli = Parser(description=__doc__)
     commands = cli.add_subparsers(dest="command", required=True)
     # The compiled client and server share a single preflight scanner.
@@ -315,6 +330,9 @@ def main():
             return 1
     for name, help_text in sharing.items():
         commands.add_parser(name, help=help_text)
+    for name, usage in native.items():
+        extra = " [--validate-only]" if name != "list-types" else ""
+        commands.add_parser(name, usage=f"%(prog)s {usage}{extra} [--json]", help=usage)
     routes = {"compliance-snapshot": "compliance/snapshot", "roi": "usage/roi",
               "feedback-events": "usage/value-feedback", "value-feedback": "usage/value-feedback"}
     for name in [*routes, "apply", "settings-schema", "settings-export", "settings-import"]:

@@ -1,0 +1,90 @@
+{
+  "schema": "pod_ui_v1",
+  "parameters": {
+    "ready": "number",
+    "queue": "string",
+    "headline": "string",
+    "history": "array",
+    "nodes": "array"
+  },
+  "spec": {
+    "header": {
+      "title": "Pod Labs Command",
+      "subtitle": "{{headline}}",
+      "badge": "Lab",
+      "badge_tone": "accent"
+    },
+    "blocks": [
+      {"type": "metrics", "columns": 2, "items": [
+        {"label": "Ready", "value": "{{ready}} / 24", "tone": "good"},
+        {"label": "Queue", "value": "{{queue}}", "tone": "accent"}
+      ]},
+      {"type": "progress", "items": [
+        {"label": "Capacity", "value": "{{ready}}", "max": 24, "tone": "good"}
+      ]},
+      {"type": "tabs", "id": "view", "items": [
+        {"id": "overview", "title": "Overview", "blocks": [
+          {"type": "chart", "style": "line", "title": "Ready workers", "items": "{{history}}"},
+          {"type": "card", "title": "Shift note", "body": "{{headline}}"}
+        ]},
+        {"id": "workers", "title": "Workers", "blocks": [
+          {"type": "table", "id": "nodes", "title": "Workers", "headers": ["Worker", "State", "Latency"],
+           "rows": "{{nodes}}", "filterable": true, "sortable": true}
+        ]}
+      ]},
+      {"type": "actions", "items": [
+        {"label": "Refresh", "action": {"type": "refresh"}},
+        {"label": "Run check", "style": "primary", "action": {"type": "action", "id": "check", "payload": {"scope": "workers"}}}
+      ]}
+    ]
+  },
+  "desktop_layout": {
+    "header": {
+      "title": "Pod Labs Command",
+      "subtitle": "{{headline}}",
+      "badge": "Lab",
+      "badge_tone": "accent"
+    },
+    "blocks": [
+      {"type": "split", "items": [
+        {"blocks": [
+          {"type": "metrics", "columns": 2, "items": [
+            {"label": "Ready", "value": "{{ready}} / 24", "tone": "good"},
+            {"label": "Queue", "value": "{{queue}}", "tone": "accent"}
+          ]},
+          {"type": "progress", "items": [{"label": "Capacity", "value": "{{ready}}", "max": 24, "tone": "good"}]}
+        ]},
+        {"blocks": [{"type": "chart", "style": "line", "title": "Ready workers", "items": "{{history}}"}]}
+      ]},
+      {"type": "tabs", "id": "view", "items": [
+        {"id": "overview", "title": "Overview", "blocks": [
+          {"type": "card", "title": "Shift note", "body": "{{headline}}"},
+          {"type": "kv", "items": [{"label": "Queue", "value": "{{queue}}"}]}
+        ]},
+        {"id": "workers", "title": "Workers", "blocks": [
+          {"type": "table", "id": "nodes", "title": "Worker telemetry", "headers": ["Worker", "State", "Latency"],
+           "rows": "{{nodes}}", "dense": true, "filterable": true, "sortable": true}
+        ]}
+      ]},
+      {"type": "actions", "items": [
+        {"label": "Refresh", "action": {"type": "refresh"}},
+        {"label": "Run check", "style": "primary", "action": {"type": "action", "id": "check", "payload": {"scope": "workers"}}}
+      ]}
+    ]
+  },
+  "action_command": "test \"$CLARP_ACTION\" = check && printf 'Worker check complete'",
+  "data": {
+    "ready": 17,
+    "queue": "3 runs",
+    "headline": "Three runs are waiting for a worker.",
+    "history": [
+      {"label": "09", "value": 12}, {"label": "10", "value": 18},
+      {"label": "11", "value": 14}, {"label": "12", "value": 17}
+    ],
+    "nodes": [
+      ["Oslo 01", "Ready", "18 ms"],
+      ["Oslo 02", "Busy", "24 ms"],
+      ["Bergen 01", "Ready", "28 ms"]
+    ]
+  }
+}

@@ -4,6 +4,8 @@
 //! and never need to fetch a mutable registry entry to display an older instance.
 mod bind;
 mod layout;
+mod preview;
+pub use preview::preview;
 
 use crate::custom_types::{
     MAX_SPEC_BYTES, RESERVED_BUILTIN_TYPE_IDS, is_valid_field_key, is_valid_slug,
