@@ -515,6 +515,11 @@ independently of Apple's responses. A queued clear or message can follow
 a rotated address belonging to its original pairing. A separate pairing
 that joins later receives none of that queued work.
 
+A time-sensitive question with an expiration has its own dispatch on each
+phone. This lets a short-lived question reach the provider while another
+chat still awaits acknowledgement. The desk hold, provider backoff, read
+receipt, current decision revision and expiration still apply.
+
 For Android chat traffic, [FCM retry guidance](https://firebase.google.com/docs/cloud-messaging/scale-fcm)
 sets a ten-second minimum and a 60-second default for a 429 without
 a usable retry time. The Host spreads the six exponential waits by

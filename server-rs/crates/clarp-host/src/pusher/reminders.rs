@@ -14,6 +14,8 @@ pub(crate) struct Reminder {
     revision: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) expires_at: Option<i64>,
+    #[serde(default)]
+    time_sensitive: bool,
     pub(crate) due_ms: i64,
     #[serde(skip)]
     claim_failures: u32,
@@ -34,6 +36,7 @@ impl Reminder {
             decision_id: asked.decision_id.clone(),
             revision: asked.revision,
             expires_at: asked.expires_at,
+            time_sensitive: asked.time_sensitive,
             due_ms: now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX)),
             claim_failures: 0,
             escalated: asked.escalated || target.is_none(),
@@ -120,7 +123,14 @@ impl Pusher {
         opening: Option<crate::agent::AgentHandle>,
     ) -> Option<tokio::task::AbortHandle> {
         let due_ms = reminder.due_ms;
-        let dispatch = if reminder.target.as_ref().is_some_and(retry::Ticket::android) {
+        let dispatch = if reminder.time_sensitive
+            && reminder.expires_at.is_some()
+            && reminder.target.is_some()
+        {
+            // A previous response can take longer than this card's entire
+            // lifetime. The original desk hold and retry due time still apply.
+            Dispatch::Expiring(key)
+        } else if reminder.target.as_ref().is_some_and(retry::Ticket::android) {
             Dispatch::AndroidDue {
                 key,
                 agent_id: reminder.agent_id.clone(),
