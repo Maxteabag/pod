@@ -136,7 +136,11 @@ pub(super) fn directory_stages(out: &str) -> Vec<Stage> {
             true
         })),
         ("directory opens", Box::new(move |app, window, elapsed| {
-            let expected = std::fs::canonicalize(std::path::Path::new(&workspace2).join("build/out")).map(|p| format!("file://{}", p.display())).unwrap_or_default();
+            let expected = std::fs::canonicalize(std::path::Path::new(&workspace2).join("build/out"))
+                .ok()
+                .and_then(|path| url::Url::from_file_path(path).ok())
+                .map(|url| url.to_string())
+                .unwrap_or_default();
             if !opened().contains(&expected) {
                 return elapsed > Duration::from_secs(3) && { check(false, &format!("O opens the folder in the file manager: want {expected}, got {:?}", opened())); true };
             }
