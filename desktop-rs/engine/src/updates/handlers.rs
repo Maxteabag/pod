@@ -217,6 +217,7 @@ impl Engine {
         match signal {
             SseSignal::Connected(true) => {
                 // It may be a newer Host: ask for flat artifacts again.
+                self.native_updated("");
                 self.updates.plain_artifacts = false;
                 self.after(FIRST_UPDATES_DELAY, Message::UpdatesDue);
             }
@@ -239,6 +240,9 @@ impl Engine {
                 // The Host names the artifact: read it alone. Before the
                 // first list there is nothing to patch; that list has it.
                 "artifact-created" | "artifact-updated" => {
+                    if self.native_updated(event.get("artifact_id").and_then(Value::as_str).unwrap_or("")) {
+                        return;
+                    }
                     if !self.needs_artifacts_and_attention_feed() {
                         return;
                     }
@@ -407,7 +411,7 @@ impl Engine {
     }
 
     /// One artifact as the Host has it now (`None`: gone) into the list.
-    fn patch_artifact(&mut self, artifact_id: &str, item: Option<Value>) {
+    pub(crate) fn patch_artifact(&mut self, artifact_id: &str, item: Option<Value>) {
         if self.updates.feeds[Feed::Artifacts as usize].pending {
             self.updates.item_overrides.insert(artifact_id.to_owned(), item.clone());
         }

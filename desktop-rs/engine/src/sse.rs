@@ -11,7 +11,12 @@ use crate::{Change, Engine, SPEECH_HEARD};
 
 impl Engine {
 
-    pub(crate) fn handle_sse(&mut self, signal: SseSignal) {
+    pub(crate) fn handle_sse(&mut self, mut signal: SseSignal) {
+        if let SseSignal::Event(event) = &mut signal
+            && event.get("type").and_then(Value::as_str) == Some("artifact_updated")
+        {
+            event.insert("type".into(), Value::String("artifact-updated".into()));
+        }
         if let SseSignal::Event(event) = &signal {
             let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
             if !self.features.is_sse_event_allowed(kind) {

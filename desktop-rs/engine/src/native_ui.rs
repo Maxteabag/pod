@@ -1,0 +1,447 @@
+//! The open native canvas belongs to one Host engine. No request is routed
+//! again by artifact id after opening, even if the merged list changes.
+use clarp_core::{
+    all_hosts, artifact_summary,
+    dashboards::{NativeArtifact, native_artifact},
+    endpoint::percent_encode_segment,
+    json::Object,
+    tr, update_feeds,
+};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::{Change, Engine};
+
+#[derive(Debug)]
+pub struct NativeCanvas {
+    pub id: String,
+    pub scope: String,
+    pub artifact: Option<NativeArtifact>,
+    pub org_connected: bool,
+    pub saved_type: String,
+    pub message: String,
+    pub error: String,
+    read: String,
+    types: String,
+    write: String,
+    again: bool,
+}
+
+impl NativeCanvas {
+    pub fn loading(&self) -> bool {
+        !self.read.is_empty()
+    }
+    pub fn busy(&self) -> bool {
+        !self.write.is_empty()
+    }
+
+    fn path(&self) -> String {
+        format!("/artifacts/{}", percent_encode_segment(&self.id))
+    }
+
+    pub fn shareable_type(&self) -> &str {
+        if !self.org_connected {
+            return "";
+        }
+        if !self.saved_type.is_empty() {
+            return &self.saved_type;
+        }
+        self.artifact.as_ref().map_or("", |a| a.type_id.as_str())
+    }
+}
+
+pub enum NativeCommand {
+    Reload,
+    Refresh,
+    Action { id: String, payload: Value },
+    Promote { type_id: String, name: String },
+    Share,
+}
+
+fn request(kind: &str) -> String {
+    format!("native-ui:{kind}:{}", Uuid::new_v4())
+}
+
+impl Engine {
+    pub fn native_scope(&self) -> String {
+        artifact_summary::scope(&self.server_id, &self.base_url, &self.token)
+    }
+
+    pub fn close_native_canvas(&mut self) {
+        self.native_canvas = None;
+        for peer in &mut self.peers.list {
+            peer.engine.native_canvas = None;
+        }
+    }
+
+    pub fn open_native_canvas(&mut self, row: &Value) {
+        self.close_native_canvas();
+        let Some(id) = row
+            .get("artifact_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty() && *id != "." && *id != "..")
+        else {
+            return;
+        };
+        if row.get("type").and_then(Value::as_str) != Some("native_ui") {
+            return;
+        }
+        let session = row
+            .get("session")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let owner = if all_hosts::is_peer_session(session) {
+            let Some(Some((peer, _))) = self.peer_mut(session) else {
+                return;
+            };
+            peer
+        } else if session.is_empty() && self.owner_ref(id).is_some() {
+            let Some(Some((peer, _))) = self.owner_mut(id) else {
+                return;
+            };
+            peer
+        } else {
+            self
+        };
+        let types = request("types");
+        owner.api.get(&types, "/artifact-types", &[]);
+        owner.native_canvas = Some(NativeCanvas {
+            id: id.to_owned(),
+            scope: owner.native_scope(),
+            artifact: native_artifact(row),
+            saved_type: String::new(),
+            org_connected: false,
+            message: String::new(),
+            error: String::new(),
+            types,
+            read: String::new(),
+            write: String::new(),
+            again: false,
+        });
+        owner.read_native();
+    }
+
+    fn current_native(&self) -> Option<&NativeCanvas> {
+        self.native_canvas
+            .as_ref()
+            .filter(|c| c.scope == self.native_scope())
+    }
+
+    pub fn native_canvas(&self) -> Option<&NativeCanvas> {
+        self.current_native().or_else(|| {
+            self.peers
+                .list
+                .iter()
+                .find_map(|p| p.engine.current_native())
+        })
+    }
+
+    /// A session in a spec is local to the publishing Host.
+    pub fn native_session(&self, session: &str) -> Option<String> {
+        if session.is_empty() || all_hosts::is_peer_session(session) {
+            return None;
+        }
+        if self.current_native().is_some() {
+            return Some(session.to_owned());
+        }
+        self.peers
+            .list
+            .iter()
+            .find(|p| p.engine.current_native().is_some())
+            .map(|p| all_hosts::qualify(&p.server_id, session))
+    }
+
+    fn read_native(&mut self) {
+        let Some(canvas) = &mut self.native_canvas else {
+            return;
+        };
+        if canvas.loading() {
+            canvas.again = true;
+            return;
+        }
+        canvas.read = request("read");
+        self.api.get(&canvas.read, &canvas.path(), &[]);
+        self.changes.push(Change::Updates);
+    }
+
+    // One trailing read for a burst during a read. While the canvas is
+    // open this also patches the chat feed, avoiding a duplicate GET.
+    pub(crate) fn native_updated(&mut self, id: &str) -> bool {
+        if !self
+            .current_native()
+            .is_some_and(|c| id.is_empty() || c.id == id)
+        {
+            return false;
+        }
+        self.read_native();
+        !id.is_empty()
+    }
+
+    pub fn native_command(&mut self, command: NativeCommand) {
+        if self.current_native().is_none() {
+            if let Some(peer) = self
+                .peers
+                .list
+                .iter_mut()
+                .find(|p| p.engine.current_native().is_some())
+            {
+                peer.engine.native_command(command);
+            }
+            return;
+        }
+        let Some(c) = &mut self.native_canvas else {
+            return;
+        };
+        if c.busy() {
+            return;
+        }
+        let (kind, path, body) = match command {
+            NativeCommand::Reload => return self.read_native(),
+            NativeCommand::Refresh => {
+                if !c.artifact.as_ref().is_some_and(|a| a.has_command) {
+                    return self.read_native();
+                }
+                ("refresh", format!("{}/refresh", c.path()), json!({}))
+            }
+            NativeCommand::Action { id, payload } => {
+                if id.is_empty() || !c.artifact.as_ref().is_some_and(|a| a.has_action_command) {
+                    return;
+                }
+                (
+                    "action",
+                    format!("{}/action", c.path()),
+                    json!({"action":id, "payload":payload}),
+                )
+            }
+            NativeCommand::Promote { type_id, name } => {
+                if type_id.trim().is_empty() || name.trim().is_empty() || c.artifact.is_none() {
+                    return;
+                }
+                (
+                    "promote",
+                    format!("{}/promote-type", c.path()),
+                    json!({"type_id":type_id.trim(),"name":name.trim()}),
+                )
+            }
+            NativeCommand::Share => {
+                let id = c.shareable_type();
+                if matches!(id, "" | "." | "..") {
+                    return;
+                }
+                (
+                    "share",
+                    format!("/artifact-types/{}/share", percent_encode_segment(id)),
+                    json!({}),
+                )
+            }
+        };
+        c.message.clear();
+        c.error.clear();
+        c.write = request(kind);
+        self.api.post_json(&c.write, &path, body, None);
+        self.changes.push(Change::Updates);
+    }
+
+    pub(crate) fn native_reply(&mut self, tag: &str, result: Result<&Object, &str>) -> bool {
+        if !tag.starts_with("native-ui:") {
+            return false;
+        }
+        if self.current_native().is_none() {
+            return true;
+        }
+        let Some(c) = &mut self.native_canvas else {
+            return true;
+        };
+        if c.types == tag {
+            c.types.clear();
+            c.org_connected = result
+                .ok()
+                .and_then(|o| o.get("org_connected"))
+                .and_then(Value::as_bool)
+                == Some(true);
+            self.changes.push(Change::Updates);
+            return true;
+        }
+        let reading = c.read == tag;
+        let mut reload = false;
+        if reading {
+            c.read.clear();
+            reload = std::mem::take(&mut c.again);
+        } else if c.write == tag {
+            c.write.clear();
+        } else {
+            return true;
+        }
+        self.changes.push(Change::Updates);
+        let mut patch = None;
+        match result {
+            Err(why) => c.error = why.to_owned(),
+            Ok(obj) if reading || tag.starts_with("native-ui:refresh:") => {
+                let row = obj.get("artifact");
+                match row.and_then(native_artifact).filter(|a| a.id == c.id) {
+                    Some(a)
+                        if c.artifact
+                            .as_ref()
+                            .is_some_and(|old| old.revision > a.revision) => {}
+                    Some(a) => {
+                        c.artifact = Some(a);
+                        c.error.clear();
+                        patch = row.cloned();
+                    }
+                    None => c.error = tr!("Invalid native artifact"),
+                }
+            }
+            Ok(obj) if tag.starts_with("native-ui:promote:") => {
+                if let Some(id) = obj
+                    .get("type_id")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    c.saved_type = id.to_owned();
+                    c.message = tr!("Saved type {}", id);
+                } else {
+                    c.error = tr!("Missing saved type ID");
+                }
+            }
+            Ok(obj) if tag.starts_with("native-ui:share:") => {
+                if obj.get("ok").and_then(Value::as_bool) == Some(false) {
+                    c.error = tr!("Sharing failed");
+                } else {
+                    c.message = tr!("Shared with Org");
+                }
+            }
+            Ok(obj) => {
+                let message = obj
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty());
+                if obj.get("ok").and_then(Value::as_bool) == Some(true) {
+                    c.message = message
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| tr!("Action completed"));
+                    reload = !c.loading();
+                    if !reload {
+                        c.again = true;
+                    }
+                } else {
+                    c.error = message
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| tr!("Action failed"));
+                }
+            }
+        }
+        let id = c.id.clone();
+        if let Some(mut row) = patch {
+            update_feeds::flatten(&mut row);
+            self.patch_artifact(&id, Some(row));
+        }
+        if reload {
+            self.read_native();
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Config;
+    use clarp_core::settings::Settings;
+    use clarp_net::SseSignal;
+
+    fn engine() -> Engine {
+        Engine::new(
+            Config {
+                base_url: "http://127.0.0.1:1".into(),
+                token: String::new(),
+                settings: Settings::in_memory(),
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap()
+    }
+
+    fn row(id: &str, revision: u64) -> Value {
+        json!({"artifact_id":id,"type":"native_ui","session":"ops",
+            "payload":{"schema":"pod_ui_v1","revision":revision,"has_command":true,
+                "has_action_command":true,"spec":{"blocks":[{"body":"Status"}]}}})
+    }
+
+    #[test]
+    fn native_ui_reopen_reverse_replies_and_credential_change() {
+        let mut e = engine();
+        e.open_native_canvas(&row("a", 1));
+        let old = e.native_canvas().unwrap().read.clone();
+        let types = e.native_canvas().unwrap().types.clone();
+        e.close_native_canvas();
+        e.open_native_canvas(&row("a", 2));
+        assert!(e.panels_json(&old, json!({"artifact":row("a",9)}).as_object().unwrap()));
+        e.panels_json(&types, json!({"org_connected":true}).as_object().unwrap());
+        assert!(!e.native_canvas().unwrap().org_connected);
+        let read = e.native_canvas().unwrap().read.clone();
+        e.native_command(NativeCommand::Refresh);
+        let refresh = e.native_canvas().unwrap().write.clone();
+        e.panels_json(
+            &refresh,
+            json!({"artifact":row("a",4)}).as_object().unwrap(),
+        );
+        e.panels_json(&read, json!({"artifact":row("a",3)}).as_object().unwrap());
+        assert_eq!(
+            e.native_canvas()
+                .unwrap()
+                .artifact
+                .as_ref()
+                .unwrap()
+                .revision,
+            4
+        );
+        e.token = "repaired".into();
+        assert!(e.native_canvas().is_none());
+        e.native_command(NativeCommand::Share);
+        assert!(!e.native_canvas.as_ref().unwrap().busy());
+    }
+
+    #[test]
+    fn native_ui_sse_coalesces_and_only_explicit_commands_write() {
+        let mut e = engine();
+        e.open_native_canvas(&row("a", 1));
+        let read = e.native_canvas().unwrap().read.clone();
+        for kind in ["artifact_updated", "artifact-updated"] {
+            e.handle_sse(SseSignal::Event(
+                json!({"type":kind,"artifact_id":"a"})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ));
+            assert!(e.native_canvas().unwrap().again);
+        }
+        e.panels_json(&read, json!({"artifact":row("a",2)}).as_object().unwrap());
+        let c = e.native_canvas().unwrap();
+        assert!(c.loading() && c.read != read && !c.again && !c.busy());
+        let trailing = c.read.clone();
+        e.panels_json(
+            &trailing,
+            json!({"artifact":row("a",3)}).as_object().unwrap(),
+        );
+        assert!(!e.native_updated("another"));
+        e.native_command(NativeCommand::Promote {
+            type_id: "board".into(),
+            name: "Board".into(),
+        });
+        let save = e.native_canvas().unwrap().write.clone();
+        e.panels_json(&save, json!({"type_id":"board"}).as_object().unwrap());
+        e.native_command(NativeCommand::Share);
+        assert!(!e.native_canvas().unwrap().busy());
+        let types = e.native_canvas().unwrap().types.clone();
+        e.panels_json(&types, json!({"org_connected":true}).as_object().unwrap());
+        assert_eq!(e.native_canvas().unwrap().shareable_type(), "board");
+        e.native_command(NativeCommand::Share);
+        assert!(e.native_canvas().unwrap().busy());
+        e.close_native_canvas();
+        assert!(!e.native_updated("a"));
+    }
+}
