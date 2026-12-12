@@ -719,7 +719,7 @@ impl Engine {
     /// Replies for the notification routes; true when it was one.
     pub(crate) fn notifications_json(&mut self, tag: &str, object: &Object) -> bool {
         if let Some(suffix) = tag.strip_prefix(routes::TAG) {
-            self.finish_owner_lookup(suffix, Some(object));
+            self.finish_owner_lookup(suffix, Ok(object));
             return true;
         }
         if let Some(generation) = tag.strip_prefix(reconnect::TAG) {
@@ -759,7 +759,7 @@ impl Engine {
 
     pub(crate) fn notifications_failure(&mut self, tag: &str, detail: &str, status: u16) -> bool {
         if let Some(suffix) = tag.strip_prefix(routes::TAG) {
-            self.finish_owner_lookup(suffix, None);
+            self.finish_owner_lookup(suffix, Err(status));
             return true;
         }
         if let Some(generation) = tag.strip_prefix(reconnect::TAG) {

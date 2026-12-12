@@ -278,6 +278,46 @@ fn an_earlier_click_returning_last_cannot_retire_the_open_archive_route() {
 }
 
 #[test]
+fn an_older_click_cannot_reopen_a_target_that_the_host_has_since_rejected() {
+    for removed in [true, false] {
+        let (host, mut d) = connected(if removed {
+            "missing-after-lookup"
+        } else {
+            "reused-after-lookup"
+        });
+        let path = "/agents/mike";
+        host.control(RELEASE, json!({"path":path,"once":true}));
+        let earlier = d.engine.check_notification_click("mike", HOME, "a2", None);
+        d.until("old positive response held", |_| {
+            host.requests("HELD", path).len() == 1
+        });
+        if removed {
+            host.control(
+                "/__control/remove-agent",
+                json!({"session":"mike","announce":false}),
+            );
+        } else {
+            host.control(
+                "/__control/agent",
+                json!({
+                    "session":"mike","announce":false,
+                    "set":{"agent_id":"new","conversation_id":"new-log"}
+                }),
+            );
+        }
+        assert_eq!(check_owner(&mut d, "mike", "a2"), ClickState::Rejected);
+        assert_eq!(d.engine.roster().find("mike").unwrap().agent_id, "a2");
+        host.control(RELEASE, json!({}));
+        assert_eq!(
+            verify_click(&mut d, "mike", HOME, "a2", earlier),
+            ClickState::Rejected
+        );
+        assert_eq!(d.engine.selected_session(), "rachel");
+        assert!(host.requests("POST", "/chat-read").is_empty());
+    }
+}
+
+#[test]
 fn sessions_named_after_fixed_routes_are_verified_from_a_fresh_full_list() {
     let (host, mut d) = active_only("reserved-route-names");
     for session in ["snapshot", "archived", "import"] {
