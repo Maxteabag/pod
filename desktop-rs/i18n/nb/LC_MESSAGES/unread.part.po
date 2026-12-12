@@ -1,0 +1,9 @@
+#. Accessibility description of a chat row with unread messages
+msgid "Unread messages"
+msgstr "Uleste meldinger"
+
+#. Accessibility description of the agent conversation counter
+msgid "{n} unread conversation"
+msgid_plural "{n} unread conversations"
+msgstr[0] "{n} ulest samtale"
+msgstr[1] "{n} uleste samtaler"

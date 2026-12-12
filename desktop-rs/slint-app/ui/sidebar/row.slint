@@ -218,7 +218,7 @@ export component Row inherits SelectableRow {
     }
     accessible-role: list-item;
     // i18n: Accessibility description of the unread dot on a chat
-    accessible-description: root.chat.unread ? @tr("Unread") : "";
+    accessible-description: root.chat.unread ? @tr("Unread messages") : "";
     accessible-action-default => { root.clicked(); }
     // "Rachel on workstation" when the row names its Host (as on iOS).
     accessible-label: root.chat.host != ""
