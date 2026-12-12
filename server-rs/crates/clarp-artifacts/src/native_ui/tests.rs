@@ -143,3 +143,19 @@ fn native_ui_digest_is_order_independent_and_code_samples_escape_tokens() {
         "{{example}} {{this_is_data}}"
     );
 }
+
+#[test]
+fn native_ui_gallery_is_a_valid_portable_layout_for_both_widths() {
+    let raw: Value = serde_json::from_str(include_str!(
+        "../../../../../contract/fixtures/pod-ui-gallery.json"
+    ))
+    .unwrap();
+    let def = Definition::parse(raw.clone()).unwrap();
+    assert_eq!(def.portable(), def);
+    let view = def.instance(Fields::new(), 1).unwrap();
+    for key in ["spec", "desktop_layout"] {
+        assert_eq!(view[key], raw[key]);
+    }
+    assert!(offers_action(&view, "check", &json!({"zone":2})));
+    assert!(!offers_action(&view, "check", &json!({"zone":"2"})));
+}

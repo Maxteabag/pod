@@ -46,5 +46,8 @@ these files are the parts a computer can verify.
 
 [The pod_ui_v1 schema](schemas/pod-ui-v1.json) describes fleeting, named
 and bound layouts. [Pod Labs Command](fixtures/pod-labs-command.json)
-is an example with both a mobile and desktop layout. See
+is an example with both a mobile and desktop layout. The
+[portable gallery](fixtures/pod-ui-gallery.json) covers every native block
+and action in a reusable definition without programs or instance data.
+Host, Org and Desktop contract tests read the same file. See
 [Host operations and client rules](../docs/native-artifacts.md).
