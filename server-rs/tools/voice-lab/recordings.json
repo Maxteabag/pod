@@ -130,6 +130,46 @@
       "credit": "dmacara — Freesound 318884",
       "license": "CC0",
       "page": "https://freesound.org/people/dmacara/sounds/318884/"
+    },
+    "potholes": {
+      "source": "https://cdn.freesound.org/previews/808/808203_11459876-hq.mp3",
+      "sha256": "1ab2dbaa13e1106117a4cae13d037f75926b31be744225150acd5fbf456a7ef7",
+      "samples": "17af54fab43e40d6bfd02ce06490441e85575b7b6cfb122201ee12a465ef0386",
+      "credit": "IanGW — Freesound 808203",
+      "license": "CC0",
+      "page": "https://freesound.org/people/IanGW/sounds/808203/"
+    },
+    "indicator": {
+      "source": "https://cdn.freesound.org/previews/149/149429_221578-hq.mp3",
+      "sha256": "0afac60c3cad4dab3d07f060df1419347fdc9bd4a1a83cdf5b3c15002e6012d3",
+      "samples": "dbe622a06cd89ceabf31ad72d64b5ebd03cf007b34609a2b06d1082338f9885a",
+      "credit": "conleec — Freesound 149429",
+      "license": "CC0",
+      "page": "https://freesound.org/people/conleec/sounds/149429/"
+    },
+    "depart": {
+      "source": "https://cdn.freesound.org/previews/521/521559_3562198-hq.mp3",
+      "sha256": "440269cdd57700daa71229a5c7fe728cc36c1a470afeb184dff09fb3e9c9cced",
+      "samples": "5557e090a8f556354e063accbf9ee937e39a09ea55235e38fce00d51f71007c4",
+      "credit": "gecop — Freesound 521559",
+      "license": "CC0",
+      "page": "https://freesound.org/people/gecop/sounds/521559/"
+    },
+    "raincity": {
+      "source": "https://cdn.freesound.org/previews/614/614175_1130120-hq.mp3",
+      "sha256": "c11e5c4e128c02ea5e2cdd8092051da2a0dbdd6a2c41e2aa5d2591bc28fc3b50",
+      "samples": "7033f2c837afdada417844a0d4464022fcb86d300dd55ad5e84154c0b6e543d3",
+      "credit": "videofueralle — Freesound 614175",
+      "license": "CC0",
+      "page": "https://freesound.org/people/videofueralle/sounds/614175/"
+    },
+    "underpass": {
+      "source": "https://cdn.freesound.org/previews/656/656749_13145737-hq.mp3",
+      "sha256": "6cbc8ec24ab0bac776fae8c9636714ff19fbb33f905495b3868929ca0d72bb34",
+      "samples": "337da18858c495903f29f00e63fc771c1c367d65006ff46c10f42887f43018bc",
+      "credit": "StephanBrenn — Freesound 656749",
+      "license": "CC0",
+      "page": "https://freesound.org/people/StephanBrenn/sounds/656749/"
     }
   },
   "additionalSpeech": {
@@ -140,6 +180,18 @@
     "en_us": {
       "tsv": "9d57ee7e91e9d4c92edb39f6bbea668ef8dc2a3ff96eb510d5580b2ad05d17ec",
       "archive": "2658fda72f199e12676ecac9415094667a4e14e149b146e568ea00b2a2f0954c"
+    }
+  },
+  "driveSpeech": {
+    "nb_no": {
+      "tsv": "b35cca4e431aad2643277e8c4dec4298c2866751eeae9d77321b6bc217196c84",
+      "archive": "045e84d5f0fca36cb1e594556ee23590ef84491aa256d400f970898ac744a50f",
+      "bytes": 1961209525
+    },
+    "en_us": {
+      "tsv": "3ccfc83672cc03a835143e325abb38b4163e3a21725bc1a7d1165bc309b95852",
+      "archive": "5f4491948c2bd29ac00f4b8afae2378f0a1dcdde4041b5cd284a80dff01fa9f5",
+      "bytes": 1380572241
     }
   }
 }

@@ -500,7 +500,7 @@ vary, so compare raw sample digests if a WAV file hash changes.
 - [FLEURS](https://huggingface.co/datasets/google/fleurs) from Google
   supplies the Norwegian Bokmål and US English read utterances under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-  We select whole test recordings, estimate their active interval, trim
+  We select whole recordings from distinct splits, estimate their active interval, trim
   and scale, then mix with selected backgrounds. No speaker IDs are used.
 
 Run the source step on a network-enabled machine with curl and FFmpeg.
@@ -663,10 +663,11 @@ from the two synthetic voice families generated above.
 
 ```sh
 env/bin/python recordings.py sources ambient
-env/bin/python drive.py generate drives sources natural tuning --seed 259351
-env/bin/python drive.py score drives ./baseline before
-env/bin/python drive.py score drives ./acoustic after
-env/bin/python parity.py drives after ./native-replay
+env/bin/python drive.py generate synthetic-drives sources natural tuning --seed 259351
+env/bin/python drive.py score synthetic-drives ./baseline before
+env/bin/python drive.py score synthetic-drives ./acoustic after
+env/bin/python parity.py synthetic-drives after ./native-replay
+env/bin/python drive.py compare synthetic-drives before after > synthetic-drives/changes.json
 ```
 
 The reference mix has 436 requests in 24 files with 2,664.58 seconds
@@ -680,3 +681,82 @@ A missing new start and an already open capture can coincide. A
 Inspect those separately before attributing a start to speech. Compare
 both time open and the number of false starts. Count an unclosed span
 through the last sample only. Keep scores by drive as well as totals.
+
+### Long recordings with human speech
+
+For the last continuous check, the training partition supplies 48 fresh
+utterances with distinct prompts, balanced across two language and two
+recording labels. No parameters are trained from these files. Each of the
+two seeded orders uses all twelve earlier tracks and five new ones.
+The added tracks include a phone recording of bumps, indicators and brakes,
+a start and departure, stop-and-go driving in rain and an outdoor underpass.
+The source manifest credits all recordings. The optional source step
+downloads about 3.34 GB of speech archives. The mixed PCM occupies about
+1.2 GB per order.
+
+```sh
+env/bin/python recordings.py sources drives
+for seed in 93113 180271; do
+  dst="human-drives-$seed"
+  env/bin/python drive.py recorded "$dst" sources sources/unseen.json --seed "$seed"
+  env/bin/python drive.py score "$dst" ./baseline before
+  env/bin/python drive.py score "$dst" ./acoustic after
+  env/bin/python parity.py "$dst" after ./native-replay
+  env/bin/python drive.py compare "$dst" before after > "$dst/changes.json"
+done
+```
+
+The reference orders contain 391 and 382 requests and 4,701.4 seconds of
+controls each. They reuse recordings. Treat these as two placements on the
+same material. Report the five new backgrounds separately. The paired
+comparison lists previously intact utterances lost and new ones recovered.
+A much later release can score intact if it precedes the next request.
+Inspect the delays too.
+
+### Estimated speech boundaries
+
+Some low-frequency bumps can move an energy label later than the last
+spoken sound. Preserve the primary comparison. To check sensitivity,
+re-estimate the boundaries on the original isolated recordings. Use a
+fourth-order high-pass filter forward and backward at 100, 150 and
+300 Hz. The second command below can shorten the labelled end only. It
+changes neither the mixture nor the delivered samples. The speech start
+stays fixed. Compare the same events again, including any newly lost
+turns on each set of boundaries.
+
+```sh
+HF_HUB_OFFLINE=1 env/bin/python end_labels.py markers sources/unseen.json \
+  --split train --recognizer stt/bin/python > training-labels.jsonl
+env/bin/python end_labels.py score human-drives-93113 before after training-labels.jsonl
+env/bin/python end_labels.py score human-drives-180271 before after training-labels.jsonl
+```
+
+The first pass also returns the last 32 ms speech score of at least 0.55
+from the portable neural model and optionally an offline word timestamp
+from the warmed multilingual recognizer. Omit `--recognizer` to skip that
+worker. Only consider the latter when the last two normalized words
+match the original text and final-word probability is at least 0.6.
+The script never prints that text. These are independent estimates.
+Neither implies a hand-verified phonetic boundary. For the shorter
+recorded sets, use `--split test` with discovery or validation and
+`--split dev` with independent, each with its own source manifest.
+The same scoring command takes either a paired set or continuous drives.
+
+### Additional machinery controls
+
+```sh
+env/bin/python traffic.py machinery --voices voices --check
+env/bin/python audit.py machinery
+env/bin/python score.py machinery ./baseline before
+env/bin/python score.py machinery ./acoustic after
+env/bin/python parity.py machinery after ./native-replay
+env/bin/python compare.py machinery before after > machinery/changes.json
+```
+
+The two default check seeds are 82629 and 73037. This adds six new phrases,
+six distinct scenes and all five SNR levels for 360 pairs. The new scenes
+include a downshift, heating fan, stop and restart, high motor whine,
+a blower in wind and an indicator in rain over a changing engine.
+Always count every control start, including additional starts on a control
+that had already triggered. Check for missed and later positive onsets,
+unfinished turns and splits even when the total number of triggers falls.

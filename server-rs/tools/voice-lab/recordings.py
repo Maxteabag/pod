@@ -30,7 +30,7 @@ def check(path, expected):
         raise ValueError(f"{path} has SHA256 {actual}, expected {expected}")
 
 
-def acquire(path, url, expected, offline):
+def acquire(path, url, expected, offline, *, limit=300_000_000):
     if not path.exists():
         if offline:
             raise FileNotFoundError(path)
@@ -47,7 +47,7 @@ def acquire(path, url, expected, offline):
                     "--retry",
                     "2",
                     "--max-filesize",
-                    "300000000",
+                    str(limit),
                     url,
                     "-o",
                     tmp,
@@ -186,28 +186,44 @@ def extract(archive, output, selected):
         raise ValueError(f"{len(wanted)} missing recordings")
 
 
-def independent(root, offline):
-    """An additional split with no prompt shared between its two languages."""
+def additional(root, offline, *, drives=False):
+    """Keep the dev and training checks separate from the first two sets."""
     revision = SOURCES["fleursRevision"]
+    if drives:
+        group, name, split = "driveSpeech", "unseen", "train"
+        salt, upper = "voice-continuous-59", 12
+        expected = "f85ef14f72559bb4b8fcded7e26b74fe8784046eecb1c8b1a46a14254ad54bfe"
+    else:
+        group, name, split = "additionalSpeech", "independent", "dev"
+        salt, upper = "voice-independent-53", 16
+        expected = "0cfa2631e6f474e5ed0c4a9d7adc4ab47e5c83da41afec2c903f14304566ee66"
     rows = []
     excluded = set()
-    for locale, checksums in SOURCES["additionalSpeech"].items():
+    for locale, checksums in SOURCES[group].items():
         url = f"https://huggingface.co/datasets/google/fleurs/resolve/{revision}/data/{locale}"
-        labels = root / (locale + "-dev.tsv")
-        archive = root / (locale + "-dev.tar.gz")
-        acquire(labels, url + "/dev.tsv", checksums["tsv"], offline)
-        acquire(archive, url + "/audio/dev.tar.gz", checksums["archive"], offline)
-        selected = list(
-            select(labels, locale, "voice-independent-53", excluded, [(3, 16, 12)])
+        labels = root / f"{locale}-{split}.tsv"
+        archive = root / f"{locale}-{split}.tar.gz"
+        acquire(labels, f"{url}/{split}.tsv", checksums["tsv"], offline)
+        acquire(
+            archive,
+            f"{url}/audio/{split}.tar.gz",
+            checksums["archive"],
+            offline,
+            limit=checksums.get("bytes", 300_000_000),
         )
+        selected = list(select(labels, locale, salt, excluded, [(3, upper, 12)]))
         extract(archive, root / locale, selected)
         rows.extend(selected)
-    dst = root / "independent.json"
+        print(locale, len(selected), "verified audio files", flush=True)
+    dst = root / f"{name}.json"
+    encoded = json.dumps(rows, indent=2).encode()
+    if hashlib.sha256(encoded).hexdigest() != expected:
+        raise ValueError("speech selection changed")
     if not dst.exists():
-        with dst.open("x") as manifest:
-            json.dump(rows, manifest, indent=2)
-    check(dst, "0cfa2631e6f474e5ed0c4a9d7adc4ab47e5c83da41afec2c903f14304566ee66")
-    print(len(rows), "verified FLEURS development recordings")
+        with dst.open("xb") as manifest:
+            manifest.write(encoded)
+    check(dst, expected)
+    print(len(rows), "verified FLEURS recordings", split)
 
 
 def speech(root, offline):
@@ -248,7 +264,9 @@ def speech(root, offline):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("source", choices=["speech", "ambient", "both", "independent"])
+    parser.add_argument(
+        "source", choices=["speech", "ambient", "both", "independent", "drives"]
+    )
     parser.add_argument(
         "--offline", action="store_true", help="use verified local archives only"
     )
@@ -259,5 +277,5 @@ if __name__ == "__main__":
         ambient(args.root, args.offline)
     if args.source in ("speech", "both"):
         speech(args.root, args.offline)
-    if args.source == "independent":
-        independent(args.root, args.offline)
+    if args.source in ("independent", "drives"):
+        additional(args.root, args.offline, drives=args.source == "drives")

@@ -22,6 +22,18 @@ PROMPTS = [
 SCENES = ("gear", "vent", "passing", "compressor", "horns")
 
 
+CHECK_PROMPTS = [
+    ("en", [("en", "Pause there.")]),
+    ("nb", [("nb", "Vent litt.")]),
+    ("mix", [("nb", "Nei, dropp det."), ("en", "Send a draft instead.")]),
+    ("nb", [("nb", "Hva var det siste ordet du sa?")]),
+    ("en", [("en", "Read the first paragraph again, slowly.")]),
+    ("mix", [("en", "Find the office"), ("nb", "ved siden av rådhuset.")]),
+]
+
+CHECK_SCENES = ("downshift", "heater", "idle-stop", "converter", "blower", "turn")
+
+
 def scene(name, rng, n):
     t = np.arange(n) / RATE
     road = noise("road", n, rng, None)
@@ -40,7 +52,31 @@ def scene(name, rng, n):
     def ramp(time, width):
         return (1 + np.tanh((t - time) / width)) / 2
 
-    if name == "gear":
+    if name == "downshift":
+        rpm = rng.uniform(60, 98) + 74 * ramp(center, 0.12)
+        hz = rpm - 47 * ramp(center + 0.6, 0.44)
+        source = stack(hz, 9, 0.27) + 0.23 * air
+    elif name == "heater":
+        hz = rng.uniform(115, 194) * (1 + 0.008 * np.sin(2 * np.pi * t))
+        source = stack(hz, 6, 0.15) + 0.4 * stack(2.1 * hz, 3, 0.1)
+        source += 0.12 * air
+    elif name == "idle-stop":
+        hz = rng.uniform(69, 132) + rng.uniform(2, 7) * np.sin(10 * t)
+        idle = 1 - ramp(center, 0.11) + ramp(center + 1.5, 0.07)
+        source = stack(hz, 6, 0.43) * idle
+    elif name == "converter":
+        hz = rng.uniform(410, 870) * (1 - 0.24 * ramp(center, 0.67))
+        source = 0.34 * stack(hz, 2, 0.9) + stack(hz / 6, 7, 0.31)
+    elif name == "blower":
+        hz = rng.uniform(162, 231) + 16 * np.sin(t * 3)
+        source = stack(hz, 4, 0.4)
+        source += noise("wind", n, rng, None) * ramp(center, 0.025)
+    elif name == "turn":
+        hz = rng.uniform(42, 91) * (1 + 0.65 * ramp(center, 0.29))
+        source = stack(hz, 7, 0.25)
+        source += 0.22 * noise("click", n, rng, None)
+        source += 0.18 * noise("rain", n, rng, None)
+    elif name == "gear":
         # The engine rises, changes gear, then rises again.
         hz = rng.uniform(42, 72) + 75 * ramp(center - 0.35, 0.4)
         hz += -40 * ramp(center, 0.05) + 45 * ramp(center + 0.5, 0.45)
@@ -75,7 +111,9 @@ def scene(name, rng, n):
     return road + rng.uniform(0.7, 2.2) * source
 
 
-def generate(root, voices, seeds):
+def generate(root, voices, seeds, check=False):
+    prompts, scenes = (CHECK_PROMPTS, CHECK_SCENES) if check else (PROMPTS, SCENES)
+    levels = (20, 15, 10, 5, 0) if check else (20, 10, 0)
     root.mkdir()
     synth = Natural(voices)
     with (
@@ -83,7 +121,7 @@ def generate(root, voices, seeds):
         (root / "cases.jsonl").open("x") as manifest,
     ):
         for seed in seeds:
-            for idx, (language, parts) in enumerate(PROMPTS):
+            for idx, (language, parts) in enumerate(prompts):
                 rng = np.random.default_rng([seed, idx])
                 speed = int(rng.integers(135, 195))
                 chunks = [synth.speak(voice, text, speed, 50) for voice, text in parts]
@@ -98,9 +136,9 @@ def generate(root, voices, seeds):
                 n = (end + 2 * RATE + FRAME - 1) // FRAME * FRAME
                 speech = np.pad(clean, (start, n - end))
                 level = 10 ** (rng.uniform(-36, -18) / 20)
-                for k, name in enumerate(SCENES):
+                for k, name in enumerate(scenes):
                     raw = scene(name, np.random.default_rng([seed, idx, k + 11]), n)
-                    for snr in [20, 10, 0]:
+                    for snr in levels:
                         bg = raw * 10 ** (-snr / 20) / rms(raw[start:end])
                         peak = max(abs(speech + bg).max(), abs(bg).max())
                         gain = min(level, 0.94 / peak)
@@ -129,5 +167,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
     parser.add_argument("--voices", type=Path, default=Path("voices"))
-    parser.add_argument("--seeds", nargs="+", type=int, default=[8273, 9421])
-    generate(**vars(parser.parse_args()))
+    parser.add_argument("--seeds", nargs="+", type=int)
+    parser.add_argument(
+        "--check", action="store_true", help="six additional motor and fan scenes"
+    )
+    args = parser.parse_args()
+    seeds = args.seeds or ([82629, 73037] if args.check else [8273, 9421])
+    generate(args.root, args.voices, seeds, args.check)
