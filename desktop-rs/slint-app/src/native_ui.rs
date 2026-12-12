@@ -382,7 +382,9 @@ fn timer(target: Key, seconds: u64) {
                         && e.native_canvas().is_some_and(|c| !c.busy() && !c.loading())
                 };
                 if ready {
-                    command(NativeCommand::Reload);
+                    // The engine uses POST only for a declared generator.
+                    // Ordinary layouts keep a side-effect-free detail read.
+                    command(NativeCommand::Refresh);
                 }
             },
         );

@@ -271,7 +271,8 @@ pub(super) fn run(out: String) {
                 let requests = posts(ACTION);
                 check(
                     requests.len() == 1
-                        && requests[0]["body"] == json!({"action":"probe","payload":{"node":2}}),
+                        && requests[0]["body"]
+                            == json!({"action":"probe","payload":{"node":2},"expected_revision":3}),
                     "one action carries its original typed payload",
                 );
                 true
