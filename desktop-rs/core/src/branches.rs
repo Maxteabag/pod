@@ -40,9 +40,11 @@ pub fn eligible(m: &Message) -> bool {
     !m.id.is_empty()
         && !m.text.trim().is_empty()
         && m.revision > 0
+        && !m.sent_here
         && !m.pending
         && !m.delivery_failed
         && !m.activity
+        && m.send_state != "stopped"
         && !m.automated
         && !matches!(m.origin.as_str(), "agent" | "system")
         && !matches!(m.kind.as_str(), "live" | "error" | "tool")
