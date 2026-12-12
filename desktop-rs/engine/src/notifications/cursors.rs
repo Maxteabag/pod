@@ -146,6 +146,38 @@ impl Book {
 }
 
 impl Engine {
+    pub(super) fn configure_chat_cursors(&mut self, enabled: bool) {
+        // The same instance can return to event-based reads. Drop badges
+        // whose only authority was a cursor. Keep legacy contributors and
+        // independent popup boundaries for that Host.
+        let sessions: Vec<_> = self
+            .roster
+            .agents()
+            .iter()
+            .filter(|agent| {
+                self.notifications
+                    .cursors
+                    .by_agent
+                    .contains_key(&agent.agent_id)
+            })
+            .map(|agent| agent.session.clone())
+            .collect();
+        self.notifications.cursors.configure(enabled);
+        if enabled {
+            for session in sessions {
+                self.restore_cursor_badge(&session);
+            }
+        } else if !self.notifications.cursors.by_agent.is_empty() {
+            self.notifications.cursors.clear();
+            for session in sessions {
+                if !self.notifications.unread.contains_key(&session) {
+                    self.mutate_roster(|roster| roster.clear_unread(&session));
+                }
+            }
+            self.save_notification_reads();
+        }
+    }
+
     pub(crate) fn has_chat_cursors(&self) -> bool {
         self.server_info_loaded && !self.server_id.is_empty() && self.notifications.cursors.enabled
     }
@@ -382,6 +414,9 @@ impl Engine {
     }
 
     pub(super) fn visible_read_response(&mut self, scope: &str, row: &Object) {
+        if !self.has_chat_cursors() {
+            return;
+        }
         if let Ok((host, session, agent, latest, _)) =
             serde_json::from_str::<(String, String, String, u64, u64)>(scope)
             && host == self.server_id

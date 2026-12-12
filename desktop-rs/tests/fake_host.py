@@ -2977,6 +2977,10 @@ class Handler(BaseHTTPRequestHandler):
                 event.setdefault("conv", "conv-1")
             live_step(session, {"event": event}, set(body.get("skip", [])))
             return self.reply(200, {"ok": True})
+        if url.path == "/__control/chat-read-feature":
+            global chat_read_cursor
+            chat_read_cursor = bool(body["enabled"])
+            return self.reply(200, {"ok": True})
         if url.path == "/__control/release-chat-read":
             chat_read_release.set()
             return self.reply(200, {"ok": True})

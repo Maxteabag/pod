@@ -362,7 +362,7 @@ impl Engine {
         self.notifications.offered = offered;
         let cursors = offered && info.get("capabilities").and_then(|c| c.get("features"))
             .and_then(Value::as_array).is_some_and(|f| f.iter().any(|v| v == cursors::FEATURE));
-        self.notifications.cursors.configure(cursors);
+        self.configure_chat_cursors(cursors);
         if let Some(session) = self.notifications.cursors.restored_selection.take()
             && session == self.selected && !cursors
         {
