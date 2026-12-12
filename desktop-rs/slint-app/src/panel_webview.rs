@@ -151,7 +151,7 @@ mod imp {
     struct LiveWebView {
         webview: WebView,
         url: String,
-        allowed_url: std::sync::Arc<std::sync::Mutex<String>>,
+        allowed_url: std::sync::Arc<std::sync::Mutex<std::sync::Arc<str>>>,
         phys: PhysicalBounds,
         zoom: f64,
         visible: bool,
@@ -529,10 +529,12 @@ mod imp {
             };
             if live.url != url {
                 if let Ok(mut guard) = live.allowed_url.lock() {
-                    *guard = url.to_owned();
+                    *guard = std::sync::Arc::from(url);
                 }
                 if let Err(error) = live.webview.load_url(url) {
                     eprintln!("clarp-slint: webview load_url failed: {error}");
+                    // Do not keep displaying the preceding report as the new one.
+                    return false;
                 } else {
                     live.url = url.to_owned();
                 }
@@ -563,6 +565,8 @@ mod imp {
             return MountOutcome::Active;
         }
 
+        if is_alive() { teardown(); }
+
         // Lazy spawn: only reached when visible, enabled, and supported.
         if !is_supported(window) {
             return MountOutcome::Fallback(UNAVAILABLE_HINT);
@@ -574,7 +578,7 @@ mod imp {
             return MountOutcome::Fallback(UNAVAILABLE_HINT);
         }
 
-        let allowed_url = std::sync::Arc::new(std::sync::Mutex::new(url.to_owned()));
+        let allowed_url = std::sync::Arc::new(std::sync::Mutex::new(std::sync::Arc::<str>::from(url)));
         let nav_allowed = allowed_url.clone();
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             window.window().with_winit_window(|w| {
@@ -595,7 +599,14 @@ mod imp {
                             clarp_core::links::WebViewNavigation::Allow => true,
                             clarp_core::links::WebViewNavigation::OpenExternal => {
                                 let _ = slint::invoke_from_event_loop(move || {
-                                    crate::view::open_link(&target);
+                                    // A navigation queued before a close or
+                                    // A → B → A switch belongs to the old load.
+                                    let active = LIVE.with(|slot| slot.borrow().as_ref().is_some_and(|live| {
+                                        live.visible && live.allowed_url.lock().is_ok_and(|url| {
+                                            std::sync::Arc::ptr_eq(&url, &current)
+                                        })
+                                    }));
+                                    if active { crate::view::open_link(&target); }
                                 });
                                 false
                             }
@@ -647,6 +658,10 @@ mod imp {
 mod imp {
     use super::*;
 
+    pub fn is_supported(_window: &AppWindow) -> bool {
+        false
+    }
+
     pub fn is_alive() -> bool {
         false
     }
@@ -677,7 +692,7 @@ mod imp {
     }
 }
 
-pub use imp::{is_alive, reclaim_host_focus, set_bounds, set_zoom, sync, teardown};
+pub use imp::{is_alive, is_supported, reclaim_host_focus, set_bounds, set_zoom, sync, teardown};
 
 /// Pure decision helper for whether an overlay/surface is covering the side
 /// panel and must hide any native child WebView.

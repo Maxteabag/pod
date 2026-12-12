@@ -1,5 +1,5 @@
-//! HTML forms in the browser. The desktop has no web view, so an agent's
-//! form is served from a loopback page with the iOS answer bridge
+//! HTML forms in the browser or an embedded web view. A form is served
+//! from a loopback page with the same answer bridge
 //! (`window.clarpForm`), its drafts and answers posted back to this page
 //! instead of a WebKit message handler. Answers go to the Host from the
 //! app, with its token; the page never sees the token or the Host.
@@ -24,29 +24,9 @@ use clarp_core::tr;
 
 /// The largest request body a page may post.
 const MAX_BODY: usize = 1 << 20;
-/// Maximum HTML form pages kept in loopback memory (LRU-evicted).
-const MAX_SERVED_FORMS: usize = 32;
 
-fn next_form_tick() -> u64 {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static CLOCK: AtomicU64 = AtomicU64::new(1);
-    CLOCK.fetch_add(1, Ordering::Relaxed)
-}
-
-struct Form {
-    artifact_id: String,
-    version: Value,
-    html: Arc<String>,
-    schema: Value,
-    connect_origins: Vec<String>,
-    interactive: bool,
-    owner_origin: String,
-    /// The latest draft the page saved, restored when it opens again.
-    draft: Arc<Value>,
-    /// Where its events are queued; None on a Host without them.
-    events: Option<Events>,
-    last_used: u64,
-}
+mod registry;
+pub(crate) use registry::{FormContext, cached_url, reconcile, serve};
 
 /// A form's event journal, and the Host its events belong to.
 #[derive(Clone)]
@@ -75,10 +55,11 @@ fn events_changed(events: &Events) {
     }
 }
 
-fn show_status(artifact: String, status: String) {
+fn show_status(form: Arc<registry::Form>, status: String) {
     let handed = slint::invoke_from_event_loop(move || {
         if let Some(app) = crate::app() {
-            app.engine.borrow_mut().set_artifact_status(&artifact, &status);
+            if !form.current(&app.engine.borrow()) { return; }
+            app.engine.borrow_mut().set_artifact_status(&form.artifact_id, &status);
             crate::pump_now(&app);
         }
     });
@@ -87,12 +68,6 @@ fn show_status(artifact: String, status: String) {
     }
 }
 
-fn forms() -> &'static Mutex<HashMap<String, Form>> {
-    static FORMS: OnceLock<Mutex<HashMap<String, Form>>> = OnceLock::new();
-    FORMS.get_or_init(Mutex::default)
-}
-
-/// The loopback port, once the listener runs.
 fn port() -> Result<u16, String> {
     static PORT: OnceLock<Result<u16, String>> = OnceLock::new();
     PORT.get_or_init(|| {
@@ -117,97 +92,6 @@ fn port() -> Result<u16, String> {
         Ok(port)
     })
     .clone()
-}
-
-/// Page bytes are compared in place. No caller needs to clone a JSON
-/// payload or construct a second SVG wrapper to reopen the same document.
-struct Page<'a> {
-    id: &'a str,
-    owner: &'a str,
-    version: &'a Value,
-    schema: &'a Value,
-    source: &'a str,
-    svg: bool,
-    interactive: bool,
-    origins: Vec<String>,
-}
-
-const SVG_START: &str = r#"<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:12px;display:flex;align-items:center;justify-content:center;min-height:100vh;box-sizing:border-box;background:#ffffff;}svg{max-width:100%;height:auto;}</style></head><body>"#;
-const SVG_END: &str = "</body></html>";
-
-impl Page<'_> {
-    fn same_body(&self, served: &str) -> bool {
-        if self.svg {
-            served.strip_prefix(SVG_START).and_then(|s| s.strip_suffix(SVG_END)) == Some(self.source.trim())
-        } else {
-            self.source == served
-        }
-    }
-
-    fn register(self, pages: &mut HashMap<String, Form>, events: Option<Events>) -> String {
-        let mut draft = None;
-        let mut previous = None;
-        if let Some((token, form)) = pages.iter_mut().find(|(_, f)| {
-            f.artifact_id == self.id && f.owner_origin == self.owner && &f.version == self.version
-        }) {
-            let same_scope = form.interactive == self.interactive && form.connect_origins == self.origins
-                && &form.schema == self.schema;
-            if same_scope {
-                if form.events.is_some() == events.is_some() && self.same_body(&form.html) {
-                    form.events = events;
-                    form.last_used = next_form_tick();
-                    return token.clone();
-                }
-                // Preserve answers during a same-version visual refresh. Never
-                // transfer them to a page with another schema or network grant.
-                draft = Some(Arc::clone(&form.draft));
-            }
-            // A child web view navigates only when its URL changes. Retire
-            // the old route before issuing the new page a fresh URL.
-            previous = Some(token.clone());
-        }
-        if let Some(old) = previous {
-            pages.remove(&old);
-        } else if pages.len() >= MAX_SERVED_FORMS
-            && let Some(victim) = pages.iter().min_by_key(|(_, f)| f.last_used).map(|(k, _)| k.clone())
-        {
-            pages.remove(&victim);
-        }
-        let token = uuid::Uuid::new_v4().simple().to_string();
-        let html = if self.svg {
-            [SVG_START, self.source.trim(), SVG_END].concat()
-        } else {
-            self.source.to_owned()
-        };
-        pages.insert(token.clone(), Form {
-            artifact_id: self.id.to_owned(),
-            owner_origin: self.owner.to_owned(),
-            version: self.version.clone(),
-            schema: self.schema.clone(),
-            html: Arc::new(html),
-            draft: draft.unwrap_or_else(|| Arc::new(json!({}))),
-            interactive: self.interactive,
-            connect_origins: self.origins,
-            events,
-            last_used: next_form_tick(),
-        });
-        token
-    }
-}
-
-pub fn serve(id: &str, artifact: &Value, events: Option<Events>, network: &Value, interactive: bool,
-             svg: bool, owner: &str) -> Result<String, String> {
-    let port = port()?;
-    let page = Page {
-        id, owner, interactive, svg,
-        version: artifact.get("version").unwrap_or(&Value::Null),
-        schema: artifact.get("answer_schema").unwrap_or(&Value::Null),
-        source: artifact.get("content").and_then(Value::as_str).ok_or("the page is missing")?,
-        origins: validated_origins(network),
-    };
-    let mut pages = forms().lock().map_err(|_| "the form list is poisoned".to_owned())?;
-    let token = page.register(&mut pages, events);
-    Ok(format!("http://127.0.0.1:{port}/form/{token}"))
 }
 
 struct Request {
@@ -254,6 +138,7 @@ fn respond_with(mut stream: &TcpStream, status: u16, content_type: &str, extra: 
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
+        409 => "Conflict",
         _ => "Error",
     };
     let head = format!(
@@ -302,44 +187,39 @@ fn handle(stream: TcpStream, port: u16) {
     let path = request.path.split('?').next().unwrap_or_default();
     let Some(rest) = path.strip_prefix("/form/") else { return respond(&stream, 404, "text/plain", "not found") };
     let (token, action) = rest.split_once('/').unwrap_or((rest, ""));
-    let Ok(mut forms) = forms().lock() else { return respond(&stream, 500, "text/plain", "form list unavailable") };
-    let Some(form) = forms.get_mut(token) else { return respond(&stream, 404, "text/plain", "not found") };
-    if request.method == "POST" && !form.interactive {
+    let Some(form) = registry::lookup(token) else { return respond(&stream, 404, "text/plain", "not found") };
+    if request.method == "POST" && !form.context.interactive {
         return respond(&stream, 403, "text/plain", "read-only report");
     }
     match (request.method.as_str(), action) {
         ("GET", "") => {
-            // Keep one coherent snapshot, then release the shared registry
-            // before formatting a draft or waiting for the browser to read.
-            let html = Arc::clone(&form.html);
-            let draft = Arc::clone(&form.draft);
-            let interactive = form.interactive;
-            let event_log = form.events.is_some();
-            let origins = form.connect_origins.clone();
-            drop(forms);
             let mime = "text/html; charset=utf-8";
-            if interactive {
-                let (before, after) = form_frame(&draft, event_log, &origins, &format!("http://{own}"));
-                respond_with(&stream, 200, mime, "", [&before, &html, &after]);
+            if form.context.interactive {
+                let draft = form.draft.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let (before, after) = form_frame(&draft, form.events.is_some(), &form.context.origins, &format!("http://{own}"));
+                if !form.active() { return expired(&stream); }
+                respond_with(&stream, 200, mime, "", [&before, &form.html, &after]);
             } else {
-                let extra = format!("Content-Security-Policy: {REPORT_POLICY}\r\n");
-                respond_with(&stream, 200, mime, &extra, [report_prefix(), &html, ""]);
+                let extra = format!("Content-Security-Policy: {REPORT_POLICY}\\r\\n");
+                respond_with(&stream, 200, mime, &extra, [report_prefix(), &form.html, ""]);
             }
         }
         ("POST", "log") => {
-            let Some(events) = form.events.clone() else {
-                drop(forms);
+            let Some(events) = &form.events else {
                 return respond(&stream, 400, "application/json", &json!({"error": "This Host does not keep form events."}).to_string());
             };
-            drop(forms);
             let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
             let (Some(event_id), Some(event)) = (body["request_id"].as_str(), body.get("event")) else {
                 return respond(&stream, 400, "application/json", r#"{"error":"a log needs a request_id and an event"}"#);
             };
-            let logged = lock_events(&events.store).log(&events.key, event, event_id, &events.origin);
+            let logged = {
+                let mut log = lock_events(&events.store);
+                if !form.active() { drop(log); return expired(&stream); }
+                log.log(&events.key, event, event_id, &events.origin)
+            };
             match logged {
                 Ok(()) => {
-                    events_changed(&events);
+                    events_changed(events);
                     respond(&stream, 200, "application/json", &json!({"event_id": event_id, "queued": true, "synced": false}).to_string());
                 }
                 Err(error) => {
@@ -353,51 +233,62 @@ fn handle(stream: TcpStream, port: u16) {
                 Ok(value @ Value::Object(_)) => value,
                 _ => return respond(&stream, 400, "application/json", r#"{"error":"answers must be a JSON object"}"#),
             };
-            form.draft = Arc::new(answers.clone());
-            if let Some(events) = form.events.clone() {
-                // A draft array the Host follows is imported as events.
-                match lock_events(&events.store).draft(&events.key, &answers, &events.origin) {
-                    Ok(0) => {}
-                    Ok(_) => events_changed(&events),
-                    Err(error) => {
-                        eprintln!("clarp-slint: a form's draft events were not queued: {error}");
-                        // i18n: form card status: the form's event recording failed; {} is the error
-                        show_status(form.artifact_id.clone(), tr!("Event log: {}", error));
+            {
+                // Serialize this form's saves only. A slow journal must not
+                // hold the registry used to open unrelated pages.
+                let mut draft = form.draft.lock().unwrap_or_else(|e| e.into_inner());
+                if !form.active() { drop(draft); return expired(&stream); }
+                *draft = Arc::new(answers.clone());
+                if let Some(events) = &form.events {
+                    let mut log = lock_events(&events.store);
+                    if !form.active() { drop(log); drop(draft); return expired(&stream); }
+                    let imported = log.draft(&events.key, &answers, &events.origin);
+                    drop(log);
+                    match imported {
+                        Ok(0) => {}
+                        Ok(_) => events_changed(events),
+                        Err(error) => {
+                            eprintln!("clarp-slint: a form's draft events were not queued: {error}");
+                            // i18n: form card status: the form's event recording failed; {} is the error
+                            show_status(form.clone(), tr!("Event log: {}", error));
+                        }
                     }
                 }
             }
             if action == "submit" {
-                let (artifact, version) = (form.artifact_id.clone(), form.version.clone());
-                let owner = form.owner_origin.clone();
-                let ticket = token.to_owned();
-                drop(forms);
-                let handed = slint::invoke_from_event_loop(move || {
-                    if let Some(app) = crate::app() {
-                        // The host or the rendered form can change while
-                        // the submission is crossing to the event loop.
-                        if !self::forms().lock().is_ok_and(|pages| pages.contains_key(&ticket))
-                            || app.engine.borrow().form_owner_origin(&artifact).as_ref() != Some(&owner)
-                        {
-                            return;
-                        }
-                        app.engine.borrow_mut().submit_html_form(&artifact, version, answers);
-                        crate::pump_now(&app);
-                    }
-                });
-                if let Err(error) = handed {
-                    eprintln!("clarp-slint: dropped a form's answers: {error}");
-                    return respond(&stream, 500, "application/json", r#"{"error":"the app is closing"}"#);
-                }
-                return respond(&stream, 202, "application/json", r#"{"ok":true,"status":"sending"}"#);
+                return submit(&stream, form, answers);
             }
-            drop(forms);
             respond(&stream, 200, "application/json", r#"{"ok":true}"#);
         }
-        _ => {
-            drop(forms);
-            respond(&stream, 404, "text/plain", "not found");
-        }
+        _ => respond(&stream, 404, "text/plain", "not found"),
     }
+}
+
+fn expired(stream: &TcpStream) {
+    respond(stream, 409, "application/json", r#"{"error":"This form changed. Reopen it before sending answers."}"#);
+}
+
+fn submit(stream: &TcpStream, form: Arc<registry::Form>, answers: Value) {
+    // A queued closure alone is not acceptance. Only this request worker
+    // waits, without holding any page, event-log or registry mutex.
+    let (accepted, response) = std::sync::mpsc::channel();
+    let scheduled = slint::invoke_from_event_loop(move || {
+        let Some(app) = crate::app() else { return; };
+        if !form.current(&app.engine.borrow()) {
+            let _ = accepted.send(false);
+            return;
+        }
+        app.engine.borrow_mut().submit_html_form(&form.artifact_id, form.context.version.clone(), answers);
+        let _ = accepted.send(true);
+        crate::pump_now(&app);
+    });
+    if scheduled.is_ok() && let Ok(sent) = response.recv() {
+        if sent {
+            return respond(stream, 202, "application/json", r#"{"ok":true,"status":"sending"}"#);
+        }
+        return expired(stream);
+    }
+    respond(stream, 500, "application/json", r#"{"error":"the app is closing"}"#);
 }
 
 /// The form with iOS's policy (no network but this page, no frames, no
@@ -532,7 +423,7 @@ fn form_frame(draft: &Value, event_log: bool, origins: &[String], internal_origi
   }}
   window.clarpForm = {{capabilities: {{eventLog: {event_log}, network: {network}}}, collect, getDraft: () => saved, log,
     setAnswers: (answers) => {{ custom = answers; saved = answers; post('draft', answers); }},
-    submit: (answers) => {{ if (answers !== undefined) custom = answers; post('draft', collect()); post('submit', collect()); }}}};
+    submit: (answers) => {{ if (answers !== undefined) custom = answers; post('submit', collect()); }}}};
   document.addEventListener('DOMContentLoaded', () => {{
     for (const e of document.querySelectorAll('[name]')) if (Object.hasOwn(saved, e.name)) {{
       if (e.type === 'checkbox') e.checked = !!saved[e.name]; else if (e.type === 'radio') e.checked = e.value === saved[e.name]; else e.value = saved[e.name];
@@ -559,57 +450,6 @@ fn form_frame(draft: &Value, event_log: bool, origins: &[String], internal_origi
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reopening_borrows_bytes_and_only_the_same_form_context_can_recover_a_draft() {
-        let mut pages = HashMap::new();
-        let schema = json!({"properties": {"place": {}}});
-        let page = || Page {
-            id: "trip", owner: "one", version: &Value::Null, schema: &schema,
-            source: "<form>Å</form>", svg: false, interactive: true, origins: vec![],
-        };
-        let token = page().register(&mut pages, None);
-        let html = pages[&token].html.clone();
-        let answers = Arc::new(json!({"place":"Troms"}));
-        pages.get_mut(&token).unwrap().draft = answers.clone();
-        assert_eq!(page().register(&mut pages, None), token);
-        assert!(Arc::ptr_eq(&html, &pages[&token].html));
-        let edited = Page { source: "<form>Å!</form>", ..page() }.register(&mut pages, None);
-        assert!(!pages.contains_key(&token));
-        assert_eq!(pages[&edited].draft, answers);
-        assert_eq!(html.as_str(), "<form>Å</form>");
-        let peer = Page { owner: "two", ..page() }.register(&mut pages, None);
-        assert_ne!(peer, edited);
-        assert_eq!(*pages[&peer].draft, json!({}));
-        assert!(pages.contains_key(&edited));
-        let grant = Page { origins: vec!["https://api.example".into()], ..page() }.register(&mut pages, None);
-        assert!(!pages.contains_key(&edited));
-        assert_eq!(*pages[&grant].draft, json!({}));
-        pages.get_mut(&grant).unwrap().draft = answers;
-        let different = Page { origins: vec!["https://api.example".into()], schema: &Value::Null, ..page() }
-            .register(&mut pages, None);
-        assert!(!pages.contains_key(&grant));
-        assert_eq!(*pages[&different].draft, json!({}));
-    }
-
-    #[test]
-    fn repeated_svg_wrapping_uses_exact_inner_bytes_and_preserves_the_page_budget() {
-        let mut pages = HashMap::new();
-        let page = || Page {
-            id: "shape", owner: "one", version: &Value::Null, schema: &Value::Null,
-            source: "  <svg>å</svg> \n", svg: true, interactive: false, origins: vec![],
-        };
-        let token = page().register(&mut pages, None);
-        let bytes = pages[&token].html.clone();
-        assert_eq!(bytes.as_str(), [SVG_START, "<svg>å</svg>", SVG_END].concat());
-        assert_eq!(page().register(&mut pages, None), token);
-        assert!(Arc::ptr_eq(&bytes, &pages[&token].html));
-        for i in 0..MAX_SERVED_FORMS {
-            Page { id: &i.to_string(), ..page() }.register(&mut pages, None);
-        }
-        assert_eq!(pages.len(), MAX_SERVED_FORMS);
-        assert!(!pages.contains_key(&token));
-    }
 
     #[test]
     fn partial_socket_writes_keep_the_entire_page_and_policy() {

@@ -221,6 +221,7 @@ pub(super) fn open_image_file(app: &App, window: &AppWindow, artifact_id: &str) 
 }
 
 fn open_inline(app: &App, window: &AppWindow, artifact_id: &str, kind: Kind) {
+    crate::artifacts_view::cancel_pending_open(app);
     let Some(row) = find_artifact(app, artifact_id) else {
         return;
     };

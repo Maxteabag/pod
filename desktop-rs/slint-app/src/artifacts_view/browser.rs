@@ -14,6 +14,7 @@ use super::*;
 
 /// A card's action (Enter on the selected card, or a click).
 pub fn open(app: &App, window: &AppWindow, id: &str) {
+    cancel_pending_open(app);
     // A failed turn's card: its buttons and Details.
     if crate::turn_error_view::open(app, window, id) {
         return;
@@ -39,7 +40,7 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
             RETURN_TO_CHAT.with(|r| r.set(true));
         }
         CardAction::Browser => {
-            if let Some(url) = serve_html_url(app, id) {
+            if let Some(url) = page_url(app, id, false) {
                 eprintln!("clarp-slint: opening {id} in the browser (pid {}); window {}", std::process::id(), window_state(window));
                 crate::view::open_page(&url);
                 watch_window(id);
@@ -135,6 +136,7 @@ thread_local! {
 
 /// The origins a form or report may reach (Host contract 59): top-level,
 /// as both list representations have it (flat-v1 has no `payload`).
+#[cfg(test)]
 pub(super) fn network_grant(artifact: &Value) -> Value {
     artifact.get("connect_origins").cloned().unwrap_or(Value::Null)
 }
@@ -165,9 +167,12 @@ pub(super) fn starts_with_svg(trimmed: &str) -> bool {
 /// Serves an HTML form, HTML report, or standalone SVG artifact on the local
 /// loopback `form_server` and returns its URL (never exposing Host auth tokens).
 pub fn serve_html_url(app: &App, id: &str) -> Option<String> {
+    page_url(app, id, true)
+}
+
+fn page_url(app: &App, id: &str, embedded: bool) -> Option<String> {
     let result = {
         let mut engine = app.engine.borrow_mut();
-        let owner = engine.form_owner_origin(id)?;
         let row = engine.artifact_row(id)?;
         let kind = row.get("type").and_then(Value::as_str).unwrap_or_default();
         if kind == "html_form" && !clarp_core::artifact_summary::complete(&row) {
@@ -183,14 +188,18 @@ pub fn serve_html_url(app: &App, id: &str) -> Option<String> {
         {
             return None;
         }
-        if kind == "html_form" && !is_report(&row) {
+        let context = crate::form_server::FormContext::for_artifact(&engine, id, &row)?;
+        if context.interactive {
+            if embedded && let Some(url) = crate::form_server::cached_url(id, row["content"].as_str()?, &context) {
+                return Some(url);
+            }
             // Opening a journal mutates the engine. Do not hold the row or a
             // copy of the whole page across it. The mutation is synchronous.
-            let version = row.get("version").cloned().unwrap_or(Value::Null);
+            let version = &context.version;
             drop(row);
-            let events = match engine.open_owned_form_events(id, &version) {
+            let events = match engine.open_owned_form_events(id, version) {
                 Ok(value) => value.map(|(store, key)| crate::form_server::Events {
-                    store, key, origin: owner.clone(), artifact: id.to_owned(),
+                    store, key, origin: context.owner.clone(), artifact: id.to_owned(),
                 }),
                 Err(error) => {
                     eprintln!("clarp-slint: the form's event log is unavailable: {error}");
@@ -200,9 +209,9 @@ pub fn serve_html_url(app: &App, id: &str) -> Option<String> {
                 }
             };
             let current = engine.artifact_row(id)?;
-            crate::form_server::serve(id, &current, events, &network_grant(&current), true, false, &owner)
+            crate::form_server::serve(id, &current, context, false, events)
         } else {
-            crate::form_server::serve(id, &row, None, &Value::Null, false, svg, &owner)
+            crate::form_server::serve(id, &row, context, svg, None)
         }
     };
     match result {
@@ -220,6 +229,7 @@ pub fn serve_html_url(app: &App, id: &str) -> Option<String> {
 /// with it: a read-only html_form, or a document or research written in
 /// HTML, on the bridge-free report page. A form opens with its events and grants.
 pub fn open_in_browser(app: &App, id: &str) -> bool {
+    cancel_pending_open(app);
     let (kind, incomplete) = {
         let engine = app.engine.borrow();
         let Some(row) = engine.artifact_row(id) else { return false };
@@ -232,7 +242,7 @@ pub fn open_in_browser(app: &App, id: &str) -> bool {
         app.refresh(&[Change::Updates]);
         return true;
     }
-    let Some(url) = serve_html_url(app, id) else {
+    let Some(url) = page_url(app, id, false) else {
         eprintln!("clarp-slint: {id} ({kind}) has no HTML page to open");
         return false;
     };
@@ -272,55 +282,126 @@ enum Then {
     Browser,
 }
 
-thread_local! {
-    /// The card waiting for its body (a summary row's form or report).
-    static AWAITING: std::cell::RefCell<Option<(String, Then)>> = const { std::cell::RefCell::new(None) };
+/// The selection stays pinned until its callback runs. A new selection,
+/// dismissal or owner change revokes the pending callback, including an
+/// already queued open on the same artifact id.
+struct PendingOpen {
+    id: String,
+    then: Then,
+    context: crate::form_server::FormContext,
+    marker: Option<clarp_core::artifact_summary::ContentMarker>,
+    scheduled: std::cell::Cell<bool>,
 }
 
-/// Asks for the card's left-out body; it opens when it is in.
-fn await_whole(app: &App, id: &str, then: Then) {
-    let state = app.engine.borrow_mut().need_artifact(id);
-    if let Some((previous, _)) = AWAITING.with(|a| a.borrow_mut().replace((id.to_owned(), then))).filter(|(p, _)| p != id) {
-        app.engine.borrow_mut().release_artifact(&previous);
-        app.engine.borrow_mut().set_artifact_status(&previous, "");
+impl PendingOpen {
+    fn current(&self, engine: &clarp_engine::Engine) -> bool {
+        let Some(row) = engine.artifact_row(&self.id) else { return false; };
+        if crate::form_server::FormContext::for_artifact(engine, &self.id, &row).as_ref() != Some(&self.context) {
+            return false;
+        }
+        match (&self.marker, clarp_core::artifact_summary::content_marker(&row)) {
+            (Some(marker), Some(now)) => {
+                marker.version == now.version && marker.updated_at == now.updated_at
+                    && marker.bytes.zip(now.bytes).is_none_or(|(a,b)| a == b)
+                    && marker.sha256.as_ref().zip(now.sha256.as_ref()).is_none_or(|(a,b)| a == b)
+            }
+            (Some(marker), None) => {
+                if let Some(hash) = &marker.sha256 {
+                    row["content"].as_str().is_some_and(|text| clarp_core::artifact_summary::sha256_hex(text) == *hash)
+                } else {
+                    row["updated_at"].as_i64() == Some(marker.updated_at)
+                }
+            }
+            (None, _) => true,
+        }
     }
+
+    fn release(&self, app: &App, clear: bool) {
+        let mut engine = app.engine.borrow_mut();
+        engine.release_artifact_for_owner(&self.id, &self.context.owner, self.context.pairing.as_ref());
+        if clear && engine.form_owner(&self.id).is_some_and(|owner| {
+            owner.form_event_origin() == self.context.owner && owner.media_pairing_for("") == self.context.pairing
+        }) {
+            engine.set_artifact_status(&self.id, "");
+        }
+    }
+}
+
+thread_local! {
+    static AWAITING: std::cell::RefCell<Option<std::rc::Rc<PendingOpen>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn cancel_pending_open(app: &App) {
+    if let Some(previous) = AWAITING.with(|slot| slot.borrow_mut().take()) {
+        previous.release(app, true);
+    }
+}
+
+fn await_whole(app: &App, id: &str, then: Then) {
+    let pending = {
+        let engine = app.engine.borrow();
+        let Some(row) = engine.artifact_row(id) else { return; };
+        let Some(context) = crate::form_server::FormContext::for_artifact(&engine, id, &row) else { return; };
+        PendingOpen {
+            id: id.to_owned(),
+            then,
+            context,
+            marker: clarp_core::artifact_summary::content_marker(&row),
+            scheduled: std::cell::Cell::new(false),
+        }
+    };
+    cancel_pending_open(app);
+    AWAITING.with(|a| *a.borrow_mut() = Some(std::rc::Rc::new(pending)));
+    let state = app.engine.borrow_mut().need_artifact(id);
     if matches!(state, clarp_engine::Hydration::Loading | clarp_engine::Hydration::Omitted) {
         // i18n: artifacts gallery footer while it loads
         app.engine.borrow_mut().set_artifact_status(id, &tr!("Loading…"));
     }
 }
 
-/// After the engine's changes: the card waiting for its body opens once it
-/// is in, or says why it cannot.
 pub fn settle_hydration(app: &App) {
     use clarp_engine::Hydration;
-    let Some((id, then)) = AWAITING.with(|a| a.borrow().clone()) else { return };
-    let state = app.engine.borrow().artifact_hydration(&id);
-    if matches!(state, Hydration::Loading | Hydration::Omitted) {
+    let Some(pending) = AWAITING.with(|a| a.borrow().clone()) else { return; };
+    if !pending.current(&app.engine.borrow()) {
+        cancel_pending_open(app);
         return;
     }
-    AWAITING.with(|a| a.borrow_mut().take());
-    app.engine.borrow_mut().release_artifact(&id);
+    if pending.scheduled.get() { return; }
+    let state = app.engine.borrow().artifact_hydration(&pending.id);
     match state {
+        Hydration::Loading | Hydration::Omitted => {}
         Hydration::Ready => {
-            app.engine.borrow_mut().set_artifact_status(&id, "");
-            // Opened after this refresh, as a key press would.
+            pending.scheduled.set(true);
             slint::Timer::single_shot(Duration::ZERO, move || {
-                let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
-                match then {
-                    Then::Open => open(&app, &window, &id),
-                    Then::Browser => {
-                        open_in_browser(&app, &id);
+                let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return; };
+                if !AWAITING.with(|slot| slot.borrow().as_ref().is_some_and(|next| std::rc::Rc::ptr_eq(next, &pending))) {
+                    return;
+                }
+                AWAITING.with(|a| a.borrow_mut().take());
+                let ready = {
+                    let engine = app.engine.borrow();
+                    pending.current(&engine) && matches!(engine.artifact_hydration(&pending.id), Hydration::Ready)
+                };
+                if ready {
+                    app.engine.borrow_mut().set_artifact_status(&pending.id, "");
+                    match pending.then {
+                        Then::Open => open(&app, &window, &pending.id),
+                        Then::Browser => { open_in_browser(&app, &pending.id); }
                     }
                 }
+                pending.release(&app, !ready);
             });
         }
-        // i18n: artifact card status: its full content did not load; {} is why
-        Hydration::Failed(why) => app.engine.borrow_mut().set_artifact_problem(&id, &tr!("Not loaded: {}", why)),
-        // Deleted: the engine took its card away and said so.
-        Hydration::Gone | Hydration::Unknown | Hydration::Loading | Hydration::Omitted => {}
+        Hydration::Failed(why) => {
+            AWAITING.with(|a| a.borrow_mut().take());
+            pending.release(app, false);
+            // i18n: artifact card status: its full content did not load; {} is why
+            app.engine.borrow_mut().set_artifact_problem(&pending.id, &tr!("Not loaded: {}", why));
+        }
+        Hydration::Gone | Hydration::Unknown => cancel_pending_open(app),
     }
 }
+
 
 fn artifact_quiet(app: &App, id: &str) -> Option<Value> {
     app.engine.borrow().update_artifacts().iter().find(|a| text(a, "artifact_id") == id).cloned()

@@ -27,31 +27,7 @@ const REPORT_CACHE_CAP: usize = 16;
 
 type CachedReportBody = (Vec<MessageBlock>, Vec<String>);
 
-/// Parsed blocks can be shared when their text is equal. An interactive
-/// page also depends on which submission, policy and Host it represents.
-#[derive(PartialEq)]
-struct FormContext {
-    version: Value,
-    interactive: bool,
-    origins: Vec<String>,
-    session: String,
-    owner: String,
-    events: bool,
-}
-
-impl FormContext {
-    fn from_row(row: &Value, owner: String, events: bool) -> Self {
-        Self {
-            version: row.get("version").cloned().unwrap_or_default(),
-            interactive: !clarp_presenter::artifacts::is_report(row),
-            origins: row.get("connect_origins")
-                .map(crate::form_server::validated_origins).unwrap_or_default(),
-            session: row.get("session").and_then(Value::as_str).unwrap_or_default().to_owned(),
-            owner,
-            events,
-        }
-    }
-}
+use crate::form_server::FormContext;
 
 #[derive(PartialEq)]
 struct MountedReport {
@@ -66,7 +42,7 @@ fn form_context(app: &App, id: &str, mounted: bool) -> (Option<FormContext>, boo
     let engine = app.engine.borrow();
     let Some(row) = engine.artifact_row(id) else { return (None, false) };
     if row.get("type").and_then(Value::as_str) != Some("html_form") { return (None, false); }
-    let context = FormContext::from_row(&row, engine.form_event_origin(), engine.form_events_supported());
+    let Some(context) = FormContext::for_artifact(&engine, id, &row) else { return (None, false) };
     let unchanged = mounted && LAST_REPORT.with(|last| {
         let last = last.borrow();
         let Some(last) = last.as_ref() else { return false };
@@ -276,14 +252,18 @@ pub fn open(app: &App, window: &AppWindow) {
     POLL.with(|p| *p.borrow_mut() = Some(timer));
 }
 
+pub(crate) fn refresh_mounted_report(app: &App, window: &AppWindow) {
+    if *app.overlay.borrow() == "report" && !REPORT.with(|r| r.borrow().is_empty()) {
+        show_report(app, window);
+    }
+}
+
 pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
     if changes.contains(&Change::Updates) {
         show(app, window);
         crate::artifacts_view::settle_hydration(app);
         crate::artifact_panel::settle_inline_fetches(app, window);
-        if *app.overlay.borrow() == "report" && !REPORT.with(|r| r.borrow().is_empty()) {
-            show_report(app, window);
-        }
+        refresh_mounted_report(app, window);
         commands::show_hints(app, window);
     }
     let processes = changes.iter().any(|c| {
@@ -358,6 +338,7 @@ pub fn next_attention(app: &Rc<App>, window: &AppWindow) {
 // ---- the report viewer ------------------------------------------------------
 
 pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str) {
+    crate::artifacts_view::cancel_pending_open(app);
     REPORT.with(|r| *r.borrow_mut() = artifact_id.to_owned());
     commands::open_overlay(app, window, "report");
     app.engine
@@ -378,6 +359,7 @@ pub fn current_report() -> String {
 }
 
 pub fn clear_current_report() {
+    REPORT_LINKS.with(|links| links.borrow_mut().clear());
     REPORT.with(|r| r.borrow_mut().clear());
     LAST_REPORT.with(|r| *r.borrow_mut() = None);
 }
@@ -577,6 +559,7 @@ mod report_identity_tests {
             ("session", json!("other")),
             ("connect_origins", json!(["https://two.example.org"])),
             ("answer_schema", json!({"properties":{}})),
+            ("answer_schema", json!({"properties":{"other":{"type":"string"}}})),
             ("read_only", json!(true)),
         ] {
             let mut changed = row.clone();

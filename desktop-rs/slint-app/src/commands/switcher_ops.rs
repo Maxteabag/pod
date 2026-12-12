@@ -457,6 +457,9 @@ pub fn open_overlay(app: &App, window: &AppWindow, name: &str) {
 /// the chats) gets the keyboard back.
 pub fn close_overlay(app: &App, window: &AppWindow) {
     let closed = std::mem::take(&mut *app.overlay.borrow_mut());
+    if matches!(closed.as_str(), "report" | crate::block_view::OVERLAY | crate::publications_view::OVERLAY) {
+        crate::artifacts_view::cancel_pending_open(app);
+    }
     window.set_overlay("".into());
     if closed == crate::publications_view::OVERLAY {
         crate::playback::release_idle();

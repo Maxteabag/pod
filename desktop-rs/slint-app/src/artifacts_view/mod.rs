@@ -28,7 +28,7 @@ mod tests;
 
 #[allow(unused_imports)]
 pub use browser::{
-    html_report, open, open_in_browser, open_in_browser_here, rich_html, serve_html_url,
+    cancel_pending_open, html_report, open, open_in_browser, open_in_browser_here, rich_html, serve_html_url,
     settle_hydration,
 };
 pub use downloads::settle_downloads;
