@@ -340,9 +340,10 @@ pub fn discarded(
 #[derive(Debug, Clone, PartialEq)]
 pub struct Made {
     pub artifact: Artifact,
-    /// A report's page that came with the change: to be kept under [`reports::Page::blob`]
-    /// before the artifact is written.
-    pub page: Option<String>,
+    /// Keep these bytes under their own digest before writing the artifact.
+    /// On a replay they may repair a historical revision while `artifact`
+    /// still describes the current version.
+    pub page: Option<(reports::Page, String)>,
     /// Whether there is anything to write. A report that is published again as it is, or as
     /// it once was, is answered with the report as it stands.
     pub changed: bool,

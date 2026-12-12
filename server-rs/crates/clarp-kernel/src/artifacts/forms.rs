@@ -234,10 +234,11 @@ pub(crate) fn made(
         _ => String::new(),
     };
     let mut artifact = book.placed(maker, new, opening, payload, ctx)?;
-    artifact.page = Some(Page::of(&content));
+    let page = Page::of(&content);
+    artifact.page = Some(page.clone());
     Ok(Made {
         artifact,
-        page: Some(content),
+        page: Some((page, content)),
         changed: true,
     })
 }

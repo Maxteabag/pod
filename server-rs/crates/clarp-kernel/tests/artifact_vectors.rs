@@ -175,7 +175,8 @@ impl Fleet {
 
     /// Keeps what was made or changed, its page first, and shows it.
     fn kept(&mut self, at: usize, made: &Made, now: i64) -> Value {
-        if let (Some(content), Some(page)) = (&made.page, &made.artifact.page) {
+        if let Some((page, content)) = &made.page {
+            assert_eq!(page, &reports::Page::of(content));
             self.pages.insert(page.blob(), content.clone());
         }
         if made.changed {

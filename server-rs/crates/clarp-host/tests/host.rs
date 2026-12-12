@@ -245,6 +245,8 @@ mod relay_aliases;
 mod remote_action;
 #[path = "host/render_spec_export.rs"]
 mod render_spec_export;
+#[path = "host/report_recovery.rs"]
+mod report_recovery;
 #[path = "host/roster_fields.rs"]
 mod roster_fields;
 #[path = "host/router_phrases.rs"]
