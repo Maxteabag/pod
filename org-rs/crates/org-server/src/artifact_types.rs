@@ -5,10 +5,10 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
 use axum::{Json, Router};
-use org_core::{ApiError, AppState, Principal, auth, control, record_audit, sha256_hex};
-use rusqlite::{Connection, OptionalExtension, params};
+use org_core::{auth, control, record_audit, sha256_hex, ApiError, AppState, Principal};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
@@ -20,7 +20,7 @@ pub(super) fn router() -> Router<AppState> {
             "/v1/org/artifact-types/{type_id}",
             get(fetch).put(publish).delete(remove),
         )
-        .layer(DefaultBodyLimit::max(256 * 1024))
+        .layer(DefaultBodyLimit::max(128 * 1024))
 }
 
 #[derive(Serialize)]

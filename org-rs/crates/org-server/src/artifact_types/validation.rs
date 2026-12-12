@@ -11,11 +11,38 @@ fn invalid(reason: &'static str) -> ApiError {
 }
 
 pub(super) fn check_id(id: &str) -> Check {
-    if id.len() > 128
-        || !id.starts_with(|c: char| c.is_ascii_alphanumeric())
+    if !(2..=64).contains(&id.len())
+        || !id.starts_with(|c: char| c.is_ascii_lowercase())
+        || id.ends_with(['-', '_'])
         || !id
             .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-'))
+        || matches!(
+            id,
+            "native_ui"
+                | "decision"
+                | "question"
+                | "html_form"
+                | "render_spec"
+                | "plan"
+                | "document"
+                | "research"
+                | "data"
+                | "code_change"
+                | "release"
+                | "directory"
+                | "workflow_run"
+                | "file"
+                | "report"
+                | "image"
+                | "image_gallery"
+                | "live_task"
+                | "event"
+                | "countdown"
+                | "story"
+                | "audio"
+                | "video"
+        )
     {
         return Err(invalid("invalid type_id"));
     }
@@ -93,10 +120,12 @@ pub(super) fn definition(id: &str, v: &Value) -> Check {
     if v["schema"] != "pod_ui_v1" || v["type_id"] != id {
         return Err(invalid("expected pod_ui_v1 and matching type_id"));
     }
-    text(&v["name"])?;
+    if text(&v["name"])?.chars().count() > 120 {
+        return Err(invalid("type name is too long"));
+    }
     if v.get("desktop_only").is_some_and(|x| !x.is_boolean())
         || v.get("refresh_interval_sec")
-            .is_some_and(|x| x.as_u64().is_none())
+            .is_some_and(|x| !matches!(x.as_u64(), Some(0 | 5..=4_294_967_295)))
     {
         return Err(invalid("invalid desktop_only or refresh_interval_sec"));
     }
@@ -106,6 +135,12 @@ pub(super) fn definition(id: &str, v: &Value) -> Check {
             .ok_or_else(|| invalid("expected a parameter map"))?;
         for (key, kind) in params {
             if !free_key(key)
+                || key.len() > 64
+                || key.ends_with('_')
+                || !key.starts_with(|c: char| c.is_ascii_lowercase())
+                || !key
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
                 || !matches!(
                     kind.as_str(),
                     Some("string" | "number" | "boolean" | "array" | "object")
@@ -132,25 +167,28 @@ fn layout(v: &Value) -> Check {
     }
     let mut ids = HashSet::new();
     if let Some(top) = v.get("blocks") {
-        blocks(top, &mut ids)?;
+        blocks(top, &mut ids, 0)?;
     }
     if let Some(sections) = v.get("sections") {
         for section in array(sections)? {
             fields(section, &["id", "title", "subtitle"], &["blocks"])?;
-            blocks(&section["blocks"], &mut ids)?;
+            blocks(&section["blocks"], &mut ids, 0)?;
         }
     }
     Ok(())
 }
 
-fn blocks<'a>(list: &'a Value, ids: &mut HashSet<&'a str>) -> Check {
+fn blocks<'a>(list: &'a Value, ids: &mut HashSet<&'a str>, depth: usize) -> Check {
+    if depth > 12 {
+        return Err(invalid("native UI nested too deeply"));
+    }
     for block in array(list)? {
         if let Some(id) = block.get("id") {
-            if !ids.insert(text(id)?) {
+            if text(id)?.contains("{{") || !ids.insert(text(id)?) {
                 return Err(invalid("duplicate block id"));
             }
         }
-        let kind = text(&block["type"])?;
+        let kind = block.get("type").map(text).transpose()?.unwrap_or("card");
         let nested: &[&str] = match kind {
             "tabs" | "split" | "columns" | "metrics" | "kpi" | "stats" | "progress" | "gauges"
             | "chart" | "bars" | "sparkline" | "list" | "rows" | "kv" | "key_value"
@@ -201,25 +239,40 @@ fn blocks<'a>(list: &'a Value, ids: &mut HashSet<&'a str>) -> Check {
             }
         }
         match kind {
-            "collapsible" => blocks(&block["blocks"], ids)?,
+            "collapsible" => blocks(&block["blocks"], ids, depth + 1)?,
             "tabs" | "split" | "columns" => {
+                if array(&block["items"])?.is_empty() {
+                    return Err(invalid("missing panes"));
+                }
                 let mut tabs = HashSet::new();
                 for pane in array(&block["items"])? {
                     fields(pane, &["id", "title"], &["blocks"])?;
                     if kind == "tabs" {
                         text(&pane["title"])?;
-                        if !tabs.insert(text(&pane["id"])?) {
+                        if text(&pane["id"])?.contains("{{") || !tabs.insert(text(&pane["id"])?) {
                             return Err(invalid("duplicate tab id"));
                         }
                     }
-                    blocks(&pane["blocks"], ids)?;
+                    blocks(&pane["blocks"], ids, depth + 1)?;
                 }
             }
             "table" => {
-                cells(&block["headers"])?;
+                let headers = &block["headers"];
+                if !binding(headers)
+                    && (array(headers)?.is_empty() || !array(headers)?.iter().all(Value::is_string))
+                {
+                    return Err(invalid("expected text table headers"));
+                }
                 if !binding(&block["rows"]) {
                     for row in array(&block["rows"])? {
                         cells(row)?;
+                        if row
+                            .as_array()
+                            .zip(headers.as_array())
+                            .is_some_and(|(r, h)| r.len() != h.len())
+                        {
+                            return Err(invalid("table row width differs from headers"));
+                        }
                     }
                 }
             }
@@ -253,6 +306,28 @@ fn items(kind: &str, v: &Value) -> Check {
             ],
             &["action"],
         )?;
+        match kind {
+            "list" | "rows" | "timeline" => {
+                text(&item["title"])?;
+            }
+            "kv" | "key_value" if item.get("title").is_some() => {
+                text(&item["title"])?;
+            }
+            _ => {
+                text(&item["label"])?;
+            }
+        }
+        if matches!(kind, "metrics" | "kpi" | "stats" | "kv" | "key_value")
+            && !scalar(&item["value"])
+        {
+            return Err(invalid("expected metric value"));
+        }
+        if matches!(kind, "progress" | "gauges" | "chart" | "bars" | "sparkline")
+            && !item["value"].is_number()
+            && !binding(&item["value"])
+        {
+            return Err(invalid("expected chart or progress number"));
+        }
         if let Some(action) = item.get("action") {
             check_action(action)?;
         } else if matches!(kind, "actions" | "buttons") {
@@ -275,7 +350,10 @@ fn check_action(v: &Value) -> Check {
         return Err(invalid("only open_url takes a URL"));
     }
     match kind {
-        "refresh" | "action" => {}
+        "refresh" => {}
+        "action" => {
+            text(&v["id"])?;
+        }
         "send_agent" | "open_chat" => {
             text(&v["session"])?;
             if kind == "send_agent" {
