@@ -211,9 +211,12 @@ async fn store_asset(
     let asset = known.unwrap_or(asset);
     let image = Image::new(asset.clone(), member.record.agent_id.clone());
     let blob_for_cache = blob.clone();
+    let import = (!moved_id.is_empty() && !asset.named_only)
+        .then(|| cache::OwnedImport::begin(&app.hub, moved_id));
     let kept = media_manage::publish(app, image, blob)
         .await
         .map_err(|why| media_manage::error(&asset.asset_id, why))?;
+    drop(import);
     warm_published_slabs(&app.hub, kept.asset.blob(), &blob_for_cache);
     drop(blob_for_cache);
     media_manage::journal(app, member, asset.clone())
