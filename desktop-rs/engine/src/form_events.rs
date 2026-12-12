@@ -98,15 +98,6 @@ impl Engine {
         if self.server_id.is_empty() { self.base_url.clone() } else { format!("{}|{}", self.server_id, self.base_url) }
     }
 
-    /// A merged library can display a peer's form. Keep the page, its
-    /// event log and the callback that drains it with the same owner.
-    pub fn form_owner_origin(&self, artifact: &str) -> Option<String> {
-        match self.owner_ref(artifact) {
-            Some(peer) => peer.map(|(engine, _)| engine.form_event_origin()),
-            None => Some(self.form_event_origin()),
-        }
-    }
-
     pub fn open_owned_form_events(&mut self, artifact: &str, version: &Value) -> Result<Option<(FormEventStore, String)>, String> {
         let owner = self.form_owner_mut(artifact).ok_or("the form's Host is unavailable")?;
         if !owner.form_events_supported() { return Ok(None); }

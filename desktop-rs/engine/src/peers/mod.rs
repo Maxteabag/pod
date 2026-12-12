@@ -105,6 +105,19 @@ impl Engine {
         Some(self.peers.list.iter().find(|p| p.server_id == server_id).map(|p| (&*p.engine, "")))
     }
 
+    /// Read an artifact's Host capabilities and connection identity
+    /// together. A missing peer has no live form authority.
+    pub fn form_owner(&self, artifact: &str) -> Option<&Self> {
+        match self.owner_ref(artifact) {
+            Some(peer) => peer.map(|(engine, _)| engine),
+            None => Some(self),
+        }
+    }
+
+    pub fn form_owner_origin(&self, artifact: &str) -> Option<String> {
+        self.form_owner(artifact).map(Self::form_event_origin)
+    }
+
     /// A missing peer cannot fall back to the primary's form journal.
     pub(crate) fn form_owner_mut(&mut self, id: &str) -> Option<&mut Engine> {
         let Some(server_id) = self.owner_server(id) else { return Some(self) };
