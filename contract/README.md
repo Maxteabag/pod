@@ -56,3 +56,12 @@ The pure [pod-ui-v1 crate](pod-ui-v1/) is compiled by the Host and Org.
 It binds only layout values. It has no command runner, networking, storage
 or client dependency. The optional catalog layer verifies the allowed
 display fields before publication and again on receipt.
+
+Use `uv run contract/verify-native-ui.py` for the examples and rejection
+cases. Pass the isolated lab's `wire.json` as an argument to check both
+flat previews, the full viewer payload before and after the edit, two
+typed instances, the shared definition and the
+[`artifact_updated` event](schemas/sse.json#/$defs/artifact_updated).
+An Android client can decode the same wire samples. Display only the
+preview in chat, fetch detail before enabling interaction, and treat
+`desktop_only` as a notice to open the artifact on a computer.

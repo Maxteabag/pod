@@ -205,3 +205,7 @@ In the Slint run a second canvas opens a scheduled reading. The driver
 checks for one generator invocation while visible, none during another
 five-second interval after closing and no new revision on an unchanged
 manual refresh.
+
+The isolated lab also exports the synthetic public API responses in
+`wire.json`. Pass that file to `uv run contract/verify-native-ui.py`
+to check the native payloads and event against their JSON Schemas.

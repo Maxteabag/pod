@@ -237,6 +237,9 @@ def main():
                     )
                 raise RuntimeError("lab did not finish successfully")
             assert json.loads(report.splitlines()[-1]) == {"step": "passed"}
+            wire = data / "receipts/wire.json"
+            assert wire.is_file() and not wire.is_symlink()
+            shutil.copy2(wire, args.out / "wire.json")
         finally:
             if (
                 docker(
