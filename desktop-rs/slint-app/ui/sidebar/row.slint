@@ -84,7 +84,8 @@ export component ScopePill inherits Rectangle {
     border-radius: Look.r-chip;
     background: touch.pressed ? (root.on ? Palette.accent.darker(0.12) : Palette.control)
         : root.on ? Palette.accent : touch.has-hover ? Palette.hover : transparent;
-    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    // Switch foreground and background together. Otherwise the first
+    // frame of a selection can show the accent text against the sidebar.
     accessible-role: button;
     accessible-label: root.words;
     accessible-checked: root.on;
