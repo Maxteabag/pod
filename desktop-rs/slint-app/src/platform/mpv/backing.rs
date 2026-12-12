@@ -13,6 +13,7 @@ use std::time::Instant;
 use super::cache::Scope;
 use super::{CHUNK, SLAB_CACHE_MAX_BYTES};
 use clarp_net::{ApiClient, MediaRange};
+use tokio::runtime::Handle;
 
 // Reserve the advertised size before opening the file, even for a sparse seek.
 const BUDGET: u64 = 256 << 20;
@@ -183,17 +184,30 @@ impl Asset {
 }
 
 #[derive(Default)]
-struct Registry(VecDeque<Arc<Asset>>);
+struct Registry {
+    entries: VecDeque<Arc<Asset>>,
+    retired: Vec<Arc<Asset>>,
+}
 
 impl Registry {
     fn find(&mut self, scope: &Scope) -> Option<Arc<Asset>> {
-        let index = self.0.iter().position(|a| a.scope == *scope)?;
-        let asset = self.0.remove(index)?;
+        let index = self.entries.iter().position(|a| a.scope == *scope)?;
+        let asset = self.entries.remove(index)?;
         if !asset.valid() {
+            self.retired.push(asset);
             return None;
         }
-        self.0.push_front(Arc::clone(&asset));
+        self.entries.push_front(Arc::clone(&asset));
         Some(asset)
+    }
+
+    fn discard(&mut self, mut remove: impl FnMut(&Asset) -> bool) {
+        for i in (0..self.entries.len()).rev() {
+            if remove(&self.entries[i]) {
+                self.retired
+                    .push(self.entries.remove(i).expect("known entry"));
+            }
+        }
     }
 
     fn admit(
@@ -214,12 +228,14 @@ impl Registry {
             if existing.total == total && existing.etag == etag {
                 return Some(existing);
             }
-            self.0.pop_front();
+            self.retired.push(self.entries.pop_front()?);
         }
-        self.0.retain(|a| a.valid());
-        let mut bytes = self.0.iter().map(|a| a.total).sum::<u64>();
-        while self.0.len() >= SLOTS || bytes + total > BUDGET {
-            bytes -= self.0.pop_back()?.total;
+        self.discard(|entry| !entry.valid());
+        let mut bytes = self.entries.iter().map(|a| a.total).sum::<u64>();
+        while self.entries.len() >= SLOTS || bytes + total > BUDGET {
+            let old = self.entries.pop_back()?;
+            bytes -= old.total;
+            self.retired.push(old);
         }
         let asset = Arc::new(Asset {
             scope: scope.clone(),
@@ -233,28 +249,45 @@ impl Registry {
                 running: false,
             }),
         });
-        self.0.push_front(Arc::clone(&asset));
+        self.entries.push_front(Arc::clone(&asset));
         Some(asset)
     }
 }
 
-fn registry() -> std::sync::MutexGuard<'static, Registry> {
+/// An anonymous file releases its storage on the last close, which can
+/// take longer than the next network request. Remove visibility under the
+/// lock, but return that storage on a worker.
+fn with_registry<T>(runtime: &Handle, act: impl FnOnce(&mut Registry) -> T) -> T {
     static KEPT: OnceLock<Mutex<Registry>> = OnceLock::new();
-    KEPT.get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+    let (answer, retired) = {
+        let mut registry = KEPT
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let answer = act(&mut registry);
+        (answer, std::mem::take(&mut registry.retired))
+    };
+    if !retired.is_empty() {
+        runtime.spawn_blocking(move || drop(retired));
+    }
+    answer
 }
 
-pub(super) fn remove(scope: &Scope) {
-    registry().0.retain(|entry| &entry.scope != scope);
+pub(super) fn remove(runtime: &Handle, scope: &Scope) {
+    with_registry(runtime, |registry| {
+        registry.discard(|entry| &entry.scope == scope)
+    });
 }
 
-pub(super) fn retire(client: &ApiClient) {
-    registry().0.retain(|entry| !entry.scope.belongs_to(client));
+pub(super) fn retire(runtime: &Handle, client: &ApiClient) {
+    with_registry(runtime, |registry| {
+        registry.discard(|entry| entry.scope.belongs_to(client))
+    });
 }
 
 pub(super) async fn read(scope: &Scope, start: u64, length: u64) -> Option<MediaRange> {
-    let asset = registry().find(scope)?;
+    let runtime = Handle::current();
+    let asset = with_registry(&runtime, |registry| registry.find(scope))?;
     if !asset.has(start, length) {
         return None;
     }
@@ -262,8 +295,7 @@ pub(super) async fn read(scope: &Scope, start: u64, length: u64) -> Option<Media
     let result = tokio::task::spawn_blocking(move || item.read(start, length))
         .await
         .ok()??;
-    registry()
-        .find(scope)
+    with_registry(&runtime, |registry| registry.find(scope))
         .filter(|current| Arc::ptr_eq(&asset, current) && current.valid())
         .map(|_| result)
 }
@@ -271,7 +303,7 @@ pub(super) async fn read(scope: &Scope, start: u64, length: u64) -> Option<Media
 /// Post one bounded background write per consumed window. At most the RAM
 /// budget can be awaiting storage, including data already evicted from RAM.
 pub(super) fn store(
-    runtime: &tokio::runtime::Handle,
+    runtime: &Handle,
     scope: &Scope,
     total: u64,
     tag: &(String, Instant),
@@ -282,7 +314,9 @@ pub(super) fn store(
     if total <= SLAB_CACHE_MAX_BYTES as u64 || total > BUDGET {
         return;
     }
-    let Some(asset) = registry().admit(scope, total, &tag.0, tag.1) else {
+    let Some(asset) = with_registry(runtime, |registry| {
+        registry.admit(scope, total, &tag.0, tag.1)
+    }) else {
         return;
     };
     let mut start = asset.enqueue(first as usize, head);
@@ -303,6 +337,26 @@ mod tests {
         let client = ApiClient::new(tokio::runtime::Handle::current(), |_| {});
         client.set_endpoint("https://fixture.invalid".parse().unwrap(), "fixture");
         client
+    }
+
+    #[tokio::test]
+    async fn retired_files_are_invisible_before_their_last_reference_is_released() {
+        let api = client();
+        let scope = Scope::new(&api, "fixture", "/media/old");
+        let mut registry = Registry::default();
+        let expires = Instant::now() + Duration::from_secs(30);
+        let held = registry.admit(&scope, BUDGET, "v1", expires).unwrap();
+        held.put(0, &vec![5; CHUNK as usize]);
+        registry.discard(|entry| entry.scope.belongs_to(&api));
+        assert!(registry.find(&scope).is_none());
+        assert!(Arc::ptr_eq(&held, &registry.retired[0]));
+        let next = registry.admit(&scope, BUDGET, "v2", expires).unwrap();
+        assert!(next.read(0, 6).is_none());
+        assert!(
+            registry
+                .find(&scope)
+                .is_some_and(|entry| Arc::ptr_eq(&entry, &next))
+        );
     }
 
     #[tokio::test]

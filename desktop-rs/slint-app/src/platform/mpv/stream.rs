@@ -69,7 +69,7 @@ impl Source {
     pub(super) fn fail(&self) {
         if !self.failed.swap(true, Ordering::AcqRel) {
             self.closing.stop();
-            super::backing::remove(&self.scope);
+            super::backing::remove(&self.runtime, &self.scope);
             slab_cache().lock().expect("slabs").remove(&self.scope);
         }
     }
@@ -182,7 +182,7 @@ impl Stream {
             if !part.cacheable {
                 // The current decoder can consume both halves of a single
                 // response. No block may be offered to a later stream.
-                super::backing::remove(&self.source.scope);
+                super::backing::remove(&self.source.runtime, &self.source.scope);
                 slab_cache().lock().expect("slabs").remove(&self.source.scope);
                 self.buffer_start = part.start;
                 self.buffer = Arc::new(part.bytes);
@@ -214,7 +214,7 @@ impl Stream {
             if let (Some(total), Some(tag)) = (self.total, &part.immutable) {
                 super::backing::store(&self.source.runtime, &self.source.scope, total, tag, first, head.clone(), tail.clone());
             } else {
-                super::backing::remove(&self.source.scope);
+                super::backing::remove(&self.source.runtime, &self.source.scope);
             }
             self.buffer = if first == slab { head } else { tail.ok_or("Missing media slab")? };
         }

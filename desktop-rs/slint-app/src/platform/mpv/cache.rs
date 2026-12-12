@@ -225,10 +225,10 @@ pub(crate) fn resident_clip(api: &ApiClient, base: &str, path: &str, limit: usiz
 
 /// An endpoint change ends the whole credential generation even if the next
 /// sign-in happens to use the same address and token again.
-pub(crate) fn retire_media(client: &ApiClient) {
+pub(crate) fn retire_media(runtime: &tokio::runtime::Handle, client: &ApiClient) {
     let owner = client.media_owner();
     client.retire_media();
-    super::backing::retire(client);
+    super::backing::retire(runtime, client);
     let mut cache = slab_cache().lock().expect("slabs");
     let old: Vec<_> = cache.files.keys().filter(|k| k.owner.ptr_eq(&owner)).cloned().collect();
     for scope in old { cache.remove(&scope); }
