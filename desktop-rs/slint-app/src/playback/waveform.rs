@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rodio::Source;
 use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 
-use super::{Kind, MEDIA_CLIENT, NOW, PlaybackBridge, Playing, current, mpv, platform};
+use super::{Kind, NOW, PlaybackBridge, Playing, client, current, platform};
 
 const MAX_BYTES: usize = 2 << 20;
 const MAX_SECONDS: f64 = 300.0;
@@ -28,8 +28,11 @@ impl Drop for Request {
 }
 
 pub(super) fn on_state(playing: &mut Playing) {
-    if playing.kind != Kind::Audio || playing.waveform.started || !playing.state.loaded
-        || playing.state.failed.is_some() || playing.state.duration <= 0.0
+    if playing.kind != Kind::Audio
+        || playing.waveform.started
+        || !playing.state.loaded
+        || playing.state.failed.is_some()
+        || playing.state.duration <= 0.0
     {
         return;
     }
@@ -37,11 +40,7 @@ pub(super) fn on_state(playing: &mut Playing) {
         playing.waveform.started = true;
         return;
     }
-    let media = MEDIA_CLIENT.with(|slot| {
-        let borrowed = slot.borrow();
-        let (base, _, api) = borrowed.as_ref()?;
-        mpv::resident_clip(api, base, &playing.path, MAX_BYTES)
-    });
+    let media = client::resident_clip(&playing.path, MAX_BYTES);
     if let Some(chunks) = media {
         start(playing, chunks);
     }
@@ -56,8 +55,10 @@ pub(crate) fn from_download(artifact: &str, bytes: &[u8]) {
     NOW.with(|slot| {
         let mut current = slot.borrow_mut();
         if let Some(playing) = current.as_mut()
-            && playing.ticker.is_some() && playing.artifact == artifact
-            && !playing.waveform.started && playing.length <= MAX_SECONDS
+            && playing.ticker.is_some()
+            && playing.artifact == artifact
+            && !playing.waveform.started
+            && playing.length <= MAX_SECONDS
         {
             start(playing, vec![Arc::new(bytes.to_vec())]);
         }
@@ -72,39 +73,59 @@ fn start(playing: &mut Playing, chunks: Vec<Arc<Vec<u8>>>) {
     let generation = playing.generation;
     let cancelled = Arc::new(AtomicBool::new(false));
     playing.waveform.cancelled = Some(cancelled.clone());
-    let duration = if playing.state.duration > 0.0 { playing.state.duration } else { playing.length };
+    let duration = if playing.state.duration > 0.0 {
+        playing.state.duration
+    } else {
+        playing.length
+    };
     #[cfg(feature = "e2e")]
     let began = std::time::Instant::now();
     platform::runtime::handle().spawn_blocking(move || {
-        if cancelled.load(Ordering::Acquire) { return; }
+        if cancelled.load(Ordering::Acquire) {
+            return;
+        }
         let size = chunks.iter().map(|b| b.len()).sum::<usize>();
         let mut bytes = Vec::with_capacity(size);
         for part in chunks {
             bytes.extend_from_slice(&part);
         }
-        let Some(peaks) = decode(bytes, duration, &cancelled) else { return };
+        let Some(peaks) = decode(bytes, duration, &cancelled) else {
+            return;
+        };
         let mask = render(peaks);
         let _ = slint::invoke_from_event_loop(move || {
-            if !current(generation) { return; }
-            let Some(window) = crate::window() else { return };
+            if !current(generation) {
+                return;
+            }
+            let Some(window) = crate::window() else {
+                return;
+            };
             let bridge = window.global::<PlaybackBridge>();
             bridge.set_waveform(slint::Image::from_rgba8(mask));
             bridge.set_has_waveform(true);
             #[cfg(feature = "e2e")]
-            eprintln!("playback waveform bytes={size} decode_to_bridge_ms={:.3}", began.elapsed().as_secs_f64() * 1000.0);
+            eprintln!(
+                "playback waveform bytes={size} decode_to_bridge_ms={:.3}",
+                began.elapsed().as_secs_f64() * 1000.0
+            );
         });
     });
 }
 
 fn decode(bytes: Vec<u8>, duration: f64, cancelled: &AtomicBool) -> Option<[f32; BARS]> {
-    if bytes.is_empty() || bytes.len() > MAX_BYTES || !duration.is_finite() || !(0.0..=MAX_SECONDS).contains(&duration) {
+    if bytes.is_empty()
+        || bytes.len() > MAX_BYTES
+        || !duration.is_finite()
+        || !(0.0..=MAX_SECONDS).contains(&duration)
+    {
         return None;
     }
     let mut decoder = rodio::decoder::DecoderBuilder::new()
         .with_byte_len(bytes.len() as u64)
         .with_seekable(true)
         .with_data(std::io::Cursor::new(bytes))
-        .build().ok()?;
+        .build()
+        .ok()?;
     let channels = usize::from(decoder.channels().get());
     let rate = decoder.sample_rate().get() as usize;
     if channels > 8 || !(8_000..=192_000).contains(&rate) {
@@ -118,23 +139,34 @@ fn decode(bytes: Vec<u8>, duration: f64, cancelled: &AtomicBool) -> Option<[f32;
     let mut samples = 0;
     let mut high = 0.0_f32;
     loop {
-        if cancelled.load(Ordering::Acquire) { return None; }
+        if cancelled.load(Ordering::Acquire) {
+            return None;
+        }
         let mut peak = 0.0_f32;
         let before = samples;
         for value in decoder.by_ref().take(block) {
-            if !value.is_finite() { return None; }
+            if !value.is_finite() {
+                return None;
+            }
             peak = peak.max(value.abs());
             samples += 1;
         }
-        if samples > limit || decoder.channels().get() as usize != channels || decoder.sample_rate().get() as usize != rate {
+        if samples > limit
+            || decoder.channels().get() as usize != channels
+            || decoder.sample_rate().get() as usize != rate
+        {
             return None;
         }
-        if samples == before { break; }
+        if samples == before {
+            break;
+        }
         high = high.max(peak);
         bins.push(peak);
     }
     let seconds = samples as f64 / (rate * channels) as f64;
-    if high <= f32::EPSILON || (duration > 0.0 && (seconds - duration).abs() > (duration * 0.05).max(0.25)) {
+    if high <= f32::EPSILON
+        || (duration > 0.0 && (seconds - duration).abs() > (duration * 0.05).max(0.25))
+    {
         return None;
     }
     Some(std::array::from_fn(|n| {
@@ -153,7 +185,12 @@ fn render(peaks: [f32; BARS]) -> SharedPixelBuffer<Rgba8Pixel> {
         let h = ((HALFWAY as f32 * peak.sqrt()).round() as usize).clamp(1, HALFWAY);
         for y in HALFWAY - h..HALFWAY + h {
             let start = y * WIDTH + 4 * i;
-            pixels[start..start + 3].fill(Rgba8Pixel { r: 255, g: 255, b: 255, a: 255 });
+            pixels[start..start + 3].fill(Rgba8Pixel {
+                r: 255,
+                g: 255,
+                b: 255,
+                a: 255,
+            });
         }
     }
     mask
@@ -171,7 +208,12 @@ mod tests {
             data.extend_from_slice(&0_i16.to_le_bytes());
             data.extend_from_slice(&(if i < 8_000 { 0_i16 } else { 16_000 }).to_le_bytes());
         }
-        let format = clarp_core::audio::PcmFormat { sample_rate: 16_000, channels: 2, bytes_per_sample: 2, float: false };
+        let format = clarp_core::audio::PcmFormat {
+            sample_rate: 16_000,
+            channels: 2,
+            bytes_per_sample: 2,
+            float: false,
+        };
         let clip = clarp_core::audio::encode_wav(&data, format);
         let live = AtomicBool::new(false);
         let peaks = decode(clip.clone(), 1.0, &live).unwrap();

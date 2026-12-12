@@ -312,6 +312,7 @@ pub(crate) fn run() {
         eprintln!("clarp-slint: {error}");
         std::process::exit(1);
     }
+    crate::playback::shutdown();
     platform::audio::stop();
     // exit() runs no destructors: save drafts and the layout first.
     if let Some(app) = crate::app() {
