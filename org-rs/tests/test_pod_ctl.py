@@ -1,4 +1,5 @@
 """End-to-end command tests with the real local binaries and throwaway TLS."""
+import base64
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -67,6 +68,14 @@ class Control(unittest.TestCase):
         bootstrap = secrets.token_hex(32)
         self.env = {"PATH": str(ROOT / "desktop-rs/target/debug") + ":" + os.environ["PATH"],
                     "SSL_CERT_FILE": str(cert), "POD_ORG_URL": f"https://127.0.0.1:{self.proxy.server_port}"}
+        self.collector = self.root / "collector.json"
+        self.collector_key = self.root / "collector.key"
+        subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519", "-out", self.collector_key],
+                       check=True, capture_output=True)
+        der = subprocess.run(["openssl", "pkey", "-in", self.collector_key, "-pubout", "-outform", "der"],
+                             check=True, capture_output=True).stdout
+        self.env.update(POD_ORG_COMPLIANCE_EVIDENCE_FILE=str(self.collector),
+                        POD_ORG_COMPLIANCE_COLLECTOR_KEY=base64.b64encode(der[-32:]).decode())
         host = subprocess.Popen([ROOT / "org-rs/target/debug/pod-org-host", "serve", "--data", self.root,
                                  "--listen", f"127.0.0.1:{self.proxy.backend}"],
                                 env=dict(self.env, POD_ORG_BOOTSTRAP_TOKEN=bootstrap), stdout=subprocess.DEVNULL)
@@ -221,6 +230,50 @@ budgets:
         self.assertIn("&lt;review&gt;", report)
         self.assertNotIn("<owner>", report)
         self.assertNotIn(self.env["POD_ORG_TOKEN"], report)
+
+    def test_signed_collector_changes_are_evaluated_on_every_read(self):
+        self.file.write_text(json.dumps({"schema": "pod.apply/1", "compliance": {
+            "frameworks": ["eu_ai_act"], "custom_rules": {
+                "min_log_retention_days": 180, "require_eu_residency": True,
+                "require_offboarding_sla_ms": 1000, "require_immutable_digests": True}}}))
+        result = self.ctl("apply", "-f", self.file)
+        now = int(time.time() * 1000)
+        payload = {"schema": "pod.infrastructure/1", "org_id": result["org_id"],
+                   "observed_at_ms": now, "expires_at_ms": now + 3600000,
+                   "log_retention_days": 30, "eu_residency": False, "ai_marking": True,
+                   "immutable_digests": True, "offboarding_sla_ms": 1001}
+
+        def sign():
+            raw = self.root / "data"
+            raw.write_text(json.dumps(payload, sort_keys=True, separators=(",", ":")))
+            sig = subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", self.collector_key,
+                                  "-in", raw], check=True, capture_output=True).stdout
+            self.collector.write_text(json.dumps({"payload": payload, "signature": base64.b64encode(sig).decode()}))
+
+        def checks():
+            status = self.ctl("compliance", "status")
+            self.assertEqual(status["etag"], result["etag"])
+            return {d["setting_key"]: d["status"] for d in status["diagnostics"]}
+
+        retention = "infrastructure.log_retention_days"
+        self.assertEqual(checks()[retention], "warning")
+        sign()
+        observed = checks()
+        self.assertEqual(observed[retention], "non_compliant")
+        self.assertEqual(observed["members.offboarding_sla_ms"], "non_compliant")
+        self.assertEqual(observed["infrastructure.eu_residency"], "non_compliant")
+        self.assertEqual(observed["infrastructure.ai_marking"], "compliant")
+        payload.update(log_retention_days=180, offboarding_sla_ms=1000, eu_residency=True)
+        sign()
+        observed = checks()
+        self.assertEqual(observed[retention], "compliant")
+        self.assertEqual(observed["members.offboarding_sla_ms"], "compliant")
+        self.assertEqual(observed["infrastructure.eu_residency"], "compliant")
+        self.collector.write_text(self.collector.read_text().replace('"log_retention_days": 180', '"log_retention_days": 181'))
+        self.assertEqual(checks()[retention], "warning")
+        payload.update(org_id="different")
+        sign()
+        self.assertEqual(checks()[retention], "warning")
 
     def test_compliance_bad_profiles_do_not_write(self):
         for rules in ({"require_ai_marking": "true"}, {"min_log_retention_days": True},

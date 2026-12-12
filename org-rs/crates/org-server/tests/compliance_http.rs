@@ -297,13 +297,13 @@ async fn remediation_rechecks_live_configuration_preserves_unrelated_fields_and_
             INSERT INTO mcp_servers(id,name,scope,policy,transport,allowed_tools_json,requires_approval_tools_json)
             VALUES ('one','one','org','approved','streamable_http','["send","private-marker"]','["send","other"]'),
                    ('open','open','org','approved','streamable_http','[]','[]');
-            INSERT INTO org_meta(key,value) VALUES ('org_policy','{"data_classification":"confidential_local","denied_tools":["private-marker"]}');
+            INSERT INTO org_meta(key,value) VALUES ('org_policy','{"data_classification":"internal","denied_tools":["private-marker"]}');
             INSERT INTO skills(id,name,version,scope,content,sha256,created_at)
             VALUES ('s','policy','1','org','private-marker','wrong',0);"#)?;
         Ok(())
     }).unwrap();
     let mut p = org
-        .select(json!({"frameworks":["iso_27001"],"custom_rules":{"require_atomic_budget":true}}))
+        .select(json!({"frameworks":["iso_27001"],"custom_rules":{"require_atomic_budget":true,"require_local_stt":true}}))
         .await;
     assert!(!p.to_string().contains("private-marker"));
     let budget = format!("budgets.user.{}.enforcement", org.id);
