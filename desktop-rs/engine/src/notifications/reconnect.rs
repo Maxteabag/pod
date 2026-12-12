@@ -1,0 +1,156 @@
+//! The event stream can reconnect to an upgraded Host while the desktop
+//! stays open. Recheck read semantics before sending any new selections.
+
+use super::{Change, Engine, Object, Value, json};
+use std::time::Duration;
+
+pub(super) const TAG: &str = "notification-features:";
+
+impl Engine {
+    pub(crate) fn notification_features_stale(&self) -> bool {
+        self.notifications.refresh.is_some()
+    }
+
+    pub(crate) fn invalidate_notification_features(&mut self) {
+        if !self.server_info_loaded {
+            return;
+        }
+        self.notifications.generation = self.notifications.generation.wrapping_add(1);
+        self.notifications.refresh = Some(self.notifications.generation);
+        self.notifications.attempts = 0;
+    }
+
+    pub(crate) fn refresh_notification_features(&mut self) {
+        if let Some(generation) = self.notifications.refresh {
+            self.retry_notification_features(generation);
+        }
+    }
+
+    pub(crate) fn retry_notification_features(&mut self, generation: u64) {
+        if self.notifications.refresh == Some(generation)
+            && self.server_info_loaded
+            && self.connected()
+        {
+            self.api
+                .get(&format!("{TAG}{generation}"), "/server-info", &[]);
+        }
+    }
+
+    pub(super) fn accept_notification_features(&mut self, tag: &str, info: &Object) {
+        if !self.current_probe(tag) {
+            return;
+        }
+        if json::string(info, "server_id") != self.server_id {
+            // A pending explicit click belongs to the Host it came from.
+            self.notifications.cursors.pending_selection = None;
+            self.set_error(&clarp_core::tr!(
+                "This address belongs to a different Host."
+            ));
+            return;
+        }
+        let previous = self.has_chat_cursors();
+        self.notifications_server_info(info);
+        if previous != self.has_chat_cursors() {
+            // Catch-up may already have decoded a snapshot with the
+            // previous feature set. A 304 cannot repair that projection.
+            self.api.clear_conditional_etag(crate::SNAPSHOT_PATH);
+            self.api
+                .clear_conditional_etag(crate::SNAPSHOT_ACTIVE_ONLY_PATH);
+            self.force_snapshot();
+        }
+        self.changes.push(Change::Roster);
+    }
+
+    fn current_probe(&self, tag: &str) -> bool {
+        self.notifications
+            .refresh
+            .is_some_and(|n| tag.parse::<u64>() == Ok(n))
+            && self.server_info_loaded
+            && self.connected()
+    }
+
+    pub(super) fn failed_notification_features(&mut self, tag: &str) {
+        if !self.current_probe(tag) {
+            return;
+        }
+        let delay = Duration::from_secs((1u64 << self.notifications.attempts.min(6)).min(60));
+        self.notifications.attempts = self.notifications.attempts.saturating_add(1);
+        self.after(
+            delay,
+            crate::Message::NotificationFeaturesDue(self.notifications.generation),
+        );
+    }
+}
+
+/// A read from an old daemon button cannot cross Host or agent ownership.
+/// Older Hosts still use their original request format.
+impl Engine {
+    pub fn notification_target_matches(&self, session: &str, host: &str, agent: &str) -> bool {
+        on_peer!(self.peer_ref(session), |engine, local| engine
+            .notification_target_matches(local, host, agent));
+        self.server_info_loaded
+            && !self.notification_features_stale()
+            && !host.is_empty()
+            && host == self.server_id
+            && (!self.notifications.action_targets || !agent.is_empty())
+            && (agent.is_empty()
+                || self
+                    .roster
+                    .find(session)
+                    .is_none_or(|r| r.agent_id == agent))
+    }
+
+    pub fn mute_from_notification(&mut self, session: &str, host: &str, agent: &str) {
+        on_peer!(self.peer_mut(session), |engine, local| engine
+            .mute_from_notification(local, host, agent));
+        if !self.notification_target_matches(session, host, agent) || session.is_empty() {
+            return;
+        }
+        let mut body = json!({"session":session,"muted":true});
+        if self.notifications.action_targets {
+            body["if_agent_id"] = Value::String(agent.to_owned());
+        }
+        self.api.post_json(
+            &format!("agent-setting:{session}"),
+            "/agent-mute",
+            body,
+            None,
+        );
+    }
+
+    pub fn answer_popup(
+        &mut self,
+        session: &str,
+        target: (&str, &str),
+        decision: &str,
+        revision: Option<i64>,
+        response_type: &str,
+        option: &str,
+    ) -> bool {
+        on_peer!(self.peer_mut(session), |engine, local| engine.answer_popup(
+            local,
+            target,
+            decision,
+            revision,
+            response_type,
+            option
+        ));
+        let (host, agent) = target;
+        if !self.notification_target_matches(session, host, agent)
+            || self.owner_ref(decision).is_some()
+        {
+            return false;
+        }
+        let Some(question) = self.question(decision) else {
+            return false;
+        };
+        if question.session != session
+            || question.notification.host != host
+            || question.notification.agent_id != agent
+            || self.owner_ref(&question.notification.artifact_id).is_some()
+        {
+            return false;
+        }
+        self.answer_local_notification(decision, revision, response_type, option)
+    }
+}

@@ -275,7 +275,7 @@ impl Engine {
     /// Wait for server-info even when notification settings are hidden.
     /// An explicit click still needs to set focus after negotiation.
     pub(crate) fn focus_chat(&mut self, session: &str, explicit: bool) {
-        if !self.server_info_loaded {
+        if !self.server_info_loaded || self.notification_features_stale() {
             let pending = &mut self.notifications.cursors.pending_selection;
             let chosen = explicit
                 || pending
@@ -384,7 +384,7 @@ impl Engine {
         }
         on_peer!(self.peer_mut(session), |engine, local| engine
             .read_visible_chat(local));
-        if !self.has_chat_cursors() || !self.connected() || self.catching_up.contains(session) {
+        if !self.has_chat_cursors() || self.notification_features_stale() || !self.connected() || self.catching_up.contains(session) {
             return;
         }
         let Some(agent) = self.roster.find(session).filter(|r| !r.quiet) else {

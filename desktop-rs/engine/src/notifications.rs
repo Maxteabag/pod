@@ -19,6 +19,7 @@ use clarp_core::notify_events::{AlertOrder, ReadTarget};
 use std::collections::HashMap;
 
 mod cursors;
+mod reconnect;
 
 const SETTINGS_TAG: &str = "notification-settings";
 const UNDO_TAG: &str = "notify-undo:";
@@ -32,6 +33,8 @@ pub const ANSWERED: &str = "answered";
 const UNDO: &str = "undo";
 /// The questions kept to show again after an Undo.
 const QUESTIONS_KEPT: usize = 32;
+/// A newly opened desktop can receive up to five minutes of Host history.
+const REPLAY_MS: i64 = 5 * 60 * 1000;
 const SETTINGS_PATH: &str = "/notification-settings";
 
 #[derive(PartialEq, Eq, Hash)]
@@ -44,6 +47,10 @@ struct UnreadSource {
 #[derive(Default)]
 pub(crate) struct Notifications {
     cursors: cursors::Book,
+    generation: u64,
+    refresh: Option<u64>,
+    attempts: u32,
+    action_targets: bool,
     storage_host: String,
     // One high-water mark per Host, chat and process generation.
     boundaries: HashMap<(String, String, String), (u64, u64)>,
@@ -56,6 +63,8 @@ pub(crate) struct Notifications {
     settings: Option<Settings>,
     /// The last notification ids that popped up (or were dropped).
     recent: Recent,
+    // Session and decision, separately from the per-chat reply counter.
+    decisions: HashMap<(String, String), i64>,
     /// The Host lists `decision_undo`.
     undo: bool,
     /// Questions that popped up, newest last, to show again after Undo.
@@ -177,6 +186,7 @@ impl Engine {
         on_peer!(self.peer_mut(session), |engine, local| engine
             .mark_notification_read(local, host, agent));
         if !self.server_info_loaded
+            || self.notification_features_stale()
             || session.is_empty()
             || self.server_id.is_empty()
             || (!host.is_empty() && host != self.server_id)
@@ -209,6 +219,10 @@ impl Engine {
     /// the caller opens the chat at it instead.
     pub fn answer_from_notification(&mut self, decision_id: &str, response_type: &str, option: &str) -> bool {
         on_peer!(self.owner_mut(decision_id), |engine, _local| engine.answer_from_notification(decision_id, response_type, option));
+        self.answer_local_notification(decision_id, None, response_type, option)
+    }
+
+    fn answer_local_notification(&mut self, decision_id: &str, displayed: Option<i64>, response_type: &str, option: &str) -> bool {
         if response_type == ANSWERED {
             return option == UNDO && self.undo_from_notification(decision_id);
         }
@@ -226,6 +240,9 @@ impl Engine {
         let listed = self.attention_items().iter().filter_map(Value::as_object).find(|item| json::string(item, "decision_id") == decision_id).map(|item| json::integer(item, "revision"));
         let pushed = self.notifications.questions.iter().rev().find(|q| q.notification.decision_id == decision_id).and_then(|q| q.notification.revision);
         let Some(revision) = listed.max(pushed).filter(|r| *r > 0) else { return false };
+        if displayed.is_some_and(|shown| shown != revision) {
+            return false;
+        }
         match response_type {
             "approval" => {
                 let choice = match option {
@@ -266,7 +283,11 @@ impl Engine {
         let Some(failure) = popup.notification.failure.as_ref().filter(|f| f.retries()) else { return false };
         let error = failure.turn_error(message_id, &popup.body);
         let Some(action) = error.actions.first().cloned() else { return false };
-        self.turn_retry(session, &error, &action);
+        if !self.notification_target_matches(session, &popup.notification.host, &popup.notification.agent_id) {
+            return false;
+        }
+        let owner = self.notifications.action_targets.then_some(popup.notification.agent_id.as_str());
+        self.turn_retry_for(session, &error, &action, owner);
         true
     }
 
@@ -386,6 +407,11 @@ impl Engine {
 
     /// `/server-info` answered: whether the Host keeps settings per event.
     pub(crate) fn notifications_server_info(&mut self, info: &Object) {
+        self.notifications.refresh = None;
+        self.notifications.attempts = 0;
+        self.notifications.action_targets = info.get("capabilities")
+            .and_then(|c| c.get("features")).and_then(Value::as_array)
+            .is_some_and(|features| features.iter().any(|v| v == "notification_action_target"));
         self.restore_notification_reads();
         let offered = self.module_enabled(clarp_core::modules::ClarpModule::Notifications)
             && info
@@ -439,10 +465,20 @@ impl Engine {
         self.notifications.boundaries.clear();
         self.notifications.cursors.clear();
         self.notifications.recent = Recent::default();
+        self.notifications.decisions.clear();
         self.notifications.unread.clear();
         let Some(cache) = self.notification_cache() else { return };
         let saved = cache.load(&self.server_id, "reads");
         self.notifications.cursors.restore(&saved);
+        let now = chrono::Utc::now().timestamp_millis();
+        for entry in json::array(&saved, "decision_notices") {
+            if let Ok((session, decision, at)) = serde_json::from_value::<(String, String, i64)>(entry.clone())
+                && !session.is_empty() && !decision.is_empty()
+                && now.saturating_sub(at) <= REPLAY_MS
+            {
+                self.notifications.decisions.insert((session, decision), at);
+            }
+        }
         let boundaries = saved.get("boundaries").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
         for row in boundaries {
             if let Ok((host, session, epoch, position)) = serde_json::from_value(row.clone()) {
@@ -472,6 +508,8 @@ impl Engine {
         snapshot.insert("boundaries".into(), json!(boundaries));
         snapshot.insert("unread".into(), json!(unread));
         snapshot.insert("chat_cursors".into(), state.cursors.save());
+        let decisions: Vec<_> = state.decisions.iter().map(|((session, id), at)| (session, id, at)).collect();
+        snapshot.insert("decision_notices".into(), json!(decisions));
         if let Err(error) = cache.save(&state.storage_host, "reads", &snapshot) {
             eprintln!("Engine: saving notification reads: {error}");
         }
@@ -502,6 +540,10 @@ impl Engine {
 
     /// Replies for the notification routes; true when it was one.
     pub(crate) fn notifications_json(&mut self, tag: &str, object: &Object) -> bool {
+        if let Some(generation) = tag.strip_prefix(reconnect::TAG) {
+            self.accept_notification_features(generation, object);
+            return true;
+        }
         if tag == SETTINGS_TAG {
             self.take_notification_settings(object);
             return true;
@@ -533,6 +575,10 @@ impl Engine {
     }
 
     pub(crate) fn notifications_failure(&mut self, tag: &str, detail: &str, status: u16) -> bool {
+        if let Some(generation) = tag.strip_prefix(reconnect::TAG) {
+            self.failed_notification_features(generation);
+            return true;
+        }
         if tag == SETTINGS_TAG {
             // The Host kept what it had: read it again and say why.
             eprintln!("Engine: notification settings failed: {detail}");
@@ -636,9 +682,19 @@ impl Engine {
         self.apply_read(session, host, target);
     }
 
+    fn remember_decision(&mut self, session: &str, decision: &str) -> bool {
+        let now = chrono::Utc::now().timestamp_millis();
+        let seen = &mut self.notifications.decisions;
+        seen.retain(|_, at| now.saturating_sub(*at) <= REPLAY_MS);
+        seen.insert((session.to_owned(), decision.to_owned()), now).is_none()
+    }
+
     fn apply_read(&mut self, session: &str, host: String, target: ReadTarget) {
         if host.is_empty() {
             return;
+        }
+        if let ReadTarget::Decision(id) = &target {
+            self.remember_decision(session, id);
         }
         if let ReadTarget::Through(order) = &target {
             let scope = (host.clone(), session.into(), order.epoch.clone());
@@ -732,6 +788,12 @@ impl Engine {
         let quiet = self.roster.find(&session).is_some_and(|a| a.quiet);
         if event.get("type").and_then(Value::as_str) == Some("chat-unread") || !incoming.alerts(quiet) || (selected && !self.notifications.offered) {
             return;
+        }
+        if !incoming.decision_id.is_empty() && !incoming.host.is_empty() {
+            if !self.remember_decision(&session, &incoming.decision_id) {
+                return;
+            }
+            self.save_notification_reads();
         }
         // Cursor-bearing replies already have a persisted per-agent
         // position. The legacy id alone can repeat in the same millisecond.

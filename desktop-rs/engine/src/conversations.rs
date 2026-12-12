@@ -36,7 +36,7 @@ impl Engine {
         }
         // A new Host can focus the conversation without acknowledging
         // a reply the user has not seen. The visible transcript owns that read.
-        if !restoring && self.server_info_loaded && self.chat_cursor_unread(session).is_none() {
+        if !restoring && self.server_info_loaded && !self.notification_features_stale() && self.chat_cursor_unread(session).is_none() {
             self.clear_local_unread(session);
         }
         if changed {
