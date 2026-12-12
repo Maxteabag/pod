@@ -89,7 +89,10 @@ Leave a mobile layout in `spec` for universal artifacts.
   `collapsible` holds `blocks` and optional `expanded`.
   On narrow screens columns can stack in source order.
 - `table` uses headers and equally wide scalar rows. Use the boolean
-  `sortable`, `filterable` and `dense` flags. `filter_bar` accepts a placeholder.
+  `sortable`, `filterable` and `dense` flags. Native artifacts default to sortable
+  and filterable. Set either to false to omit that control. The Host accepts
+  `items` as an alias for table rows and `rows` as an alias for list items.
+  Use just one key per collection. `filter_bar` accepts a placeholder.
 - Use semantic tones such as `good`, `warn`, `bad`, `accent` and `muted`.
   The client chooses colors and typography. Avoid presentation code.
 - A list item or button can offer an action. Use `{type:"refresh"}`,
