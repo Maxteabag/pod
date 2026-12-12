@@ -77,10 +77,11 @@ pub fn data(payload: &Value, context: &Value, collapse: &str, now_ms: i64) -> Op
         // If even a one-character preview won't fit, open the whole card
         // instead of changing a button label or a revision.
         let fixed = |value: &Value| {
-            python::compact(value)
-                .len()
-                .saturating_sub(value.get("body").map_or(0, |body| body.to_string().len()))
-                .saturating_add("\"…\"".len())
+            let size = python::compact(value).len();
+            let Some(body) = value.get("body") else {
+                return size;
+            };
+            size.saturating_sub(body.to_string().len().saturating_sub("\"…\"".len()))
         };
         if fixed(&data) > DATA_BYTES {
             let fields = data.as_object_mut()?;
@@ -89,9 +90,13 @@ pub fn data(payload: &Value, context: &Value, collapse: &str, now_ms: i64) -> Op
                 "title_loc_args",
                 "body_loc_key",
                 "body_loc_args",
-                "subtitle",
             ] {
                 fields.remove(key);
+            }
+            // A subtitle may be the only visible text. Let the ordinary
+            // UTF-8 clipping below keep it unless a card needs that space.
+            if fields.contains_key("options") {
+                fields.remove("subtitle");
             }
         }
         if fixed(&data) > DATA_BYTES && data.get("options").is_some() {
@@ -365,6 +370,32 @@ mod tests {
         }
         payload["agent_id"] = json!("x".repeat(5000));
         assert!(data(&payload, &json!({}), "decision-5", 17).is_none());
+    }
+
+    #[test]
+    fn subtitle_only_alert_keeps_a_readable_prefix_and_its_full_destination() {
+        let title = "🌿\n\"".repeat(800);
+        let payload = json!({
+            "kind":"user-notification","session":"oak","agent_id":"a1",
+            "server_instance_id":"one","notification_id":"n-1",
+            "aps":{"alert":{"subtitle":title}},
+            "chat_cursor":{"latest":7,"read_through":4}
+        });
+        let sent = data(&payload, &Value::Null, "n-1", 17).unwrap();
+        let prefix = sent["subtitle"]
+            .as_str()
+            .unwrap()
+            .strip_suffix('…')
+            .unwrap();
+        assert!(!prefix.is_empty() && title.starts_with(prefix));
+        assert!(python::compact(&sent).len() <= DATA_BYTES);
+        assert_eq!(sent["agent_id"], "a1");
+        assert_eq!(sent["session"], "oak");
+        assert_eq!(sent["server_instance_id"], "one");
+        assert_eq!(
+            serde_json::from_str::<Value>(sent["chat_cursor"].as_str().unwrap()).unwrap(),
+            payload["chat_cursor"]
+        );
     }
 
     #[test]
