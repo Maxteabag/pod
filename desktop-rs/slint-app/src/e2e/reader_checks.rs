@@ -176,12 +176,22 @@ pub(super) fn run(out: String) {
         ),
         (
             "open outline",
-            Box::new(|_, window, elapsed| {
+            Box::new(|app, window, elapsed| {
                 if elapsed < Duration::from_millis(600) {
                     return false;
                 }
                 window.invoke_focus_artifact_panel();
                 headless::press_with(&[slint::platform::Key::Control], "f");
+                let panel = window.global::<ArtifactPanelBridge>();
+                check(
+                    panel.get_reader_active() && !window.get_switcher_open(),
+                    &format!(
+                        "Find reaches the report (active canvas {}, panel focus {}, report mode {})",
+                        app.engine.borrow().panes().active_is_artifact(),
+                        window.get_artifact_panel_focused(),
+                        panel.get_mode(),
+                    ),
+                );
                 true
             }),
         ),
