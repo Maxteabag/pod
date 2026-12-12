@@ -166,7 +166,7 @@ fn core_descriptor() -> FeatureDescriptor {
             order: 0,
         }),
         sse_event_kinds: &["background-job-updated", "process-updated"],
-        artifact_kinds: &["report", "document", "html_form", "decision", "question"],
+        artifact_kinds: &["report", "document", "html_form", "decision", "question", "native_ui"],
         data_requirements: &[],
         cross_host_enabled: false,
     }
