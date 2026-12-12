@@ -1,17 +1,17 @@
 //! Lazy embedded `wry` WebView mounted inside `ArtifactSidePanel`'s preview
 //! body for HTML reports, interactive HTML forms, and SVGs.
 //!
-//! Strict zero-overhead lifecycle:
+//! Renderer lifecycle:
 //! - Nothing (no GTK, no WebKit, no WebView2, no WKWebView) is initialized at
 //!   app startup.
-//! - A child WebView is created ONLY when the side panel is open on an HTML
-//!   artifact, on the Preview tab, with `inpanelwebview` effectively enabled,
-//!   and with no Slint overlay/dialog/command-palette covering it.
+//! - A library offering HTML or a pending HTML read can prepare a single
+//!   invisible, empty child. It receives no page, URL capability or draft.
+//!   Only a visible, enabled, uncovered preview can navigate it.
 //! - Switching to the Source tab or opening an overlay immediately hides the
 //!   WebView so native child surfaces never z-order over Slint overlays.
 //! - Closing the panel, switching to a non-HTML artifact, or disabling
 //!   `inpanelwebview` (e.g. switching to Keyboard focus mode under `auto`)
-//!   drops the WebView completely, freeing its process memory and CPU.
+//!   drops the live page completely. Memory pressure releases the blank too.
 //! - On headless/software backends or Wayland (where `wry::build_as_child` has
 //!   no embeddable parent window handle), this module never panics and returns
 //!   a clean fallback so the panel shows its summary and "Open in browser".
@@ -165,23 +165,72 @@ mod imp {
         static GTK_READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
 
-    // Only the private-display measurement can keep an empty child.
-    // It never receives an artifact or grant before the measured open.
-    #[cfg(feature = "e2e")]
-    thread_local! {
-        static PREPARED: RefCell<Option<LiveWebView>> = const { RefCell::new(None) };
+    struct Blank {
+        parent: slint::Weak<AppWindow>,
+        child: LiveWebView,
     }
 
-    #[cfg(feature = "e2e")]
-    pub(crate) fn prepare_test_child(window: &AppWindow) -> bool {
-        if is_alive() { return false; }
+    thread_local! {
+        static PREPARED: RefCell<Option<Blank>> = const { RefCell::new(None) };
+        static QUEUED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// The platform requires construction on the window thread. First finish
+    /// the current presentation and start its HTTP request, then check that
+    /// there is still a reason to initialize the renderer.
+    pub(crate) fn prepare_when(wanted: impl FnOnce(&crate::App, &AppWindow) -> bool + 'static) {
+        if is_alive() || PREPARED.with_borrow(Option::is_some) || QUEUED.replace(true) {
+            return;
+        }
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if !QUEUED.replace(false) { return; }
+            let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
+            if window.global::<crate::ChatLook>().get_window_shown()
+                && !window.window().is_minimized()
+                && clarp_core::prefs::in_panel_webview_enabled(app.engine.borrow().settings())
+                && wanted(&app, &window)
+                && is_supported(&window)
+            {
+                prepare_blank(&window);
+            }
+        });
+    }
+
+    pub(crate) fn release_blank() {
+        QUEUED.set(false);
+        let prior = PREPARED.with_borrow_mut(Option::take);
+        if prior.is_some() {
+            drop(prior);
+            #[cfg(target_os = "linux")]
+            flush_gtk();
+        }
+    }
+
+    fn prepare_blank(window: &AppWindow) -> bool {
+        if is_alive() || PREPARED.with_borrow(Option::is_some) { return false; }
         let bounds = PreviewBounds { x: 0.0, y: 0.0, width: 40.0, height: 40.0 };
         if !matches!(sync(window, true, true, "about:blank", bounds, 1.0), MountOutcome::Active) {
             return false;
         }
-        PREPARED.with(|slot| {
-            *slot.borrow_mut() = LIVE.with(|live| live.borrow_mut().take());
-            slot.borrow().is_some()
+        let Some(child) = LIVE.with_borrow_mut(Option::take) else { return false };
+        if child.visible || child.url != "about:blank" { return false; }
+        PREPARED.set(Some(Blank { parent: window.as_weak(), child }));
+        true
+    }
+
+    #[cfg(feature = "e2e")]
+    pub(crate) fn prepare_test_child(window: &AppWindow) -> bool {
+        prepare_blank(window)
+    }
+
+    #[cfg(feature = "e2e")]
+    pub(crate) fn test_blank_ready() -> bool {
+        PREPARED.with_borrow(|slot| {
+            let Some(blank) = slot else { return false };
+            #[cfg(target_os = "linux")]
+            if blank.child.gtk_pump.is_some() { return false; }
+            !blank.child.visible && blank.child.url == "about:blank"
+                && blank.child.allowed_url.lock().is_ok_and(|url| url.as_ref() == "about:blank")
         })
     }
 
@@ -555,13 +604,13 @@ mod imp {
             return MountOutcome::Hidden;
         }
 
-        #[cfg(feature = "e2e")]
         if url != "about:blank" && !is_alive() {
-            PREPARED.with(|prepared| {
-                if let Some(page) = prepared.borrow_mut().take() {
-                    LIVE.with(|live| *live.borrow_mut() = Some(page));
-                }
-            });
+            QUEUED.set(false);
+            if let Some(blank) = PREPARED.with_borrow_mut(Option::take)
+                && blank.parent.upgrade().is_some_and(|parent| std::ptr::eq(parent.window(), window.window()))
+            {
+                LIVE.set(Some(blank.child));
+            }
         }
 
         // Update existing live WebView in place.
@@ -658,6 +707,28 @@ mod imp {
                     })
                     .with_new_window_req_handler(|_url, _features| wry::NewWindowResponse::Deny)
                     .with_download_started_handler(|_url, _path| false);
+                #[cfg(target_os = "linux")]
+                let builder = if url == "about:blank" {
+                    // Stop idle GTK ticks once the empty document finishes.
+                    // A late callback must never stop a live or newer child.
+                    let identity = std::sync::Arc::downgrade(&allowed_url);
+                    builder.with_on_page_load_handler(move |stage, url| {
+                        if matches!(stage, wry::PageLoadEvent::Finished) && url == "about:blank" {
+                            let identity = identity.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                PREPARED.with_borrow_mut(|pending| {
+                                    if let Some(blank) = pending
+                                        && identity.ptr_eq(&std::sync::Arc::downgrade(&blank.child.allowed_url))
+                                    {
+                                        blank.child.gtk_pump = None;
+                                    }
+                                });
+                            });
+                        }
+                    })
+                } else {
+                    builder
+                };
                 #[cfg(feature = "e2e")]
                 let builder = if std::env::var("CLARP_TEST_PRIVATE_X11").as_deref() == Ok("1") {
                     builder.with_document_title_changed_handler(crate::e2e::web_timing::on_title)
@@ -707,8 +778,13 @@ mod imp {
 mod imp {
     use super::*;
 
+    pub(crate) fn prepare_when(_wanted: impl FnOnce(&crate::App, &AppWindow) -> bool + 'static) {}
+    pub(crate) fn release_blank() {}
+
     #[cfg(feature = "e2e")]
     pub(crate) fn prepare_test_child(_window: &AppWindow) -> bool { false }
+    #[cfg(feature = "e2e")]
+    pub(crate) fn test_blank_ready() -> bool { false }
 
     pub fn is_supported(_window: &AppWindow) -> bool {
         false
@@ -752,8 +828,9 @@ mod imp {
 }
 
 #[cfg(feature = "e2e")]
-pub(crate) use imp::{prepare_test_child, test_visit};
+pub(crate) use imp::{prepare_test_child, test_blank_ready, test_visit};
 
+pub(crate) use imp::{prepare_when, release_blank};
 pub use imp::{displays, is_alive, is_supported, reclaim_host_focus, set_bounds, set_zoom, sync, teardown};
 
 /// Pure decision helper for whether an overlay/surface is covering the side

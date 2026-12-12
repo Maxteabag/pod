@@ -367,6 +367,16 @@ fn await_whole(app: &App, id: &str, then: Then) {
     AWAITING.with(|a| *a.borrow_mut() = Some(std::rc::Rc::new(pending)));
     let state = app.engine.borrow_mut().need_artifact(id);
     if matches!(state, clarp_engine::Hydration::Loading | clarp_engine::Hydration::Omitted) {
+        if then == Then::Open {
+            crate::panel_webview::prepare_when(|app, _| {
+                let engine = app.engine.borrow();
+                AWAITING.with_borrow(|slot| slot.as_ref().is_some_and(|pending| {
+                    pending.then == Then::Open
+                        && pending.current(&engine)
+                        && engine.artifact_row(&pending.id).is_some_and(|row| row["type"] == "html_form")
+                }))
+            });
+        }
         // i18n: artifacts gallery footer while it loads
         app.engine.borrow_mut().set_artifact_status(id, &tr!("Loading…"));
     }
