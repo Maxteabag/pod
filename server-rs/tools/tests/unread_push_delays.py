@@ -403,3 +403,96 @@ def helper_snooze(binary, root, owner, relay):
         check(alerts, [enabled], "only opted-in, awake report")
         check(muted_events, 0, "snoozed SSE")
         require(row.get("snoozed_until") and not row.get("chat_cursor"), "report woke or badged parent")
+
+
+def set_due(root, at):
+    """Change due times in a stopped fixture without changing owner, order or revision."""
+    with contextlib.closing(sqlite3.connect(root / "data" / "fleet.db")) as db:
+        rows = db.execute("SELECT key,value FROM kv WHERE tbl='push-reminder'").fetchall()
+        for key, value in rows:
+            row = json.loads(value)
+            row["due_ms"] = at[row["decision_id"]]
+            db.execute("UPDATE kv SET value=? WHERE tbl='push-reminder' AND key=?",
+                       (json.dumps(row).encode(), key))
+        db.commit()
+        return len(rows)
+
+
+def covered_refusal(binary, root, owner, relay):
+    """Do not resurrect a claimed question after a guarded read through an old reply."""
+    from unread_push_loopback import launch
+    with launch(binary, root, owner, relay) as host:
+        keys = [host.pair(name) for name in ("Desktop", "Phone", "Tablet")]
+        desk, phone, tablet = [Client(host.port, key) for key in keys]
+        target = grant(relay, "a"*64, 1)
+        phone.register("a"*64, target)
+        require(presence(desk, 1, True), "arm desk")
+        earlier, later = [host.request("/agents", {"name": name, "backend": "scripted"})["session"]
+                          for name in ("Earlier", "Later")]
+        with contextlib.closing(Stream(tablet)) as live:
+            before = ask(host, earlier, "before")
+            first = desk.notice(live, earlier, "first")
+            second = desk.notice(live, later, "second")
+            after = ask(host, later, "after")
+        for decision in [before, after]:
+            wait_for_timer(root, relay, decision, escalated=True, attempt=0)
+    count = set_due(root, {before: 1, after: int(time.time()*1000) + 4500})
+    check(count, 2, "two delayed questions")
+    release = threading.Event()
+    relay.configure(target, "needs_you", (429, 0, "push_rate_limited", release))
+    with launch(binary, root, owner, relay) as host:
+        tablet = Client(host.port, keys[2])
+        try:
+            relay.requests.wait(lambda r: r[2]["payload"].get("decision_id") == before and r[3] == 429,
+                                "claim the earlier question in the new epoch")
+            for session, event in [(earlier, first), (later, second)]:
+                read = tablet.mark(session, agent_id=event["agent_id"], if_latest=1)
+                check(read["order_epoch"], event["order_epoch"], "original popup epoch")
+        finally:
+            release.set()
+        expected_alert(relay, target, after, 30)
+        # Place the time barrier after both the old 2s retry and the later
+        # question. Any covered retry has now passed the Apple sender.
+        relay.accepted_read(target, host.mark(later))
+        offered = [r[2]["payload"].get("decision_id") for r in relay.requests.events
+                   if r[2]["pushType"] == "alert"]
+        emit("covered-refusal", earlier_attempts=offered.count(before), later_delivered=offered.count(after))
+        check(offered.count(before), 1, "prior-epoch receipt failed to cancel a refused claim")
+        check(offered.count(after), 1, "read consumed a newer question")
+        relay.check_unique()
+
+
+def cold_card(binary, root, owner, relay):
+    """A delivered notification remains actionable without opening the archived agent."""
+    from unread_push_loopback import launch
+    with launch(binary, root, owner, relay) as host:
+        keys = [host.pair(name) for name in ("Desktop", "Phone")]
+        desk, phone = [Client(host.port, key) for key in keys]
+        target = grant(relay, "a"*64, 1)
+        phone.register("a"*64, target)
+        active, held = [host.request("/agents", {"backend": "scripted", "name": name})["session"]
+                        for name in ("Delivered", "Withdrawn")]
+        delivered = ask(host, active, "decision")
+        notice = relay.accepted_for(target, "decision_id", delivered)
+        require(presence(desk, 1, True), "desk before archive")
+        pending = ask(host, held, "pending")
+        wait_for_timer(root, relay, pending, escalated=True)
+        for session in (active, held):
+            host.request("/agent-archive", {"session": session, "archived": True})
+    with launch(binary, root, owner, relay) as host:
+        desk, phone = [Client(host.port, key) for key in keys]
+        # Both calls are the first access to their archived holder since boot.
+        choice = {"choice": "accepted", "expected_revision": notice["revision"]}
+        answer = phone.request("/decisions/" + delivered + "/resolve", choice, expected=(200, 409))
+        taken = host.request("/decisions/" + pending + "/withdraw", {"session": held}, expected=(200, 409))
+        emit("cold-actions", resolved=bool(answer.get("changed")), withdrawn=bool(taken.get("changed")))
+        require(answer.get("changed") and taken.get("changed"), "cold archived card not found")
+        check(answer["artifact"]["decision"]["status"], "accepted", "one approval")
+        phone.request("/decisions/" + delivered + "/resolve", choice | {"expected_revision": 12}, expected=(409,))
+        phone.request("/decisions/unrelated/resolve", choice, expected=(409,))
+        require(all(desk.row(session).get("archived_at") is not None for session in (active, held)),
+                "notification action restored a chat")
+        relay.accepted_for(target, "decision_id", pending)
+        check(sum(item["payload"].get("decision_id") == pending and item["pushType"] == "alert"
+                  for _, item in relay.accepted.events), 0, "withdrawn card alerted")
+        relay.check_unique()
