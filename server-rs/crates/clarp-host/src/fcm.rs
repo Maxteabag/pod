@@ -266,34 +266,114 @@ impl Sender {
         };
         let body =
             rules::message(token, data, priority, if activity { collapse } else { "" }).to_string();
+        self.send_body(&body, false).0
+    }
+
+    /// Ordered alerts and reads release the conversation lane during a
+    /// refusal window. Its timer rechecks the pairing, read and current card.
+    pub(crate) fn chat(
+        &self,
+        token: &str,
+        push: &crate::relay::Push<'_>,
+        context: &Value,
+    ) -> (Outcome, Option<Duration>) {
+        let Some(data) = rules::data(push.payload, context, push.collapse_id, self.clock.now_ms())
+        else {
+            return (
+                Outcome::Refused {
+                    status: 0,
+                    reason: "PayloadTooLarge".into(),
+                },
+                None,
+            );
+        };
+        let body = rules::message(token, data, push.priority, "").to_string();
+        self.send_body(&body, true)
+    }
+
+    fn send_body(&self, body: &str, ordered: bool) -> (Outcome, Option<Duration>) {
         let mut sending = rules::Sending::default();
         let mut refresh = false;
         loop {
             let Some(account) = self.account() else {
-                return Outcome::NoPath;
+                return (Outcome::NoPath, None);
             };
             let project = account.id.project.clone();
             let Some(bearer) = self.bearer(account, refresh) else {
-                return Outcome::Down("FCM authentication unavailable".into());
+                return (
+                    Outcome::Down("FCM authentication unavailable".into()),
+                    ordered.then_some(Duration::ZERO),
+                );
             };
             refresh = false;
-            let next = match self.http.deliver(&project, &bearer, body.as_bytes()) {
+            let response = self.http.deliver(&project, &bearer, body.as_bytes());
+            let next = match &response {
                 Some(answer) => sending.answered(
                     answer.status,
                     &serde_json::from_slice(&answer.body).unwrap_or(Value::Null),
                     &answer.retry_after,
                 ),
+                None if ordered => {
+                    // Delivery may have succeeded before the response was lost.
+                    return (
+                        Outcome::Refused {
+                            status: 0,
+                            reason: "FcmOutcomeUnknown".into(),
+                        },
+                        None,
+                    );
+                }
                 None => sending.answered(0, &Value::Null, ""),
             };
             match next {
                 rules::Next::Refresh => refresh = true,
+                rules::Next::Retry(_) if ordered => {
+                    let Some(response) = response else {
+                        return (Outcome::NoPath, None);
+                    };
+                    let status = response.status;
+                    let wait = provider_wait(status, &response.retry_after);
+                    return (
+                        Outcome::Refused {
+                            status,
+                            reason: "FcmRefused".into(),
+                        },
+                        wait,
+                    );
+                }
                 rules::Next::Retry(secs) => std::thread::sleep(Duration::from_secs(secs)),
-                rules::Next::Finished(200, _, _) => return Outcome::Sent,
-                rules::Next::Finished(410, reason, _) => return Outcome::Dead(reason),
+                rules::Next::Finished(200, _, _) => return (Outcome::Sent, None),
+                rules::Next::Finished(410, reason, _) => return (Outcome::Dead(reason), None),
                 rules::Next::Finished(status, reason, _) => {
-                    return Outcome::Refused { status, reason };
+                    return (Outcome::Refused { status, reason }, None);
                 }
             }
         }
+    }
+}
+
+fn provider_wait(status: u16, header: &str) -> Option<Duration> {
+    if !matches!(status, 429 | 500..=599) {
+        return None;
+    }
+    let wait = crate::relay::header_delay(header, std::time::SystemTime::now());
+    Some(if status == 429 && wait.is_zero() {
+        Duration::from_secs(60)
+    } else {
+        wait
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordered_retries_preserve_the_full_quota_window_and_never_repeat_a_lost_ack() {
+        assert_eq!(provider_wait(0, ""), None);
+        assert_eq!(provider_wait(403, "120"), None);
+        assert_eq!(provider_wait(429, ""), Some(Duration::from_secs(60)));
+        assert_eq!(provider_wait(429, "3700"), Some(Duration::from_secs(3700)));
+        assert_eq!(provider_wait(503, "48"), Some(Duration::from_secs(48)));
     }
 }

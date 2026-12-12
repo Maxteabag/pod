@@ -257,7 +257,10 @@ fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> b
     if let Job::Request(asked) = job {
         // The pusher can be blocked by a different phone while the fleet
         // commits a read. Consult the published order before every send.
-        if directory.cursors.get(agent_id).is_some_and(|row| row.opened_since(asked.order))
+        if directory
+            .cursors
+            .get(agent_id)
+            .is_some_and(|row| row.opened_since(asked.order))
             || (record.bound() && asked.body_loc.is_none())
         {
             return false;
@@ -287,7 +290,11 @@ fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> b
 #[derive(Clone, Copy)]
 pub(super) enum Targets<'a> {
     Apple(&'a mpsc::Sender<Dispatch>, Option<&'a retry::Ticket>),
-    Android(&'a [(String, String)], &'a mpsc::Sender<Dispatch>),
+    Android(
+        &'a [(String, String)],
+        &'a mpsc::Sender<Dispatch>,
+        Option<&'a retry::Ticket>,
+    ),
     Live(&'a [String]),
 }
 
@@ -395,8 +402,9 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
                     && row.provider != "fcm"
                     && (!matches!(job, Job::BadgeWake | Job::Read(_)) || row.platform == "ios")
             }
-            Targets::Android(named, _) => {
+            Targets::Android(named, _, ticket) => {
                 android
+                    && ticket.is_none_or(|t| t.targets(row))
                     && row.provider == "fcm"
                     && named
                         .iter()
@@ -442,8 +450,9 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             // would give an already successful phone the same card twice.
             if let Job::Request(asked) = job {
                 let (timers, prior) = match targets {
-                    Targets::Apple(timers, prior) => (timers, prior),
-                    Targets::Android(_, timers) => (timers, None),
+                    Targets::Apple(timers, prior) | Targets::Android(_, timers, prior) => {
+                        (timers, prior)
+                    }
                     Targets::Live(_) => continue,
                 };
                 let target = prior.cloned().unwrap_or_else(|| retry::Ticket::new(row, 0));
@@ -470,7 +479,10 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         let collapse_id = match job {
             Job::BadgeWake => clarp_push::BADGE_SYNC_COLLAPSE_ID.into(),
             Job::Read(read) => push::read_collapse_id(
-                &works.server_id, &read.agent_id, &read.session, &read.decision_id,
+                &works.server_id,
+                &read.agent_id,
+                &read.session,
+                &read.decision_id,
             ),
             _ => push::collapse_id(&payload),
         };
@@ -489,14 +501,20 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
                 context["unread"] = serde_json::json!(told.unread);
             }
             clarp_kernel::alert_routes::Delivery {
-                outcome: works.android.push(
-                    &row.token,
-                    &payload,
-                    &context,
-                    meta.priority.as_str(),
-                    &meta.collapse_id,
-                    false,
-                ),
+                outcome: if retry::ordered(job) {
+                    let (result, wait) = works.android.chat(&row.token, &push, &context);
+                    retry_after = wait;
+                    result
+                } else {
+                    works.android.push(
+                        &row.token,
+                        &payload,
+                        &context,
+                        meta.priority.as_str(),
+                        &meta.collapse_id,
+                        false,
+                    )
+                },
                 grant_revoked: false,
             }
         } else {
@@ -550,7 +568,8 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         if delivery.grant_revoked {
             works.fleet.pushed(row, Pushed::GrantRevoked);
         }
-        if let (Some(wait), Targets::Apple(jobs, prior)) = (retry_after, targets)
+        if let Some(wait) = retry_after
+            && let (Targets::Apple(jobs, prior) | Targets::Android(_, jobs, prior)) = targets
             && retry::schedule(jobs, prior, works, job, row, wait)
         {
             eprintln!("clarp-host: push {name}: retry scheduled for one registration");

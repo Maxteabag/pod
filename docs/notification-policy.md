@@ -487,12 +487,19 @@ clears only the matching card and leaves the chat boundary unchanged.
 ### Delivery after a refusal
 
 The Host retries a refused reply, note, failure, question or read on the
-affected phone. The six delays are 1, 2, 4, 8, 16 and 32 seconds. A longer
+affected phone. The six APNs delays are 1, 2, 4, 8, 16 and 32 seconds. A longer
 `Retry-After` wins. A provider 5xx waits at least 15 minutes as specified in
 [Apple's APNs response guidance](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns).
 A 503 `RelayNotSent` describes a request the relay did not hand over.
 A timeout after submission, an ambiguous gateway error or a
 `RelayDeliveryFailed` result provides no safe basis for another send.
+
+For Android chat traffic, [FCM retry guidance](https://firebase.google.com/docs/cloud-messaging/scale-fcm)
+sets a ten-second minimum and a 60-second default for a 429 without
+a usable retry time. The Host spreads the six exponential waits by
+device and respects the provider window. While a retry is pending,
+newer reads can pass it and cancel the alert. An unanswered submission
+has an unknown outcome and cannot authorize another attempt.
 
 Only decision retries and desk reminders are durable. The Host claims
 each timer before network submission. A crash between the claim and an

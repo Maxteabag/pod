@@ -265,6 +265,8 @@ echo '{"type":"result","subtype":"success","is_error":false,"session_id":"stand-
            "--listen", "127.0.0.1:0", "--launcher", "direct", "--accounts", "none",
            "--shim", shim, "--push-relay", f"http://127.0.0.1:{relay.server_port}",
            "--network-down-file", root / "absent", "--no-lane-pressure"]
+    if hasattr(relay, "fcm"):
+        relay.fcm.prepare(root, cmd, env)
     log = root / "host.log"
     with log.open("wb") as stderr:
         process = subprocess.Popen(cmd, cwd=work, env=env, stdin=subprocess.DEVNULL,
@@ -638,6 +640,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--baseline", action="store_true")
+    parser.add_argument("--fcm", action="store_true", help="Compare APNs and FCM delivery and recovery")
     parser.add_argument("--desktop", type=Path, help="Optional chat_cursor integration test binary")
     parser.add_argument("--reminders", action="store_true", help="Exercise real 180s hold across restart")
     parser.add_argument("--provider-backoff", action="store_true",
@@ -649,6 +652,9 @@ def main():
     require(Path("/.dockerenv").exists() and os.getuid() != 0, "unprivileged Docker fixture required")
     check({name for _, name in socket.if_nameindex()}, {"lo"}, "only loopback is permitted")
     require(os.statvfs("/").f_flag & os.ST_RDONLY, "fixture root must be read-only")
+    if args.fcm:
+        require(not (args.soak_until or args.desktop or args.rounds or args.reminders or args.provider_backoff),
+                "FCM comparison is a separate fixture")
     if args.soak_until is not None:
         require(not args.baseline and args.soak_until > time.time(), "soak needs a candidate and future end")
         if not args.reminders:
@@ -679,6 +685,13 @@ def run_once(args, binary):
         worker = threading.Thread(target=relay.serve_forever, daemon=True)
         worker.start()
         try:
+            if args.fcm:
+                from unread_push_fcm import Fcm, compare
+                with Fcm(relay) as fcm, launch(binary, root, owner, relay) as host:
+                    keys = [host.pair(name) for name in ("Desktop", "Phone", "Android")]
+                    compare(host, relay, keys, fcm, args.baseline)
+                emit("android-complete", alerts=relay.check_unique(), fcm_attempts=len(fcm.calls.events))
+                return
             with launch(binary, root, owner, relay) as host:
                 keys = [host.pair(name) for name in ("Desktop", "Phone", "Tablet")]
                 state = run_devices(host, relay, keys, args.baseline)
