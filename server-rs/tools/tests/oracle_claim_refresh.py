@@ -15,7 +15,9 @@ class HeldUsage(live.Proxy):
         assert self.headers.get_all("Authorization") == ["Bearer " + f.credential]
         f.reading.set()
         assert f.release.wait(20), "usage request was not released"
-        return self.reply(f.status_code, {"charactersCommitted": 0, "charactersReserved": 0})
+        # The client need not read a rejected status body or reuse the connection.
+        return self.reply(f.status_code, {"charactersCommitted": 0, "charactersReserved": 0},
+                          Connection="close")
 
 
 def during_refresh(status):
