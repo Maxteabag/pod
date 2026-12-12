@@ -33,6 +33,51 @@ fn click(id: &str) -> bool {
     true
 }
 
+/// Check the rendered positions. The logical model has the same lanes
+/// whether the viewport stacks them or displays them side by side.
+pub(super) fn check_wide_columns(w: &AppWindow) {
+    let bands = w.global::<NativeBridge>().get_bands();
+    let Some(index) = bands.iter().position(|band| band.lanes.row_count() == 2) else {
+        check(false, "missing two-column layout");
+        return;
+    };
+    let lane = |i| element(&format!("native-lane:{index}:{i}"));
+    let (Some(a), Some(b)) = (lane(0), lane(1)) else {
+        check(false, "both native columns must be mounted");
+        return;
+    };
+    let (left, right) = (a.absolute_position(), b.absolute_position());
+    let (width, second) = (a.size().width, b.size().width);
+    check(
+        width >= 250.
+            && second >= 250.
+            && left.x + width < right.x
+            && (left.y - right.y).abs() < 1.1,
+        &format!(
+            "two Slint columns at ({}, {}) and ({}, {}), widths {width} and {second}",
+            left.x, left.y, right.x, right.y
+        ),
+    );
+}
+
+pub(super) fn check_table_heading(table: &DashBlockView) {
+    let frame = element(&format!("native-table:{}", table.key));
+    let header = element(&format!("native-heading:{}:0", table.key));
+    let aligned = frame.zip(header).is_some_and(|(frame, header)| {
+        let y = header.absolute_position().y - frame.absolute_position().y;
+        (0.0..=3.0).contains(&y)
+            && header.size().height >= 25.
+            && header.size().width >= 80.
+            && header.accessible_label().is_some_and(|label| {
+                table
+                    .table_headers
+                    .row_data(0)
+                    .is_some_and(|title| label == title.as_str())
+            })
+    });
+    check(aligned, "table heading is visible above the first row");
+}
+
 pub(super) fn button(label: &'static str) -> Stage {
     (
         label,
@@ -104,6 +149,7 @@ fn preserved(revision: u64) -> Stage {
 }
 
 pub(super) fn run(out: String) {
+    let docked = out.clone();
     let (chat, canvas, table, share, dashboard) =
         (out.clone(), out.clone(), out.clone(), out.clone(), out);
     let stages: Vec<Stage> = vec![
@@ -161,7 +207,7 @@ pub(super) fn run(out: String) {
         ),
         (
             "panel",
-            Box::new(|_, w, elapsed| {
+            Box::new(move |_, w, elapsed| {
                 let panel = w.global::<ArtifactPanelBridge>();
                 let ui = w.global::<NativeBridge>();
                 if elapsed < Duration::from_millis(500)
@@ -195,6 +241,7 @@ pub(super) fn run(out: String) {
                         && posts(SHARE).is_empty(),
                     "preview and open do not execute any commands",
                 );
+                shot(&docked, "native-docked");
                 panel.set_fullscreen(true);
                 panel.invoke_fullscreen_changed(true);
                 true
@@ -206,13 +253,7 @@ pub(super) fn run(out: String) {
                 if elapsed < Duration::from_millis(400) {
                     return false;
                 }
-                check(
-                    w.global::<NativeBridge>()
-                        .get_bands()
-                        .iter()
-                        .any(|b| b.lanes.row_count() == 2),
-                    "wide canvas shows independent columns",
-                );
+                check_wide_columns(w);
                 shot(&canvas, "native-canvas");
                 true
             }),

@@ -140,12 +140,15 @@ export component NativeTable inherits VerticalLayout {
         }
         HorizontalLayout {
             x: rows.content-x + 1px;
+            y: 1px;
+            width: root.cell * root.columns;
             height: 34px;
             alignment: start;
             for title[i] in root.block.table-headers: Rectangle {
                 width: root.cell;
                 background: (keys.has-focus && i == root.column) || hit.has-hover ? Palette.hover : Palette.control;
                 accessible-role: button;
+                accessible-id: "native-heading:" + root.block.key + ":" + i;
                 accessible-label: title;
                 accessible-enabled: root.block.sortable;
                 accessible-action-default => { if (root.block.sortable) { NativeBridge.sort(root.artifact, root.block.key, i); } }

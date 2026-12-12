@@ -1,6 +1,6 @@
 //! A real, already-open viewer. The isolated lab process outside the app
 //! patches data after the screenshot, and creates a second instance before sharing.
-use super::{Stage, check, headless, labelled, run_stages, shot};
+use super::{Stage, check, headless, labelled, native_ui_checks, run_stages, shot};
 use crate::{AppWindow, ArtifactPanelBridge, DashBlockView, NativeBridge};
 use slint::{ComponentHandle, Model, platform::Key};
 use std::{cell::Cell, rc::Rc, time::Duration};
@@ -90,14 +90,7 @@ pub(super) fn run(out: String) {
             if elapsed < Duration::from_millis(500) {
                 return false;
             }
-            let bridge = window.global::<NativeBridge>();
-            check(
-                bridge
-                    .get_bands()
-                    .iter()
-                    .any(|band| band.lanes.row_count() == 2),
-                "two independent Slint columns at desktop width",
-            );
+            native_ui_checks::check_wide_columns(window);
             shot(&first, "overview");
             headless::press_with(&[Key::Alt], "2");
             true
@@ -141,7 +134,7 @@ pub(super) fn run(out: String) {
             );
             initial.set(y);
             let bridge = window.global::<NativeBridge>();
-            bridge.set_scroll_delta(0.35);
+            bridge.set_scroll_delta(0.13);
             bridge.set_scroll_request(bridge.get_scroll_request() + 1);
             true
         }),
@@ -159,6 +152,7 @@ pub(super) fn run(out: String) {
                 y < top.get() - 10.,
                 &format!("scrolled native table from {} to {y}", top.get()),
             );
+            native_ui_checks::check_table_heading(&block(window, "table").expect("worker table"));
             position.set(y);
             shot(&opened, "opened");
             std::fs::write(format!("{opened}/opened"), "ready").expect("stage marker");

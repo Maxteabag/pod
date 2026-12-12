@@ -334,7 +334,7 @@ export component Dashboards inherits Rectangle {
                     }
 
                     // Body
-                    ScrollView {
+                    dashboard-view := ScrollView {
                         vertical-stretch: 1;
                         VerticalLayout {
                             padding: Space.inset;
@@ -458,6 +458,7 @@ export component Dashboards inherits Rectangle {
                             if DashboardsBridge.blocks.length > 0: NativeBody {
                                 bands: DashboardsBridge.blocks;
                                 artifact: false;
+                                available-width: dashboard-view.visible-width - 36px;
                             }
 
                             if DashboardsBridge.selected-id != "" && DashboardsBridge.active-kind == "native" && !DashboardsBridge.detail-loading && DashboardsBridge.blocks.length == 0: Rectangle {

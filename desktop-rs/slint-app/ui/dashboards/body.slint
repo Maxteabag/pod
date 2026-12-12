@@ -365,20 +365,28 @@ component NativeBlock inherits VerticalLayout {
 export component NativeBody inherits VerticalLayout {
     in property <[DashBand]> bands;
     in property <bool> artifact;
-    property <int> capacity: Math.max(1, Math.floor(self.width / 260px));
-    changed capacity => { NativeBridge.layout(root.artifact, root.capacity); }
+    in property <length> available-width;
+    property <int> capacity: Math.max(1, Math.floor((root.available-width + 12px) / 272px));
     spacing: 12px;
     alignment: start;
-    for band in root.bands: HorizontalLayout {
+    for band[band-index] in root.bands: VerticalLayout {
         spacing: 12px;
-        for lane in band.lanes: VerticalLayout {
-            horizontal-stretch: 1;
-            preferred-width: 0px;
-            alignment: start;
-            spacing: 10px;
-            for item in lane.blocks: NativeBlock {
-                block: item;
-                artifact: root.artifact;
+        alignment: start;
+        for row-number in Math.ceil(band.lanes.length / root.capacity): HorizontalLayout {
+            spacing: 12px;
+            for lane-number in Math.min(root.capacity, band.lanes.length - row-number * root.capacity): VerticalLayout {
+                property <int> lane-index: row-number * root.capacity + lane-number;
+                accessible-role: groupbox;
+                accessible-id: "native-lane:" + band-index + ":" + self.lane-index;
+                accessible-label: band.lanes.length > 1 ? @tr("Column {}", self.lane-index + 1) : "";
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                alignment: start;
+                spacing: 10px;
+                for item in band.lanes[row-number * root.capacity + lane-number].blocks: NativeBlock {
+                    block: item;
+                    artifact: root.artifact;
+                }
             }
         }
     }
