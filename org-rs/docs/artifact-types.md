@@ -47,6 +47,13 @@ Send this JSON directly to `PUT /v1/org/artifact-types/team-report` with
 - `GET /v1/org/artifact-types/team-report` returns that same envelope.
 - `GET /v1/org/artifact-types` returns `{"artifact_types":[...]}` containing
   those envelopes ordered by case-sensitive type ID. An empty list is valid.
+  If the response includes `next_after`, pass that ID as `?after=<id>`
+  until a page omits it. Each page fits within the Host's 4 MiB read
+  limit, including templates up to 128 KiB each. A row from an incompatible
+  version appears by ID in `incompatible` and its contents stay out of
+  the response. A page can contain only incompatible entries. Every page
+  checks current membership. The Host follows these cursors for
+  `list-types --org`.
 - `DELETE /v1/org/artifact-types/team-report` returns HTTP 200 with
   `{"ok":true,"type_id":"team-report"}`. Existing Host instances are separate.
 

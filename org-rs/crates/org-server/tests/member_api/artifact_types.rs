@@ -472,6 +472,61 @@ async fn native_ui_gallery_publishes_and_round_trips_across_members() {
 }
 
 #[tokio::test]
+async fn catalog_pages_large_definitions_and_isolates_unreadable_history() {
+    let s = Server::memory().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let (_, member) = s.account("reader", Role::Member);
+    // An incompatible older row is still a cursor position. Never return
+    // its contents, or let it prevent another member reading current rows.
+    s.sql("INSERT INTO artifact_types (type_id,definition_json) VALUES ('old-type','unreadable history')");
+    let mut expected = vec![];
+    for i in 0..35 {
+        let id = format!("reading-{i:02}");
+        let def = json!({"type_id":id,"schema":"pod_ui_v1","name":"Readings",
+            "spec":{"blocks":[{"type":"code","body":"b".repeat(120*1024)}]}});
+        s.expect(Method::PUT, &format!("{LIST}/{id}"), &owner, def, 200)
+            .await;
+        expected.push(id);
+    }
+    let mut page = s.expect(Method::GET, LIST, &member, Value::Null, 200).await;
+    assert_eq!(page["incompatible"], json!(["old-type"]));
+    assert!(!page.to_string().contains("unreadable history"));
+    let mut ids = vec![];
+    let mut pages = 0;
+    loop {
+        pages += 1;
+        assert!(serde_json::to_vec(&page).unwrap().len() <= pod_ui_v1::CATALOG_PAGE_BYTES);
+        for row in page["artifact_types"].as_array().unwrap() {
+            ids.push(row["type_id"].as_str().unwrap().to_owned());
+        }
+        let Some(after) = page["next_after"].as_str() else {
+            break;
+        };
+        assert!(pages <= expected.len());
+        assert_eq!(Some(after), ids.last().map(String::as_str));
+        page = s
+            .expect(
+                Method::GET,
+                &format!("{LIST}?after={after}"),
+                &member,
+                Value::Null,
+                200,
+            )
+            .await;
+    }
+    assert!(pages > 1);
+    assert_eq!(ids, expected);
+    s.expect(
+        Method::GET,
+        &format!("{LIST}?after=.."),
+        &member,
+        Value::Null,
+        400,
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn registry_slug_and_field_key_boundaries_apply_to_both_layouts_and_routes() {
     let s = Server::memory().await;
     let (_, owner) = s.account("owner", Role::OrgOwner);

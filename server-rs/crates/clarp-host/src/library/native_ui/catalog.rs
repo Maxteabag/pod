@@ -20,16 +20,11 @@ fn gateway() -> ApiError {
     )
 }
 
-async fn request(app: &App, id: Option<&str>, put: Option<Value>) -> Result<Value, ApiError> {
+async fn request(app: &App, id: &str, put: Option<Value>) -> Result<Value, ApiError> {
     let (base, token) =
         connection(app).ok_or_else(|| refused(StatusCode::CONFLICT, "Org is not connected"))?;
-    let mut url = format!("{base}/v1/org/artifact-types");
-    if let Some(id) = id {
-        check_id(id)?;
-        url.push('/');
-        url.push_str(id);
-    }
-    http(url, token, put).await
+    check_id(id)?;
+    http(format!("{base}/v1/org/artifact-types/{id}"), token, put).await
 }
 
 /// Capability reads are optional and never expose the membership response.
@@ -80,7 +75,7 @@ async fn http(url: String, token: String, put: Option<Value>) -> Result<Value, A
         let bytes = response
             .body_mut()
             .with_config()
-            .limit(4 * 1024 * 1024)
+            .limit(ui::CATALOG_PAGE_BYTES as u64)
             .read_to_vec()
             .map_err(|_| gateway())?;
         serde_json::from_slice(&bytes).map_err(|_| gateway())
@@ -97,19 +92,49 @@ fn entry(row: &Value, id: &str) -> Result<Definition, ApiError> {
 }
 
 pub(crate) async fn list(app: &App) -> Result<Value, ApiError> {
-    let rows = request(app, None, None).await?;
+    let (base, token) =
+        connection(app).ok_or_else(|| refused(StatusCode::CONFLICT, "Org is not connected"))?;
+    let catalog = format!("{base}/v1/org/artifact-types");
+    let mut after = String::new();
     let mut types = Vec::new();
     let mut incompatible = Vec::new();
-    for row in rows["artifact_types"].as_array().ok_or_else(gateway)? {
-        let id = row["type_id"]
-            .as_str()
-            .filter(|v| !v.is_empty())
-            .ok_or_else(gateway)?;
-        let Ok(def) = entry(row, id) else {
-            incompatible.push(id.to_owned());
-            continue;
+    loop {
+        let url = if after.is_empty() {
+            catalog.clone()
+        } else {
+            format!("{catalog}?after={after}")
         };
-        types.push(json!({"type_id":id,"source":"org","spec":def}));
+        let rows = http(url, token.clone(), None).await?;
+        let mut last = "";
+        for row in rows["artifact_types"].as_array().ok_or_else(gateway)? {
+            let id = row["type_id"]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .ok_or_else(gateway)?;
+            last = last.max(id);
+            let Ok(def) = entry(row, id) else {
+                incompatible.push(id.to_owned());
+                continue;
+            };
+            types.push(json!({"type_id":id,"source":"org","spec":def}));
+        }
+        if let Some(bad) = rows.get("incompatible") {
+            for value in bad.as_array().ok_or_else(gateway)? {
+                let id = value.as_str().ok_or_else(gateway)?;
+                last = last.max(id);
+                incompatible.push(id.to_owned());
+            }
+        }
+        let Some(next) = rows.get("next_after") else {
+            break;
+        };
+        let next = next.as_str().ok_or_else(gateway)?;
+        // Follow only an increasing local identifier. The server never
+        // controls the origin, path or credentials of the next request.
+        if !is_valid_slug(next) || next != last || next <= after.as_str() {
+            return Err(gateway());
+        }
+        after = next.to_owned();
     }
     Ok(
         json!({"org_connected":true,"count":types.len(),"artifact_types":types,"incompatible":incompatible}),
@@ -117,7 +142,7 @@ pub(crate) async fn list(app: &App) -> Result<Value, ApiError> {
 }
 
 pub(super) async fn fetch(app: &App, id: &str) -> Result<Definition, ApiError> {
-    entry(&request(app, Some(id), None).await?, id)
+    entry(&request(app, id, None).await?, id)
 }
 
 pub(crate) async fn share(
@@ -142,7 +167,7 @@ pub(crate) async fn share(
             json!({"valid":true,"type_id":id,"spec":portable,"portable_digest":digest,"org_connected":connected(app)}),
         );
     }
-    let saved = request(app, Some(id), Some(json!(portable))).await?;
+    let saved = request(app, id, Some(json!(portable))).await?;
     if entry(&saved, id)? != portable || fetch(app, id).await? != portable {
         return Err(gateway());
     }

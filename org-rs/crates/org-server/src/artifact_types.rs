@@ -32,6 +32,15 @@ struct Entry {
 #[derive(Serialize)]
 struct Catalog {
     artifact_types: Vec<Entry>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    incompatible: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_after: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Page {
+    after: Option<String>,
 }
 
 fn missing() -> ApiError {
@@ -71,16 +80,42 @@ fn entry(type_id: String, raw: String) -> Result<Entry, ApiError> {
 async fn list(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Query(page): Query<Page>,
 ) -> Result<Json<Catalog>, ApiError> {
     read(&state, &headers, |conn| {
-        let mut stmt =
-            conn.prepare("SELECT type_id, definition_json FROM artifact_types ORDER BY type_id")?;
-        let mut rows = stmt.query([])?;
-        let mut artifact_types = Vec::new();
-        while let Some(row) = rows.next()? {
-            artifact_types.push(entry(row.get(0)?, row.get(1)?)?);
+        if let Some(after) = &page.after {
+            validation::check_id(after)?;
         }
-        Ok(Catalog { artifact_types })
+        // Reserve room for the list envelope, one slug and the JSON
+        // framing per entry. Count incompatible rows against the page too.
+        const PAGE: usize = (pod_ui_v1::CATALOG_PAGE_BYTES - 256)
+            / (pod_ui_v1::MAX_SPEC_BYTES + pod_ui_v1::MAX_SLUG_LEN + 64);
+        let mut stmt = conn.prepare(
+            "SELECT type_id, definition_json FROM artifact_types
+             WHERE type_id > ?1 ORDER BY type_id LIMIT ?2",
+        )?;
+        let mut rows = stmt.query(params![page.after.as_deref().unwrap_or(""), PAGE + 1])?;
+        let mut artifact_types = Vec::new();
+        let mut incompatible = Vec::new();
+        let mut next_after = None;
+        let mut last = None;
+        while let Some(row) = rows.next()? {
+            if artifact_types.len() + incompatible.len() == PAGE {
+                next_after = last;
+                break;
+            }
+            let id: String = row.get(0)?;
+            last = Some(id.clone());
+            match entry(id.clone(), row.get(1)?) {
+                Ok(valid) => artifact_types.push(valid),
+                Err(_) => incompatible.push(id),
+            }
+        }
+        Ok(Catalog {
+            artifact_types,
+            incompatible,
+            next_after,
+        })
     })
 }
 
