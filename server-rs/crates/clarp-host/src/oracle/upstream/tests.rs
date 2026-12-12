@@ -385,3 +385,30 @@ fn interrupt_drops_staged_gemini_words_but_preserves_usage_and_cancellation() {
     );
     assert!(s.machine.request_current("new"));
 }
+
+#[test]
+fn a_missing_tail_cannot_prefix_a_question_with_an_unconfirmed_answer() {
+    let mut s = streaming();
+    s.receive(request("pending"), 0.01).unwrap();
+    s.machine.routing("pending");
+    for (kind, words) in [
+        ("session.instructions.append", "use the requested voice"),
+        ("session.commentary.append", "obsolete status"),
+    ] {
+        let frame = json!({"type":kind,"content":words});
+        assert!(
+            s.send_personal(&frame, Duration::from_millis(30))
+                .is_empty()
+        );
+    }
+    s.machine.withhold_answer("pending");
+    let question = json!({"type":"session.commentary.append","content":"Please repeat."});
+    assert!(
+        s.send_personal(&question, Duration::from_millis(40))
+            .is_empty()
+    );
+    let effects = s.machine.finished("pending");
+    assert!(
+        matches!(&effects[..], [Effect::Send(frame)] if frame["toolResponse"]["functionResponses"][0]["response"]["result"]=="use the requested voice\n\nPlease repeat.")
+    );
+}

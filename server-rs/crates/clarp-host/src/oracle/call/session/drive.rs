@@ -381,7 +381,7 @@ pub(super) async fn drive(
                             if let Some(route) = session.route.as_ref()
                                 && session.machine.route_current(route.ident())
                             {
-                                voice.require_fresh_speech();
+                                voice.require_fresh_speech(route.ident());
                                 let now = session.now();
                                 session.machine.missing_gemini_tail(route.ident(), &mut session.said, now);
                             }

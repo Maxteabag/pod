@@ -212,7 +212,7 @@ fn request(id: &str) -> Value {
 }
 
 #[test]
-fn cancellation_and_replay_cannot_replace_collected_parts_or_issue_another_request() {
+fn a_personal_replay_cannot_replace_a_live_answer_or_restore_a_cancelled_one() {
     let mut voice = setup();
     received(&mut voice, json!({"setupComplete":{}}));
     for cancelled in [false, true] {
@@ -233,16 +233,14 @@ fn cancellation_and_replay_cannot_replace_collected_parts_or_issue_another_reque
         assert!(received(&mut voice, call.clone()).is_empty());
         assert_eq!(voice.request_current(id), !cancelled);
         let answer = voice.finished(id);
-        let [Effect::Send(out)] = answer.as_slice() else {
-            panic!("expected one answer");
-        };
         if cancelled {
-            assert!(out.get("toolResponse").is_none());
-            assert_eq!(
-                out["clientContent"]["turns"][0]["parts"][0]["text"],
-                "[Host, speak] collected answer"
-            );
+            // Collected text has no write of its own. Retiring its personal
+            // function must not give it a second life as a new user turn.
+            assert!(answer.is_empty());
         } else {
+            let [Effect::Send(out)] = answer.as_slice() else {
+                panic!("expected one answer");
+            };
             let response = &out["toolResponse"]["functionResponses"][0];
             assert_eq!(response["id"], id);
             assert_eq!(response["response"]["result"], "collected answer");
@@ -251,6 +249,35 @@ fn cancellation_and_replay_cannot_replace_collected_parts_or_issue_another_reque
         assert!(received(&mut voice, call).is_empty());
         assert!(voice.finished(id).is_empty());
     }
+}
+
+#[test]
+fn a_cancelled_personal_function_keeps_only_call_instructions_as_silent_context() {
+    let mut voice = setup();
+    received(&mut voice, json!({"setupComplete":{}}));
+    received(&mut voice, request("x"));
+    voice.routing("x");
+    for (kind, content) in [
+        ("thinking", "A private detail."),
+        ("instructions", "Handoff narration is off."),
+        ("commentary", "A short answer."),
+    ] {
+        let event = json!({"type":format!("session.{kind}.append"),"content":content});
+        assert!(voice.send(&event, 2.).is_empty());
+    }
+    received(&mut voice, json!({"toolCallCancellation":{"ids":["x"]}}));
+    let effects = voice.finished("x");
+    let [Effect::Send(out)] = effects.as_slice() else {
+        panic!("only the independent instruction should remain");
+    };
+    assert_eq!(
+        *out,
+        json!({"clientContent":{
+            "turns":[{"role":"user","parts":[{"text":"[Host, context] Handoff narration is off."}]}],
+            "turnComplete":false
+        }})
+    );
+    assert!(voice.finished("x").is_empty());
 }
 
 #[test]

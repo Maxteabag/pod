@@ -412,3 +412,33 @@ fn admission_binds_the_longer_sentence_but_a_late_receipt_still_belongs_to_the_c
         }
     }
 }
+
+#[test]
+fn a_managed_direct_receipt_keeps_the_launch_without_answering_a_cancelled_function() {
+    for cancelled in [false, true] {
+        let mut call = Call::open(Path::Managed, "demo");
+        call.words("Check the report.");
+        call.function("direct");
+        let mut route = call.start("direct", Step::Wait);
+        assert!(matches!(call.quiet(&mut route), Step::Write(_)));
+        assert!(matches!(
+            call.feed(&mut route, Fed::Written("file")),
+            Step::Do { name, .. } if name == "investigate_with_oracle"
+        ));
+        if cancelled {
+            call.cancel(&["direct"]);
+        }
+        let receipt = clarp_kernel::oracle::tools::handed("accepted", "kept", "demo");
+        assert_eq!(call.feed(&mut route, Fed::Receipt(&receipt)), Step::Over);
+        assert_eq!(call.talk.to_keep().unwrap()["call_work"], json!(["kept"]));
+        assert_eq!(call.link.finished, ["direct"]);
+        assert_eq!(call.link.responses.len(), usize::from(!cancelled));
+        if !cancelled {
+            let body = call.link.responses[0]["response"]["result"]
+                .as_str()
+                .unwrap();
+            assert!(body.contains("Work admission only"));
+            assert!(body.contains("accepted") && body.contains("kept"));
+        }
+    }
+}

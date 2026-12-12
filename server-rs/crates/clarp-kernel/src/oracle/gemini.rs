@@ -1,5 +1,5 @@
 //! Gemini Live in the event vocabulary of an Oracle call. Times are monotonic seconds.
-use super::conversation::{Conversation, Now};
+use super::conversation::{Conversation, Now, ReadoutWrite};
 use super::said;
 use super::usage::round;
 use crate::python::truthy;
@@ -49,13 +49,19 @@ enum RequestState {
     Live,
     /// The provider withdrew this ID and will not accept an answer for it.
     Cancelled,
-    /// Still owed an answer, but its words overlap a withdrawn request.
-    Overlap(i64),
+    /// Still owed an answer. Only a newly withdrawn span may need clarification.
+    Overlap { clarify_at: Option<i64> },
+}
+
+struct Part {
+    text: String,
+    /// Narration preferences and stop instructions belong to the call.
+    instruction: bool,
 }
 
 #[derive(Default)]
 struct Request {
-    parts: Vec<String>,
+    parts: Vec<Part>,
     speak: bool,
     state: RequestState,
 }
@@ -161,8 +167,12 @@ impl Gemini {
                 | "session.thinking.append"
                 | "session.instructions.append"),
             ) => {
+                let part = Part {
+                    text: said(&event["content"]),
+                    instruction: kind == "session.instructions.append",
+                };
                 return self
-                    .context(kind == "session.commentary.append", said(&event["content"]))
+                    .context(kind == "session.commentary.append", part)
                     .into_iter()
                     .collect();
             }
@@ -176,12 +186,13 @@ impl Gemini {
         };
         vec![effect]
     }
-    fn context(&mut self, speak: bool, text: String) -> Option<Effect> {
+    fn context(&mut self, speak: bool, part: Part) -> Option<Effect> {
         if let Some(request) = self.routing.as_ref().and_then(|id| self.calls.get_mut(id)) {
-            request.parts.push(text);
+            request.parts.push(part);
             request.speak |= speak;
             return None;
         }
+        let text = part.text;
         let label = if speak {
             "[Host, speak] "
         } else {
@@ -219,8 +230,8 @@ impl Gemini {
     /// Later revisions, including a correction in this packet, stay current.
     pub fn withdraw_cancelled(&mut self, call: &mut Conversation, now: Now) {
         let before = call.routed_revision();
-        for id in self.cancelled_ids.drain(..) {
-            call.withdraw_gemini_request(&id, now);
+        for id in &self.cancelled_ids {
+            call.withdraw_gemini_request(id, now);
         }
         let through = call.routed_revision();
         if through > before {
@@ -230,9 +241,31 @@ impl Gemini {
                         .pending_revision(id)
                         .is_some_and(|r| r > before && r <= through)
                 {
-                    request.state = RequestState::Overlap(through);
+                    request.state = RequestState::Overlap {
+                        clarify_at: Some(through),
+                    };
                     self.clarify_revision = Some(through);
                 }
+            }
+        }
+        // A function can outlive its route while the phone cue is blocked.
+        // Once finished, its ID stays spent and a later cancellation cannot
+        // undo a successful write. Never reopen an explicitly cancelled ID.
+        for id in self.cancelled_ids.drain(..) {
+            if !self.personal_ids.contains(&id) {
+                continue;
+            }
+            let owner = call.gemini_readout_owner(&id).unwrap_or(&id);
+            let Some(request) = self.calls.get_mut(owner) else {
+                continue;
+            };
+            if request.state == RequestState::Live {
+                request.state = RequestState::Overlap { clarify_at: None };
+            }
+            if matches!(call.next_readout(), Some(ReadoutWrite::Function(pending)) if pending == owner)
+            {
+                let write = ReadoutWrite::Function(owner.to_owned());
+                call.discard_readout(&write);
             }
         }
         if call.held() || call.closed() || self.clarify_revision != Some(call.revision()) {
@@ -245,6 +278,18 @@ impl Gemini {
             self.routing = Some(id.into());
         }
     }
+
+    /// A microphone correction arrived without words. Discard the
+    /// unfinished answer before adding the request for clarification.
+    pub fn withhold_answer(&mut self, id: &str) {
+        if self.personal_ids.contains(id)
+            && let Some(request) = self.calls.get_mut(id)
+        {
+            request.parts.retain(|part| part.instruction);
+            request.speak = false;
+        }
+    }
+
     pub fn finished(&mut self, id: &str) -> Vec<Effect> {
         if self.routing.as_deref() == Some(id) {
             self.routing = None;
@@ -252,26 +297,34 @@ impl Gemini {
         let Some(mut request) = self.calls.remove(id) else {
             return vec![];
         };
+        // A personal function owns even the short appends collected before
+        // its first staged read. Revocation cannot turn them into standalone
+        // speech or prefix a neutral response. Keep the gateway fallback.
+        if request.state != RequestState::Live && self.personal_ids.contains(id) {
+            request.parts.retain(|part| part.instruction);
+            request.speak = false;
+        }
         if request.state == RequestState::Cancelled {
             return request
                 .parts
                 .into_iter()
-                .filter_map(|text| self.context(request.speak, text))
+                .filter_map(|part| self.context(request.speak, part))
                 .collect();
         }
-        if let RequestState::Overlap(through) = request.state {
+        let mut parts: Vec<_> = request.parts.into_iter().map(|part| part.text).collect();
+        if let RequestState::Overlap { clarify_at } = request.state {
             // One clarification per ambiguous span. Never ask over a
             // correction or imply that the Host sent this request.
-            let note = if self.clarify_revision == Some(through) {
+            let note = if clarify_at.is_some() && self.clarify_revision == clarify_at {
                 self.clarify_revision = None;
                 "A cancellation overlapped this request. Ask the user to restate the whole \
                  remaining request. Do not repeat work already handed off."
             } else {
                 "This request overlapped a cancellation. Do not repeat it or announce a handoff."
             };
-            request.parts.push(note.to_owned());
+            parts.push(note.to_owned());
         }
-        let result = request.parts.join("\n\n");
+        let result = parts.join("\n\n");
         let result = if result.is_empty() {
             "Sent to the Host. Any agent work reports back later; do not say it is done."
         } else {
