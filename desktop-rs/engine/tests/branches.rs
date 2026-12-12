@@ -19,16 +19,19 @@ fn connected(host: &Host) -> Driver {
 fn conversation_branches_are_gated_and_split_the_exact_message_once() {
     let host = Host::start("branch-create");
     let mut d = connected(&host);
+    assert!(!d.engine.branch_ready("rachel"));
     assert!(!d.engine.branch_from("rachel", Some(("r1", 1))));
     assert!(host.requests("POST", "/agents/rachel/branch").is_empty());
     host.control("/__control/chat-view", json!({"on":true,"branches":true}));
     d.engine.reconnect();
-    d.until("capability", |e| {
-        e.connected() && e.branches_offered("rachel")
-    });
+    d.until("capability", |e| e.branch_ready("rachel"));
     assert!(!d.engine.branch_from("rachel", Some(("missing", 1))));
     assert!(!d.engine.branch_from("rachel", Some(("r1", 2))));
     assert!(d.engine.branch_from("rachel", Some(("r1", 1))));
+    assert!(
+        !d.engine.branch_ready("rachel"),
+        "a double-click cannot fork twice"
+    );
     assert!(!d.engine.branch_from("rachel", Some(("r2", 2))));
     d.until("fork open", |e| {
         e.panes().pane_count() == 2

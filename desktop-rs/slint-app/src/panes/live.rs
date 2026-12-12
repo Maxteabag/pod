@@ -340,7 +340,8 @@ impl App {
                 pane.view = view;
             }
             if composer || everything || changes.contains(&Change::HostDown) { crate::host_down_view::pane(&self.engine.borrow(), &mut pane.view, &session); }
-            if full_conv || composer {
+            if full_conv || composer || changes.contains(&Change::Connection) {
+                pane.view.branch_ready = self.engine.borrow().branch_ready(&session);
                 pane.view.loading_fork = pane.messages.row_count() == 0 && {
                     let engine = self.engine.borrow();
                     engine.roster().find(&session).is_some_and(|agent| agent.branch_from.is_some())
