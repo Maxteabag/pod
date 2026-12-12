@@ -150,6 +150,7 @@ struct Stream {
     prefetch: Option<Prefetch>,
     checked_next: bool,
     contiguous: u64,
+    probing: bool,
 }
 
 impl Drop for Stream {
@@ -270,12 +271,12 @@ impl Stream {
     }
 
     fn maybe_prefetch(&mut self) {
-        // The initial demux probe continues past the first slab even when
-        // opening paused. Once past the head, let paused seeks fetch just
-        // what the target picture needs.
+        // The initial demux probe can continue into the next block even
+        // when opening paused. Once the user seeks, a paused scrub into
+        // the head should not keep requesting and discarding that block.
         let head = self.buffer_start == 0;
         let playing = self.source.playing.load(Ordering::Relaxed);
-        if !head && !playing {
+        if !playing && !(head && self.probing) {
             return;
         }
         self.checked_next = true;
@@ -311,6 +312,7 @@ impl Stream {
         }
         let position = offset as u64;
         if self.position != position {
+            self.probing = false;
             drop(self.prefetch.take_if(|job| !job.covers(position)));
             self.contiguous = 0;
             self.checked_next = false;
@@ -369,6 +371,7 @@ pub(super) unsafe extern "C" fn stream_open(user: *mut c_void, uri: *mut c_char,
         prefetch: None,
         checked_next: false,
         contiguous: 0,
+        probing: true,
     };
     if let Err(error) = stream.load_slab(0) {
         if error != "cancelled" {
@@ -429,4 +432,45 @@ unsafe extern "C" fn stream_close(cookie: *mut c_void) {
 unsafe extern "C" fn stream_cancel(cookie: *mut c_void) {
     // SAFETY: as in stream_read. The stop handle is shared with the reader.
     unsafe { &*cookie.cast::<Cookie>() }.cancel.stop();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn paused_rewinds_into_the_head_do_not_restart_speculative_reads() {
+        let runtime = tokio::runtime::Handle::current();
+        let api = ApiClient::new(runtime.clone(), |_| {});
+        let base = "https://example.invalid/";
+        api.set_endpoint(url::Url::parse(base).unwrap(), "fixture");
+        let source = Arc::new(Source::new(
+            api, runtime, base, "/media/test", Arc::new(Interrupt::default()), false,
+        ));
+        let mut stream = Stream {
+            source,
+            cancel: Arc::new(Interrupt::default()),
+            position: 0,
+            total: Some(CHUNK + 4096),
+            buffer: Arc::new(vec![7; CHUNK as usize]),
+            buffer_start: 0,
+            prefetch: None,
+            checked_next: false,
+            contiguous: 0,
+            probing: true,
+        };
+        let mut out = vec![0; (CHUNK / 2) as usize];
+        // The runtime does not poll the future until this task yields.
+        assert_eq!(stream.read(&mut out).unwrap(), out.len());
+        assert!(stream.prefetch.is_some());
+        for at in [7, 0, 128, 0] {
+            assert_eq!(stream.seek(at), at);
+            assert_eq!(stream.read(&mut out).unwrap(), out.len());
+            assert!(stream.prefetch.is_none());
+            assert!(out.iter().all(|&b| b == 7));
+        }
+        stream.source.set_playing(true);
+        assert_eq!(stream.read(&mut [0; 1]).unwrap(), 1);
+        assert!(stream.prefetch.is_some());
+    }
 }
