@@ -52,7 +52,9 @@ It does not overwrite a local type with the same ID.
 
 Open the chat card for a live view. On Desktop, expand the canvas for
 side-by-side panes. **Save as Type** uses the title to suggest a local ID.
-Choose **Name…** first to set another ID or display name. After saving,
+For a title like **Report**, the suggested ID is `view-report` to keep
+the built-in name available. Choose **Name…** to change either field.
+After saving,
 an eligible publisher can use **Share with Org**. Reopening an instance
 from a local type also offers sharing. The Host verifies that its saved
 template still matches before publishing.
@@ -237,8 +239,12 @@ position before the outside driver edits the instance. A successful run
 writes `steps.jsonl`, `desktop.log`, the hashes and four screenshots.
 The driver checks the updated value in the window, invokes a local
 action, promotes the layout, creates another instance, shares it, and
-fetches and instantiates it through a second member's Host. A final
-race submits eight edits against one revision and expects one winner.
+fetches and instantiates it through a second member's Host. With the
+first window still open after sharing, the driver submits 24 consecutive
+readings. Slint checks the selected worker, filter, sort and scroll at
+revision 26 and checks them again after a delay. The timing includes
+polling for the Slint marker and does not measure display latency.
+A final race submits eight edits against one revision and expects one winner.
 In the Slint run a second canvas opens a scheduled reading. The driver
 checks for one generator invocation while visible, none during another
 five-second interval after closing and no new revision on an unchanged

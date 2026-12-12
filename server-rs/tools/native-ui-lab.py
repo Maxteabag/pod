@@ -319,6 +319,39 @@ class Host:
         return event, when, received
 
 
+def stream_readings(host, path, second, display):
+    """Run back-to-back edits without waiting for the viewer between writes."""
+    wait_for(lambda: (OUT / "stream").is_file(), display, "shared canvas")
+    rows = [list(row) for row in second["payload"]["data"]["nodes"]]
+    rev = second["payload"]["revision"]
+    assert rev == 2 and rows[0] == ["Oslo 01", "Ready", "11 ms"]
+    event, _, final = host.events(second["artifact_id"], revision=rev + 24)
+    started = time.monotonic_ns()
+    for latency in range(12, 36):
+        rows[0][2] = f"{latency} ms"
+        update = host.api(
+            "PATCH", path, {"expected_revision": rev, "data": {"nodes": rows}}
+        )
+        rev += 1
+        assert update["changed"] and update["artifact"]["revision"] == rev
+    stored = time.monotonic_ns()
+    assert event.wait(5) and final["revision"] == rev
+    wait_for(lambda: (OUT / "caught-up").is_file(), display, "final Slint reading")
+    observed = time.monotonic_ns()
+    current = host.api("GET", path)["artifact"]
+    assert current["revision"] == rev == 26
+    assert current["payload"]["data"]["nodes"] == rows
+    record(
+        "live_readings",
+        writes=24,
+        revision=rev,
+        latency=rows[0][2],
+        patch_series_ms=round((stored - started) / 1_000_000, 2),
+        series_to_viewer_marker_ms=round((observed - started) / 1_000_000, 2),
+    )
+    return rev
+
+
 def verify(stack, owner, member, ui):
     host = Host(stack, 7799, owner, "Lab")
     reader = member["host_token"]
@@ -511,8 +544,10 @@ def verify(stack, owner, member, ui):
         second=21,
         stale_share=409,
     )
+    race_start = 2
     if ui:
         (OUT / "instantiated").touch()
+        race_start = stream_readings(host, path, second, display)
         assert display.wait(timeout=60) == 0
         assert "E2E_PASS" in (OUT / "desktop.log").read_text()
         # The real Slint timer ran exactly once while the generator was
@@ -582,7 +617,7 @@ def verify(stack, owner, member, ui):
         same_layout=True,
         separate_host=True,
     )
-    body = {"data": {"ready": 20}, "expected_revision": 2}
+    body = {"data": {"ready": 20}, "expected_revision": race_start}
 
     def patch(_):
         c = HTTPConnection("127.0.0.1", host.port, timeout=10)
@@ -603,8 +638,8 @@ def verify(stack, owner, member, ui):
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = sorted(pool.map(patch, range(8)))
     assert results == [200] + [409] * 7
-    assert host.api("GET", path)["artifact"]["revision"] == 3
-    record("concurrent_writers", accepted=1, conflicts=7, revision=3)
+    assert host.api("GET", path)["artifact"]["revision"] == race_start + 1
+    record("concurrent_writers", accepted=1, conflicts=7, revision=race_start + 1)
     current = "/artifacts/" + generator_id
     if not ui:
         assert not ticks.exists()
