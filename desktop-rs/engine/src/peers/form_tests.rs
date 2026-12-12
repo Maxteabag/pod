@@ -155,6 +155,50 @@ fn two_peers_colliding_in_either_order_cannot_hydrate_or_submit() {
 }
 
 #[test]
+fn card_answers_follow_artifacts_and_notification_answers_follow_decisions() {
+    let mut app = primary(None);
+    add_peer(&mut app, "second", 2);
+    add_peer(&mut app, "third", 3);
+    let question = |id: &str| json!({
+        "type":"question", "artifact_id":id, "session":"author", "updated_at":42,
+        "decision":{"decision_id":format!("q-{id}"), "status":"pending", "revision":7,
+                    "response_type":"single_choice", "allow_custom_text":true,
+                    "options":[{"id":"yes","label":"Yes"}]}
+    });
+    rows(&mut app, vec![question("home"), question("both")]);
+    rows(&mut app.peers.list[0].engine, vec![question("away"), question("both")]);
+    list(&mut app, Feed::Attention, json!({"items":[
+        {"decision_id":"local-popup", "artifact_id":"away", "revision":3}
+    ]}));
+    list(&mut app.peers.list[1].engine, Feed::Attention, json!({"items":[
+        {"decision_id":"popup", "id":"home", "artifact_id":"away", "revision":4},
+        {"decision_id":"no-card", "revision":1}
+    ]}));
+    app.rebuild_merged();
+    assert!(std::ptr::eq(app.form_owner("home").unwrap(), &app));
+    assert_eq!(app.artifact_row("away").unwrap()["session"], "@second/author");
+    assert!(app.form_owner("both").is_none());
+    let custom = json!({"answer":{"text":"Friday, after lunch"}});
+    app.send_decision("home", "q-home", "resolve", custom.clone(), 7);
+    app.send_decision("away", "q-away", "resolve", custom.clone(), 7);
+    app.send_decision("both", "q-both", "resolve", custom.clone(), 7);
+    app.send_decision("missing", "q-missing", "resolve", custom, 7);
+    assert_eq!(requests(&app), ["decision-answer:home|q-home"]);
+    assert_eq!(requests(&app.peers.list[0].engine), ["decision-answer:away|q-away"]);
+    assert!(requests(&app.peers.list[1].engine).is_empty());
+
+    // A popup can name an unrelated card as its status line, or have none.
+    assert!(app.answer_from_notification("local-popup", "single_choice", "yes"));
+    assert!(app.answer_from_notification("popup", "single_choice", "yes"));
+    assert!(app.answer_from_notification("no-card", "single_choice", "yes"));
+    assert_eq!(requests(&app), ["decision-answer:away|local-popup"]);
+    assert!(requests(&app.peers.list[0].engine).is_empty());
+    assert_eq!(requests(&app.peers.list[1].engine), [
+        "decision-answer:away|popup", "decision-answer:|no-card"
+    ]);
+}
+
+#[test]
 fn attention_aliases_cannot_redirect_the_page_journal_or_submit() {
     let root = std::env::temp_dir().join(format!("clarp-peer-forms-{}", uuid::Uuid::new_v4()));
     let mut app = primary(Some(root.clone()));

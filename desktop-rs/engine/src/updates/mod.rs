@@ -519,13 +519,17 @@ impl Engine {
     /// Answers an artifact's decision (iOS `submitDecision`): `action` is
     /// `resolve` with `{"choice"}` or `{"answer"}`, or `dismiss`; always
     /// against the revision the user saw. The artifacts reload after.
-    pub fn send_decision(&mut self, artifact_id: &str, decision_id: &str, action: &str, mut body: Value, revision: i64) {
-        if let Some(peer) = self.owner_mut(artifact_id) {
-            if let Some((engine, _)) = peer {
-                engine.send_decision(artifact_id, decision_id, action, body, revision);
-            }
-            return;
+    pub fn send_decision(&mut self, artifact_id: &str, decision_id: &str, action: &str, body: Value, revision: i64) {
+        // Attention aliases have their own namespace. Route through the same
+        // unambiguous row as the card, including a peer or a held publication.
+        if let Some(owner) = self.form_owner_mut(artifact_id) {
+            owner.send_local_decision(artifact_id, decision_id, action, body, revision);
         }
+    }
+
+    // Notifications already chose a Host by decision. Their artifact ID
+    // only names a status line and may be absent or not yet listed.
+    pub(crate) fn send_local_decision(&mut self, artifact_id: &str, decision_id: &str, action: &str, mut body: Value, revision: i64) {
         let key = format!("decision:{decision_id}");
         if decision_id.is_empty() || !matches!(action, "resolve" | "dismiss") || self.updates.pending_actions.contains(&key) {
             return;

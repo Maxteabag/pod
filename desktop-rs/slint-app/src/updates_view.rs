@@ -15,6 +15,7 @@ use slint::{ComponentHandle, ModelRc};
 
 pub use clarp_presenter::updates::html_markdown;
 
+use crate::artifacts_view::DeleteConfirmation;
 use crate::{
     App, AppWindow, ArtifactView, AttentionView, JobView, MessageBlock, StoryBubble,
     UpdatesBridge, commands, pump_now,
@@ -58,7 +59,7 @@ fn form_context(app: &App, id: &str, mounted: bool) -> (Option<FormContext>, boo
 thread_local! {
     static REPORT: RefCell<String> = const { RefCell::new(String::new()) };
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
-    static ARMED_DELETE: RefCell<Option<String>> = const { RefCell::new(None) };
+    static ARMED_DELETE: RefCell<DeleteConfirmation> = RefCell::default();
     static LAST_REPORT: RefCell<Option<Rc<MountedReport>>> = const { RefCell::new(None) };
     static REPORT_BLOCKS_CACHE: RefCell<crate::model_sync::LruCache<ReportCacheKey, CachedReportBody>> =
         RefCell::new(crate::model_sync::LruCache::new(REPORT_CACHE_CAP));
@@ -129,6 +130,7 @@ pub fn clear_if_hidden(window: &AppWindow) {
     if window.get_surface() == "updates" {
         return;
     }
+    ARMED_DELETE.with_borrow_mut(DeleteConfirmation::cancel);
     let bridge = window.global::<UpdatesBridge>();
     crate::model_sync::clear_model_rc(&bridge.get_stories(), |m| bridge.set_stories(m));
     crate::model_sync::clear_model_rc(&bridge.get_attention(), |m| bridge.set_attention(m));
@@ -145,7 +147,7 @@ pub fn show(app: &App, window: &AppWindow) {
         clear_if_hidden(window);
         return;
     }
-    let armed = ARMED_DELETE.with(|a| a.borrow().clone());
+    let armed = ARMED_DELETE.with_borrow(|a| a.id().map(str::to_owned));
     let vm = {
         let engine = app.engine.borrow();
         presenter::project_updates_surface(&*engine, armed.as_deref())
@@ -284,7 +286,7 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
 }
 
 pub fn open_chat(app: &Rc<App>, window: &AppWindow, session: &str) {
-    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
+    ARMED_DELETE.with_borrow_mut(DeleteConfirmation::cancel);
     if session.is_empty() {
         return;
     }
@@ -305,29 +307,15 @@ pub fn delete_artifact(app: &Rc<App>, window: &AppWindow, artifact_id: &str) {
     if artifact_id.is_empty() {
         return;
     }
-    let already_armed = ARMED_DELETE.with(|a| a.borrow().as_deref() == Some(artifact_id));
-    if !already_armed {
-        ARMED_DELETE.with(|a| *a.borrow_mut() = Some(artifact_id.to_owned()));
-        show(app, window);
-        return;
-    }
-    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
-    let updated_at = {
-        let engine = app.engine.borrow();
-        engine
-            .artifact_by_id(artifact_id)
-            .map(|v| json::js_number(v.get("updated_at")) as i64)
-            .unwrap_or(0)
-    };
-    app.engine
-        .borrow_mut()
-        .discard_artifact(artifact_id, updated_at);
+    let armed = ARMED_DELETE.with_borrow_mut(|a| a.click(&mut app.engine.borrow_mut(), artifact_id));
     show(app, window);
-    pump_now(app);
+    if !armed {
+        pump_now(app);
+    }
 }
 
 pub fn cancel_delete_artifact(app: &App, window: &AppWindow) {
-    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
+    ARMED_DELETE.with_borrow_mut(DeleteConfirmation::cancel);
     show(app, window);
 }
 

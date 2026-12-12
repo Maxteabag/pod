@@ -5,9 +5,7 @@ use std::time::{Duration, Instant};
 
 use clarp_core::tr;
 use clarp_engine::{Change, Engine};
-use clarp_presenter::artifacts::{
-    self as presenter, CardHintInput, number, text,
-};
+use clarp_presenter::artifacts::{self as presenter, CardHintInput, text};
 use serde_json::Value;
 use slint::{ComponentHandle, Model};
 
@@ -19,6 +17,7 @@ use crate::{App, AppWindow, ArtifactBridge, ArtifactItem, ArtifactOption, CardHi
 
 // i18n-screen: artifacts
 
+mod actions;
 mod browser;
 mod downloads;
 mod navigation;
@@ -26,6 +25,8 @@ mod pictures;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use actions::DeleteConfirmation;
+use actions::Question;
 #[allow(unused_imports)]
 pub use browser::{
     cancel_pending_open, html_report, open, open_in_browser, open_in_browser_here, rich_html, serve_html_url,
@@ -191,7 +192,7 @@ fn media_snapshot() -> String {
 
 thread_local! {
     static MEDIA_SHOWN: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
-    static ARMED_DELETE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static ARMED_DELETE: std::cell::RefCell<DeleteConfirmation> = std::cell::RefCell::default();
 }
 
 pub fn media_changed(app: &App) {
@@ -224,7 +225,7 @@ pub fn card_with_overrides(
         item.poster = poster;
         item.has_poster = true;
     }
-    if item.pending {
+    if item.pending && Question::has_answer(engine, item.id.as_str(), artifact) {
         let choices = item.options.row_count() + usize::from(item.allow_custom);
         item.chosen = state
             .choices
@@ -268,7 +269,7 @@ fn card_key(action: &str, overrides: &crate::keymap::Overrides) -> String {
 }
 
 fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<CardHint> {
-    let armed_delete = ARMED_DELETE.with(|a| a.borrow().as_deref() == Some(item.id.as_str()));
+    let armed_delete = ARMED_DELETE.with_borrow(|a| a.id() == Some(item.id.as_str()));
     let input = CardHintInput {
         id: item.id.as_str(),
         kind: item.kind.as_str(),
@@ -324,6 +325,10 @@ pub fn choose(app: &App, id: &str, index: i32) {
     if index < 0 || index as usize > options || (index as usize == options && !card.allow_custom) {
         return;
     }
+    if !Question::bind(app, id) {
+        unavailable(app);
+        return;
+    }
     app.artifact_choices.borrow_mut().insert(id.to_owned(), index);
     *app.artifact_editing.borrow_mut() = if index as usize == options {
         id.to_owned()
@@ -342,13 +347,9 @@ pub fn card_item(app: &App, id: &str) -> Option<ArtifactItem> {
 }
 
 pub fn send(app: &App, id: &str) {
-    let Some(artifact) = artifact(app, id) else {
-        return;
-    };
     let Some(card) = card_item(app, id).filter(|c| c.pending) else {
         return;
     };
-    let decision = artifact.get("decision").cloned().unwrap_or(Value::Null);
     let own = card.allow_custom && card.chosen == card.options.row_count() as i32;
     if own {
         let written: String = app
@@ -368,13 +369,7 @@ pub fn send(app: &App, id: &str) {
         }
         app.artifact_editing.borrow_mut().clear();
         app.focus_transcript();
-        app.engine.borrow_mut().send_decision(
-            id,
-            &text(&decision, "decision_id"),
-            "resolve",
-            serde_json::json!({"answer": {"text": written}}),
-            number(&decision, "revision"),
-        );
+        Question::submit(app, id, "resolve", serde_json::json!({"answer": {"text": written}}));
         pump();
         return;
     }
@@ -395,47 +390,31 @@ pub fn send(app: &App, id: &str) {
     } else {
         serde_json::json!({"answer": {"option_id": option.id.as_str()}})
     };
-    app.engine.borrow_mut().send_decision(
-        id,
-        &text(&decision, "decision_id"),
-        "resolve",
-        body,
-        number(&decision, "revision"),
-    );
+    Question::submit(app, id, "resolve", body);
     pump();
 }
 
 pub fn discard(app: &App, id: &str) {
-    let Some(artifact) = artifact(app, id) else {
-        return;
-    };
-    let kind = text(&artifact, "type");
-    if matches!(kind.as_str(), "decision" | "question") {
-        if !card_item(app, id).is_some_and(|c| c.pending) {
-            return;
+    // A replacement question must never turn the second Delete into a dismissal.
+    let confirming = ARMED_DELETE.with_borrow(|armed| armed.id() == Some(id));
+    if !confirming
+        && let Some(card) = card_item(app, id)
+        && matches!(card.kind.as_str(), "decision" | "question")
+    {
+        if card.pending {
+            Question::submit(app, id, "dismiss", serde_json::json!({}));
+            pump();
         }
-        let decision = artifact.get("decision").cloned().unwrap_or(Value::Null);
-        app.engine.borrow_mut().send_decision(
-            id,
-            &text(&decision, "decision_id"),
-            "dismiss",
-            serde_json::json!({}),
-            number(&decision, "revision"),
-        );
-        pump();
         return;
     }
-    let already_armed = ARMED_DELETE.with(|a| a.borrow().as_deref() == Some(id));
-    if !already_armed {
-        ARMED_DELETE.with(|a| *a.borrow_mut() = Some(id.to_owned()));
+    let armed = ARMED_DELETE.with_borrow_mut(|a| a.click(&mut app.engine.borrow_mut(), id));
+    if armed {
         *app.artifact_cursor.borrow_mut() = id.to_owned();
-        app.refresh(&[Change::Updates]);
-        return;
     }
-    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
-    let updated_at = number(&artifact, "updated_at");
-    app.engine.borrow_mut().discard_artifact(id, updated_at);
-    pump();
+    app.refresh(&[Change::Updates]);
+    if !armed {
+        pump();
+    }
 }
 
 fn pump() {
@@ -507,7 +486,7 @@ pub fn bind(window: &AppWindow) {
         }
     });
     bridge.on_draft_edited(|id, text| {
-        if let Some(app) = crate::app() {
+        if let Some(app) = crate::app() && Question::bind(&app, &id) {
             app.artifact_drafts
                 .borrow_mut()
                 .insert(id.to_string(), text.to_string());

@@ -6,18 +6,18 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use chrono::Utc;
-use clarp_core::json;
 use clarp_engine::Change;
 use clarp_presenter::artifacts_library::{self as presenter, ArtifactFilter};
 use serde_json::Value;
 use slint::ComponentHandle;
 
+use crate::artifacts_view::DeleteConfirmation;
 use crate::{App, AppWindow, ArtifactLibraryItem, ArtifactsLibraryBridge, model_sync, pump_now};
 
 thread_local! {
     static FILTER: Cell<ArtifactFilter> = const { Cell::new(ArtifactFilter::All) };
     static QUERY: RefCell<String> = const { RefCell::new(String::new()) };
-    static ARMED_DELETE: RefCell<Option<String>> = const { RefCell::new(None) };
+    static ARMED_DELETE: RefCell<DeleteConfirmation> = RefCell::default();
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
 }
 
@@ -31,14 +31,14 @@ pub fn wire(window: &AppWindow) {
     });
     bridge.on_set_filter(|raw| {
         FILTER.with(|f| f.set(ArtifactFilter::parse(&raw)));
-        ARMED_DELETE.with(|a| *a.borrow_mut() = None);
+        ARMED_DELETE.with_borrow_mut(DeleteConfirmation::cancel);
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             show(&app, &window);
         }
     });
     bridge.on_set_query(|q| {
         QUERY.with(|s| *s.borrow_mut() = q.to_string());
-        ARMED_DELETE.with(|a| *a.borrow_mut() = None);
+        ARMED_DELETE.with_borrow_mut(DeleteConfirmation::cancel);
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             show(&app, &window);
         }
@@ -60,7 +60,7 @@ pub fn wire(window: &AppWindow) {
     });
     bridge.on_cancel_delete_artifact(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            ARMED_DELETE.with(|a| *a.borrow_mut() = None);
+            ARMED_DELETE.with_borrow_mut(DeleteConfirmation::cancel);
             show(&app, &window);
         }
     });
@@ -72,7 +72,7 @@ pub fn clear_if_hidden(window: &AppWindow) {
         return;
     }
     POLL.with(|p| p.borrow_mut().take());
-    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
+    ARMED_DELETE.with_borrow_mut(DeleteConfirmation::cancel);
     let bridge = window.global::<ArtifactsLibraryBridge>();
     model_sync::clear_model_rc(&bridge.get_items(), |m| bridge.set_items(m));
 }
@@ -84,7 +84,7 @@ pub fn show(app: &App, window: &AppWindow) {
     }
     let filter = FILTER.with(Cell::get);
     let query = QUERY.with(|q| q.borrow().clone());
-    let armed = ARMED_DELETE.with(|a| a.borrow().clone());
+    let armed = ARMED_DELETE.with_borrow(|a| a.id().map(str::to_owned));
     let vm = {
         let engine = app.engine.borrow();
         presenter::project_artifacts_library(&*engine, filter, &query, armed.as_deref(), Utc::now())
@@ -213,23 +213,9 @@ fn delete_artifact(app: &Rc<App>, window: &AppWindow, artifact_id: &str) {
     if artifact_id.is_empty() {
         return;
     }
-    let already_armed = ARMED_DELETE.with(|a| a.borrow().as_deref() == Some(artifact_id));
-    if !already_armed {
-        ARMED_DELETE.with(|a| *a.borrow_mut() = Some(artifact_id.to_owned()));
-        show(app, window);
-        return;
-    }
-    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
-    let updated_at = {
-        let engine = app.engine.borrow();
-        engine
-            .artifact_by_id(artifact_id)
-            .map(|v| json::js_number(v.get("updated_at")) as i64)
-            .unwrap_or(0)
-    };
-    app.engine
-        .borrow_mut()
-        .discard_artifact(artifact_id, updated_at);
+    let armed = ARMED_DELETE.with_borrow_mut(|a| a.click(&mut app.engine.borrow_mut(), artifact_id));
     show(app, window);
-    pump_now(app);
+    if !armed {
+        pump_now(app);
+    }
 }
