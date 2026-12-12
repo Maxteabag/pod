@@ -48,8 +48,7 @@ pub(crate) fn on_media_deleted(asset_id: &str) {
 pub(super) struct CachedAssetMeta {
     pub(super) hub: Weak<Hub>,
     pub(super) blob: String,
-    pub(super) mime_type: String,
-    pub(super) sha256: String,
+    pub(super) response: Arc<super::serve::AssetHeaders>,
     pub(super) total: u64,
     pub(super) blobs: Arc<dyn Blobs>,
     pub(super) tombstones: crate::gallery::Tombstones,
@@ -69,8 +68,11 @@ impl CachedAssetMeta {
         Self {
             hub: Arc::downgrade(hub),
             blob: target.blob,
-            mime_type: target.image.asset.mime_type,
-            sha256: target.image.asset.sha256,
+            response: super::serve::AssetHeaders::new(
+                &target.image.asset.mime_type,
+                target.image.asset.sha256,
+                target.total,
+            ),
             total: target.total,
             blobs: target.blobs,
             tombstones: target.tombstones,

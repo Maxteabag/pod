@@ -27,8 +27,7 @@ fn with_chunks(chunks: usize) -> (Arc<Hub>, CachedAssetMeta, Arc<AtomicUsize>, B
     let meta = CachedAssetMeta {
         hub: Arc::downgrade(&hub),
         blob,
-        mime_type: "video/mp4".to_owned(),
-        sha256,
+        response: AssetHeaders::new("video/mp4", sha256, payload.len() as u64),
         total: payload.len() as u64,
         blobs,
         generation: tombstones.generation(),
@@ -72,7 +71,7 @@ async fn open(
     );
     assert_eq!(
         response.headers()[header::CONTENT_TYPE],
-        meta.mime_type.as_str()
+        meta.response.mime.as_ref().unwrap().to_str().unwrap()
     );
     response.into_body()
 }
@@ -156,9 +155,68 @@ async fn partial_read_never_warms_and_warm_replay_checks_removal_between_chunks(
 }
 
 #[tokio::test]
+async fn cached_probe_headers_keep_byte_ranges_conditionals_and_policy_on_head() {
+    let (hub, meta, reads, _) = setup();
+    for (raw, first, length) in [
+        (&b"bytes=0-1"[..], 0, 2),
+        (&b"\x85bytes=0-1\xa0"[..], 0, 2),
+        (&b" bytes=1-1,9-10 "[..], 1, 1),
+        (&b"bytes=-2"[..], meta.total - 2, 2),
+    ] {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::RANGE, HeaderValue::from_bytes(raw).unwrap());
+        let response = serve_media_meta(
+            &hub,
+            Method::HEAD,
+            "asset_probe".into(),
+            meta.clone(),
+            &headers,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        let last = first + length - 1;
+        assert_eq!(
+            response.headers()[header::CONTENT_RANGE],
+            format!("bytes {first}-{last}/{}", meta.total)
+        );
+        assert_eq!(
+            response.headers()[header::CONTENT_LENGTH],
+            length.to_string()
+        );
+        assert_eq!(response.headers()[header::ACCEPT_RANGES], "bytes");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], IMMUTABLE_CACHE);
+        assert_eq!(
+            response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+            "nosniff"
+        );
+        let tag = response.headers()[header::ETAG].clone();
+        assert_eq!(tag, format!("\"{}\"", meta.response.sha256));
+        assert!(
+            axum::body::to_bytes(response.into_body(), 0)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        headers.insert(header::IF_NONE_MATCH, tag.clone());
+        let cached = serve_media_meta(
+            &hub,
+            Method::HEAD,
+            "asset_probe".into(),
+            meta.clone(),
+            &headers,
+        )
+        .await;
+        assert_eq!(cached.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(cached.headers()[header::ETAG], tag);
+        assert!(!cached.headers().contains_key(header::CONTENT_RANGE));
+    }
+    assert_eq!(reads.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn small_audio_range_returns_exact_bytes_and_missing_blob_is_never_cached() {
     let (hub, mut meta, reads, payload) = setup();
-    meta.mime_type = "audio/mp4".to_owned();
+    meta.response = AssetHeaders::new("audio/mp4", meta.response.sha256.clone(), meta.total);
     let first = CHUNK * 10 + 17;
     for _ in 0..2 {
         let bytes = axum::body::to_bytes(open(&hub, &meta, first, 32768).await, 32768)
