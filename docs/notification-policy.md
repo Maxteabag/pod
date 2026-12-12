@@ -532,6 +532,14 @@ independently of Apple's responses. A queued clear or message can follow
 a rotated address belonging to its original pairing. A separate pairing
 that joins later receives none of that queued work.
 
+The Host commits each chat read and its pending silent clears together.
+Each eligible phone gets a separate delivery record. An unattempted clear
+or a confirmed refusal can survive a restart. If a later read covers the
+same chat in the same popup epoch, only the newest pending clear is needed.
+Clearing an individual decision or a separate epoch remains independent.
+The sender claims a record before network submission, so a lost response
+cannot authorize a duplicate.
+
 A time-sensitive question with an expiration has its own dispatch on each
 phone. This lets a short-lived question reach the provider while another
 chat still awaits acknowledgement. The desk hold, provider backoff, read

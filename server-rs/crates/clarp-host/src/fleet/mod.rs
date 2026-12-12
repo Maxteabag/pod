@@ -80,6 +80,7 @@ const LAUNCH_USAGE: &str = "launch-path-usage";
 pub(crate) const KEPT: &[crate::kept::Kind] = &[
     chat_cursor::KEPT,
     reminders::KEPT,
+    reminders::CLEAR_KEPT,
     crate::kept::Kind::table(
         handoffs::TABLE,
         crate::kept::Policy::Book,
@@ -416,8 +417,8 @@ impl Fleet {
                 Ask::Remove { session, answer } => {
                     let _ = answer.send(self.remove(&session));
                 }
-                Ask::DeferDecision { reminders, order, answer } => {
-                    let _ = answer.send(self.defer_decisions(reminders, order));
+                Ask::DeferDelivery { reminders, order, answer } => {
+                    let _ = answer.send(self.defer_deliveries(reminders, order));
                 }
                 Ask::TakeReminder { key, answer } => {
                     let _ = answer.send(self.take_reminder(&key));

@@ -8,6 +8,8 @@ use std::time::Duration;
 
 pub(super) enum Dispatch {
     First(Job),
+    // The fleet already saved one silent delivery per eligible device.
+    ReadBoundary(super::Read),
     Due(String),
     Expiring(String),
     AndroidReady(Box<super::android_lanes::Pending>),
@@ -155,15 +157,26 @@ pub(super) fn schedule(
         _ => return false,
     };
     let ticket = Ticket::new(row, attempt + 1);
-    if let Job::Request(asked) = &job {
-        let reminder =
-            super::Reminder::new(asked, works.clock.now_ms(), delay, Some(ticket.clone()));
+    let durable = match &job {
+        Job::Request(asked) => Some((
+            super::Reminder::new(asked, works.clock.now_ms(), delay, Some(ticket.clone())),
+            asked.order,
+            "push-reminder",
+        )),
+        Job::Read(read) if !read.agent_id.is_empty() => Some((
+            super::Reminder::clear_after(read, works.clock.now_ms(), delay, ticket.clone()),
+            read.order,
+            "push-clear",
+        )),
+        _ => None,
+    };
+    if let Some((pending, order, table)) = durable {
         match works
             .runtime
-            .block_on(works.fleet.defer_decision(reminder, asked.order))
+            .block_on(works.fleet.defer_delivery(pending, order))
         {
             Ok(()) => return true,
-            Err(why) => works.fleet.unkept("push-reminder", &why.0),
+            Err(why) => works.fleet.unkept(table, &why.0),
         }
     }
     let jobs = jobs.clone();
