@@ -20,6 +20,9 @@ In a supporting desktop or iOS client on a Host with `conversation_branches`
 (contract 247), the owner can choose **Fork from here** on a stored text message.
 The client pins its message ID and displayed revision. A changed or ambiguous
 message must be reopened before choosing a clear branch point.
+On iOS, the chat menu's **Choose fork point** lists stored messages with the
+newest first. Tap a row to fork there or **Load earlier messages** to page
+back. The original chat also offers the same action on a message's menu.
 The new top-level agent starts idle in the same folder with recent text through
 that message. It has a separate conversation and no claim on the original's
 goals, helpers or pending work. The folder is shared. Changes to files can
