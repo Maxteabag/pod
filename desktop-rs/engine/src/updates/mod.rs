@@ -77,6 +77,13 @@ struct FeedState {
     throttle: Option<Throttle>,
 }
 
+struct ArtifactStatus {
+    text: String,
+    tone: StatusTone,
+    // Only progress for an epoch-tagged write loses its completion on reconnect.
+    awaiting_reply: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct Updates {
     /// Fences queued replies even when the same endpoint is reinstalled.
@@ -104,14 +111,14 @@ pub(crate) struct Updates {
     /// for): a patched list never grows past it.
     artifact_cap: usize,
     error: String,
-    /// `decision:<id>` / `job:<id>` while its request is in flight.
+    /// `decision:<id>`, `job:<id>` or `artifact-discard:<id>` while in flight.
     pending_actions: HashSet<String>,
     jobs: JobTracker,
     /// Bumped whenever the job tracker changes (Qt `processRevision`).
     process_revision: u64,
     /// artifact id -> how its latest answer (a form's, a decision's) went,
     /// and the tone the card draws it in.
-    artifact_status: std::collections::HashMap<String, (String, StatusTone)>,
+    artifact_status: std::collections::HashMap<String, ArtifactStatus>,
     artifact_status_order: VecDeque<String>,
     /// "purpose:artifact" -> the bytes fetched for it, or why not.
     artifact_bytes: std::collections::HashMap<String, Result<Vec<u8>, String>>,
@@ -134,7 +141,15 @@ pub(crate) struct Updates {
 }
 
 impl Updates {
-    fn put_artifact_status(&mut self, key: String, value: (String, StatusTone)) {
+    fn put_artifact_status(&mut self, key: String, (text, tone): (String, StatusTone)) {
+        self.record_status(key, ArtifactStatus { text, tone, awaiting_reply: false });
+    }
+
+    fn pending_artifact_status(&mut self, id: &str, text: String) {
+        self.record_status(id.to_owned(), ArtifactStatus { text, tone: StatusTone::Plain, awaiting_reply: true });
+    }
+
+    fn record_status(&mut self, key: String, value: ArtifactStatus) {
         if self.artifact_status.insert(key.clone(), value).is_none() {
             self.artifact_status_order.push_back(key);
         }
@@ -214,9 +229,20 @@ impl Updates {
 
     /// A replaced endpoint drops its outstanding reads. Keep only the
     /// demand for them until the same Host and credential answer again.
-    pub(crate) fn retire_reads(&mut self) {
+    pub(crate) fn retire_reads(&mut self) -> bool {
         self.media = None;
         self.host_epoch += 1;
+        // A stale reply can no longer release the card. Refresh the list
+        // after verification, but never replay a discard or an answer.
+        let actions = self.pending_actions.len();
+        self.pending_actions.retain(|key| !key.starts_with("artifact-discard:"));
+        let statuses = self.artifact_status.len();
+        self.artifact_status.retain(|_, status| !status.awaiting_reply);
+        let retired_writes = statuses != self.artifact_status.len() || actions != self.pending_actions.len();
+        if retired_writes {
+            self.artifact_status_order.retain(|key| self.artifact_status.contains_key(key));
+            self.feed(Feed::Artifacts).owed = Owed::User;
+        }
         for state in &mut self.feeds {
             if std::mem::take(&mut state.pending) || state.throttle.as_mut().is_some_and(Throttle::fire) {
                 state.owed = Owed::User;
@@ -224,6 +250,7 @@ impl Updates {
         }
         self.items_owed.extend(self.items_pending.drain().map(|(id, _)| id));
         self.item_overrides.clear();
+        retired_writes
     }
 
     fn artifact_tag(&self, tag: &str) -> String {
@@ -420,7 +447,11 @@ impl Engine {
 
     /// A resolve or cancel is in flight: `kind` is `decision` or `job`.
     pub fn update_action_pending(&self, kind: &str, id: &str) -> bool {
-        on_peer!(self.owner_ref(id), |engine, _local| engine.update_action_pending(kind, id));
+        if kind == "artifact-discard" {
+            on_peer!(self.artifact_peer_ref(id), |engine, _local| engine.update_action_pending(kind, id));
+        } else {
+            on_peer!(self.owner_ref(id), |engine, _local| engine.update_action_pending(kind, id));
+        }
         self.updates.pending_actions.contains(&format!("{kind}:{id}"))
     }
 
@@ -446,14 +477,14 @@ impl Engine {
     /// or "Not sent: …" ("" before any, and once a decision's is in).
     pub fn artifact_status(&self, artifact_id: &str) -> &str {
         on_peer!(self.artifact_peer_ref(artifact_id), |engine, _local| engine.artifact_status(artifact_id));
-        self.updates.artifact_status.get(artifact_id).map_or("", |(text, _)| text.as_str())
+        self.updates.artifact_status.get(artifact_id).map_or("", |status| status.text.as_str())
     }
 
     /// The tone the card draws its status in (the text is in the user's
     /// language, so the card never reads it for this).
     pub fn artifact_status_tone(&self, artifact_id: &str) -> StatusTone {
         on_peer!(self.artifact_peer_ref(artifact_id), |engine, _local| engine.artifact_status_tone(artifact_id));
-        self.updates.artifact_status.get(artifact_id).map_or(StatusTone::Plain, |(_, tone)| *tone)
+        self.updates.artifact_status.get(artifact_id).map_or(StatusTone::Plain, |status| status.tone)
     }
 
     /// A card the window could not open or send says why.
@@ -644,12 +675,12 @@ impl Engine {
             return;
         }
         let key = format!("artifact-discard:{artifact_id}");
-        if artifact_id.is_empty() || self.updates.pending_actions.contains(&key) {
+        if artifact_id.is_empty() || !self.artifact_identity_ready() || self.updates.pending_actions.contains(&key) {
             return;
         }
         self.updates.pending_actions.insert(key);
         // i18n: card status while its deletion goes to the Host
-        self.updates.put_artifact_status(artifact_id.to_owned(), (tr!("Deleting…"), StatusTone::Plain));
+        self.updates.pending_artifact_status(artifact_id, tr!("Deleting…"));
         self.changes.push(Change::Updates);
         let path = format!("/artifacts/{}/discard", clarp_core::endpoint::percent_encode_segment(artifact_id));
         self.api.post_json(
@@ -678,7 +709,7 @@ impl Engine {
     fn post_html_form(&mut self, artifact_id: &str, version: Value, answers: Value) {
         let submission = uuid::Uuid::new_v4().to_string();
         // i18n: card status while its answer goes to the Host
-        self.updates.put_artifact_status(artifact_id.to_owned(), (tr!("Sending…"), StatusTone::Plain));
+        self.updates.pending_artifact_status(artifact_id, tr!("Sending…"));
         self.changes.push(Change::Updates);
         let path = format!("/artifacts/{}/submit", clarp_core::endpoint::percent_encode_segment(artifact_id));
         let mut body = json!({"submission_id": submission, "version": version.clone(), "answers": answers});

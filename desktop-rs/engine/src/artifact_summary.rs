@@ -671,7 +671,9 @@ impl Engine {
     /// Another Host or token: nothing in flight survives, and nothing is
     /// read until `/server-info` says whose cache it is.
     pub(crate) fn reset_artifact_summary(&mut self) {
-        self.updates.retire_reads();
+        if self.updates.retire_reads() {
+            self.changes.push(Change::Updates);
+        }
         self.publications.retire_reads();
         let s = &mut self.artifact_summary;
         s.advertised = false;
