@@ -16,6 +16,10 @@ pub struct Source {
     pub agent_id: String,
     pub conversation_id: String,
     pub message_id: String,
+    /// The version the reader actually saw. Kept with the private request,
+    /// so a reused provider row ID cannot move a cut to a later reply.
+    #[serde(default)]
+    pub message_revision: u64,
     pub request_id: String,
 }
 
@@ -29,6 +33,7 @@ impl Source {
         [&self.agent_id, &self.conversation_id, &self.message_id]
             .iter()
             .all(|s| !s.trim().is_empty() && s.len() <= 512)
+            && self.message_revision > 0
             && (16..=64).contains(&self.request_id.len())
             && self
                 .request_id
@@ -230,7 +235,9 @@ pub(super) async fn create(
         .agent
         .row(source.message_id.clone())
         .await?
-        .filter(|row| row.entry.id() == source.message_id)
+        .filter(|row| {
+            row.entry.id() == source.message_id && row.revision == source.message_revision
+        })
         .ok_or_else(missing)?;
     let older = member
         .agent
@@ -241,7 +248,22 @@ pub(super) async fn create(
         )
         .await?
         .ok_or_else(missing)?;
-    if anchor.revision <= older.begins_after {
+    // The keyed read and the page can cross a new commit. A provider
+    // might have reused an ID between those reads. A duplicate inside
+    // the prefix would make even a later jump to the source ambiguous.
+    if anchor.revision <= older.begins_after
+        || older
+            .entries
+            .iter()
+            .any(|row| row.entry.id() == source.message_id)
+        || member
+            .agent
+            .row(source.message_id.clone())
+            .await?
+            .is_none_or(|row| {
+                row.entry.id() != source.message_id || row.revision != source.message_revision
+            })
+    {
         return Err(missing());
     }
     let (messages, truncated) = excerpt(&older.entries, &anchor, older.has_more)?;

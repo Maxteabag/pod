@@ -39,6 +39,7 @@ fn conversation_branches_are_gated_and_split_the_exact_message_once() {
     assert_eq!(posts.len(), 1);
     let body = &posts[0]["body"];
     assert_eq!(body["message_id"], "r1");
+    assert_eq!(body["message_revision"], 1);
     assert_eq!(body["agent_id"], "a1");
     assert_eq!(body["conversation_id"], "c-rachel");
     assert!(body["request_id"].as_str().unwrap().len() >= 16);

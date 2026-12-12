@@ -446,7 +446,11 @@ fn new_session_refuses_conflict_while_turn_is_running() {
 fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
     let place = Place::new("conversation-branch");
     let claude = place.root.join("claude");
-    program(&claude, CLAUDE_COMPACT_PROBE);
+    let unique = CLAUDE_COMPACT_PROBE.replace(
+        r#""msg_1""#,
+        r#""msg_" + str(len((root / "prompts.jsonl").read_text().splitlines()))"#,
+    );
+    program(&claude, &unique);
     let start = || {
         place.start_in(
             "owner",
@@ -480,6 +484,13 @@ fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
     });
     let mut request = from.clone();
     request["request_id"] = json!("branch-request-000001");
+    request["message_revision"] = first[1]["revision"].clone();
+    assert_ne!(source[1]["id"], source[3]["id"]);
+    let mut changed = request.clone();
+    changed["message_revision"] = first[0]["revision"].clone();
+    assert_eq!(host.ask("POST", &path, Some(&changed)).0, 409);
+    changed.as_object_mut().unwrap().remove("message_revision");
+    assert_eq!(host.ask("POST", &path, Some(&changed)).0, 400);
     assert_eq!(
         host.ask_as(
             &clarp_host::tool_token("owner"),
@@ -523,6 +534,7 @@ fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
     assert_eq!(host.turns(parent), source);
     let mut conflict = request.clone();
     conflict["message_id"] = first[0]["id"].clone();
+    conflict["message_revision"] = first[0]["revision"].clone();
     assert_eq!(host.ask("POST", &path, Some(&conflict)).0, 409);
     host.kill();
     let host = start();
@@ -609,6 +621,51 @@ fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
 }
 
 #[test]
+fn conversation_branch_refuses_a_reused_provider_message_id() {
+    let place = Place::new("branch-ambiguous");
+    let claude = place.root.join("claude");
+    // This probe deliberately returns msg_1 on both turns.
+    program(&claude, CLAUDE_COMPACT_PROBE);
+    let host = place.start_in(
+        "owner",
+        &[],
+        &[("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())],
+    );
+    let made = host.post("/agents", json!({"name":"Echo","backend":"claude"}));
+    let session = made["session"].as_str().unwrap();
+    host.send(session, "Chosen question", "first");
+    wait_for("first reply", || {
+        host.turns(session).len() == 2 && host.state(session) == "done"
+    });
+    let first = host.turns(session);
+    host.send(session, "Do not copy this", "second");
+    wait_for("second reply", || {
+        host.turns(session).len() == 4 && host.state(session) == "done"
+    });
+    let second = host.turns(session);
+    assert_eq!(first[1]["id"], second[3]["id"]);
+    assert_ne!(first[1]["revision"], second[3]["revision"]);
+    let source = host.get(&format!("/agents/{session}/sessions"));
+    let path = format!("/agents/{session}/branch");
+    for row in [&first[1], &second[3]] {
+        let body = json!({
+            "agent_id":source["agent_id"], "conversation_id":source["active"]["conversation_id"],
+            "message_id":row["id"], "message_revision":row["revision"],
+            "request_id":"ambiguous-branch-probe"
+        });
+        assert_eq!(host.ask("POST", &path, Some(&body)).0, 409);
+    }
+    let snapshot = host.get("/agents/snapshot");
+    assert!(
+        snapshot["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["branch_from"].is_null())
+    );
+}
+
+#[test]
 fn conversation_branch_does_not_steer_a_running_source_or_claim_its_queue() {
     let place = Place::new("branch-running");
     let host = place.start();
@@ -639,7 +696,7 @@ fn conversation_branch_does_not_steer_a_running_source_or_claim_its_queue() {
         &format!("/agents/{session}/branch"),
         json!({
         "agent_id":before["agent_id"],"conversation_id":before["conversation_id"],
-        "message_id":rows[0]["id"],"request_id":"branch-while-running"}),
+        "message_id":rows[0]["id"],"message_revision":rows[0]["revision"],"request_id":"branch-while-running"}),
     );
     let branch = receipt["session"].as_str().unwrap();
     let copied = host.turns(branch);
