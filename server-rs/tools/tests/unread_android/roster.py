@@ -54,6 +54,10 @@ class RosterForward(Forward):
             return False
         if target == "/agents/snapshot":
             self.server.snapshots += 1
+            if "include_archived" not in parse_qs(urlsplit(self.path).query):
+                self.server.full_lists += 1
+        elif target == "/agents/spruce":
+            self.server.spruce_reads += 1
         hold = self.server.hold
         if hold:
             hold.capture(target, self.path, response.status)
@@ -87,6 +91,7 @@ class RosterBridge(Bridge):
         self.lock = threading.Lock()
         self.sink = self.hold = None
         self.snapshots = 0
+        self.full_lists = self.spruce_reads = 0
         self.controlled = self.previews = False
 
     def send(self, event):
@@ -212,6 +217,44 @@ def races(ui, host, relay, bridge, desk, live):
     require(not bridge.reads, "a hidden chat was read")
     require(kept and badge and line and "Chats, 1 unread" in text(), "stale roster projection")
     emit("roster-complete", checks=3, automatic_reads=0, owner_changes=3)
+
+    # Removing an agent from the active list can also mean archive.
+    # Keep its original chat visible while the first tail is in flight.
+    desk.mark("willow")
+    spruce = create("spruce", "Spruce")
+    reply("spruce", "spruce-visible")
+    desk.mark("spruce")
+    bridge.roster()
+    ui.labels("spruce-ready", ["Spruce", "reply spruce-visible", "Willow New"], ["unread"])
+    with bridge.delay("/log", "spruce") as existing:
+        ui.tap("Spruce")
+        existing.expect(200)
+        before = bridge.snapshots
+        host.request("/agent-archive", {"session": "spruce", "archived": True})
+        bridge.send({"type": "agent-roster", "kind": "archive-changed", "session": "spruce",
+                     "agent_id": spruce["agent_id"]})
+        wait("active list without Spruce", lambda: bridge.snapshots > before)
+        probes = bridge.spruce_reads
+
+        def unlisted():
+            if bridge.spruce_reads > probes:
+                return True
+            # Only an unlisted agent needs a row GET for a carried field.
+            bridge.send({"type": "agent-roster", "kind": "mute-changed", "session": "spruce",
+                         "agent_id": spruce["agent_id"], "fields": {"muted": False}})
+            return False
+
+        wait("the phone omitted Spruce from the active list", unlisted, timeout=15)
+        lists = bridge.full_lists
+    ui.labels("archived-during-open", ["Back to Chats", "reply spruce-visible"])
+    ui.save("open-archive")
+    current = desk.row("spruce")
+    require(bridge.full_lists > lists, "no complete list verification after the active row vanished")
+    require(current.get("archived_at") is not None, "opening restored an archived chat")
+    check(current["agent_id"], spruce["agent_id"], "archive owner")
+    assert_cursor(current, 1, 1)
+    require(not bridge.reads, "a read was sent for the already read archive")
+    emit("roster-archive", verified=True, visible=True, restored=False, automatic_reads=0)
 
 
 def exercise(stage, adb, shell, out):
