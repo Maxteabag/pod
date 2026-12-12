@@ -15,7 +15,10 @@ turn that contains `<speak>`.
 
 On Hosts with `chat_read_cursor`, per-agent mute, a helper's own updates and
 an active snooze suppress both new unread marks and alerts. Earlier marks
-remain until read. A reply or an explicit note that ends a snooze is itself
+remain until read. A muted chat and an agent currently in the helper role
+hide their earlier marks without acknowledging them. When a regular chat
+is unmuted, only the still-unread count returns. A reply or an explicit
+note that ends a snooze is itself
 silent. A decision, job update or failure cannot end a snooze. On older
 Hosts mute suppresses paging while leaving unread enabled.
 

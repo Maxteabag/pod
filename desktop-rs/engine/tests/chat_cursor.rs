@@ -158,6 +158,55 @@ fn visible_tail_guarded_receipt_and_offline_read() {
     std::fs::remove_dir_all(&cache).unwrap();
 }
 
+#[test]
+fn a_cursor_supersedes_old_badges_and_mute_hides_without_reading() {
+    let host = Host::start_with("cursor-mute", &["--chat-read-cursor"]);
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.engine.select("mike");
+    d.until("passive focus", |_| {
+        host.requests("POST", "/select")
+            .iter()
+            .any(|r| r["body"] == json!({"session":"mike","read":false}))
+    });
+    let mut old = alert(1, 0, "legacy");
+    old.as_object_mut().unwrap().remove("chat_cursor");
+    deliver(&mut d, &host, &[old.clone()]);
+    assert!(unread(&d));
+    deliver(&mut d, &host, &[receipt(2), old]);
+    assert!(
+        !unread(&d),
+        "the durable count replaces the pre-upgrade mark"
+    );
+    let mut wrong_host = alert(7, 2, "foreign");
+    wrong_host["server_id"] = json!("foreign");
+    let mut report = alert(8, 2, "report");
+    report["event"] = json!("helper_report");
+    deliver(&mut d, &host, &[wrong_host, report]);
+    assert!(!unread(&d));
+    deliver(&mut d, &host, &[alert(3, 2, "latest")]);
+    assert!(unread(&d));
+    for (muted, role, visible) in [
+        (true, "agent", false),
+        (false, "agent", true),
+        (false, "helper", false),
+        (false, "agent", true),
+    ] {
+        host.control(
+            "/__control/agent",
+            json!({"session":"rachel", "set":{
+                "role":role, "muted":muted, "chat_cursor":cursor(3, 2)
+            }}),
+        );
+        d.until("roster projects unread eligibility", |e| {
+            e.roster()
+                .find("rachel")
+                .is_some_and(|r| r.muted == muted && r.role == role && r.unread == visible)
+        });
+    }
+    assert!(host.requests("POST", "/chat-read").is_empty());
+}
+
 /// Driven by server-rs/tools/tests/unread_push_loopback.py inside its
 /// disposable container. No address, account or token from the environment.
 #[test]
