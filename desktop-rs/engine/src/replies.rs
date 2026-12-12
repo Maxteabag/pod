@@ -41,6 +41,7 @@ impl Engine {
             }
             self.snapshot_not_modified_count += 1;
             self.complete_snapshot_request();
+            self.resume_notifications(Some(self.snapshot_generation));
             self.restored_from_cache = false;
             if !self.roster_loaded {
                 self.roster_loaded = true;
@@ -227,8 +228,10 @@ impl Engine {
             if generation.parse::<u64>().ok() != Some(self.snapshot_generation) {
                 return;
             }
+            let requested = self.snapshot_generation;
             self.complete_snapshot_request();
             self.apply_snapshot(object);
+            self.resume_notifications(Some(requested));
             // A fresh roster for a catch-up round (`outage.rs`).
             let generation = self.snapshot_generation;
             self.catch_up_snapshot(generation);
