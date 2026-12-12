@@ -31,6 +31,19 @@ impl App {
         let selected = self.engine.borrow().selected_session().to_owned();
         let plan = RefreshPlan::classify(changes, &selected, searching);
 
+        let route_changed = changes.iter().any(|c| matches!(c,
+            Change::Endpoint | Change::Hosts | Change::PeerRepaired(_) | Change::ServerInfo | Change::Publications));
+        if route_changed || changes.contains(&Change::Updates) {
+            crate::form_server::reconcile(&self.engine.borrow());
+        }
+        if route_changed {
+            crate::artifacts_view::settle_hydration(self);
+            if !changes.contains(&Change::Updates) {
+                updates_view::refresh_mounted_report(self, &window);
+            }
+        }
+
+
         if plan.preferences {
             let (theme, chosen) = {
                 let engine = self.engine.borrow();
