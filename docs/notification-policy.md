@@ -551,7 +551,8 @@ recovers from the next snapshot even when a background push goes missing.
 
 The Host measures the final alert including JSON escaping, the portrait URL,
 the cursor and all localized preview data. An alert over 4096 bytes first
-loses optional images and formatting. If the complete button labels still
+loses optional images and formatting. Both senders shorten the preview
+before removing a choice. If the complete button labels still
 cannot fit, the notification opens the original card for the answer. No
 button ever gets an abbreviated choice. Routing identifiers and revisions
 stay exact.
