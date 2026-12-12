@@ -249,7 +249,7 @@ fn repo_manifest_slims_core_to_eight_and_unlocks_former_core_skills() {
         return;
     };
     let items = manifest(Some(&bytes)).unwrap();
-    assert_eq!(items.len(), 42);
+    assert_eq!(items.len(), 43);
 
     for removed in [
         "clarp-countdown",
@@ -302,6 +302,7 @@ fn repo_manifest_slims_core_to_eight_and_unlocks_former_core_skills() {
         "pod-stories",
         "pod-dashboards",
         "pod-native-artifacts",
+        "pod-desktop-themes",
         "pod-team-sharing",
         "pod-janitors",
         "pod-calls",
