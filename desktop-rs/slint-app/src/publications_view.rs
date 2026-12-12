@@ -12,6 +12,7 @@ use clarp_presenter::publications as presenter;
 use slint::ComponentHandle;
 
 use crate::{App, AppWindow, MessageImage, PublicationFilter, PublicationRow, PublicationsBridge, commands};
+use crate::artifacts_library_view::{ArtifactList, DeleteTarget};
 
 // i18n-screen: artifacts
 
@@ -32,7 +33,7 @@ struct Panel {
     returning: bool,
     shown: Vec<Publication>,
     viewer: Vec<String>,
-    armed_delete: Option<String>,
+    armed_delete: Option<DeleteTarget>,
 }
 
 #[derive(Clone)]
@@ -112,6 +113,7 @@ pub fn open(app: &Rc<App>, window: &AppWindow, session: &str) {
             panel.selected.clear();
         }
         panel.session = session.to_owned();
+        panel.armed_delete = None;
         panel.from_profile = from_profile;
         panel.returning = false;
         panel.viewer.clear();
@@ -138,6 +140,7 @@ pub fn close(app: &App, window: &AppWindow) {
     }
     let from_profile = PANEL.with(|p| {
         let mut panel = p.borrow_mut();
+        panel.armed_delete = None;
         panel.returning = false;
         std::mem::take(&mut panel.from_profile)
     });
@@ -240,11 +243,11 @@ fn fill(app: &App, window: &AppWindow) {
         return;
     }
     let bridge = window.global::<PublicationsBridge>();
-    let armed = PANEL.with(|p| p.borrow().armed_delete.clone());
-    let proj = {
+    let proj = PANEL.with_borrow_mut(|panel| {
         let engine = app.engine.borrow();
-        presenter::project_publications(&*engine, &session, armed.as_deref())
-    };
+        let armed = DeleteTarget::armed_row(&mut panel.armed_delete, &engine);
+        presenter::project_publications(&*engine, &session, armed)
+    });
     let rows: Vec<PublicationRow> = proj
         .rows
         .into_iter()
@@ -355,27 +358,16 @@ fn delete_row(app: &Rc<App>, window: &AppWindow, index: i32) {
     if item.artifact_id.is_empty() || item.kind == Kind::Decision {
         return;
     }
-    let already_armed = PANEL.with(|p| p.borrow().armed_delete.as_deref() == Some(item.artifact_id.as_str()));
     select(window, index);
-    if !already_armed {
-        PANEL.with(|p| p.borrow_mut().armed_delete = Some(item.artifact_id.clone()));
-        fill(app, window);
-        return;
-    }
-    PANEL.with(|p| p.borrow_mut().armed_delete = None);
-    let updated_at = {
-        let engine = app.engine.borrow();
-        engine
-            .artifact_by_id(&item.artifact_id)
-            .and_then(|v| {
-                v.get("updated_at")
-                    .and_then(|n| n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)))
-            })
-            .unwrap_or(0)
-    };
-    app.engine
-        .borrow_mut()
-        .discard_artifact(&item.artifact_id, updated_at);
+    PANEL.with_borrow_mut(|panel| {
+        DeleteTarget::press(
+            &mut panel.armed_delete,
+            &mut app.engine.borrow_mut(),
+            ArtifactList::Publications,
+            &item.artifact_id,
+            &panel.session,
+        );
+    });
     fill(app, window);
 }
 
@@ -402,7 +394,10 @@ fn choose_kind(app: &App, window: &AppWindow, index: i32) {
     let session = session();
     app.engine.borrow_mut().set_publication_kind(&session, kind);
     window.global::<PublicationsBridge>().set_selected(0);
-    PANEL.with(|p| p.borrow_mut().selected.clear());
+    PANEL.with_borrow_mut(|panel| {
+        panel.selected.clear();
+        panel.armed_delete = None;
+    });
     fill(app, window);
 }
 
@@ -563,7 +558,7 @@ fn player_key(chord: &str) -> Option<(String, bool)> {
 }
 
 fn activate(app: &App, window: &AppWindow, index: i32) {
-    let Some(item) = PANEL.with(|p| p.borrow().shown.get(index.max(0) as usize).cloned()) else {
+    let Some(item) = PANEL.with(|p| p.borrow().shown.get(index as usize).cloned()) else {
         return;
     };
     select(window, index);
@@ -571,21 +566,21 @@ fn activate(app: &App, window: &AppWindow, index: i32) {
         Kind::Image => open_image(app, window, index as usize),
         Kind::Video | Kind::Audio => play(app, window, &item),
         _ if item.artifact_id.is_empty() => {}
-        Kind::Decision => {
-            let session = session();
-            PANEL.with(|p| {
-                let mut panel = p.borrow_mut();
-                panel.from_profile = false;
-                panel.returning = false;
-            });
-            commands::close_overlay(app, window);
-            if app.engine.borrow().selected_session() != session {
-                app.engine.borrow_mut().select(&session);
-            }
-            crate::artifacts_view::open(app, window, &item.artifact_id);
-        }
         _ => {
-            crate::artifacts_view::open(app, window, &item.artifact_id);
+            let session = session();
+            let row = app.engine.borrow().publication_artifact(&item.artifact_id, &session);
+            let Some(row) = row else { return };
+            if item.kind == Kind::Decision {
+                PANEL.with_borrow_mut(|panel| {
+                    panel.from_profile = false;
+                    panel.returning = false;
+                });
+                commands::close_overlay(app, window);
+                if app.engine.borrow().selected_session() != session {
+                    app.engine.borrow_mut().select(&session);
+                }
+            }
+            crate::artifacts_view::open_row(app, window, &item.artifact_id, row);
             let over = app.overlay.borrow().clone();
             PANEL.with(|p| p.borrow_mut().returning = !over.is_empty() && over != OVERLAY);
         }

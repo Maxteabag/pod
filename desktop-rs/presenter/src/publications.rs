@@ -191,7 +191,7 @@ pub fn format_errors(state: &State) -> String {
 pub fn project_publications(
     port: &dyn PublicationsDataPort,
     session: &str,
-    armed_delete: Option<&str>,
+    armed_delete: Option<(&str, &str)>,
 ) -> PublicationsProjection {
     let state = port.publications_state(session);
     let shown: Vec<Publication> = port
@@ -213,15 +213,17 @@ pub fn project_publications(
             let status = if item.artifact_id.is_empty() {
                 String::new()
             } else {
-                port.artifact_status(&item.artifact_id).to_owned()
+                port.library_artifact_status(session, &item.artifact_id).to_owned()
             };
             let detail = [kind_word(item), when(item.created_at), item.summary.clone()]
                 .into_iter()
                 .filter(|p| !p.is_empty())
                 .collect::<Vec<_>>()
                 .join(" · ");
-            let deletable = !item.artifact_id.is_empty() && item.kind != Kind::Decision;
-            let confirm_delete = deletable && armed_delete == Some(item.artifact_id.as_str());
+            let deletable = !item.artifact_id.is_empty()
+                && item.kind != Kind::Decision
+                && !port.library_discard_pending(session, &item.artifact_id);
+            let confirm_delete = deletable && armed_delete == Some((item.artifact_id.as_str(), session));
             PublicationRowMetaVm {
                 key: item.key.clone(),
                 kind: item.kind.name().to_owned(),
@@ -328,8 +330,15 @@ mod tests {
         fn chat_name(&self, _session: &str) -> String { self.name.clone() }
         fn publications_state(&self, _session: &str) -> State { self.state.clone() }
         fn publications(&self, _session: &str) -> &[Publication] { &self.items }
-        fn artifact_status(&self, id: &str) -> &str {
-            if id == "art-1" { "Published" } else { "" }
+        fn library_artifact_status(&self, session: &str, id: &str) -> &str {
+            match (session, id) {
+                ("s1", "art-1") => "Published",
+                ("@remote/s1", "art-1") => "Deleting…",
+                _ => "",
+            }
+        }
+        fn library_discard_pending(&self, session: &str, id: &str) -> bool {
+            session == "@remote/s1" && id == "art-1"
         }
         fn publication_image(&self, _session: &str, asset_id: &str) -> Option<&str> {
             (asset_id == "img-1").then_some("file:///tmp/shot.png")
@@ -400,7 +409,7 @@ mod tests {
                 },
             ],
         };
-        let proj = project_publications(&port, "s1", Some("art-1"));
+        let proj = project_publications(&port, "s1", Some(("art-1", "s1")));
         assert_eq!(proj.agent, "Nova");
         assert_eq!(proj.rows.len(), 3);
         assert_eq!(proj.rows[0].image_source, "file:///tmp/shot.png");
@@ -410,6 +419,11 @@ mod tests {
         assert_eq!(proj.rows[1].status, "Published");
         assert!(!proj.rows[2].deletable, "decisions cannot be deleted from gallery");
         assert!(proj.footer.contains("3 shown"));
+        let other = project_publications(&port, "s1", Some(("art-1", "@remote/s1")));
+        assert!(!other.rows[1].confirm_delete);
+        let pending = project_publications(&port, "@remote/s1", Some(("art-1", "@remote/s1")));
+        assert_eq!(pending.rows[1].status, "Deleting…");
+        assert!(!pending.rows[1].deletable && !pending.rows[1].confirm_delete);
     }
 
     #[test]

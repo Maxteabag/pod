@@ -502,6 +502,7 @@ export component AppWindow inherits Window {
                         attention: UpdatesBridge.attention;
                         jobs: UpdatesBridge.jobs;
                         artifacts: UpdatesBridge.artifacts;
+                        selected-artifact <=> UpdatesBridge.selected-artifact;
                         loading: UpdatesBridge.loading;
                         error: UpdatesBridge.error;
                         open-story(session) => { root.story-opened(session); }
@@ -509,9 +510,9 @@ export component AppWindow inherits Window {
                         resolve(id, choice, revision) => { UpdatesBridge.resolve-decision(id, choice, revision); }
                         cancel-job(id) => { UpdatesBridge.cancel-job(id); }
                         job-output(id) => { UpdatesBridge.job-output(id); }
-                        open-report(id) => { UpdatesBridge.open-report(id); }
+                        open-report(id, session) => { UpdatesBridge.open-report(id, session); }
                         open-chat(session) => { UpdatesBridge.open-chat(session); }
-                        delete-artifact(id) => { UpdatesBridge.delete-artifact(id); }
+                        delete-artifact(id, session) => { UpdatesBridge.delete-artifact(id, session); }
                         cancel-delete-artifact => { UpdatesBridge.cancel-delete-artifact(); }
                         close => { root.surface-chosen("chats"); }
                     }

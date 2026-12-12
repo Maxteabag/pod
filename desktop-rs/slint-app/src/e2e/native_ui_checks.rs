@@ -33,7 +33,7 @@ fn click(id: &str) -> bool {
     true
 }
 
-fn button(label: &'static str) -> Stage {
+pub(super) fn button(label: &'static str) -> Stage {
     (
         label,
         Box::new(move |_, _, elapsed| {

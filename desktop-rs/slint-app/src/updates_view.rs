@@ -11,7 +11,7 @@ use clarp_presenter::updates::{
     self as presenter, ReportCacheKey, ReportFingerprint, extract_markdown_links, report_cache_key,
 };
 use serde_json::Value;
-use slint::{ComponentHandle, ModelRc};
+use slint::{ComponentHandle, Model, ModelRc};
 
 pub use clarp_presenter::updates::html_markdown;
 
@@ -19,6 +19,7 @@ use crate::{
     App, AppWindow, ArtifactView, AttentionView, JobView, MessageBlock, StoryBubble,
     UpdatesBridge, commands, pump_now,
 };
+use crate::artifacts_library_view::{ArtifactList, DeleteTarget};
 use clarp_core::tr;
 
 // i18n-screen: updates
@@ -30,7 +31,7 @@ type CachedReportBody = (Vec<MessageBlock>, Vec<String>);
 thread_local! {
     static REPORT: RefCell<String> = const { RefCell::new(String::new()) };
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
-    static ARMED_DELETE: RefCell<Option<String>> = const { RefCell::new(None) };
+    static ARMED_DELETE: RefCell<Option<DeleteTarget>> = const { RefCell::new(None) };
     static LAST_REPORT: RefCell<Option<ReportFingerprint>> = const { RefCell::new(None) };
     static REPORT_BLOCKS_CACHE: RefCell<crate::model_sync::LruCache<ReportCacheKey, CachedReportBody>> =
         RefCell::new(crate::model_sync::LruCache::new(REPORT_CACHE_CAP));
@@ -75,9 +76,9 @@ pub fn wire(window: &AppWindow) {
             crate::processes_view::open_job(&app, &window, &id, false);
         }
     });
-    bridge.on_open_report(|id| {
+    bridge.on_open_report(|id, session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            open_report(&app, &window, &id);
+            open_update(&app, &window, &id, &session);
         }
     });
     bridge.on_open_chat(|session| {
@@ -85,9 +86,9 @@ pub fn wire(window: &AppWindow) {
             open_chat(&app, &window, &session);
         }
     });
-    bridge.on_delete_artifact(|id| {
+    bridge.on_delete_artifact(|id, session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            delete_artifact(&app, &window, &id);
+            delete_artifact(&app, &window, &id, &session);
         }
     });
     bridge.on_cancel_delete_artifact(|| {
@@ -101,7 +102,9 @@ pub fn clear_if_hidden(window: &AppWindow) {
     if window.get_surface() == "updates" {
         return;
     }
+    ARMED_DELETE.with_borrow_mut(|armed| *armed = None);
     let bridge = window.global::<UpdatesBridge>();
+    bridge.set_selected_artifact(-1);
     crate::model_sync::clear_model_rc(&bridge.get_stories(), |m| bridge.set_stories(m));
     crate::model_sync::clear_model_rc(&bridge.get_attention(), |m| bridge.set_attention(m));
     crate::model_sync::clear_model_rc(&bridge.get_jobs(), |m| bridge.set_jobs(m));
@@ -117,11 +120,10 @@ pub fn show(app: &App, window: &AppWindow) {
         clear_if_hidden(window);
         return;
     }
-    let armed = ARMED_DELETE.with(|a| a.borrow().clone());
-    let vm = {
+    let vm = ARMED_DELETE.with_borrow_mut(|armed| {
         let engine = app.engine.borrow();
-        presenter::project_updates_surface(&*engine, armed.as_deref())
-    };
+        presenter::project_updates_surface(&*engine, DeleteTarget::armed_row(armed, &engine))
+    });
     let stories: Vec<StoryBubble> = vm
         .stories
         .into_iter()
@@ -190,9 +192,18 @@ pub fn show(app: &App, window: &AppWindow) {
         bridge.set_attention(m)
     });
     crate::model_sync::sync_model_rc(&bridge.get_jobs(), jobs, |m| bridge.set_jobs(m));
+    // Live updates can reorder one Host's rows while a key is being pressed.
+    let selected = bridge.get_selected_artifact();
+    let index = usize::try_from(selected).ok()
+        .and_then(|i| bridge.get_artifacts().row_data(i))
+        .and_then(|row| artifacts.iter().position(|a| a.id == row.id && a.session == row.session))
+        .map_or(-1, |i| i as i32);
     crate::model_sync::sync_model_rc(&bridge.get_artifacts(), artifacts, |m| {
         bridge.set_artifacts(m)
     });
+    if index != selected {
+        bridge.set_selected_artifact(index);
+    }
     if bridge.get_loading() != vm.loading {
         bridge.set_loading(vm.loading);
     }
@@ -263,27 +274,10 @@ pub fn open_chat(app: &Rc<App>, window: &AppWindow, session: &str) {
     crate::motion::sync(app, window);
 }
 
-pub fn delete_artifact(app: &Rc<App>, window: &AppWindow, artifact_id: &str) {
-    if artifact_id.is_empty() {
-        return;
-    }
-    let already_armed = ARMED_DELETE.with(|a| a.borrow().as_deref() == Some(artifact_id));
-    if !already_armed {
-        ARMED_DELETE.with(|a| *a.borrow_mut() = Some(artifact_id.to_owned()));
-        show(app, window);
-        return;
-    }
-    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
-    let updated_at = {
-        let engine = app.engine.borrow();
-        engine
-            .artifact_by_id(artifact_id)
-            .map(|v| json::js_number(v.get("updated_at")) as i64)
-            .unwrap_or(0)
-    };
-    app.engine
-        .borrow_mut()
-        .discard_artifact(artifact_id, updated_at);
+fn delete_artifact(app: &Rc<App>, window: &AppWindow, artifact_id: &str, session: &str) {
+    ARMED_DELETE.with_borrow_mut(|armed| {
+        DeleteTarget::press(armed, &mut app.engine.borrow_mut(), ArtifactList::Updates, artifact_id, session);
+    });
     show(app, window);
     pump_now(app);
 }
@@ -305,11 +299,20 @@ pub fn next_attention(app: &Rc<App>, window: &AppWindow) {
 
 // ---- the report viewer ------------------------------------------------------
 
-pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str) {
-    if app.engine.borrow().artifact_by_id(artifact_id).is_some_and(|a| a["type"] == "native_ui") {
-        crate::artifact_panel::open_artifact(app, window, artifact_id);
-        return;
+fn open_update(app: &App, window: &AppWindow, id: &str, session: &str) {
+    let native = {
+        let engine = app.engine.borrow();
+        let Some(row) = engine.library_artifact(id, session) else { return };
+        (row["type"] == "native_ui").then(|| row.clone())
+    };
+    if let Some(row) = native {
+        crate::artifact_panel::open_artifact_row(app, window, id, row);
+    } else {
+        open_report(app, window, id);
     }
+}
+
+pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str) {
     REPORT.with(|r| *r.borrow_mut() = artifact_id.to_owned());
     commands::open_overlay(app, window, "report");
     app.engine

@@ -15,6 +15,8 @@ use crate::{Change, Engine};
 #[derive(Debug)]
 pub struct NativeCanvas {
     pub id: String,
+    /// The publishing chat as selected, including a peer's Host prefix.
+    pub session: String,
     pub scope: String,
     pub artifact: Option<NativeArtifact>,
     pub org_connected: bool,
@@ -30,6 +32,7 @@ pub struct NativeCanvas {
     types: String,
     write: String,
     again: bool,
+    reconnecting: bool,
 }
 
 fn portable_digest(value: &str) -> bool {
@@ -38,10 +41,10 @@ fn portable_digest(value: &str) -> bool {
 
 impl NativeCanvas {
     pub fn loading(&self) -> bool {
-        !self.read.is_empty()
+        self.reconnecting || !self.read.is_empty()
     }
     pub fn busy(&self) -> bool {
-        !self.write.is_empty()
+        self.reconnecting || !self.write.is_empty()
     }
 
     fn path(&self) -> String {
@@ -88,29 +91,48 @@ impl Engine {
     /// even when it issues the same artifact ID with a lower revision.
     pub(crate) fn reset_native_host(&mut self) {
         self.native_canvas = None;
-        self.updates.forget_native_rows();
+        self.updates.forget_artifacts();
+        self.publications = Default::default();
+        self.changes.extend([Change::Updates, Change::Publications]);
     }
 
     /// set_endpoint invalidates every outstanding tag, even on a reconnect
     /// to the same Host. A write with a lost receipt must never be repeated.
-    pub(crate) fn reconnect_native(&mut self) {
-        if self.current_native().is_none() {
+    pub(crate) fn suspend_native(&mut self) {
+        if self.native_canvas.as_ref().is_some_and(|c| !c.reconnecting && c.scope != self.native_scope()) {
             self.native_canvas = None;
+            self.changes.push(Change::Updates);
             return;
         }
         if let Some(c) = &mut self.native_canvas {
             c.read.clear();
             c.again = false;
-            if c.busy() {
+            if !c.write.is_empty() {
                 c.error = tr!("Connection interrupted. Check the result before retrying.");
                 c.write.clear();
                 c.requested_type.clear();
             }
             c.org_connected = false;
             c.can_publish = false;
+            c.types.clear();
+            c.reconnecting = true;
+            self.changes.push(Change::Updates);
+        }
+    }
+
+    /// reset_form_events clears server_id until server-info answers. Only
+    /// now can the old canvas be compared to the newly identified Host.
+    pub(crate) fn reconnect_native(&mut self) {
+        let Some(c) = self.native_canvas.as_ref().filter(|c| c.reconnecting) else { return };
+        if c.scope != self.native_scope() {
+            self.native_canvas = None;
+            self.changes.push(Change::Updates);
+            return;
+        }
+        if let Some(c) = &mut self.native_canvas {
+            c.reconnecting = false;
             c.types = request("types");
-            self.api
-                .get(&c.types, "/artifact-types", &[("capabilities", "1")]);
+            self.api.get(&c.types, "/artifact-types", &[("capabilities", "1")]);
         }
         self.read_native();
     }
@@ -121,7 +143,6 @@ impl Engine {
         };
         if status == 404 && canvas.read == tag {
             let id = canvas.id.clone();
-            self.remove_publication_artifact(&id);
             self.patch_artifact(&id, None);
             return true;
         }
@@ -134,9 +155,15 @@ impl Engine {
     }
 
     pub fn close_native_canvas(&mut self) {
-        self.native_canvas = None;
+        self.close_local_canvas();
         for peer in &mut self.peers.list {
-            peer.engine.native_canvas = None;
+            peer.engine.close_local_canvas();
+        }
+    }
+
+    fn close_local_canvas(&mut self) {
+        if let Some(canvas) = self.native_canvas.take() {
+            self.check_interrupted_discard(&canvas.id);
         }
     }
 
@@ -169,12 +196,16 @@ impl Engine {
         } else {
             self
         };
+        if owner.updates.identifying {
+            return;
+        }
         let types = request("types");
         owner
             .api
             .get(&types, "/artifact-types", &[("capabilities", "1")]);
         owner.native_canvas = Some(NativeCanvas {
             id: id.to_owned(),
+            session: session.to_owned(),
             scope: owner.native_scope(),
             // The feed can have the same revision as the detail. Mounting a
             // sample here would suppress the complete tree on that first read.
@@ -200,6 +231,7 @@ impl Engine {
             read: String::new(),
             write: String::new(),
             again: false,
+            reconnecting: false,
         });
         owner.read_native();
     }
@@ -253,15 +285,19 @@ impl Engine {
     fn current_native(&self) -> Option<&NativeCanvas> {
         self.native_canvas
             .as_ref()
-            .filter(|c| c.scope == self.native_scope())
+            .filter(|c| !c.reconnecting && c.scope == self.native_scope())
+    }
+
+    fn visible_native(&self) -> Option<&NativeCanvas> {
+        self.native_canvas.as_ref().filter(|c| c.reconnecting).or_else(|| self.current_native())
     }
 
     pub fn native_canvas(&self) -> Option<&NativeCanvas> {
-        self.current_native().or_else(|| {
+        self.visible_native().or_else(|| {
             self.peers
                 .list
                 .iter()
-                .find_map(|p| p.engine.current_native())
+                .find_map(|p| p.engine.visible_native())
         })
     }
 
@@ -478,6 +514,12 @@ impl Engine {
         let id = c.id.clone();
         if let Some(mut row) = patch {
             update_feeds::flatten(&mut row);
+            // Publications can open a card older than the Updates list.
+            // Store only the local session in this Host's copy of the feed.
+            if row.get("session").is_none() && !c.session.is_empty() {
+                let session = all_hosts::split(&c.session).map_or(c.session.as_str(), |(_, s)| s);
+                row["session"] = Value::from(session);
+            }
             // A detail response need not repeat the chat placement fields.
             if let Some(old) = self
                 .updates
@@ -617,6 +659,9 @@ mod tests {
         e.native_command(NativeCommand::Refresh);
         let old = e.native_canvas().unwrap().write.clone();
         let read = e.native_canvas().unwrap().read.clone();
+        e.suspend_native();
+        assert!(e.native_canvas().unwrap().busy());
+        assert!(e.native_session("ops").is_none());
         e.reconnect_native();
         let c = e.native_canvas().unwrap();
         assert!(c.loading() && c.read != read && !c.busy() && !c.error.is_empty());
