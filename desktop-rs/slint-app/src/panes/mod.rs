@@ -168,6 +168,7 @@ pub struct PaneState {
     stopped: i32,
     /// Message search's mark (chat, row id) and its reveal request.
     marked: (String, String),
+    branch_mark: Option<clarp_core::branches::Source>,
     reveal_request: i32,
     reveal_index: i32,
     /// The `@` being typed and the agents it may name.
@@ -244,6 +245,7 @@ impl PaneState {
             seek_down: false,
             stopped: 0,
             marked: (String::new(), String::new()),
+            branch_mark: None,
             reveal_request: 0,
             reveal_index: 0,
             mention: None,

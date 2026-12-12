@@ -8,13 +8,17 @@ use std::time::Duration;
 /// message control and the split, then jump back to the stored source row.
 pub fn branch_check(out: String) {
     const ALTERNATIVE: &str = "What about an hourly run instead?";
-    let (before, after, fleet) = (out.clone(), out.clone(), out.clone());
+    let (before, controls, after, fleet) = (out.clone(), out.clone(), out.clone(), out.clone());
     let (saved, confirm) = (out.clone(), out);
     let stages: Vec<Stage> = vec![
         (
             "chat before branches",
             Box::new(move |app, _, elapsed| {
-                if !has("r1") || !has("r4") || elapsed < Duration::from_millis(300) {
+                if !has("r1")
+                    || !has("r4")
+                    || frame("row:r4").is_none()
+                    || elapsed < Duration::from_millis(300)
+                {
                     return false;
                 }
                 check(
@@ -32,7 +36,7 @@ pub fn branch_check(out: String) {
         ),
         (
             "message action",
-            Box::new(|app, _, elapsed| {
+            Box::new(move |app, _, elapsed| {
                 if !app.engine.borrow().branches_offered(SESSION)
                     || frame("msg-fork:r1").is_none()
                     || !app.engine.borrow().branch_ready(SESSION)
@@ -45,6 +49,11 @@ pub fn branch_check(out: String) {
                     super::row("r1").is_some_and(|row| row.branch_revision == "1"),
                     "the clicked row holds the first Host revision",
                 );
+                check(
+                    frame(&format!("fork-chat:{}", app.active_id())).is_some(),
+                    "the full-width chat strip also offers a fork",
+                );
+                shot(&controls, "01-controls");
                 check(press("msg-fork:r1"), "Fork from here on the first message");
                 let engine = app.engine.borrow();
                 check(
@@ -77,6 +86,14 @@ pub fn branch_check(out: String) {
                 check(
                     view().session == SESSION,
                     "the source kept the immediate jump",
+                );
+                check(
+                    posts("/select")
+                        .iter()
+                        .filter(|p| p["body"]["session"] == "fork-2")
+                        .count()
+                        <= 1,
+                    "the old editor sent no later selection to the Host",
                 );
                 check(
                     press(&format!("branch-compare:{}", app.active_id())),
@@ -245,6 +262,10 @@ pub fn branch_check(out: String) {
                 check(
                     engine.roster().branch_links(SESSION).is_empty(),
                     "a new conversation cannot claim the previous chat's forks",
+                );
+                check(
+                    app.marked_row().is_empty() && frame("branch-cut:r1").is_none(),
+                    "switching clears both the jump highlight and the persistent marker",
                 );
                 check(
                     app.pane_drafts()

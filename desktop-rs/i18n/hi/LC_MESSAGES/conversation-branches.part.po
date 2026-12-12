@@ -233,3 +233,7 @@ msgstr "अस्थायी फ़ोर्क · मुख्य सेशन
 #. last source message included in the selected fork
 msgid "Fork point"
 msgstr "फ़ोर्क बिंदु"
+
+#. a source link could not find the exact message
+msgid "Source opened. The fork point is unavailable in this view."
+msgstr "मूल चैट खुल गई है। इस दृश्य में फ़ोर्क बिंदु उपलब्ध नहीं है।"

@@ -233,3 +233,7 @@ msgstr "Midlertidig gren · Hovedøkten med {}"
 #. last source message included in the selected fork
 msgid "Fork point"
 msgstr "Forgreningspunkt"
+
+#. a source link could not find the exact message
+msgid "Source opened. The fork point is unavailable in this view."
+msgstr "Kilden er åpnet. Forgreningspunktet er utilgjengelig i denne visningen."

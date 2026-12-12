@@ -317,6 +317,7 @@ struct Jump {
     session: String,
     id: String,
     branch: Option<clarp_core::branches::Source>,
+    branch_before: Option<String>,
     /// Target timestamp in Unix epoch ms (when known from search/find), so
     /// backward paging stops once older pages pass it instead of walking the
     /// whole chat history.
@@ -462,6 +463,7 @@ fn start_reveal(app: &Rc<App>, session: &str, id: &str, branch: Option<clarp_cor
             session: session.to_owned(),
             id: id.to_owned(),
             branch,
+            branch_before: None,
             epoch_ms,
             started: Instant::now(),
             pages: 0,
@@ -486,12 +488,21 @@ fn start_reveal(app: &Rc<App>, session: &str, id: &str, branch: Option<clarp_cor
     TIMER.with(|t| *t.borrow_mut() = Some(timer));
 }
 
+fn jump_failed(app: &Rc<App>, jump: &Jump) {
+    set_jump_state(app, JumpState::Failed);
+    if jump.branch.is_some() && app.active_session() == jump.session {
+        // i18n: chat, a link opened the source but its exact message was not found
+        app.engine.borrow_mut().report_error(&clarp_core::tr!("Source opened. The fork point is unavailable in this view."));
+        pump_now(app);
+    }
+}
+
 /// One look at the jump: false once it is done (or given up).
 fn step(app: &Rc<App>) -> bool {
     let Some(jump) = JUMP.with(|j| j.borrow().clone()) else { return false };
     if jump.started.elapsed() > Duration::from_secs(60) {
         eprintln!("clarp-slint: message search: {} in {} did not show in time", jump.id, jump.session);
-        set_jump_state(app, JumpState::Failed);
+        jump_failed(app, &jump);
         return false;
     }
     if app.active_session() != jump.session {
@@ -536,7 +547,7 @@ fn step(app: &Rc<App>) -> bool {
                 })
         };
         if !valid {
-            set_jump_state(app, JumpState::Failed);
+            jump_failed(app, &jump);
             return false;
         }
     }
@@ -547,7 +558,7 @@ fn step(app: &Rc<App>) -> bool {
                 && matches.next().is_none()
         })
     });
-    if drawn && app.reveal_message(&jump.session, &jump.id) {
+    if drawn && app.reveal_message(&jump.session, &jump.id, jump.branch.as_ref()) {
         set_jump_state(app, JumpState::Idle);
         return false;
     }
@@ -564,10 +575,27 @@ fn step(app: &Rc<App>) -> bool {
             return true;
         }
         eprintln!("clarp-slint: message search: {} in {} is hidden in the current view", jump.id, jump.session);
-        set_jump_state(app, JumpState::Failed);
+        jump_failed(app, &jump);
         return false;
     }
-    match decide_older(jump.epoch_ms, oldest_epoch_ms, more, jump.pages, coordination_hidden, jump.tried_coordination) {
+    // The search page limit is for speculative hits. A stored fork point
+    // has an explicit destination. Continue only while older rows arrive,
+    // retaining the overall deadline and the reader's visibility setting.
+    let next = if jump.branch.is_some() {
+        let cursor = app.engine.borrow().conversation(&jump.session)
+            .and_then(|chat| chat.rows().first().map(|row| row.id.clone()));
+        if more && cursor.is_some() && cursor != jump.branch_before {
+            JUMP.with(|j| {
+                if let Some(held) = j.borrow_mut().as_mut() { held.branch_before = cursor; }
+            });
+            OlderDecision::LoadOlder
+        } else {
+            OlderDecision::GiveUp
+        }
+    } else {
+        decide_older(jump.epoch_ms, oldest_epoch_ms, more, jump.pages, coordination_hidden, jump.tried_coordination)
+    };
+    match next {
         OlderDecision::LoadOlder => {
             app.engine.borrow_mut().load_older_page(&jump.session, JUMP_PAGE);
             JUMP.with(|j| {
@@ -594,7 +622,7 @@ fn step(app: &Rc<App>) -> bool {
         }
         OlderDecision::GiveUp => {
             eprintln!("clarp-slint: message search: {} is no longer in {}", jump.id, jump.session);
-            set_jump_state(app, JumpState::Failed);
+            jump_failed(app, &jump);
             false
         }
     }

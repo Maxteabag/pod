@@ -233,3 +233,7 @@ msgstr "Copie temporaire · Session avec {}"
 #. last source message included in the selected fork
 msgid "Fork point"
 msgstr "Point de bifurcation"
+
+#. a source link could not find the exact message
+msgid "Source opened. The fork point is unavailable in this view."
+msgstr "Source ouverte. Le point de bifurcation est indisponible dans cette vue."

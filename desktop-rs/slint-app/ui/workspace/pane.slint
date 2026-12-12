@@ -153,6 +153,11 @@ export component Pane inherits Rectangle {
     // Focus moves once the pane is live: a new pane's composer, or one just
     // enabled by its chat, cannot take the keyboard in the same update.
     property <string> pending-focus;
+    // A requested focus change is already reflected in the pane tree.
+    // Its delayed notification must not activate the editor again after
+    // the reader has jumped to a different chat.
+    property <bool> requested-editor;
+    property <bool> requested-transcript;
     Timer {
         interval: 1ms;
         running: root.pending-focus != "";
@@ -160,7 +165,15 @@ export component Pane inherits Rectangle {
             // A jump can already have selected the other pane before this
             // deferred request runs. Never let the old editor steal it back.
             if (root.pane.active && root.pane.shown) {
-                if (root.pending-focus == "composer") { composer.focus(); } else { transcript.focus(); }
+                if (root.pending-focus == "composer" && !root.composer-focused) {
+                    root.requested-editor = true;
+                    composer.focus();
+                    if (!root.composer-focused) { root.requested-editor = false; }
+                } else if (root.pending-focus == "transcript" && !root.transcript-focused) {
+                    root.requested-transcript = true;
+                    transcript.focus();
+                    if (!root.transcript-focused) { root.requested-transcript = false; }
+                }
             }
             root.pending-focus = "";
         }
@@ -341,8 +354,16 @@ export component Pane inherits Rectangle {
     changed offset => { root.report(); }
     property <int> top-row: transcript.top-row;
     changed top-row => { root.report(); }
-    changed transcript-focused => { root.report(); if (self.transcript-focused) { root.activate(); } }
-    changed composer-focused => { root.report(); if (self.composer-focused) { root.activate(); } }
+    changed transcript-focused => {
+        root.report();
+        if (self.transcript-focused && !root.requested-transcript) { root.activate(); }
+        root.requested-transcript = false;
+    }
+    changed composer-focused => {
+        root.report();
+        if (self.composer-focused && !root.requested-editor) { root.activate(); }
+        root.requested-editor = false;
+    }
 
     // Persona selector popover for the Instant New Chat Canvas (declared at
     // Pane root so Slint never places a PopupWindow inside a conditional).

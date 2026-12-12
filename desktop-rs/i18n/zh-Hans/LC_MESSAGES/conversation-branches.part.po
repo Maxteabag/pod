@@ -233,3 +233,7 @@ msgstr "临时分叉 · 主会话正在与 {} 协作"
 #. last source message included in the selected fork
 msgid "Fork point"
 msgstr "分叉点"
+
+#. a source link could not find the exact message
+msgid "Source opened. The fork point is unavailable in this view."
+msgstr "已打开源对话。此视图中无法找到分叉点。"
