@@ -2,6 +2,9 @@
 use super::*;
 use clarp_engine::ClickState;
 
+#[path = "archive_races.rs"]
+mod archive_races;
+
 fn verify_click(
     d: &mut Driver,
     session: &str,
