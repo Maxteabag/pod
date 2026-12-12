@@ -343,7 +343,7 @@ def run_devices(host, relay, keys, baseline):
     session = host.request("/agents", {"backend": "scripted", "name": "Oak"})["session"]
     second = host.request("/agents", {"backend": "scripted", "name": "Elm"})["session"]
     aid = desktop.row(session)["agent_id"]
-    card = {"session": session, "question": "Which?", "title": "Test", "blocks_progress": True,
+    card = {"session": session, "question": "Which?", "title": "Test", "blocks_progress": True, "urgency": "time_sensitive",
             "priority_reason": "Waiting for a synthetic test choice"}
     a, b, c = ("aa" * 32, "bb" * 32, "cc" * 32)
     old, new, rotated = (grant(relay, a, 1), grant(relay, a, 2), grant(relay, b, 3))
@@ -444,6 +444,9 @@ def run_devices(host, relay, keys, baseline):
         muted = desktop.notice(live, session, "muted")
         host.request("/agent-mute", {"session": session, "muted": False})
         host.request("/agent-snooze", {"session": session, "snoozed_until": int(time.time()*1000) + 60000})
+        quiet = host.request("/decisions", card | {"reference_id": "quiet"},
+                             expected=(201,))["artifact"]["decision"]["decision_id"]
+        host.request("/decisions/" + quiet + "/withdraw", {"session": session})
         snoozed = desktop.notice(live, session, "snoozed")
         live.wait(lambda e: e.get("kind") == "snooze-changed" and e.get("snoozed_until") is None,
                   "snooze ended")
@@ -455,12 +458,24 @@ def run_devices(host, relay, keys, baseline):
                   "suppressed event")
         assert_cursor(phone.row(session), 2, 2)
         require(not phone.row(helper).get("chat_cursor"), "helper gained unread")
-        emit("quiet-chats", muted=0, snoozed=0, helper=0)
+        require(not any(e["type"] == "user-notification" and e.get("decision_id") == quiet
+                        for e in live.events), "snoozed question announced")
+        require(not any(item["pushType"] == "alert" and item["payload"].get("decision_id") == quiet
+                        for _, _, item, _, _ in relay.requests.events), "snoozed question pushed")
+        emit("quiet-chats", muted=0, snoozed=0, helper=0, decision=0)
         phone.register(b, rotated, "sandbox")
         check([r["token_prefix"] for r in phone.live_tokens()], [b[:12]], "retire rotated token")
         latest = desktop.notice(live, session, "after-rotation")
         assert_cursor(latest, 3, 2)
         relay.accepted_for(rotated, "notification_id", latest["notification_id"])
+        for blocks, urgency in [(False, "normal"), (True, "normal"), (False, "time_sensitive")]:
+            ordinary = card | {"blocks_progress": blocks, "urgency": urgency,
+                               "reference_id": "active-" + str(blocks) + urgency}
+            question_id = host.request("/decisions", ordinary, expected=(201,))["artifact"]["decision"]["decision_id"]
+            notice = relay.accepted_for(rotated, "decision_id", question_id)
+            check(notice["aps"]["sound"], "default", "ordinary decision sound")
+            check(notice["aps"]["interruption-level"], "active", "ordinary decision priority")
+            host.request("/decisions/" + question_id + "/withdraw", {"session": session})
         challenge = host.request("/decisions", card, expected=(201,))["artifact"]["decision"]
         question = relay.accepted_for(rotated, "decision_id", challenge["decision_id"])
         check(question["aps"]["sound"], "default", "decision sound")
@@ -476,7 +491,7 @@ def run_devices(host, relay, keys, baseline):
         assert_cursor(desktop.row(session), 3, 2)
         final_read = desktop.mark(session)
         relay.accepted_read(other, final_read)
-        emit("decision", targeted_read=True, priority="time-sensitive")
+        emit("decision", targeted_read=True, active=3, time_sensitive=1)
         pending = desktop.notice(live, second, "before-restart")
         relay.accepted_for(rotated, "notification_id", pending["notification_id"])
         relay.accepted_for(other, "notification_id", pending["notification_id"])

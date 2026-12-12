@@ -456,7 +456,7 @@ impl Worker {
                     clarp_kernel::notify_events::Event::Reply
                 };
                 let directory = hub.queue_directory();
-                let alert = crate::notify_settings::alerts_in(directory.as_deref(), event, &record);
+                let alert = crate::notify_settings::alerts_in(directory.as_deref(), event, &record, now);
                 told["event"] = json!(event.id());
                 told["alert"] = json!(alert);
                 told["message_id"] = told["source_message_id"].clone();
@@ -510,7 +510,7 @@ impl Worker {
         {
             let event = clarp_kernel::notify_events::Event::Failed;
             let directory = hub.queue_directory();
-            let alert = crate::notify_settings::alerts_in(directory.as_deref(), event, &record);
+            let alert = crate::notify_settings::alerts_in(directory.as_deref(), event, &record, now);
             let mut told = told;
             told["alert"] = json!(alert);
             let push = if alert {
@@ -563,7 +563,7 @@ impl Worker {
                     let event = clarp_kernel::notify_events::Event::JobDone;
                     let directory = hub.queue_directory();
                     if self.jobs_alerted.insert(key)
-                        && crate::notify_settings::alerts_in(directory.as_deref(), event, &record)
+                        && crate::notify_settings::alerts_in(directory.as_deref(), event, &record, now)
                     {
                         let mut push = crate::pusher::job_done(&record, &done);
                         push.order = crate::pusher::observe_order(self.setup.clock.as_ref());

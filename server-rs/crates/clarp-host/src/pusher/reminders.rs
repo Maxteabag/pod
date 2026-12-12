@@ -92,21 +92,25 @@ impl Pusher {
         due_ms: i64,
         now_ms: i64,
         opening: Option<crate::agent::AgentHandle>,
-    ) {
+    ) -> tokio::task::AbortHandle {
         let tx = self.tx.clone();
         let delay =
             Duration::from_millis(u64::try_from(due_ms.saturating_sub(now_ms)).unwrap_or(0));
-        runtime.spawn(async move {
-            let ready = async {
-                if let Some(agent) = opening
-                    && !agent.is_dormant()
-                {
+        runtime
+            .spawn(async move {
+                tokio::time::sleep(delay).await;
+                if let Some(agent) = opening {
+                    // An archived agent starts with empty books after a restart.
+                    // Hydrate only a due reminder through a read-only actor request.
+                    // Neither restore the chat nor claim the timer before it opens.
+                    if agent.is_dormant() && agent.books_if_loaded().is_none() {
+                        let _ = agent.shown().await;
+                    }
                     agent.opened().await;
                 }
-            };
-            tokio::join!(tokio::time::sleep(delay), ready);
-            let _ = tx.send(Dispatch::Due(key));
-        });
+                let _ = tx.send(Dispatch::Due(key));
+            })
+            .abort_handle()
     }
 }
 
