@@ -484,7 +484,8 @@ fn budgets(
         return Ok(());
     }
     let refs = &[("custom", "custom.require_atomic_budget")];
-    let month = crate::usage::budgets::month(conn, now)?;
+    let accounting_time = crate::usage::receipt_time(conn, now)?;
+    let month = crate::usage::budgets::month(conn, accounting_time)?;
     let mut stmt = conn.prepare(
         "SELECT b.user_id,b.group_id,b.enforcement,b.monthly_usd_micros,
                 coalesce(s.spent_usd_micros,0),g.slug
