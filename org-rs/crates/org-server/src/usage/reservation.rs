@@ -2,8 +2,11 @@
 //! The upstream price is unknown until settlement. No database lock spans I/O.
 use super::{budgets, exhausted, ledger};
 use org_core::{now_ms, ApiError, Db};
-use rusqlite::{params, Connection};
+use rusqlite::Connection;
 use std::time::Duration;
+
+mod clock;
+use clock::Clock;
 
 pub(crate) struct Reservation {
     db: Db,
@@ -16,21 +19,15 @@ impl Reservation {
         db.write(|conn| {
             let now = now_ms();
             ledger::permitted(conn, user)?;
-            conn.execute("DELETE FROM usage_inflight WHERE expires_ms <= ?1", [now])?;
+            let clock = Clock::at(now);
             let month = budgets::month(conn, super::receipt_time(conn, now)?)?;
             let accounts = budgets::accounts(conn, user, &month)?;
-            if accounts.iter().any(budgets::Account::hard_exhausted) || held(conn, user, now)? {
+            if accounts.iter().any(budgets::Account::hard_exhausted) || held_at(conn, user, &clock)?
+            {
                 return Err(exhausted());
             }
             // Include uncapped calls so a newly enabled cap sees pending bills.
-            // Allow time for final ledger writes after the transport deadline.
-            let expires = now
-                .saturating_add(i64::try_from(lifetime.as_millis()).unwrap_or(i64::MAX))
-                .saturating_add(60_000);
-            conn.execute(
-                "INSERT INTO usage_inflight(reservation_id,user_id,expires_ms) VALUES (?1,?2,?3)",
-                params![id, user, expires],
-            )?;
+            clock.insert(conn, &id, user, lifetime)?;
             Ok(())
         })?;
         Ok(Self { db: db.clone(), id })
@@ -39,20 +36,30 @@ impl Reservation {
 
 // Called inside the same immediate transaction as the reservation or direct
 // charge. Use current membership, just as the monthly spend projection does.
-pub(super) fn held(conn: &Connection, user: &str, now: i64) -> Result<bool, ApiError> {
+pub(super) fn held(conn: &Connection, user: &str) -> Result<bool, ApiError> {
+    if !conn.query_row("SELECT EXISTS(SELECT 1 FROM usage_inflight)", [], |row| {
+        row.get::<_, bool>(0)
+    })? {
+        return Ok(false);
+    }
+    held_at(conn, user, &Clock::at(now_ms()))
+}
+
+fn held_at(conn: &Connection, user: &str, clock: &Clock) -> Result<bool, ApiError> {
+    clock.expire(conn)?;
     Ok(conn.query_row(
         "SELECT EXISTS(
             SELECT 1 FROM usage_budgets b
             JOIN usage_inflight i ON i.user_id=b.user_id
-            WHERE b.user_id=?1 AND b.enforcement='hard' AND i.expires_ms>?2
+            WHERE b.user_id=?1 AND b.enforcement='hard'
             UNION ALL
             SELECT 1 FROM group_members m
             JOIN usage_budgets b ON b.group_id=m.group_id
             JOIN group_members peer ON peer.group_id=m.group_id
             JOIN usage_inflight i ON i.user_id=peer.user_id
-            WHERE m.user_id=?1 AND b.enforcement='hard' AND i.expires_ms>?2
+            WHERE m.user_id=?1 AND b.enforcement='hard'
         )",
-        params![user, now],
+        [user],
         |row| row.get(0),
     )?)
 }
