@@ -16,7 +16,13 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
         icon_key: "artifacts".into(),
         ..Default::default()
     });
-    window.set_rail_primary(ModelRc::new(VecModel::from(items.to_vec())));
+    let mut rows = items.to_vec();
+    // Same four-square glyph with no badge, for a direct occlusion check.
+    rows.push(RailItem {
+        icon_key: "artifacts".into(),
+        ..Default::default()
+    });
+    window.set_rail_primary(ModelRc::new(VecModel::from(rows)));
     window.show().unwrap();
     for spec in themes() {
         let id = spec["id"].as_str().unwrap();
@@ -41,7 +47,7 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
             let mut paper = 0;
             let mut digits = 0;
             for y in (top + 3) * 2..(top + 13) * 2 {
-                for x in 79 * 2..89 * 2 {
+                for x in 81 * 2..91 * 2 {
                     let [r, g, b, a] = image.get_pixel(x, y).0;
                     let pixel = [a, r, g, b];
                     paper += usize::from(pixel == fill);
@@ -50,6 +56,16 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
                     if pixel.into_iter().zip(ink).all(|(a, b)| a.abs_diff(b) <= 24) {
                         digits += 1;
                     }
+                }
+            }
+            let reference = 16 + header + 4 + feeds.len() as u32 * 44 + 4;
+            for dy in 12..52 {
+                for x in 62 * 2..78 * 2 {
+                    assert_eq!(
+                        image.get_pixel(x, top * 2 + dy),
+                        image.get_pixel(x, reference * 2 + dy),
+                        "{id}/{feed}: count obscures the glyph at {x},{dy}"
+                    );
                 }
             }
             assert!(paper > 250, "{id}/{feed}: {paper} surface pixels");
