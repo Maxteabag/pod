@@ -315,7 +315,7 @@ up=(rsync -rlpD --checksum)
 ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/skills/pod-sub-agents $src_q/scripts"
 "${up[@]}" --delete --exclude __pycache__ -e "ssh ${ssh_opts[*]}" "$here/../skills/pod-sub-agents/" "$HOST:$src/skills/pod-sub-agents/"
 # And the program an agent publishes a file with; a test publishes with it.
-"${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../scripts/clarp-media-publish.py" "$HOST:$src/scripts/"
+"${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../scripts/clarp-media-publish.py" "$here/../scripts/pod-ctl" "$HOST:$src/scripts/"
 # The background-task test runs the repository's goal launcher.
 ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/skills/pod-background-jobs/scripts"
 "${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../skills/pod-background-jobs/scripts/run_detached_job.sh" "$HOST:$src/skills/pod-background-jobs/scripts/"

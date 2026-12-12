@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reconcile Pod Org configuration and portable Desktop preferences."""
+"""Manage Pod artifacts, organization configuration and portable Desktop preferences."""
 import argparse
 from decimal import Decimal
 import http.client
@@ -309,6 +309,11 @@ def main():
     }
     if len(sys.argv) > 1 and sys.argv[1] in native and not any(v in ("-h", "--help") for v in sys.argv[2:]):
         try:
+            # The installed wrapper must keep using its own Host, even
+            # when another installation appears earlier in a login PATH.
+            sibling = Path(__file__).resolve().with_name("pod-agent-artifacts")
+            if sibling.is_file():
+                os.execv(sibling, ["pod-agent-artifacts", *sys.argv[1:]])
             os.execvp("pod-agent-artifacts", ["pod-agent-artifacts", *sys.argv[1:]])
         except OSError:
             print(json.dumps({"error": "pod-agent-artifacts unavailable"}))
