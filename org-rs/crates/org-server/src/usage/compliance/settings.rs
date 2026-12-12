@@ -1,7 +1,7 @@
 //! Read from the same database snapshot as the caller's authorization and profile.
 //! Report the property under review, never credentials, endpoints, tool names or content.
 use super::{
-    evaluate::{clauses, Finding},
+    evaluate::{clauses, Finding, Reference},
     fix::Fix,
     profile::Profile,
 };
@@ -39,7 +39,7 @@ pub(super) fn inspect(
         ],
     );
     if p.custom_rules.require_eu_residency == Some(true) {
-        routing.push("custom.require_eu_residency");
+        routing.push(("custom", "custom.require_eu_residency"));
     }
     if !routing.is_empty() {
         policies(conn, &routing, out)?;
@@ -53,7 +53,7 @@ pub(super) fn inspect(
 fn identities(
     conn: &Connection,
     now: i64,
-    refs: &[&str],
+    refs: &[Reference<'_>],
     out: &mut Vec<Finding>,
 ) -> Result<(), ApiError> {
     let mut stmt = conn.prepare(
@@ -129,7 +129,12 @@ fn secure(raw: &str) -> bool {
     })
 }
 
-fn check_route(prefix: &str, route: &RoutingPolicy, refs: &[&str], out: &mut Vec<Finding>) {
+fn check_route(
+    prefix: &str,
+    route: &RoutingPolicy,
+    refs: &[Reference<'_>],
+    out: &mut Vec<Finding>,
+) {
     let transport = secure(&route.gateway_url);
     let mut managed = Finding::technical(
         format!("{prefix}.managed_mode"),
@@ -180,7 +185,11 @@ fn check_route(prefix: &str, route: &RoutingPolicy, refs: &[&str], out: &mut Vec
     ));
 }
 
-fn policies(conn: &Connection, refs: &[&str], out: &mut Vec<Finding>) -> Result<(), ApiError> {
+fn policies(
+    conn: &Connection,
+    refs: &[Reference<'_>],
+    out: &mut Vec<Finding>,
+) -> Result<(), ApiError> {
     let org = load_org_routing_conn(conn)?;
     check_route("routing", &org, refs, out);
     let grants: i64 = conn.query_row("SELECT count(*) FROM raw_model_grants", [], |r| r.get(0))?;
@@ -271,7 +280,7 @@ fn tools(conn: &Connection, p: &Profile, out: &mut Vec<Finding>) -> Result<(), A
         ],
     );
     if p.custom_rules.require_tool_write_approval == Some(true) {
-        refs.push("custom.require_tool_write_approval");
+        refs.push(("custom", "custom.require_tool_write_approval"));
     }
     if refs.is_empty() {
         return Ok(());
@@ -316,7 +325,7 @@ fn budgets(conn: &Connection, p: &Profile, out: &mut Vec<Finding>) -> Result<(),
     if p.custom_rules.require_atomic_budget != Some(true) {
         return Ok(());
     }
-    let refs = &["custom.require_atomic_budget"];
+    let refs = &[("custom", "custom.require_atomic_budget")];
     let mut stmt = conn.prepare(
         "SELECT user_id,group_id,enforcement FROM usage_budgets ORDER BY user_id,group_id",
     )?;
@@ -374,7 +383,7 @@ fn integrity(conn: &Connection, p: &Profile, out: &mut Vec<Finding>) -> Result<(
         ],
     );
     if p.custom_rules.require_immutable_digests == Some(true) {
-        refs.push("custom.require_immutable_digests");
+        refs.push(("custom", "custom.require_immutable_digests"));
     }
     if refs.is_empty() {
         return Ok(());

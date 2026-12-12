@@ -162,6 +162,80 @@ class Control(unittest.TestCase):
         self.assertEqual(self.ctl("apply", "-f", self.file, ok=False)["error"], "readback_mismatch")
         self.assertEqual(self.proxy.writes, 1)
 
+    def test_compliance_reconciliation_signed_evidence_and_fixes(self):
+        self.file = self.root / "profile.yml"
+        self.file.write_text("""schema: pod.apply/1
+compliance:
+  frameworks: [gdpr, iso_27001]
+  custom_rules:
+    min_log_retention_days: 180
+    retention_clause: "Schedule §8"
+    require_atomic_budget: true
+    attestations:
+    - id: review
+      clause: "Change <review>"
+budgets:
+- user_id: """ + self.owner + """
+  monthly_usd: 5.125001
+  enforcement: soft
+""")
+        preview = self.ctl("apply", "-f", self.file, "--dry-run")
+        self.assertEqual(self.proxy.writes, 0)
+        self.assertEqual([r["kind"] for r in preview["operations"]], ["compliance", "budgets"])
+        plan = self.ctl("apply", "-f", self.file)
+        self.assertEqual(self.proxy.writes, 2)
+        self.assertEqual(self.ctl("apply", "-f", self.file)["revision"], plan["revision"])
+        self.assertEqual(self.proxy.writes, 2)
+        selected = self.ctl("compliance", "frameworks", "set", "eu_ai_act,gdpr,iso_27001,iso_42001")
+        self.assertEqual(selected["profile"]["custom_rules"]["min_log_retention_days"], 180)
+        self.assertEqual(self.ctl("compliance", "status")["etag"], selected["etag"])
+        key = "budgets.user." + self.owner + ".enforcement"
+        before = self.proxy.writes
+        dry = self.ctl("compliance", "apply-fixes", "--dry-run")
+        self.assertEqual(self.proxy.writes, before)
+        self.assertEqual([r["setting_key"] for r in dry["operations"]], [key])
+        done = self.ctl("compliance", "apply-fixes", "--apply")
+        self.assertTrue(done["operations"][0]["verified"])
+        self.assertNotIn(key, done["outstanding"])
+        self.assertIn("budgets.atomic", done["outstanding"])
+        self.assertIn("attestations.custom.review", done["outstanding"])
+        self.assertEqual(self.ctl("compliance", "apply-fixes", "--apply")["operations"], [])
+        self.assertEqual(self.proxy.writes, before + 1)
+        now = int(time.time() * 1000)
+        signed = self.ctl("compliance", "attest", "attestations.custom.review", "--owner", "Org <owner>",
+                          "--reviewed-at-ms", str(now), "--expires-at-ms", str(now + 3600000))
+        self.assertEqual(next(d["status"] for d in signed["diagnostics"]
+                              if d["setting_key"] == "attestations.custom.review"), "compliant")
+        evidence = self.ctl("compliance", "audit", "--format", "json")
+        self.assertEqual(evidence["payload"]["etag"], signed["etag"])
+        snapshot = self.root / "report.json"
+        snapshot.write_text(json.dumps(evidence))
+        verify = ("compliance", "verify", "-f", snapshot, "--public-key", evidence["public_key"])
+        self.assertTrue(self.ctl(*verify)["signature_verified"])
+        evidence["payload"]["profile"]["frameworks"] = []
+        snapshot.write_text(json.dumps(evidence))
+        self.assertEqual(self.ctl(*verify, ok=False)["error"], "invalid_signature")
+        report = subprocess.run([CLI, "compliance", "audit", "--format", "html"],
+                                env=self.env, capture_output=True, check=True, text=True).stdout
+        self.assertIn("Signed JSON evidence", report)
+        self.assertIn("&lt;review&gt;", report)
+        self.assertNotIn("<owner>", report)
+        self.assertNotIn(self.env["POD_ORG_TOKEN"], report)
+
+    def test_compliance_bad_profiles_do_not_write(self):
+        for rules in ({"require_ai_marking": "true"}, {"min_log_retention_days": True},
+                      {"attestations": [{"id": "bad.id", "clause": "Review"}]},
+                      {"require_unknown": True}, {"min_log_retention_days": 2**63}):
+            self.file.write_text(json.dumps({"schema": "pod.apply/1", "compliance": {
+                "frameworks": ["gdpr"], "custom_rules": rules}}))
+            self.ctl("apply", "-f", self.file, ok=False)
+        self.file = self.root / "profile.yaml"
+        self.file.write_text("schema: pod.apply/1\ncompliance:\n  frameworks: [gdpr]\n  frameworks: []\n")
+        self.assertEqual(self.ctl("apply", "-f", self.file, ok=False)["error"], "duplicate_field")
+        self.file.write_text("schema: pod.apply/1\ncompliance: &a [*a]\n")
+        self.assertEqual(self.ctl("apply", "-f", self.file, ok=False)["error"], "yaml_alias")
+        self.assertEqual(self.proxy.writes, 0)
+
     def test_portable_preferences(self):
         settings = self.root / "settings.json"
         settings.write_text('{"connection/token":"local-only"}')
