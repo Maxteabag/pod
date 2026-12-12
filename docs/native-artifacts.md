@@ -44,6 +44,30 @@ replacement uses PUT. An existing instance continues to work when its type is
 edited or removed. Each new Org instance downloads the current definition.
 It does not overwrite a local type with the same ID.
 
+## Using the native viewer
+
+Open the chat card for a live view. On Desktop, expand the canvas for
+side-by-side panes. **Save as Type** uses the title to suggest a local ID.
+Choose **Name…** first to set another ID or display name. After saving,
+an eligible publisher can use **Share with Org**. Reopening an instance
+from a local type also offers sharing. The Host verifies that its saved
+template still matches before publishing.
+The iOS sheet asks for a name on promotion and confirms the type before
+sharing. A shared instance can be saved locally as a new copy.
+
+With the Desktop canvas focused, use **Alt+1** through **Alt+9** to
+choose a visible tab and **F5** to refresh. In a table, type in the
+filter and press **Enter** to enter the rows. The up and down arrows
+move between rows, **Home** and **End** jump to the ends, and **Page Up**
+and **Page Down** move eight rows. Left and right select a column.
+Press **Enter** or **Space** to sort it, then press again to reverse.
+**Escape** cancels naming or a pending agent message.
+
+Give each worker or sensor a unique label in the first column. Desktop
+can keep that row selected even when its readings change or a sort moves
+it. A filter, tab or selection belongs to the open Host and artifact.
+A second Host can use the same artifact ID for a different view.
+
 ## Payloads and bindings
 
 The smallest payload is a dashboard. For example, an agent can send
@@ -215,6 +239,12 @@ In the Slint run a second canvas opens a scheduled reading. The driver
 checks for one generator invocation while visible, none during another
 five-second interval after closing and no new revision on an unchanged
 manual refresh.
+
+The separate headless `native-ui-peers` check drives Updates and Publications
+against two simulated Hosts. It covers a shared ID, a document colliding
+with a native view, explicit send confirmation and deletion after a live
+change. The engine tests cover delayed reads and reconnects during a
+discard. The isolated lifecycle run checks real Org membership and publication.
 
 The isolated lab also exports the synthetic public API responses in
 `wire.json`. Pass that file to `uv run contract/verify-native-ui.py`
