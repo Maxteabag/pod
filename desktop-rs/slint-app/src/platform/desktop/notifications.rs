@@ -302,11 +302,16 @@ pub fn action_invoked(id: u32, key: &str) {
 /// question, or send a failed turn's message again (opening the chat when
 /// the answer or the retry cannot go, and for Switch model and Sign in).
 pub fn act_on(session: &str, message_id: &str, decision_id: &str, response_type: &str, key: &str) {
-    let shown = SHOWN.with(|shown| shown.borrow().iter().find(|s| s.session == session && s.message_id == message_id && s.decision_id == decision_id).cloned());
+    let shown = SHOWN.with(|shown| {
+        shown.borrow().iter().find(|s| {
+            s.session == session && s.message_id == message_id && s.decision_id == decision_id
+                && s.response_type == response_type
+        }).cloned()
+    });
     if let Some(popup) = shown {
         dispatch_click(popup, key, None);
-    } else {
-        act(session, message_id, decision_id, response_type, key, None);
+    } else if key == "settings" {
+        open_settings();
     }
 }
 
@@ -346,7 +351,7 @@ fn dispatch_click(popup: Shown, key: &str, waiting: Option<u64>) {
             close_id(popup.id);
         }
     }
-    act(&popup.session, &popup.message_id, &popup.decision_id, &popup.response_type, key, Some(&popup));
+    act(&popup, key);
 }
 
 /// Run after each pump, including a failed server-info request with no
@@ -358,32 +363,28 @@ pub fn resume_notification_clicks() {
     }
 }
 
-fn act(session: &str, message_id: &str, decision_id: &str, response_type: &str, key: &str, shown: Option<&Shown>) {
+fn open_settings() {
+    perform(Action::Show);
+    if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+        crate::settings_view::open_searched(&app, &window, "notifications", NOTIFICATION_SETTINGS);
+    }
+}
+
+fn act(owner: &Shown, key: &str) {
     let Some(app) = crate::app() else { return };
+    let Shown { session, message_id, decision_id, response_type, .. } = owner;
     match key {
         "mark-read" => {
-            app.engine.borrow_mut().mark_notification_read(
-                session,
-                shown.map_or("", |s| s.host.as_str()),
-                shown.map_or("", |s| s.agent_id.as_str()),
-            );
+            app.engine.borrow_mut().mark_notification_read(session, &owner.host, &owner.agent_id);
             crate::pump_now(&app);
             return;
         }
         "mute" => {
-            if let Some(owner) = shown {
-                app.engine.borrow_mut().mute_from_notification(session, &owner.host, &owner.agent_id);
-            }
+            app.engine.borrow_mut().mute_from_notification(session, &owner.host, &owner.agent_id);
             crate::pump_now(&app);
             return;
         }
-        "settings" => {
-            perform(Action::Show);
-            if let Some(window) = crate::window() {
-                crate::settings_view::open_searched(&app, &window, "notifications", NOTIFICATION_SETTINGS);
-            }
-            return;
-        }
+        "settings" => return open_settings(),
         _ => {}
     }
     if key.starts_with(FAILURE) {
@@ -394,13 +395,9 @@ fn act(session: &str, message_id: &str, decision_id: &str, response_type: &str, 
         }
     }
     if let Some(option) = key.strip_prefix(CHOICE) {
-        let answered = if let Some(owner) = shown {
-            app.engine.borrow_mut().answer_popup(
-                session, (&owner.host, &owner.agent_id), decision_id, owner.revision, response_type, option,
-            )
-        } else {
-            app.engine.borrow_mut().answer_from_notification(decision_id, response_type, option)
-        };
+        let answered = app.engine.borrow_mut().answer_popup(
+            session, (&owner.host, &owner.agent_id), decision_id, owner.revision, response_type, option,
+        );
         if answered {
             crate::pump_now(&app);
             return;
