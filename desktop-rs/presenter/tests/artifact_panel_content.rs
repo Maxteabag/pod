@@ -300,3 +300,135 @@ fn citation_snippets_keep_exactly_130_characters_and_reset_per_line() {
     assert_eq!(sources[1].snippet, format!("{prefix}..."));
     assert_eq!(sources[2].snippet, "file:///c");
 }
+
+#[test]
+fn balanced_and_escaped_links_share_targets_and_keep_source_offsets() {
+    use clarp_presenter::artifact_panel::extract_citations;
+    use clarp_presenter::updates::extract_markdown_links;
+
+    let body = concat!(
+        r"🎵 [初]( https://例.example/å_(a(b))!? )",
+        r"[同](https://例.example/å_\(a\(b\)\)!?)",
+        r"[右](https://example.org/a\)尾?next=http://inside.example/)",
+        r"[左](https://example.org/\(ø)",
+        r"[even](http://example.org/end\\)",
+        r"[odd](http://example.org/a\\\)b)",
+        r"[fil](file:///tmp/合同(例).rs#L12-L20) https://bare.example/.",
+    );
+    let web = [
+        "https://例.example/å_(a(b))!?",
+        "https://example.org/a)尾?next=http://inside.example/",
+        "https://example.org/(ø",
+        "http://example.org/end\\",
+        r"http://example.org/a\)b",
+    ];
+    assert_eq!(extract_markdown_links(body), web);
+    let sources = extract_citations(body);
+    let targets: Vec<_> = sources.iter().map(|c| c.target.as_str()).collect();
+    assert_eq!(targets[..web.len()], web);
+    assert_eq!(
+        &targets[web.len()..],
+        ["file:///tmp/合同(例).rs#L12-L20", "https://bare.example/"]
+    );
+    assert_eq!(sources[0].title, "初");
+    assert_eq!(sources[1].title, "右");
+    assert_eq!(sources[5].label, "合同(例).rs:L12-L20");
+}
+
+#[test]
+fn converted_hrefs_cannot_close_or_start_another_destination() {
+    use clarp_presenter::artifact_panel::extract_citations;
+    use clarp_presenter::updates::{extract_markdown_links, html_markdown};
+
+    let href = r"https://example.org/a)尾[x](https://inner.example/\(q";
+    let body = html_markdown(&format!(
+        r#"<a href="{href}">読</a> <a href="http://b.org/(x)">B</a>"#
+    ));
+    let expected = [href, "http://b.org/(x)"];
+    assert_eq!(extract_markdown_links(&body), expected);
+    let citations = extract_citations(&body);
+    assert_eq!(
+        citations
+            .iter()
+            .map(|c| c.target.as_str())
+            .collect::<Vec<_>>(),
+        expected
+    );
+    assert_eq!(citations[0].title, "読");
+    assert_eq!(citations[1].title, "B");
+}
+
+#[test]
+fn reports_promote_decoded_targets_and_keep_their_permissive_grammar() {
+    use clarp_presenter::artifact_panel::extract_citations;
+    use clarp_presenter::updates::extract_markdown_links;
+    use std::fmt::Write;
+
+    let mut body = "~~~\n]( \nhttps://example.org/\\(ø\\) )\n~~~\n".to_owned();
+    let mut expected = vec!["https://example.org/(ø)".to_owned()];
+    for i in 1..=32 {
+        let url = format!("https://example.org/{i}");
+        write!(body, "[{i}]({url})").unwrap();
+        expected.push(url);
+    }
+    body.push_str(r"[dup](https://example.org/(ø))[again](https://example.org/\(ø\))");
+    assert_eq!(extract_markdown_links(&body), expected);
+    let citations = extract_citations(&body);
+    assert_eq!(citations.len(), 33);
+    assert_eq!(citations[0].title, "1");
+    assert_eq!(citations[32].title, "dup");
+    assert_eq!(citations[32].target, expected[0]);
+}
+
+#[test]
+fn overlapping_openers_leave_one_owner_for_each_close() {
+    use clarp_presenter::artifact_panel::extract_citations;
+    use clarp_presenter::updates::extract_markdown_links;
+
+    for n in [1, 64, 10_000] {
+        let mut body = "[x](https://a/".repeat(n);
+        assert!(extract_markdown_links(&body).is_empty());
+        // No close still permits the bare URL fallback on the citation path.
+        assert!(
+            extract_citations(&body)
+                .iter()
+                .any(|c| c.target == "https://a/")
+        );
+        let single_close = format!("{body})");
+        assert_eq!(extract_markdown_links(&single_close), ["https://a/"]);
+        let single = extract_citations(&single_close);
+        assert_eq!(single.len(), 1);
+        assert_eq!(single[0].target, "https://a/");
+        assert_eq!(single[0].title, "x");
+
+        body.push_str("[内](https://a/終_(β)!)[next](http://b/)");
+        let links = extract_markdown_links(&body);
+        assert_eq!(links, ["https://a/終_(β)!", "http://b/"]);
+        let citations = extract_citations(&body);
+        assert_eq!(citations.len(), 2);
+        assert_eq!(citations[0].target, links[0]);
+        assert_eq!(citations[0].title, "内");
+        assert_eq!(citations[1].target, links[1]);
+        assert_eq!(citations[1].title, "next");
+        assert!(citations.iter().map(|c| c.target.len()).sum::<usize>() <= body.len());
+    }
+}
+
+#[test]
+fn unbalanced_destination_recovers_at_the_next_opener() {
+    use clarp_presenter::artifact_panel::extract_citations;
+    use clarp_presenter::updates::extract_markdown_links;
+
+    let body = "[old](https://example.org/a(b) [bad](ftp://x [ok](https://example.org/c(d))";
+    let expected = ["https://example.org/a(b", "https://example.org/c(d)"];
+    assert_eq!(extract_markdown_links(body), expected);
+    let citations = extract_citations(body);
+    assert_eq!(
+        citations
+            .iter()
+            .map(|c| c.target.as_str())
+            .collect::<Vec<_>>(),
+        expected
+    );
+    assert_eq!(citations[1].title, "ok");
+}
