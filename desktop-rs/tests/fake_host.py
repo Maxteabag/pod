@@ -1344,6 +1344,12 @@ def artifact_fixtures(kind, session, now_ms):
     them: long titles, failed and expired states, missing parts."""
     s = session
     day = 86_400_000
+    if kind == "card-playback":
+        return [
+            {"artifact_id": "card-" + kind, "session": s, "title": "Test " + kind, "type": kind,
+             "url": "/media/playback-" + kind, "duration_ms": ms, "file_name": name, "status": "ready"}
+            for kind, ms, name in [("video", 12000, "cards.mp4"), ("audio", 6000, "cards.mp3")]
+        ]
     if kind == "countdown":
         return [
             {"artifact_id": "cd-launch", "type": "countdown", "status": "active", "session": s,
@@ -3553,6 +3559,10 @@ def become_peer():
         "tia": [{"id": "t1", "role": "assistant", "text": "Tia here", "revision": 1, "timestamp": stamp}],
     })
     attention[:] = []
+    if os.environ.get("CLARP_TEST_CARD_PLAYBACK"):
+        rows, made = artifact_chat("nova", ["card-playback"], int(time.time() * 1000))
+        turns["nova"] = [dict(row, revision=i) for i, row in enumerate(rows[-2:], 1)]
+        artifacts[:] = [dict(made[-1], artifact_id="peer-audio")]
 
 
 def become_rich():

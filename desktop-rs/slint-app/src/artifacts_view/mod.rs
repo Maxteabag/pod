@@ -20,6 +20,8 @@ use crate::{App, AppWindow, ArtifactBridge, ArtifactItem, ArtifactOption, CardHi
 mod actions;
 mod browser;
 mod downloads;
+mod media;
+pub(crate) use media::{current as current_media, gallery_matches};
 mod navigation;
 mod pictures;
 #[cfg(test)]
@@ -153,14 +155,27 @@ pub struct CardState<'a> {
 }
 
 fn media_fields(item: &mut ArtifactItem) {
-    let Some(media) = crate::platform::audio::with(|audio| audio.media().cloned()).flatten() else {
+    use crate::platform::audio::MediaState;
+    let state = if let Some(media) = crate::platform::audio::with(|audio| {
+        audio.media().filter(|m| m.artifact == item.player_key.as_str()).cloned()
+    }).flatten() {
+        item.media_played = media.played.as_secs() as i32;
+        item.media_started = media.since.map_or(-1, |since| clock_now() - since.elapsed().as_secs() as i32);
+        media.state
+    } else if let Some(state) = crate::playback::audio_state(&item.player_key) {
+        if let Some(why) = state.failed {
+            MediaState::Failed(why)
+        } else if !state.loaded || state.buffering {
+            MediaState::Preparing
+        } else if state.paused || state.ended {
+            MediaState::Paused
+        } else {
+            MediaState::Playing
+        }
+    } else {
         return;
     };
-    if media.artifact != item.id.as_str() {
-        return;
-    }
-    use crate::platform::audio::MediaState;
-    let (state, said, action) = match &media.state {
+    let (state, said, action) = match &state {
         // i18n: audio card, state while the audio loads
         MediaState::Preparing => ("preparing", tr!("Preparing audio…"), tr!("verb" => "Play")),
         // i18n: audio card, state (verb, ongoing) and its button (imperative verb)
@@ -173,11 +188,6 @@ fn media_fields(item: &mut ArtifactItem) {
     item.media_state = state.into();
     item.media_text = said.into();
     item.action = action.into();
-    item.media_played = media.played.as_secs() as i32;
-    item.media_started = match media.since {
-        Some(since) => clock_now() - since.elapsed().as_secs() as i32,
-        None => -1,
-    };
 }
 
 fn media_snapshot() -> String {
@@ -197,6 +207,7 @@ thread_local! {
 
 pub fn media_changed(app: &App) {
     let now = media_snapshot();
+    if now.is_empty() { crate::playback::quick_ended(); }
     if MEDIA_SHOWN.with(|m| *m.borrow() != now) {
         MEDIA_SHOWN.with(|m| *m.borrow_mut() = now);
         app.refresh(&[Change::Updates]);
@@ -218,6 +229,9 @@ pub fn card_with_overrides(
     item.selected = !state.cursor.is_empty() && item.id == state.cursor;
     item.status_text = engine.artifact_status(&item.id).into();
     item.status_tone = engine.artifact_status_tone(&item.id).name().into();
+    if matches!(item.kind.as_str(), "audio" | "video") && !item.action.is_empty() {
+        item.player_key = media::key(engine, artifact).unwrap_or_default().into();
+    }
     if item.kind == "audio" && !item.action.is_empty() {
         media_fields(&mut item);
     }
@@ -504,6 +518,11 @@ pub fn bind(window: &AppWindow) {
     bridge.on_discard(|id| {
         if let Some(app) = crate::app() {
             discard(&app, &id);
+        }
+    });
+    bridge.on_expand_media(|id, key| {
+        if let Some(app) = crate::app() {
+            media::expand(&app, &id, &key);
         }
     });
     bridge.on_open(|id| {

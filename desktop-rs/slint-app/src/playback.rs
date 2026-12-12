@@ -18,6 +18,8 @@ use slint::{ComponentHandle, SharedString};
 use crate::platform::{self, mpv};
 use crate::{AppWindow, PlaybackBridge};
 
+mod card;
+pub(crate) use card::{audio_state, controls_card, quick_ended, reconcile_card, show_card};
 mod checkpoints;
 mod controls;
 mod seek;
@@ -43,7 +45,7 @@ pub enum Kind {
 #[derive(Clone)]
 pub struct Request {
     /// The item's stable key (Publications: `media:<asset_id>` or
-    /// `artifact:<id>`); `active_key` gives it back.
+    /// `artifact:<id>`, cards use the owner and revision digest).
     pub key: String,
     /// The chat it was published in, as the engine knows it (a peer
     /// Host's is prefixed): its media comes from that chat's Host with that
@@ -67,6 +69,7 @@ const LONG_STEP: f64 = 30.0;
 const JUMP: f64 = 10.0;
 
 struct Playing {
+    card: Option<card::Card>,
     artifact: String,
     session: String,
     kind: Kind,
@@ -167,6 +170,10 @@ pub fn shutdown() {
 
 /// Opens `request` in the player, ending whatever played before.
 pub fn open(app: &crate::App, request: Request) {
+    open_item(app, request, None);
+}
+
+fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
     close();
     let Some(window) = crate::window() else { return };
     let generation = GENERATION.with(|g| {
@@ -196,7 +203,9 @@ pub fn open(app: &crate::App, request: Request) {
     // Only the Host's own media plays.
     let path = request.path.trim().to_owned();
     let on_host = path.starts_with('/') && !path.starts_with("//");
+    let quick = card.as_ref().is_some_and(|c| c.surface == card::Surface::Quick);
     let mut playing = Playing {
+        card,
         artifact: request.key.clone(),
         session: request.session.clone(),
         kind: request.kind,
@@ -214,8 +223,8 @@ pub fn open(app: &crate::App, request: Request) {
         was_fullscreen: window.window().is_fullscreen(),
     };
     let endpoint = client::select(app, &request.session);
-    let primary = endpoint.is_some() && endpoint == app.engine.borrow().endpoint();
-    let missing = mpv::unavailable();
+    let primary = endpoint.is_some() && !clarp_core::all_hosts::is_peer_session(&request.session);
+    let missing = if quick && primary { None } else { mpv::unavailable() };
     match (request.kind, missing) {
         _ if !on_host => bridge.set_message(
             if request.kind == Kind::Video {
@@ -227,7 +236,9 @@ pub fn open(app: &crate::App, request: Request) {
             }
             .into(),
         ),
-        (Kind::Audio, Some(_)) if primary => start_audio_fallback(&mut playing, request.autoplay),
+        (Kind::Audio, ref unavailable) if primary && (quick || unavailable.is_some()) => {
+            start_audio_fallback(&mut playing, request.autoplay);
+        }
         (_, Some(why)) => bridge.set_message(why.into()),
         (_, None) => {
             if let Some((base, token)) = endpoint {
@@ -271,6 +282,14 @@ fn start_audio_fallback(playing: &mut Playing, autoplay: bool) {
     if autoplay {
         platform::audio::with(|audio| audio.toggle_media(&playing.artifact, &playing.path));
     }
+    if playing.card.as_ref().is_some_and(|c| c.surface == card::Surface::Quick) {
+        playing.ticker = Some(slint::Timer::default());
+    } else {
+        start_ticker(playing);
+    }
+}
+
+fn start_ticker(playing: &mut Playing) {
     let ticker = slint::Timer::default();
     ticker.start(slint::TimerMode::Repeated, Duration::from_millis(200), follow_audio);
     playing.ticker = Some(ticker);
@@ -285,9 +304,13 @@ pub fn close() {
     if playing.ticker.is_some() {
         platform::audio::with(|audio| audio.stop_media(&playing.artifact));
     }
+    if playing.kind == Kind::Audio && playing.card.is_some() && playing.video.is_some() {
+        card::refresh_audio();
+    }
     drop(playing.video);
     if let Some(window) = crate::window() {
         let bridge = window.global::<PlaybackBridge>();
+        window.global::<crate::ArtifactBridge>().set_player_audio(SharedString::new());
         if bridge.get_fullscreen() && !playing.was_fullscreen {
             window.window().set_fullscreen(false);
         }
@@ -345,6 +368,10 @@ pub fn key_pressed(key: &str, shift: bool) -> bool {
 /// Play or pause.
 pub fn toggle() {
     if controls::toggle_during_drag() { return; }
+    if let Some(app) = crate::app() && !reconcile_card(&app) {
+        crate::artifacts_view::unavailable(&app);
+        return;
+    }
     let Some((rodio, artifact, path)) = NOW.with(|now| now.borrow().as_ref().map(|p| (p.ticker.is_some(), p.artifact.clone(), p.path.clone()))) else { return };
     match rodio {
         false => {
@@ -504,6 +531,13 @@ fn take_state(generation: u64, mut state: mpv::State) {
         let mut now = now.borrow_mut();
         let playing = now.as_mut().filter(|p| p.generation == generation)?;
         let was_paused = playing.state.paused;
+        if playing.kind == Kind::Audio && playing.card.is_some()
+            && (was_paused != state.paused || playing.state.loaded != state.loaded
+                || playing.state.buffering != state.buffering || playing.state.ended != state.ended
+                || playing.state.failed != state.failed)
+        {
+            card::refresh_audio();
+        }
         let settled = seek::update(playing, &mut state);
         playing.state = state.clone();
         waveform::on_state(playing);

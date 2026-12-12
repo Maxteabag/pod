@@ -40,11 +40,12 @@ cp slint-app/docs/screens/markdown-paper.png "$scratch/photo.png"
 mkdir -p "$scratch/home" && mkdir -m 700 "$scratch/run"
 # The video is long enough for a five-second seek without hitting EOF.
 # A separate audio clip gives us time to observe playback and pause it.
+if [ "$name" = card-playback ]; then export CLARP_TEST_CARD_PLAYBACK=1 CLARP_TEST_SILENT_CLIP_MS=10000 CLARP_HEADLESS_SIZE=1280x1100; fi
 if [ "$name" = playback-fallback ]; then export CLARP_NO_LIBMPV=1 CLARP_TEST_SILENT_CLIP_MS=10000; fi
-if [[ "$name" == playback || "$name" == playback-audio || "$name" == playback-fallback || "$name" == playback-timings || "$name" == playback-floating ]]; then
+if [[ "$name" == playback || "$name" == playback-audio || "$name" == playback-fallback || "$name" == playback-timings || "$name" == playback-floating || "$name" == card-playback ]]; then
     ffmpeg -loglevel error -y -f lavfi -i sine=frequency=660:sample_rate=48000 -t 6 "$scratch/audio.mp3" || exit 1
     export CLARP_TEST_AUDIO="$scratch/audio.mp3"
-    if [[ "$name" == playback || "$name" == playback-timings || "$name" == playback-floating ]]; then
+    if [[ "$name" == playback || "$name" == playback-timings || "$name" == playback-floating || "$name" == card-playback ]]; then
         ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=320x240:rate=25 -f lavfi -i sine=frequency=440:sample_rate=48000 \
             -t 12 -c:v libx264 -profile:v high -pix_fmt yuv420p -c:a aac -b:a 96k -movflags +faststart "$scratch/clip.mp4" || exit 1
         export CLARP_TEST_VIDEO="$scratch/clip.mp4"
@@ -134,7 +135,7 @@ if [ ! -s "$scratch/port" ]; then
     exit 1
 fi
 # all-hosts: a second paired Host, read beside the first.
-if [ "$name" = all-hosts ]; then
+if [[ "$name" == all-hosts || "$name" == card-playback ]]; then
     /usr/bin/python3 tests/fake_host.py --port-file "$scratch/peer-port" --log "$scratch/peer.log" --peer &
     third_party=$!
     for _ in $(seq 50); do [ -s "$scratch/peer-port" ] && break; sleep 0.1; done

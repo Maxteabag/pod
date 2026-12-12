@@ -1,3 +1,4 @@
+import { IconButton } from "kit/buttons.slint";
 import { Palette, ChatLook, ChatText } from "theme.slint";
 import {
     ArtifactOption, CardHint, FormChartMark, FormChartTick, FormChartDot, FormChartKey,
@@ -103,6 +104,19 @@ export component ArtifactCard inherits Rectangle {
                     color: root.artifact.badge-failed ? Palette.danger : Palette.muted;
                     font-size: ChatText.note;
                 }
+            }
+            if root.artifact.player-key != "": IconButton {
+                enabled: !root.measuring;
+                size: 28px * ChatText.scale;
+                icon-size: 18px * ChatText.scale;
+                icon: @image-url("icons/float-player.svg");
+                tint: root.tint;
+                align-tip-end: true;
+                accessible-id: root.measuring ? "" : "card-player-" + root.artifact.id;
+                accessible-description: root.artifact.title;
+                // i18n: chat audio and video card button
+                tip: @tr("Open in floating player");
+                clicked => { ArtifactBridge.expand-media(root.artifact.id, root.artifact.player-key); }
             }
             if !root.measuring && root.artifact.kind != "decision" && root.artifact.kind != "question": trash-btn := Rectangle {
                 property <bool> bright: touch.has-hover || delete-area.has-hover || root.artifact.selected;

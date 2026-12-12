@@ -5,7 +5,7 @@ use std::cell::RefCell;
 
 use slint::{CloseRequestResponse, ComponentHandle};
 
-use super::{NOW, PlaybackBridge, client, current};
+use super::{NOW, PlaybackBridge, card, client, current};
 use crate::{AppWindow, FloatingPlayer, PublicationsBridge, publications_view};
 
 thread_local! {
@@ -14,6 +14,12 @@ thread_local! {
 
 fn window() -> Option<FloatingPlayer> {
     WINDOW.with(|slot| slot.borrow().as_ref().map(|w| w.clone_strong()))
+}
+
+pub(super) fn reveal() -> bool {
+    let Some(pip) = window() else { return false };
+    pip.window().set_minimized(false);
+    true
 }
 
 pub(super) fn close() {
@@ -109,6 +115,12 @@ fn create(main: &AppWindow, generation: u64) -> Result<FloatingPlayer, slint::Pl
 
 pub(super) fn toggle() -> bool {
     if window().is_some() {
+        if NOW.with_borrow(|now| {
+            now.as_ref().and_then(|p| p.card.as_ref()).is_some_and(|c| c.surface == card::Surface::Floating)
+        }) {
+            super::close();
+            return true;
+        }
         return restore();
     }
     let (Some(main), Some(app)) = (crate::window(), crate::app()) else {
@@ -163,7 +175,7 @@ pub(super) fn escape() -> bool {
     if pip.global::<PlaybackBridge>().get_fullscreen() {
         toggle_fullscreen()
     } else {
-        restore()
+        toggle()
     }
 }
 
@@ -176,13 +188,21 @@ pub fn check_route(app: &crate::App) {
 }
 
 pub fn restore_if_same(session: &str, key: &str, path: &str) -> bool {
-    window().is_some()
-        && NOW.with(|slot| {
-            slot.borrow()
-                .as_ref()
-                .is_some_and(|p| p.session == session && p.artifact == key && p.path == path)
+    let Some(app) = crate::app() else { return false };
+    let floating = window().is_some();
+    let same = NOW.with_borrow(|now| {
+        now.as_ref().is_some_and(|p| {
+            p.session == session && p.path == path && p.drag.is_none()
+                && if p.card.is_some() {
+                    card::valid(&app, p) && crate::artifacts_view::gallery_matches(
+                        &app.engine.borrow(), session, path, key, &p.artifact,
+                    )
+                } else {
+                    floating && p.artifact == key
+                }
         })
-        && restore()
+    });
+    same && restore()
 }
 
 fn restore() -> bool {
@@ -204,6 +224,7 @@ fn restore() -> bool {
     if !current(generation) || !publications_view::is_open(&app) {
         return false;
     }
+    card::promote(card::Surface::Gallery);
     main.global::<PublicationsBridge>().set_playing(true);
     close();
     main.window().set_minimized(false);
