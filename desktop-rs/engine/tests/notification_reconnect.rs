@@ -602,6 +602,53 @@ fn a_retired_owners_read_only_covers_its_own_popup() {
 }
 
 #[test]
+fn keyboard_attention_waits_for_the_new_owners_question() {
+    let host = Host::start_with("attention-owner", &["--chat-read-cursor"]);
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.engine.select("rachel");
+    let item = json!({
+        "id":"old","decision_id":"old","session":"mike","agent_id":"a2",
+        "kind":"decision","title":"Continue?","revision":1
+    });
+    host.control("/__control/attention", json!({"items":[item]}));
+    d.until("pending for original owner", |e| {
+        e.pending_attention_sessions().any(|s| s == "mike")
+    });
+    assert_eq!(d.engine.next_attention_session(), "mike");
+    host.control("/__control/agent", json!({"session":"mike","set":{
+        "agent_id":"replacement","latest_state":"done","chat_cursor":{"latest":1,"read_through":1}
+    }}));
+    d.until("replacement on the roster", |e| {
+        e.roster()
+            .find("mike")
+            .is_some_and(|r| r.agent_id == "replacement")
+    });
+    assert!(
+        d.engine
+            .attention_items()
+            .iter()
+            .any(|i| i["decision_id"] == "old")
+    );
+    assert!(!d.engine.pending_attention_sessions().any(|s| s == "mike"));
+    assert!(!d.engine.attention_queue().iter().any(|s| s == "mike"));
+    assert_ne!(d.engine.next_attention_session(), "mike");
+    for (id, owner) in [("current", "replacement"), ("legacy", "")] {
+        let mut next = item.clone();
+        next["id"] = json!(id);
+        next["decision_id"] = json!(id);
+        next["agent_id"] = json!(owner);
+        host.control("/__control/attention", json!({"items":[next]}));
+        d.until("new attention list", |e| {
+            e.attention_items().iter().any(|i| i["decision_id"] == id)
+        });
+        assert!(d.engine.pending_attention_sessions().any(|s| s == "mike"));
+        assert_eq!(d.engine.next_attention_session(), "mike");
+    }
+    assert!(host.requests("POST", "/chat-read").is_empty());
+}
+
+#[test]
 fn replay_history_is_migrated_once_and_never_rewritten_by_a_cursor_burst() {
     use clarp_core::transcript_cache::TranscriptCache;
     for prior in [0, 20_000] {

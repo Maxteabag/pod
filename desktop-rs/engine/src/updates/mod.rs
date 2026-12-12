@@ -356,26 +356,44 @@ impl Engine {
         self.api.take_traffic()
     }
 
+    /// The Updates list and roster refresh independently. A stale question
+    /// cannot light up a replacement chat or direct Ctrl+J there.
+    pub fn pending_attention_sessions(&self) -> impl Iterator<Item = &str> {
+        let roster = self.roster();
+        self.attention_items().iter().filter_map(move |item| {
+            let session = item.get("session")?.as_str()?;
+            let agent = roster.find(session)?;
+            if let Some(owner) = item.get("agent_id").filter(|id| !id.is_null()) {
+                let owner = owner.as_str()?;
+                // Peer sessions and roster ids are qualified. The item's
+                // agent_id is still the raw id from that Host.
+                let matches = match clarp_core::all_hosts::split(session) {
+                    Some((host, _)) => {
+                        clarp_core::all_hosts::split(&agent.agent_id) == Some((host, owner))
+                    }
+                    None => agent.agent_id == owner,
+                };
+                if !owner.is_empty() && !matches {
+                    return None;
+                }
+            }
+            Some(session)
+        })
+    }
+
     /// The next chat that wants the user after the selected one: unread,
     /// waiting, or holding a pending attention item. Empty when none.
     pub fn next_attention_session(&self) -> String {
-        let pending: Vec<String> = self
-            .attention_items()
-            .iter()
-            .filter_map(|item| item.get("session").and_then(Value::as_str))
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect();
-        self.roster().next_attention_session(&self.selected, &pending).unwrap_or_default()
+        self.attention_queue()
+            .into_iter()
+            .next()
+            .unwrap_or_default()
     }
 
     /// The agents Ctrl+J will visit, in order (the explorer numbers them).
     pub fn attention_queue(&self) -> Vec<String> {
         let pending: Vec<String> = self
-            .attention_items()
-            .iter()
-            .filter_map(|item| item.get("session").and_then(Value::as_str))
-            .filter(|s| !s.is_empty())
+            .pending_attention_sessions()
             .map(str::to_owned)
             .collect();
         self.roster().attention_queue(&self.selected, &pending)
