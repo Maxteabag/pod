@@ -516,6 +516,10 @@ fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
         .unwrap();
     assert_eq!(first_row["conversation_id"], made["conversation_id"]);
     assert_eq!(first_row["branch_from"], from);
+    let one = host.get(&format!("/agents/{child}"));
+    assert_eq!(one["branch_from"], from);
+    assert!(one["branch_from"].get("request_id").is_none());
+    assert!(first_row["branch_from"].get("request_id").is_none());
     assert_eq!(host.turns(parent), source);
     let mut conflict = request.clone();
     conflict["message_id"] = first[0]["id"].clone();
