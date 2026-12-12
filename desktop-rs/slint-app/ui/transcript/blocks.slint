@@ -103,13 +103,20 @@ component ReaderMark inherits Rectangle {
     in property <int> probe;
     callback mounted();
     callback placed(length, length);
-    init => { root.mounted(); }
-    changed request => { root.mounted(); }
-    changed probe => {
-        if (root.request == root.probe) {
-            root.placed(root.absolute-position.y, root.height);
+    // A table row can be mounted before its wrapped cells finish sizing.
+    // Track geometry only until the current jump has reached the viewport.
+    property <bool> seeking: root.request != 0 && root.request == root.probe;
+    property <length> mark-top: root.seeking ? root.absolute-position.y : 0px;
+    function reveal() {
+        if (root.seeking && root.height > 0px) {
+            root.placed(root.mark-top, root.height);
         }
     }
+    init => { root.mounted(); }
+    changed request => { if (root.request != 0) { root.mounted(); } }
+    changed probe => { root.reveal(); }
+    changed mark-top => { root.reveal(); }
+    changed height => { root.reveal(); }
     x: 2px;
     width: 3px;
     background: Palette.accent;

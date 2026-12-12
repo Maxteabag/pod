@@ -691,12 +691,13 @@ export component ArtifactSidePanel inherits Rectangle {
                     }
                     report-body := ListView {
                         property <int> jump: ArtifactPanelBridge.reader-jump;
-                        // Request the selected marker's position once, after
-                        // ListView has mounted and placed the requested block.
-                        // Subsequent manual scrolling must not pin the reader.
+                        // Mount the block first. Keep accepting placement
+                        // changes until the line is actually on screen, then
+                        // stop observing it so the reader can scroll away.
                         property <int> requested;
                         property <int> mounted;
                         property <int> probe;
+                        property <int> revealed;
                         changed mounted => { self.probe = self.mounted; }
                         changed jump => {
                             if (root.active-body && self.visible && ArtifactPanelBridge.reader-target >= 0) {
@@ -717,7 +718,8 @@ export component ArtifactSidePanel inherits Rectangle {
                                 block: block;
                                 reader-line: block-index == ArtifactPanelBridge.reader-target ? ArtifactPanelBridge.reader-line : -1;
                                 reader-lines: ArtifactPanelBridge.reader-lines;
-                                reader-request: report-body.requested;
+                                reader-request: report-body.revealed != report-body.jump
+                                    && report-body.requested == report-body.jump ? report-body.requested : 0;
                                 reader-probe: report-body.probe;
                                 reader-mounted(line) => {
                                     if (root.active-body && report-body.visible && line >= 0 && line == self.reader-line && report-body.requested == report-body.jump) {
@@ -725,11 +727,15 @@ export component ArtifactSidePanel inherits Rectangle {
                                     }
                                 }
                                 reader-placed(line, top, h) => {
-                                    if (root.active-body && report-body.visible && line >= 0 && line == self.reader-line && report-body.probe == report-body.jump && h > 0px) {
+                                    if (root.active-body && report-body.visible && line >= 0 && line == self.reader-line
+                                        && report-body.probe == report-body.jump && report-body.revealed != report-body.jump
+                                        && h > 0px && report-body.visible-height > 0px) {
                                         let y = top - report-body.absolute-position.y;
-                                        if (y < 0px || y + h > report-body.visible-height) {
-                                            let room = Math.max(0px, report-body.visible-height - h);
+                                        let room = Math.max(0px, report-body.visible-height - h);
+                                        if (y < -0.5px || y > room + 0.5px) {
                                             root.scroll-report(y - room / 2);
+                                        } else {
+                                            report-body.revealed = report-body.jump;
                                         }
                                     }
                                 }
