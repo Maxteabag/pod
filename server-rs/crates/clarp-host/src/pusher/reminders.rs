@@ -50,12 +50,18 @@ impl Reminder {
         }
     }
 
-    pub(crate) fn first_clear(
+    pub(crate) fn clears(
+        directory: &crate::fleet::Directory,
         read: &super::Read,
         now: i64,
-        recipient: &clarp_kernel::devices::PushRow,
-    ) -> Self {
-        Self::clear_after(read, now, Duration::ZERO, retry::Ticket::new(recipient, 0))
+    ) -> Vec<Self> {
+        directory
+            .push
+            .alert_routes()
+            .filter(|row| row.platform == "ios" || row.provider == "fcm")
+            .filter(|row| directory.can_receive(&row.principal))
+            .map(|row| Self::clear_after(read, now, Duration::ZERO, retry::Ticket::new(row, 0)))
+            .collect()
     }
 
     pub(super) fn clear_after(
@@ -90,13 +96,16 @@ impl Reminder {
     fn current(self, works: &Works, order: Order) -> Option<Dispatch> {
         let now = works.clock.now_ms();
         let directory = works.fleet.directory();
-        let member = directory.by_id(&self.agent_id)?;
         if let Some(read) = self.clear {
-            if read.agent_id != self.agent_id || member.record.session != read.session {
+            // An accepted receipt still belongs to its original agent
+            // after deletion. Never resolve this clear by session alone.
+            let (_, original_session) = directory.shown_as(&self.agent_id)?;
+            if read.agent_id != self.agent_id || original_session != read.session {
                 return None;
             }
             return Some(Dispatch::Again(Job::Read(read), self.target?));
         }
+        let member = directory.by_id(&self.agent_id)?;
         let view = member.agent.view();
         let artifact = view.books.artifacts.of_decision(&self.decision_id)?;
         let decision = artifact.decision.as_ref()?;
@@ -125,6 +134,20 @@ impl Reminder {
 }
 
 impl Pusher {
+    /// Keep the original recipients before acknowledging a withdrawal or
+    /// answer. A blocked delivery must not strand the old question banner.
+    pub(crate) async fn close_decision(&self, app: &App, read: super::Read) {
+        let pending = Reminder::clears(&app.fleet.directory(), &read, app.clock.now_ms());
+        if !pending.is_empty()
+            && let Err(why) = app.fleet.defer_deliveries(pending, read.order).await
+        {
+            app.fleet.unkept("push-clear", &why.0);
+            self.read(read);
+            return;
+        }
+        self.observe_read(read);
+    }
+
     /// Save each still-unattempted target before acknowledging the question.
     /// A blocked first phone must not make a later phone or question vanish
     /// on restart. No provider call is made on the request's thread.

@@ -250,14 +250,14 @@ pub(super) fn approval_options(yes: &str, no: &str) -> Vec<Value> {
 
 /// A request ended (answered, dismissed, withdrawn): its notification is taken down on every
 /// phone, wherever it was answered.
-pub(super) fn push_ended(app: &App, member: &crate::fleet::Member, decision_id: &str) {
-    app.pusher.read(crate::pusher::Read {
+async fn push_ended(app: &App, member: &crate::fleet::Member, decision_id: &str) {
+    app.pusher.close_decision(app, crate::pusher::Read {
         order: Default::default(),
         session: member.record.session.clone(),
         agent_id: member.record.agent_id.clone(),
         decision_id: decision_id.to_string(),
         ..Default::default()
-    });
+    }).await;
 }
 
 /// `POST /decisions/<id>/resolve`, `/dismiss` and `/withdraw`.
@@ -478,7 +478,7 @@ pub(crate) async fn decide(
     let can_undo = matches!(&want, Want::Resolve { hold_ms, .. } if *hold_ms > 0);
     let done = ask_agent(member, want).await?;
     if done.changed {
-        push_ended(app, member, &decision_id);
+        push_ended(app, member, &decision_id).await;
         if !can_undo {
             app.fleet
                 .keep_said(DECISION_OWNER, decision_id.clone(), None)

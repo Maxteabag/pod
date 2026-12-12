@@ -140,14 +140,9 @@ impl Fleet {
         read: &Read,
         writes: &mut Vec<clarp_ports::kv::Write>,
     ) -> Result<Vec<(String, Reminder)>, Unavailable> {
-        let directory = self.directory.borrow();
-        let now = self.now_ms();
-        directory
-            .push
-            .alert_routes()
-            .filter(|row| row.platform == "ios" || row.provider == "fcm")
-            .filter(|row| directory.can_receive(&row.principal))
-            .map(|row| save(writes, Reminder::first_clear(read, now, row)))
+        Reminder::clears(&self.directory.borrow(), read, self.now_ms())
+            .into_iter()
+            .map(|item| save(writes, item))
             .collect()
     }
 

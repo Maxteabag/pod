@@ -554,7 +554,11 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         let mut retry_after = None;
         let mut grant_binding = None;
         let delivery = if row.provider == "fcm" {
-            let mut context = serde_json::json!({"agent_id":agent_id});
+            let original_agent = match job {
+                Job::Read(read) if !read.agent_id.is_empty() => read.agent_id.as_str(),
+                _ => agent_id,
+            };
+            let mut context = serde_json::json!({"agent_id":original_agent});
             if let Job::Turn(told, _) = job {
                 context["badge"] = serde_json::json!(told.badge);
                 context["unread"] = serde_json::json!(told.unread);
@@ -593,7 +597,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             };
             // A renewed grant no longer vouches for our local token.
             let mut route = if row.grant_only {
-                Routes::new("relay", true, false, false)
+                routes().grant_only()
             } else {
                 routes()
             };

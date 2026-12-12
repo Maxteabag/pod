@@ -385,11 +385,19 @@ impl PushBook {
                 let same_install = install.is_some()
                     && row.platform == platform && row.provider == provider
                     && grant_installation(&row.push_grant) == install;
-                other && mine && (spelling || older || same_install)
+                // A token-only registration cannot prove a different
+                // installation. Do not keep probing an earlier rejected
+                // grant for this pairing in the other APNs environment.
+                let replaces_grant = row.grant_only && install.is_none()
+                    && row.platform == platform && row.provider == provider;
+                other && mine && (spelling || older || same_install || replaces_grant)
             };
             if retired {
                 row.disabled_at = Some(now);
-                row.grant_only = false;
+                if row.grant_only {
+                    row.push_grant.clear();
+                    row.grant_only = false;
+                }
             }
         }
         let base_url = device_base_url(given.base_url);
