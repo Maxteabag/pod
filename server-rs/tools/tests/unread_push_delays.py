@@ -183,3 +183,223 @@ def queued_decisions(binary, root, owner, relay, baseline):
         if not baseline:
             check((recovered, unknown_attempts), (3, 1), "recover unsent work only")
         relay.check_unique()
+
+
+def archive_recovery(binary, root, owner, relay):
+    """Force both due claims to meet a cold archived actor on exactly the same tick."""
+    from unread_push_loopback import launch
+    from collections import Counter
+    with launch(binary, root, owner, relay) as host:
+        desk, phone, tablet = [Client(host.port, host.pair(n)) for n in ("Desktop", "Phone", "Tablet")]
+        devices = []
+        for index, client in enumerate((phone, tablet), 1):
+            token = str(index) * 64
+            devices.append(grant(relay, token, index))
+            client.register(token, devices[-1])
+        require(presence(desk, 1, True), "desk for simultaneous claims")
+        cards = {}
+        for index in range(8):
+            session = host.request("/agents", {"name": f"Elm {index}", "backend": "scripted"})["session"]
+            card = ask(host, session, f"cold-{index}")
+            wait_for_timer(root, relay, card, escalated=True)
+            host.request("/agent-archive", {"session": session, "archived": True})
+            cards[card] = session
+    # This test changes only the due time of committed records in the
+    # stopped disposable Host. --reminders measures the real desk interval.
+    with contextlib.closing(sqlite3.connect(root / "data" / "fleet.db")) as db:
+        records = db.execute("SELECT key,value FROM kv WHERE tbl='push-reminder'").fetchall()
+        check(len(records), len(cards)*len(devices), "recipient list committed before restart")
+        for key, value in records:
+            record = json.loads(value)
+            require(record["decision_id"] in cards, "unexpected reminder")
+            record["due_ms"] = 1
+            db.execute("UPDATE kv SET value=? WHERE tbl='push-reminder' AND key=?",
+                       (json.dumps(record).encode(), key))
+        db.commit()
+    with launch(binary, root, owner, relay) as host:
+        # Wait for claims, then use a fresh decision behind them as the FIFO
+        # barrier. Do not access any of the archived chats before delivery.
+        deadline = time.monotonic() + 40
+        with contextlib.closing(sqlite3.connect((root / "data" / "fleet.db").as_uri() + "?mode=ro", uri=True)) as db:
+            while db.execute("SELECT count(*) FROM kv WHERE tbl='push-reminder'").fetchone()[0]:
+                require(time.monotonic() < deadline, "archived claims still pending")
+                time.sleep(.04)
+        marker = host.request("/agents", {"name": "Marker", "backend": "scripted"})["session"]
+        barrier = ask(host, marker, "after-claims")
+        for target in devices:
+            expected_alert(relay, target, barrier, 30)
+        expected = Counter((phone, card) for phone in devices for card in cards)
+        actual = Counter((phone, item["payload"].get("decision_id")) for phone, item in relay.accepted.events
+                         if item["pushType"] == "alert" and item["payload"].get("decision_id") in cards)
+        archived = sum(row.get("archived_at") is not None for row in host.request("/agents/snapshot")["agents"]
+                       if row["session"] in cards.values())
+        emit("archive-recovery", archived=archived, claims=expected.total(), delivered=actual.total(),
+             missing=(expected-actual).total(), extra=(actual-expected).total(), forced_due=True)
+        check(archived, len(cards), "archived state preserved")
+        require(expected == actual, "concurrent cold decision claims lost or duplicated")
+        relay.check_unique()
+
+
+def epoch_retries(binary, root, owner, relay):
+    """A clear through an old alert remains necessary after a new process's clear."""
+    from unread_push_loopback import launch
+    with launch(binary, root, owner, relay) as host:
+        keys = [host.pair(n) for n in ("Desktop", "Phone", "Tablet")]
+        desk, phone, tablet = [Client(host.port, key) for key in keys]
+        target = grant(relay, "a"*64, 1)
+        phone.register("a"*64, target)
+        session = host.request("/agents", {"backend": "scripted", "name": "June"})["session"]
+        with contextlib.closing(Stream(tablet)) as live:
+            previous = desk.notice(live, session, "old")
+            relay.accepted_for(target, "notification_id", previous["notification_id"])
+    with launch(binary, root, owner, relay) as host:
+        desk, phone, tablet = [Client(host.port, key) for key in keys]
+        relay.configure(target, "read", (429, 0, "push_rate_limited", None))
+        old = tablet.mark(session, agent_id=previous["agent_id"], if_latest=1)
+        check(old["order_epoch"], previous["order_epoch"], "old receipt")
+        refused = relay.requests.wait(lambda r: r[3] == 429 and r[2]["payload"].get("kind") == "read",
+                                      "old epoch refusal")
+        current = desk.mark(session)
+        require(current["order_epoch"] != old["order_epoch"], "expected distinct epochs")
+        relay.accepted_read(target, current)
+        # A second accepted retry in a separate chat is the time barrier.
+        other = host.request("/agents", {"backend": "scripted", "name": "April"})["session"]
+        relay.configure(target, "reply", (429, 0, "push_rate_limited", None))
+        with contextlib.closing(Stream(phone)) as live:
+            marker = desk.notice(live, other, "barrier")
+            relay.accepted_for(target, "notification_id", marker["notification_id"])
+        hits = [r for r in relay.requests.events if r[2]["payload"].get("kind") == "read"
+                and r[2]["payload"].get("session") == session]
+        old_hits = [r for r in hits if r[2]["payload"]["order_epoch"] == old["order_epoch"]]
+        keys = {r[2]["collapseId"] for r in hits}
+        emit("epoch-retry", attempted=len(hits), prior_accepted=sum(r[3] == 200 for r in old_hits),
+             collapse_ids=len(keys))
+        check(len(old_hits), 2, "old epoch read still owed")
+        check(len(keys), 2, "unrelated clear cannot replace prior epoch")
+        check(len(hits), 3, "no duplicate accepted clears")
+        require(old_hits[-1][0] - refused[0] >= 1.95, "shortened old epoch retry")
+        relay.accepted_read(target, old)
+        # In one process a newer clear covers both. No retry of its predecessor.
+        relay.configure(target, "read", (429, 0, "push_rate_limited", None))
+        start = len(relay.requests.events)
+        prior = tablet.mark(session)
+        relay.requests.wait(lambda r: r[3] == 429, "same epoch refusal", start)
+        newer = tablet.mark(session)
+        relay.accepted_read(target, newer)
+        relay.configure(target, "reply", (429, 0, "push_rate_limited", None))
+        with contextlib.closing(Stream(phone)) as live:
+            marker = desk.notice(live, other, "second-barrier")
+            relay.accepted_for(target, "notification_id", marker["notification_id"])
+        check(sum(r[2]["payload"].get("read_through_seq") == prior["read_through_seq"]
+                  for r in relay.requests.events[start:]), 1, "covered retry not suppressed")
+        emit("same-epoch", covered_retry=1, final_position=newer["chat_cursor"])
+        relay.check_unique()
+
+
+def store_recovery(binary, root, owner, relay):
+    """Inject a pre-delete failure for one reminder, without restarting the process."""
+    from unread_push_loopback import launch
+    with launch(binary, root, owner, relay) as host:
+        phone = Client(host.port, host.pair("Phone"))
+        desk = Client(host.port, host.pair("Desktop"))
+        token = grant(relay, "a"*64, 1)
+        phone.register("a"*64, token)
+        session = host.request("/agents", {"backend": "scripted", "name": "Summer"})["session"]
+        other = host.request("/agents", {"backend": "scripted", "name": "Winter"})["session"]
+        with contextlib.closing(sqlite3.connect(root / "data" / "fleet.db")) as db:
+            # Fail all three cold claims and wait for their specific errors.
+            # The hook never touches a database outside the disposable home.
+            db.execute("""CREATE TRIGGER lab_claim BEFORE DELETE ON kv WHEN OLD.tbl = 'push-reminder'
+                BEGIN SELECT RAISE(ABORT, 'lab temporary failure'); END""")
+            db.commit()
+            try:
+                retry = ask(host, other, "retry")
+                read = ask(host, session, "read")
+                closed = ask(host, other, "withdraw")
+                # A regular read of a separate chat can pass the blocked
+                # claims. It has no outstanding reminders in the test.
+                barrier = host.request("/agents", {"backend": "scripted", "name": "Barrier"})["session"]
+                relay.accepted_read(token, desk.mark(barrier))
+                require(b"lab temporary failure" in (root / "host.log").read_bytes(), "failed delete not observed")
+                check(db.execute("SELECT count(*) FROM kv WHERE tbl='push-reminder'").fetchone()[0],
+                      3, "fault retained every claim")
+                require(not any(r[2]["payload"].get("decision_id") for r in relay.requests.events),
+                        "send before local claim")
+            finally:
+                db.execute("DROP TRIGGER lab_claim")
+                db.commit()
+            desk.mark(session)
+            withdraw(host, other, closed)
+            marker = ask(host, barrier, "barrier")
+            expected_alert(relay, token, marker, 20)
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                if not db.execute("SELECT count(*) FROM kv WHERE tbl='push-reminder'").fetchone()[0]:
+                    break
+                time.sleep(.05)
+            relay.accepted_read(token, desk.mark(barrier))
+            calls = [row[2]["payload"].get("decision_id") for row in relay.requests.events
+                     if row[2]["pushType"] == "alert"]
+            emit("local-claim", recovered=calls.count(retry), read=calls.count(read),
+                 withdrawn=calls.count(closed), restart=False)
+            check((calls.count(retry), calls.count(read), calls.count(closed)), (1, 0, 0),
+                  "recheck the same durable key and respect cancellation")
+            check(db.execute("SELECT count(*) FROM kv WHERE tbl='push-reminder'").fetchone()[0],
+                  0, "no orphan timers")
+            relay.check_unique()
+
+
+def helper_snooze(binary, root, owner, relay):
+    """Test snooze both before publication and between publication and dispatch."""
+    from unread_push_loopback import launch
+    with launch(binary, root, owner, relay) as host, contextlib.closing(Stream(host)) as stream:
+        phone = Client(host.port, host.pair("Phone"))
+        token = grant(relay, "a"*64, 1)
+        phone.register("a"*64, token)
+        host.request("/notification-settings", {"events": {"helper_report": True}})
+        maker = host.request("/agents", {"backend": "scripted", "name": "Maker"})["session"]
+        other = host.request("/agents", {"backend": "scripted", "name": "Barrier"})["session"]
+
+        def report(index):
+            helper = host.request("/agents", {"name": f"Child {index}", "backend": "scripted",
+                                  "parent": maker, "role": "helper"})["session"]
+            host.request("/send", {"session": maker, "sender": helper, "origin": "agent",
+                                   "text": "Report", "client_msg_id": f"helper-{index}"})
+            check(host.request("/agent-helper-state?session=" + helper)["helper_state"], "reported", "report state")
+            return helper
+
+        def snooze():
+            host.request("/agent-snooze", {"session": maker, "snoozed_until": int(time.time()*1000)+60000})
+
+        enabled = report(1)
+        announced = stream.wait(lambda e: e.get("helper_session") == enabled and e.get("event") == "helper_report",
+                                "opted-in report")
+        require(not announced["unread"] and not announced["badge"], "helper marks")
+        relay.accepted_for(token, "notification_id", announced["notification_id"])
+        hold = threading.Event()
+        relay.configure(token, "reply", (200, 200, "", hold))
+        try:
+            first = host.notice(stream, other, "hold")
+            relay.requests.wait(lambda r: r[2]["payload"].get("notification_id") == first["notification_id"],
+                                "held unrelated alert")
+            started = report(2)
+            stream.wait(lambda e: e.get("helper_session") == started and e.get("event") == "helper_report",
+                        "already queued helper")
+            snooze()
+            muted = report(3)
+        finally:
+            hold.set()
+        receipt = host.mark(other)
+        relay.accepted_read(token, receipt)
+        stream.wait(lambda e: e.get("type") == "chat-read" and e.get("read_through_seq") == receipt["read_through_seq"],
+                    "stream flush")
+        alerts = [r[2]["payload"].get("helper_session") for r in relay.requests.events
+                  if r[2]["payload"].get("event") == "helper_report"]
+        muted_events = sum(e.get("helper_session") == muted and e.get("event") == "helper_report"
+                           for e in stream.events)
+        row = phone.row(maker)
+        emit("helper-snooze", enabled=alerts.count(enabled), after_admission=alerts.count(started),
+             muted_alerts=alerts.count(muted), muted_events=muted_events, snoozed=bool(row.get("snoozed_until")))
+        check(alerts, [enabled], "only opted-in, awake report")
+        check(muted_events, 0, "snoozed SSE")
+        require(row.get("snoozed_until") and not row.get("chat_cursor"), "report woke or badged parent")

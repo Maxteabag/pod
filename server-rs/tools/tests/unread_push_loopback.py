@@ -266,6 +266,8 @@ echo '{"type":"result","subtype":"success","is_error":false,"session_id":"stand-
            "--listen", "127.0.0.1:0", "--launcher", "direct", "--accounts", "none",
            "--shim", shim, "--push-relay", f"http://127.0.0.1:{relay.server_port}",
            "--network-down-file", root / "absent", "--no-lane-pressure"]
+    if (root / "static").is_dir():
+        cmd.extend(["--static", root / "static"])
     if hasattr(relay, "fcm"):
         relay.fcm.prepare(root, cmd, env)
     log = root / "host.log"
@@ -629,6 +631,8 @@ def run_delivery(host, relay, keys, state):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    parser.add_argument("--race", choices=("archive", "claims", "epochs", "helpers", "handoff", "portrait"),
+                        help="Run one isolated dispatch regression")
     parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--multi-host", action="store_true", help="Pair one simulated phone to two Hosts")
     parser.add_argument("--queue-restart", action="store_true", help="Restart behind a held decision push")
@@ -646,7 +650,9 @@ def main():
     require(os.statvfs("/").f_flag & os.ST_RDONLY, "fixture root must be read-only")
     if args.multi_host:
         require(not (args.fcm or args.queue_restart or args.baseline), "isolated two-Host comparison only")
-    if args.multi_host or args.fcm or args.queue_restart:
+    if args.race:
+        require(not (args.multi_host or args.fcm or args.queue_restart or args.baseline), "one race only")
+    if args.multi_host or args.fcm or args.queue_restart or args.race:
         require(not (args.soak_until or args.desktop or args.rounds or args.reminders or args.provider_backoff),
                 "use one specialized fixture at a time")
     if args.soak_until is not None:
@@ -680,6 +686,12 @@ def run_once(args, binary):
         worker = threading.Thread(target=relay.serve_forever, daemon=True)
         worker.start()
         try:
+            if args.race:
+                from unread_push_delays import archive_recovery, epoch_retries, helper_snooze, store_recovery
+                from unread_push_fcm import portrait_budget, transport_handoff
+                races = {"archive": archive_recovery, "epochs": epoch_retries, "claims": store_recovery,
+                         "helpers": helper_snooze, "portrait": portrait_budget, "handoff": transport_handoff}
+                return races[args.race](binary, root, owner, relay)
             if args.queue_restart:
                 from unread_push_delays import queued_decisions
                 if args.fcm:

@@ -35,3 +35,14 @@ A successful process exits zero and prints one `finished` record. Each `complete
 - `--baseline` is a diagnostic for the Host before contract 246. It emits the observations even when that Host accepts a stale read, retains an obsolete grant or counts a muted reply. Its exit status describes the probe itself.
 
 This test observes the Host wire protocol and the simulated relay's acceptance. The Worker integration lab separately exercises its HTTP/2 encoder, signing, grants and provider responses. A provider acceptance cannot prove a phone displayed the alert. A read restored from the next roster can repair a dropped silent push.
+
+## Focused concurrency checks
+
+Pass one `--race` name per invocation. The `handoff` and `portrait` cases use the FCM fixture image described above. Every case uses new synthetic pairings and a fresh disposable database.
+
+- `--race archive` aligns the due times of 16 committed reminders after stopping the Host. Eight archived chats each have two waiting recipients. A later marker orders the check after all claims. Only this focused case advances the due times. The longer `--reminders` case verifies the real interval.
+- `--race claims` injects a transient SQLite delete failure on the reminder table. The read and withdrawn controls must remain silent after recovery. The outstanding question must reach its recipient once without a restart.
+- `--race epochs` refuses a silent clear through a reply from the previous process. A newer clear after restart cannot suppress its retry. The corresponding same-process control must suppress it.
+- `--race helpers` enables helper reports, queues one behind a delayed response, and snoozes its parent before a third report. Only the first report can reach the phone.
+- `--race handoff` holds the Apple path across the entire five-second lifetime of an urgent question. It then holds Android, rotates the address of a queued silent clear and reply, and adds an unrelated pairing.
+- `--race portrait` compares a short image route to an oversized optional image URL. The Apple and Android payloads must retain the same decision revision and full button labels.

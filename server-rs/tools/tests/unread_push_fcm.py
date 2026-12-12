@@ -274,3 +274,116 @@ def queued_decisions(binary, root, owner, relay, baseline):
                  apple_accepted=relay.check_unique())
             if not baseline:
                 check(ids.count(second), 1, "queued decision after Android restart")
+
+
+def transport_handoff(binary, root, owner, relay):
+    """Hold one provider while the other advances, then rotate a queued recipient."""
+    from unread_push_loopback import launch
+    with Fcm(relay) as fcm, launch(binary, root, owner, relay) as host, contextlib.closing(Stream(host)) as live:
+        desk, phone, android = [Client(host.port, host.pair(n)) for n in ("Desktop", "Phone", "Android")]
+        apple = grant(relay, "a"*64, 1)
+        phone.register("a"*64, apple)
+        token, fresh, stranger = ("android-fixture-device-" + str(n) for n in range(3))
+        fcm.register(android, token)
+        slow, urgent = [host.request("/agents", {"name": n, "backend": "scripted"})["session"]
+                        for n in ("Slow", "Urgent")]
+        held = threading.Event()
+        relay.configure(apple, "reply", (200, 200, "", held))
+        try:
+            notice = desk.notice(live, slow, "slow-apple")
+            relay.requests.wait(lambda r: r[2]["payload"].get("notification_id") == notice["notification_id"],
+                                "Apple response held")
+            expires = int(time.time()*1000) + 5000
+            card = host.request("/decisions", {"session": urgent, "question": "Choose?", "blocks_progress": True,
+                                "title": "Prompt", "urgency": "time_sensitive", "priority_reason": "Synthetic test",
+                                "expires_at": expires}, expected=(201,))["artifact"]["decision"]["decision_id"]
+            # Keep the Apple request unanswered through the question's
+            # entire lifetime, even if the Android response is immediate.
+            with fcm.calls.condition:
+                while (remaining := (expires + 100)/1000 - time.time()) > 0:
+                    fcm.calls.condition.wait(remaining)
+            before = list(fcm.calls.events)
+            alerts = [data for _, target, data, status in before if target == token and status == 200]
+            urgent_count = sum(data.get("decision_id") == card for data in alerts)
+            reply_count = sum(data.get("notification_id") == notice["notification_id"] for data in alerts)
+            emit("provider-independence", while_apple_blocked=True, android_priority=urgent_count,
+                 android_replies=reply_count, lifetime_ms=5000)
+        finally:
+            held.set()
+        relay.accepted_for(apple, "notification_id", notice["notification_id"])
+        fcm.wait(token, notice)
+        # Now block an Android response, admit a clear followed by a reply
+        # to the same chat, then rotate this pairing before the lane drains.
+        release = threading.Event()
+        fcm.configure(token, "reply", (0, release))
+        try:
+            waiting = desk.notice(live, slow, "paused-android")
+            fcm.wait(token, waiting, 0)
+            read = desk.mark(slow)
+            relay.accepted_read(apple, read)
+            later = desk.notice(live, slow, "after-read")
+            relay.accepted_for(apple, "notification_id", later["notification_id"])
+            # The Apple FIFO and the independent FCM conversation both
+            # cross a barrier before the registration changes.
+            other = host.request("/agents", {"name": "Other", "backend": "scripted"})["session"]
+            marker = desk.mark(other)
+            relay.accepted_read(apple, marker)
+            fcm.wait(token, marker)
+            fcm.register(android, fresh)
+            fcm.register(Client(host.port, host.pair("Stranger")), stranger)
+        finally:
+            release.set()
+        last = desk.notice(live, slow, "handoff-barrier")
+        fcm.wait(fresh, last)
+        fcm.wait(stranger, last)
+        relay.accepted_for(apple, "notification_id", last["notification_id"])
+        actions = [(address, data.get("kind")) for _, address, data, _ in fcm.calls.events
+                   if data.get("notification_id") == later["notification_id"] or
+                   (data.get("kind") == "read" and data.get("session") == slow
+                    and data.get("read_through_seq") == str(read["read_through_seq"]))]
+        emit("lane-rotation", new_address=sum(t == fresh for t, _ in actions),
+             wrong_pairing=sum(t != fresh for t, _ in actions), order=[kind for _, kind in actions])
+        check(actions, [(fresh, "read"), (fresh, "user-notification")], "only the rotated Android pairing")
+        check((urgent_count, reply_count), (1, 1), "Apple must not block Android")
+        require(not any(r[2]["payload"].get("decision_id") == card and r[2]["pushType"] == "alert"
+                        for r in relay.requests.events), "expired card pushed after release")
+        relay.check_unique()
+
+
+def portrait_budget(binary, root, owner, relay):
+    """Use an oversized optional portrait URL and compare both final wire formats."""
+    from unread_push_loopback import launch
+    from unread_push_delays import ask
+    pictures = root / "static" / "avatars"
+    pictures.mkdir(parents=True)
+    (pictures / "portrait.png").write_bytes(b"fixture thumbnail")
+    with Fcm(relay) as fcm, launch(binary, root, owner, relay) as host:
+        phone, android = [Client(host.port, host.pair(n)) for n in ("Phone", "Android")]
+        grant_key = grant(relay, "a"*64, 1)
+        token = "android-fixture-portrait-1"
+        fcm.phones.add(token)
+        session = host.request("/agents", {"name": "Portrait", "backend": "scripted"})["session"]
+        for index, path in enumerate(("small", "p"*8192)):
+            base = "https://portrait.invalid/" + path
+            phone.request("/devices", {"platform": "ios", "token": "a"*64, "push_grant": grant_key, "base_url": base})
+            android.request("/devices", {"platform": "android", "provider": "fcm", "token": token, "base_url": base})
+            card = ask(host, session, f"portrait-{index}")
+            apple = relay.accepted_for(grant_key, "decision_id", card)
+            # A same-conversation FIFO clear follows the card on both paths.
+            # Wait for provider admission before clearing a still-pending question.
+            with fcm.calls.condition:
+                fcm.calls.condition.wait_for(lambda: any(c[2].get("decision_id") == card
+                                                        for c in fcm.calls.events), 10)
+            hits = [c[2] for c in fcm.calls.events if c[2].get("decision_id") == card]
+            emit("portrait-budget", base_size=len(base), android=len(hits),
+                 apple_avatar="avatar_url" in apple, android_avatar=bool(hits and "avatar_url" in hits[0]))
+            check(len(hits), 1, "oversized portrait dropped Android decision")
+            data = hits[0]
+            for payload in (apple, data):
+                check("avatar_url" in payload, index == 0, "retain only a fitting portrait")
+                require(len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()) <= 4096,
+                        "provider budget exceeded")
+            for key in ["server_instance_id", "agent_id", "decision_id", "artifact_id", "revision", "response_type"]:
+                check(data[key], str(apple[key]), "same decision " + key)
+            check(json.loads(data["options"]), apple["options"], "complete button labels")
+        relay.check_unique()
