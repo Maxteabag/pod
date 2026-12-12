@@ -52,7 +52,6 @@ impl NativeCanvas {
 }
 
 pub enum NativeCommand {
-    Reload,
     Refresh,
     Action { id: String, payload: Value },
     Promote { type_id: String, name: String },
@@ -236,7 +235,6 @@ impl Engine {
             return;
         }
         let (kind, path, body) = match command {
-            NativeCommand::Reload => return self.read_native(),
             NativeCommand::Refresh => {
                 if !c.artifact.as_ref().is_some_and(|a| a.has_command) {
                     return self.read_native();

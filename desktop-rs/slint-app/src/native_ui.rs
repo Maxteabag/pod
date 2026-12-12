@@ -275,6 +275,54 @@ fn link(url: &str) {
     }
 }
 
+/// Only routed here when the native canvas owns the keyboard. The shortcut
+/// chooses a visible tab, never a server action named by an untrusted layout.
+pub(super) fn canvas_key(window: &AppWindow, chord: &str) -> bool {
+    let bridge = window.global::<NativeBridge>();
+    if chord == "F5" {
+        if !bridge.get_loading() && !bridge.get_busy() {
+            bridge.invoke_refresh();
+        }
+        return true;
+    }
+    let Some(index) = chord
+        .strip_prefix("Alt+")
+        .filter(|s| s.len() == 1)
+        .and_then(|s| s.parse::<usize>().ok())
+        .and_then(|n| n.checked_sub(1))
+    else {
+        return false;
+    };
+    if bridge.get_saving() {
+        return false;
+    }
+    for band in bridge.get_bands().iter() {
+        for lane in band.lanes.iter() {
+            if let Some(tabs) = lane.blocks.iter().find(|b| b.kind == "tabs")
+                && let Some(choice) = tabs.choices.row_data(index)
+            {
+                bridge.invoke_choose(true, tabs.key, choice.key);
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub(super) fn suggested_id(title: &str) -> String {
+    let mut slug = title
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+        .to_ascii_lowercase();
+    if slug.len() < 2 || !slug.starts_with(|c: char| c.is_ascii_lowercase()) {
+        slug = format!("view-{slug}");
+    }
+    slug.truncate(64);
+    slug.trim_end_matches('-').to_owned()
+}
+
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<NativeBridge>();
     bridge.on_filter(|artifact, id, value| {
@@ -375,6 +423,16 @@ fn timer(target: Key, seconds: u64) {
             Duration::from_secs(seconds),
             move || {
                 let Some(app) = crate::app() else { return };
+                let Some(window) = crate::window() else {
+                    return;
+                };
+                let panel = window.global::<ArtifactPanelBridge>();
+                if !panel.get_open()
+                    || panel.get_mode() != "native_ui"
+                    || panel.get_aux_tab() != "canvas"
+                {
+                    return;
+                }
                 let ready = {
                     let e = app.engine.borrow();
                     e.connected()

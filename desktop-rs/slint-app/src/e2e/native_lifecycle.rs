@@ -73,8 +73,11 @@ pub(super) fn run(out: String) {
                 "initial bound header and revision",
             );
             shot(&first, "overview");
-            let workers = tabs.choices.row_data(1).expect("workers tab");
-            bridge.invoke_choose(true, tabs.key, workers.key);
+            check(tabs.choices.row_count() == 2, "two tabs rendered");
+            check(
+                crate::native_ui::canvas_key(window, "Alt+2"),
+                "keyboard opens Workers",
+            );
             true
         }),
     ));

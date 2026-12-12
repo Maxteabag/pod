@@ -439,7 +439,7 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
             window.invoke_focus_artifact_panel();
             return true;
         }
-        if native.get_keyboard() && chord != "Escape" && !alt
+        if native.get_keyboard() && chord != "Escape" && chord != "F5" && !alt
             && (!control || matches!(chord.as_str(), "Ctrl+A" | "Ctrl+C" | "Ctrl+V" | "Ctrl+X" | "Ctrl+Z" | "Ctrl+Y"))
         {
             return false;

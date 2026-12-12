@@ -67,7 +67,8 @@ canvas. The Host binds the `pod_ui_v1` layout. Desktop prefers
 for native dashboards. Narrow panes stack columns. The chat preview is
 read-only.
 
-Type in a table filter and press Enter to select its first matching row.
+With the canvas focused, F5 refreshes it. Alt+1 through Alt+9 switch
+the first visible tab group. Type in a table filter and press Enter to select its first matching row.
 Use Up, Down, Home, End and Page Up or Page Down to navigate. Left and
 Right select a column. Enter or Space sorts that column and a second
 press reverses it. Clicking a sortable heading does the same thing.
