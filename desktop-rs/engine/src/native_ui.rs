@@ -196,7 +196,7 @@ impl Engine {
 
     // A delayed list or generic item fetch must not roll the inline
     // preview back behind a canvas update, even after the pane closes.
-    pub(crate) fn reconcile_native_item(&self, item: &mut Value) {
+    pub(crate) fn reconcile_native_item(&mut self, item: &mut Value) {
         use clarp_core::dashboards::native_payload;
         let Some(payload) = native_payload(item) else {
             return;
@@ -204,18 +204,39 @@ impl Engine {
         let Some(id) = item.get("artifact_id").and_then(Value::as_str) else {
             return;
         };
-        let Some(previous) = self
+        let revision = payload["revision"].as_u64();
+        if let Some(previous) = self
             .updates
             .artifacts()
             .iter()
             .find(|a| a["artifact_id"] == id)
-        else {
-            return;
-        };
-        if native_payload(previous).and_then(|p| p["revision"].as_u64())
-            > payload["revision"].as_u64()
+            && native_payload(previous).and_then(|p| p["revision"].as_u64()) > revision
         {
             *item = previous.clone();
+            return;
+        }
+        // A chat sample can be ahead of the detail without being a usable
+        // canvas. Ask for the full tree and never mount a sample as a page.
+        if payload.get("preview_only") == Some(&Value::Bool(true)) {
+            if self
+                .current_native()
+                .is_some_and(|c| c.id == id && c.artifact.as_ref().map(|a| a.revision) < revision)
+            {
+                self.read_native();
+            }
+            return;
+        }
+        // A full list can arrive between a detail request and its reply.
+        // Advance the open view too, so the older reply cannot replace it.
+        if let Some(c) = self.current_native()
+            && c.id == id
+            && c.artifact.as_ref().map(|a| a.revision) < revision
+            && let Some(artifact) = native_artifact(item)
+            && let Some(canvas) = &mut self.native_canvas
+        {
+            canvas.artifact = Some(artifact);
+            canvas.read_error.clear();
+            self.changes.push(Change::Updates);
         }
     }
 
@@ -648,6 +669,77 @@ mod tests {
         assert!(!canvas.busy() && !canvas.loading());
         assert_eq!(canvas.artifact.as_ref().unwrap().revision, 2);
         assert_eq!(canvas.message, "done");
+    }
+
+    #[test]
+    fn native_ui_list_can_overtake_detail_without_reviving_a_closed_canvas() {
+        let mut e = engine();
+        e.open_native_canvas(&row("a", 1));
+        let initial = e.native_canvas().unwrap().read.clone();
+        e.patch_artifact("a", Some(row("a", 5)));
+        e.panels_json(
+            &initial,
+            json!({"artifact":row("a",3)}).as_object().unwrap(),
+        );
+        assert_eq!(
+            e.native_canvas()
+                .unwrap()
+                .artifact
+                .as_ref()
+                .unwrap()
+                .revision,
+            5
+        );
+        e.read_native();
+        let next = e.native_canvas().unwrap().read.clone();
+        e.patch_artifact("a", None);
+        e.panels_json(&next, json!({"artifact":row("a",6)}).as_object().unwrap());
+        assert!(e.native_canvas().is_none());
+        assert!(e.artifact_by_id("a").is_none());
+    }
+
+    #[test]
+    fn native_ui_ignores_other_ids_and_hides_disconnected_sharing() {
+        let mut e = engine();
+        let mut item = row("a", 3);
+        item["payload"]["type_id"] = json!("already-saved");
+        e.open_native_canvas(&item);
+        let c = e.native_canvas().unwrap();
+        let (read, types) = (c.read.clone(), c.types.clone());
+        e.panels_json(&types, json!({"org_connected":false}).as_object().unwrap());
+        e.panels_json(&read, json!({"artifact":row("b",7)}).as_object().unwrap());
+        let c = e.native_canvas().unwrap();
+        assert_eq!(c.artifact.as_ref().unwrap().id, "a");
+        assert!(!c.read_error.is_empty() && c.shareable_type().is_empty());
+        e.native_command(NativeCommand::Share);
+        assert!(!e.native_canvas().unwrap().busy());
+    }
+
+    #[test]
+    fn native_ui_newer_preview_triggers_full_read_instead_of_mounting_partial_content() {
+        let mut e = engine();
+        let first = row("a", 2);
+        e.open_native_canvas(&first);
+        let mut sample = row("a", 3);
+        sample["payload"]["preview_only"] = json!(true);
+        e.patch_artifact("a", Some(sample));
+        let c = e.native_canvas().unwrap();
+        assert_eq!(c.artifact.as_ref().unwrap().revision, 2);
+        assert!(c.again);
+        let read = c.read.clone();
+        e.panels_json(&read, json!({"artifact":first}).as_object().unwrap());
+        let fresh = e.native_canvas().unwrap().read.clone();
+        assert_ne!(fresh, read);
+        e.panels_json(&fresh, json!({"artifact":row("a",3)}).as_object().unwrap());
+        assert_eq!(
+            e.native_canvas()
+                .unwrap()
+                .artifact
+                .as_ref()
+                .unwrap()
+                .revision,
+            3
+        );
     }
 
     #[test]

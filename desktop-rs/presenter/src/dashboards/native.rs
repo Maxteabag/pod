@@ -197,11 +197,20 @@ impl Projection<'_> {
                             if reverse { order.reverse() } else { order }
                         });
                     }
-                    b.selected_row = self
-                        .state
-                        .selections
-                        .get(&b.key)
-                        .and_then(|row| visible.iter().position(|v| *v == row));
+                    b.selected_row = self.state.selections.get(&b.key).and_then(|row| {
+                        if let Some(index) = visible.iter().position(|v| *v == row) {
+                            return Some(index);
+                        }
+                        // Rows are arrays without an identity field. If a
+                        // value changed, follow a unique leading label.
+                        let name = row.first().filter(|s| !s.is_empty())?;
+                        let mut matches = visible
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, v)| v.first() == Some(name));
+                        let (index, _) = matches.next()?;
+                        matches.next().is_none().then_some(index)
+                    });
                     b.table_rows = visible.into_iter().cloned().collect();
                     out.push(b);
                 }
@@ -417,6 +426,27 @@ mod tests {
     use super::*;
     use clarp_core::{dashboards::native_artifact, update_feeds};
     use serde_json::json;
+
+    #[test]
+    fn native_ui_tables_preserve_selection_on_value_changes_and_respect_opt_out() {
+        let spec = dashboards::parse_native_spec(&json!({"blocks":[
+            {"id":"status","type":"table","sortable":false,"filterable":false,
+             "headers":["Zone","Load"],"rows":[["Beta",12],["Alpha",2]]}
+        ]}))
+        .unwrap();
+        let key = project_native_blocks(&spec).0[0].key.clone();
+        let mut state = NativeState::default();
+        state.filters.insert(key.clone(), "missing".into());
+        state.sort(key.clone(), 1);
+        state
+            .selections
+            .insert(key, vec!["Alpha".into(), "4".into()]);
+        let (blocks, _) = project_with_state(&spec, &state);
+        let b = &blocks[0];
+        assert_eq!(b.selected_row, Some(1));
+        assert_eq!(b.table_rows.len(), 2);
+        assert!(b.filter.is_empty() && b.sort_column.is_none());
+    }
 
     #[test]
     fn native_ui_bound_layout_and_stable_controls() {

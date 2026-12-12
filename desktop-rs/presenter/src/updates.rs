@@ -259,7 +259,7 @@ pub fn project_update_artifact(
         summary: text(artifact, "summary"),
         progress,
         countdown,
-        readable: port.artifact_is_viewable_report(artifact),
+        readable: kind == "native_ui" || port.artifact_is_viewable_report(artifact),
         session: text(artifact, "session"),
         form: kind == "html_form",
         can_delete,
