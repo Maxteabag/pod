@@ -1,7 +1,8 @@
 //! The lane supplies data and generation settings. The organization controls
 //! authorization, target, model and prices.
 use super::{access::Call, Service};
-use axum::body::{to_bytes, Body, Bytes};
+use axum::body::{Body, Bytes};
+use futures_util::StreamExt;
 use http::{header, HeaderMap, HeaderValue, StatusCode};
 use org_core::{ApiError, PinnedOutboundTarget};
 use reqwest::RequestBuilder;
@@ -114,6 +115,41 @@ pub(super) enum Incoming {
     Chat(Chat),
 }
 
+/// Bound inactivity before provider dispatch. A slow upload that keeps
+/// delivering bytes gets a fresh interval for each chunk.
+async fn upload(body: Body, limit: usize, idle: std::time::Duration) -> Result<Bytes, ApiError> {
+    let invalid_body = || {
+        ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "invalid_body",
+            "Cannot read gateway body",
+        )
+    };
+    let mut input = body.into_data_stream();
+    let mut bytes = Vec::new();
+    let mut deadline = tokio::time::Instant::now() + idle;
+    while let Some(chunk) = tokio::time::timeout_at(deadline, input.next())
+        .await
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::REQUEST_TIMEOUT,
+                "upload_timeout",
+                "Gateway upload stopped receiving data",
+            )
+        })?
+    {
+        let chunk = chunk.map_err(|_| invalid_body())?;
+        if chunk.len() > limit - bytes.len() {
+            return Err(invalid_body());
+        }
+        if !chunk.is_empty() {
+            bytes.extend_from_slice(&chunk);
+            deadline = tokio::time::Instant::now() + idle;
+        }
+    }
+    Ok(bytes.into())
+}
+
 impl Incoming {
     pub async fn read(service: Service, headers: &HeaderMap, body: Body) -> Result<Self, ApiError> {
         let media = media_type(headers).ok_or_else(unsupported)?;
@@ -133,13 +169,7 @@ impl Incoming {
             }
             JSON_LIMIT
         };
-        let bytes = to_bytes(body, limit).await.map_err(|_| {
-            ApiError::new(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "invalid_body",
-                "Cannot read gateway body",
-            )
-        })?;
+        let bytes = upload(body, limit, super::REQUEST_TIMEOUT).await?;
         if bytes.is_empty() {
             return Err(invalid());
         }
@@ -209,5 +239,32 @@ impl Incoming {
                 request.header(header::ACCEPT, accept).json(&chat)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::stream;
+    use std::convert::Infallible;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn stalled_uploads_end_before_dispatch_and_limits_hold_across_chunks() {
+        let chunks = || stream::iter([Ok::<_, Infallible>("a"), Ok("bc")]);
+        for body in [
+            Body::from_stream(stream::pending::<Result<Bytes, Infallible>>()),
+            Body::from_stream(chunks().chain(stream::pending())),
+        ] {
+            let error = upload(body, 3, Duration::ZERO).await.unwrap_err();
+            assert_eq!(error.status, StatusCode::REQUEST_TIMEOUT);
+            assert_eq!(error.code, "upload_timeout");
+        }
+        let read = |limit| upload(Body::from_stream(chunks()), limit, Duration::from_secs(1));
+        assert_eq!(read(3).await.unwrap(), "abc");
+        assert_eq!(
+            read(2).await.unwrap_err().status,
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
     }
 }

@@ -133,7 +133,9 @@ text. Neither speech request carries a client-selected chat profile.
 All successful upstream replies are HTTP 200 with exactly one Content-Type.
 Use identity encoding, no Content-Encoding. Send JSON as `application/json`.
 Bounded JSON bodies are at most 8 MiB, audio at most 32 MiB and one SSE
-event at most 4 MiB. Upstream requests have a 120 second deadline.
+event at most 4 MiB. An incomplete upload with no new bytes for 120 seconds
+returns 408 `upload_timeout` before dispatch. Upstream requests have their
+own 120 second deadline.
 The gateway constructs its own no-store responses and strips provider headers.
 
 ### POST /v1/audio/transcriptions
