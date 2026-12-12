@@ -294,6 +294,7 @@ class Host:
         assert response.status == 200
         event = threading.Event()
         when = []
+        received = {}
 
         def listen():
             try:
@@ -307,13 +308,14 @@ class Host:
                         and row.get("revision") == 2
                     ):
                         when.append(time.monotonic_ns())
+                        received.update(row)
                         event.set()
                         return
             finally:
                 conn.close()
 
         threading.Thread(target=listen, daemon=True).start()
-        return event, when
+        return event, when, received
 
 
 def verify(stack, owner, member, ui):
@@ -344,11 +346,13 @@ def verify(stack, owner, member, ui):
     opened = host.api("GET", path)["artifact"]
     assert opened["payload"]["revision"] == 1 and opened["payload"]["fleeting"]
     assert "CLARP_ACTION" not in json.dumps(opened)
+    wire = {"opened": opened["payload"]}
     for mode in ["summary-v1", "flat-v1"]:
         preview = host.api("GET", f"/artifacts?representation={mode}")["artifacts"][0]
         assert preview["preview_only"] and "payload" not in preview
         assert preview["spec"]["blocks"][0]["items"][0]["value"] == "17 / 24"
         assert "CLARP_ACTION" not in json.dumps(preview)
+        wire[mode] = preview
     record("opened", artifact_id=artifact_id, revision=1, desktop=ui)
     generator = json.dumps(
         {
@@ -366,7 +370,7 @@ def verify(stack, owner, member, ui):
     generator_id = generated["artifact_id"]
     ticks = host.home / "data/native-ui-ticks"
     assert not ticks.exists()
-    event, when = host.events(artifact_id)
+    event, when, received = host.events(artifact_id)
     if ui:
         display = service(
             stack,
@@ -412,6 +416,10 @@ def verify(stack, owner, member, ui):
     assert changed["artifact"]["payload"]["revision"] == 2 and event.wait(5)
     latency = round((when[0] - started) / 1_000_000, 2)
     second = host.api("GET", path)["artifact"]
+    assert received["session"] == host.session
+    assert received["agent_id"] == opened["agent_id"]
+    assert received["artifact_type"] == "native_ui"
+    wire.update(event=received, updated=second["payload"])
     assert (
         second["artifact_id"] == artifact_id
         and second["payload"]["data"]["ready"] == 18
@@ -521,6 +529,20 @@ def verify(stack, owner, member, ui):
         and "portable_digest" not in remote["payload"]
     )
     assert not peer.api("GET", "/artifact-types?capabilities=1")["can_publish"]
+    wire.update(local=typed["payload"], org=remote["payload"], catalog=shared["spec"])
+    # Export only synthetic, public representations. Enrollment responses,
+    # configuration, credentials and the source programs stay in the fixture.
+    encoded = json.dumps(wire, ensure_ascii=False)
+    for secret in [
+        host.token,
+        peer.token,
+        owner["host_token"],
+        reader,
+        sample["action_command"],
+        "CLARP_ACTION",
+    ]:
+        assert secret not in encoded
+    (OUT / "wire.json").write_text(encoded)
     record(
         "org_second_member",
         type_id=shared["type_id"],

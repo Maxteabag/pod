@@ -2,18 +2,21 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clarp.local/contract/schemas/pod-ui-v1.json",
   "title": "pod_ui_v1",
-  "description": "A native artifact creation payload, saved definition or bound viewer payload. Render only the bound layout. The Host checks stable IDs, parameter values, nesting, sizes, URL schemes and row widths.",
+  "description": "A native creation payload, named definition, flat feed row or full viewer payload. Previews are inert. Fetch detail on open. Render the bound layout. The Host checks stable IDs, parameter values, nesting, sizes, URL schemes and row widths.",
   "oneOf": [
     {"$ref": "#/$defs/inline"},
     {"$ref": "#/$defs/typed"},
     {"$ref": "#/$defs/saved"},
+    {"$ref": "#/$defs/preview"},
     {"$ref": "#/$defs/viewer"}
   ],
   "$defs": {
     "slug": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,62}[a-z0-9]$"},
     "text": {"type": "string", "minLength": 1},
     "scalar": {"type": ["number", "string", "boolean"]},
-    "token": {"type": "string", "pattern": "^\\{\\{\\s*[a-z][a-z0-9_]{0,63}\\s*\\}\\}$"},
+    "token": {"type": "string", "pattern": "^\\{\\{\\s*[a-z](?:[a-z0-9_]{0,62}[a-z0-9])?\\s*\\}\\}$"},
+    "field": {"type": "string", "pattern": "^[a-z](?:[a-z0-9_]{0,62}[a-z0-9])?$"},
+    "hook": {"oneOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]},
     "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
     "interval": {"type": "integer", "anyOf": [{"const": 0}, {"minimum": 5, "maximum": 4294967295}]},
     "header": {
@@ -49,6 +52,7 @@
       },
       "anyOf": [{"required": ["type"]}, {"required": ["id"]}],
       "allOf": [
+        {"if": {"required": ["url"]}, "then": {"required": ["type"], "properties": {"type": {"const": "open_url"}}}},
         {"if": {"required": ["type"], "properties": {"type": {"const": "action"}}}, "then": {"required": ["id"]}},
         {"if": {"required": ["type"], "properties": {"type": {"const": "open_url"}}}, "then": {"required": ["url"]}},
         {"if": {"required": ["type"], "properties": {"type": {"const": "open_chat"}}}, "then": {"required": ["session"]}},
@@ -79,6 +83,9 @@
           ]},
           "id": {"$ref": "#/$defs/text"}, "title": {"type": "string"}, "body": {"type": "string"},
           "style": {"type": "string"}, "subtitle": {"type": "string"}, "tone": {"type": "string"},
+          "badge": {"type": "string"}, "badge_tone": {"type": "string"}, "icon": {"type": "string"},
+          "placeholder": {"type": "string"}, "text": {"type": "string"},
+          "columns": {"oneOf": [{"type": "integer"}, {"$ref": "#/$defs/token"}]},
           "headers": {"oneOf": [{"type": "array", "minItems": 1, "items": {"type": "string"}}, {"$ref": "#/$defs/token"}]},
           "blocks": {"$ref": "#/$defs/blocks"},
           "expanded": {"$ref": "#/$defs/flag"}, "dense": {"$ref": "#/$defs/flag"},
@@ -98,7 +105,13 @@
           {"if": {"required": ["type"], "properties": {"type": {"enum": ["tabs", "columns", "split"]}}},
            "then": {"required": ["items"], "properties": {"items": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/group"}}}}},
           {"if": {"required": ["type"], "properties": {"type": {"const": "tabs"}}},
-           "then": {"properties": {"items": {"items": {"required": ["id", "title"]}}}}},
+           "then": {"properties": {"items": {"items": {"required": ["id", "title"], "properties": {"title": {"$ref": "#/$defs/text"}}}}}}},
+          {"if": {"required": ["type"], "properties": {"type": {"const": "chart"}}}, "then": {
+            "properties": {"style": {"oneOf": [{"enum": ["bar", "bars", "sparkline", "line"]}, {"$ref": "#/$defs/token"}]}}
+          }},
+          {"if": {"required": ["type"], "properties": {"type": {"enum": ["actions", "buttons"]}}}, "then": {
+            "properties": {"items": {"items": {"required": ["label", "action"]}}}
+          }},
           {"if": {"required": ["type"], "properties": {"type": {"enum": ["metrics", "kpi", "stats", "progress", "gauges", "chart", "bars", "sparkline", "pills", "tags", "status", "actions", "buttons", "kv", "key_value"]}}},
            "then": {"required": ["items"], "properties": {"items": {"$ref": "#/$defs/itemArray"}}}}
         ]
@@ -107,21 +120,26 @@
     "flag": {"oneOf": [{"type": "boolean"}, {"$ref": "#/$defs/token"}]},
     "template": {
       "type": "object",
+      "not": {"required": ["desktop", "desktop_layout"]},
       "properties": {
         "schema": {"const": "pod_ui_v1"}, "name": {"type": "string", "maxLength": 120},
         "spec": {"$ref": "#/$defs/layout"}, "desktop_layout": {"$ref": "#/$defs/layout"},
         "desktop": {"$ref": "#/$defs/layout"}, "desktop_only": {"type": "boolean"},
-        "parameters": {"type": "object", "additionalProperties": {"enum": ["string", "number", "boolean", "array", "object"]}},
+        "parameters": {"type": "object", "propertyNames": {"$ref": "#/$defs/field"}, "additionalProperties": {"enum": ["string", "number", "boolean", "array", "object"]}},
         "refresh_interval_sec": {"$ref": "#/$defs/interval"},
-        "command": {"$ref": "#/$defs/text"}, "action_command": {"$ref": "#/$defs/text"}
+        "command": {"$ref": "#/$defs/hook"}, "action_command": {"$ref": "#/$defs/hook"}
       }
+    },
+    "desktopAlone": {
+      "required": ["desktop_only"], "properties": {"desktop_only": {"const": true}},
+      "not": {"anyOf": [{"required": ["spec"]}, {"required": ["blocks"]}, {"required": ["sections"]}, {"required": ["header"]}]},
+      "oneOf": [{"required": ["desktop"]}, {"required": ["desktop_layout"]}]
     },
     "inline": {
       "allOf": [{"$ref": "#/$defs/template"}],
       "oneOf": [
         {"required": ["spec"]},
-        {"required": ["desktop_only"], "properties": {"desktop_only": {"const": true}},
-         "not": {"required": ["spec"]}, "oneOf": [{"required": ["desktop"]}, {"required": ["desktop_layout"]}]},
+        {"$ref": "#/$defs/desktopAlone"},
         {"$ref": "#/$defs/layout", "properties": {
         "header": {"oneOf": [{"$ref": "#/$defs/header"}, {"$ref": "#/$defs/token"}]}, "blocks": {"$ref": "#/$defs/blocks"},
         "sections": {"type": "array", "items": {"$ref": "#/$defs/group"}}
@@ -130,22 +148,39 @@
       "unevaluatedProperties": false
     },
     "saved": {
-      "allOf": [{"$ref": "#/$defs/template"}], "required": ["type_id", "name", "spec"],
-      "properties": {"type_id": {"$ref": "#/$defs/slug"}},
+      "allOf": [{"$ref": "#/$defs/template"}], "required": ["type_id", "name"],
+      "oneOf": [{"required": ["spec"]}, {"$ref": "#/$defs/desktopAlone"}],
+      "properties": {"type_id": {"$ref": "#/$defs/slug"}, "name": {"$ref": "#/$defs/text"}},
       "unevaluatedProperties": false
     },
     "typed": {
       "type": "object", "required": ["type_id"], "additionalProperties": false,
       "properties": {"type_id": {"$ref": "#/$defs/slug"}, "data": {"type": "object"}, "source": {"enum": ["local", "org"]}}
     },
+    "preview": {
+      "type": "object",
+      "description": "One compact flat-v1 or summary-v1 artifact row. Never mount a viewer or dispatch an action from this sample.",
+      "required": ["artifact_id", "type", "schema", "preview_only", "revision", "spec"],
+      "not": {"anyOf": [{"required": ["payload"]}, {"required": ["definition"]}, {"required": ["data"]},
+                        {"required": ["command"]}, {"required": ["action_command"]}]},
+      "properties": {
+        "artifact_id": {"$ref": "#/$defs/text"}, "type": {"const": "native_ui"}, "schema": {"const": "pod_ui_v1"},
+        "preview_only": {"const": true}, "revision": {"$ref": "#/$defs/revision"}, "spec": {"$ref": "#/$defs/layout"},
+        "desktop_only": {"type": "boolean"}, "type_id": {"$ref": "#/$defs/slug"}
+      }
+    },
     "viewer": {
       "type": "object", "required": ["schema", "revision", "spec", "data", "definition"],
+      "not": {"anyOf": [{"required": ["command"]}, {"required": ["action_command"]}]},
+      "if": {"required": ["portable_digest"]},
+      "then": {"required": ["type_id", "source"], "properties": {"source": {"const": "local"}}},
       "properties": {
+        "preview_only": {"const": false}, "fleeting": {"type": "boolean"},
         "schema": {"const": "pod_ui_v1"}, "revision": {"$ref": "#/$defs/revision"},
         "spec": {"$ref": "#/$defs/layout"}, "desktop_layout": {"$ref": "#/$defs/layout"},
         "desktop_only": {"type": "boolean"}, "data": {"type": "object"}, "type_id": {"$ref": "#/$defs/slug"},
         "source": {"enum": ["local", "org", "import"]}, "portable_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-        "definition": {"$ref": "#/$defs/template", "not": {"anyOf": [{"required": ["command"]}, {"required": ["action_command"]}]}},
+        "definition": {"$ref": "#/$defs/template", "required": ["spec"], "not": {"anyOf": [{"required": ["command"]}, {"required": ["action_command"]}, {"required": ["data"]}]}},
         "has_command": {"type": "boolean"}, "has_action_command": {"type": "boolean"},
         "refresh_interval_sec": {"$ref": "#/$defs/interval"}
       }
