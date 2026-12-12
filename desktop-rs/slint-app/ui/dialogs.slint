@@ -11,12 +11,14 @@ import { HostDownBridge } from "host_down.slint";
 // A dialog over the window: a dimmed backdrop that closes it when clicked,
 // and a card in the middle. Escape closes it through the keyboard map.
 export component Modal inherits Rectangle {
+    in property <string> card-id;
     in property <length> card-width: Grid.u280;
     in property <length> card-height: Grid.u210;
     callback dismissed();
     background: Palette.scrim;
     TouchArea { clicked => { root.dismissed(); } }
     card := Rectangle {
+        accessible-id: root.card-id;
         width: Math.min(root.card-width, root.width - Grid.u20);
         height: Math.min(root.card-height, root.height - Grid.u20);
         x: (root.width - self.width) / 2;
@@ -52,6 +54,7 @@ export struct KeymapRow {
 // says which work now), or the whole profile as JSON.
 // i18n-screen: keys
 export component KeymapEditor inherits Modal {
+    card-id: "keymap-card";
     in property <[KeymapRow]> rows;
     in property <string> context;
     in property <string> count;
@@ -277,7 +280,7 @@ export component KeymapEditor inherits Modal {
             // i18n: Key bindings editor, button (verb): put the current key profile into the box as JSON
             if root.show-json: TextButton { text: @tr("Export"); clicked => { root.export-profile(); } }
             // i18n: Key bindings editor, button (verb phrase): put every key back to its default
-            TextButton { text: @tr("Reset defaults"); danger: true; clicked => { root.reset(); } }
+            TextButton { accessible-id: "keymap-reset"; text: @tr("Reset defaults"); danger: true; clicked => { root.reset(); } }
             Rectangle { horizontal-stretch: 1; }
             // i18n: Key bindings editor, main button (finish and close; OS-standard "Done")
             TextButton { text: @tr("Done"); primary: true; clicked => { root.done(); } }
@@ -299,6 +302,7 @@ export struct SavedHostRow {
 // before are listed above, each one click from being the Host again.
 // i18n-screen: connection
 export component ConnectionPage inherits Modal {
+    card-id: "connection-card";
     in property <string> base-url;
     in property <string> state;
     in property <string> error;
@@ -503,6 +507,7 @@ export component ConnectionPage inherits Modal {
                     clicked => { token.text = ""; code.text = ""; root.forget(); }
                 }
                 TextButton {
+                    accessible-id: "connection-submit";
                     // i18n: Connection page, main button while connecting (a state)
                     text: root.connecting ? @tr("Connecting…")
                         // i18n: Connection page, when a code has been entered, the main action pairs the computer
