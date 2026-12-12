@@ -287,6 +287,22 @@ impl Engine {
             .map(|c| c.unread() && !agent.quiet && !agent.muted && agent.role != "helper")
     }
 
+    /// Two distinct replies can have the same preview. A device-local
+    /// "until next message" filter can compare their positions instead.
+    pub fn latest_chat_position(&self, session: &str) -> Option<u64> {
+        on_peer!(self.peer_ref(session), |engine, local| engine
+            .latest_chat_position(local));
+        if !self.has_chat_cursors() {
+            return None;
+        }
+        let agent = self.roster.find(session)?;
+        self.notifications
+            .cursors
+            .by_agent
+            .get(&agent.agent_id)
+            .map(|cursor| cursor.latest)
+    }
+
     pub(crate) fn restore_cursor_badge(&mut self, session: &str) {
         if let Some(unread) = self.chat_cursor_unread(session) {
             // Once a row has a durable count, local events from older

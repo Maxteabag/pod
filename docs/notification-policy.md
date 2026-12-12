@@ -18,6 +18,13 @@ note that ends a snooze is itself silent. A decision, job update or failure
 cannot end a snooze. On older Hosts mute suppresses paging while leaving
 unread enabled.
 
+The desktop also offers a device-local Snooze filter in its chat list.
+That filter hides the dot, the Unread entry and the Ctrl+J destination on
+that desktop. It neither acknowledges a reply nor changes phone delivery.
+An unexpired filter belongs to one Host and agent, even when a new chat
+uses the old name. The next-message option recognizes two replies with
+identical previews by their different positions.
+
 The desktop identifies itself on `/send` with `"client": "desktop"`.
 The Host keeps that value with the prompt. Its completed reply gets
 `push=0` with reason `speak-desktop` or `text-reply-desktop` even after
