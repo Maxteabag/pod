@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Exercise the production Host, Org and headless Slint binaries in a networkless fixture.
+
+Run via the lab container described in docs/native-artifacts.md. All services,
+tokens and agent IDs are created here. This driver accepts no external endpoint.
+"""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import threading
+import time
+
+
+ROOT = Path("/opt/pod")
+OUT = Path("/data/receipts")
+ORG = 7798
+HOME = Path("/data/home")
+BASE = {"HOME": str(HOME), "PATH": "/data/bin:/usr/local/bin:/usr/bin:/bin",
+        "LANG": "C.UTF-8", "CLARP_HEARTBEATS_DISABLED": "1",
+        "LD_LIBRARY_PATH": "/opt/pod/lib", "FONTCONFIG_FILE": "/opt/pod/fonts.conf"}
+
+
+def record(step, **fields):
+    print(json.dumps({"step": step, **fields}), flush=True)
+
+
+def wait_for(test, process, what, timeout=40):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if test():
+            return
+        if process.poll() is not None:
+            raise RuntimeError(f"{what}: process exited {process.returncode}")
+        time.sleep(.05)
+    raise TimeoutError(what)
+
+
+def request(port, token, method, path, body=None, status=200):
+    conn = HTTPConnection("127.0.0.1", port, timeout=20)
+    try:
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        conn.request(method, path, json.dumps(body) if body is not None else None, headers)
+        response = conn.getresponse()
+        raw = response.read()
+        if response.status != status:
+            raise RuntimeError(f"{method} {path}: expected {status}, received {response.status}")
+        return json.loads(raw) if raw else None
+    finally:
+        conn.close()
+
+
+def ready(port):
+    conn = HTTPConnection("127.0.0.1", port, timeout=1)
+    try:
+        conn.connect()
+        return True
+    except OSError:
+        return False
+    finally:
+        conn.close()
+
+
+def service(stack, name, args, env, port):
+    assert port is None or not ready(port)
+    log = stack.enter_context((OUT / (name + ".log")).open("wb"))
+    p = subprocess.Popen(args, env={**BASE, **env}, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+
+    def stop():
+        if p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+    stack.callback(stop)
+    if port:
+        wait_for(lambda: ready(port), p, name)
+    return p
+
+
+def bootstrap(stack):
+    key = secrets.token_hex(32)
+    service(stack, "org", [ROOT / "pod-org-host", "serve", "--listen", f"127.0.0.1:{ORG}",
+                           "--data", "/data/org", "--org-name", "Pod Labs"],
+            {"POD_ORG_BOOTSTRAP_TOKEN": key}, ORG)
+    owner = request(ORG, "", "POST", "/v1/auth/bootstrap", {
+        "bootstrap_token": key, "display_name": "Owner", "email": "owner@example.test",
+        "device_name": "lab"})["access_token"]
+    invite = request(ORG, owner, "POST", "/v1/invites", {
+        "email": "member@example.test", "display_name": "Member", "role": "member",
+        "groups": []}, 201)
+    member = request(ORG, "", "POST", "/v1/auth/join", {
+        "code": invite["code"], "device_name": "lab-member"})["access_token"]
+    assert member and owner and member != owner
+    assert request(ORG, member, "GET", "/v1/org/artifact-types")["artifact_types"] == []
+    record("org_bootstrapped", distinct_members=2)
+    return owner, member
+
+
+class Host:
+    def __init__(self, stack, port, member, name):
+        self.token = secrets.token_hex(24)
+        self.port = port
+        self.url = f"http://127.0.0.1:{port}"
+        self.home = Path("/data") / name
+        self.home.mkdir()
+        work = self.home / "work"
+        work.mkdir()
+        args = [ROOT / "clarp-host", "--data", self.home / "data", "--run", self.home / "run",
+                "--listen", f"127.0.0.1:{port}", "--launcher", "direct", "--accounts", "none",
+                "--cwd", work, "--shim", ROOT / "clarp-shim", "--org", f"http://127.0.0.1:{ORG}"]
+        self.process = service(stack, name, args, {"CLARP_HOST_TOKEN": self.token,
+            "POD_ORG_TOKEN": member, "HOME": str(self.home)}, port)
+        assert self.api("GET", "/peers") == []
+        assert self.api("GET", "/agents/snapshot", status=401, auth=False).get("error")
+        assert self.api("GET", "/artifacts")["artifacts"] == []
+        assert self.api("GET", "/artifact-types")["org_connected"]
+        info = self.api("GET", "/server-info")
+        assert "pod_ui_v1" in info["contract"]["features"]
+        agent = self.api("POST", "/agents", {"name": name, "backend": "codex", "cwd": str(work)})
+        self.session = agent["session"]
+        assert self.session and self.session in [a["session"] for a in self.api("GET","/agents/snapshot")["agents"]]
+        record("disposable_host", name=name, contract=info["contract"]["host"], peers=0)
+
+    def api(self, method, path, body=None, status=200, auth=True):
+        return request(self.port, self.token if auth else "", method, path, body, status)
+
+    def cli(self, *args, ctl=False):
+        tool = ROOT / "pod-ctl" if ctl else "pod-agent-artifacts"
+        proc = subprocess.run([tool, *args, "--json"], capture_output=True, timeout=30,
+            env={**BASE, "CLARP_HOST_ADDR": f"127.0.0.1:{self.port}", "CLARP_HOST_TOKEN": self.token})
+        if proc.returncode != 0:
+            raise RuntimeError(f"{args[0]} exit {proc.returncode}: " + proc.stdout.decode()[:300]
+                               + proc.stderr.decode()[:200])
+        return json.loads(proc.stdout)
+
+    def events(self, artifact_id):
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=60)
+        conn.request("GET", "/events", headers={"Authorization": "Bearer " + self.token,
+                                              "Accept": "text/event-stream"})
+        response = conn.getresponse()
+        assert response.status == 200
+        event = threading.Event()
+
+        def listen():
+            try:
+                for line in response:
+                    if not line.startswith(b"data:"):
+                        continue
+                    row = json.loads(line[5:])
+                    if (row.get("type") == "artifact_updated" and row.get("artifact_id") == artifact_id
+                            and row.get("revision") == 2):
+                        event.set()
+                        return
+            finally:
+                conn.close()
+
+        threading.Thread(target=listen, daemon=True).start()
+        return event
+
+
+def verify(stack, owner, member, ui):
+    host = Host(stack, 7799, owner, "Lab")
+    sample = json.loads((ROOT / "pod-labs-command.json").read_text())
+    sample["data"]["nodes"] = [[f"{city} {i:02d}", "Ready" if i % 4 else "Busy", f"{18 + i} ms"]
+                               for city, n in (("Oslo", 16), ("Bergen", 8)) for i in range(1, n + 1)]
+    sample["desktop_layout"]["blocks"].append({"type":"code","title":"Recent checks",
+        "body":"\n".join(f"Run {i:02d}   queue accepted" for i in range(1,13))})
+    layout = json.dumps(sample)
+    args = ("create-ui", host.session, "Pod Labs Command", layout)
+    assert host.cli(*args, "--validate-only", ctl=True)["valid"]
+    assert not host.api("GET", "/artifacts?type=native_ui")["artifacts"]
+    created = host.cli(*args)["artifact"]
+    artifact_id = created["artifact_id"]
+    path = "/artifacts/" + artifact_id
+    opened = host.api("GET", path)["artifact"]
+    assert opened["payload"]["revision"] == 1 and opened["payload"]["fleeting"]
+    assert "CLARP_ACTION" not in json.dumps(opened)
+    for mode in ["summary-v1", "flat-v1"]:
+        preview = host.api("GET",f"/artifacts?representation={mode}")["artifacts"][0]
+        assert preview["preview_only"] and "payload" not in preview
+        assert preview["spec"]["blocks"][0]["items"][0]["value"]=="17 / 24"
+        assert "CLARP_ACTION" not in json.dumps(preview)
+    record("opened", artifact_id=artifact_id, revision=1, desktop=ui)
+    event = host.events(artifact_id)
+    if ui:
+        display = service(stack, "desktop", [ROOT / "clarp-slint", "--check", "native-ui-live",
+                          "--out", OUT], {"CLARP_BASE_URL":host.url, "CLARP_TOKEN": host.token,
+                          "CLARP_HEADLESS_SIZE":"1440x760", "CLARP_KEYRING":"off",
+                          "CLARP_SETTINGS":"off", "CLARP_TEST_FOREGROUND":"1",
+                          "CLARP_AUDIO_OUTPUT":"null", "CLARP_LANGUAGE":"en",
+                          "XDG_RUNTIME_DIR":"/data/run", "POD_UI_LAB_ARTIFACT":artifact_id,
+                          "POD_UI_LAB_SESSION":host.session}, None)
+        wait_for(lambda:(OUT / "opened").is_file(), display, "Slint canvas opened")
+    nodes = sample["data"]["nodes"]
+    nodes[0][2] = "11 ms"
+    change = {"ready":18,"queue":"2 runs","nodes":nodes,"headline":"Two runs are waiting for a worker."}
+    changed = host.cli("update-ui", artifact_id, json.dumps(change), "--expected-revision","1",ctl=True)
+    assert changed["artifact"]["payload"]["revision"] == 2 and event.wait(5)
+    second = host.api("GET", path)["artifact"]
+    assert second["artifact_id"] == artifact_id and second["payload"]["data"]["ready"] == 18
+    assert second["payload"]["desktop_layout"]["header"]["subtitle"] == change["headline"]
+    host.api("PATCH",path,{"data":{"ready":19},"expected_revision":1},409)
+    host.api("POST",path+"/action",{"action":"forged"},409)
+    record("sse", type="artifact_updated", revision=2, stale_write=409, forged_action=409)
+    if ui:
+        wait_for(lambda:host.api("GET","/artifact-types")["count"]==1, display, "canvas promotion")
+    else:
+        result=host.api("POST",path+"/action",{"action":"check","payload":{"scope":"workers"}})
+        assert result["message"]=="Worker check complete"
+        host.cli("promote-type",artifact_id,"labs-command","--name","Pod Labs Command")
+    saved = host.cli("list-types", ctl=True)["artifact_types"][0]
+    assert saved["type_id"] == "labs-command" and saved["has_action_command"]
+    assert "data" not in saved["spec"] and "{{headline}}" in json.dumps(saved)
+    assert (host.home / "data/artifact-types/labs-command.json").is_file()
+    data = {**sample["data"], "ready":21, "headline":"New run on a second instance."}
+    typed = host.cli("create-ui",host.session,"New run","--type","labs-command","--data",json.dumps(data))["artifact"]
+    assert typed["artifact_id"]!=artifact_id and typed["payload"]["data"]["ready"]==21
+    assert host.api("GET",path)["artifact"]["payload"]["data"]["ready"]==18
+    assert typed["payload"]["has_action_command"]
+    record("promoted_and_reused",type_id="labs-command", first=18, second=21)
+    if ui:
+        (OUT / "instantiated").touch()
+        assert display.wait(timeout=35) == 0
+        assert "E2E_PASS" in (OUT / "desktop.log").read_text()
+    else:
+        assert host.cli("share-type","labs-command",ctl=True)["verified"]
+    shared = request(ORG, member, "GET", "/v1/org/artifact-types/labs-command")
+    assert shared["spec"] == saved["spec"] and "action_command" not in shared["spec"]
+    request(ORG,member,"PUT","/v1/org/artifact-types/labs-command",shared["spec"],403)
+    request(ORG,member,"DELETE","/v1/org/artifact-types/labs-command",status=403)
+    peer = Host(stack, 7800, member, "Peer")
+    assert peer.cli("list-types","--org")["count"]==1
+    remote=peer.cli("create-ui",peer.session,"Shared","--type","labs-command","--org","--data",json.dumps(data))["artifact"]
+    assert remote["payload"]["spec"]==typed["payload"]["spec"]
+    assert not remote["payload"]["has_action_command"]
+    record("org_second_member",type_id=shared["type_id"], local_programs=False, member_write=403,
+           same_layout=True, separate_host=True)
+    body={"data":{"ready":20},"expected_revision":2}
+    def patch(_):
+        c=HTTPConnection("127.0.0.1",host.port,timeout=10)
+        try:
+            c.request("PATCH",path,json.dumps(body),{"Authorization":"Bearer "+host.token,
+                                                      "Content-Type":"application/json"})
+            return c.getresponse().status
+        finally:
+            c.close()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results=sorted(pool.map(patch,range(8)))
+    assert results == [200]+[409]*7
+    assert host.api("GET",path)["artifact"]["revision"]==3
+    record("concurrent_writers",accepted=1,conflicts=7,revision=3)
+    generator=json.dumps({"blocks":[{"type":"card","body":"{{reading}}"}],
+        "data":{"reading":"first"},"command":"printf '{\"reading\":\"fresh\"}'","refresh_interval_sec":5})
+    generated=host.cli("create-ui",host.session,"Generator",generator)["artifact"]
+    refresh="/artifacts/"+generated["artifact_id"]+"/refresh"
+    value=host.api("POST",refresh,{})["artifact"]
+    assert value["payload"]["spec"]["blocks"][0]["body"]=="fresh"
+    assert host.api("POST",refresh,{})["changed"] is False
+    record("generator",revision=value["revision"],unchanged_deduplicated=True)
+
+
+def main():
+    assert __debug__ and Path("/.dockerenv").exists() and os.getuid()!=0
+    assert {p.name for p in Path("/sys/class/net").iterdir()}=={"lo"}
+    assert not any(Path("/data").iterdir()) and ROOT.is_dir()
+    os.umask(0o077)
+    for folder in [HOME,OUT, Path("/data/run"),Path("/data/bin")]:
+        folder.mkdir()
+    tool=Path("/data/bin/pod-agent-artifacts")
+    tool.write_text('#!/bin/sh\nexec /opt/pod/clarp-host tool pod-agent-artifacts "$@"\n')
+    tool.chmod(0o700)
+    with ExitStack() as stack:
+        owner,member=bootstrap(stack)
+        verify(stack,owner,member,(ROOT / "clarp-slint").is_file())
+        record("passed")
+
+if __name__=="__main__":
+    main()
