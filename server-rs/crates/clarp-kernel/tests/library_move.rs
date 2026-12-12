@@ -27,7 +27,8 @@ struct Shelf {
 
 impl Shelf {
     fn keep(&mut self, made: &Made) {
-        if let (Some(content), Some(page)) = (&made.page, &made.artifact.page) {
+        if let Some((page, content)) = &made.page {
+            assert_eq!(page, &reports::Page::of(content));
             self.pages.insert(page.blob(), content.clone());
         }
         if made.changed {

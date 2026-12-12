@@ -115,10 +115,11 @@ pub fn settle(actor: &mut Actor, now: i64) -> Result<Vec<Outputs>, ActorError> {
 /// A page as it is kept, whole. On a thread that may wait for the disk.
 pub(super) fn kept_page(pages: &dyn Blobs, page: &Page) -> Option<String> {
     let most = usize::try_from(page.bytes).ok()?;
-    let bytes = pages.read(&page.blob(), 0, most).ok()?;
-    (bytes.len() == most)
-        .then(|| String::from_utf8(bytes).ok())
-        .flatten()
+    let bytes = pages.read(&page.blob(), 0, most.checked_add(1)?).ok()?;
+    if bytes.len() != most || format!("{:x}", Sha256::digest(&bytes)) != page.sha256 {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
 }
 
 /// Carries out what is asked of an agent's artifacts. On the agent's own thread. `pages` is
@@ -341,7 +342,7 @@ pub fn carry_out(
     };
     // A report's page is kept before the report is written: what the log says of a report
     // never names a page that is not there.
-    if let (Some(content), Some(named)) = (&page, &artifact.page) {
+    if let Some((named, content)) = &page {
         pages
             .put(&named.blob(), content.as_bytes())
             .map_err(|error| ActorError::Io(format!("a report's page was not kept: {error}")))?;
