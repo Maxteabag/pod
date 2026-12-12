@@ -25,13 +25,9 @@ impl FileSource {
     fn from_row(engine: &Engine, row: &Value) -> Option<Self> {
         let id = row["artifact_id"].as_str()?;
         clarp_core::links::validate_artifact_id(id).ok()?;
-        let session = row["session"].as_str()?;
-        let pairing = engine.transcript_image_pairing(session)?;
-        let owner = engine.form_owner(id)?;
-        if !row["deleted_at"].is_null()
-            || session.is_empty()
-            || owner.media_pairing_for("")? != pairing
-        {
+        let session = row["session"].as_str().unwrap_or_default();
+        let (pairing, scope) = engine.artifact_preview_source(id)?;
+        if !row["deleted_at"].is_null() {
             return None;
         }
         let name = [text(row, "file_name"), text(row, "title")]
@@ -41,7 +37,7 @@ impl FileSource {
         Some(Self {
             session: session.to_owned(),
             pairing,
-            scope: owner.verified_artifact_scope().map(str::to_owned),
+            scope: scope.map(str::to_owned),
             name,
             url: host_path(row["url"].as_str()?)?.to_owned(),
             revision: [
@@ -106,7 +102,7 @@ pub(crate) fn settle_files(app: &App) {
                 if let Some(request) = file.request.take() {
                     engine.abandon_transcript_image(&request);
                 }
-                if engine.transcript_image_pairing(&file.source.session).as_ref() == Some(&file.source.pairing)
+                if engine.artifact_preview_source(id).is_some_and(|(p, _)| p == file.source.pairing)
                     && engine.artifact_status(id) == tr!("Downloading…")
                 {
                     engine.set_artifact_status(id, "");
@@ -116,7 +112,7 @@ pub(crate) fn settle_files(app: &App) {
             let Some(request) = &file.request else {
                 return true;
             };
-            match engine.take_transcript_image(request) {
+            match engine.take_artifact_preview(id, request) {
                 TranscriptImageReply::Pending => true,
                 TranscriptImageReply::Abandoned => {
                     engine.set_artifact_status(id, "");
@@ -132,9 +128,9 @@ pub(crate) fn settle_files(app: &App) {
                     let id = id.clone();
                     let name = file.source.name.clone();
                     let ticket = file.ticket;
-                let owner = file.source.scope.clone().unwrap_or_else(|| ticket.to_string());
+                    let owner = file.source.scope.clone().unwrap_or_else(|| ticket.to_string());
                     crate::platform::runtime::handle().spawn_blocking(move || {
-                    let result = save_copy(&owner, &id, &name, &bytes);
+                        let result = save_copy(&owner, &id, &name, &bytes);
                         drop(bytes);
                         let _ =
                             slint::invoke_from_event_loop(move || finish_open(&id, ticket, result));
@@ -229,15 +225,9 @@ pub(super) fn download(app: &App, row: &Value, purpose: &str) {
             engine.abandon_transcript_image(&old);
         }
         let ticket = Uuid::new_v4();
-        let Some(host) = engine
-            .transcript_image_host(&source.session)
-            .map(str::to_owned)
-        else {
-            return;
-        };
-        let Some(request) = engine.fetch_transcript_image(
-            &source.session,
-            &host,
+        let Some(request) = engine.fetch_artifact_preview(
+            &id,
+            &source.pairing,
             &tagged_path(&source.url, ticket),
         ) else {
             return;

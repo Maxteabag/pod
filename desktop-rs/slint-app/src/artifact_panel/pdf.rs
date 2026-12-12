@@ -1,10 +1,9 @@
 //! Inline PDF progressive rendering, image file decoding, and inline artifact summaries.
 
-#[cfg(test)]
 use std::path::Path;
 use std::sync::{Arc, Weak};
 
-use clarp_engine::{MediaPairing, TranscriptImageReply, TranscriptImageRequest};
+use clarp_engine::{Engine, MediaPairing, TranscriptImageReply, TranscriptImageRequest};
 
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -44,13 +43,16 @@ struct Selection {
     session: String,
     url: String,
     name: String,
-    revision: [Value; 10],
+    revision: [Value; 12],
+    scope: Option<String>,
     pairing: MediaPairing,
 }
 
-fn revision(row: &Value) -> [&Value; 10] {
+fn revision(row: &Value) -> [&Value; 12] {
     [
         "type",
+        "agent_id",
+        "asset_id",
         "mime_type",
         "created_at",
         "updated_at",
@@ -80,20 +82,20 @@ fn field<'a>(row: &'a Value, key: &str) -> &'a str {
 }
 
 impl Selection {
-    fn new(app: &App, row: &Value, kind: Kind) -> Option<Self> {
+    fn new(engine: &Engine, row: &Value, kind: Kind) -> Option<Self> {
+        let id = clarp_core::links::validate_artifact_id(field(row, "artifact_id")).ok()?;
+        let (pairing, scope) = engine.artifact_preview_source(id)?;
         let session = field(row, "session");
-        let url = field(row, "url");
-        if !url.starts_with('/') || url.starts_with("//") {
-            return None;
-        }
+        let url = crate::artifacts_view::host_path(field(row, "url"))?;
         Some(Self {
-            id: field(row, "artifact_id").into(),
+            id: id.into(),
             session: session.into(),
             kind,
             url: url.into(),
             name: filename(row, kind).into(),
             revision: revision(row).map(Clone::clone),
-            pairing: app.engine.borrow().transcript_image_pairing(session)?,
+            pairing,
+            scope: scope.map(str::to_owned),
         })
     }
 
@@ -104,41 +106,64 @@ impl Selection {
         {
             return false;
         }
-        let engine = app.engine.borrow();
-        engine.transcript_image_pairing(&self.session).as_ref() == Some(&self.pairing)
-            && engine.artifact_row(&self.id).is_some_and(|row| {
-                field(&row, "session") == self.session
-                    && field(&row, "url") == self.url
-                    && filename(&row, self.kind) == self.name
-                    && revision(&row) == self.revision.each_ref()
-            })
+        self.source_current(&app.engine.borrow())
+    }
+
+    fn source_current(&self, engine: &Engine) -> bool {
+        engine.artifact_preview_source(&self.id).is_some_and(|(pairing, scope)| {
+            pairing == self.pairing && scope == self.scope.as_deref()
+        }) && engine.artifact_row(&self.id).is_some_and(|row| {
+            field(&row, "session") == self.session
+                && field(&row, "url") == self.url
+                && filename(&row, self.kind) == self.name
+                && revision(&row) == self.revision.each_ref()
+        })
     }
 }
 
+fn openable_name(name: &str, bytes: &[u8]) -> Option<String> {
+    let mut name = clarp_core::links::safe_cache_filename(name, "artifact");
+    // A title can contain dots without supplying a usable extension.
+    let format = image::guess_format(bytes).ok();
+    let extensions: &[&str] = if bytes.starts_with(b"%PDF") {
+        &["pdf"]
+    } else if let Some(f) = &format {
+        f.extensions_str()
+    } else {
+        &[]
+    };
+    let suffix = Path::new(&name).extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+    if let Some(ext) = extensions.first()
+        && !extensions.iter().any(|e| suffix.eq_ignore_ascii_case(e))
+    {
+        name.push('.');
+        name.push_str(ext);
+    }
+    clarp_core::links::is_safe_openable_artifact(&name, bytes).then_some(name)
+}
+
 struct LocalFile {
-    _dir: tempfile::TempDir,
+    dir: Option<tempfile::TempDir>,
+    runtime: Option<tokio::runtime::Handle>,
     path: PathBuf,
     published: Option<std::fs::Metadata>,
+}
+
+// Eviction can release the last owner on the event loop. Return directory
+// cleanup to the runtime that created the file.
+impl Drop for LocalFile {
+    fn drop(&mut self) {
+        if let Some(runtime) = &self.runtime && let Some(dir) = self.dir.take() {
+            runtime.spawn_blocking(move || drop(dir));
+        }
+    }
 }
 
 impl LocalFile {
     // Each fetch owns its directory. A late writer cannot replace a file
     // already handed to a different preview or to a local PDF process.
     fn save(name: &str, bytes: &[u8]) -> Option<Arc<Self>> {
-        let mut name = clarp_core::links::safe_cache_filename(name, "artifact");
-        if std::path::Path::new(&name).extension().is_none() {
-            if bytes.starts_with(b"%PDF") {
-                name.push_str(".pdf");
-            } else if let Ok(format) = image::guess_format(bytes)
-                && let Some(ext) = format.extensions_str().first()
-            {
-                name.push('.');
-                name.push_str(ext);
-            }
-        }
-        if !clarp_core::links::is_safe_openable_artifact(&name, bytes) {
-            return None;
-        }
+        let name = openable_name(name, bytes)?;
         let dir = raster::private_dir("clarp-inline-").ok()?;
         let path = dir.path().join(name);
         std::fs::write(&path, bytes).ok()?;
@@ -147,7 +172,12 @@ impl LocalFile {
         } else {
             None
         };
-        Some(Arc::new(Self { _dir: dir, path, published }))
+        Some(Arc::new(Self {
+            dir: Some(dir),
+            runtime: tokio::runtime::Handle::try_current().ok(),
+            path,
+            published,
+        }))
     }
 }
 
@@ -165,6 +195,7 @@ enum Preview {
 struct Cached {
     selection: Rc<Selection>,
     file: Option<Arc<LocalFile>>,
+    bytes: Arc<Vec<u8>>,
     preview: Preview,
 }
 
@@ -178,16 +209,26 @@ enum Stage {
 
 struct Active {
     selection: Rc<Selection>,
-    // Only the displayed request holds a strong reference. Workers and
-    // pending downloads cannot prolong it, even on an A -> B -> A switch.
+    // Workers cannot prolong the display, even across an A -> B -> A switch.
     ticket: Arc<()>,
     stage: Stage,
+    bytes: Option<Arc<Vec<u8>>>,
     file: Option<Arc<LocalFile>>,
+}
+
+// The explicit click can outlive the panel, without prolonging rendering
+// or Find. Even after close, the weak allocation identifies this one visit.
+struct ExternalOpen {
+    selection: Rc<Selection>,
+    ticket: Ticket,
+    // A queued rename remains cancellable until the worker hands off.
+    grant: Arc<()>,
 }
 
 type Ticket = Weak<()>;
 type Cache = RefCell<crate::model_sync::LruCache<String, Cached>>;
 thread_local! {
+    static OPEN: RefCell<Option<ExternalOpen>> = const { RefCell::new(None) };
     static ACTIVE: RefCell<Option<Active>> = const { RefCell::new(None) };
     static DOWNLOADS: RefCell<Vec<(Ticket, TranscriptImageRequest)>> = const { RefCell::new(Vec::new()) };
     static PDF_CACHE: Cache = RefCell::new(crate::model_sync::LruCache::new(8));
@@ -233,7 +274,7 @@ fn open_inline(app: &App, window: &AppWindow, artifact_id: &str, kind: Kind) {
     let Some(row) = find_artifact(app, artifact_id) else {
         return;
     };
-    let selection = Selection::new(app, &row, kind);
+    let selection = Selection::new(&app.engine.borrow(), &row, kind);
     let bridge = window.global::<ArtifactPanelBridge>();
     let same = bridge.get_open()
         && bridge.get_mode() == kind.mode()
@@ -244,6 +285,7 @@ fn open_inline(app: &App, window: &AppWindow, artifact_id: &str, kind: Kind) {
             })
         });
     if !same {
+        cancel_open();
         retire();
         CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
         clear_pdf_bridge(&bridge);
@@ -303,13 +345,13 @@ fn open_inline(app: &App, window: &AppWindow, artifact_id: &str, kind: Kind) {
     // Opening a split can pump the engine and consume an Updates change.
     // Check the row after that pump and only then start a new request.
     mark_panel_open(app, window);
-    if !same {
-        if let Some(selection) = selection.filter(|s| s.current(app, &bridge)) {
-            load(app, &bridge, selection);
-        } else {
-            bridge.set_can_open_external(false);
-            unavailable(&bridge, kind);
-        }
+    if same {
+        validate(app, &bridge);
+    } else if let Some(selection) = selection.filter(|s| s.current(app, &bridge)) {
+        load(app, &bridge, selection);
+    } else {
+        bridge.set_can_open_external(false);
+        unavailable(&bridge, kind);
     }
     sync_webview(app, window);
     match kind {
@@ -356,6 +398,7 @@ fn load(app: &App, bridge: &ArtifactPanelBridge<'_>, selection: Selection) {
         selection: selection.clone(),
         ticket,
         stage: Stage::Downloading,
+        bytes: cached.as_ref().map(|c| c.bytes.clone()),
         file: None,
     };
     ACTIVE.with(|a| *a.borrow_mut() = Some(active));
@@ -363,30 +406,201 @@ fn load(app: &App, bridge: &ArtifactPanelBridge<'_>, selection: Selection) {
         display(bridge, &entry, Stage::Ready);
         return;
     }
-    // The session-routed byte API supplies an independent, consumable
-    // request handle and explicitly reports abandoned requests.
-    let mut engine = app.engine.borrow_mut();
-    let download = engine
-        .transcript_image_host(&selection.session)
-        .map(str::to_owned)
-        .and_then(|host| {
-            engine.fetch_transcript_image(&selection.session, &host, &request_path(&selection.url))
-        });
-    drop(engine);
-    if let Some(download) = download {
-        DOWNLOADS.with(|d| d.borrow_mut().push((request, download)));
+    if download(app, &selection, request) {
         if kind == Kind::Pdf {
             // i18n: PDF viewer, status while fetching the requested PDF
             bridge.set_pdf_status(clarp_core::tr!("Loading PDF…").into());
         }
     } else {
-        retire();
+        set_stage(Stage::Failed, None);
         unavailable(bridge, kind);
     }
 }
 
+fn download(app: &App, selection: &Selection, ticket: Ticket) -> bool {
+    let Some(request) = app.engine.borrow_mut().fetch_artifact_preview(
+        &selection.id,
+        &selection.pairing,
+        &request_path(&selection.url),
+    ) else {
+        return false;
+    };
+    DOWNLOADS.with_borrow_mut(|d| d.push((ticket, request)));
+    true
+}
+
+pub(super) fn cancel_open() {
+    OPEN.with_borrow_mut(Option::take);
+}
+
+fn pending_open(ticket: &Ticket) -> Option<Rc<Selection>> {
+    OPEN.with_borrow(|slot| {
+        let open = slot.as_ref()?;
+        open.ticket.ptr_eq(ticket).then(|| open.selection.clone())
+    })
+}
+
+enum OpenAction {
+    Wait,
+    Copy(Ticket, Rc<Selection>, Arc<Vec<u8>>),
+    Retry(Ticket, Rc<Selection>),
+}
+
+fn begin_open(active: &Active) -> OpenAction {
+    let ticket = Arc::downgrade(&active.ticket);
+    if pending_open(&ticket).is_some() {
+        return OpenAction::Wait;
+    }
+    let selection = active.selection.clone();
+    OPEN.with_borrow_mut(|slot| {
+        *slot = Some(ExternalOpen {
+            selection: selection.clone(),
+            ticket: ticket.clone(),
+            grant: Arc::new(()),
+        });
+    });
+    match &active.bytes {
+        Some(bytes) => OpenAction::Copy(ticket, selection, bytes.clone()),
+        None if active.stage == Stage::Downloading => OpenAction::Wait,
+        None => OpenAction::Retry(ticket, selection),
+    }
+}
+
+pub(super) fn open_external(app: &App, window: &AppWindow) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let action = ACTIVE.with_borrow(|slot| {
+        slot.as_ref().filter(|a| a.selection.current(app, &bridge)).map(begin_open)
+    });
+    match action {
+        Some(OpenAction::Copy(ticket, selection, bytes)) => stage_open(ticket, &selection, bytes),
+        Some(OpenAction::Retry(ticket, selection)) => {
+            if !download(app, &selection, ticket) {
+                cancel_open();
+                external::unavailable(window);
+            }
+        }
+        Some(OpenAction::Wait) => {}
+        None => external::unavailable(window),
+    }
+}
+
+fn stage_open(ticket: Ticket, selection: &Selection, bytes: Arc<Vec<u8>>) {
+    let selection = selection.clone();
+    crate::platform::runtime::handle().spawn_blocking(move || {
+        let root = clarp_core::media::cache_dir().unwrap_or_else(std::env::temp_dir);
+        let result = stage_copy(&root, &selection, &bytes);
+        let _ = slint::invoke_from_event_loop(move || handoff(ticket, result));
+    });
+}
+
+// Recheck after staging. Both publication and disposal of a stale write
+// involve disk IO, so neither runs on the event loop.
+fn handoff(ticket: Ticket, result: Result<PreviewCopy, String>) {
+    let grant = approve_open(&ticket, |s| {
+        crate::app().is_some_and(|app| s.source_current(&app.engine.borrow()))
+    });
+    crate::platform::runtime::handle().spawn_blocking(move || {
+        let failed = finish_open(&grant, result, crate::platform::opener::open_path).is_err();
+        let _ = slint::invoke_from_event_loop(move || {
+            if grant.strong_count() != 0 {
+                cancel_open();
+                if failed && let Some(window) = crate::window() {
+                    external::unavailable(&window);
+                }
+            }
+        });
+    });
+}
+
+fn approve_open(ticket: &Ticket, current: impl FnOnce(&Selection) -> bool) -> Weak<()> {
+    OPEN.with_borrow_mut(|slot| {
+        let Some(open) = slot.as_ref().filter(|o| o.ticket.ptr_eq(ticket)) else {
+            return Weak::new();
+        };
+        if current(&open.selection) {
+            Arc::downgrade(&open.grant)
+        } else {
+            *slot = None;
+            Weak::new()
+        }
+    })
+}
+
+// A separate private directory per click keeps edits in an external app
+// from replacing another open, including on case-insensitive filesystems.
+// Only the original response buffer is used, never a renderer's mutable path.
+struct PreviewCopy {
+    staged: external::StagedCopy,
+    dir: tempfile::TempDir,
+    original: Arc<Vec<u8>>,
+}
+
+fn stage_copy(root: &Path, selection: &Selection, bytes: &Arc<Vec<u8>>) -> Result<PreviewCopy, String> {
+    let name = openable_name(&selection.name, bytes).ok_or("unsafe artifact")?;
+    std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("clarp-open-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    let dir = builder.tempdir_in(root).map_err(|e| e.to_string())?;
+    let owner = selection.scope.as_deref().unwrap_or("unscoped");
+    let staged = external::StagedCopy::write(dir.path(), owner, &selection.id, &name, bytes)?;
+    Ok(PreviewCopy { staged, dir, original: bytes.clone() })
+}
+
+// Detect even same-length edits while the staging file waited for approval.
+// Compare in chunks without allocating a second document-sized buffer.
+fn verify_copy(path: &Path, original: &[u8]) -> std::io::Result<()> {
+    use std::io::{Error, Read};
+
+    let info = std::fs::symlink_metadata(path)?;
+    if !info.is_file() || info.len() != original.len() as u64 {
+        return Err(Error::other("changed artifact file"));
+    }
+    let mut options = std::fs::File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let mut file = options.open(path)?;
+    let mut buf = [0; 64 * 1024];
+    for chunk in original.chunks(buf.len()) {
+        file.read_exact(&mut buf[..chunk.len()])?;
+        if &buf[..chunk.len()] != chunk {
+            return Err(Error::other("changed artifact bytes"));
+        }
+    }
+    if file.read(&mut buf[..1])? != 0 {
+        return Err(Error::other("changed artifact length"));
+    }
+    Ok(())
+}
+
+fn finish_open(
+    grant: &Weak<()>,
+    result: Result<PreviewCopy, String>,
+    open: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    if grant.strong_count() == 0 {
+        return Ok(());
+    }
+    let copy = result?;
+    let path = copy.staged.publish()?;
+    verify_copy(&path, &copy.original).map_err(|e| e.to_string())?;
+    if grant.strong_count() != 0 {
+        open(&path)?;
+        // A launcher can return long before the viewer reads the file.
+        let _ = copy.dir.keep();
+    }
+    Ok(())
+}
+
 fn set_stage(stage: Stage, file: Option<Arc<LocalFile>>) {
-    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = file.as_ref().map(|f| f.path.clone()));
     ACTIVE.with(|a| {
         if let Some(active) = a.borrow_mut().as_mut() {
             active.stage = stage;
@@ -430,6 +644,11 @@ fn display(bridge: &ArtifactPanelBridge<'_>, cached: &Cached, stage: Stage) {
 }
 
 pub(super) fn validate(app: &App, bridge: &ArtifactPanelBridge<'_>) {
+    OPEN.with_borrow_mut(|slot| {
+        if slot.as_ref().is_some_and(|open| !open.selection.source_current(&app.engine.borrow())) {
+            *slot = None;
+        }
+    });
     let obsolete = ACTIVE.with(|a| {
         a.borrow()
             .as_ref()
@@ -467,26 +686,25 @@ fn selected(ticket: &Ticket, stage: Stage) -> Option<Rc<Selection>> {
     })
 }
 
-// Detach retired consumers. Only the selected ticket can start a worker or
-// report a failure.
+// Close drops the renderer. Only an explicit open retains its own claim
+// on the same response, and a subsequent visit cancels both consumers.
 pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     validate(app, &bridge);
     let mut ready = None;
     DOWNLOADS.with(|d| {
         d.borrow_mut().retain(|(ticket, request)| {
-            if ticket.strong_count() == 0 {
+            let selection = selected(ticket, Stage::Downloading).or_else(|| pending_open(ticket));
+            let Some(selection) = selection else {
                 app.engine.borrow_mut().abandon_transcript_image(request);
                 return false;
-            }
-            let result = match app.engine.borrow_mut().take_transcript_image(request) {
+            };
+            let result = match app.engine.borrow_mut().take_artifact_preview(&selection.id, request) {
                 TranscriptImageReply::Pending => return true,
                 TranscriptImageReply::Abandoned => None,
                 TranscriptImageReply::Received(result) => Some(result),
             };
-            if let Some(selection) = selected(ticket, Stage::Downloading) {
-                ready = Some((selection, ticket.clone(), result));
-            }
+            ready = Some((selection, ticket.clone(), result));
             false
         })
     });
@@ -494,8 +712,15 @@ pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
         return;
     };
     let bytes = match result {
-        Some(Ok(bytes)) => bytes,
+        Some(Ok(bytes)) => Arc::new(bytes),
         other => {
+            if pending_open(&ticket).is_some() {
+                cancel_open();
+                external::unavailable(window);
+            }
+            if selected(&ticket, Stage::Downloading).is_none() {
+                return;
+            }
             set_stage(Stage::Failed, None);
             if let Some(Err(err)) = other
                 && selection.kind == Kind::Pdf
@@ -509,7 +734,23 @@ pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
             return;
         }
     };
-    set_stage(Stage::Rendering, None);
+    if pending_open(&ticket).is_some() {
+        stage_open(ticket.clone(), &selection, bytes.clone());
+    }
+    let render = ACTIVE.with_borrow_mut(|slot| {
+        let Some(active) = slot.as_mut().filter(|a| ticket.ptr_eq(&Arc::downgrade(&a.ticket))) else {
+            return false;
+        };
+        active.bytes = Some(bytes.clone());
+        if active.stage != Stage::Downloading {
+            return false;
+        }
+        active.stage = Stage::Rendering;
+        true
+    });
+    if !render {
+        return;
+    }
     if selection.kind == Kind::Pdf {
         // i18n: PDF viewer, status while preparing a page image for display
         bridge.set_pdf_status(clarp_core::tr!("Rendering PDF…").into());
@@ -541,8 +782,7 @@ pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
             Kind::Image => {
                 let result = decode_image_buffer(&bytes, PDF_PAGE_MAX_SIDE);
                 if ticket.strong_count() != 0 {
-                    let file = LocalFile::save(&name, &bytes);
-                    post(&ticket, result.map(Decoded::Image), file, Stage::Ready);
+                    post(&ticket, result.map(Decoded::Image), None, Stage::Ready);
                 }
             }
         }
@@ -600,8 +840,12 @@ fn post(
         };
         match decoded {
             Ok(decoded) => {
+                let Some(bytes) = ACTIVE.with_borrow(|slot| slot.as_ref()?.bytes.clone()) else {
+                    return;
+                };
                 let entry = Cached {
                     selection,
+                    bytes,
                     file,
                     preview: decoded.into_preview(),
                 };

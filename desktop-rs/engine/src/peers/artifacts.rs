@@ -198,3 +198,94 @@ impl Engine {
         row
     }
 }
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+    use crate::{Config, TranscriptImageReply};
+    use serde_json::json;
+
+    // No endpoint is started. Inspect the real request slot on each engine
+    // and deliver the response directly, before the pump runs.
+    fn library(row: Value) -> Engine {
+        let mut app = Engine::new(Config {
+            base_url: "https://primary.invalid".into(),
+            token: "primary".into(),
+            settings: clarp_core::settings::Settings::in_memory(),
+            workspace_store: None,
+            keyring: false,
+            transcript_cache: None,
+            form_events: None,
+        }, || {}).unwrap();
+        let url = "https://peer.invalid";
+        let mut peer = app.peer_engine(url, "peer", "b");
+        peer.artifact_summary_server_info(json!({"server_id":"b"}).as_object().unwrap());
+        peer.updates.artifacts_mut().push(row);
+        app.peers.enabled = true;
+        app.peers.list.push(super::super::Peer {
+            url: url.into(),
+            label: "B".into(),
+            server_id: "b".into(),
+            engine: Box::new(peer),
+            handed_over: false,
+            repair: None,
+            settled: true,
+        });
+        app.rebuild_merged();
+        app
+    }
+
+    #[test]
+    fn artifact_preview_consumes_only_the_file_owners_reply_with_or_without_chat() {
+        let row = json!({"type":"file","artifact_id":"doc","url":"/same"});
+        for session in [None, Some(""), Some("author")] {
+            let mut row = row.clone();
+            if let Some(session) = session {
+                row["session"] = json!(session);
+            }
+            let mut app = library(row);
+            let primary = app.transcript_image_pairing("").unwrap();
+            let (pairing, scope) = app.artifact_preview_source("doc").unwrap();
+            assert!(pairing != primary);
+            assert!(pairing == app.transcript_image_pairing("@b/author").unwrap());
+            assert!(scope.is_some());
+            assert!(app.fetch_artifact_preview("doc", &primary, "/same").is_none());
+            let request = app.fetch_artifact_preview("doc", &pairing, "/same").unwrap();
+            assert!(app.transcript_images.is_empty());
+            assert!(matches!(app.take_artifact_preview("doc", &request), TranscriptImageReply::Pending));
+            let peer = &mut app.peers.list[0].engine;
+            let tag = peer.transcript_images.keys().next().unwrap().clone();
+            peer.transcript_image_bytes(&tag, vec![42]);
+            assert!(matches!(app.take_artifact_preview("doc", &request),
+                TranscriptImageReply::Received(Ok(bytes)) if bytes == [42]));
+            assert!(matches!(app.take_artifact_preview("doc", &request), TranscriptImageReply::Abandoned));
+        }
+    }
+
+    #[test]
+    fn artifact_preview_rejects_collisions_reassignment_and_revoked_credentials() {
+        let row = json!({"type":"file","artifact_id":"doc","url":"/same"});
+        let mut app = library(row.clone());
+        let (peer, _) = app.artifact_preview_source("doc").unwrap();
+        let request = app.fetch_artifact_preview("doc", &peer, "/same").unwrap();
+        app.updates.artifacts_mut().push(row.clone());
+        app.rebuild_merged();
+        assert!(app.artifact_preview_source("doc").is_none());
+        app.peers.list[0].engine.updates.artifacts_mut().clear();
+        app.rebuild_merged();
+        assert!(app.fetch_artifact_preview("doc", &peer, "/same").is_none());
+        assert!(matches!(app.take_artifact_preview("doc", &request), TranscriptImageReply::Abandoned));
+        assert!(app.peers.list[0].engine.transcript_images.is_empty());
+
+        let (primary, _) = app.artifact_preview_source("doc").unwrap();
+        let request = app.fetch_artifact_preview("doc", &primary, "/same").unwrap();
+        app.updates.artifacts_mut()[0]["session"] = json!("@b/author");
+        app.rebuild_merged();
+        assert!(app.artifact_preview_source("doc").is_none());
+        app.updates.artifacts_mut()[0] = row;
+        app.rebuild_merged();
+        app.forget_credential();
+        assert!(app.artifact_preview_source("doc").is_none());
+        assert!(matches!(app.take_artifact_preview("doc", &request), TranscriptImageReply::Abandoned));
+    }
+}
