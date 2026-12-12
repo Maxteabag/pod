@@ -435,7 +435,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         jobs.insert(job_id, String::from_utf8_lossy(&stored).into_owned());
     }
     let cursors = Arc::new(
-        read!(clarp_push::ChatCursor, super::chat_cursor::TABLE)
+        read!(super::chat_cursor::Stored, super::chat_cursor::TABLE)
             .read.into_iter().filter(|(id, _)| !deleted.contains(id)).collect::<HashMap<_, _>>()
     );
     let reminders = super::reminders::Reminders::open(

@@ -17,9 +17,6 @@ pub(super) const KEPT: crate::kept::Kind = crate::kept::Kind::table(
 #[derive(Default)]
 pub(super) struct Reminders {
     pending: HashMap<String, Reminder>,
-    // A read can commit while an earlier attempt is waiting on the relay.
-    // No such attempt survives a restart, so these orders are process-local.
-    reads: HashMap<String, Order>,
 }
 
 impl Reminders {
@@ -54,14 +51,9 @@ impl Reminders {
         }
     }
 
-    pub(super) fn last_read(&self, agent: &str) -> Option<Order> {
-        self.reads.get(agent).copied()
-    }
-
-    pub(super) fn read(&mut self, agent: &str, order: Order) {
+    pub(super) fn read(&mut self, agent: &str) {
         self.pending
             .retain(|_, reminder| reminder.agent_id != agent);
-        self.reads.insert(agent.into(), order);
     }
 }
 
@@ -91,10 +83,9 @@ impl Fleet {
         order: Order,
     ) -> Result<(), Unavailable> {
         if self
-            .reminders
-            .reads
+            .cursors
             .get(&reminder.agent_id)
-            .is_some_and(|seen| *seen >= order)
+            .is_some_and(|row| row.opened_since(order))
         {
             return Ok(());
         }

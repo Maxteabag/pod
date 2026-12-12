@@ -262,7 +262,7 @@ struct Fleet {
     computer_jobs: computer_jobs::ComputerJobs,
     /// The register of push devices.
     push: PushBook,
-    cursors: Arc<HashMap<String, clarp_push::ChatCursor>>,
+    cursors: Arc<HashMap<String, chat_cursor::Stored>>,
     reminders: reminders::Reminders,
     /// Older Rust Hosts kept peers in the fleet table, before peers.json.
     legacy_peers: Arc<BTreeMap<String, Peer>>,

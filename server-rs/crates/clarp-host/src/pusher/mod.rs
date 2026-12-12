@@ -261,7 +261,7 @@ fn allocate_order(last: &std::sync::Mutex<Order>, sample: impl FnOnce() -> i64) 
     last.advance(sample())
 }
 
-fn order_epoch() -> &'static str {
+pub(crate) fn order_epoch() -> &'static str {
     static EPOCH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| crate::ids::hex(16));
     &EPOCH
 }

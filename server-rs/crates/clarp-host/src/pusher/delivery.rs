@@ -229,7 +229,7 @@ fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> b
                     directory
                         .cursors
                         .get(&done.agent_id)
-                        .is_some_and(|cursor| cursor.read_through >= latest)
+                        .is_some_and(|row| row.cursor.read_through >= latest)
                 });
             if covered {
                 return false;
@@ -251,7 +251,11 @@ fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> b
         return false;
     }
     if let Job::Request(asked) = job {
-        if record.bound() && asked.body_loc.is_none() {
+        // The pusher can be blocked by a different phone while the fleet
+        // commits a read. Consult the published order before every send.
+        if directory.cursors.get(agent_id).is_some_and(|row| row.opened_since(asked.order))
+            || (record.bound() && asked.body_loc.is_none())
+        {
             return false;
         }
         return member

@@ -6,6 +6,7 @@ use super::{AgentRecord, Amend, Ask, Fleet, FleetHandle};
 use crate::agent::Unavailable;
 use crate::pusher::{self, Read, TurnDone};
 use clarp_push::ChatCursor;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::{Arc, OnceLock, Weak, mpsc};
 
@@ -14,8 +15,32 @@ pub(super) const KEPT: crate::kept::Kind = crate::kept::Kind::table(
     TABLE,
     crate::kept::Policy::Rows,
     crate::kept::Key::Plain,
-    crate::kept::fits::<ChatCursor>,
+    crate::kept::fits::<Stored>,
 );
+
+/// Only the cursor is public. Preserve the original receipt across a restart so
+/// a repeated auto-read cannot clear a newer card in the new process epoch.
+#[derive(Default, Clone, Serialize, Deserialize)]
+pub(crate) struct Stored {
+    #[serde(flatten)]
+    pub(crate) cursor: ChatCursor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    receipt: Option<Stamp>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Stamp {
+    epoch: String,
+    order: pusher::Order,
+}
+
+impl Stored {
+    pub(crate) fn opened_since(&self, order: pusher::Order) -> bool {
+        self.receipt
+            .as_ref()
+            .is_some_and(|receipt| receipt.epoch == pusher::order_epoch() && receipt.order >= order)
+    }
+}
 
 /// Agents never wait for the fleet here. The fleet may itself be waiting for an
 /// agent to finish a command. A weak sender lets shutdown close the mailbox.
@@ -74,19 +99,26 @@ impl Fleet {
         if self.works.left_out.is_left_out(TABLE, id) {
             return Err(Unavailable::new("unreadable chat cursor".to_owned()));
         }
-        Ok(self.cursors.get(id).copied().unwrap_or_default())
+        Ok(self
+            .cursors
+            .get(id)
+            .map(|row| row.cursor)
+            .unwrap_or_default())
     }
 
     /// Publish the roster before the event so even a conditional snapshot fetched
     /// immediately in response to a notification contains the same or newer count.
     fn store_cursor(&mut self, id: &str, cursor: ChatCursor) -> Result<(), Unavailable> {
-        if self.cursors.get(id) != Some(&cursor) {
-            let stored =
-                serde_json::to_vec(&cursor).map_err(|e| Unavailable::new(e.to_string()))?;
+        if self.cursors.get(id).map(|row| row.cursor) != Some(cursor) {
+            let row = Stored {
+                cursor,
+                receipt: self.cursors.get(id).and_then(|row| row.receipt.clone()),
+            };
+            let stored = serde_json::to_vec(&row).map_err(|e| Unavailable::new(e.to_string()))?;
             self.store
                 .put(TABLE, id, &stored)
                 .map_err(|e| Unavailable::new(e.to_string()))?;
-            Arc::make_mut(&mut self.cursors).insert(id.to_owned(), cursor);
+            Arc::make_mut(&mut self.cursors).insert(id.to_owned(), row);
             self.publish();
         }
         Ok(())
@@ -170,13 +202,13 @@ impl Fleet {
         // Several devices may automatically acknowledge the same visible
         // end. A repeat must not cover a later question or page phones twice.
         if expected.is_some()
-            && let Some(order) = self.reminders.last_read(&record.agent_id)
-            && let Some(cursor) = self.cursors.get(&record.agent_id)
-            && cursor.latest == cursor.read_through
+            && let Some(row) = self.cursors.get(&record.agent_id)
+            && row.cursor.latest == row.cursor.read_through
+            && let Some(stamp) = &row.receipt
         {
-            let mut event = crate::notify_settings::chat_read_event(record, order.at_ms);
-            pusher::stamp_order_boundary(order, &mut event);
-            event["chat_cursor"] = json!(cursor);
+            let mut event = crate::notify_settings::chat_read_event(record, stamp.order.at_ms);
+            stamp.order.stamp_boundary(&stamp.epoch, &mut event);
+            event["chat_cursor"] = json!(row.cursor);
             return Ok(Receipt::Read(event));
         }
         let event = crate::notify_settings::chat_read_event(record, self.now_ms());
@@ -199,10 +231,16 @@ impl Fleet {
         };
         let mut writes = Vec::new();
         self.reminders.read_writes(id, &mut writes);
-        if after != cursor || !self.cursors.contains_key(id) {
-            let stored = serde_json::to_vec(&after).map_err(|e| Unavailable::new(e.to_string()))?;
-            writes.push((TABLE.to_owned(), id.clone(), Some(stored)));
-        }
+        let order = pusher::observe_order(self.works.clock.as_ref());
+        let row = Stored {
+            cursor: after,
+            receipt: Some(Stamp {
+                epoch: pusher::order_epoch().to_owned(),
+                order,
+            }),
+        };
+        let stored = serde_json::to_vec(&row).map_err(|e| Unavailable::new(e.to_string()))?;
+        writes.push((TABLE.to_owned(), id.clone(), Some(stored)));
         if select && self.focus.as_ref() != Some(id) {
             writes.push((
                 super::SETTINGS.to_owned(),
@@ -210,18 +248,15 @@ impl Fleet {
                 Some(id.as_bytes().to_vec()),
             ));
         }
-        if !writes.is_empty() {
-            self.store
-                .put_together(&writes)
-                .map_err(|e| Unavailable::new(e.to_string()))?;
-            Arc::make_mut(&mut self.cursors).insert(id.clone(), after);
-            if select {
-                self.focus = Some(id.clone());
-            }
-            self.publish();
+        self.store
+            .put_together(&writes)
+            .map_err(|e| Unavailable::new(e.to_string()))?;
+        Arc::make_mut(&mut self.cursors).insert(id.clone(), row);
+        if select {
+            self.focus = Some(id.clone());
         }
-        let order = pusher::observe_order(self.works.clock.as_ref());
-        self.reminders.read(id, order);
+        self.reminders.read(id);
+        self.publish();
         pusher::stamp_order_boundary(order, &mut event);
         event["chat_cursor"] = json!(after);
         self.works.hub.publish(event.clone(), self.now_ms());
@@ -233,5 +268,34 @@ impl Fleet {
             decision_id: String::new(),
         });
         Ok(event)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_storage_preserves_the_stamp_without_exposing_it_to_roster_rows() {
+        let old: Stored = serde_json::from_value(json!({"latest":7,"read_through":5})).unwrap();
+        assert!(old.receipt.is_none());
+        let position = json!({"latest":7,"read_through":7});
+        let order = pusher::Order::new(1000, 6);
+        let mut row = Stored {
+            cursor: serde_json::from_value(position.clone()).unwrap(),
+            receipt: Some(Stamp {
+                epoch: pusher::order_epoch().into(),
+                order,
+            }),
+        };
+        let bytes = serde_json::to_vec(&row).unwrap();
+        row = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json!(row.cursor), position);
+        assert!(row.opened_since(order));
+        assert!(!row.opened_since(pusher::Order::new(1000, 7)));
+        row.receipt.as_mut().unwrap().epoch = "prior-process".into();
+        assert!(!row.opened_since(order));
+        assert!(serde_json::from_value::<Stored>(json!({"latest":1,"read_through":2})).is_err());
     }
 }
