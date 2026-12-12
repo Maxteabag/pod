@@ -219,13 +219,13 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 accessible-checked: ArtifactPanelBridge.wrap;
                 clicked => { ArtifactPanelBridge.wrap = !ArtifactPanelBridge.wrap; }
             }
-            if ArtifactPanelBridge.mode == "report" && ArtifactPanelBridge.tab == "preview" && !ArtifactPanelBridge.webview-active && ArtifactPanelBridge.blocks.length > 0: BlockIcon {
+            if ArtifactPanelBridge.mode == "report" && ArtifactPanelBridge.tab == "preview" && ArtifactPanelBridge.blocks.length > 0: BlockIcon {
                 y: (parent.height - self.height) / 2;
                 accessible-id: "artifact-reader-open";
                 size: 15px;
                 icon: @image-url("../icons/rail-search.svg");
-                // i18n: artifact reader, headings and search results in this report
-                label: @tr("Contents and search");
+                // i18n: artifact reader, browse headings and find text while keeping the web page open
+                label: ArtifactPanelBridge.webview-active ? @tr("Find in text preview") : @tr("Contents and search");
                 on: ArtifactPanelBridge.reader-active;
                 clicked => {
                     root.export-menu-open = false;

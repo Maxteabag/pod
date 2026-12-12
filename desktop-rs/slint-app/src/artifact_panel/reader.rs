@@ -81,13 +81,23 @@ pub(super) fn reset(bridge: &ArtifactPanelBridge<'_>) {
 
 pub(super) fn hide(bridge: &ArtifactPanelBridge<'_>) {
     reset(bridge);
+    sync_embedded_page();
     bridge.set_focus_request(bridge.get_focus_request().wrapping_add(1));
+}
+
+/// Search the existing text projection without injecting the query into
+/// a document's scripts. Hiding the child leaves its form and scroll intact.
+fn sync_embedded_page() {
+    if super::CURRENT_IS_HTML.with(|html| html.get())
+        && let (Some(app), Some(window)) = (crate::app(), crate::window())
+    {
+        super::sync_webview(&app, &window);
+    }
 }
 
 pub(super) fn show(bridge: &ArtifactPanelBridge<'_>) -> bool {
     if bridge.get_mode() != "report"
         || bridge.get_tab() != "preview"
-        || bridge.get_webview_active()
         || bridge.get_aux_tab() != "canvas"
         || bridge.get_editing()
     {
@@ -122,6 +132,7 @@ pub(super) fn show(bridge: &ArtifactPanelBridge<'_>) -> bool {
             })
         });
         bridge.set_reader_active(true);
+        sync_embedded_page();
         search(bridge, SharedString::new());
     }
     bridge.set_reader_focus(bridge.get_reader_focus().wrapping_add(1));
