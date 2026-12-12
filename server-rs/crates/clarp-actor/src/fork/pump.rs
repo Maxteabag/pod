@@ -340,6 +340,28 @@ impl Actor {
     ) -> Result<Outputs, ActorError> {
         let mut out = Outputs::default();
         self.pump_fork(&mut out, now_ms)?;
+        #[cfg(target_os = "linux")]
+        if self.fork_follows(turn, attempt) {
+            // A disconnected fork may still be acting on the user's message.
+            // Recover the proof from the beginning, even after a restart.
+            let path = self.profile.spool_path_of(turn, attempt);
+            let launch = SpoolReader::new(&path)
+                .read_window(0, u64::MAX, 2)
+                .map_err(|error| io_error(&path, error))?;
+            for record in launch.records {
+                if let Line::Shim(ShimEvent::Prepared { pid, owner }) = record.entry
+                    && !crate::orphan::process_ended(pid, &owner)
+                        .map_err(|error| io_error(&path, error))?
+                {
+                    out.actions.push(Action::ForkFollow {
+                        turn,
+                        attempt,
+                        socket: self.fork_socket(turn),
+                    });
+                    return Ok(out);
+                }
+            }
+        }
         if let Some(running) = self.fork.running.as_mut()
             && running.turn == turn
             && attempt == FORK_ATTEMPT

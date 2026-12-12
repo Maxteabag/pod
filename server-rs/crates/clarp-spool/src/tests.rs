@@ -242,10 +242,9 @@ fn record_deserializes_out_of_order_fields_and_ignores_unknown_fields() {
         serde_json::from_str(r#"{"d":"hello","extra":123,"s":"out","t":7}"#).unwrap();
     assert_eq!(out_rec, out(7, "hello"));
 
-    let hook_rec: Record = serde_json::from_str(
-        r#"{"d":{"name":"PostToolUse","data":{"ok":true}},"s":"hook","t":9}"#,
-    )
-    .unwrap();
+    let hook_rec: Record =
+        serde_json::from_str(r#"{"d":{"name":"PostToolUse","data":{"ok":true}},"s":"hook","t":9}"#)
+            .unwrap();
     assert_eq!(
         hook_rec,
         Record {
@@ -258,8 +257,7 @@ fn record_deserializes_out_of_order_fields_and_ignores_unknown_fields() {
     );
 
     let shim_rec: Record =
-        serde_json::from_str(r#"{"d":{"event":"spawned","pid":99},"t":11,"s":"shim"}"#)
-            .unwrap();
+        serde_json::from_str(r#"{"d":{"event":"spawned","pid":99},"t":11,"s":"shim"}"#).unwrap();
     assert_eq!(
         shim_rec,
         Record {
@@ -271,4 +269,82 @@ fn record_deserializes_out_of_order_fields_and_ignores_unknown_fields() {
     assert!(serde_json::from_str::<Record>(r#"{"s":"out","d":"no-t"}"#).is_err());
     assert!(serde_json::from_str::<Record>(r#"{"t":1,"d":"no-s"}"#).is_err());
     assert!(serde_json::from_str::<Record>(r#"{"t":1,"s":"out"}"#).is_err());
+}
+
+#[test]
+fn only_a_whole_unstarted_attempt_releases_a_call_opening() {
+    let prepared = ShimEvent::Prepared {
+        pid: 42,
+        owner: ProcessOwner {
+            shim_pid: 41,
+            shim_start: "boot:100".into(),
+            tool_start: "boot:102".into(),
+            pid_namespace: 17,
+        },
+    };
+    let failed = ShimEvent::SpawnFailed {
+        error: "not found".into(),
+    };
+    let started = ShimEvent::Spawned { pid: 42 };
+    let session = ShimEvent::Session { id: "s".into() };
+    let dir = scratch("refusal");
+    let reader = SpoolReader::new(&dir);
+    for (events, expected) in [
+        (vec![failed.clone()], true),
+        (vec![session.clone(), failed.clone()], true),
+        (vec![prepared.clone(), failed.clone()], true),
+        (vec![session, prepared.clone(), failed.clone()], true),
+        (vec![prepared.clone()], false),
+        (
+            vec![prepared.clone(), started.clone(), failed.clone()],
+            false,
+        ),
+        (vec![prepared, started], false),
+    ] {
+        let mut spool = SpoolWriter::create(&dir).unwrap();
+        for event in &events {
+            spool
+                .append(&Record {
+                    t: 1,
+                    entry: Entry::Shim(event.clone()),
+                })
+                .unwrap();
+        }
+        drop(spool);
+        assert_eq!(reader.launch_refused(), expected, "{events:?}");
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&dir)
+            .unwrap()
+            .write_all(b"{")
+            .unwrap();
+        assert!(!reader.launch_refused(), "torn tail");
+        std::fs::remove_file(&dir).unwrap();
+    }
+    std::fs::remove_dir_all(dir.parent().unwrap().parent().unwrap()).unwrap();
+}
+
+#[test]
+fn an_empty_spool_or_just_a_session_precedes_launch() {
+    let path = scratch("session-before-launch");
+    let reader = SpoolReader::new(&path);
+    assert!(!reader.has_launch_evidence());
+    let mut writer = SpoolWriter::create(&path).unwrap();
+    assert!(!reader.has_launch_evidence());
+    writer
+        .append(&Record {
+            t: 1,
+            entry: Entry::Shim(ShimEvent::Session { id: "a".into() }),
+        })
+        .unwrap();
+    assert!(!reader.has_launch_evidence());
+    drop(writer);
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap()
+        .write_all(b"{")
+        .unwrap();
+    assert!(reader.has_launch_evidence());
+    std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();
 }

@@ -161,3 +161,97 @@ fn a_turn_ended_from_outside_says_so_and_a_stop_is_still_a_stop() {
         "a stop says nothing of outside: {after}"
     );
 }
+
+/// Only the original per-turn tool owns the waiting child. A continuation
+/// must find both gone before it can take up work that may have side effects.
+#[cfg(target_os = "linux")]
+#[test]
+fn loss_of_a_per_turn_shim_fences_the_original_tool_before_resuming() {
+    use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
+
+    for restart in [false, true] {
+        let place = Place::new("orphaned-tool");
+        let work = place.root.join("work");
+        let codex = place.root.join("codex");
+        program(
+            &codex,
+            r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo 'codex-cli 0.167.1'; exit 0; fi
+read -r input
+echo '{"type":"thread.started","thread_id":"00000000-0000-7000-8000-00000000c0de"}'
+echo '{"type":"turn.started"}'
+if [ ! -e attempted ]; then
+    touch attempted
+    echo '{"type":"item.started","item":{"id":"call","type":"command_execution","command":"work","status":"in_progress"}}'
+    sh -c 'echo $$ > worker; while [ -e attempted ] && [ ! -e release ]; do sleep 0.03; done; if [ -e release ]; then touch late-write; fi' &
+    worker=$!
+    echo "$PPID $$ $worker" > ids.new && mv ids.new ids
+    wait "$worker"
+    exit 1
+fi
+read -r oldshim oldtool oldworker < ids
+for pid in "$oldtool" "$oldworker"; do
+    if [ -r "/proc/$pid/stat" ]; then
+        case "$(cat "/proc/$pid/stat")" in *") Z "*|*") X "*|"") ;; *) touch overlap ;; esac
+    fi
+done
+echo '{"type":"item.completed","item":{"id":"done","type":"agent_message","text":"recovered"}}'
+echo '{"type":"turn.completed","usage":{}}'
+"#,
+        );
+        let world = [("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())];
+        let host = place.start_in("", &["--launcher", "direct"], &world);
+        host.post(
+            "/agents",
+            json!({"name":"Fixture","session":"fixture","backend":"codex"}),
+        );
+        host.send("fixture", "work", "once");
+        wait_for("the original tool and its child", || {
+            work.join("worker").exists()
+                && work.join("ids").exists()
+                && host.state("fixture") == "tool"
+        });
+        let ids = std::fs::read_to_string(work.join("ids")).unwrap();
+        let shim: i32 = ids.split_whitespace().next().unwrap().parse().unwrap();
+        let fd = pidfd_open(Pid::from_raw(shim).unwrap(), PidfdFlags::empty()).unwrap();
+        let executable = std::fs::read_link(format!("/proc/{shim}/exe")).unwrap();
+        assert_eq!(executable.file_name().unwrap(), "clarp-shim");
+        let stat = std::fs::read_to_string(format!("/proc/{shim}/stat")).unwrap();
+        let parent = stat
+            .rsplit_once(')')
+            .unwrap()
+            .1
+            .split_whitespace()
+            .nth(1)
+            .unwrap();
+        assert_eq!(parent.parse::<u32>().unwrap(), host.process.id());
+        let host = if restart {
+            host.kill();
+            pidfd_send_signal(&fd, Signal::KILL).unwrap();
+            place.start_in("", &["--launcher", "direct"], &world)
+        } else {
+            pidfd_send_signal(&fd, Signal::KILL).unwrap();
+            host
+        };
+        wait_for("the interrupted work to resume", || {
+            host.turns("fixture")
+                .iter()
+                .any(|row| row["text"] == "recovered")
+        });
+        std::fs::write(work.join("release"), b"").unwrap();
+        let worker = ids.split_whitespace().nth(2).unwrap();
+        wait_for("the child to leave or record a late effect", || {
+            work.join("late-write").exists()
+                || std::fs::read_to_string(format!("/proc/{worker}/stat"))
+                    .map_or(true, |stat| stat.contains(") Z ") || stat.contains(") X "))
+        });
+        assert!(!work.join("overlap").exists());
+        assert!(!work.join("late-write").exists());
+        let rows = host.turns("fixture");
+        assert_eq!(rows.iter().filter(|row| row["id"] == "u-once").count(), 1);
+        assert_eq!(
+            rows.iter().filter(|row| row["text"] == "recovered").count(),
+            1
+        );
+    }
+}

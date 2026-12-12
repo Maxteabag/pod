@@ -21,6 +21,17 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// A per-turn shim's own session and its child's process group. The child
+/// leads the group and its PID is already part of the spawn record. Long-lived
+/// lanes do not transfer ownership of their process to an individual turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessOwner {
+    pub shim_pid: u32,
+    pub shim_start: String,
+    pub tool_start: String,
+    pub pid_namespace: u64,
+}
+
 /// What the shim itself has to say about the process it owns.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "kebab-case")]
@@ -28,6 +39,12 @@ pub enum ShimEvent {
     /// The conversation assigned to the child, synced before the child can read the prompt.
     Session {
         id: String,
+    },
+    /// The process exists, but exec is not confirmed. An explicit
+    /// SpawnFailed can still follow without a tool having run.
+    Prepared {
+        pid: u32,
+        owner: ProcessOwner,
     },
     Spawned {
         pid: u32,
@@ -401,6 +418,71 @@ impl SpoolReader {
     /// Whether the spool is there at all: whether a shim ever took this turn.
     pub fn exists(&self) -> bool {
         self.path.exists()
+    }
+
+    /// Even before the shim announces readiness an argument or file prompt
+    /// may have reached the tool. Let the actor process any launch records
+    /// (including a definitive refusal) before deciding what to retry.
+    pub fn has_launch_evidence(&self) -> bool {
+        let Ok(read) = self.read_window(0, u64::MAX, 2) else {
+            return true;
+        };
+        if !read.damaged.is_empty()
+            || read
+                .records
+                .iter()
+                .any(|record| !matches!(record.entry, Entry::Shim(ShimEvent::Session { .. })))
+        {
+            return true;
+        }
+        match self.path.metadata() {
+            Ok(meta) => meta.len() != read.next_offset,
+            Err(error) => error.kind() != io::ErrorKind::NotFound,
+        }
+    }
+
+    /// True only for a complete refusal without a tool start, output or a
+    /// torn trailing record. A preparation alone never authorizes a retry.
+    pub fn launch_refused(&self) -> bool {
+        let Ok(read) = self.read_window(0, u64::MAX, 4) else {
+            return false;
+        };
+        if !read.damaged.is_empty()
+            || !self
+                .path
+                .metadata()
+                .is_ok_and(|meta| meta.len() == read.next_offset)
+        {
+            return false;
+        }
+        let mut records = read.records.as_slice();
+        if let [
+            Record {
+                entry: Entry::Shim(ShimEvent::Session { .. }),
+                ..
+            },
+            rest @ ..,
+        ] = records
+        {
+            records = rest;
+        }
+        if let [
+            Record {
+                entry: Entry::Shim(ShimEvent::Prepared { .. }),
+                ..
+            },
+            rest @ ..,
+        ] = records
+        {
+            records = rest;
+        }
+        matches!(
+            records,
+            [Record {
+                entry: Entry::Shim(ShimEvent::SpawnFailed { .. }),
+                ..
+            }]
+        )
     }
 
     /// Reads the whole lines from `offset` on. A spool that does not exist yet is an empty one.
