@@ -1,9 +1,9 @@
 use std::sync::LazyLock;
 
-use fancy_regex::{Captures, Regex};
+use fancy_regex::Regex;
 use serde_json::Value;
 
-use super::{re, replace_all, starts_with_ignore_ascii_case};
+use super::{re, starts_with_ignore_ascii_case};
 use crate::json::Object;
 
 /// True when an artifact body should be rendered as HTML rather than Markdown.
@@ -27,44 +27,61 @@ fn report_resource_allowed(reference: &str, host_origin: &str) -> bool {
     if reference.is_empty() {
         return false;
     }
-    starts_with_ignore_ascii_case(reference, "data:")
-        || (!host_origin.is_empty() && starts_with_ignore_ascii_case(reference, host_origin))
+    if starts_with_ignore_ascii_case(reference, "data:") {
+        return true;
+    }
+    if host_origin.is_empty() || !starts_with_ignore_ascii_case(reference, host_origin) {
+        return false;
+    }
+    // A matching text prefix alone says nothing about the URL's authority.
+    let (Ok(host), Ok(resource)) = (url::Url::parse(host_origin), url::Url::parse(reference)) else {
+        return false;
+    };
+    matches!(host.scheme(), "https" | "http") && host.origin() == resource.origin()
 }
 
-/// Qt's rich text engine renders a useful subset of HTML with no web engine but
-/// it does fetch remote resources: `<img src>`, `<table background>`, CSS
-/// `url(...)` and `@import`. Rewrite every reference that is not
-/// self-contained (`data:`) or served by the user's own Host.
+/// The rich-text reader only needs static content and approved resources.
+/// These four patterns are regular languages. Use a non-backtracking engine
+/// so a long data URL cannot exhaust a backtracking search during an open.
 pub fn sanitized_report_html(html: &str, host_origin: &str) -> String {
-    static SCRIPTS: LazyLock<Regex> = LazyLock::new(|| re(r"(?is)<script\b[^>]*>.*?</script\s*>"));
-    static CSS_IMPORT: LazyLock<Regex> = LazyLock::new(|| re(r"(?is)@import\s+[^;}]*;?"));
-    static CSS_URL: LazyLock<Regex> = LazyLock::new(|| re(r"(?is)url\(\s*([^)]*)\s*\)"));
+    use regex::Regex;
+    static SCRIPTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<script\b[^>]*>.*?</script\s*>").expect("script pattern"));
+    static CSS_IMPORT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)@import\s+[^;}]*;?").expect("import pattern"));
+    static CSS_URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)url\(\s*([^)]*)\s*\)").expect("resource pattern"));
     static RESOURCE_ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| {
-        re(r#"(?is)\b(src|background)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)"#)
+        Regex::new(r#"(?is)\b(src|background)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)"#).expect("attribute pattern")
     });
-    let mut result = replace_all(&SCRIPTS, html, "");
-    result = replace_all(&CSS_IMPORT, &result, "");
-    result = CSS_URL
-        .replace_all(&result, |caps: &Captures| {
-            if report_resource_allowed(&caps[1], host_origin) {
-                caps[0].to_owned()
-            } else {
-                // "none" keeps the declaration valid without a fetch.
-                "none".to_owned()
-            }
-        })
-        .into_owned();
-    RESOURCE_ATTRIBUTE
-        .replace_all(&result, |caps: &Captures| {
-            if report_resource_allowed(&caps[2], host_origin) {
-                caps[0].to_owned()
-            } else {
-                // Keep the attribute present but unresolvable, so the layout
-                // still reserves the element and nothing leaves the machine.
-                format!("{}=\"\"", &caps[1])
-            }
-        })
-        .into_owned()
+    let scripts = SCRIPTS.replace_all(html, "");
+    let imports = CSS_IMPORT.replace_all(&scripts, "");
+    let css = filter_resources(&imports, &CSS_URL, host_origin, 1);
+    if let std::borrow::Cow::Owned(rewritten) = filter_resources(&css, &RESOURCE_ATTRIBUTE, host_origin, 2) {
+        return rewritten;
+    }
+    css.into_owned()
+}
+
+/// Preserve allowed references as borrowed slices, even when an image URL
+/// contains most of the page. Allocate only on the first denied reference.
+fn filter_resources<'a>(
+    input: &'a str, pattern: &regex::Regex, host_origin: &str, value: usize,
+) -> std::borrow::Cow<'a, str> {
+    let mut out = String::new();
+    let mut cursor = 0;
+    for captures in pattern.captures_iter(input) {
+        if report_resource_allowed(&captures[value], host_origin) { continue; }
+        let Some(found) = captures.get(0) else { continue };
+        out.push_str(&input[cursor..found.start()]);
+        if value == 1 {
+            out.push_str("none");
+        } else {
+            out.push_str(&captures[1]);
+            out.push_str("=\"\"");
+        }
+        cursor = found.end();
+    }
+    if cursor == 0 { return std::borrow::Cow::Borrowed(input); }
+    out.push_str(&input[cursor..]);
+    std::borrow::Cow::Owned(out)
 }
 
 /// Split markdown into the blocks the transcript renders separately: blank
@@ -142,7 +159,9 @@ pub fn report_type_has_body(kind: &str) -> bool {
 }
 
 pub fn artifact_is_viewable_report(artifact: &Object) -> bool {
-    report_type_has_body(&crate::json::string(artifact, "type")) && (!crate::json::string(artifact, "content").trim().is_empty() || body_omitted(artifact))
+    artifact.get("type").and_then(Value::as_str).is_some_and(report_type_has_body)
+        && (artifact.get("content").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty())
+            || body_omitted(artifact))
 }
 
 /// A summary row's html_form body: left out (read on opening), not empty.
@@ -156,19 +175,22 @@ fn body_omitted(artifact: &Object) -> bool {
 /// the Host (only it can reference remote resources); Markdown goes to the
 /// Markdown reader unchanged. None when it is not a viewable report.
 pub fn report_for_artifact(artifacts: &[Value], artifact_id: &str, host_origin: &str) -> Option<Object> {
-    let artifact = artifacts.iter().filter_map(Value::as_object).find(|a| crate::json::string(a, "artifact_id") == artifact_id)?;
+    let artifact = artifacts.iter().filter_map(Value::as_object)
+        .find(|a| a.get("artifact_id").and_then(Value::as_str).unwrap_or_default() == artifact_id)?;
     if !artifact_is_viewable_report(artifact) {
         return None;
     }
-    let content = crate::json::string(artifact, "content");
-    let html = looks_like_html_report(&content);
-    let field = |key: &str| artifact.get(key).cloned().unwrap_or(Value::Null);
-    let report = serde_json::json!({
-        "artifact_id": artifact_id, "title": field("title"), "summary": field("summary"), "type": field("type"),
-        "session": field("session"), "isHtml": html,
-        "body": if html { sanitized_report_html(&content, host_origin) } else { content },
-    });
-    report.as_object().cloned()
+    let content = artifact.get("content").and_then(Value::as_str).unwrap_or_default();
+    let html = looks_like_html_report(content);
+    let mut report = Object::new();
+    report.insert("artifact_id".into(), Value::String(artifact_id.to_owned()));
+    for field in ["title", "summary", "type", "session"] {
+        report.insert(field.into(), artifact.get(field).cloned().unwrap_or(Value::Null));
+    }
+    report.insert("isHtml".into(), Value::Bool(html));
+    let body = if html { sanitized_report_html(content, host_origin) } else { content.to_owned() };
+    report.insert("body".into(), Value::String(body));
+    Some(report)
 }
 
 

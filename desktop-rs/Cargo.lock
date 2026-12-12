@@ -1024,6 +1024,7 @@ dependencies = [
  "icu_time",
  "image",
  "pulldown-cmark",
+ "regex",
  "rspolib",
  "serde_json",
  "sha2",

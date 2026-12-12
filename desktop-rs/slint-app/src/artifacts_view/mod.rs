@@ -462,8 +462,11 @@ pub fn detail(app: &App, id: &str) -> Option<clarp_core::json::Object> {
     let (artifact, hydration, report) = {
         let engine = app.engine.borrow();
         let artifact = engine.artifact_by_id(id)?;
+        if !presenter::has_artifact_detail(&artifact) { return None; }
         let hydration = engine.artifact_hydration(id);
-        let report = engine.report_for_artifact(id);
+        // Only research renders its report as part of the detail projection.
+        let report = (artifact.get("type").and_then(Value::as_str) == Some("research"))
+            .then(|| engine.report_for_artifact(id)).flatten();
         (artifact, hydration, report)
     };
     presenter::project_artifact_detail(&artifact, id, hydration, report, opens_in_browser)
