@@ -253,8 +253,14 @@ pub fn open(app: &App, window: &AppWindow) {
 }
 
 pub(crate) fn refresh_mounted_report(app: &App, window: &AppWindow) {
-    if *app.overlay.borrow() == "report" && !REPORT.with(|r| r.borrow().is_empty()) {
-        show_report(app, window);
+    let id = current_report();
+    if *app.overlay.borrow() == "report" && crate::artifact_panel::can_refresh_report(window, &id) {
+        if crate::artifact_panel::report_owner_current(app, &id) {
+            show_report(app, window);
+        } else {
+            // Never mount another Host's row under the previous selection.
+            commands::close_overlay(app, window);
+        }
     }
 }
 
@@ -339,6 +345,10 @@ pub fn next_attention(app: &Rc<App>, window: &AppWindow) {
 
 pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str) {
     crate::artifacts_view::cancel_pending_open(app);
+    if app.engine.borrow().form_owner(artifact_id).is_none() {
+        crate::artifacts_view::unavailable(app);
+        return;
+    }
     REPORT.with(|r| *r.borrow_mut() = artifact_id.to_owned());
     commands::open_overlay(app, window, "report");
     app.engine
@@ -365,6 +375,8 @@ pub fn clear_current_report() {
 }
 
 pub fn open_report_link(index: i32) {
+    let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
+    if !crate::artifact_panel::report_is_current(&app, &window, &current_report()) { return; }
     let url = REPORT_LINKS
         .with(|l| usize::try_from(index).ok().and_then(|i| l.borrow().get(i).cloned()));
     if let Some(url) = url {
@@ -377,8 +389,7 @@ fn show_report(app: &App, window: &AppWindow) {
     if !report_body_in(app, window, &id) {
         return;
     }
-    let panel = window.global::<crate::ArtifactPanelBridge>();
-    let mounted = panel.get_open() && panel.get_mode() == "report";
+    let mounted = crate::artifact_panel::report_is_current(app, window, &id);
     let (form, unchanged) = form_context(app, &id, mounted);
     if unchanged { return; }
     let mut report = crate::artifacts_view::detail(app, &id)
@@ -469,10 +480,10 @@ fn show_report(app: &App, window: &AppWindow) {
     }
     let mounted = Rc::new(rendered);
     LAST_REPORT.with(|r| *r.borrow_mut() = Some(Rc::clone(&mounted)));
-    crate::artifact_panel::show_report(
+    crate::artifact_panel::show_sourced_report(
         app,
         window,
-        &id,
+        crate::artifact_panel::ReportSource::Host(&id),
         &title,
         &summary,
         &kind,
@@ -493,9 +504,8 @@ fn report_body_in(app: &App, window: &AppWindow, id: &str) -> bool {
     }
     let (title, missing_plan) = {
         let engine = app.engine.borrow();
-        let Some(row) = engine.update_artifacts().iter()
-            .find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(id))
-        else { return true };
+        let Some(item) = engine.artifact_row(id) else { return false };
+        let row = item.as_ref();
         let missing_form = row.get("type").and_then(Value::as_str) == Some("html_form")
             && row.get("content").is_none()
             && row.get("content_omitted").is_some();
@@ -522,10 +532,10 @@ fn report_body_in(app: &App, window: &AppWindow, id: &str) -> bool {
     report.set_browser(false);
     report.set_links(0);
     REPORT_LINKS.with(|l| l.borrow_mut().clear());
-    crate::artifact_panel::show_report(
+    crate::artifact_panel::show_sourced_report(
         app,
         window,
-        id,
+        crate::artifact_panel::ReportSource::Host(id),
         title,
         &said,
         kind,

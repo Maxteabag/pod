@@ -402,13 +402,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             .iter()
             .map(|b| crate::view::message_block(b, false))
             .collect();
-        if *app.overlay.borrow() != "report" {
-            crate::commands::open_overlay(&app, &window, "report");
-        }
+        // This is a standalone organization document. Its ID can also
+        // name a chat artifact, which must never supply a page or grants.
         crate::artifact_panel::show_report(
             &app,
             &window,
-            &detail.summary.artifact_id,
+            "",
             &detail.summary.title,
             &detail.summary.summary,
             &detail.summary.scope,
@@ -418,6 +417,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             ModelRc::new(VecModel::from(blocks)),
             &detail.content,
         );
+        if *app.overlay.borrow() != "report" {
+            crate::commands::open_overlay(&app, &window, "report");
+        }
     });
 
 }

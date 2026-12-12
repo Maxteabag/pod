@@ -1,5 +1,6 @@
 //! Living Canvas editing, revision history, unified diff, steering, and export actions.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -12,7 +13,133 @@ use crate::{
 use super::pdf::sanitize_path_part;
 use super::*;
 
+// A single FIFO bounds all documents together, including saves on one large
+// document. Count tiny revisions too. The active source remains usable even
+// when it is too large for history.
+pub(super) const HISTORY_BYTES: usize = 16 * 1024 * 1024;
+pub(super) const HISTORY_COUNT: usize = 64;
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct CanvasKey {
+    // Fixed size, unambiguous even for IDs containing punctuation. Never use
+    // a Host URL or a session name as part of a materialized file path.
+    pub scope: String,
+    pub pairing: Option<clarp_engine::MediaPairing>,
+}
+
+impl CanvasKey {
+    pub fn local() -> Self {
+        Self {
+            scope: uuid::Uuid::new_v4().to_string(),
+            pairing: None,
+        }
+    }
+
+    pub fn scoped(fields: &[&str], pairing: Option<clarp_engine::MediaPairing>) -> Self {
+        let scope =
+            clarp_core::artifact_summary::sha256_hex(&serde_json::to_string(fields).unwrap());
+        Self { scope, pairing }
+    }
+}
+
+pub(super) struct Snapshot {
+    key: CanvasKey,
+    // None is a manual save. Host versions keep their JSON type.
+    pub marker: Option<String>,
+    pub number: usize,
+    pub text: SharedString,
+    pub html: bool,
+    label: String,
+    summary: String,
+    stamp: String,
+}
+
+impl Snapshot {
+    fn bytes(&self) -> usize {
+        self.key.scope.capacity()
+            + self.marker.as_ref().map_or(0, String::capacity)
+            + self.text.len()
+            + self.label.capacity()
+            + self.summary.capacity()
+            + self.stamp.capacity()
+    }
+}
+
+#[derive(Default)]
+pub(super) struct History {
+    entries: VecDeque<Rc<Snapshot>>,
+    pub bytes: usize,
+}
+
+impl History {
+    pub fn versions(&self, key: &CanvasKey) -> Vec<Rc<Snapshot>> {
+        self.entries
+            .iter()
+            .filter(|r| r.key == *key)
+            .cloned()
+            .collect()
+    }
+
+    pub fn record(
+        &mut self,
+        key: &CanvasKey,
+        marker: Option<String>,
+        text: SharedString,
+        html: bool,
+    ) -> Option<usize> {
+        let last = self.entries.iter().rev().find(|r| r.key == *key);
+        if marker.is_some()
+            && let Some(last) = last
+            && last.marker == marker
+            && last.text == text
+            && last.html == html
+        {
+            return Some(last.number);
+        }
+        let number = last.map_or(1, |r| r.number + 1);
+        let summary = if marker.is_none() {
+            // i18n: Canvas revision history, manually edited version
+            clarp_core::tr!("Edited")
+        } else if number == 1 {
+            // i18n: Canvas revision history, initial version
+            clarp_core::tr!("Original")
+        } else {
+            // i18n: Canvas revision history, updated version
+            clarp_core::tr!("Updated")
+        };
+        let revision = Snapshot {
+            key: key.clone(),
+            marker,
+            number,
+            text,
+            html,
+            label: format!("v{number}"),
+            summary,
+            stamp: chrono::Local::now().format("%H:%M").to_string(),
+        };
+        let bytes = revision.bytes();
+        if bytes > HISTORY_BYTES {
+            // Do not present an older revision as the current document.
+            self.entries.retain(|r| r.key != *key);
+            self.bytes = self.entries.iter().map(|r| r.bytes()).sum();
+            return None;
+        }
+        while self.entries.len() >= HISTORY_COUNT || self.bytes + bytes > HISTORY_BYTES {
+            self.bytes -= self.entries.pop_front().unwrap().bytes();
+        }
+        self.bytes += bytes;
+        self.entries.push_back(Rc::new(revision));
+        Some(number)
+    }
+}
+
 pub(super) fn clear_canvas_versions(bridge: &ArtifactPanelBridge<'_>) {
+    CURRENT_CANVAS_KEY.with(|k| k.borrow_mut().take());
+    viewer::clear_binding();
+    clear_version_models(bridge);
+}
+
+fn clear_version_models(bridge: &ArtifactPanelBridge<'_>) {
     crate::model_sync::clear_model_rc(&bridge.get_versions(), |m| bridge.set_versions(m));
     crate::model_sync::clear_model_rc(&bridge.get_version_diff_lines(), |m| {
         bridge.set_version_diff_lines(m)
@@ -31,68 +158,38 @@ pub(super) fn clear_canvas_versions(bridge: &ArtifactPanelBridge<'_>) {
     }
 }
 
-pub(super) fn init_canvas_content(bridge: &ArtifactPanelBridge<'_>, canvas_key: &str, text: &str) {
-    let editable = !text.is_empty();
-    bridge.set_editable(editable);
+pub(super) fn init_canvas_content(
+    bridge: &ArtifactPanelBridge<'_>,
+    key: CanvasKey,
+    marker: String,
+    html: bool,
+) -> Option<usize> {
+    let text = bridge.get_source_text();
+    // Revise is available for read-only reports too. Only Edit needs write access.
+    bridge.set_editable(!text.is_empty());
     bridge.set_editing(false);
     bridge.set_dirty(false);
-    bridge.set_edit_text(text.into());
+    bridge.set_edit_text(text.clone());
     bridge.set_cursor_offset(0);
-    CURRENT_CANVAS_KEY.with(|k| *k.borrow_mut() = canvas_key.to_owned());
-    CURRENT_CLEAN_TEXT.with(|t| *t.borrow_mut() = text.to_owned());
-    CURRENT_DRAFT_TEXT.with(|t| *t.borrow_mut() = text.to_owned());
-
-    if !editable {
-        clear_canvas_versions(bridge);
-        return;
+    CURRENT_CANVAS_KEY.with(|k| *k.borrow_mut() = Some(key.clone()));
+    if text.is_empty() {
+        clear_version_models(bridge);
+        return None;
     }
-
-    let stamp = chrono::Local::now().format("%H:%M").to_string();
-    let active_idx = CANVAS_REVISIONS.with(|map| {
-        let mut map = map.borrow_mut();
-        // Bound map size so long sessions never accumulate unbounded snapshots.
-        if map.len() > 64
-            && !map.contains_key(canvas_key)
-            && let Some(oldest) = map.keys().next().cloned()
-        {
-            map.remove(&oldest);
-        }
-        let history = map.entry(canvas_key.to_owned()).or_default();
-        if history.is_empty() {
-            Rc::make_mut(history).push(CanvasRevision {
-                version: 1,
-                label: "v1".into(),
-                // i18n: Canvas revision history, label for the initial version of the document
-                summary: clarp_core::tr!("Original"),
-                stamp,
-                text: text.to_owned(),
-            });
-        } else if history.last().is_some_and(|last| last.text != text) {
-            let next_num = history.len() as i32 + 1;
-            Rc::make_mut(history).push(CanvasRevision {
-                version: next_num,
-                label: format!("v{next_num}"),
-                // i18n: Canvas revision history, label for the revised version used in comparison
-                summary: clarp_core::tr!("Updated"),
-                stamp,
-                text: text.to_owned(),
-            });
-        }
-        history.len().saturating_sub(1)
-    });
-
-    sync_version_bridge(bridge, canvas_key, active_idx, None);
+    let number = CANVAS_REVISIONS.with(|m| m.borrow_mut().record(&key, Some(marker), text, html));
+    sync_version_bridge(bridge, &key, usize::MAX, None);
+    number
 }
 
 fn sync_version_bridge(
     bridge: &ArtifactPanelBridge<'_>,
-    canvas_key: &str,
+    canvas_key: &CanvasKey,
     active_idx: usize,
     unsaved_draft: Option<&str>,
 ) {
-    let history = CANVAS_REVISIONS.with(|m| m.borrow().get(canvas_key).cloned().unwrap_or_default());
+    let history = CANVAS_REVISIONS.with(|m| m.borrow().versions(canvas_key));
     if history.is_empty() {
-        clear_canvas_versions(bridge);
+        clear_version_models(bridge);
         return;
     }
     let idx = active_idx.min(history.len() - 1);
@@ -109,7 +206,7 @@ fn sync_version_bridge(
         .collect();
     let count = history.len() as i32;
     let label = if count > 1 {
-        format!("{} / {}", history[idx].label, count)
+        format!("{} / {}", history[idx].label, history.last().unwrap().number)
     } else {
         history[idx].label.clone()
     };
@@ -157,7 +254,7 @@ fn sync_version_bridge(
 
 pub(super) fn toggle_canvas_edit(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
-    if !bridge.get_editable() {
+    if !bridge.get_editable() || bridge.get_read_only() {
         return;
     }
     let next = !bridge.get_editing();
@@ -169,125 +266,121 @@ pub(super) fn toggle_canvas_edit(app: &App, window: &AppWindow) {
 }
 
 pub(super) fn on_canvas_edit_changed(window: &AppWindow, text: &str) {
-    CURRENT_DRAFT_TEXT.with(|d| *d.borrow_mut() = text.to_owned());
-    let dirty = CURRENT_CLEAN_TEXT.with(|c| text != c.borrow().as_str());
     let bridge = window.global::<ArtifactPanelBridge>();
-    if bridge.get_dirty() != dirty {
-        bridge.set_dirty(dirty);
+    if !bridge.get_editable() || bridge.get_read_only() {
+        return;
     }
-    let key = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone());
-    if !key.is_empty() {
+    let dirty = text != bridge.get_source_text().as_str();
+    bridge.set_dirty(dirty);
+    if let Some(key) = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone()) {
         let idx = bridge.get_active_version_index().max(0) as usize;
         sync_version_bridge(&bridge, &key, idx, dirty.then_some(text));
     }
 }
 
-fn apply_canvas_text_to_view(bridge: &ArtifactPanelBridge<'_>, text: &str) {
-    super::reader::reset(bridge);
-    let source = slint::SharedString::from(text);
-    bridge.set_source_text(source.clone());
-    bridge.set_copy_text(source.clone());
-    bridge.set_edit_text(source);
+fn apply_canvas_text_to_view(window: &AppWindow, text: SharedString, html: bool, live: bool) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    super::reader::reset(&bridge);
+    bridge.set_source_text(text.clone());
+    bridge.set_copy_text(text.clone());
+    bridge.set_edit_text(text.clone());
+    bridge.set_dirty(false);
+    CURRENT_MESSAGE.with(|m| {
+        if let Some(ctx) = m.borrow_mut().as_mut() {
+            ctx.markdown = text.to_string();
+        }
+    });
     let mode = bridge.get_mode();
     if mode == "report" {
-        let blocks: Vec<MessageBlock> = crate::view::coalesce_plain_prose(
-            clarp_engine::blocks::blocks(text)
+        if live {
+            // The original projection can contain extra sources or sanitized
+            // markup. Snapshot models must never mutate this shared model.
+            bridge.set_blocks(window.global::<crate::ReportBridge>().get_blocks());
+            return;
+        }
+        let markdown;
+        let body = if html {
+            markdown = crate::updates_view::html_markdown(&text);
+            markdown.as_str()
+        } else {
+            text.as_str()
+        };
+        let blocks = crate::view::coalesce_plain_prose(
+            clarp_engine::blocks::blocks(body)
                 .iter()
                 .map(|b| crate::view::message_block(b, false))
                 .collect(),
         );
-        crate::model_sync::sync_model_rc(&bridge.get_blocks(), blocks, |m| bridge.set_blocks(m));
+        bridge.set_blocks(slint::ModelRc::new(slint::VecModel::from(blocks)));
     } else if mode == "code" {
         let mut block = bridge.get_code_block();
-        block.text = text.into();
+        block.text = text;
         bridge.set_code_block(block);
     }
 }
 
 pub(super) fn save_canvas_edit(app: &App, window: &AppWindow) {
-    let draft = CURRENT_DRAFT_TEXT.with(|d| d.borrow().clone());
-    let key = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone());
-    if key.is_empty() {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if !bridge.get_editable() || bridge.get_read_only() || !bridge.get_dirty() {
         return;
     }
-    let stamp = chrono::Local::now().format("%H:%M").to_string();
-    let (new_idx, new_label) = CANVAS_REVISIONS.with(|map| {
-        let mut map = map.borrow_mut();
-        let history = map.entry(key.clone()).or_default();
-        let next_num = history.len() as i32 + 1;
-        let label = format!("v{next_num}");
-        Rc::make_mut(history).push(CanvasRevision {
-            version: next_num,
-            label: label.clone(),
-            // i18n: Canvas revision history, description applied to a manually edited version
-            summary: clarp_core::tr!("Edited"),
-            stamp,
-            text: draft.clone(),
-        });
-        (history.len() - 1, label)
-    });
-    CURRENT_CLEAN_TEXT.with(|c| *c.borrow_mut() = draft.clone());
-    CURRENT_MESSAGE.with(|m| {
-        if let Some(ctx) = m.borrow_mut().as_mut() {
-            ctx.markdown = draft.clone();
-        }
-    });
-    let bridge = window.global::<ArtifactPanelBridge>();
-    bridge.set_dirty(false);
-    apply_canvas_text_to_view(&bridge, &draft);
-    sync_version_bridge(&bridge, &key, new_idx, None);
-    // i18n: Canvas revision history, confirmation that a new revision was saved, the value is its label
-    show_save_toast(window, &clarp_core::tr!("Saved {}", new_label));
-    let _ = app;
+    let Some(key) = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone()) else {
+        return;
+    };
+    let draft = bridge.get_edit_text();
+    let number = CANVAS_REVISIONS.with(|m| m.borrow_mut().record(&key, None, draft.clone(), false));
+    viewer::select_snapshot(app, window, None, false);
+    apply_canvas_text_to_view(window, draft, false, false);
+    sync_version_bridge(&bridge, &key, usize::MAX, None);
+    sync_webview(app, window);
+    let confirmation = match number {
+        // i18n: Canvas revision history, confirmation of a saved revision
+        Some(n) => clarp_core::tr!("Saved {}", format!("v{n}")),
+        // i18n: Canvas edit larger than the history cache
+        None => clarp_core::tr!("Changes applied without version history"),
+    };
+    show_save_toast(window, &confirmation);
 }
 
 pub(super) fn revert_canvas_edit(window: &AppWindow) {
-    let clean = CURRENT_CLEAN_TEXT.with(|c| c.borrow().clone());
-    CURRENT_DRAFT_TEXT.with(|d| *d.borrow_mut() = clean.clone());
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_dirty(false);
-    bridge.set_edit_text(clean.into());
-    let key = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone());
-    if !key.is_empty() {
+    bridge.set_edit_text(bridge.get_source_text());
+    if let Some(key) = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone()) {
         let idx = bridge.get_active_version_index().max(0) as usize;
         sync_version_bridge(&bridge, &key, idx, None);
     }
 }
 
-pub(super) fn select_canvas_version(window: &AppWindow, idx: i32) {
-    let key = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone());
-    if key.is_empty() {
+pub(super) fn select_canvas_version(app: &App, window: &AppWindow, idx: i32) {
+    let Some(key) = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone()) else {
         return;
-    }
-    let target = CANVAS_REVISIONS.with(|m| {
-        let map = m.borrow();
-        let history = map.get(&key)?;
-        let clamped = (idx.max(0) as usize).min(history.len().saturating_sub(1));
-        Some((clamped, history[clamped].text.clone()))
-    });
-    let Some((clamped, text)) = target else { return };
-    CURRENT_CLEAN_TEXT.with(|c| *c.borrow_mut() = text.clone());
-    CURRENT_DRAFT_TEXT.with(|d| *d.borrow_mut() = text.clone());
-    let bridge = window.global::<ArtifactPanelBridge>();
-    bridge.set_dirty(false);
-    apply_canvas_text_to_view(&bridge, &text);
-    sync_version_bridge(&bridge, &key, clamped, None);
+    };
+    let Ok(idx) = usize::try_from(idx) else {
+        return;
+    };
+    let target = CANVAS_REVISIONS.with(|m| m.borrow().versions(&key).get(idx).cloned());
+    let Some(target) = target else { return };
+    let live = viewer::select_snapshot(app, window, Some(target.number), target.html);
+    apply_canvas_text_to_view(window, target.text.clone(), target.html, live);
+    sync_version_bridge(&window.global::<ArtifactPanelBridge>(), &key, idx, None);
+    sync_webview(app, window);
 }
 
-pub(super) fn step_canvas_version(window: &AppWindow, delta: i32) {
+pub(super) fn step_canvas_version(app: &App, window: &AppWindow, delta: i32) {
     let bridge = window.global::<ArtifactPanelBridge>();
     let count = bridge.get_version_count();
     if count <= 1 {
         return;
     }
     let next = (bridge.get_active_version_index() + delta).clamp(0, count - 1);
-    select_canvas_version(window, next);
+    select_canvas_version(app, window, next);
 }
 
 pub(super) fn steer_canvas(app: &Rc<App>, window: &AppWindow, instruction: &str, send_now: bool) {
     let bridge = window.global::<ArtifactPanelBridge>();
     let title = bridge.get_title().to_string();
-    let current_text = CURRENT_DRAFT_TEXT.with(|d| d.borrow().clone());
+    let current_text = bridge.get_edit_text();
     let offset = bridge.get_cursor_offset().max(0) as usize;
     let excerpt = if offset > 0 || bridge.get_editing() || bridge.get_tab() == "source" {
         excerpt_around_offset(&current_text, offset)
@@ -380,7 +473,7 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
                 Err(err) => app.engine.borrow_mut().report_error(&format!("Export failed: {err}")),
             }
         }
-        "browser" => window.global::<crate::ReportBridge>().invoke_open_browser(),
+        "browser" => { open_panel_browser(app, window); }
         "external" => super::external::open_external(app, window),
         "save-artifact" => save_current_message_as_artifact(app, window),
         "audio-overview" => {
