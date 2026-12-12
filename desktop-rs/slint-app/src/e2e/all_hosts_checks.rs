@@ -702,9 +702,29 @@ pub fn unread_peers(out: String) {
                         && posts("/chat-read").is_empty(),
                     "End acknowledged just the peer's displayed reply",
                 );
+                check(peer_control("/__control/turns", &json!({"session":"mike","turns":[
+                    {"id":"archived-peer-reply","role":"assistant","text":"Review this change"}
+                ]})).is_ok(),"the archived chat has its own reply");
+                check(
+                    peer_control(
+                        "/__control/artifacts",
+                        &json!({"session":"mike","artifacts":[{
+                            "artifact_id":"archived-peer-card","type":"decision","status":"ready",
+                            "session":"mike","agent_id":"replacement","title":"Review",
+                            "created_at":999,"updated_at":1000,"decision":{
+                                "decision_id":"archived-request","revision":1,"status":"pending",
+                                "response_type":"approval","question":"Archive lookup"
+                            }
+                        }]}),
+                    )
+                    .is_ok(),
+                    "the peer attaches the question to that conversation",
+                );
+                app.engine.borrow_mut().load_updates();
                 check(peer_control("/__control/event",&json!({
                 "type":"user-notification","event":"needs_you","session":"mike",
                 "agent_id":"replacement","notification_id":"archived-request","decision_id":"archived-request",
+                "artifact_id":"archived-peer-card",
                 "alert":true,"unread":false,"response_type":"approval","revision":1,
                 "preview":"Archive lookup","order_epoch":"peer","event_at_ms":43,"event_seq":4
             })).is_ok(), "the peer posts a decision before archiving");
@@ -758,12 +778,24 @@ pub fn unread_peers(out: String) {
         ),
         (
             "verified archived route",
-            Box::new(|app, _, _| {
+            Box::new(|app, window, _| {
                 if app.engine.borrow().selected_session() != MIKE
                     || peer_requests("GET", "/agents/mike").is_empty()
+                    || !super::rows(window).iter().any(|row| {
+                        row.id == "archived-peer-reply"
+                            && row
+                                .artifacts
+                                .iter()
+                                .any(|card| card.id == "archived-peer-card")
+                    })
                 {
                     return false;
                 }
+                check(
+                    app.engine.borrow().transcript_identity(MIKE)
+                        == Some(("fake-host-2", "replacement", "replacement-log")),
+                    "the archived peer displays its own question under its own reply",
+                );
                 check(
                     app.engine.borrow().notification_target_matches(
                         MIKE,
