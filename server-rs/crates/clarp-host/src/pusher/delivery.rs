@@ -282,7 +282,7 @@ fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> b
 #[derive(Clone, Copy)]
 pub(super) enum Targets<'a> {
     Apple(&'a mpsc::Sender<Dispatch>, Option<&'a retry::Ticket>),
-    Android(&'a [(String, String)]),
+    Android(&'a [(String, String)], &'a mpsc::Sender<Dispatch>),
     Live(&'a [String]),
 }
 
@@ -369,7 +369,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             return counted;
         }
     }
-    if at_a_desk {
+    if at_a_desk && !matches!(job, Job::Request(_)) {
         eprintln!("clarp-host: push {name}: not sent, a desktop is active");
         return counted;
     }
@@ -390,7 +390,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
                     && row.provider != "fcm"
                     && (!matches!(job, Job::BadgeWake | Job::Read(_)) || row.platform == "ios")
             }
-            Targets::Android(named) => {
+            Targets::Android(named, _) => {
                 android
                     && row.provider == "fcm"
                     && named
@@ -432,6 +432,19 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
                 .lock()
                 .is_ok_and(|d| d.active(works.clock.now_ms(), &|owner| current.can_receive(owner)))
         {
+            // A desk can appear during a slow first send or a backoff.
+            // Re-arm only the unsent recipient. Escalating to everyone here
+            // would give an already successful phone the same card twice.
+            if let Job::Request(asked) = job {
+                let (timers, prior) = match targets {
+                    Targets::Apple(timers, prior) => (timers, prior),
+                    Targets::Android(_, timers) => (timers, None),
+                    Targets::Live(_) => continue,
+                };
+                let target = prior.cloned().unwrap_or_else(|| retry::Ticket::new(row, 0));
+                escalate_later(works, timers, asked, Some(target));
+                continue;
+            }
             break;
         }
         // The face is fetched from where this phone reaches the Host.

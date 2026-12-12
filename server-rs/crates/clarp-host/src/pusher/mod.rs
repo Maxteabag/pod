@@ -412,7 +412,18 @@ impl Waiting {
                     };
                     let job = match dispatch {
                         Dispatch::Again(job, ticket) => {
-                            if retry::relevant(&job, &reads, &works) {
+                            if !retry::relevant(&job, &reads, &works) {
+                                continue;
+                            }
+                            if ticket.android() {
+                                let rows: Vec<_> = works.fleet.directory().push.active()
+                                    .filter(|row| ticket.targets(row))
+                                    .map(|row| (row.token.clone(), row.principal.clone()))
+                                    .collect();
+                                if !rows.is_empty() && works.android.configured() {
+                                    lanes.submit(works.clone(), job, rows, Rang::default(), None, &escalations);
+                                }
+                            } else {
                                 deliver(&works, &job, Targets::Apple(&escalations, Some(&ticket)));
                             }
                             continue;
@@ -433,7 +444,7 @@ impl Waiting {
                         } else if desk_present(&works) {
                             // Held back for the desk, where it is shown: the phones are told
                             // later if nobody opens its chat ([`ESCALATE_AFTER`]).
-                            escalate_later(&works, &escalations, asked);
+                            escalate_later(&works, &escalations, asked, None);
                             continue;
                         }
                     }
@@ -493,7 +504,7 @@ impl Waiting {
                         count.enabled |= fcm;
                         rang.alert = Some(count);
                         if !android.is_empty() && fcm {
-                            lanes.submit(works.clone(), job, android, rang, told);
+                            lanes.submit(works.clone(), job, android, rang, told, &escalations);
                             continue;
                         }
                     }
@@ -519,20 +530,29 @@ fn desk_present(works: &Works) -> bool {
 
 /// Hands a request the desk holds back to the pusher again after [`ESCALATE_AFTER`], by a
 /// timer of the Host's runtime. What it finds then decides: see the pusher's loop.
-fn escalate_later(works: &Works, jobs: &mpsc::Sender<Dispatch>, asked: &Requested) {
-    let reminder = Reminder::new(asked, works.clock.now_ms(), ESCALATE_AFTER, None);
-    match works.runtime.block_on(works.fleet.defer_decision(reminder, asked.order)) {
-        Ok(()) => return,
-        Err(why) => works.fleet.unkept("push-reminder", &why.0),
-    }
+fn escalate_later(
+    works: &Works,
+    jobs: &mpsc::Sender<Dispatch>,
+    asked: &Requested,
+    target: Option<retry::Ticket>,
+) {
     let later = Requested {
         escalated: true,
         ..asked.clone()
     };
+    let reminder = Reminder::new(&later, works.clock.now_ms(), ESCALATE_AFTER, target.clone());
+    match works.runtime.block_on(works.fleet.defer_decision(reminder, asked.order)) {
+        Ok(()) => return,
+        Err(why) => works.fleet.unkept("push-reminder", &why.0),
+    }
     let jobs = jobs.clone();
     works.runtime.spawn(async move {
         tokio::time::sleep(ESCALATE_AFTER).await;
-        let _ = jobs.send(Dispatch::First(Job::Request(later)));
+        let job = Job::Request(later);
+        let _ = jobs.send(match target {
+            Some(ticket) => Dispatch::Again(job, ticket),
+            None => Dispatch::First(job),
+        });
     });
 }
 

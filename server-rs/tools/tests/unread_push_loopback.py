@@ -603,46 +603,14 @@ def exercise_coordination(host, stream, relay, phone, root, sender):
     emit("coordination", explicit_notes=1, implicit_alerts=0, duplicate_note_notifications=0)
 
 
-def arm_reminders(host, keys, session, second):
-    desktop = Client(host.port, keys[0])
-    require(presence(desktop, 10, True), "desk for reminder")
-    started = time.monotonic()
-    def ask(where, reference):
-        card = {"session": where, "title": "Synthetic choice", "question": reference,
-                "reference_id": reference, "urgency": "time_sensitive",
-                "priority_reason": "Waiting for disposable host experiment"}
-        return host.request("/decisions", card, expected=(201,))["artifact"]["decision"]["decision_id"]
-    read = ask(second, "read")
-    desktop.mark(second)
-    closed = ask(session, "withdrawn")
-    host.request("/decisions/" + closed + "/withdraw", {"session": session})
-    due = ask(session, "pending")
-    return started, read, closed, due
-
-
-def check_reminders(host, relay, target, reminders, session):
-    started, read, closed, due = reminders
-    result = relay.accepted.wait(lambda row: row[0] == target and row[1]["pushType"] == "alert"
-                                  and row[1]["payload"].get("decision_id") == due,
-                                  "durable reminder", timeout=240)
-    elapsed = time.monotonic() - started
-    require(elapsed >= 179.9, "desk hold shortened")
-    check(result[1]["payload"]["aps"]["interruption-level"], "time-sensitive", "restored urgency")
-    barrier = host.mark(session)
-    relay.accepted_read(target, barrier)
-    ids = [item["payload"].get("decision_id") for _, _, item, _, _ in relay.requests.events
-           if item["pushType"] == "alert" and item["payload"].get("decision_id") in (read, closed, due)]
-    check(ids, [due], "read or withdrawn reminder was delivered")
-    host.request("/decisions/" + due + "/withdraw", {"session": session})
-    emit("desk-reminder", delivered=1, cancelled=2, elapsed_s=round(elapsed, 2))
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--desktop", type=Path, help="Optional chat_cursor integration test binary")
     parser.add_argument("--reminders", action="store_true", help="Exercise real 180s hold across restart")
+    parser.add_argument("--provider-backoff", action="store_true",
+                        help="Also exercise a real 15-minute APNs refusal across restart")
     parser.add_argument("--rounds", type=int, default=0)
     parser.add_argument("--seed", type=int, default=246)
     args = parser.parse_args()
@@ -651,6 +619,9 @@ def main():
     require(os.statvfs("/").f_flag & os.ST_RDONLY, "fixture root must be read-only")
     if args.rounds or args.desktop:
         from unread_push_clients import paired_engine, stress
+    if args.reminders or args.provider_backoff:
+        args.reminders = True
+        from unread_push_delays import arm_reminders, check_reminders
     binary = args.binary.resolve()
     emit("fixture", transport="loopback", binary=hashlib.sha256(binary.read_bytes()).hexdigest())
     with tempfile.TemporaryDirectory() as tmp, Relay() as relay:
@@ -671,10 +642,11 @@ def main():
                     if args.rounds:
                         stress(host, keys, relay, target, state[:2], args.rounds, args.seed)
                     if args.reminders:
-                        held = arm_reminders(host, keys, *state[:2])
+                        held = arm_reminders(host, root, relay, target, keys, *state[:2],
+                                             args.provider_backoff)
                 if args.reminders:
                     with launch(binary, root, owner, relay) as host:
-                        check_reminders(host, relay, target, held, state[0])
+                        check_reminders(host, relay, target, held, *state[:2])
             emit("complete", baseline=args.baseline, unique_alerts=relay.check_unique(),
                  attempts=len(relay.requests.events))
         finally:

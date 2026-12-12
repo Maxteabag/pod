@@ -20,6 +20,7 @@ pub(super) struct Ticket {
     owner: String,
     environment: String,
     platform: String,
+    provider: String,
     attempt: u32,
 }
 
@@ -33,8 +34,24 @@ fn token_key(row: &PushRow) -> String {
 }
 
 impl Ticket {
+    pub(super) fn new(row: &PushRow, attempt: u32) -> Self {
+        Self {
+            token: token_key(row),
+            owner: row.principal.clone(),
+            environment: row.environment.clone(),
+            platform: row.platform.clone(),
+            provider: row.provider.clone(),
+            attempt,
+        }
+    }
+
+    pub(super) fn android(&self) -> bool {
+        self.provider == "fcm"
+    }
+
     pub(super) fn targets(&self, row: &PushRow) -> bool {
         self.owner == row.principal
+            && self.provider == row.provider
             && self.environment == row.environment
             && self.platform == row.platform
             && (!self.owner.is_empty() || self.token == token_key(row))
@@ -99,13 +116,7 @@ pub(super) fn schedule(
         Job::Read(read) => Job::Read(read.clone()),
         _ => return false,
     };
-    let ticket = Ticket {
-        token: token_key(row),
-        owner: row.principal.clone(),
-        environment: row.environment.clone(),
-        platform: row.platform.clone(),
-        attempt: attempt + 1,
-    };
+    let ticket = Ticket::new(row, attempt + 1);
     if let Job::Request(asked) = &job {
         let reminder =
             super::Reminder::new(asked, works.clock.now_ms(), delay, Some(ticket.clone()));
