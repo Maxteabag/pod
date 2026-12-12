@@ -124,33 +124,12 @@ impl Branch {
 fn text_row(row: &Versioned) -> Option<SessionMessage> {
     // The anchor comes from an unfiltered keyed read. Apply the same
     // exclusions before re-keying either the cut or an earlier row.
-    if row.live
-        || row.coordination.is_some()
-        || !row.entry.automation_kind().is_empty()
-        || clarp_kernel::turn::left_out_of_chats(row.entry.origin_name())
-        || clarp_kernel::artifacts::forms::is_answer_row(row.entry.id())
-    {
+    if row.live {
         return None;
-    }
-    match &row.entry {
-        Entry::Message(m) if !m.origin.is_user_send() => return None,
-        Entry::Reply(r) if !r.origin.is_user_send() => return None,
-        Entry::Imported(m)
-            if m.row["audience"] == "agents"
-                || m.row["automated"] == true
-                || m.row["origin"] == "agent"
-                || m.row["origin"] == "system" =>
-        {
-            return None;
-        }
-        _ => {}
     }
     let mut msg = versioned_to_message(row)?;
-    if !matches!(msg.role.as_str(), "user" | "assistant") {
-        return None;
-    }
     msg.text = markup::strip_hidden_blocks(&msg.text);
-    if msg.text.trim().is_empty() {
+    if !msg.is_chat_text() {
         return None;
     }
     // Never reuse delivery IDs, tool data, cross-agent sender IDs or native IDs.
@@ -364,6 +343,126 @@ mod tests {
         assert_eq!(rows[0].text, "Public text");
         assert_ne!(rows[0].id, "u-source");
         assert!(!cut);
+    }
+
+    #[test]
+    fn conversation_branch_keeps_the_archive_boundary_across_repeated_restores() {
+        use clarp_kernel::conversation::{Reply, Sender};
+        let mut sent = user("u-sender", "From another agent");
+        if let Entry::Message(m) = &mut sent.entry {
+            m.sender = Some(Sender {
+                agent_id: "internal".into(),
+                ..Default::default()
+            });
+        }
+        let mut oracle = user("u-oracle", "Please compare the two versions");
+        if let Entry::Message(m) = &mut oracle.entry {
+            m.origin = Origin::Trigger {
+                name: "oracle".into(),
+            };
+        }
+        let mut rows = vec![
+            sent,
+            Versioned::of(
+                Entry::Reply(Reply {
+                    id: "reply".into(),
+                    text: "Automated update".into(),
+                    origin: Origin::Trigger {
+                        name: "heartbeat".into(),
+                    },
+                    ..Default::default()
+                }),
+                2,
+                2,
+            ),
+            Versioned::of(
+                Entry::Imported(Imported {
+                    id: "old".into(),
+                    row: json!({"role":"assistant","origin":"assistant","automated":true,"text":"Maintenance"}),
+                }),
+                3,
+                3,
+            ),
+            Versioned::of(
+                Entry::Imported(Imported {
+                    id: "old-reply".into(),
+                    row: json!({"role":"assistant","reply_to_agent_id":"internal","text":"Coordination"}),
+                }),
+                4,
+                4,
+            ),
+            oracle,
+        ];
+        for _ in 0..2 {
+            for row in &mut rows {
+                let archived = versioned_to_message(row).unwrap();
+                let imported = session_message_to_imported_row(&archived);
+                assert_eq!(imported.row["sender_agent_id"], "");
+                assert_eq!(imported.row["reply_to_agent_id"], "");
+                row.entry = Entry::Imported(Imported {
+                    id: imported.id,
+                    row: imported.row,
+                });
+            }
+            assert!(rows[..4].iter().all(|row| text_row(row).is_none()));
+            let (messages, _) = excerpt(&rows[..4], &rows[4], false).unwrap();
+            assert_eq!(messages.len(), 1);
+            assert_eq!(messages[0].text, "Please compare the two versions");
+        }
+    }
+
+    #[test]
+    fn restoring_distinguishes_the_sender_from_the_audience_and_keeps_prompt_placeholders() {
+        let mut relay = user("u-desk", "Visible message relayed by the desk");
+        if let Entry::Message(message) = &mut relay.entry {
+            message.origin = Origin::Agent {
+                agent_id: "desk".into(),
+            };
+        }
+        for audience in [None, Some("desk".to_owned())] {
+            relay.coordination = audience.clone();
+            let saved = versioned_to_message(&relay).unwrap();
+            let stored = serde_json::to_value(&saved).unwrap();
+            assert_eq!(stored["origin"], "agent");
+            assert_eq!(stored.get("audience").is_some(), audience.is_some());
+            let loaded = serde_json::from_value(stored).unwrap();
+            let restored = session_message_to_imported_row(&loaded);
+            assert_eq!(restored.row["origin"], "agent");
+            assert_eq!(
+                restored.row["audience"],
+                if audience.is_some() { "agents" } else { "user" }
+            );
+            assert_eq!(restored.row["text"], "Visible message relayed by the desk");
+            assert!(text_row(&relay).is_none());
+        }
+        for kind in ["heartbeat", "watcher", "leader_tick"] {
+            let mut row = user("u-automatic", "Private housekeeping prompt");
+            if let Entry::Message(m) = &mut row.entry {
+                m.origin = Origin::Trigger { name: kind.into() };
+            }
+            row.coordination = (kind == "watcher").then(String::new);
+            let expected = wire::row(&row);
+            for _ in 0..2 {
+                let archived = versioned_to_message(&row).unwrap();
+                assert_ne!(archived.text, "Private housekeeping prompt");
+                let restored = session_message_to_imported_row(&archived);
+                assert_eq!(restored.row["text"], expected["text"]);
+                assert_eq!(restored.row["automation_kind"], kind);
+                assert_eq!(restored.row["automated"], true);
+                assert_eq!(
+                    restored.row["audience"],
+                    if kind == "watcher" { "agents" } else { "user" }
+                );
+                row = Versioned::of(
+                    Entry::Imported(Imported {
+                        id: restored.id,
+                        row: restored.row,
+                    }),
+                    2,
+                    2,
+                );
+            }
+        }
     }
 
     #[test]

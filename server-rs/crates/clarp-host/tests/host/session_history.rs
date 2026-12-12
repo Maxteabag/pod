@@ -461,7 +461,11 @@ fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
     let host = start();
     let prompts = place.root.join("prompts.jsonl");
     let capabilities = host.get("/server-info");
-    for feature in ["conversation_branches", "guarded_session_switch"] {
+    for feature in [
+        "conversation_branches",
+        "guarded_session_switch",
+        "session_history_origins",
+    ] {
         assert_eq!(capabilities["contract"]["features"][feature], 247);
     }
     let made = host.post("/agents", json!({"name":"Atlas","backend":"claude"}));
@@ -639,6 +643,66 @@ fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
         json!({"mode":"fresh"}),
     );
     assert_eq!(host.ask("POST", &path, Some(&request)).0, 409);
+}
+
+#[test]
+fn conversation_branch_after_restore_cannot_copy_an_agent_exchange() {
+    let place = Place::new("branch-restored-coordination");
+    let host = place.start_with_token("owner");
+    host.post(
+        "/coordination-settings",
+        json!({"coordination_visibility":"show"}),
+    );
+    let source = host.new_agent("Atlas");
+    let sender = host.new_agent("Reviewer");
+    host.post(
+        "/send",
+        json!({
+            "session":source,"text":"Internal handover","client_msg_id":"private-review",
+            "origin":"agent","sender":sender
+        }),
+    );
+    wait_for("the internal response", || {
+        host.turns(&source).len() >= 2 && host.state(&source) == "done"
+    });
+    let history = format!("/agents/{source}/sessions");
+    assert_eq!(host.get(&history)["active"]["preview"], "");
+    host.send(&source, "Use the visible question", "reader-cut");
+    wait_for("the reader's turn", || {
+        host.turns(&source).len() >= 4 && host.state(&source) == "done"
+    });
+    let fork = format!("/agents/{source}/branch");
+    for _ in 0..2 {
+        let saved = host.post(&format!("{history}/new"), json!({"mode":"fresh"}));
+        let id = saved["archived_session"]["history_id"].as_str().unwrap();
+        let archive = host.get(&format!("{history}/{id}"));
+        assert_eq!(archive["entry"]["title"], "Use the visible question");
+        assert_eq!(archive["messages"][0]["origin"], "agent");
+        assert_eq!(archive["messages"][1]["origin"], "agent");
+        assert_eq!(archive["messages"][0]["text"], "Internal handover");
+        host.post(&format!("{history}/{id}/restore"), json!({}));
+    }
+    let current = host.get(&history);
+    let rows = host.turns(&source);
+    let request = |row: &Value, key: &str| {
+        json!({
+            "agent_id":current["agent_id"], "conversation_id":current["active"]["conversation_id"],
+            "message_id":row["id"], "message_revision":row["revision"], "request_id":key
+        })
+    };
+    for row in &rows[..2] {
+        assert_eq!(row["origin"], "agent");
+        let hidden = request(row, "exclude-restore-anchor");
+        assert_eq!(host.ask("POST", &fork, Some(&hidden)).0, 409);
+    }
+    let cut = rows
+        .iter()
+        .find(|row| row["text"] == "Use the visible question")
+        .unwrap();
+    let created = host.post(&fork, request(cut, "valid-restore-anchor"));
+    let copied = host.turns(created["session"].as_str().unwrap());
+    assert_eq!(copied.len(), 1, "{copied:?}");
+    assert_eq!(copied[0]["text"], "Use the visible question");
 }
 
 #[test]
