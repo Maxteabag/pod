@@ -8,7 +8,6 @@ use slint::{ComponentHandle, Model};
 
 use crate::{App, AppWindow, ArtifactBridge};
 
-use super::pictures::upgrade_picture_for_lightbox;
 use super::*;
 
 struct Report {
@@ -105,10 +104,21 @@ fn image_block(app: &App, key: &str) -> Option<Vec<crate::MessageImage>> {
     let rows = app.active_messages()?;
     let found = rows.iter().find(|r| r.id == row)?;
     let block = found.blocks.row_data(index)?;
+    if block.kind != "images" || block.key != key || block.images.row_count() == 0 {
+        return None;
+    }
     Some(block.images.iter().collect())
 }
 
+struct Lightbox {
+    pane: slint::SharedString,
+    session: String,
+    pairing: clarp_engine::MediaPairing,
+    key: String,
+}
+
 thread_local! {
+    static LIGHTBOX: std::cell::RefCell<Option<Lightbox>> = const { std::cell::RefCell::new(None) };
     /// The keyboard's tile in a gallery.
     pub(super) static TILE: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
     /// A viewer opened from the chat's keyboard: closing it goes back there.
@@ -122,7 +132,47 @@ pub fn tile() -> i32 {
 /// Whether the dialog closing was opened from a card (and so the chat, on
 /// that card, gets the keyboard back); asking clears it.
 pub fn take_return() -> bool {
+    if LIGHTBOX.with_borrow(Option::is_some) && let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+        clear_lightbox(&window);
+        app.sync_pictures(&window);
+    }
     RETURN_TO_CHAT.with(|r| r.replace(false))
+}
+
+fn clear_lightbox(window: &AppWindow) {
+    if LIGHTBOX.take().is_some() {
+        let report = window.global::<crate::ReportBridge>();
+        report.set_image_view_images(Default::default());
+        report.set_image_view_count(0);
+        report.set_image_view_index(0);
+    }
+}
+
+/// Re-read the mounted block before copying even a thumbnail into the
+/// viewer. A message edit can reuse both its ID and its block index.
+pub(super) fn lightbox_images(app: &App, window: &AppWindow) -> Option<Vec<crate::MessageImage>> {
+    if window.get_overlay() != "image" {
+        clear_lightbox(window);
+        return None;
+    }
+    let images = LIGHTBOX.with_borrow(|binding| {
+        let binding = binding.as_ref()?;
+        if binding.pane != app.active_id() || binding.session != app.active_session()
+            || binding.pairing != app.active_picture_pairing()?
+        {
+            return None;
+        }
+        let images = image_block(app, &binding.key)?;
+        let shown = window.global::<crate::ReportBridge>().get_image_view_images();
+        (images.len() == shown.row_count() && images.iter().zip(shown.iter()).all(|(a, b)| {
+            a.url == b.url && a.alt == b.alt && a.foreign == b.foreign
+        })).then_some(images)
+    });
+    if images.is_none() {
+        clear_lightbox(window);
+        crate::commands::close_overlay(app, window);
+    }
+    images
 }
 
 /// The key of the quiet line where agent messages were (`hidden_coordination`).
@@ -268,28 +318,39 @@ pub fn activate(app: &App, window: &AppWindow, id: &str) {
 
 /// Enlarges the image block `key` at picture `index`.
 pub fn open_image(app: &App, window: &AppWindow, key: &str, index: i32) {
+    let Some(pairing) = app.active_picture_pairing() else { return };
     let Some(images) = image_block(app, key) else {
         eprintln!("clarp-slint: no image block {key}");
         return;
     };
     let index = index.clamp(0, images.len().saturating_sub(1) as i32);
-    *app.artifact_cursor.borrow_mut() = key.to_owned();
+    let previous = app.artifact_cursor.replace(key.to_owned());
     TILE.with(|t| t.set(index));
     let report = window.global::<crate::ReportBridge>();
     report.set_image_view_count(images.len() as i32);
     report.set_image_view_index(index);
-    let session = app.active_session();
-    let host = app.engine.borrow().transcript_image_host(&session).map(str::to_owned);
-    if let Some(host) = host.as_deref() {
-        for image in &images {
-            upgrade_picture_for_lightbox(app, &session, host, &image.url);
-        }
-    }
+    LIGHTBOX.set(Some(Lightbox {
+        pane: app.active_id(),
+        session: app.active_session(),
+        pairing,
+        key: key.to_owned(),
+    }));
     crate::model_sync::sync_model_rc(&report.get_image_view_images(), images, |m| report.set_image_view_images(m));
     crate::commands::open_overlay(app, window, "image");
     RETURN_TO_CHAT.with(|r| r.set(true));
     window.invoke_focus_image_view();
-    app.refresh(&[Change::Updates]);
+    if previous.is_empty() || previous.starts_with("img:") {
+        // Pictures take their selection directly from the bridge. Opening
+        // one need not re-present every transcript in the workspace.
+        let bridge = window.global::<ArtifactBridge>();
+        bridge.set_cursor(key.into());
+        bridge.set_tile(index);
+        app.sync_pictures(window);
+        super::sync_clock(app);
+    } else {
+        // An artifact card's selected state lives in its own row.
+        app.refresh(&[Change::Updates]);
+    }
 }
 
 /// Left/Right in the enlarged image: the gallery's next or previous picture
@@ -300,7 +361,7 @@ pub fn image_view_moved(app: &App, window: &AppWindow, delta: i32) {
     report.set_image_view_index(index);
     TILE.with(|t| t.set(index));
     window.global::<ArtifactBridge>().set_tile(index);
-    let _ = app;
+    app.sync_pictures(window);
 }
 
 /// Left/Right on the keyboard's card: a gallery's tiles, an audio clip's

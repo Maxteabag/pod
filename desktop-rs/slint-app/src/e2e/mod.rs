@@ -19,6 +19,7 @@ mod profile_checks;
 mod scroll_checks;
 // ---- artifacts in the chat
 mod artifact_checks;
+mod inline_photos;
 // ---- artifacts from the keyboard alone
 mod artifact_key_checks;
 // ---- the error banner
@@ -622,6 +623,7 @@ pub fn start_check(name: &str, out: String) {
         "form-log" => artifact_checks::form_log_check(out),
         "artifact-open" => artifact_checks::artifact_open_check(out),
         "artifact-summary" => artifact_checks::artifact_summary_check(out),
+        "inline-photos" => inline_photos::run(out),
         "artifact-keys" => artifact_key_checks::artifact_keys_check(out),
         "banner" => banner_checks::banner_check(out),
         "composer-buttons" => buttons_checks::buttons_check(out),

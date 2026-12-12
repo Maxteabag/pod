@@ -59,6 +59,15 @@ fn a_hung_primary_never_holds_up_a_peer_chats_media() {
 
     assert!(d.engine.live_epoch(&peer.base).is_some_and(|epoch| epoch >= 1), "the peer turned live once");
     assert_eq!(d.engine.live_epoch(&primary), Some(0), "the hung primary never did");
+    let old_pairing = d.engine.transcript_image_pairing(session).unwrap();
+    let late = d.engine.fetch_transcript_image(session, &peer.base, "/media/img-slow").unwrap();
+    d.engine.set_all_hosts(false);
+    assert!(d.engine.transcript_image_pairing(session).is_none());
+    assert!(matches!(d.engine.take_transcript_image(&late), TranscriptImageReply::Abandoned));
+    d.engine.set_all_hosts(true);
+    d.until("replacement peer", |e| e.roster().find(session).is_some());
+    assert!(d.engine.transcript_image_pairing(session).unwrap() != old_pairing);
+    assert!(matches!(d.engine.take_transcript_image(&late), TranscriptImageReply::Abandoned));
     drop(hung);
     let _ = std::fs::remove_dir_all(&cache);
 }

@@ -23,6 +23,15 @@ impl PartialEq for MediaPairing {
 }
 impl Eq for MediaPairing {}
 
+impl std::hash::Hash for MediaPairing {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        // Match Weak::ptr_eq, ignoring trait object metadata. The weak
+        // reference keeps the address unique without retaining credentials.
+        std::ptr::hash(self.owner.as_ptr().cast::<()>(), state);
+        state.write_u64(self.generation);
+    }
+}
+
 impl Engine {
     pub fn media_pairing_for(&self, session: &str) -> Option<MediaPairing> {
         let engine = match self.peer_ref(session) {

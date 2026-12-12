@@ -138,16 +138,17 @@ impl Engine {
         true
     }
 
+    /// Move the original buffer through the UI-thread pump to the decoder.
+    pub(crate) fn transcript_image_bytes(&mut self, tag: &str, bytes: Vec<u8>) {
+        if let Some(reply) = self.updates.transcript_images.get_mut(tag) {
+            *reply = Some(Ok(bytes));
+            self.changes.push(Change::Updates);
+        }
+    }
+
     /// An artifact's bytes arrived.
     pub(crate) fn updates_bytes(&mut self, tag: &str, bytes: &[u8]) -> bool {
         let Some(tag) = self.current_artifact_tag(tag) else { return true };
-        if tag.starts_with("transcript-image:") {
-            if let Some(reply) = self.updates.transcript_images.get_mut(tag) {
-                *reply = Some(Ok(bytes.to_vec()));
-                self.changes.push(Change::Updates);
-            }
-            return true;
-        }
         let Some(key) = artifact_bytes_key(tag) else { return false };
         self.updates.put_artifact_bytes(key, Ok(bytes.to_vec()));
         self.changes.push(Change::Updates);
@@ -158,7 +159,7 @@ impl Engine {
         let Some(tag) = self.current_artifact_tag(tag) else { return true };
         if tag.starts_with("transcript-image:") {
             if let Some(reply) = self.updates.transcript_images.get_mut(tag) {
-                *reply = Some(Err(detail.to_owned()));
+                *reply = Some(Err((detail.to_owned(), status)));
                 self.changes.push(Change::Updates);
             }
             return true;

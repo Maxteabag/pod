@@ -375,8 +375,8 @@ struct RowSource {
     open: bool,
     /// Another agent's prompt is open (by its key).
     prompt_open: bool,
-    /// Rows with images are built again when a picture lands.
-    pictures: Option<u64>,
+    /// Only these rows can hold pictures from an earlier display binding.
+    images: bool,
     /// The find bar's words marked in it.
     highlight: Option<Highlight>,
 }
@@ -389,6 +389,11 @@ struct RowSource {
 pub(crate) struct RowCache {
     rows: std::collections::HashMap<String, (RowSource, MessageRow)>,
     image_host: Option<String>,
+    image_session: String,
+    image_pairing: Option<clarp_engine::MediaPairing>,
+    pub(crate) image_revision: u64,
+    /// Indices in the final (spliced) model, never copies of the pictures.
+    pub(crate) image_rows: Vec<usize>,
     /// Live item rows (docs/live-items.md): key → the entry's signature
     /// (revision, status, revealed text, …) and the row built from it.
     live: std::collections::HashMap<String, (String, MessageRow)>,
@@ -400,6 +405,19 @@ impl RowCache {
     pub(crate) fn clear(&mut self) {
         self.rows.clear();
         self.live.clear();
+        self.image_rows.clear();
+    }
+
+    pub(crate) fn release_images(&mut self) {
+        self.rows.retain(|_, (source, _)| !source.images);
+        self.image_rows.clear();
+        self.image_revision = self.image_revision.wrapping_add(1);
+    }
+
+    pub(crate) fn images_current(&self, engine: &clarp_engine::Engine, session: &str) -> bool {
+        self.image_session == session
+            && self.image_host.as_deref() == engine.transcript_image_host(session)
+            && self.image_pairing == engine.transcript_image_pairing(session)
     }
 
     /// A live item's row, built again only when its signature changed (a
@@ -430,14 +448,16 @@ impl RowCache {
         always: bool,
         expanded: &std::collections::HashSet<String>,
         session: &str,
-        image_host: Option<&str>,
+        source: Option<(&str, Option<clarp_engine::MediaPairing>)>,
         highlight: Option<(&Highlight, &std::collections::HashSet<String>)>,
     ) -> Vec<MessageRow> {
-        if self.image_host.as_deref() != image_host {
-            self.rows.clear();
+        let (image_host, pairing) = source.map_or((None, None), |(host, pairing)| (Some(host), pairing));
+        if self.image_host.as_deref() != image_host || self.image_session != session || self.image_pairing != pairing {
+            self.release_images();
             self.image_host = image_host.map(str::to_owned);
+            self.image_session = session.to_owned();
+            self.image_pairing = pairing;
         }
-        let pictures = crate::artifacts_view::pictures_landed();
         let mut kept = std::collections::HashMap::with_capacity(presented.len());
         let rows = presented
             .iter()
@@ -450,7 +470,6 @@ impl RowCache {
                     source.always == always
                         && source.open == open
                         && source.prompt_open == prompt_open
-                        && source.pictures.is_none_or(|p| p == pictures)
                         && source.highlight.as_ref() == marked
                         && source.row == *row
                 });
@@ -458,9 +477,18 @@ impl RowCache {
                     self.built += 1;
                     let shown = with_highlight(marked, || message_row(row, always, expanded, session, image_host));
                     let images = slint::Model::iter(&shown.blocks).any(|b| b.kind == "images");
+                    if images && self.image_pairing.is_none() {
+                        use slint::Model;
+                        for block in shown.blocks.iter().filter(|b| b.kind == "images") {
+                            for (at, mut item) in block.images.iter().enumerate() {
+                                item.failed = true;
+                                block.images.set_row_data(at, item);
+                            }
+                        }
+                    }
                     (
                         id_str.to_owned(),
-                        (RowSource { row: row.clone(), always, open, prompt_open, pictures: images.then_some(pictures), highlight: marked.cloned() }, shown),
+                        (RowSource { row: row.clone(), always, open, prompt_open, images, highlight: marked.cloned() }, shown),
                     )
                 });
                 let copy = shown.clone();

@@ -1,7 +1,7 @@
 //! Port of the C++ client's `ApiClient`.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
@@ -153,6 +153,11 @@ type Sink = Arc<dyn Fn(ApiReply) + Send + Sync>;
 type JsonInFlightKey = (u64, String, Option<Duration>, bool);
 type BytesInFlightKey = (u64, String);
 
+struct ByteRead {
+    waiters: Vec<String>,
+    abandoned: Arc<AtomicBool>,
+}
+
 /// Requests to one of the Updates lists and the bytes they read (after
 /// gzip decoding), for the minute's memory line: the 2026-10-13 artifact
 /// reloads were found from the Host's log, not the client's.
@@ -233,7 +238,7 @@ pub struct ApiClient {
     conditional_etags: Arc<Mutex<EtagCache<()>>>,
     bytes_etag: Arc<Mutex<EtagCache<CachedBytes>>>,
     in_flight_json: Arc<Mutex<HashMap<JsonInFlightKey, Vec<String>>>>,
-    in_flight_bytes: Arc<Mutex<HashMap<BytesInFlightKey, Vec<String>>>>,
+    in_flight_bytes: Arc<Mutex<HashMap<BytesInFlightKey, ByteRead>>>,
 }
 
 enum Body {
@@ -335,15 +340,17 @@ impl ApiClient {
             endpoint.auth_header = auth_header;
             // A generation cannot become visible with the old credential.
             self.generation.fetch_add(1, Ordering::SeqCst);
+            self.in_flight_bytes.lock().expect("in-flight lock").clear();
+            if !same {
+                self.bytes_etag.lock().expect("etag lock").clear();
+            }
             !same
         };
         if changed {
             self.json_etag.lock().expect("etag lock").clear();
             self.conditional_etags.lock().expect("etag lock").clear();
-            self.bytes_etag.lock().expect("etag lock").clear();
         }
         self.in_flight_json.lock().expect("in-flight lock").clear();
-        self.in_flight_bytes.lock().expect("in-flight lock").clear();
     }
 
     /// The counted routes' requests and bytes since the last call.
@@ -504,29 +511,61 @@ impl ApiClient {
     /// origin may receive the bearer token.
     pub fn get_bytes(&self, tag: &str, path: &str) {
         let tag = tag.to_owned();
-        let (base, auth) = self.snapshot();
-        let url = self.resolve(path).filter(|url| base.as_ref().is_some_and(|b| same_origin(url, b)));
+        // Capture the credential, origin and generation together. Otherwise
+        // a concurrent re-pair can stamp an old bearer with a new generation.
+        let (url, auth, generation, cached_etag) = {
+            let endpoint = self.endpoint.read().expect("endpoint lock");
+            let url = endpoint.base.as_ref().and_then(|base| {
+                resolve(base, path).filter(|url| same_origin(url, base))
+            });
+            let cached_etag = url.as_ref().and_then(|url| self.bytes_etag.lock().expect("etag lock").etag(url.as_str()));
+            (url, endpoint.auth_header.clone(), self.media_generation(), cached_etag)
+        };
         let Some(url) = url else {
             (self.sink)(ApiReply::Failed { tag, message: "Refusing cross-origin authenticated media".into(), status: 0 });
             return;
         };
-        let generation = self.generation.load(Ordering::SeqCst);
         let cache_key = url.as_str().to_owned();
         let coalescing_key: BytesInFlightKey = (generation, cache_key.clone());
-        {
+        let abandoned = {
             let mut in_flight = self.in_flight_bytes.lock().expect("in-flight lock");
-            if let Some(waiters) = in_flight.get_mut(&coalescing_key) {
-                waiters.push(tag);
+            if let Some(read) = in_flight.get_mut(&coalescing_key) {
+                read.waiters.push(tag);
                 return;
             }
-            in_flight.insert(coalescing_key.clone(), vec![tag]);
-        }
-        let cached_etag = self.bytes_etag.lock().expect("etag lock").etag(&cache_key);
+            let abandoned = Arc::new(AtomicBool::new(false));
+            in_flight.insert(coalescing_key.clone(), ByteRead { waiters: vec![tag], abandoned: abandoned.clone() });
+            abandoned
+        };
         let this = self.clone();
         self.runtime.spawn(async move {
-            let reply = this.execute_get_bytes(url, auth, &cache_key, cached_etag).await;
-            let waiters = this.in_flight_bytes.lock().expect("in-flight lock").remove(&coalescing_key).unwrap_or_default();
-            this.deliver_all(generation, waiters, reply);
+            if abandoned.load(Ordering::Relaxed) {
+                return;
+            }
+            let reply = this.execute_get_bytes(url, auth, &cache_key, cached_etag, generation, &abandoned).await;
+            let read = {
+                let mut reads = this.in_flight_bytes.lock().expect("in-flight lock");
+                // An abandoned read must never take a replacement's waiters.
+                if abandoned.load(Ordering::Relaxed) { return; }
+                reads.remove(&coalescing_key)
+            };
+            if let Some(read) = read {
+                this.deliver_all(generation, read.waiters, reply);
+            }
+        });
+    }
+
+    /// Detach a unique consumer. While any other consumer remains it still
+    /// owns the original transfer. After the last leaves, a remount starts
+    /// a fresh read even if the server is still sending the old response.
+    pub fn abandon_bytes(&self, tag: &str) {
+        self.in_flight_bytes.lock().expect("in-flight lock").retain(|_, read| {
+            read.waiters.retain(|waiting| waiting != tag);
+            if read.waiters.is_empty() {
+                read.abandoned.store(true, Ordering::Relaxed);
+                return false;
+            }
+            true
         });
     }
 
@@ -536,11 +575,13 @@ impl ApiClient {
         auth: Option<HeaderValue>,
         cache_key: &str,
         mut cached_etag: Option<HeaderValue>,
+        generation: u64,
+        abandoned: &AtomicBool,
     ) -> ApiReply {
         let mut retried_miss = false;
         loop {
             let mut headers = auth_headers_with_value(auth.as_ref(), MEDIA_ACCEPT);
-            if let Some(etag) = cached_etag.take() {
+            if let Some(etag) = cached_etag.clone() {
                 headers.insert(IF_NONE_MATCH, etag);
             }
             let response = match self.media.get(url.clone()).headers(headers).send().await {
@@ -549,16 +590,33 @@ impl ApiClient {
             };
             let status = response.status();
             let etag = response.headers().get(ETAG).cloned();
+            if matches!(status.as_u16(), 401 | 403 | 404 | 410) || (status.is_success() && etag.is_none()) {
+                let mut cache = self.bytes_etag.lock().expect("etag lock");
+                if self.media_generation() == generation && !abandoned.load(Ordering::Relaxed) {
+                    cache.remove(cache_key);
+                }
+            }
             if status == StatusCode::NOT_MODIFIED {
-                if let Some(cached) = self.bytes_etag.lock().expect("etag lock").hit(cache_key, etag) {
+                let cached = {
+                    let mut cache = self.bytes_etag.lock().expect("etag lock");
+                    if !abandoned.load(Ordering::Relaxed) && self.media_generation() == generation
+                        && cached_etag.is_some() && cache.etag(cache_key) == cached_etag
+                    {
+                        cache.hit(cache_key, etag)
+                    } else {
+                        None
+                    }
+                };
+                if let Some(cached) = cached {
                     return ApiReply::Bytes {
                         tag: String::new(),
                         bytes: cached.bytes,
                         content_type: cached.content_type,
                     };
                 }
-                if !retried_miss {
+                if !retried_miss && !abandoned.load(Ordering::Relaxed) && self.media_generation() == generation {
                     retried_miss = true;
+                    cached_etag = None;
                     continue;
                 }
                 return ApiReply::Failed {
@@ -576,13 +634,18 @@ impl ApiClient {
             return match response.bytes().await {
                 Ok(bytes) if status.is_success() => {
                     let bytes = bytes.to_vec();
+                    // The delivery guard alone is too late: the retired
+                    // download could seed another credential's 304 response.
                     if let Some(etag) = etag {
-                        self.bytes_etag.lock().expect("etag lock").insert(
-                            cache_key.to_owned(),
-                            etag,
-                            CachedBytes { bytes: bytes.clone(), content_type: content_type.clone() },
-                            bytes.len(),
-                        );
+                        let mut cache = self.bytes_etag.lock().expect("etag lock");
+                        if self.media_generation() == generation && !abandoned.load(Ordering::Relaxed) {
+                            cache.insert(
+                                cache_key.to_owned(),
+                                etag,
+                                CachedBytes { bytes: bytes.clone(), content_type: content_type.clone() },
+                                bytes.len(),
+                            );
+                        }
                     }
                     ApiReply::Bytes { tag: String::new(), bytes, content_type }
                 }
@@ -751,3 +814,57 @@ fn queue_chip_error(body: &[u8], fallback: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod picture_pairing_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn remount_only_shares_a_read_while_another_consumer_still_owns_it() {
+        // The current-thread runtime does not poll the HTTP tasks during
+        // this synchronous sequence of mounts and removals.
+        let client = ApiClient::new(Handle::current(), |_| {});
+        client.set_endpoint(Url::parse("https://same.invalid").unwrap(), "token");
+        let path = "/media/one";
+        let key = (client.media_generation(), client.resolve(path).unwrap().to_string());
+        client.get_bytes("first", path);
+        client.get_bytes("split", path);
+        let old = client.in_flight_bytes.lock().unwrap()[&key].abandoned.clone();
+        client.abandon_bytes("first");
+        assert!(!old.load(Ordering::Relaxed));
+        assert_eq!(client.in_flight_bytes.lock().unwrap()[&key].waiters, ["split"]);
+        client.abandon_bytes("split");
+        assert!(old.load(Ordering::Relaxed));
+        client.get_bytes("replacement", path);
+        let reads = client.in_flight_bytes.lock().unwrap();
+        assert_eq!(reads[&key].waiters, ["replacement"]);
+        assert!(!Arc::ptr_eq(&reads[&key].abandoned, &old));
+    }
+
+    #[tokio::test]
+    async fn a_retired_download_cannot_seed_the_new_pairings_conditional_image_cache() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}/media/photo", server.local_addr().unwrap())).unwrap();
+        let client = ApiClient::new(Handle::current(), |_| {});
+        client.set_endpoint(url.clone(), "first");
+        let generation = client.media_generation();
+        let (_, auth) = client.snapshot();
+        let abandoned = AtomicBool::new(false);
+        let fetch = client.execute_get_bytes(url.clone(), auth, url.as_str(), None, generation, &abandoned);
+        let respond = async {
+            let (mut stream, _) = server.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(stream.read_u8().await.unwrap());
+            }
+            client.set_endpoint(url.clone(), "second");
+            stream.write_all(b"HTTP/1.1 200 OK\r\nETag: \"same\"\r\nContent-Length: 3\r\n\r\nold").await.unwrap();
+        };
+        let (reply, ()) = tokio::time::timeout(Duration::from_secs(3), async {
+            tokio::join!(fetch, respond)
+        }).await.expect("image exchange");
+        assert!(matches!(reply, ApiReply::Bytes { bytes, .. } if bytes.as_slice() == b"old"));
+        assert!(client.bytes_etag.lock().unwrap().etag(url.as_str()).is_none());
+    }
+}

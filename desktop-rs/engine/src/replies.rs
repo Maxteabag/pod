@@ -29,6 +29,9 @@ impl Engine {
             ApiReply::Json { tag, object } => self.handle_json(&tag, &object),
             ApiReply::NotModified { tag } => self.handle_not_modified(&tag),
             ApiReply::Failed { tag, message, status } => self.handle_failure(&tag, &message, status),
+            ApiReply::Bytes { tag, bytes, .. } if tag.starts_with("transcript-image:") => {
+                self.transcript_image_bytes(&tag, bytes);
+            }
             ApiReply::Bytes { tag, bytes, content_type } => self.panels_bytes(&tag, &bytes, &content_type),
         }
     }
