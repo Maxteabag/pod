@@ -544,6 +544,7 @@ impl Audio {
                 if let Some(media) = self.media.as_mut() {
                     media.tag.clear();
                     media.generation = generation;
+                    crate::playback::audio_downloaded(&media.artifact, &bytes);
                 }
                 let events = std::sync::Arc::new(move |event: OutputEvent| later(move |audio| audio.media_event(generation, event)));
                 let rate = self.media.as_ref().map_or(1.0, |m| m.rate);

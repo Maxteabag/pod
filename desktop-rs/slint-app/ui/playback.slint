@@ -13,6 +13,8 @@ export global PlaybackBridge {
     // The newest picture drawn.
     in property <image> frame;
     in property <bool> has-frame;
+    in property <image> waveform;
+    in property <bool> has-waveform;
     in property <bool> playing;
     in property <bool> preparing;
     // Seconds; a duration of 0 is not known yet.
@@ -78,14 +80,31 @@ component Track inherits Rectangle {
     private property <int> item: PlaybackBridge.item-generation;
     changed item => { root.dragging = false; }
     out property <float> displayed: root.dragging ? root.target : root.value;
-    height: 18px;
+    property <bool> wave: root.scrub && PlaybackBridge.has-waveform;
+    height: root.wave ? 30px : 18px;
     accessible-role: slider;
     accessible-label: root.label;
     accessible-value: root.displayed;
     accessible-value-maximum: root.maximum;
     accessible-value-minimum: 0;
     property <float> share: root.maximum > 0 ? Math.clamp(root.displayed / root.maximum, 0, 1) : 0;
-    Rectangle {
+    // The waveform is drawn once. Scrubbing moves the clip and thumb.
+    if root.wave: Image {
+        source: PlaybackBridge.waveform;
+        image-fit: fill;
+        colorize: #ffffff65;
+    }
+    if root.wave: Rectangle {
+        width: root.width * root.share;
+        clip: true;
+        Image {
+            width: root.width;
+            source: PlaybackBridge.waveform;
+            image-fit: fill;
+            colorize: Palette.accent;
+        }
+    }
+    if !root.wave: Rectangle {
         y: (parent.height - self.height) / 2;
         height: 4px;
         border-radius: 2px;

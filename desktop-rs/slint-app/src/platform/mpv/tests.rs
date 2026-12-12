@@ -16,6 +16,30 @@ fn paired(base: &str) -> ApiClient {
 }
 
 #[tokio::test]
+async fn waveform_only_sees_a_complete_unexpired_clip_on_the_same_pairing() {
+    let base = "https://host/";
+    let api = paired(base);
+    let scope = Scope::new(&api, base, "/media/clip");
+    let total = CHUNK + 9;
+    let limit = total as usize;
+    let mut cache = SlabCache::new(limit);
+    let head = Arc::new(vec![1; CHUNK as usize]);
+    cache.insert(&scope, 0, head.clone(), Some(total));
+    assert!(cache.clip(&scope, limit).is_none());
+    cache.insert(&scope, 1, Arc::new(vec![2; 8]), Some(total));
+    assert!(cache.clip(&scope, limit).is_none());
+    cache.insert(&scope, 1, Arc::new(vec![2; 9]), Some(total));
+    assert!(cache.clip(&scope, limit - 1).unwrap().is_empty());
+    let clip = cache.clip(&scope, limit).unwrap();
+    assert!(Arc::ptr_eq(&head, &clip[0]));
+    assert_eq!(&**clip.last().unwrap(), &[2; 9]);
+    let other = paired(base);
+    assert!(cache.clip(&Scope::new(&other, base, "/media/clip"), limit).is_none());
+    cache.record_expiry(&scope, Some(("tag".into(), Instant::now())));
+    assert!(cache.clip(&scope, limit).is_none());
+}
+
+#[tokio::test]
 async fn slab_cache_keeps_head_and_tail_hot_and_evicts_lru_within_budget() {
     let mut cache = SlabCache::new(1024);
     let api = paired("https://host-a/");
