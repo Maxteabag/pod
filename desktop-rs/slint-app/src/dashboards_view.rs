@@ -6,10 +6,10 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read};
 use std::net::{TcpListener, TcpStream};
 use std::rc::Rc;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use clarp_core::dashboards::NativeDashboardAction;
@@ -282,17 +282,17 @@ pub fn wire(window: &AppWindow) {
     });
     bridge.on_open_html_browser(|| {
         if let Some(app) = crate::app() {
-            let (id, html) = {
+            let served = {
                 let engine = app.engine.borrow();
                 let Some(active) = engine.active_dashboard() else {
                     return;
                 };
-                let Some(html) = active.html.clone() else {
+                let Some(html) = active.html.as_deref() else {
                     return;
                 };
-                (active.summary.id.clone(), html)
+                html_bridge::serve(&active.summary.id, html, &engine.form_event_origin())
             };
-            match html_bridge::serve(&id, &html) {
+            match served {
                 Ok(url) => crate::platform::opener::open(&url, true),
                 Err(why) => {
                     app.engine
@@ -436,9 +436,37 @@ mod html_bridge {
     const MAX_BODY: usize = 512 * 1024;
     const MAX_SERVED_DASHBOARDS: usize = 16;
 
+    struct Page {
+        html: String,
+        bridge: OnceLock<(usize, String)>,
+    }
+
+    impl Page {
+        fn parts<'a>(&'a self, token: &str) -> [&'a [u8]; 3] {
+            let (at, bridge) = self.bridge.get_or_init(|| presenter::dashboard_bridge(&self.html, token));
+            let (prefix, rest) = self.html.as_bytes().split_at(*at);
+            [prefix, bridge.as_bytes(), rest]
+        }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn repeated_reads_keep_the_same_token_and_exact_page_bytes() {
+        for html in ["", "🐚 <HEAD>📋</HEAD>", "<title>Fragment</title>", "<html><heAd>x</heAd>"] {
+            let page = Page { html: html.into(), bridge: OnceLock::new() };
+            let first = page.parts("bound-to-this-page");
+            let expected = presenter::inject_bridge_script(html, "bound-to-this-page");
+            assert_eq!(first.concat(), expected.as_bytes());
+            let second = page.parts("bound-to-this-page");
+            assert!(std::ptr::eq(first[1], second[1]));
+            assert_eq!(first.concat(), second.concat());
+        }
+    }
+
     struct ServedDashboard {
         id: String,
-        html: String,
+        origin: String,
+        page: Arc<Page>,
         last_used: u64,
     }
 
@@ -474,18 +502,22 @@ mod html_bridge {
         .clone()
     }
 
-    pub fn serve(dashboard_id: &str, html: &str) -> Result<String, String> {
+    pub fn serve(dashboard_id: &str, html: &str, origin: &str) -> Result<String, String> {
         let port = port()?;
         let mut map = store()
             .lock()
             .map_err(|_| "dashboard store poisoned".to_owned())?;
-        let token = map
-            .iter()
-            .find(|(_, d)| d.id == dashboard_id)
-            .map(|(t, _)| t.clone())
-            .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
-        if !map.contains_key(&token)
-            && map.len() >= MAX_SERVED_DASHBOARDS
+        if let Some((token, served)) = map.iter_mut()
+            .find(|(_, d)| d.id == dashboard_id && d.origin == origin)
+        {
+            if served.page.html != html {
+                served.page = Arc::new(Page { html: html.to_owned(), bridge: OnceLock::new() });
+            }
+            served.last_used = next_tick();
+            return Ok(format!("http://127.0.0.1:{port}/dashboard/{token}"));
+        }
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        if map.len() >= MAX_SERVED_DASHBOARDS
             && let Some(victim) = map
                 .iter()
                 .min_by_key(|(_, d)| d.last_used)
@@ -497,7 +529,8 @@ mod html_bridge {
             token.clone(),
             ServedDashboard {
                 id: dashboard_id.to_owned(),
-                html: html.to_owned(),
+                origin: origin.to_owned(),
+                page: Arc::new(Page { html: html.to_owned(), bridge: OnceLock::new() }),
                 last_used: next_tick(),
             },
         );
@@ -505,16 +538,15 @@ mod html_bridge {
     }
 
     fn respond(stream: TcpStream, status: &str, content_type: &str, body: &[u8]) {
-        respond_with(stream, status, content_type, "", body);
+        respond_with(stream, status, content_type, "", [b"", body, b""]);
     }
 
-    fn respond_with(mut stream: TcpStream, status: &str, content_type: &str, extra: &str, body: &[u8]) {
+    fn respond_with(stream: TcpStream, status: &str, content_type: &str, extra: &str, body: [&[u8]; 3]) {
         let head = format!(
             "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n{extra}Connection: close\r\n\r\n",
-            body.len()
+            body.iter().map(|s| s.len()).sum::<usize>()
         );
-        let _ = stream.write_all(head.as_bytes());
-        let _ = stream.write_all(body);
+        let _ = crate::form_server::write_page(stream, &head, body);
     }
 
     fn handle(stream: TcpStream, port: u16) {
@@ -561,16 +593,15 @@ mod html_bridge {
         let entry = store()
             .lock()
             .ok()
-            .and_then(|m| m.get(token).map(|d| (d.id.clone(), d.html.clone())));
-        let Some((dash_id, html)) = entry else {
+            .and_then(|m| m.get(token).map(|d| (d.id.clone(), d.origin.clone(), Arc::clone(&d.page))));
+        let Some((dash_id, owner_origin, page)) = entry else {
             respond(stream, "404 Not Found", "text/plain", b"Unknown dashboard");
             return;
         };
 
         if method == "GET" && sub.is_empty() {
-            let page = presenter::inject_bridge_script(&html, token);
             let csp = format!("Content-Security-Policy: {}\r\n", presenter::DASHBOARD_CSP);
-            respond_with(stream, "200 OK", "text/html; charset=utf-8", &csp, page.as_bytes());
+            respond_with(stream, "200 OK", "text/html; charset=utf-8", &csp, page.parts(token));
             return;
         }
         if method != "POST" {
@@ -595,6 +626,7 @@ mod html_bridge {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(app) = crate::app()
                         && app.engine.borrow().selected_dashboard_id() == id
+                        && app.engine.borrow().form_event_origin() == owner_origin
                     {
                         app.engine.borrow_mut().select_dashboard(&id);
                         pump_now(&app);
@@ -609,6 +641,7 @@ mod html_bridge {
                     let _ = slint::invoke_from_event_loop(move || {
                         if let (Some(app), Some(window)) = (crate::app(), crate::window())
                             && app.engine.borrow().selected_dashboard_id() == id
+                            && app.engine.borrow().form_event_origin() == owner_origin
                         {
                             crate::updates_view::open_chat(&app, &window, &session);
                         }
@@ -624,6 +657,7 @@ mod html_bridge {
                     let _ = slint::invoke_from_event_loop(move || {
                         if let (Some(app), Some(window)) = (crate::app(), crate::window())
                             && app.engine.borrow().selected_dashboard_id() == id
+                            && app.engine.borrow().form_event_origin() == owner_origin
                         {
                             let name = app.engine.borrow().chat_name(&session);
                             let preview: String = text.chars().take(120).collect();
@@ -634,6 +668,7 @@ mod html_bridge {
                             // ui-text: allow (dashboard confirmation modal action verb)
                             let verb = "Send".to_owned();
                             crate::look::confirm_callback(&app, &window, title, msg, verb, true, move |app, _window| {
+                                if app.engine.borrow().form_event_origin() != owner_origin { return; }
                                 app.engine.borrow_mut().send_to(&session, &text, true);
                                 pump_now(app);
                             });
@@ -651,6 +686,7 @@ mod html_bridge {
                     let _ = slint::invoke_from_event_loop(move || {
                         if let (Some(app), Some(window)) = (crate::app(), crate::window())
                             && app.engine.borrow().selected_dashboard_id() == id
+                            && app.engine.borrow().form_event_origin() == owner_origin
                         {
                             // ui-text: allow (dashboard action confirmation modal title)
                             let title = format!("Run dashboard action \"{act_copy}\"?");
@@ -659,6 +695,7 @@ mod html_bridge {
                             // ui-text: allow (dashboard action confirmation modal verb)
                             let verb = "Run".to_owned();
                             crate::look::confirm_callback(&app, &window, title, msg, verb, true, move |app, _window| {
+                                if app.engine.borrow().form_event_origin() != owner_origin { return; }
                                 app.engine.borrow_mut().run_dashboard_action(&id, &act_copy, payload);
                                 pump_now(app);
                             });

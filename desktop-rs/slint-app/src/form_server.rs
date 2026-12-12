@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -36,12 +36,12 @@ fn next_form_tick() -> u64 {
 struct Form {
     artifact_id: String,
     version: Value,
-    html: String,
+    html: Arc<String>,
     connect_origins: Vec<String>,
     interactive: bool,
     owner_origin: String,
     /// The latest draft the page saved, restored when it opens again.
-    draft: Value,
+    draft: Arc<Value>,
     /// Where its events are queued; None on a Host without them.
     events: Option<Events>,
     last_used: u64,
@@ -118,7 +118,7 @@ fn port() -> Result<u16, String> {
 
 /// The page for `artifact_id`'s form, kept for the window's life: opening
 /// it again returns the same page with its draft.
-pub fn serve(artifact_id: &str, version: Value, html: &str, events: Option<Events>, network: &Value, interactive: bool, owner_origin: &str) -> Result<String, String> {
+pub fn serve(artifact_id: &str, version: Value, html: String, events: Option<Events>, network: &Value, interactive: bool, owner_origin: &str) -> Result<String, String> {
     let port = port()?;
     let connect_origins = validated_origins(network);
     let mut forms = forms().lock().map_err(|_| "the form list is poisoned".to_owned())?;
@@ -126,7 +126,7 @@ pub fn serve(artifact_id: &str, version: Value, html: &str, events: Option<Event
         Some(token) => {
             let form = forms.get_mut(&token).expect("found above");
             form.version = version;
-            form.html = html.to_owned();
+            form.html = Arc::new(html);
             form.events = events;
             form.last_used = next_form_tick();
             token
@@ -138,7 +138,7 @@ pub fn serve(artifact_id: &str, version: Value, html: &str, events: Option<Event
                 forms.remove(&victim);
             }
             let token = uuid::Uuid::new_v4().simple().to_string();
-            forms.insert(token.clone(), Form { artifact_id: artifact_id.to_owned(), version, html: html.to_owned(), draft: json!({}), events, connect_origins, interactive, owner_origin: owner_origin.to_owned(), last_used: next_form_tick() });
+            forms.insert(token.clone(), Form { artifact_id: artifact_id.to_owned(), version, html: Arc::new(html), draft: Arc::new(json!({})), events, connect_origins, interactive, owner_origin: owner_origin.to_owned(), last_used: next_form_tick() });
             token
         }
     };
@@ -178,11 +178,11 @@ fn read_request(stream: &TcpStream) -> Result<Request, String> {
 }
 
 fn respond(stream: &TcpStream, status: u16, content_type: &str, body: &str) {
-    respond_with(stream, status, content_type, "", body);
+    respond_with(stream, status, content_type, "", ["", body, ""]);
 }
 
 /// `extra`: more header lines, each ending in CRLF.
-fn respond_with(mut stream: &TcpStream, status: u16, content_type: &str, extra: &str, body: &str) {
+fn respond_with(mut stream: &TcpStream, status: u16, content_type: &str, extra: &str, body: [&str; 3]) {
     let reason = match status {
         200 => "OK",
         202 => "Accepted",
@@ -193,11 +193,28 @@ fn respond_with(mut stream: &TcpStream, status: u16, content_type: &str, extra: 
     };
     let head = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n{extra}Connection: close\r\n\r\n",
-        body.len()
+        body.iter().map(|s| s.len()).sum::<usize>()
     );
-    if let Err(error) = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(body.as_bytes())) {
+    if let Err(error) = write_page(&mut stream, &head, body.map(str::as_bytes)) {
         eprintln!("clarp-slint: a form page went away: {error}");
     }
+}
+
+/// Send the original UTF-8 page between its policy and controls. Partial writes
+/// can split any segment, including the HTTP headers.
+pub(crate) fn write_page(mut out: impl Write, head: &str, body: [&[u8]; 3]) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind, IoSlice};
+    let mut parts = [head.as_bytes(), body[0], body[1], body[2]].map(IoSlice::new);
+    let mut remaining = parts.as_mut_slice();
+    while remaining.iter().any(|s| !s.is_empty()) {
+        match out.write_vectored(remaining) {
+            Ok(0) => return Err(Error::from(ErrorKind::WriteZero)),
+            Ok(n) => IoSlice::advance_slices(&mut remaining, n),
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
 }
 
 fn handle(stream: TcpStream, port: u16) {
@@ -227,12 +244,22 @@ fn handle(stream: TcpStream, port: u16) {
     }
     match (request.method.as_str(), action) {
         ("GET", "") => {
-            let page = page(&form.html, &form.draft, form.events.is_some(), &form.connect_origins, &format!("http://{own}"), form.interactive);
+            // Keep one coherent snapshot, then release the shared registry
+            // before formatting a draft or waiting for the browser to read.
+            let html = Arc::clone(&form.html);
+            let draft = Arc::clone(&form.draft);
             let interactive = form.interactive;
+            let event_log = form.events.is_some();
+            let origins = form.connect_origins.clone();
             drop(forms);
-            // A report's policy also as a header, which its HTML cannot reach.
-            let extra = if interactive { String::new() } else { format!("Content-Security-Policy: {REPORT_POLICY}\r\n") };
-            respond_with(&stream, 200, "text/html; charset=utf-8", &extra, &page);
+            let mime = "text/html; charset=utf-8";
+            if interactive {
+                let (before, after) = form_frame(&draft, event_log, &origins, &format!("http://{own}"));
+                respond_with(&stream, 200, mime, "", [&before, &html, &after]);
+            } else {
+                let extra = format!("Content-Security-Policy: {REPORT_POLICY}\r\n");
+                respond_with(&stream, 200, mime, &extra, [report_prefix(), &html, ""]);
+            }
         }
         ("POST", "log") => {
             let Some(events) = form.events.clone() else {
@@ -261,7 +288,7 @@ fn handle(stream: TcpStream, port: u16) {
                 Ok(value @ Value::Object(_)) => value,
                 _ => return respond(&stream, 400, "application/json", r#"{"error":"answers must be a JSON object"}"#),
             };
-            form.draft = answers.clone();
+            form.draft = Arc::new(answers.clone());
             if let Some(events) = form.events.clone() {
                 // A draft array the Host follows is imported as events.
                 match lock_events(&events.store).draft(&events.key, &answers, &events.origin) {
@@ -350,22 +377,31 @@ form-action 'none'; base-uri 'none'; object-src 'none'";
 /// A report: its HTML under REPORT_POLICY, without a bridge. A link that
 /// leaves the page opens in a new tab, so the report stays; one to a place
 /// in it (#section) moves within it.
-fn report_page(html: &str) -> String {
-    let links = "<script>document.addEventListener('click', (e) => {\
+fn report_prefix() -> &'static str {
+    static PREFIX: OnceLock<String> = OnceLock::new();
+    PREFIX.get_or_init(|| {
+        let links = "<script>document.addEventListener('click', (e) => {\
 const a = e.target.closest && e.target.closest('a[href]'); if (!a) return;\
 const u = new URL(a.href, location.href); if (u.origin === location.origin && u.pathname === location.pathname) return;\
 if (!a.target) a.target = '_blank'; a.rel = 'noopener noreferrer';}, true);</script>";
-    format!(
-        "<!doctype html><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">\
+        format!(
+            "<!doctype html><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">\
 <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-<meta http-equiv=\"Content-Security-Policy\" content=\"{REPORT_POLICY}\">{links}{html}"
-    )
+<meta http-equiv=\"Content-Security-Policy\" content=\"{REPORT_POLICY}\">{links}"
+        )
+    })
 }
 
+#[cfg(test)]
 fn page(html: &str, draft: &Value, event_log: bool, origins: &[String], internal_origin: &str, interactive: bool) -> String {
     if !interactive {
-        return report_page(html);
+        return format!("{}{html}", report_prefix());
     }
+    let (start, end) = form_frame(draft, event_log, origins, internal_origin);
+    format!("{start}{html}{end}")
+}
+
+fn form_frame(draft: &Value, event_log: bool, origins: &[String], internal_origin: &str) -> (String, String) {
     // Inside a script, "</" could close it early.
     let saved = draft.to_string().replace("</", "<\\/");
     let network = json!(origins).to_string();
@@ -439,15 +475,51 @@ fn page(html: &str, draft: &Value, event_log: bool, origins: &[String], internal
 <button type=\"button\" onclick=\"window.clarpForm.submit()\" style=\"font:inherit;padding:6px 14px\">Send answers</button>\
 <span id=\"clarp-status\">Drafts are kept by Pod until you send.</span>{network_info}</div><div style=\"height:56px\"></div>"
     );
-    format!(
+    let start = format!(
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-<meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\"><script>{bridge}</script>{html}{bar}"
-    )
+<meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\"><script>{bridge}</script>"
+    );
+    (start, bar)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_socket_writes_keep_the_entire_page_and_policy() {
+        struct Short { bytes: Vec<u8>, interrupted: bool }
+        impl Write for Short {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                if !self.interrupted {
+                    self.interrupted = true;
+                    return Err(std::io::ErrorKind::Interrupted.into());
+                }
+                let accepted = bytes.len().min(7);
+                self.bytes.extend_from_slice(&bytes[..accepted]);
+                Ok(accepted)
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let mut output = Short { bytes: Vec::new(), interrupted: false };
+        let html = "<main>🗂 Å</main>";
+        let draft = json!({"answer":"</script> 🍋"});
+        let origin = "http://127.0.0.1:1234";
+        for interactive in [false, true] {
+            output.bytes.clear();
+            let (start, end) = if interactive {
+                form_frame(&draft, true, &[], origin)
+            } else {
+                (report_prefix().to_owned(), String::new())
+            };
+            write_page(&mut output, "headers", [start.as_bytes(), html.as_bytes(), end.as_bytes()]).unwrap();
+            let expected = page(html, &draft, true, &[], origin, interactive);
+            assert_eq!(output.bytes, format!("headers{expected}").as_bytes());
+        }
+        output.bytes.clear();
+        write_page(&mut output, "header", [b"", b"", b""]).unwrap();
+        assert_eq!(output.bytes, b"header");
+    }
 
     #[test]
     fn a_draft_cannot_close_the_bridge_script() {
