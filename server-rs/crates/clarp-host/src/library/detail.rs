@@ -2,7 +2,7 @@
 //! live record on every read, even on a hit. Only the expensive representation is shared.
 
 use super::*;
-use crate::tagged::{ExactDigest, body_exact_digest};
+use crate::packed::DeferredDigest;
 use axum::body::Bytes;
 
 const MAX_ENTRIES: usize = 32;
@@ -20,7 +20,7 @@ pub(super) enum Format {
 struct Encoded {
     body: Bytes,
     policy: Option<HeaderValue>,
-    digest: Option<ExactDigest>,
+    digest: Option<DeferredDigest>,
 }
 
 impl Encoded {
@@ -300,7 +300,7 @@ impl Source {
             }
         };
         Some(Encoded {
-            digest: remember.then(|| body_exact_digest(&body)),
+            digest: remember.then(DeferredDigest::default),
             body,
             policy,
         })
@@ -552,7 +552,12 @@ mod tests {
                 wire.body.as_ref(),
                 serde_json::to_vec(&json!({"artifact": expected})).unwrap()
             );
-            assert_eq!(wire.digest, Some(body_exact_digest(&wire.body)));
+            assert!(
+                wire.response(format)
+                    .extensions()
+                    .get::<DeferredDigest>()
+                    .is_some()
+            );
         }
         let (expected, policy) = reports::rendered(&source.artifact.payload, &text);
         let browser = source.encode(Format::Html, Some(&text), 17, true).unwrap();
