@@ -202,3 +202,38 @@ left prepared behind the failed item. The client records one failed send
 invocation, followed by the saved queue after restart. The kernel counters
 cannot establish how many HTTP attempts reached the other side. In the default loss scenario, the first send phase
 runs under random loss and the final replay uses a recovered path.
+
+## Repeated failure during recovery
+
+Run the following in the same disposable fixture with the ordered Swift client.
+
+```sh
+MOBILE_CLIENT="$CLIENT" bash fixture.sh "$HEAD" --mobile --client --loss --handoff --turns 24 > "$EVIDENCE/handoff.json"
+python3 analyze.py "$EVIDENCE/handoff.json"
+```
+
+The driver saves the queue with 100% loss, checks for zero network use,
+then attempts the first POST without restoring the route. On timeout, all
+later messages must still be prepared. Replay uses 20% random loss. An
+observer reads the complete Host response but withholds it from the Swift
+process at messages 1, 8, 16 and 24. After each held reply the driver stops
+both of its children, reconnects to the same data directory and verifies
+the Host identity, agent, transcript and saved queue before retrying.
+Every intercepted POST must use its original ID, trace and text. A retry
+must keep the full request body unchanged after JSON decoding. Only the
+last accepted item should still be in doubt. A final retry must
+empty the outbox. For other queue lengths (6–80), the two interior stops
+are at one and two thirds of the queue, rounded down.
+
+The saved client endpoint stays fixed. The observer uses a different
+loopback source address upstream on each restart. This models route changes
+with a stable Host identity. The private namespace impairs both legs, and
+unimpaired verification traffic runs between these windows. Only the
+network controller holds network administration capability. Both the
+server and Swift process run under the same unprivileged test supervisor.
+
+The 24-message case requires 28 successful responses at the observer.
+`proof.response_bytes` counts all 28, including the four withheld replies.
+The initial failed connection has no HTTP response. Per-window kernel
+counters and the interrupted attempt numbers are in `proof.crashes`.
+This experiment is separate from the ordinary loss trial without an observer.

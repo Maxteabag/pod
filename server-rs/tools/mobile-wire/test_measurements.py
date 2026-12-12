@@ -4,6 +4,7 @@ import io
 from unittest import TestCase
 
 from analyze import audit, mixed_totals, summarize
+from handoff import check_post
 from pages import page_if_current
 from probe import replay_counters, sample_queue, saved_identities
 from voice import frame, read_frame
@@ -257,3 +258,119 @@ class OutboxOrderTests(TestCase):
                 )
         with self.assertRaises(RuntimeError):
             saved_identities(rows[::-1], "chat", 3, "unconfirmed")
+
+
+class HandoffTests(TestCase):
+    @staticmethod
+    def capture():
+        def get(path, phase):
+            return {
+                "kind": "http",
+                "method": "GET",
+                "name": path,
+                "status": 200,
+                "phase": phase,
+                "up": 50,
+                "down": 12,
+                "headers": 10,
+                "body": 2,
+            }
+
+        records = [get("/peers", "setup"), get("/log", "blackout")]
+        attempts = []
+        stages = []
+
+        def post(phase, path):
+            return {
+                **get("/send", phase),
+                "kind": "client-http",
+                "method": "POST",
+                "path_index": path,
+            }
+
+        for route, (n, ordinals) in enumerate(
+            [(1, [1]), (2, [1, 2]), (4, [2, 3, 4]), (6, [4, 5, 6])], 2
+        ):
+            stages.append(
+                {
+                    "accepted": n,
+                    "saved": 7 - n,
+                    "attempts": ordinals,
+                    "route": route,
+                    "loss": {"packets": 4, "drops": 1},
+                }
+            )
+            attempts.extend(ordinals)
+            records.extend(post(f"hold-{n}", route) for _ in ordinals)
+            records[-1]["withheld"] = True
+            records.append(
+                {
+                    "kind": "fault",
+                    "name": "held-response-then-client-and-host-restart",
+                    "phase": f"hold-{n}",
+                    "up": 0,
+                    "down": 0,
+                }
+            )
+            records.append(get("/peers", "restarted"))
+            records.append(get("/log", f"post-restart-{n}"))
+        records.extend([post("last-ack", 6), get("/log", "final-check")])
+        records.append({**get("/log", "final-check"), "kind": "client-http"})
+        proof = {
+            "sent": 6,
+            "stored": 6,
+            "lost": 0,
+            "duplicates": 0,
+            "ordered": True,
+            "first_deferred": 5,
+            "blocked": {"packets": 0, "drops": 8},
+            "offline": {"packets": 0, "drops": 0, "bytes": 0},
+            "crashes": stages,
+            "attempts": attempts + [6],
+            "final_counters": {"packets": 3, "drops": 0},
+            "impaired_drops": 4,
+            "request_bytes": 500,
+            "response_bytes": 120,
+        }
+        return {"options": {"handoff": True, "turns": 6}, "proof": proof, "records": records}
+
+    def test_a_deduplicated_response_cannot_hide_a_changed_payload(self):
+        seen = {}
+        body = {"client_msg_id": "u", "text": "saved", "trace_id": "t", "session": "s"}
+
+        def check(**changes):
+            return check_post({**body, **changes}, "s", ["u"], ["saved"], ["t"], seen)
+
+        self.assertEqual(check(), 1)
+        self.assertEqual(check(), 1)
+        for key in [*body.keys(), "other"]:
+            with self.assertRaises(RuntimeError):
+                check(**{key: "changed"})
+
+    def test_unconfirmed_send_is_counted_in_history_and_saved_queue(self):
+        trial = self.capture()
+        audit(trial)
+        for change in [{"saved": 2}, {"attempts": [3, 4]}, {"route": 3}, {"accepted": 5}]:
+            altered = self.capture()
+            altered["proof"]["crashes"][2].update(change)
+            with self.assertRaises(ValueError):
+                audit(altered)
+
+    def test_a_missing_read_wrong_route_or_incorrect_transfer_fails_the_trial(self):
+        for change in [
+            {"withheld": True},
+            {"path_index": 5},
+            {"phase": "hold-6"},
+            {"status": 500},
+            {"up": 51},
+            {"body": 0, "down": 10},
+        ]:
+            trial = self.capture()
+            trial["records"][-3].update(change)
+            with self.assertRaises(ValueError):
+                audit(trial)
+        for n in (-1, -2, -4, -5, -6):
+            trial = self.capture()
+            trial["records"].pop(n)
+            with self.assertRaises(ValueError):
+                audit(trial)

@@ -39,7 +39,7 @@ def body(src, fields):
 
 
 @contextmanager
-def observe(wire, before=None, *, hold=None):
+def observe(wire, before=None, *, hold=None, track_paths=False):
     """Forward bytes verbatim. The extra loopback leg also experiences netem."""
     require(wire.address[0] == "127.0.0.1" and socket.if_nameindex() == [(1, "lo")], "not isolated")
     failures = []
@@ -48,9 +48,13 @@ def observe(wire, before=None, *, hold=None):
         def handle(self):
             try:
                 with (
-                    socket.create_connection(wire.address, 30) as upstream,
+                    socket.create_connection(
+                        wire.address, 30, source_address=(wire.source, 0)
+                    ) as upstream,
                     upstream.makefile("rb") as reply,
                 ):
+                    source = upstream.getsockname()[0]
+                    require(source == wire.source, "unexpected upstream source")
                     self.connection.settimeout(30)
                     while True:
                         request = head(self.rfile)
@@ -80,7 +84,7 @@ def observe(wire, before=None, *, hold=None):
                         require(response is not None, "missing Host response")
                         status, response_headers, response_fields = response
                         contents = body(reply, response_fields)
-                        wire.note(
+                        row = wire.note(
                             "client-http",
                             route.decode(),
                             method=first[0].decode(),
@@ -91,6 +95,8 @@ def observe(wire, before=None, *, hold=None):
                             body=len(contents),
                             encoding=response_fields.get(b"content-encoding", b"identity").decode(),
                         )
+                        if track_paths:
+                            row["path_index"] = int(source.rsplit(".", 1)[1])
                         if damage and int(status[1]) == 226:
                             require(
                                 b"content-encoding" not in response_fields,
@@ -99,6 +105,7 @@ def observe(wire, before=None, *, hold=None):
                             contents = bytes([contents[0] ^ 1]) + contents[1:]
                             wire.note("fault", "wrong-result-hash", down=0, up=0)
                         if hold and hold(route, request_body, int(status[1])):
+                            row["withheld"] = True
                             return
                         self.connection.sendall(response_headers + contents)
                         if response_fields.get(b"connection", b"").lower() == b"close":
@@ -115,6 +122,46 @@ def observe(wire, before=None, *, hold=None):
             server.shutdown()
             worker.join()
     require(not failures, f"incomplete client HTTP capture: {failures}")
+
+
+def client_stage(scenario, stage, *, stop_at=None):
+    """Run an isolated client, optionally stopping it on one observed Host reply."""
+    require(
+        os.getuid() == os.getgid() == 65534
+        and os.getcwd() == "/world"
+        and os.path.exists("/.dockerenv")
+        and socket.if_nameindex() == [(1, "lo")],
+        "unexpected client sandbox",
+    )
+    data = json.dumps(dict(scenario, stage=stage)) + "\n"
+    with subprocess.Popen(
+        ["/opt/client/replay"],
+        env={"HOME": "/world", "PATH": "/bin:/usr/bin", "LD_LIBRARY_PATH": "/opt/client"},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE if stop_at is None else subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    ) as child:
+        try:
+            if stop_at is not None:
+                child.stdin.write(data)
+                child.stdin.close()
+                deadline = time.monotonic() + 300
+                while not stop_at.wait(0.2):
+                    require(child.poll() is None and time.monotonic() < deadline, "missing receipt")
+                child.kill()
+                require(child.wait(timeout=30) == -signal.SIGKILL, "missed client interruption")
+                return None
+            output, _ = child.communicate(data, timeout=300)
+            require(child.returncode == 0, f"{stage} failed")
+        finally:
+            if child.poll() is None:
+                child.kill()
+    rows = [
+        json.loads(line[15:]) for line in output.splitlines() if line.startswith("MOBILE_RECEIPT ")
+    ]
+    require(len(rows) == 1 and rows[0]["stage"] == stage, "bad client receipt")
+    return rows[0]
 
 
 def interrupt(wire, args, seed, transcript):
@@ -150,53 +197,17 @@ def interrupt(wire, args, seed, transcript):
             "agent": agent["agent_id"],
             "count": args.turns,
         }
-        env = {"HOME": "/world", "PATH": "/bin:/usr/bin", "LD_LIBRARY_PATH": "/opt/client"}
-        client = ["/opt/client/replay"]
 
         def invoke(stage):
             wire.phase = stage
-            reply = subprocess.run(
-                client,
-                check=False,
-                env=env,
-                text=True,
-                capture_output=True,
-                input=json.dumps(dict(scenario, stage=stage)) + "\n",
-                timeout=300,
-            )
-            require(reply.returncode == 0, f"{stage} failed")
-            rows = [
-                json.loads(s[15:])
-                for s in reply.stdout.splitlines()
-                if s.startswith("MOBILE_RECEIPT ")
-            ]
-            require(len(rows) == 1 and rows[0]["stage"] == stage, "bad receipt")
-            return rows[0]
+            return client_stage(scenario, stage)
 
         require(invoke("admit")["remaining"] == args.turns, "not saved")
         wire.phase = "interrupted"
-        # Only the disposable Swift child is signalled. The Host and the
-        # observing socket stay up. No PID or executable is supplied by users.
-        with subprocess.Popen(
-            client,
-            env=env,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ) as child:
-            try:
-                child.stdin.write(json.dumps(dict(scenario, stage="send")) + "\n")
-                child.stdin.close()
-                require(arrived.wait(60) and child.poll() is None, "no in-flight receipt")
-                child.kill()
-                require(
-                    child.wait(timeout=30) == -signal.SIGKILL, "client exited before interruption"
-                )
-            finally:
-                if child.poll() is None:
-                    child.kill()
-                release.set()
+        try:
+            client_stage(scenario, "send", stop_at=arrived)
+        finally:
+            release.set()
         require(len(observed) == 1, "expected exactly one blocked response")
         wire.note("fault", "client-stopped-before-receipt", down=0, up=0)
         wire.phase = "before-restart"

@@ -5,8 +5,10 @@ import concurrent.futures
 import hashlib
 import json
 import os
+import queue
 import resource
 import secrets
+import signal
 import socket
 import subprocess
 import sys
@@ -39,6 +41,12 @@ def isolated():
 
 @contextmanager
 def host(args, voice_port=None):
+    with fixture(args, voice_port) as (wire, contract, _):
+        yield wire, contract
+
+
+@contextmanager
+def fixture(args, voice_port=None):
     isolated()
     token = secrets.token_hex(24)
     cmd = [
@@ -71,37 +79,53 @@ def host(args, voice_port=None):
             "CLARP_LIVE_ENDPOINT": f"ws://127.0.0.1:{voice_port}",
         }
     )
-    child = subprocess.Popen(
-        cmd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-        text=True,
-        env=dict(
-            HOME="/world",
-            PATH="/bin:/usr/bin",
-            SHELL="/bin/sh",
-            CLARP_HOST_TOKEN=secrets.token_hex(24),
-            CLARP_HOST_TOKEN_ALIASES=token,
-            **voice,
-        ),
-        **({"user": 65534, "group": 65534, "extra_groups": []} if os.getuid() == 0 else {}),
+    env = dict(
+        HOME="/world",
+        PATH="/bin:/usr/bin",
+        SHELL="/bin/sh",
+        CLARP_HOST_TOKEN=secrets.token_hex(24),
+        CLARP_HOST_TOKEN_ALIASES=token,
+        **voice,
     )
-    try:
-        for line in child.stderr:
-            if line.startswith("clarp-host listens on "):
-                addr, port = line.strip().split()[-1].rsplit(":", 1)
-                break
-        else:
-            raise RuntimeError("fixture failed before listen")
-        require(addr == "127.0.0.1", "unexpected listener")
+
+    def launch():
+        return subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+            **({"user": 65534, "group": 65534, "extra_groups": []} if os.getuid() == 0 else {}),
+        )
+
+    def listener(stderr):
+        ready = queue.SimpleQueue()
 
         def drain():
-            for _ in child.stderr:
-                pass
+            try:
+                for line in stderr:
+                    if line.startswith("clarp-host listens on "):
+                        ready.put(line)
+                        break
+                for _ in stderr:
+                    pass
+            finally:
+                ready.put(None)
 
         threading.Thread(target=drain, daemon=True).start()
-        wire = Wire((addr, int(port)), token, args.mobile)
+        try:
+            line = ready.get(timeout=60)
+        except queue.Empty as error:
+            raise TimeoutError("fixture did not start listening") from error
+        require(line is not None, "fixture failed before listen")
+        addr, port = line.strip().split()[-1].rsplit(":", 1)
+        require(addr == "127.0.0.1", "unexpected listener")
+        return addr, int(port)
+
+    child = launch()
+    try:
+        wire = Wire(listener(child.stderr), token, args.mobile)
         require(wire.get("/peers") == [], "peers not empty")
         boot = wire.get("/agents/snapshot")["agents"]
         require(
@@ -113,7 +137,31 @@ def host(args, voice_port=None):
         info = wire.get("/server-info")
         contract = info["contract"]["host"]
         require(not args.mobile or contract >= 246, "new Host required")
-        yield wire, contract
+
+        def restart():
+            # Only the same-uid supervisor owns this disposable child. The
+            # observing socket stays open while the Host obtains a new port.
+            nonlocal child
+            require(
+                args.handoff
+                and os.getuid() == 65534
+                and child.poll() is None
+                and socket.if_nameindex() == [(1, "lo")]
+                and Path("/.dockerenv").exists()
+                and os.getcwd() == "/world",
+                "unexpected restart target",
+            )
+            child.kill()
+            require(
+                child.wait(timeout=30) == -signal.SIGKILL, "fixture stopped before interruption"
+            )
+            child = launch()
+            wire.address = listener(child.stderr)
+            wire.phase = "restarted"
+            require(wire.get("/peers") == [], "unexpected peers after restart")
+            require(wire.get("/server-info")["contract"]["host"] == contract, "contract changed")
+
+        yield wire, contract, restart
     finally:
         if os.getuid() == 0:
             os.setgid(65534)
@@ -305,7 +353,7 @@ def tc(*cmd):
         socket.if_nameindex() == [(1, "lo")] and Path("/.dockerenv").exists(),
         "not an isolated fixture",
     )
-    return subprocess.check_output(["/opt/bin/tc", *cmd], text=True)
+    return subprocess.check_output(["/opt/bin/tc", *cmd], text=True, timeout=30)
 
 
 def netem(rate):
@@ -778,6 +826,11 @@ def main():
         action="store_true",
         help="Keep the first POST offline and replay the saved queue under loss",
     )
+    parser.add_argument(
+        "--handoff",
+        action="store_true",
+        help="Change routes and interrupt both processes four times during impaired replay",
+    )
     parser.add_argument("--observe-client", action="store_true")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--idle", type=float, default=60)
@@ -817,6 +870,15 @@ def main():
         parser.error("--stale-path needs --client --loss, at least two messages and no observer")
     if args.frames < 0 or args.seconds <= 0 or args.idle < 0:
         parser.error("Invalid duration or frame count")
+    if args.handoff:
+        if not (args.mobile and args.client and args.loss and args.turns >= 6) or (
+            args.stale_path or args.observe_client
+        ):
+            parser.error("--handoff needs --mobile --client --loss and at least six turns alone")
+        from handoff import run
+
+        run(args)
+        return
     if args.frames:
         from voice import voice_probe
 
