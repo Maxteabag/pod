@@ -44,6 +44,7 @@ export component ArtifactCard inherits Rectangle {
     border-color: root.artifact.selected ? Palette.accent : (root.artifact.failed ? Palette.danger.with-alpha(0.4) : Palette.border);
     border-radius: Design.control;
     accessible-role: groupbox;
+    accessible-id: root.artifact.kind == "native_ui" && !root.measuring ? "native-card:" + root.artifact.id : "";
     accessible-label: root.artifact.label + " " + root.artifact.title;
     accessible-description: root.artifact.action;
     touch := TouchArea {
@@ -67,7 +68,13 @@ export component ArtifactCard inherits Rectangle {
                 background: root.artifact.failed ? Palette.danger.with-alpha(0.14) : Palette.sunken;
                 border-width: Grid.pixel;
                 border-color: root.artifact.failed ? Palette.danger.with-alpha(0.3) : Palette.rule;
-                Text {
+                if root.artifact.kind == "native_ui": Image {
+                    source: @image-url("icons/rail-dashboards.svg");
+                    width: 15px * ChatText.scale;
+                    height: self.width;
+                    colorize: root.artifact.failed ? Palette.danger : Palette.accent;
+                }
+                if root.artifact.kind != "native_ui": Text {
                     width: parent.width;
                     height: parent.height;
                     text: ArtifactLook.glyph(root.artifact.kind);
