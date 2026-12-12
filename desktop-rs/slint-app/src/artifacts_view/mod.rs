@@ -24,6 +24,7 @@ mod media;
 pub(crate) use media::{current as current_media, expand_selected, publication_key};
 mod navigation;
 mod pictures;
+mod posters;
 #[cfg(test)]
 mod tests;
 
@@ -50,7 +51,6 @@ pub use pictures::{pictures_landed, with_images};
 pub(crate) use pictures::{give_back_freed_memory, matches_media_path, trim_caches};
 
 use browser::opens_in_browser;
-use downloads::POSTERS;
 use navigation::{SEEK, card_shown, hint_clicked};
 
 /// Maps pure [`presenter::ArtifactCardVm`] into a Slint [`ArtifactItem`].
@@ -278,7 +278,7 @@ pub fn card_with_overrides(
             media_fields(&mut item);
         }
     }
-    if let Some(poster) = POSTERS.with(|p| p.borrow_mut().get_cloned(item.id.as_str())) {
+    if let Some(poster) = posters::image(&item.player_key, artifact) {
         item.poster = poster;
         item.has_poster = true;
     }

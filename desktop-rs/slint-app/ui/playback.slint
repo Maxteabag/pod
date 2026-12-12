@@ -382,6 +382,11 @@ export component MediaPlayer inherits Rectangle {
             height: 40px;
             background: #0d0e14e8;
             HorizontalLayout {
+                // The transport adapts to the assigned width. Its own
+                // responsive controls cannot determine the player width.
+                x: 0px;
+                width: parent.width;
+                height: parent.height;
                 padding-left: 8px;
                 padding-right: 8px;
                 spacing: root.width < 430px ? 3px : 8px;
