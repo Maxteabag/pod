@@ -35,6 +35,7 @@ class Fixture:
     def __init__(self, scratch, mode):
         self.scratch = scratch
         self.mode = mode
+        self.cap_group = "design" if mode == "legacy" else "upcoming"
         self.users = {name: person(name, role) for name, role in [
             ("owner", "org_owner"), ("admin", "org_admin"), ("sky", "member"),
             ("guest", "external_guest"), ("lead", "group_admin")]}
@@ -140,6 +141,15 @@ class Fixture:
             self.invites.append(dict(id="withdrawn", email="sky@example.test", display_name="Sky",
                                      role="member", groups=[], expires_at=1, status="revoked"))
             return 200, self.revocation(True)
+        if path == "/v1/groups" and verb == "GET":
+            if self.mode == "legacy":
+                return 405, {}
+            # This group has no members, spend or existing cap. Its name is not its slug.
+            groups = [dict(slug="design", name="Design"), dict(slug="research", name="Research"),
+                      dict(slug="upcoming", name="Future projects")]
+            if self.calls[verb, path] > 1:
+                groups.insert(0, dict(slug="alpha", name="New project"))
+            return 200, dict(org_id="team", revision=5, groups=groups)
         if path == "/v1/usage/summary?window=30d" and verb == "GET":
             return 200, dict(rows=[
                 dict(user_id="sky", group_slug="design" if i else None,
@@ -150,10 +160,11 @@ class Fixture:
             if verb == "GET":
                 return 200, dict(budgets=list(self.budgets.values()))
             assert verb == "PUT"
-            assert body in [dict(group_slug="design", monthly_usd=0, enforcement="hard"),
+            assert body in [dict(group_slug=self.cap_group, monthly_usd=0, enforcement="hard"),
                             dict(user_id="sky", monthly_usd=3.5, enforcement="soft")]
             target = body.get("user_id") or body["group_slug"]
-            row = dict(user_id=None, group_slug=None, spent_usd=2, exceeded=body["monthly_usd"] < 2)
+            spent = 0 if target == "upcoming" else 2
+            row = dict(user_id=None, group_slug=None, spent_usd=spent, exceeded=body["monthly_usd"] <= spent)
             row.update(body)
             self.budgets[target] = row
             return 200, dict(budget=row)
@@ -186,7 +197,8 @@ class Fixture:
         assert len(self.writes) == 8 and all(w[2] == "owner" for w in self.writes)
         assert not self.users["sky"]["active"] and self.users["sky"]["role"] == "group_admin"
         assert self.budgets["sky"]["monthly_usd"] == 3.5
-        assert self.budgets["design"]["monthly_usd"] == 0
+        assert self.calls["GET", "/v1/groups"] == 2
+        assert self.budgets[self.cap_group]["monthly_usd"] == 0
         assert (self.scratch / "released").is_file()
         print("ok  authenticated mutations, no duplicate invite or unintended writes")
 
