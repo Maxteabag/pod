@@ -109,6 +109,13 @@ pub fn push_grant(raw: &str) -> &str {
     }
 }
 
+/// Every grant from one install follows that install's current device
+/// token, including grants issued before a token or environment change.
+/// This identifies a destination only within the same verified pairing.
+pub fn grant_installation(raw: &str) -> Option<&str> {
+    push_grant(raw).split('.').nth(1)
+}
+
 /// The push service of a registration: the one it names, else its platform's. Empty when it
 /// names one nobody knows.
 pub fn provider_for(platform: &str, provider: &str) -> &'static str {
@@ -333,6 +340,7 @@ impl PushBook {
             ));
         }
         let grant = push_grant(given.push_grant);
+        let install = grant_installation(grant);
         for row in work.values_mut().filter(|row| row.disabled_at.is_none()) {
             let other = row.token != token;
             let retired = if owner.is_empty() {
@@ -354,10 +362,12 @@ impl PushBook {
                 let older = row.platform == platform
                     && row.environment == environment
                     && row.provider == provider;
-                // One grant already addresses one install, even during an
-                // environment change. Keep distinct development installs.
-                let same_grant = !grant.is_empty() && row.push_grant == grant;
-                other && mine && (spelling || older || same_grant)
+                // Two differently named grants for one install still
+                // reach the same phone through the relay.
+                let same_install = install.is_some()
+                    && row.platform == platform && row.provider == provider
+                    && grant_installation(&row.push_grant) == install;
+                other && mine && (spelling || older || same_install)
             };
             if retired {
                 row.disabled_at = Some(now);
