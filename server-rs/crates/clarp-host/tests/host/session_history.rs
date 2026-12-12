@@ -507,6 +507,15 @@ fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
     assert_eq!(made["branch_from"], from);
     assert_ne!(made["agent_id"], from["agent_id"]);
     assert_ne!(made["conversation_id"], from["conversation_id"]);
+    let first_snapshot = host.get("/agents/snapshot");
+    let first_row = first_snapshot["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["agent_id"] == made["agent_id"])
+        .unwrap();
+    assert_eq!(first_row["conversation_id"], made["conversation_id"]);
+    assert_eq!(first_row["branch_from"], from);
     assert_eq!(host.turns(parent), source);
     let mut conflict = request.clone();
     conflict["message_id"] = first[0]["id"].clone();
