@@ -11,7 +11,7 @@ use clarp_core::json::Object;
 use clarp_core::update_feeds::{self, Gate, Intervals, Throttle};
 use serde_json::{Value, json};
 
-use crate::{Change, Engine, Message};
+use crate::{Change, Engine, MediaPairing, Message};
 use clarp_core::tr;
 
 /// Memory bounds for transient Updates panel maps so long-running desktop
@@ -118,7 +118,7 @@ pub(crate) struct Updates {
     artifact_bytes_order: VecDeque<String>,
     artifact_bytes_total: usize,
     /// A transcript image request is owned by this Host connection.
-    transcript_images: std::collections::HashMap<String, Option<Result<Vec<u8>, String>>>,
+    transcript_images: std::collections::HashMap<String, Option<ImageResult>>,
     /// job id -> its latest `GET /background-jobs/<id>` (timeline, log
     /// tail), or why it could not be read.
     job_details: std::collections::HashMap<String, Result<Object, String>>,
@@ -273,9 +273,12 @@ impl Updates {
     }
 }
 
+type ImageResult = Result<Vec<u8>, (String, u16)>;
+
 /// The connection and request that fetched a transcript image.
 pub struct TranscriptImageRequest {
-    host: String,
+    session: String,
+    pairing: MediaPairing,
     tag: String,
 }
 
@@ -492,35 +495,88 @@ impl Engine {
         }
     }
 
+    /// A reconnecting chat can still display its pictures. A missing peer,
+    /// retired token or rejected sign-in cannot authorize a cache hit.
+    pub fn transcript_image_pairing(&self, session: &str) -> Option<MediaPairing> {
+        let owner = match self.peer_ref(session) {
+            Some(peer) => peer?.0,
+            None => self,
+        };
+        if owner.connection_state() == "unauthorized" {
+            return None;
+        }
+        owner.media_pairing_for("")
+    }
+
+    pub fn transcript_image_epoch(&self, session: &str) -> Option<u64> {
+        match self.peer_ref(session) {
+            Some(peer) => Some(peer?.0.live_epoch),
+            None => Some(self.live_epoch),
+        }
+    }
+
+    /// A completed image can survive a chat switch while its original
+    /// engine is still mounted. This does not authorize a display slot.
+    pub fn has_transcript_image_pairing(&self, pairing: &MediaPairing) -> bool {
+        std::iter::once(self)
+            .chain(self.peers.list.iter().map(|peer| peer.engine.as_ref()))
+            .any(|owner| owner.transcript_image_pairing("").as_ref() == Some(pairing))
+    }
+
     /// Request bytes using the displayed chat's own connection and token.
     pub fn fetch_transcript_image(&mut self, session: &str, host: &str, path: &str) -> Option<TranscriptImageRequest> {
-        on_peer!(self.peer_mut(session), |engine, local| engine.fetch_transcript_image(local, host, path));
-        if self.base_url() != host {
+        let pairing = self.transcript_image_pairing(session)?;
+        let owner = match self.peer_mut(session) {
+            Some(peer) => peer?.0,
+            None => self,
+        };
+        if owner.base_url() != host {
             return None;
         }
         let tag = format!("transcript-image:{}", uuid::Uuid::new_v4().simple());
-        self.updates.transcript_images.insert(tag.clone(), None);
-        self.api.get_bytes(&tag, path);
-        Some(TranscriptImageRequest { host: host.to_owned(), tag })
+        owner.updates.transcript_images.insert(tag.clone(), None);
+        owner.api.get_bytes(&tag, path);
+        Some(TranscriptImageRequest { session: session.to_owned(), pairing, tag })
+    }
+
+    /// Drop the consumer even if the peer was renamed or replaced. A late
+    /// reply for this unique tag will no longer accumulate in the engine.
+    pub fn abandon_transcript_image(&mut self, request: &TranscriptImageRequest) {
+        if self.updates.transcript_images.remove(&request.tag).is_some() {
+            self.api.abandon_bytes(&request.tag);
+            return;
+        }
+        for peer in &mut self.peers.list {
+            if peer.engine.updates.transcript_images.remove(&request.tag).is_some() {
+                peer.engine.api.abandon_bytes(&request.tag);
+                return;
+            }
+        }
     }
 
     pub fn take_transcript_image(&mut self, request: &TranscriptImageRequest) -> TranscriptImageReply {
-        let updates = if self.base_url == request.host {
-            &mut self.updates
-        } else if let Some(peer) = self.peers.list.iter_mut().find(|peer| peer.url == request.host) {
-            &mut peer.engine.updates
-        } else {
-            return TranscriptImageReply::Abandoned;
+        self.take_transcript_image_status(request).0
+    }
+
+    /// A failed upgrade may keep its thumbnail on a transport failure, but
+    /// a refusal or deletion must also take the old thumbnail away.
+    pub fn take_transcript_image_status(&mut self, request: &TranscriptImageRequest) -> (TranscriptImageReply, Option<u16>) {
+        let abandoned = (TranscriptImageReply::Abandoned, None);
+        if self.transcript_image_pairing(&request.session).as_ref() != Some(&request.pairing) {
+            self.abandon_transcript_image(request);
+            return abandoned;
+        }
+        let updates = match self.peer_mut(&request.session) {
+            Some(Some((peer, _))) => &mut peer.updates,
+            Some(None) => return abandoned,
+            None => &mut self.updates,
         };
-        match updates.transcript_images.get_mut(&request.tag) {
-            Some(reply) => match reply.take() {
-                Some(reply) => {
-                    updates.transcript_images.remove(&request.tag);
-                    TranscriptImageReply::Received(reply)
-                }
-                None => TranscriptImageReply::Pending,
-            },
-            None => TranscriptImageReply::Abandoned,
+        let Some(slot) = updates.transcript_images.get_mut(&request.tag) else { return abandoned };
+        let Some(result) = slot.take() else { return (TranscriptImageReply::Pending, None) };
+        updates.transcript_images.remove(&request.tag);
+        match result {
+            Ok(bytes) => (TranscriptImageReply::Received(Ok(bytes)), None),
+            Err((message, status)) => (TranscriptImageReply::Received(Err(message)), Some(status)),
         }
     }
 

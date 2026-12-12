@@ -33,6 +33,7 @@ impl Engine {
     /// The API generation also invalidates already queued identity replies.
     fn retire_endpoint(&mut self) {
         self.api.retire_media();
+        self.reset_transcript_images();
         self.token.clear();
         self.sse.stop();
         self.server_info_loaded = false;

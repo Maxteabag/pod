@@ -2093,6 +2093,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply_bytes(200, b"%PDF-1.4 fixture contract", "application/pdf")
         if url.path == "/media/reader.pdf":
             return self.reply_bytes(200, reader_pdf(), "application/pdf")
+        if url.path == "/media/inline-early":
+            time.sleep(1.5)
+            return self.reply_bytes(200, solid_png(2400, 1200, (45, 155, 90, 255)), "image/png")
+        if url.path == "/media/inline-collision":
+            if server_id == "fake-host-2":
+                return self.reply_bytes(200, solid_png(330, 200, (40, 120, 200, 255)), "image/png")
+            if self.headers.get("Authorization") == f"Bearer {PAIRED_TOKEN}":
+                return self.reply_bytes(200, solid_png(710, 200, (40, 200, 120, 255)), "image/png")
+            return self.reply_bytes(200, solid_png(280, 200, (200, 80, 40, 255)), "image/png")
         if url.path == "/media/reader.png":
             return self.reply_bytes(200, solid_png(1440, 960, (36, 123, 156, 255)), "image/png")
         if url.path == "/media/csv1":
@@ -3560,6 +3569,8 @@ def become_peer():
         "tia": [{"id": "t1", "role": "assistant", "text": "Tia here", "revision": 1, "timestamp": stamp}],
     })
     attention[:] = []
+    if os.environ.get("CLARP_TEST_INLINE_PHOTOS"):
+        turns["nova"][1]["text"] = "![Peer](/media/inline-collision)"
     if os.environ.get("CLARP_TEST_CARD_PLAYBACK"):
         rows, made = artifact_chat("nova", ["card-playback"], int(time.time() * 1000))
         turns["nova"] = [dict(row, revision=i) for i, row in enumerate(rows[-2:], 1)]

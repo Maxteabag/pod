@@ -135,7 +135,8 @@ if [ ! -s "$scratch/port" ]; then
     exit 1
 fi
 # all-hosts: a second paired Host, read beside the first.
-if [[ "$name" == all-hosts || "$name" == card-playback ]]; then
+[ "$name" = inline-photos ] && export CLARP_TEST_INLINE_PHOTOS=1
+if [[ "$name" == all-hosts || "$name" == card-playback || "$name" == inline-photos ]]; then
     /usr/bin/python3 tests/fake_host.py --port-file "$scratch/peer-port" --log "$scratch/peer.log" --peer &
     third_party=$!
     for _ in $(seq 50); do [ -s "$scratch/peer-port" ] && break; sleep 0.1; done

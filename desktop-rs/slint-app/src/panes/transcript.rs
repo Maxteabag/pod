@@ -439,7 +439,8 @@ impl App {
                     .collect()
             })
             .unwrap_or_default();
-        let built = pane.rows.rows(&presented, always, &expanded, &pane.session, image_host.as_deref(), highlight.as_ref().map(|h| (h, &lit)));
+        let source = image_host.as_deref().map(|host| (host, self.engine.borrow().transcript_image_pairing(&pane.session)));
+        let built = pane.rows.rows(&presented, always, &expanded, &pane.session, source, highlight.as_ref().map(|h| (h, &lit)));
         let lit_key = highlight.as_ref().map(|h| format!("{}{}", h.terms.join(" "), h.open)).unwrap_or_default();
         let has_receipt = built.iter().any(|r| !r.receipt.key.is_empty());
         let artifacts_by_id: std::collections::HashMap<&str, &serde_json::Value> = if has_receipt {
@@ -599,11 +600,13 @@ impl App {
                 bridge.set_sources_rev(bridge.get_sources_rev().wrapping_add(1));
             }
         }
-        let pictures_landed = crate::artifacts_view::pictures_landed();
+        // A re-pair at the same URL must change sync_rows' signature too.
+        // Pixel arrivals themselves patch the mounted model in place.
+        let image_revision = pane.rows.image_revision;
         let signatures: Vec<String> = artifacts
             .iter()
             .zip(&rows)
-            .map(|(a, row)| row_signature(a, row, image_host.as_deref(), pictures_landed, &lit, &lit_key))
+            .map(|(a, row)| row_signature(a, row, image_host.as_deref(), image_revision, &lit, &lit_key))
             .collect();
         let mut fresh: Vec<Shown> = presented
             .into_iter()
@@ -637,7 +640,11 @@ impl App {
         pane.had_live_error = errors.live.is_some();
         pane.has_shimmer = rows.iter().any(|row| !row.live.shimmer.is_empty());
         pane.has_clock_artifact = rows.iter().any(|row| row.artifacts.iter().any(|a| a.kind == "countdown" || a.media_started >= 0));
-        pane.has_images = rows.iter().any(|row| row.blocks.iter().any(|b| b.kind == "images"));
+        pane.rows.image_rows.clear();
+        pane.rows.image_rows.extend(rows.iter().enumerate().filter_map(|(i, row)| {
+            row.blocks.iter().any(|b| b.kind == "images").then_some(i)
+        }));
+        pane.has_images = !pane.rows.image_rows.is_empty();
         let (removed, inserted, updated) = sync_rows(&pane.messages, &mut pane.shown, fresh, rows, |id| pane.book.invalidate(id));
         // The latest row changed while the reader does not follow the end
         // (scrolled up, whether or not the end shows for a frame): news.
