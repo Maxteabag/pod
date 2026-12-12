@@ -474,6 +474,134 @@ fn a_conflicting_first_alert_waits_for_a_fresh_roster_and_the_old_owner_stays_qu
 }
 
 #[test]
+fn a_read_that_beats_the_replacement_roster_survives_an_old_snapshot_and_restart() {
+    let host = Host::start_with("replacement-receipt", &["--chat-read-cursor"]);
+    let cache = std::env::temp_dir().join(format!("clarp-replacement-read-{}", std::process::id()));
+    std::fs::create_dir(&cache).unwrap();
+    let old = json!({"type":"user-notification","event":"reply","session":"mike","agent_id":"a2",
+                     "alert":true,"unread":true,"notification_id":"old","preview":"Old agent",
+                     "order_epoch":"one","event_at_ms":7,"event_seq":1,
+                     "chat_cursor":{"latest":1,"read_through":0},"source_message_id":"first"});
+    let read = json!({"type":"chat-read","session":"mike","agent_id":"new",
+                      "order_epoch":"one","read_through_ms":7,"read_through_seq":3,
+                      "chat_cursor":{"latest":1,"read_through":1}});
+    let mut replay = old.clone();
+    replay["agent_id"] = json!("new");
+    replay["event_seq"] = json!(3);
+    replay["notification_id"] = json!("new-first");
+    {
+        let mut d = Driver::with_transcript_cache(&host.base, &cache);
+        d.connect();
+        d.engine.select("rachel");
+        assert_eq!(popups(&mut d, &host, &[old]).len(), 1);
+        let before = host.requests("GET", "/agents/snapshot").len();
+        host.control("/__control/hold-roster", json!({"hold":true}));
+        host.control(
+            "/__control/agent",
+            json!({"session":"mike","set":{
+                "agent_id":"new","chat_cursor":{"latest":1,"read_through":0},
+                "chat_cursor_message_id":"first"
+            }}),
+        );
+        d.until("older snapshot held", |_| {
+            host.requests("GET", "/agents/snapshot").len() > before
+        });
+        assert!(popups(&mut d, &host, &[read.clone(), replay.clone(), read]).is_empty());
+        let original = d.engine.roster().find("mike").unwrap();
+        assert_eq!(original.agent_id, "a2");
+        assert!(original.unread, "a different agent was read");
+        host.control("/__control/hold-roster", json!({"hold":false}));
+        d.until("first stale snapshot", |e| {
+            e.roster().find("mike").is_some_and(|r| r.agent_id == "new")
+        });
+        assert!(
+            !d.engine.roster().find("mike").unwrap().unread,
+            "the read predates this roster response"
+        );
+        host.control(
+            "/__control/agent",
+            json!({"session":"rachel","set":{"muted":true}}),
+        );
+        d.until("release all pending notifications", |e| {
+            e.roster().find("rachel").unwrap().muted
+        });
+        assert!(
+            !d.changes
+                .iter()
+                .any(|c| matches!(c,Change::Notification(p) if p.session=="mike"))
+        );
+        assert!(host.requests("POST", "/chat-read").is_empty());
+    }
+    let mut d = Driver::with_transcript_cache(&host.base, &cache);
+    d.connect();
+    assert!(!d.engine.roster().find("mike").unwrap().unread);
+    assert!(popups(&mut d, &host, &[replay.clone()]).is_empty());
+    replay["notification_id"] = json!("new-second");
+    replay["event_seq"] = json!(4);
+    replay["chat_cursor"] = json!({"latest":2,"read_through":1});
+    assert_eq!(popups(&mut d, &host, &[replay]).len(), 1);
+    assert!(d.engine.roster().find("mike").unwrap().unread);
+    drop(d);
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+#[test]
+fn a_retired_owners_read_only_covers_its_own_popup() {
+    let host = Host::start_with("former-banner", &["--chat-read-cursor"]);
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.engine.select("rachel");
+    let first = question("former");
+    assert_eq!(popups(&mut d, &host, &[first]), ["former"]);
+    let old_order = d
+        .changes
+        .iter()
+        .find_map(|c| match c {
+            Change::Notification(p) if p.session == "mike" => p.notification.order.clone(),
+            _ => None,
+        })
+        .unwrap();
+    host.control(
+        "/__control/agent",
+        json!({"session":"mike","set":{
+            "agent_id":"new","chat_cursor":{"latest":1,"read_through":0}
+        }}),
+    );
+    d.until("new agent listed", |e| {
+        e.roster().find("mike").is_some_and(|r| r.agent_id == "new")
+    });
+    let receipt = json!({"type":"agent-focus","agent_id":"a2","session":"mike",
+                         "read_through_ms":60,"read_through_seq":8,"order_epoch":"start",
+                         "chat_cursor":{"latest":1,"read_through":1}});
+    let focused = d.engine.roster().find("mike").unwrap().focused;
+    let mut current = question("current");
+    current["agent_id"] = json!("new");
+    assert_eq!(popups(&mut d, &host, &[receipt, current]), ["current"]);
+    let targets: Vec<_> = d
+        .changes
+        .iter()
+        .filter_map(|c| match c {
+            Change::NotificationRead(session, _, target) if session == "mike" => Some(target),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(targets.len(), 1, "retired chat still has a banner");
+    let new_order = d
+        .changes
+        .iter()
+        .find_map(|c| match c {
+            Change::Notification(p) if p.session == "mike" => p.notification.order.clone(),
+            _ => None,
+        })
+        .unwrap();
+    assert!(targets[0].covers(Some(&old_order), "former"));
+    assert!(!targets[0].covers(Some(&new_order), "current"));
+    let row = d.engine.roster().find("mike").unwrap();
+    assert!(row.unread);
+    assert_eq!(row.focused, focused);
+}
+
+#[test]
 fn replay_history_is_migrated_once_and_never_rewritten_by_a_cursor_burst() {
     use clarp_core::transcript_cache::TranscriptCache;
     for prior in [0, 20_000] {
