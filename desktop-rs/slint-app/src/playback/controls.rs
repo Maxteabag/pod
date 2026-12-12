@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::{Kind, NOW, PlaybackBridge, Playing, seek_to};
+use super::{Kind, NOW, PlaybackBridge, seek_to};
 use slint::ComponentHandle;
 
 const PREVIEW_FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
@@ -44,6 +44,9 @@ fn preview(seconds: f64, start: bool) {
     NOW.with(|slot| {
         let mut now = slot.borrow_mut();
         let Some(p) = now.as_mut() else { return };
+        if p.state.failed.is_some() || (p.video.is_none() && p.ticker.is_none()) {
+            return;
+        }
         let duration = if p.state.duration > 0.0 {
             p.state.duration
         } else {
@@ -82,11 +85,7 @@ fn finish(seconds: f64, cancel: bool) {
     if cancel || !seconds.is_finite() {
         // Neither an audio drag nor a drag on an unloaded item moved the decoder.
         if drag.previewed_at.is_some() {
-            NOW.with(|slot| {
-                if let Some(player) = slot.borrow().as_ref().and_then(|p| p.video.as_ref()) {
-                    player.seek_to(drag.origin);
-                }
-            });
+            seek_to(drag.origin);
         }
     } else {
         seek_to(seconds);
@@ -145,10 +144,6 @@ pub(super) fn cycle_rate() -> bool {
         super::floating::state(&bridge);
     }
     rate.is_some()
-}
-
-pub(super) fn closing_position(p: &Playing) -> f64 {
-    p.drag.as_ref().map_or(p.state.position, |d| d.origin)
 }
 
 #[cfg(test)]

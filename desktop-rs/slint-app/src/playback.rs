@@ -20,6 +20,10 @@ use crate::{AppWindow, PlaybackBridge};
 
 mod checkpoints;
 mod controls;
+mod seek;
+pub use seek::{seek_by, seek_to};
+#[cfg(feature = "e2e")]
+pub use seek::settled as seek_settled;
 mod client;
 pub use client::{prepare, release_idle};
 mod waveform;
@@ -72,6 +76,7 @@ struct Playing {
     video: Option<mpv::Player>,
     state: mpv::State,
     drag: Option<controls::Drag>,
+    seek: seek::Intent,
     waveform: waveform::Request,
     rate: f64,
     /// Last position flushed to disk for this video (seconds).
@@ -190,6 +195,7 @@ pub fn open(app: &crate::App, request: Request) {
         length,
         video: None,
         drag: None,
+        seek: Default::default(),
         waveform: Default::default(),
         rate: 1.0,
         state: mpv::State { paused: true, speed: 1.0, volume: 100.0, position: resume_at.unwrap_or(0.0), ..mpv::State::default() },
@@ -265,19 +271,7 @@ pub fn open(app: &crate::App, request: Request) {
 pub fn close() {
     let Some(playing) = NOW.with(|now| now.borrow_mut().take()) else { return };
     floating::close();
-    if playing.kind == Kind::Video {
-        let duration = if playing.state.duration > 0.0 { playing.state.duration } else { playing.length };
-        with_checkpoints(|store| {
-            let changed = if playing.state.ended && playing.drag.is_none() {
-                store.clear(&playing.artifact)
-            } else {
-                store.record(&playing.artifact, controls::closing_position(&playing), duration, now_ms())
-            };
-            if changed {
-                store.persist();
-            }
-        });
-    }
+    seek::save(&playing);
     if playing.ticker.is_some() {
         platform::audio::with(|audio| audio.stop_media(&playing.artifact));
     }
@@ -373,45 +367,6 @@ pub fn toggle() {
 #[cfg(feature = "e2e")]
 pub fn observed_rate() -> Option<f64> {
     NOW.with(|now| now.borrow().as_ref().map(|p| p.state.speed))
-}
-
-/// Moves to `seconds` from the start (the end for anything past it).
-pub fn seek_to(seconds: f64) {
-    NOW.with(|now| {
-        let mut now = now.borrow_mut();
-        let Some(playing) = now.as_mut() else { return };
-        let length = if playing.state.duration > 0.0 { playing.state.duration } else { playing.length };
-        let to = if length > 0.0 { seconds.clamp(0.0, length) } else { seconds.max(0.0) };
-        if playing.kind == Kind::Video {
-            playing.state.position = to;
-            playing.last_persisted_pos = to;
-            with_checkpoints(|store| {
-                if store.record(&playing.artifact, to, length, now_ms()) {
-                    store.persist();
-                }
-            });
-        }
-        match &playing.video {
-            Some(video) => video.seek_to(to),
-            None if playing.ticker.is_none() => {}
-            None => {
-                if let Ok(target) = Duration::try_from_secs_f64(to) {
-                    platform::audio::with(|audio| audio.seek_media_to(&playing.artifact, target));
-                }
-            }
-        }
-    });
-    follow_audio();
-}
-
-/// Moves `seconds` forward (back when negative).
-pub fn seek_by(seconds: f64) {
-    let at = NOW.with(|now| {
-        now.borrow().as_ref().map(|p| if p.ticker.is_some() { audio_position(&p.artifact).unwrap_or(0.0) } else { p.state.position })
-    });
-    if let Some(at) = at {
-        seek_to(at + seconds);
-    }
 }
 
 pub fn toggle_mute() {
@@ -531,15 +486,16 @@ fn take_frame(generation: u64, buffer: slint::SharedPixelBuffer<slint::Rgba8Pixe
     crate::e2e::playback_timing::frame(&window);
 }
 
-fn take_state(generation: u64, state: mpv::State) {
+fn take_state(generation: u64, mut state: mpv::State) {
     let length = NOW.with(|now| {
         let mut now = now.borrow_mut();
         let playing = now.as_mut().filter(|p| p.generation == generation)?;
         let was_paused = playing.state.paused;
+        let settled = seek::update(playing, &mut state);
         playing.state = state.clone();
         waveform::on_state(playing);
         let duration = if state.duration > 0.0 { state.duration } else { playing.length };
-        if playing.kind == Kind::Video && state.loaded && !state.seeking && playing.drag.is_none() {
+        if seek::may_record(playing, &state) {
             if state.ended {
                 playing.last_persisted_pos = 0.0;
                 with_checkpoints(|store| {
@@ -552,7 +508,7 @@ fn take_state(generation: u64, state: mpv::State) {
                 let moved = (state.position - playing.last_persisted_pos).abs() >= 3.0;
                 with_checkpoints(|store| {
                     let changed = store.record(&playing.artifact, state.position, duration, now_ms());
-                    if changed && (paused_now || moved) {
+                    if changed && (settled || paused_now || moved) {
                         store.persist();
                         playing.last_persisted_pos = state.position;
                     }
@@ -571,6 +527,7 @@ fn take_state(generation: u64, state: mpv::State) {
     bridge.set_volume(state.volume as f32);
     bridge.set_muted(state.muted);
     bridge.set_rate(state.speed as f32);
+    if state.failed.is_some() { bridge.set_has_rate(false); bridge.set_has_volume(false); }
     bridge.set_message(state.failed.unwrap_or_default().into());
     floating::state(&bridge);
 }

@@ -126,7 +126,8 @@ component Track inherits Rectangle {
         background: Palette.accent;
     }
     touch := TouchArea {
-        mouse-cursor: pointer;
+        enabled: !root.scrub || PlaybackBridge.has-rate;
+        mouse-cursor: self.enabled ? pointer : default;
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left
                 && root.maximum > 0 && self.width > 0px) {

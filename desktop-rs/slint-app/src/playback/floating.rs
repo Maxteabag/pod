@@ -29,6 +29,8 @@ fn sync_state(source: &PlaybackBridge<'_>, target: &PlaybackBridge<'_>) {
     target.set_position(source.get_position());
     target.set_duration(source.get_duration());
     target.set_rate(source.get_rate());
+    target.set_has_rate(source.get_has_rate());
+    target.set_has_volume(source.get_has_volume());
     target.set_volume(source.get_volume());
     target.set_muted(source.get_muted());
     target.set_message(source.get_message());
@@ -80,8 +82,6 @@ fn create(main: &AppWindow, generation: u64) -> Result<FloatingPlayer, slint::Pl
     target.set_kind(source.get_kind());
     target.set_poster(source.get_poster());
     target.set_has_poster(source.get_has_poster());
-    target.set_has_volume(source.get_has_volume());
-    target.set_has_rate(source.get_has_rate());
     target.set_item_generation(source.get_item_generation());
     target.set_frame(source.get_frame());
     target.set_has_frame(source.get_has_frame());

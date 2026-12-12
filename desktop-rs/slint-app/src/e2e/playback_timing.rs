@@ -129,7 +129,7 @@ pub(super) fn run() {
         stages.push((
             "settled seek",
             Box::new(move |_, window, elapsed| {
-                if !ready() || elapsed < Duration::from_millis(300) {
+                if !ready() || !playback::seek_settled() || elapsed < Duration::from_millis(300) {
                     return false;
                 }
                 let b = bridge(window);
@@ -224,7 +224,10 @@ pub(super) fn run() {
         "finish",
         Box::new(|_, window, elapsed| {
             let b = bridge(window);
-            if elapsed < Duration::from_millis(700) || (b.get_position() - 3.2).abs() >= 0.12 {
+            if !playback::seek_settled()
+                || elapsed < Duration::from_millis(700)
+                || (b.get_position() - 3.2).abs() >= 0.12
+            {
                 return false;
             }
             check(
@@ -235,5 +238,47 @@ pub(super) fn run() {
             true
         }),
     ));
+    for cancelled in [true, false] {
+        stages.push((
+            "reopen for scrub and close",
+            Box::new(|app, _, _| {
+                playback::open(app, video());
+                true
+            }),
+        ));
+        stages.push((
+            "preview",
+            Box::new(|_, window, elapsed| {
+                let b = bridge(window);
+                if !playback::seek_settled()
+                    || elapsed < Duration::from_millis(450)
+                    || !b.get_has_frame()
+                    || (b.get_position() - 3.2).abs() > 0.15
+                {
+                    return false;
+                }
+                b.invoke_preview_seek(10.7, true);
+                true
+            }),
+        ));
+        stages.push((
+            "close before seek completion",
+            Box::new(move |_, window, elapsed| {
+                if elapsed < Duration::from_millis(300) {
+                    return false;
+                }
+                let b = bridge(window);
+                b.invoke_finish_seek(6.25, cancelled);
+                playback::close();
+                let saved = playback::saved_position(&video().key).unwrap_or_default();
+                let expected = if cancelled { 3.2 } else { 6.25 };
+                check(
+                    (saved - expected).abs() < 0.15,
+                    &format!("close after scrub stores {expected}, observed {saved}"),
+                );
+                true
+            }),
+        ));
+    }
     run_stages(stages);
 }
