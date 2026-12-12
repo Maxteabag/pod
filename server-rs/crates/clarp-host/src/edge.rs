@@ -96,7 +96,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 .when_read()];
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 246;
+pub const HOST_CONTRACT: u64 = 247;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -733,6 +733,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("managed_host_activity", 245),
     ("org_front_desk", 246),
     ("org_skill_content", 246),
+    ("conversation_branches", 247),
     ("teams", 1),
 ];
 

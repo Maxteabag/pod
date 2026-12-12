@@ -14,6 +14,22 @@ pod-admin sessions
 Use the `session` slug for Pod API requests. Do not guess a session from a
 persona when more than one row could match.
 
+## Fork from a message
+
+In a supporting desktop or iOS client on a Host with `conversation_branches`
+(contract 246), the owner can choose **Fork from here** on a stored text message.
+The new top-level agent starts idle in the same folder with recent text through
+that message. It has a separate conversation and no claim on the original's
+goals, helpers or pending work. The folder is shared. Changes to files can
+affect both agents. The snapshot's `branch_from` gives the source agent ID,
+conversation ID and message ID. Match all three on that Host. A helper's
+`parent_agent_id` alone does not prove that it copied a conversation.
+
+Only an owner or full device can create these branches. An agent delegating a
+task uses `pod-sub-agent fork`. For a one-off status question use
+`pod-status-fork`. The Conversation and Session views show different amounts
+of detail in the same chat. Changing the view creates no new agent.
+
 ## Read the chat-list preview
 
 On a Rust Host with feature `chat_preview_parts` in `GET /server-info`, read

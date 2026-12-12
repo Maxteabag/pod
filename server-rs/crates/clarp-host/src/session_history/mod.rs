@@ -9,6 +9,7 @@
 //! archived entry.
 
 mod routes;
+pub(crate) mod branches;
 
 pub use routes::routes;
 

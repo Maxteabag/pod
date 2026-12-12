@@ -441,3 +441,132 @@ fn new_session_refuses_conflict_while_turn_is_running() {
     // Cleanly stop the sleeping turn so the test shuts down fast.
     host.post("/stop", json!({ "session": session }));
 }
+
+#[test]
+fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
+    let place = Place::new("conversation-branch");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE_COMPACT_PROBE);
+    let start = || {
+        place.start_in(
+            "owner",
+            &[],
+            &[("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())],
+        )
+    };
+    let host = start();
+    let prompts = place.root.join("prompts.jsonl");
+    assert_eq!(
+        host.get("/server-info")["contract"]["features"]["conversation_branches"],
+        246
+    );
+    let made = host.post("/agents", json!({"name":"Atlas","backend":"claude"}));
+    let parent = made["session"].as_str().unwrap();
+    let path = format!("/agents/{parent}/branch");
+    host.send(parent, "Included at the cut", "first");
+    wait_for("first turn", || {
+        host.turns(parent).len() >= 2 && host.state(parent) == "done"
+    });
+    let first = host.turns(parent);
+    host.send(parent, "After the cut", "second");
+    wait_for("second turn", || {
+        host.turns(parent).len() > first.len() && host.state(parent) == "done"
+    });
+    let source = host.turns(parent);
+    let current = host.get(&format!("/agents/{parent}/sessions"));
+    let from = json!({
+        "agent_id":current["agent_id"],"conversation_id":current["active"]["conversation_id"],
+        "message_id":first[1]["id"]
+    });
+    let mut request = from.clone();
+    request["request_id"] = json!("branch-request-000001");
+    assert_eq!(
+        host.ask_as(
+            &clarp_host::tool_token("owner"),
+            "POST",
+            &path,
+            Some(&request)
+        )
+        .0,
+        403
+    );
+    for field in ["agent_id", "conversation_id", "message_id"] {
+        let mut stale = request.clone();
+        stale[field] = json!("no-such-id");
+        assert_eq!(host.ask("POST", &path, Some(&stale)).0, 409, "{field}");
+    }
+    let responses = std::thread::scope(|scope| {
+        let first = scope.spawn(|| host.post(&path, request.clone()));
+        let second = host.post(&path, request.clone());
+        (first.join().unwrap(), second)
+    });
+    assert_eq!(responses.0, responses.1);
+    let made = responses.0;
+    let child = made["session"].as_str().unwrap();
+    assert_ne!(child, parent);
+    assert_eq!(made["branch_from"], from);
+    assert_ne!(made["agent_id"], from["agent_id"]);
+    assert_ne!(made["conversation_id"], from["conversation_id"]);
+    assert_eq!(host.turns(parent), source);
+    let mut conflict = request.clone();
+    conflict["message_id"] = first[0]["id"].clone();
+    assert_eq!(host.ask("POST", &path, Some(&conflict)).0, 409);
+    host.kill();
+    let host = start();
+    assert_eq!(host.post(&path, request.clone()), made);
+    let snapshot = host.get("/agents/snapshot");
+    let agents = snapshot["agents"].as_array().unwrap();
+    let forks: Vec<_> = agents
+        .iter()
+        .filter(|a| !a["branch_from"].is_null())
+        .collect();
+    assert_eq!(forks.len(), 1);
+    let fork = forks[0];
+    assert_eq!(fork["branch_from"], from);
+    assert_eq!(fork["session"], child);
+    assert!(fork["parent_agent_id"].is_null());
+    assert_eq!(fork["role"], "agent");
+    assert_eq!(fork["busy"], false);
+    let rows = host.turns(child);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    for (row, old) in rows.iter().zip(&first) {
+        assert_eq!(row["text"], old["text"]);
+        assert_ne!(row["id"], old["id"]);
+    }
+    assert_eq!(
+        std::fs::read_to_string(&prompts).unwrap().lines().count(),
+        2
+    );
+    host.send(child, "Now try a different plan", "third");
+    wait_for("the branch's own answer", || host.state(child) == "done");
+    let lines = std::fs::read_to_string(&prompts).unwrap();
+    let last: Value = serde_json::from_str(lines.lines().last().unwrap()).unwrap();
+    let quoted = last["blocks"].to_string();
+    assert!(quoted.contains("Included at the cut") && quoted.contains("Now try a different plan"));
+    assert!(!quoted.contains("After the cut"));
+    assert!(
+        !last["argv"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("--resume"))
+    );
+    assert_eq!(host.turns(parent).len(), source.len());
+    host.post(
+        &format!("/agents/{child}/sessions/new"),
+        json!({"mode":"fresh"}),
+    );
+    assert!(
+        host.get("/agents/snapshot")["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["session"] == child)
+            .unwrap()["branch_from"]
+            .is_null()
+    );
+    host.post(
+        &format!("/agents/{parent}/sessions/new"),
+        json!({"mode":"fresh"}),
+    );
+    assert_eq!(host.ask("POST", &path, Some(&request)).0, 409);
+}

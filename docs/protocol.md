@@ -3575,3 +3575,26 @@ owner. It runs the server user's login shell with the server home as its working
 directory. Frames and resize messages use the same protocol as `/terminal/<session>`.
 Disconnect closes only this shell process group; no agent binding, dispatch, queue
 or provider inference is created. Feature: `server_home_terminal` (Host contract 48).
+
+## Conversation branches
+
+Feature `conversation_branches` (Host 246) allows the administrator or a full
+device to create an idle top-level agent in the same folder at a stored user
+or assistant text message. `POST /agents/{session}/branch` receives the
+source's `agent_id`, `conversation_id`, exact `message_id` and a unique
+`request_id` (16 to 64 ASCII letters, digits or hyphens). Use one UUID per
+action. An unknown or stale cut returns 409. The Host copies recent text
+through the selected message, up to 200 earlier rows and 60,000 characters
+total. Earlier automation and coordination, tools, attachments, queues,
+permissions granted to readers, helper relationships and jobs stay behind.
+A long selected message can itself be shortened. Files are shared. A branch
+uses the same backend, provider binding and model and starts a new native
+session only on its first turn.
+
+Success returns the new `session`, `agent_id`, `conversation_id`, `truncated`
+and `branch_from`. This last object also appears on the new agent in
+`/agents/snapshot`. It holds only the three source IDs. Resolve the source
+on that Host, matching both agent and conversation before offering a jump.
+Switching the branch to a fresh conversation clears its lineage. Duplicate
+delivery while that branch exists returns the same agent. After uncertain
+delivery, refresh the roster before attempting another action.
