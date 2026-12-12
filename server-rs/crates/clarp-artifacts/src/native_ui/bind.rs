@@ -9,6 +9,14 @@ fn tokens(
     mut part: impl FnMut(&str, Option<&str>) -> Result<(), String>,
 ) -> Result<(), String> {
     while let Some((before, rest)) = text.split_once("{{") {
+        // Show a literal double brace in a code sample without interpreting
+        // its contents as a binding. Never scan inserted data a second time.
+        if let Some(literal) = before.strip_suffix('\\') {
+            part(literal, None)?;
+            part("{{", None)?;
+            text = rest;
+            continue;
+        }
         let Some((token, after)) = rest.split_once("}}") else {
             return Err("unterminated native UI template token".into());
         };
