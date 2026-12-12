@@ -11,7 +11,8 @@ export component ReportNavigator inherits Rectangle {
     property <string> scope: !root.pdf ? "" : ArtifactPanelBridge.pdf-status != ""
         ? ArtifactPanelBridge.pdf-status
         : ArtifactPanelBridge.pdf-truncated ? ArtifactPanelBridge.pdf-summary : "";
-    property <length> list-y: root.scope == "" ? 44px : 64px;
+    property <length> scope-height: root.scope == "" ? 0px : 20px;
+    property <length> list-y: keys.height + root.scope-height;
     property <int> requested: ArtifactPanelBridge.reader-focus;
     property <int> total: ArtifactPanelBridge.reader-results.length;
     property <int> selected: ArtifactPanelBridge.reader-selected;
@@ -69,8 +70,11 @@ export component ReportNavigator inherits Rectangle {
     changed requested => { root.begin(); }
 
     keys := FocusScope {
+        // Keep the controls above the results as the list grows and collapses.
+        x: 0px;
+        y: 0px;
         width: parent.width;
-        height: 44px;
+        height: controls.preferred-height;
         capture-key-pressed(event) => {
             if (event.text == Key.Escape) {
                 ArtifactPanelBridge.reader-toggle();
@@ -86,7 +90,7 @@ export component ReportNavigator inherits Rectangle {
             }
             return reject;
         }
-        HorizontalLayout {
+        controls := HorizontalLayout {
             padding: 7px;
             spacing: 4px;
             field := Field {
@@ -135,12 +139,15 @@ export component ReportNavigator inherits Rectangle {
 
     if root.scope != "": Text {
         x: 12px;
-        y: 44px;
+        y: keys.height;
         width: parent.width - 24px;
-        height: 20px;
+        height: root.scope-height;
         color: Palette.muted;
         font-size: 11 * Look.unit;
         text: root.scope;
+        accessible-role: text;
+        accessible-id: "artifact-reader-scope";
+        accessible-label: self.text;
         overflow: elide;
     }
     choices := ListView {
