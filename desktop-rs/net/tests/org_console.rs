@@ -145,6 +145,66 @@ async fn members_and_invitations() {
 }
 
 #[tokio::test]
+async fn group_choices_use_scoped_directory_slugs_and_tolerate_older_servers() {
+    let get = "GET /v1/groups";
+    let directory = json!({"org_id":"a", "revision":4, "groups":[
+        {"name":"Future projects","slug":"upcoming","data_classification":"internal"},
+        {"name":"","slug":"design lab"}
+    ]});
+    let (client, server) = fixture(vec![
+        (get, Value::Null, 200, directory),
+        (get, Value::Null, 200, json!({"org_id":"a","groups":[]})),
+        (get, Value::Null, 404, json!({})),
+        (get, Value::Null, 405, json!({})),
+    ])
+    .await;
+    assert!(client.group_slugs("").await.unwrap().is_empty());
+    assert_eq!(
+        client.group_slugs("a").await.unwrap(),
+        ["upcoming", "design lab"]
+    );
+    for _ in 0..3 {
+        assert!(client.group_slugs("a").await.unwrap().is_empty());
+    }
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn directory_denial_and_invalid_responses_are_not_legacy_results() {
+    let get = "GET /v1/groups";
+    let (client, server) = fixture(vec![
+        (get, Value::Null, 401, json!({})),
+        (get, Value::Null, 403, json!({})),
+        (
+            get,
+            Value::Null,
+            200,
+            json!({"org_id":"other","groups":[{"slug":"wrong"}]}),
+        ),
+        (get, Value::Null, 503, json!({})),
+        (get, Value::Null, 200, json!({"org_id":"a","groups":null})),
+        (
+            get,
+            Value::Null,
+            200,
+            json!({"org_id":"a","groups":[{"slug":"good"},{"slug":" "}]}),
+        ),
+    ])
+    .await;
+    for failure in [
+        Failure::Denied,
+        Failure::Denied,
+        Failure::Denied,
+        Failure::Unavailable,
+        Failure::Invalid,
+        Failure::Invalid,
+    ] {
+        assert_eq!(client.group_slugs("a").await.unwrap_err(), failure);
+    }
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn budgets_are_single_target_and_zero_is_real() {
     let budget = json!({"user_id":null,"group_slug":"tools","monthly_usd":0,"spent_usd":1.5,"enforcement":"hard","exceeded":true});
     let rows: Vec<_> = ["llm","live_voice","tts","stt"].map(|service| json!({

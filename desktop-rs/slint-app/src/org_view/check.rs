@@ -466,9 +466,23 @@ impl Check {
                 assert!(c.get_usage().iter().any(|r| r.group.contains("design")));
                 let labels = c.get_targets();
                 assert_eq!(
-                    labels.iter().filter(|s| s.as_str() == "Group: design").count(),
+                    labels
+                        .iter()
+                        .filter(|s| s.as_str() == "Group: design")
+                        .count(),
                     1
                 );
+                if self.control.join("reload-failure").exists()
+                    && !self.control.join("retried-groups").exists()
+                {
+                    assert!(c.get_error().contains("Some groups may be missing"));
+                    assert_eq!(c.get_caps().row_count(), 1);
+                    assert!(!labels.iter().any(|s| s == "Group: upcoming"));
+                    self.mark("retried-groups");
+                    click(&w, "org-retry");
+                    return;
+                }
+                assert!(c.get_error().is_empty());
                 assert!(
                     labels.iter().any(|s| s.as_str() == group),
                     "missing budget target {group}"
@@ -514,7 +528,10 @@ impl Check {
             20 => {
                 let labels = c.get_targets();
                 assert_eq!(labels.iter().any(|s| s == "Group: alpha"), !legacy);
-                assert_eq!(labels.row_data(c.get_target_index() as usize).unwrap(), group);
+                assert_eq!(
+                    labels.row_data(c.get_target_index() as usize).unwrap(),
+                    group
+                );
                 assert_eq!(c.get_amount(), "0");
                 assert!(c.get_hard());
                 self.shot("limits");
@@ -593,7 +610,12 @@ impl Check {
             }
             30 => {
                 self.mark("deny");
-                click(&w, "org-members");
+                if self.control.join("settled").exists() {
+                    // A directory denial wins over a concurrent budgets outage.
+                    click(&w, "org-budgets");
+                } else {
+                    click(&w, "org-members");
+                }
             }
             31 => {
                 assert!(!b.get_error_message().is_empty());

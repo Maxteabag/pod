@@ -282,6 +282,10 @@ msgstr "चेतावनी"
 msgid "Soft limits warn. Hard limits stop usage. Zero is a limit."
 msgstr "नरम सीमा चेतावनी देती है। सख्त सीमा उपयोग रोकती है। शून्य भी एक सीमा है।"
 
+#. Usage and budgets, directory unavailable but usage and caps are still visible
+msgid "Some groups may be missing. Reload to try again."
+msgstr "हो सकता है कि कुछ समूह न दिखें। फिर से कोशिश करने के लिए सूची दोबारा लोड करें।"
+
 #. Usage and budgets, spent amount and monthly limit, both in US dollars
 msgid "Spent {0} of {1} USD"
 msgstr "{1} USD में से {0} खर्च हुए"

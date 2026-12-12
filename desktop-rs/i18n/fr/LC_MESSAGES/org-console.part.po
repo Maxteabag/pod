@@ -283,6 +283,10 @@ msgid "Soft limits warn. Hard limits stop usage. Zero is a limit."
 msgstr ""
 "Un plafond indicatif avertit. Un plafond bloquant arrête l’utilisation. Zéro est un plafond."
 
+#. Usage and budgets, directory unavailable but usage and caps are still visible
+msgid "Some groups may be missing. Reload to try again."
+msgstr "Certains groupes peuvent manquer. Rechargez la liste pour réessayer."
+
 #. Usage and budgets, spent amount and monthly limit, both in US dollars
 msgid "Spent {0} of {1} USD"
 msgstr "Dépensé : {0} sur {1} USD"
