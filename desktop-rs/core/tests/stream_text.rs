@@ -31,3 +31,13 @@ fn the_reveal_catches_up_within_a_few_frames_and_stops_at_words() {
     assert!((3..=12).contains(&frames), "{frames} frames for {} chars", text.len());
     assert!("héllo wörld".is_char_boundary(next_reveal(0, "héllo wörld")));
 }
+
+#[test]
+fn replacing_the_revealed_prefix_with_unicode_does_not_split_a_character() {
+    let first = next_reveal(0, "Plan B");
+    assert_eq!(first, 4);
+    let replacement = "café_annual_results_2026.pdf";
+    assert!(!replacement.is_char_boundary(first));
+    let next = next_reveal(first, replacement);
+    assert!(next > first && replacement.is_char_boundary(next));
+}
