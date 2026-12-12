@@ -16,10 +16,14 @@ impl Engine {
     // ---- selection and conversations ------------------------------------
 
     pub fn select(&mut self, session: &str) {
+        self.open_session(session, false);
+    }
+
+    pub(crate) fn open_session(&mut self, session: &str, restoring: bool) {
         if session.is_empty() {
             return;
         }
-        if self.select_on_peer(session) {
+        if self.select_on_peer(session, restoring) {
             return;
         }
         self.waiting_for_session_choice = false;
@@ -33,7 +37,9 @@ impl Engine {
         // /select causes a Host focus event with the authoritative read boundary.
         // Also clear local unread immediately so opening a chat always clears
         // stale-epoch or positionless unread badges right away.
-        self.clear_local_unread(session);
+        if !restoring {
+            self.clear_local_unread(session);
+        }
         if changed {
             self.ensure_conversation(session);
             self.changes.push(Change::Selection);
@@ -54,7 +60,11 @@ impl Engine {
         }
         let janitor = self.roster.find(session).is_some_and(|a| a.janitor);
         if !janitor {
-            self.api.post_json(&format!("select:{session}"), "/select", json!({"session": session}), None);
+            if restoring {
+                self.restored_chat(session);
+            } else {
+                self.api.post_json(&format!("select:{session}"), "/select", json!({"session": session}), None);
+            }
         }
         self.open_log(session);
         self.request_recoverable_clips(session);

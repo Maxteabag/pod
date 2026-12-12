@@ -217,6 +217,9 @@ export component Row inherits SelectableRow {
         animate background { duration: root.reduced-motion ? 0ms : Design.feedback; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
     accessible-role: list-item;
+    // i18n: Accessibility description of the unread dot on a chat
+    accessible-description: root.chat.unread ? @tr("Unread") : "";
+    accessible-action-default => { root.clicked(); }
     // "Rachel on workstation" when the row names its Host (as on iOS).
     accessible-label: root.chat.host != ""
         // i18n: chat list, accessibility label of a chat row that shows which Host the agent runs on; {0} is the agent's name, {1} the Host machine's name (e.g. "Rachel on workstation")

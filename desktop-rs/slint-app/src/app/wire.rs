@@ -422,6 +422,9 @@ fn wire_scroll_and_focus(window: &AppWindow) {
                 top,
             };
             let changed = app.reported(&pane, report);
+            if changed && report.reading_the_end() {
+                super::events::check_visible_read();
+            }
             let cancelled = link_hints::active()
                 && link_hints::reported(&window, &pane, offset, &app.active_id());
             if changed || cancelled || !app.artifact_cursor.borrow().is_empty() {

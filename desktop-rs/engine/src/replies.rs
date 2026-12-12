@@ -132,7 +132,8 @@ impl Engine {
             let without_archived = features_have(SNAPSHOT_WITHOUT_ARCHIVED_FEATURE);
             let stall_offered = clarp_core::stall::offered_by(object);
             let availability_offered = clarp_core::availability::offered_by(object);
-            let snapshot_features_changed = without_archived != self.snapshot_without_archived
+            let snapshot_features_changed = (features_have("chat_read_cursor") && !self.has_chat_cursors())
+                || without_archived != self.snapshot_without_archived
                 || (stall_offered && !self.stall_feature_offered)
                 || (availability_offered && !self.availability_feature_offered);
             let enabled_active_only = without_archived && !self.snapshot_without_archived;

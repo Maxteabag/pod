@@ -18,6 +18,8 @@ use crate::{Change, Engine};
 use clarp_core::notify_events::{AlertOrder, ReadTarget};
 use std::collections::HashMap;
 
+mod cursors;
+
 const SETTINGS_TAG: &str = "notification-settings";
 const UNDO_TAG: &str = "notify-undo:";
 /// The Host feature that holds an answer so it can be taken back.
@@ -41,6 +43,7 @@ struct UnreadSource {
 
 #[derive(Default)]
 pub(crate) struct Notifications {
+    cursors: cursors::Book,
     storage_host: String,
     // One high-water mark per Host, chat and process generation.
     boundaries: HashMap<(String, String, String), (u64, u64)>,
@@ -357,6 +360,14 @@ impl Engine {
                 .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(notify_events::FEATURE)));
         let was = (self.notifications.offered, self.notifications.settings.is_some());
         self.notifications.offered = offered;
+        let cursors = offered && info.get("capabilities").and_then(|c| c.get("features"))
+            .and_then(Value::as_array).is_some_and(|f| f.iter().any(|v| v == cursors::FEATURE));
+        self.notifications.cursors.configure(cursors);
+        if let Some(session) = self.notifications.cursors.restored_selection.take()
+            && session == self.selected && !cursors
+        {
+            self.api.post_json(&format!("select:{session}"), "/select", json!({"session": session}), None);
+        }
         self.notifications.undo = info
             .get("capabilities")
             .and_then(|c| c.get("features"))
@@ -385,9 +396,12 @@ impl Engine {
         }
         self.notifications.storage_host = self.server_id.clone();
         self.notifications.boundaries.clear();
+        self.notifications.cursors.clear();
+        self.notifications.recent = Recent::default();
         self.notifications.unread.clear();
         let Some(cache) = self.notification_cache() else { return };
         let saved = cache.load(&self.server_id, "reads");
+        self.notifications.cursors.restore(&saved);
         let boundaries = saved.get("boundaries").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
         for row in boundaries {
             if let Ok((host, session, epoch, position)) = serde_json::from_value(row.clone()) {
@@ -416,6 +430,7 @@ impl Engine {
         let mut snapshot = Object::new();
         snapshot.insert("boundaries".into(), json!(boundaries));
         snapshot.insert("unread".into(), json!(unread));
+        snapshot.insert("chat_cursors".into(), state.cursors.save());
         if let Err(error) = cache.save(&state.storage_host, "reads", &snapshot) {
             eprintln!("Engine: saving notification reads: {error}");
         }
@@ -454,6 +469,10 @@ impl Engine {
             self.undo_answered(decision_id, object);
             return true;
         }
+        if let Some(scope) = tag.strip_prefix(cursors::READ_TAG) {
+            self.visible_read_response(scope, object);
+            return true;
+        }
         if let Some(scope) = tag.strip_prefix("chat-read:") {
             if let Ok((host, session)) = serde_json::from_str::<(String, String)>(scope)
                 && host == self.server_id
@@ -480,6 +499,16 @@ impl Engine {
         if let Some(decision_id) = tag.strip_prefix(UNDO_TAG) {
             eprintln!("Engine: undo of {decision_id} failed: {detail}");
             self.undo_too_late(decision_id);
+            return true;
+        }
+        if let Some(scope) = tag.strip_prefix(cursors::READ_TAG) {
+            // A stale automatic read must never turn into a blanket one.
+            if let Ok((host, session, agent, _)) = serde_json::from_str::<(String, String, String, u64)>(scope)
+                && host == self.server_id
+                && self.roster.find(&session).is_some_and(|row| row.agent_id == agent)
+            {
+                self.request_snapshot();
+            }
             return true;
         }
         if let Some(session) = tag.strip_prefix("chat-read:") {
@@ -541,6 +570,12 @@ impl Engine {
             return;
         }
         let decision = json::string(event, "decision_id");
+        if decision.is_empty() && self.has_chat_cursors() && event.contains_key("chat_cursor") {
+            if !self.valid_chat_cursor(event) {
+                return;
+            }
+            self.merge_chat_cursor(event);
+        }
         let target = if !decision.is_empty() {
             ReadTarget::Decision(decision)
         } else {
@@ -573,6 +608,7 @@ impl Engine {
                 self.mutate_roster(|r| r.clear_unread(session));
             }
         }
+        self.restore_cursor_badge(session);
         self.save_notification_reads();
         self.changes.push(Change::NotificationRead(session.into(), host, target));
     }
@@ -592,8 +628,16 @@ impl Engine {
                 return;
             }
         }
+        let cursor = if incoming.unread == Some(true) && incoming.decision_id.is_empty() {
+            self.merge_chat_cursor(event)
+        } else {
+            None
+        };
+        if cursor == Some(true) {
+            return;
+        }
         let selected = session == self.selected;
-        if !selected && incoming.unread != Some(false) && !session.is_empty() && !self.roster.find(&session).is_some_and(|a| a.quiet) {
+        if cursor.is_none() && !selected && incoming.unread != Some(false) && !session.is_empty() && !self.roster.find(&session).is_some_and(|a| a.quiet) {
             let key = UnreadSource {
                 host: incoming.host.clone(),
                 decision: incoming.decision_id.clone(),

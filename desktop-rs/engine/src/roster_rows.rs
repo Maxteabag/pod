@@ -184,7 +184,12 @@ impl Engine {
             }
         }
         match change {
-            RowChange::Applied => self.row_changed(&session, true),
+            RowChange::Applied => {
+                if object.get("session").and_then(Value::as_str) == Some(session.as_str()) {
+                    self.merge_chat_cursor(object);
+                }
+                self.row_changed(&session, true);
+            }
             // An agent this desktop never heard of, or one put away or taken
             // back: the list and its counts changed.
             RowChange::NotHeld | RowChange::Moved => self.request_snapshot(),

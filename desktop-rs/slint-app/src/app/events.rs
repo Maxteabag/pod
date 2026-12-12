@@ -6,12 +6,50 @@ use std::sync::atomic::Ordering;
 
 use clarp_core::features::FeatureDataRequirement;
 use clarp_engine::Change;
+use slint::ComponentHandle;
 
 use crate::{
     App, AppWindow, PUMP_SCHEDULED, artifacts_view, perf, platform, playback, window,
 };
 
 use super::refresh::change_names;
+
+/// A selected chat in a hidden window, a covered pane or another surface
+/// cannot acknowledge a reply. Keyboard focus alone is insufficient.
+fn visible_chat(app: &App, window: &AppWindow, session: &str) -> bool {
+    platform::desktop::window_focused()
+        && window.global::<crate::ChatLook>().get_window_shown()
+        && window.get_surface() == "chats"
+        && !window.get_switcher_open()
+        && app.overlay.borrow().is_empty()
+        && !window.global::<crate::ArtifactPanelBridge>().get_fullscreen()
+        && !session.is_empty()
+        && app.active_session() == session
+}
+
+/// Recheck after layout. A tall reply may stop following the end when
+/// measured, and the reader can change panes before this callback runs.
+pub(crate) fn check_visible_read() {
+    thread_local! {
+        static PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if PENDING.with(|flag| flag.replace(true)) {
+        return;
+    }
+    slint::Timer::single_shot(std::time::Duration::ZERO, || {
+        PENDING.with(|flag| flag.set(false));
+        with_window(|app, window| {
+            let session = {
+                let engine = app.engine.borrow();
+                let Some(agent) = engine.selected_agent().filter(|r| r.unread) else { return };
+                agent.session.clone()
+            };
+            if visible_chat(app, window, &session) && app.active_report().reading_the_end() {
+                app.engine.borrow_mut().read_visible_chat(&session);
+            }
+        });
+    });
+}
 
 impl App {
     /// Engine changes the voice follows: clips to play, the Host, mute,
@@ -78,7 +116,7 @@ impl App {
                 clarp_core::prefs::flag(engine.settings(), "notifysound"),
             )
         };
-        if !on || (popup.selected && platform::desktop::window_focused()) {
+        if !on || (popup.selected && self.window.upgrade().is_some_and(|w| visible_chat(self, &w, &popup.session))) {
             return;
         }
         let incoming = &popup.notification;
