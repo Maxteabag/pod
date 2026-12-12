@@ -229,3 +229,7 @@ msgstr "Copie temporaire · Session avec un autre agent"
 #. [chat.live] The active reply is a temporary fork. The original turn is still working.
 msgid "Temporary fork · Main with {}"
 msgstr "Copie temporaire · Session avec {}"
+
+#. last source message included in the selected fork
+msgid "Fork point"
+msgstr "Point de bifurcation"

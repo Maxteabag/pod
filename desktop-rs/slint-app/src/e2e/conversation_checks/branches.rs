@@ -61,6 +61,10 @@ pub fn branch_check(out: String) {
                     view().session != "rachel" && view().messages.row_count() == 1,
                     "only the selected prefix is in the fork",
                 );
+                check(
+                    frame("branch-cut:r1").is_some() && frame("branch-cut:r2").is_none(),
+                    "only the chosen source message has a persistent fork marker",
+                );
                 shot(&after, "02-compare");
                 check(
                     press(&format!("branch-jump:{}", app.active_id())),

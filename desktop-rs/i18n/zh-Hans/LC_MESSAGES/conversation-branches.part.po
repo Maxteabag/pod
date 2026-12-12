@@ -229,3 +229,7 @@ msgstr "临时分叉 · 主会话正在与其他智能体协作"
 #. [chat.live] The active reply is a temporary fork. The original turn is still working.
 msgid "Temporary fork · Main with {}"
 msgstr "临时分叉 · 主会话正在与 {} 协作"
+
+#. last source message included in the selected fork
+msgid "Fork point"
+msgstr "分叉点"

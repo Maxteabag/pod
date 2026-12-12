@@ -229,3 +229,7 @@ msgstr "अस्थायी फ़ोर्क · मुख्य सेशन
 #. [chat.live] The active reply is a temporary fork. The original turn is still working.
 msgid "Temporary fork · Main with {}"
 msgstr "अस्थायी फ़ोर्क · मुख्य सेशन {} के साथ"
+
+#. last source message included in the selected fork
+msgid "Fork point"
+msgstr "फ़ोर्क बिंदु"

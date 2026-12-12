@@ -63,7 +63,12 @@ impl App {
                     // i18n: branch link to an independent chat
                     clarp_core::tr!("Fork → {}", name)
                 };
-                links.push(crate::ChatChoice { label: label.into(), value: relative.session.as_str().into(), current: parent });
+                let cut = relative.branch_from.as_ref()
+                    .filter(|origin| !parent && agent.is_some_and(|a| origin.refers_to(a)))
+                    .map_or("", |origin| origin.message_id.as_str());
+                links.push(crate::BranchLink {
+                    label: label.into(), value: relative.session.as_str().into(), cut: cut.into(),
+                });
             }
         }
         crate::model_sync::sync_nested_model_rc(&mut view.branch_links, links);

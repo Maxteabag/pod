@@ -18,6 +18,7 @@ export component TranscriptRow inherits HorizontalLayout {
     in property <string> pane-id;
     in property <string> backend;
     in property <bool> branches-offered;
+    in property <bool> branch-cut;
     callback fork-from(string);
     // The chat's width, and its visible band (cards and images report
     // where they are against it).
@@ -101,6 +102,20 @@ export component TranscriptRow inherits HorizontalLayout {
         border-radius: !(root.marked || self.user-bubble) ? 0px
             : Look.keyboard-focus ? Look.radius / 3
             : self.user-bubble ? 16px : 8px;
+        // The selected branch's cut stays visible independently of search
+        // highlighting. Its marker fits in the existing transcript gutter.
+        if root.branch-cut && !root.measuring: Rectangle {
+            x: bubble.user-bubble ? parent.width + 3px : -7px;
+            y: 1px;
+            width: 4px;
+            height: Math.max(1px, parent.height - 2px);
+            background: Palette.accent;
+            border-radius: 2px;
+            accessible-role: image;
+            accessible-id: "branch-cut:" + root.message.id;
+            // i18n: chat, the last source message included in the selected fork
+            accessible-label: @tr("Fork point");
+        }
         max-width: root.message.author == "user" ? Math.min(root.lane, root.list-width * Look.bubble-share) : root.lane;
         // A right-click on a finished turn's reply opens or folds its work
         // (Conversation view, #702), as a long press does on the phone.

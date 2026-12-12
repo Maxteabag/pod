@@ -229,3 +229,7 @@ msgstr "Midlertidig gren · Hovedøkten med en annen agent"
 #. [chat.live] The active reply is a temporary fork. The original turn is still working.
 msgid "Temporary fork · Main with {}"
 msgstr "Midlertidig gren · Hovedøkten med {}"
+
+#. last source message included in the selected fork
+msgid "Fork point"
+msgstr "Forgreningspunkt"
