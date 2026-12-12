@@ -283,14 +283,19 @@ impl Source {
                 if format == Format::Flat {
                     row = pages::represented(row, "flat-v1");
                 }
-                if named.is_some() {
-                    reports::with_page(&mut row, page.unwrap_or_default());
-                }
-                #[derive(Serialize)]
-                struct Envelope {
-                    artifact: Value,
-                }
-                let body = serde_json::to_vec(&Envelope { artifact: row }).ok()?;
+                let content = page.unwrap_or_default();
+                let body = if named.is_some() && content.len() >= MIN_TEXT {
+                    encode_page(row, content)?
+                } else {
+                    if named.is_some() {
+                        reports::with_page(&mut row, content);
+                    }
+                    #[derive(Serialize)]
+                    struct Envelope {
+                        artifact: Value,
+                    }
+                    serde_json::to_vec(&Envelope { artifact: row }).ok()?
+                };
                 (Bytes::from(body.into_boxed_slice()), None)
             }
         };
@@ -300,6 +305,59 @@ impl Source {
             policy,
         })
     }
+}
+
+/// Serialize a named page in its normal field order without allocating
+/// page-sized Strings for both content fields. The payload and top-level
+/// body are identical, so the second occurrence reuses the escaped bytes.
+fn encode_page(mut row: Value, page: &str) -> Option<Vec<u8>> {
+    reports::with_page(&mut row, "");
+    let fields = row.as_object()?;
+    let copies = if row.get("payload").is_some_and(Value::is_object) {
+        2
+    } else {
+        1
+    };
+    let mut bytes = Vec::with_capacity(page.len() * copies + 1024);
+    bytes.extend_from_slice(br#"{"artifact":"#);
+    write_fields(&mut bytes, fields, page, &mut None, true)?;
+    bytes.push(b'}');
+    Some(bytes)
+}
+
+fn write_fields(
+    out: &mut Vec<u8>,
+    fields: &Map<String, Value>,
+    page: &str,
+    quoted: &mut Option<std::ops::Range<usize>>,
+    root: bool,
+) -> Option<()> {
+    out.push(b'{');
+    for (i, (name, value)) in fields.iter().enumerate() {
+        if i > 0 {
+            out.push(b',');
+        }
+        serde_json::to_writer(&mut *out, name).ok()?;
+        out.push(b':');
+        if name == "content" {
+            if let Some(range) = quoted {
+                out.extend_from_within(range.clone());
+            } else {
+                let start = out.len();
+                serde_json::to_writer(&mut *out, page).ok()?;
+                *quoted = Some(start..out.len());
+            }
+        } else if root
+            && name == "payload"
+            && let Some(nested) = value.as_object()
+        {
+            write_fields(out, nested, page, quoted, false)?;
+        } else {
+            serde_json::to_writer(&mut *out, value).ok()?;
+        }
+    }
+    out.push(b'}');
+    Some(())
 }
 
 fn encoding_error() -> ApiError {
@@ -329,6 +387,25 @@ mod tests {
             body: Bytes::from(vec![0; n]),
             policy: None,
             digest: None,
+        }
+    }
+
+    #[test]
+    fn named_page_encoding_preserves_field_order_types_and_all_escapes() {
+        let controls = (0_u8..=31).map(char::from).collect::<String>();
+        let body = format!("{controls} 🎵 雪 \"\\ </script> \n").repeat(650);
+        assert!(body.len() >= MIN_TEXT);
+        for mut row in [
+            json!({}),
+            json!({"content":false,"payload":{"content":null,"note":1.23}}),
+            json!({"payload":{"nested":{"content":"inner"},"payload":{"content":"raw"}},"content":true}),
+            json!({"extra\"field": ["\\","\t",null], "payload":["content", true]}),
+            json!({"payload":null,"other":{"content":1}}),
+        ] {
+            let encoded = encode_page(row.clone(), &body).unwrap();
+            reports::with_page(&mut row, &body);
+            let expected = serde_json::to_vec(&json!({"artifact":row})).unwrap();
+            assert_eq!(encoded, expected);
         }
     }
 
