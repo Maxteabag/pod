@@ -217,3 +217,15 @@ msgstr "Følg med på stopp og kvoter"
 #. live worker count includes its busy helpers, with unread chats counted separately
 msgid "Working {0} · Helpers {1} · Unread {2}"
 msgstr "I arbeid {0} · Hjelpere {1} · Ulest {2}"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main working"
+msgstr "Midlertidig gren · Hovedøkten jobber"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main with another agent"
+msgstr "Midlertidig gren · Hovedøkten med en annen agent"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main with {}"
+msgstr "Midlertidig gren · Hovedøkten med {}"

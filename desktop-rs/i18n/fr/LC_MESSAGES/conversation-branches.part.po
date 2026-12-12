@@ -217,3 +217,15 @@ msgstr "Surveiller les blocages et les quotas"
 #. live worker count includes its busy helpers, with unread chats counted separately
 msgid "Working {0} · Helpers {1} · Unread {2}"
 msgstr "Actifs {0} · Assistants {1} · Non lus {2}"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main working"
+msgstr "Copie temporaire · Session principale active"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main with another agent"
+msgstr "Copie temporaire · Session avec un autre agent"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main with {}"
+msgstr "Copie temporaire · Session avec {}"

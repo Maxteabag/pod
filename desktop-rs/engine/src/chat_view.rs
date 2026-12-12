@@ -154,7 +154,7 @@ impl Engine {
     }
 
     /// The agent's own turn beside a conversation fork's, as one quiet
-    /// line ("Also working · Running a command"), when both gates allow it
+    /// line ("Temporary fork · Main working · Running a command"), when both gates allow it
     /// and that turn runs; None otherwise.
     pub fn chat_main_turn_line(&self, session: &str) -> Option<String> {
         on_peer!(self.peer_ref(session), |engine, local| engine.chat_main_turn_line(local));
