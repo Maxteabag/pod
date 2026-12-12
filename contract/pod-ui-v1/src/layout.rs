@@ -41,7 +41,14 @@ pub(super) fn normalize(spec: &mut Value) -> Check {
         for block in nodes.as_array_mut().ok_or("expected blocks")? {
             let obj = block.as_object_mut().ok_or("expected block")?;
             let alias = match obj.get("type").and_then(Value::as_str) {
-                Some("table") => Some(("items", "rows")),
+                Some("table") => {
+                    // Both viewers get the same defaults even if their
+                    // older dashboard-only implementations differ.
+                    for flag in ["sortable", "filterable"] {
+                        obj.entry(flag).or_insert(Value::Bool(true));
+                    }
+                    Some(("items", "rows"))
+                }
                 Some("list" | "rows" | "timeline") => Some(("rows", "items")),
                 Some("tabs" | "split" | "columns") => {
                     if let Some(items) = obj.get_mut("items").and_then(Value::as_array_mut) {
