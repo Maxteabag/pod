@@ -468,7 +468,23 @@ pub fn inject_bridge_script(html: &str, token: &str) -> String {
 }})();
 </script>"#
     );
-    if let Some(pos) = html.to_ascii_lowercase().find("<head>") {
+    // A dashboard can carry megabytes of inline data after the header.
+    // Find the first exact head tag without copying or lowercasing the body.
+    let bytes = html.as_bytes();
+    let mut position = None;
+    for (n, (at, _)) in html.match_indices('<').enumerate() {
+        if bytes[at..].get(..6).is_some_and(|s| s.eq_ignore_ascii_case(b"<head>")) {
+            position = Some(at);
+            break;
+        }
+        // A fragment may contain thousands of tags without a header.
+        // Keep the bulk search for those and for unusually late headers.
+        if n == 7 {
+            position = html[at..].to_ascii_lowercase().find("<head>").map(|i| at + i);
+            break;
+        }
+    }
+    if let Some(pos) = position {
         let mut out = String::with_capacity(html.len() + script.len());
         out.push_str(&html[..pos + 6]);
         out.push_str(&script);
