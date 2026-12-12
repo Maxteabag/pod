@@ -356,7 +356,7 @@ pub fn tool_words(name: &str) -> String {
 }
 
 /// The agent's own turn beside a fork's (`main_turn`), while it runs:
-/// "Also working with Bella · Running a command" (iOS
+/// "Temporary fork · Main with Bella · Running a command" (iOS
 /// `secondaryLine`): who it works with (`name`, when the turn is between
 /// agents; else "another agent") and the kind of its step, never its
 /// text. None when it is not running.
@@ -367,13 +367,13 @@ pub fn main_turn_line(main: &Object, name: &str) -> Option<String> {
     }
     let mut line = if text(main, "audience") != "agents" {
         // i18n: Running box, second line: the agent's own turn also runs while a fork answers
-        tr!("Also working")
+        tr!("Temporary fork · Main working")
     } else if name.trim().is_empty() {
         // i18n: Running box, second line: the agent's own turn also runs, with an unnamed agent
-        tr!("Also working with another agent")
+        tr!("Temporary fork · Main with another agent")
     } else {
         // i18n: Running box, second line: the agent's own turn also runs; {} is the other agent's name
-        tr!("Also working with {}", name.trim())
+        tr!("Temporary fork · Main with {}", name.trim())
     };
     let activity = main.get("activity").and_then(Value::as_object);
     let state = activity.map(|a| text(a, "state")).unwrap_or_default();

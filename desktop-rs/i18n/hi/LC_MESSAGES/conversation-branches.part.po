@@ -217,3 +217,15 @@ msgstr "रुकावट और कोटा देखें"
 #. live worker count includes its busy helpers, with unread chats counted separately
 msgid "Working {0} · Helpers {1} · Unread {2}"
 msgstr "काम पर {0} · सहायक {1} · अपठित {2}"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main working"
+msgstr "अस्थायी फ़ोर्क · मुख्य सेशन सक्रिय"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main with another agent"
+msgstr "अस्थायी फ़ोर्क · मुख्य सेशन दूसरे एजेंट के साथ"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main with {}"
+msgstr "अस्थायी फ़ोर्क · मुख्य सेशन {} के साथ"

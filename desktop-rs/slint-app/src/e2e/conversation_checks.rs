@@ -271,7 +271,7 @@ pub fn conversation_view_check(out: String) {
             if boxed.live.title != "Running cargo build…" || elapsed < Duration::from_millis(400) {
                 return false;
             }
-            check(boxed.live.secondary == "Also working with another agent · Reading files", &format!("the agent's own turn is a quiet line in the box: {:?}", boxed.live.secondary));
+            check(boxed.live.secondary == "Temporary fork · Main with another agent · Reading files", &format!("the agent's own turn is a quiet line in the box: {:?}", boxed.live.secondary));
             check(boxed.live.expandable && !boxed.live.expanded, "the box opens in place");
             let ids = ids();
             check(!ids.iter().any(|i| i == "live:it-1" || i == "live:it-0"), &format!("the turn's tool and its words in between are not drawn: {ids:?}"));
