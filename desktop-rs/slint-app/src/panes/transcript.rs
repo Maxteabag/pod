@@ -341,7 +341,17 @@ impl App {
         // fold, their tools as its rows.
         let (live, history, projection, reasons, errors) = {
             let engine = self.engine.borrow();
-            let rows = engine.conversation(&pane.session).map_or(&[][..], |c| c.rows());
+            let log = engine.conversation(&pane.session);
+            if let Some(agent) = engine.roster().find(&pane.session) {
+                pane.presented_agent.clone_from(&agent.agent_id);
+            } else {
+                pane.presented_agent.clear();
+            }
+            let conversation = log.map_or("", |c| c.conversation_id());
+            if pane.presented_conversation != conversation {
+                conversation.clone_into(&mut pane.presented_conversation);
+            }
+            let rows = log.map_or(&[][..], |c| c.rows());
             // Failed turns the Host explains (`turn_error_explained`): one
             // card each, repeats as one, the live failure until its notice lands.
             let live_error = engine.live_view(&pane.session).and_then(|v| v.turn()).and_then(|turn| {

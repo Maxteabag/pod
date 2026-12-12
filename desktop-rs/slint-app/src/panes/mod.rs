@@ -140,6 +140,10 @@ pub(crate) struct StashedChat {
 pub struct PaneState {
     pub id: String,
     pub session: String,
+    // A roster can already name the replacement while this pane still
+    // contains rows for the original agent.
+    presented_agent: String,
+    presented_conversation: String,
     pub messages: Rc<VecModel<MessageRow>>,
     shown: Vec<Shown>,
     /// Built rows reused while their source is unchanged.
@@ -217,6 +221,8 @@ impl PaneState {
         Self {
             id: id.to_owned(),
             session: String::new(),
+            presented_agent: String::new(),
+            presented_conversation: String::new(),
             view: PaneView {
                 id: id.into(),
                 messages: ModelRc::from(messages.clone()),

@@ -185,6 +185,29 @@ impl App {
         self.active_index().map(|i| self.pane_state.borrow()[i].session.clone()).unwrap_or_default()
     }
 
+    /// Only a pane displaying this roster owner's transcript may read
+    /// for it or suppress a foreground popup. Scroll position is separate.
+    pub(crate) fn displays_chat(&self, session: &str) -> bool {
+        let Some(i) = self.active_index() else {
+            return false;
+        };
+        let panes = self.pane_state.borrow();
+        let pane = &panes[i];
+        if !pane.view.shown || pane.session != session {
+            return false;
+        }
+        let engine = self.engine.borrow();
+        engine
+            .roster()
+            .find(session)
+            .or_else(|| engine.archived().find(session))
+            .is_some_and(|agent| {
+                agent.agent_id == pane.presented_agent
+                    && (agent.conversation_id.is_empty()
+                        || agent.conversation_id == pane.presented_conversation)
+            })
+    }
+
     pub fn active_id(&self) -> SharedString {
         self.engine.borrow().panes().active_pane_id().into()
     }
