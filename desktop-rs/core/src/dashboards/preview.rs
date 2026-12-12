@@ -10,18 +10,23 @@ fn starts(text: &str, prefix: &str) -> bool {
         .is_some_and(|bytes| bytes.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
-// Most pages put the closing tag immediately after an inline data block.
-// A dense run of nonmatching tags is cheaper to scan in bulk.
+// Only a tag beginning with "</" can close a hidden section. Scan for
+// that literal once, never lowercase the remainder for each section.
 fn closing_tag(text: &str, tag: &str) -> Option<usize> {
-    for (n, (at, _)) in text.match_indices('<').enumerate() {
-        if starts(&text[at..], tag) {
+    let bytes = text.as_bytes();
+    for (i, (at, _)) in text.match_indices('<').enumerate() {
+        if bytes.get(at + 1) == Some(&b'/') && starts(&text[at..], tag) {
             return Some(at + tag.len());
         }
-        if n == 7 {
-            return text[at..]
-                .to_ascii_lowercase()
-                .find(tag)
-                .map(|i| at + i + tag.len());
+        if i == 7 {
+            // Shift operators and unclosed opening tags can make '<' dense.
+            // The slash can only follow the opening delimiter, so neither
+            // search needs to allocate or inspect beyond the closing tag.
+            return text[at..].match_indices('/').find_map(|(relative, _)| {
+                let candidate = (at + relative).checked_sub(1)?;
+                (bytes[candidate] == b'<' && starts(&text[candidate..], tag))
+                    .then_some(candidate + tag.len())
+            });
         }
     }
     None
@@ -120,6 +125,13 @@ pub fn html_text_preview(html: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_script_markers_skip_a_long_suffix_only_once() {
+        let prefix = "<script>/* <<<<<<<< */</ScRiPt>".repeat(1000);
+        let html = format!("{prefix}<h1>Visible</h1><style>{}</style>", "x".repeat(1 << 20));
+        assert_eq!(html_text_preview(&html, 600), "Visible");
+    }
 
     #[test]
     fn respects_utf8_boundaries_and_whitespace_at_the_cut() {
