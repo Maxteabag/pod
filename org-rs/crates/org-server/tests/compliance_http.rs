@@ -162,8 +162,11 @@ async fn reject_unknown_rules_and_serialize_concurrent_profile_updates() {
     ] {
         org.write("frameworks", body, &p, 400).await;
     }
+    org.write("frameworks", json!([["gdpr"]]), &p, 422).await;
     for rules in [
         Value::Null,
+        json!([]),
+        json!({"attestations":[["id","label"]]}),
         json!({"log_retention_days":180}),
         json!({"require_ai_marking":"true"}),
         json!({"require_atomic_budget":null}),
