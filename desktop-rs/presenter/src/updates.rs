@@ -129,7 +129,7 @@ pub fn updates_listed(values: &[Value]) -> impl Iterator<Item = &Object> {
 pub fn extract_markdown_links(markdown: &str) -> Vec<String> {
     // Small reports need no hash table. Once promoted, keep the set for
     // membership only and retain first-seen order in the vector.
-    const SMALL: usize = 8;
+    const SMALL: usize = 32;
     let mut found = Vec::new();
     let mut first = [""; SMALL];
     let mut seen = None;
