@@ -426,6 +426,7 @@ impl Waiting {
                         }
                         Dispatch::First(job) => job,
                         Dispatch::Due(_)
+                        | Dispatch::Expiring(_)
                         | Dispatch::AndroidReady(_)
                         | Dispatch::AndroidDue { .. } => continue,
                     };

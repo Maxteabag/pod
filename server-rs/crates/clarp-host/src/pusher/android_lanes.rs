@@ -128,8 +128,8 @@ pub(super) fn targets(works: &Works) -> Vec<Ticket> {
         .collect()
 }
 
-/// Route Android jobs before any blocking Apple I/O. All jobs for one
-/// Android conversation still share one FIFO, including durable claims.
+/// Route chat jobs before any blocking Apple I/O. Only a time-sensitive
+/// question with an expiry can bypass its normal delivery queue.
 pub(super) fn route(
     works: Arc<Works>,
     incoming: mpsc::Receiver<Dispatch>,
@@ -140,6 +140,23 @@ pub(super) fn route(
     let mut reads = Reads::default();
     for dispatch in incoming {
         match dispatch {
+            Dispatch::Expiring(key) => {
+                let sender = works.clone();
+                let timers = timers.clone();
+                // Retain the key while waiting for a worker. The claim
+                // rechecks the revision, read, expiry and privacy rules.
+                works.runtime.spawn_blocking(move || {
+                    let Some(Dispatch::Again(job, ticket)) = reminders::claim(&sender, key) else {
+                        return;
+                    };
+                    let recipient = if ticket.android() {
+                        Targets::Android(std::slice::from_ref(&ticket), &timers)
+                    } else {
+                        Targets::Apple(&timers, Some(&ticket))
+                    };
+                    deliver(&sender, &job, recipient);
+                });
+            }
             Dispatch::AndroidDue { key, agent_id } => {
                 let directory = works.fleet.directory();
                 if let Some(member) = directory.by_id(&agent_id) {

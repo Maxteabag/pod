@@ -297,6 +297,8 @@ def transport_handoff(binary, root, owner, relay):
             card = host.request("/decisions", {"session": urgent, "question": "Choose?", "blocks_progress": True,
                                 "title": "Prompt", "urgency": "time_sensitive", "priority_reason": "Synthetic test",
                                 "expires_at": expires}, expected=(201,))["artifact"]["decision"]["decision_id"]
+            ordinary = host.request("/decisions", {"session": urgent, "question": "Later?", "title": "Control",
+                                    "expires_at": expires}, expected=(201,))["artifact"]["decision"]["decision_id"]
             # Keep the Apple request unanswered through the question's
             # entire lifetime, even if the Android response is immediate.
             with fcm.calls.condition:
@@ -306,8 +308,12 @@ def transport_handoff(binary, root, owner, relay):
             alerts = [data for _, target, data, status in before if target == token and status == 200]
             urgent_count = sum(data.get("decision_id") == card for data in alerts)
             reply_count = sum(data.get("notification_id") == notice["notification_id"] for data in alerts)
+            apple_count = sum(item["payload"].get("decision_id") == card and item["pushType"] == "alert"
+                              for _, item in relay.accepted.events)
+            ordinary_count = sum(data.get("decision_id") == ordinary for data in alerts)
             emit("provider-independence", while_apple_blocked=True, android_priority=urgent_count,
-                 android_replies=reply_count, lifetime_ms=5000)
+                 android_replies=reply_count, apple_priority=apple_count, android_normal=ordinary_count,
+                 lifetime_ms=5000)
         finally:
             held.set()
         relay.accepted_for(apple, "notification_id", notice["notification_id"])
@@ -344,9 +350,12 @@ def transport_handoff(binary, root, owner, relay):
         emit("lane-rotation", new_address=sum(t == fresh for t, _ in actions),
              wrong_pairing=sum(t != fresh for t, _ in actions), order=[kind for _, kind in actions])
         check(actions, [(fresh, "read"), (fresh, "user-notification")], "only the rotated Android pairing")
-        check((urgent_count, reply_count), (1, 1), "Apple must not block Android")
-        require(not any(r[2]["payload"].get("decision_id") == card and r[2]["pushType"] == "alert"
-                        for r in relay.requests.events), "expired card pushed after release")
+        check((urgent_count, reply_count, ordinary_count), (1, 1, 1), "Apple must not block Android")
+        check(apple_count, 1, "expiring question stalled behind an ordinary Apple response")
+        check(sum(r[2]["payload"].get("decision_id") == card and r[2]["pushType"] == "alert"
+                  for r in relay.requests.events), 1, "expired card pushed again after release")
+        require(not any(r[2]["payload"].get("decision_id") == ordinary and r[2]["pushType"] == "alert"
+                        for r in relay.requests.events), "expired ordinary card pushed after release")
         relay.check_unique()
 
 
