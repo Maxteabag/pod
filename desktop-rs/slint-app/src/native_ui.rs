@@ -465,6 +465,19 @@ pub fn wire(window: &AppWindow) {
     bridge.on_link(|url| link(&url));
     bridge.on_refresh(|| command(NativeCommand::Refresh));
     bridge.on_share(|| command(NativeCommand::Share));
+    bridge.on_cancel_naming(|| {
+        let (Some(app), Some(window)) = (crate::app(), crate::window()) else {
+            return;
+        };
+        let engine = app.engine.borrow();
+        let Some(artifact) = engine.native_canvas().and_then(|c| c.artifact.as_ref()) else {
+            return;
+        };
+        let ui = window.global::<NativeBridge>();
+        ui.set_type_name(artifact.title.chars().take(120).collect::<String>().into());
+        ui.set_type_id(suggested_id(&artifact.title).into());
+        ui.set_saving(false);
+    });
     bridge.on_save(|| {
         let Some(window) = crate::window() else {
             return;

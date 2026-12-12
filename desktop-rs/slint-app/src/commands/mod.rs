@@ -440,7 +440,7 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
             return true;
         }
         if canvas && chord == "Escape" && native.get_saving() {
-            native.set_saving(false);
+            native.invoke_cancel_naming();
             window.invoke_focus_artifact_panel();
             return true;
         }

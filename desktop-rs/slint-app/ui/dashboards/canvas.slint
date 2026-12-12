@@ -23,18 +23,36 @@ export component NativeCanvas inherits VerticalLayout {
             enabled: !NativeBridge.busy && !NativeBridge.loading;
             clicked => { NativeBridge.refresh(); }
         }
-        NativeButton {
-            text: NativeBridge.saving ? @tr("Cancel") : @tr("Save as Type");
-            enabled: !NativeBridge.busy && NativeBridge.revision != "";
-            clicked => { NativeBridge.saving = !NativeBridge.saving; }
+        if !NativeBridge.saving && NativeBridge.saved == "" && NativeBridge.shareable == "": NativeButton {
+            text: @tr("Save as Type");
+            primary: true;
+            accessible-description: NativeBridge.type-name + " · " + NativeBridge.type-id;
+            enabled: !NativeBridge.busy && !NativeBridge.loading && NativeBridge.revision != "";
+            clicked => { NativeBridge.save(); }
         }
-        if NativeBridge.shareable != "": NativeButton {
+        NativeButton {
+            text: NativeBridge.saving ? @tr("Cancel") :
+                NativeBridge.saved != "" || NativeBridge.shareable != "" ? @tr("Save copy…") : @tr("Name…");
+            accessible-description: @tr("Choose a type ID and display name");
+            enabled: !NativeBridge.busy && NativeBridge.revision != "";
+            clicked => {
+                if (NativeBridge.saving) { NativeBridge.cancel-naming(); }
+                else { NativeBridge.saving = true; }
+            }
+        }
+        if !NativeBridge.saving && NativeBridge.shareable != "": NativeButton {
             text: @tr("Share with Org");
             accessible-description: NativeBridge.shareable;
             enabled: !NativeBridge.busy;
             clicked => { NativeBridge.share(); }
         }
         if root.width > 500px: Rectangle { horizontal-stretch: 1; }
+    }
+    if !NativeBridge.saving && NativeBridge.shareable != "": Text {
+        text: @tr("Sharing includes the template text in {}. Live data and commands stay here.", NativeBridge.shareable);
+        font-size: 11.5 * Look.unit;
+        color: Palette.muted;
+        wrap: word-wrap;
     }
     if NativeBridge.recipient != "": VerticalLayout {
         spacing: 6px;
@@ -91,7 +109,7 @@ export component NativeCanvas inherits VerticalLayout {
         NativeButton {
             text: @tr("Save type");
             primary: true;
-            enabled: !NativeBridge.busy && NativeBridge.type-id != "" && NativeBridge.type-name != "";
+            enabled: !NativeBridge.busy && !NativeBridge.loading && NativeBridge.type-id != "" && NativeBridge.type-name != "";
             clicked => { NativeBridge.save(); }
         }
     }
