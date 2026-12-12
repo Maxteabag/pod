@@ -224,7 +224,8 @@ impl Event<'_> {
             }
             if !incurred
                 && (accounts.iter().any(|a| a.rejects(self.usd))
-                    || super::reservation::held(conn, self.user_id, now)?)
+                    // A future-dated receipt cannot expire an outstanding call.
+                    || super::reservation::held(conn, self.user_id, org_core::now_ms())?)
             {
                 self.audit(conn, source, "denied", true, &accounts)?;
                 return Ok(Outcome::Denied);

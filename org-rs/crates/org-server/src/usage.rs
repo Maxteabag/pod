@@ -112,6 +112,17 @@ impl Gateway {
     }
 }
 
+/// The newest committed receipt is a durable lower bound on accounting
+/// time. Read it through the usage_window index in the same snapshot as
+/// admission or settlement. A wall-clock correction must not reopen last
+/// month's budget or make the latest charges disappear from a summary.
+fn receipt_time(conn: &Connection, wall: i64) -> Result<i64, ApiError> {
+    let last: Option<i64> = conn
+        .prepare_cached("SELECT MAX(ts_ms) FROM usage_ledger")?
+        .query_row([], |row| row.get(0))?;
+    Ok(last.map_or(wall, |at| at.max(wall)))
+}
+
 fn transaction<T>(
     state: &AppState,
     behavior: TransactionBehavior,
@@ -119,7 +130,7 @@ fn transaction<T>(
 ) -> Result<T, ApiError> {
     state.db.with_conn(|conn| {
         let tx = Transaction::new_unchecked(conn, behavior)?;
-        let result = operation(&tx, now_ms())?;
+        let result = operation(&tx, receipt_time(&tx, now_ms())?)?;
         tx.commit()?;
         Ok(result)
     })
@@ -226,11 +237,16 @@ pub(crate) fn check_live_budget(
     transaction(state, TransactionBehavior::Deferred, |conn, now| {
         ledger::permitted(conn, user_id)?;
         Remote::Voice.check(conn, user_id)?;
-        check_budget(conn, user_id, now)
+        check_budget_at(conn, user_id, now)
     })
 }
 
-pub(crate) fn check_budget(conn: &Connection, user_id: &str, now: i64) -> Result<(), ApiError> {
+// The HTTP gateway holds its own transaction across authentication and admission.
+pub(crate) fn check_budget(conn: &Connection, user_id: &str) -> Result<(), ApiError> {
+    check_budget_at(conn, user_id, receipt_time(conn, now_ms())?)
+}
+
+fn check_budget_at(conn: &Connection, user_id: &str, now: i64) -> Result<(), ApiError> {
     let month = budgets::month(conn, now)?;
     if budgets::accounts(conn, user_id, &month)?
         .iter()
