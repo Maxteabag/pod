@@ -11,7 +11,7 @@ import { HostDownBridge, HostDownListRow } from "host_down.slint";
 import { Chip } from "kit/chips.slint";
 import { RailItem } from "navrail.slint";
 
-import { ChatRow, RowChoice, RowMenu, ScopeBar, ListSwitch, Row } from "sidebar/row.slint";
+import { ChatRow, RowChoice, RowMenu, ScopePill, ListSwitch, Row } from "sidebar/row.slint";
 import { SidebarFooterStrip, WorkspacePopover } from "sidebar/workspace_menu.slint";
 
 export { ChatRow, RowChoice, RowMenu }
@@ -324,10 +324,10 @@ export component Sidebar inherits Surface {
                 opacity: !Look.keyboard-focus || root.explorer-active ? 1 : 0.45;
                 min-width: 0px;
                 search := Field {
-                    width: parent.width;
-                    height: parent.height;
                     input-id: "sidebar-search";
                     accessible-label: self.placeholder-text;
+                    width: parent.width;
+                    height: parent.height;
                     search-icon: true;
                     clearable: true;
                     placeholder-text: root.compact
@@ -412,7 +412,7 @@ export component Sidebar inherits Surface {
                     // i18n: chat list, filter pill above the chats: shows the chats whose agent is busy right now
                     ScopePill { icon: @image-url("icons/work.svg"); label: @tr("Working"); count: root.triage-working; on: root.scope == "working"; accessible-id: "scope-working"; clicked => { root.choose-scope("working"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats waiting for the user's answer or attention
-                    ScopePill { icon: @image-url("icons/rail-updates.svg"); label: root.width < Grid.u124 ? @tr("Needs") : @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; clicked => { root.choose-scope("needs-you"); } }
+                    ScopePill { icon: @image-url("icons/rail-updates.svg"); label: root.width < Grid.u124 ? @tr("Needs") : @tr("Needs you"); full-label: @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; clicked => { root.choose-scope("needs-you"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats the user put off until later
                     ScopePill { icon: @image-url("icons/clock.svg"); label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; clicked => { root.choose-scope("snoozed"); } }
                 }

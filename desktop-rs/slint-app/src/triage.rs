@@ -27,6 +27,47 @@ fn stored(engine: &Engine) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
+fn host_for<'a>(engine: &'a Engine, session: &'a str) -> &'a str {
+    clarp_core::all_hosts::split(session).map_or_else(|| engine.server_id(), |(host, _)| host)
+}
+
+/// Older desktop settings recorded just a session name. A newly saved
+/// filter must not follow the same name to another Host or agent.
+fn same_chat(engine: &Engine, session: &str, entry: &Value) -> bool {
+    entry
+        .get("host")
+        .is_none_or(|id| id.as_str() == Some(host_for(engine, session)))
+        && entry.get("agent_id").is_none_or(|id| {
+            engine
+                .roster()
+                .find(session)
+                .is_some_and(|row| id.as_str() == Some(row.agent_id.as_str()))
+        })
+}
+
+fn local_snooze(
+    engine: &Engine,
+    map: &Map<String, Value>,
+    session: &str,
+    preview: &str,
+    now: i64,
+) -> Option<Snooze> {
+    let entry = map.get(session)?;
+    if !same_chat(engine, session, entry) {
+        return None;
+    }
+    let value = snooze_entry(map, session, preview, now)?;
+    if value.until == 0
+        && let Some(previous) = entry.get("latest").and_then(Value::as_u64)
+        && engine
+            .latest_chat_position(session)
+            .is_some_and(|latest| latest > previous)
+    {
+        return None;
+    }
+    Some(value)
+}
+
 pub fn snooze_for_message(engine: &Engine, session: &str, last_message: &str) -> Option<Snooze> {
     let map = engine.settings().get(SETTING)?.as_object()?;
     local_snooze(engine, map, session, last_message, now_ms())
