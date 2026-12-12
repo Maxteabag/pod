@@ -32,6 +32,8 @@ pub struct NativeCanvas {
     types: String,
     write: String,
     again: bool,
+    /// A Host event borrowed the canvas's detail read to update the library.
+    event_pending: bool,
     reconnecting: bool,
 }
 
@@ -170,7 +172,14 @@ impl Engine {
 
     fn close_local_canvas(&mut self) {
         if let Some(canvas) = self.native_canvas.take() {
-            self.check_interrupted_discard(&canvas.id);
+            if canvas.event_pending && !canvas.reconnecting && canvas.scope == self.native_scope() {
+                // A reply addressed to this canvas is now obsolete. Read
+                // the item on its owning connection, even if another Host
+                // has the same ID or the row is only in Publications.
+                self.fetch_local_artifact(&canvas.id);
+            } else {
+                self.check_interrupted_discard(&canvas.id);
+            }
         }
     }
 
@@ -238,6 +247,7 @@ impl Engine {
             read: String::new(),
             write: String::new(),
             again: false,
+            event_pending: false,
             reconnecting: false,
         });
         owner.read_native();
@@ -348,6 +358,9 @@ impl Engine {
             .is_some_and(|c| id.is_empty() || c.id == id)
         {
             return false;
+        }
+        if let Some(c) = &mut self.native_canvas {
+            c.event_pending = true;
         }
         self.read_native();
         !id.is_empty()
@@ -472,6 +485,9 @@ impl Engine {
                     Some(a) => {
                         c.artifact = Some(a);
                         c.read_error.clear();
+                        if reading && !reload {
+                            c.event_pending = false;
+                        }
                         patch = row.cloned();
                     }
                     None => c.read_error = tr!("Invalid native artifact"),

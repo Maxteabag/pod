@@ -842,9 +842,12 @@ impl Engine {
     }
 
     /// An event and its trailing read belong to the connection that received it.
-    fn fetch_local_artifact(&mut self, artifact_id: &str) {
+    pub(crate) fn fetch_local_artifact(&mut self, artifact_id: &str) {
         let checking_discard = self.updates.discards.get(artifact_id).is_some_and(|d| d.tag.is_none());
-        if artifact_id.is_empty() || (!checking_discard && !self.needs_artifacts_and_attention_feed()) {
+        if artifact_id.is_empty()
+            || (!checking_discard && !self.needs_artifacts_and_attention_feed()
+                && !self.holds_publication_artifact(artifact_id))
+        {
             return;
         }
         // A summary list's big form: its next list says what changed.

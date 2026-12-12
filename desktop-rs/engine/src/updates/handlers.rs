@@ -200,6 +200,11 @@ impl Engine {
             self.updates.put_artifact_status(artifact_id.to_owned(), (tr!("Not deleted: {}", detail), StatusTone::Danger));
             self.updates.error = detail.to_owned();
             self.changes.push(Change::Updates);
+            if status == 409 {
+                // Refresh the timestamp before the next confirmation.
+                // The original confirmation never retries the write.
+                self.fetch_local_artifact(artifact_id);
+            }
         } else if let Some(rest) = tag.strip_prefix("form-submit:") {
             let artifact = rest.split('|').next().unwrap_or_default();
             // i18n: card status: the form's answers were not sent; {} is the reason

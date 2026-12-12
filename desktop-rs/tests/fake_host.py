@@ -2077,8 +2077,8 @@ class Handler(BaseHTTPRequestHandler):
                 if artifact_summary["corrupt"].get(artifact_id, 0) > 0:
                     artifact_summary["corrupt"][artifact_id] -= 1
                     item["content"] = item.get("content", "") + "<!-- altered -->"
-            if item.get("type") == "native_ui" and query.get("representation") == "flat-v1":
-                hold_native_reply("item", url.path)
+            if item.get("type") == "native_ui":
+                hold_native_reply("item" if query.get("representation") == "flat-v1" else "detail", url.path)
             return self.reply(200, {"artifact": item})
         if url.path.startswith("/artifacts/") and url.path.endswith("/events"):
             artifact_id = url.path.split("/")[2]
@@ -3023,6 +3023,8 @@ class Handler(BaseHTTPRequestHandler):
                 native_ui["org_connected"] = body.get("org_connected", True)
                 found = next(a for a in artifacts if a["artifact_id"] == "native-health")
                 found.update(native_item(found["session"], body["revision"]))
+                if "title" in body:
+                    found["title"] = body["title"]
                 if "type_id" in body:
                     found["type_id"] = found["payload"]["type_id"] = body["type_id"]
                 found["updated_at"] += 1
