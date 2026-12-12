@@ -675,6 +675,7 @@ export component ArtifactSidePanel inherits Rectangle {
                 }
                 Rectangle {
                     vertical-stretch: 1;
+                    accessible-id: root.active-body && report-body.visible && ArtifactPanelBridge.reader-active ? "reader-viewport" : "";
                     if ArtifactPanelBridge.blocks.length == 0 && report-container.visible: Text {
                         x: 16px;
                         y: 16px;
@@ -685,10 +686,18 @@ export component ArtifactSidePanel inherits Rectangle {
                     }
                     report-body := ListView {
                         property <int> jump: ArtifactPanelBridge.reader-jump;
+                        // Request the selected marker's position once, after
+                        // ListView has mounted and placed the requested block.
+                        // Subsequent manual scrolling must not pin the reader.
+                        property <int> requested;
+                        property <int> mounted;
+                        property <int> probe;
+                        changed mounted => { self.probe = self.mounted; }
                         changed jump => {
                             if (root.active-body && self.visible && ArtifactPanelBridge.reader-target >= 0) {
                                 root.pin-ticks = 0;
                                 self.ensure-row-visible(ArtifactPanelBridge.reader-target, ScrollBehavior.instant);
+                                self.requested = self.jump;
                             }
                         }
                         visible: report-container.visible && !ArtifactPanelBridge.webview-active;
@@ -701,6 +710,24 @@ export component ArtifactSidePanel inherits Rectangle {
                             padding-bottom: 6px;
                             Block {
                                 block: block;
+                                reader-line: block-index == ArtifactPanelBridge.reader-target ? ArtifactPanelBridge.reader-line : -1;
+                                reader-lines: ArtifactPanelBridge.reader-lines;
+                                reader-request: report-body.requested;
+                                reader-probe: report-body.probe;
+                                reader-mounted(line) => {
+                                    if (root.active-body && report-body.visible && line >= 0 && line == self.reader-line && report-body.requested == report-body.jump) {
+                                        report-body.mounted = report-body.jump;
+                                    }
+                                }
+                                reader-placed(line, top, h) => {
+                                    if (root.active-body && report-body.visible && line >= 0 && line == self.reader-line && report-body.probe == report-body.jump && h > 0px) {
+                                        let y = top - report-body.absolute-position.y;
+                                        if (y < 0px || y + h > report-body.visible-height) {
+                                            let room = Math.max(0px, report-body.visible-height - h);
+                                            root.scroll-report(y - room / 2);
+                                        }
+                                    }
+                                }
                                 body-size: ChatText.body * ArtifactPanelBridge.zoom;
                                 body-color: block-index == ArtifactPanelBridge.reader-target ? Palette.accent : Palette.text;
                                 viewer: false;

@@ -96,8 +96,34 @@ export component CopyIcon inherits Rectangle {
     }
 }
 
+// Instantiated only on the selected report line. A virtual list can create
+// this item during layout, before it has positioned the containing block.
+component ReaderMark inherits Rectangle {
+    in property <int> request;
+    in property <int> probe;
+    callback mounted();
+    callback placed(length, length);
+    init => { root.mounted(); }
+    changed request => { root.mounted(); }
+    changed probe => {
+        if (root.request == root.probe) {
+            root.placed(root.absolute-position.y, root.height);
+        }
+    }
+    x: 2px;
+    width: 3px;
+    background: Palette.accent;
+    accessible-role: text;
+}
+
 export component Block inherits VerticalLayout {
     in property <MessageBlock> block;
+    in property <int> reader-line: -1;
+    in property <int> reader-lines;
+    in property <int> reader-request;
+    in property <int> reader-probe;
+    callback reader-mounted(int);
+    callback reader-placed(int, length, length);
     // The chat's visible band (an image block in the chat reports where it
     // is, like a card, so J/K reach it).
     in property <length> view-top;
@@ -345,6 +371,15 @@ export component Block inherits VerticalLayout {
             selection-foreground-color: Palette.selected-text;
             accessible-id: "code-input";
         }
+        if root.reader-line >= 0: ReaderMark {
+            height: code-text.height / Math.max(1, root.reader-lines);
+            y: code-text.y + root.reader-line * self.height;
+            accessible-id: "reader-code:" + root.reader-line;
+            request: root.reader-request;
+            probe: root.reader-probe;
+            mounted => { root.reader-mounted(root.reader-line); }
+            placed(top, h) => { root.reader-placed(root.reader-line, top, h); }
+        }
         for mark in root.block.code-marks: Rectangle {
             x: code-text.x + prefix.preferred-width - sentinel.preferred-width;
             y: code-text.y + (mark.line-index + 1) * matched.preferred-height - 2px;
@@ -503,7 +538,7 @@ export component Block inherits VerticalLayout {
                         x: 0px;
                         y: 0px;
                         width: table-view.width;
-                        for table-row in root.block.rows: HorizontalLayout {
+                        for table-row[row-index] in root.block.rows: HorizontalLayout {
                             spacing: 0px;
                             alignment: start;
                             for cell[column] in table-row.cells: cell-box := Rectangle {
@@ -518,6 +553,15 @@ export component Block inherits VerticalLayout {
                                 accessible-role: text;
                                 accessible-id: !root.measuring && table-row.header ? "table-head:" + column : "";
                                 background: table-row.header ? Palette.raised : column == 0 && table-box.wide ? Palette.window : transparent;
+                                if column == 0 && root.reader-line == row-index: ReaderMark {
+                                    y: 0px;
+                                    height: cell-box.height;
+                                    accessible-id: "reader-table:" + row-index;
+                                    request: root.reader-request;
+                                    probe: root.reader-probe;
+                                    mounted => { root.reader-mounted(row-index); }
+                                    placed(top, h) => { root.reader-placed(row-index, top, h); }
+                                }
                                 if cell-box.size > 0px: VerticalLayout {
                                     padding: 6px;
                                     StyledText {
