@@ -234,6 +234,7 @@ pub(super) fn push_ended(app: &App, member: &crate::fleet::Member, decision_id: 
     app.pusher.read(crate::pusher::Read {
         order: Default::default(),
         session: member.record.session.clone(),
+        agent_id: member.record.agent_id.clone(),
         decision_id: decision_id.to_string(),
         ..Default::default()
     });

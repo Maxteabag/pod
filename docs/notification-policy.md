@@ -468,8 +468,11 @@ answered, dismissed or withdrawn, every phone gets:
  "server_instance_id": "host-1", "decision_id": "d1"}
 ```
 
-`decision_id` only for a request. APNs: push type `background`, priority 5,
-collapse id `read-<session>` for a chat read and `read-decision-<decision_id>` for a request's end. FCM: the same as string data, priority NORMAL.
+Only a request carries `decision_id`. APNs uses a background push at
+priority 5. A collapse ID hashes the Host instance, immutable agent, session
+and optional decision ID. Repeated clears of the same target can replace
+each other without replacing a clear for a different Host or decision.
+FCM carries string data with normal priority.
 
 For a chat read, compare `(read_through_ms, read_through_seq)` with the displayed
 notification's `(event_at_ms, event_seq)` as integer pairs in lexicographic order.

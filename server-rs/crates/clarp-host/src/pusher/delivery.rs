@@ -469,7 +469,9 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         }
         let collapse_id = match job {
             Job::BadgeWake => clarp_push::BADGE_SYNC_COLLAPSE_ID.into(),
-            Job::Read(read) => push::read_collapse_id(&read.session, &read.decision_id),
+            Job::Read(read) => push::read_collapse_id(
+                &works.server_id, &read.agent_id, &read.session, &read.decision_id,
+            ),
             _ => push::collapse_id(&payload),
         };
         let meta = clarp_push::frame_meta(background, collapse_id);
