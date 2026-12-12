@@ -48,6 +48,9 @@ export global ChatMenu {
     // Managed Host mode & loaded skills/MCP count for this chat's Host.
     in property <bool> managed-host;
     in property <int> skills-count;
+    callback fork-from(string, string);
+    callback follow-branch(string, string, bool);
+    callback toggle-detail(string);
     callback opened(string);
     callback pick(string, string);
     // Opens the chat's agent's artifacts (its profile's Artifacts).
@@ -91,6 +94,13 @@ export component ChatMenuItem inherits Rectangle {
 // pane to act (focus its composer or transcript, jump to the latest) when
 // they change.
 export struct PaneView {
+    branches-offered: bool,
+    fork-pending: bool,
+    branch-detached: bool,
+    branch-links: [ChatChoice],
+    view-switch: bool,
+    view-name: string,
+    replies-only: bool,
     id: string,
     session: string,
     name: string,

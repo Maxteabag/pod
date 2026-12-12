@@ -36,6 +36,7 @@ impl Engine {
             return;
         }
         self.reset_transient_state();
+        self.branches = Default::default();
         self.updates.clear_transient_caches();
         self.reset_narrator();
         self.reset_outage();

@@ -32,6 +32,7 @@ pub struct Agent {
     pub last_message_preview: Option<Object>,
     pub last_completed_message: String,
     pub conversation_id: String,
+    pub branch_from: Option<crate::branches::Source>,
     pub voice_id: String,
     // Helper hierarchy; an older Host sends none of these, which leaves every
     // agent a top-level peer exactly as before.
@@ -143,6 +144,7 @@ impl Default for Agent {
             last_message_preview: None,
             last_completed_message: String::new(),
             conversation_id: String::new(),
+            branch_from: None,
             voice_id: String::new(),
             parent_agent_id: String::new(),
             role: "agent".into(),
@@ -223,6 +225,7 @@ impl Agent {
             last_message_preview: object.get("last_message_preview").and_then(Value::as_object).cloned(),
             last_completed_message: crate::decision_receipt::preview_line(str_ref("last_completed_message")),
             conversation_id: s("conversation_id"),
+            branch_from: crate::branches::Source::decode(object),
             voice_id: s("voice_id"),
             parent_agent_id: s("parent_agent_id"),
             role: if role.is_empty() { "agent".into() } else { role },
@@ -296,6 +299,9 @@ impl Agent {
     /// keeps its value. The session is the row's key and never changes; a
     /// field this desktop does not read is passed over.
     pub fn patch(&mut self, fields: &Object) {
+        if fields.contains_key("branch_from") || fields.get("conversation_id").is_some_and(|v| v != &self.conversation_id) {
+            self.branch_from = crate::branches::Source::decode(fields);
+        }
         if fields.get("model").is_some_and(|v| v != &self.model)
             || fields.get("backend").is_some_and(|v| v != &self.backend)
         {

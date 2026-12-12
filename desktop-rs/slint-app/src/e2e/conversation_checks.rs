@@ -706,3 +706,49 @@ pub fn audience_flip_check(out: String) {
     ];
     run_stages(stages);
 }
+
+/// Headless desktop with a fixture Host. Exercise the actual accessible
+/// message control and the split, then jump back to the stored source row.
+pub fn branch_check(out: String) {
+    let (before, after, fleet) = (out.clone(),out.clone(),out);
+    let stages: Vec<Stage> = vec![
+        ("chat before branches", Box::new(move |app, _, elapsed| {
+            if !has("r1") || !has("r2") || elapsed < Duration::from_millis(300) { return false }
+            check(frame("msg-fork:r1").is_none(), "older Host hides the branch action");
+            shot(&before,"01-older-host");
+            check(control("/__control/chat-view",&json!({"on":true,"branches":true})).is_ok(),"enable branches in the fixture");
+            app.engine.borrow_mut().reconnect();
+            true
+        })),
+        ("message action",Box::new(|app,_,elapsed| {
+            if !app.engine.borrow().branches_offered(SESSION) || frame("msg-fork:r1").is_none() || elapsed < Duration::from_millis(300) {return false}
+            check(press("msg-fork:r1"),"Fork from here on the first message");
+            true
+        })),
+        ("compare",Box::new(move |app,_,elapsed| {
+            if app.engine.borrow().panes().pane_count()!=2 || view().branch_links.row_count()!=1 || elapsed<Duration::from_millis(500) {return false}
+            let requests=posts("/agents/rachel/branch");
+            check(requests.len()==1 && requests[0]["body"]["message_id"]=="r1","exactly one branch at r1");
+            check(posts("/send").is_empty(),"no task sent");
+            check(view().session!="rachel" && view().messages.row_count()==1,"only the selected prefix is in the fork");
+            shot(&after,"02-compare");
+            check(press(&format!("branch-jump:{}",app.active_id())),"jump back to source");
+            true
+        })),
+        ("jump",Box::new(|app,_,elapsed| {
+            if view().session!=SESSION || elapsed<Duration::from_millis(300) {return false}
+            check(app.marked_row()=="r1","cut is marked in source");
+            check(press(&format!("chat-detail:{}",app.active_id())),"toggle detail on this chat");
+            check(control("/__control/agent",&json!({"session":"mike","set":{"role":"helper","parent_agent_id":"a1","helper_state":"running","busy":true,"latest_state":"working","backend_quota":{"state":"near"}}})).is_ok(),"helper has low quota");
+            true
+        })),
+        ("fleet",Box::new(move |app, window, elapsed| {
+            if !app.engine.borrow().chat_view_conversation(SESSION) || window.get_brief_watch()!=1 || elapsed<Duration::from_millis(400) {return false}
+            check(press("front-desk-watch"),"inspect folded workers");
+            check(window.get_chats().iter().any(|a|a.session=="mike" && !a.watch.is_empty()),"watch reveals the helper itself");
+            shot(&fleet,"03-watch");
+            true
+        })),
+    ];
+    run_stages(stages);
+}

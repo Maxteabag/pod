@@ -63,6 +63,7 @@ impl Engine {
         // What the panes show, told to the Host once per pump (#905).
         self.sync_viewport();
         self.pump_peers();
+        self.settle_branches();
         self.watch_hosts();
         let changes = std::mem::take(&mut self.changes);
         dedup_changes(changes)

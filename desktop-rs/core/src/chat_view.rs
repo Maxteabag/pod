@@ -41,9 +41,9 @@ pub const CLEAN_KEY: &str = "conversation/cleanChat";
 
 pub const TITLE: &str = "Chat view";
 pub const CLEAN_TITLE: &str = TITLE;
-pub const SESSION_DETAIL: &str = "One backend session with full tool activity & agent messages (never forks).";
-pub const CONVERSATION_DETAIL: &str = "Clean replies & progress; hides tool clutter and forks busy agents to reply immediately.";
-pub const SETTING_DETAIL: &str = "Choose Session (full tool activity) or Conversation (clean replies & forks).";
+pub const SESSION_DETAIL: &str = "Session shows tool activity and agent messages in this chat.";
+pub const CONVERSATION_DETAIL: &str = "Conversation shows replies and progress. Expand a reply to see the work.";
+pub const SETTING_DETAIL: &str = "Choose how much of the same chat to show. Switching views keeps the agent and history.";
 pub const CLEAN_DETAIL: &str = SETTING_DETAIL;
 pub const SHOW_WORK: &str = "Show work";
 pub const HIDE_WORK: &str = "Hide work";
@@ -109,17 +109,17 @@ pub fn clean_title() -> String {
 
 pub fn session_detail() -> String {
     // i18n: Settings > Chats > Chat view, 1-line description of Session mode
-    tr!("One backend session with full tool activity & agent messages (never forks).")
+    tr!("Session shows tool activity and agent messages in this chat.")
 }
 
 pub fn conversation_detail() -> String {
     // i18n: Settings > Chats > Chat view, 1-line description of Conversation mode
-    tr!("Clean replies & progress; hides tool clutter and forks busy agents to reply immediately.")
+    tr!("Conversation shows replies and progress. Expand a reply to see the work.")
 }
 
 pub fn clean_detail() -> String {
     // i18n: Settings > Chats > Chat view, 1-line summary in Ctrl+K search
-    tr!("Choose Session (full tool activity) or Conversation (clean replies & forks).")
+    tr!("Choose how much of the same chat to show. Switching views keeps the agent and history.")
 }
 
 /// The quiet line after a write the Host refused.

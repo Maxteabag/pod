@@ -1835,6 +1835,8 @@ class Handler(BaseHTTPRequestHandler):
                 features.append("helper_conversation")
             if chat_view["on"]:
                 features.append("chat_view")
+            if chat_view.get("branches"):
+                features.append("conversation_branches")
             if chat_view["fork"]:
                 features.append("conversation_fork")
             if roster_rows["fields"]:
@@ -2638,10 +2640,35 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/__control/chat-view":
             # Test control: the chat_view and conversation_fork features (read
             # from /server-info on connecting), and whether writes are refused.
-            for key in ("on", "fork", "refuse", "grows", "helper"):
+            for key in ("on", "fork", "refuse", "grows", "helper", "branches", "delay_branch"):
                 if key in body:
                     chat_view[key] = bool(body[key])
             return self.reply(200, {"ok": True})
+        if chat_view.get("branches") and url.path.startswith("/agents/") and url.path.endswith("/branch"):
+            record({"method": "POST", "path": url.path, "body": body})
+            if chat_view.get("delay_branch"):
+                time.sleep(0.45)
+            if chat_view["refuse"]:
+                return self.reply(409, {"error": "source_changed"})
+            with state_lock:
+                session = url.path.split("/")[2]
+                parent = next((a for a in agents if a["session"] == session), None)
+                if not parent or any(parent[key] != body.get(key) for key in ("agent_id", "conversation_id")):
+                    return self.reply(409, {"error": "source_changed"})
+                messages = turns[session]
+                cut = next((i for i, m in enumerate(messages) if m["id"] == body.get("message_id")), None)
+                if cut is None:
+                    return self.reply(409, {"error": "message_unavailable"})
+                child = f"fork-{len(agents)}"
+                source = {key: body[key] for key in ("agent_id", "conversation_id", "message_id")}
+                rows = [dict(m, id=f"{child}-{i}") for i, m in enumerate(messages[:cut + 1])]
+                row = {"agent_id": child + "-id", "session": child, "persona": "Atlas · Fork", "role": "agent",
+                       "backend": parent["backend"], "latest_state": "idle", "alive": True, "last_activity": 3000,
+                       "conversation_id": "c-" + child, "head_revision": rows[-1]["revision"], "branch_from": source}
+                agents.append(row)
+                turns[child] = rows
+            broadcast({"type": "agent-roster", "session": child, "kind": "forked"})
+            return self.reply(200, row)
         if url.path == "/agent-chat-view":
             record({"method": "POST", "path": url.path, "body": body})
             session, value = body.get("session", ""), body.get("chat_view")

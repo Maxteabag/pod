@@ -159,6 +159,44 @@ pub fn artifacts(app: &std::rc::Rc<App>, window: &AppWindow) {
 
 pub fn wire(window: &AppWindow) {
     let menu = window.global::<ChatMenu>();
+    menu.on_fork_from(|pane, id| {
+        if let Some(app) = crate::app() {
+            let session = app.session_of(&pane);
+            let mut engine = app.engine.borrow_mut();
+            if !engine.branch_pending(&session) {
+                engine.with_panes(|tree| tree.focus_pane(&pane));
+                if !engine.branch_from(&session, &id) {
+                    // i18n: fork on a pending, offline or unavailable message
+                    engine.report_error(&tr!("Wait for a saved message in this chat before forking."));
+                }
+            }
+            drop(engine);
+            crate::pump_now(&app);
+        }
+    });
+    menu.on_follow_branch(|pane, target, compare| {
+        if let Some(app) = crate::app() {
+            let session = app.session_of(&pane);
+            let mut engine = app.engine.borrow_mut();
+            let cut = engine.roster().find(&session).and_then(|a| a.branch_from.as_ref())
+                .filter(|s| engine.roster().find(&target).is_some_and(|a| s.refers_to(a)))
+                .map(|s| s.message_id.clone());
+            engine.with_panes(|tree| tree.focus_pane(&pane));
+            let followed = engine.follow_branch(&session, &target, compare);
+            drop(engine);
+            crate::pump_now(&app);
+            if followed && let Some(id) = cut {
+                crate::search_view::reveal(&app, &target, &id);
+            }
+        }
+    });
+    menu.on_toggle_detail(|pane| {
+        if let Some(app) = crate::app() {
+            let session = app.session_of(&pane);
+            app.engine.borrow_mut().toggle_chat_view(&session);
+            crate::pump_now(&app);
+        }
+    });
     menu.on_opened(|pane| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open(&app, &window, &pane);

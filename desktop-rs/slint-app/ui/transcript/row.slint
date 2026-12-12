@@ -3,6 +3,7 @@ import { DisplayCellCard } from "../cells.slint";
 import { ArtifactCard, ArtifactBridge } from "../artifacts.slint";
 import { KeyHint } from "../kit/chips.slint";
 import { AgentAvatar } from "../avatar.slint";
+import { TipButton } from "../composer.slint";
 import { MessageRow, MessageBlock, ToolRow, LiveRow, ReceiptRow, PromptRow, ErrorCard, CitationChip } from "models.slint";
 import { Block, BlockBridge } from "blocks.slint";
 import { BackendIcons, ToolCard, DecisionReceipt, PlanPreflightControls, LiveItem, PromptLine, TurnErrorCard } from "cards.slint";
@@ -16,6 +17,8 @@ export component TranscriptRow inherits HorizontalLayout {
     in property <MessageRow> message;
     in property <string> pane-id;
     in property <string> backend;
+    in property <bool> branches-offered;
+    callback fork-from(string);
     // The chat's width, and its visible band (cards and images report
     // where they are against it).
     in property <length> list-width;
@@ -460,6 +463,22 @@ export component TranscriptRow inherits HorizontalLayout {
                     }
                 }
             }
+        }
+        // A fixed overlay keeps measurement identical before and after the
+        // capability arrives. The source cursor belongs to this rendered row.
+        if root.branches-offered && root.message.forkable && !root.measuring: TipButton {
+            x: root.message.author == "user" ? -54px * ChatText.scale : root.message.stamp != "" ? 44px * ChatText.scale : 0px;
+            y: Math.max(0px, parent.height - self.height);
+            width: 23px * ChatText.scale;
+            height: 21px * ChatText.scale;
+            icon-size: 14px * ChatText.scale;
+            icon: @image-url("../icons/branch.svg");
+            // i18n: start an independent chat through this message
+            label: @tr("Fork from here");
+            accessible-id: "msg-fork:" + root.message.id;
+            tip: self.label;
+            tip-start: root.message.author != "user";
+            clicked => { root.fork-from(root.message.id); }
         }
         // Hover-only floating action pill for assistant messages (rendered on top in z-order;
         // zero permanent icon clutter and zero wasted vertical gap between messages;
