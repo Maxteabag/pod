@@ -6,7 +6,7 @@
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode};
 
 use nix::fcntl::{FcntlArg, FdFlag, fcntl};
 
@@ -29,7 +29,7 @@ impl Gate {
         let (response, inherited) = io::pipe()?;
         let fd = inherited.as_raw_fd();
         fcntl(fd, FcntlArg::F_SETFD(FdFlag::empty()))?;
-        let mut command = Command::new("/proc/self/exe");
+        let mut command = super::tool_child::shim_command();
         command
             .arg(MODE)
             .arg(fd.to_string())
@@ -117,11 +117,8 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
     if io::stdin().read_exact(&mut go).is_err() || go != [1] {
         return ExitCode::FAILURE;
     }
-    let mut tool = Command::new(program);
+    let mut tool = super::assigned_tool(&program, mode == "file");
     tool.args(args);
-    if mode == "file" {
-        tool.stdin(Stdio::null());
-    }
     let error = tool.exec();
     let _ = status.write_all(&error.raw_os_error().unwrap_or(1).to_ne_bytes());
     ExitCode::FAILURE
