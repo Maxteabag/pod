@@ -438,6 +438,9 @@ pub(super) fn apply_setting(app: &App, window: &AppWindow, action: &str) {
 pub fn open_overlay(app: &App, window: &AppWindow, name: &str) {
     app.auto_connection_page.set(false);
     let previous = std::mem::replace(&mut *app.overlay.borrow_mut(), name.to_owned());
+    if previous == crate::publications_view::OVERLAY && name != previous {
+        crate::playback::release_idle();
+    }
     if previous == "connection" && !window.get_repair_target().is_empty() {
         app.engine.borrow_mut().cancel_peer_repair(&window.get_repair_target());
     }
@@ -455,6 +458,9 @@ pub fn open_overlay(app: &App, window: &AppWindow, name: &str) {
 pub fn close_overlay(app: &App, window: &AppWindow) {
     let closed = std::mem::take(&mut *app.overlay.borrow_mut());
     window.set_overlay("".into());
+    if closed == crate::publications_view::OVERLAY {
+        crate::playback::release_idle();
+    }
     crate::stories_view::on_overlay_closed(&closed);
     crate::artifact_panel::on_overlay_closed(window, &closed);
     crate::artifact_panel::sync_webview(app, window);

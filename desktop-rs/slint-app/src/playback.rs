@@ -21,7 +21,7 @@ use crate::{AppWindow, PlaybackBridge};
 mod checkpoints;
 mod controls;
 mod client;
-pub use client::prepare;
+pub use client::{prepare, release_idle};
 mod waveform;
 mod floating;
 pub use floating::{check_route, restore_if_same};
@@ -146,6 +146,7 @@ pub fn endpoint_changed() {
 }
 
 pub fn shutdown() {
+    release_idle();
     close();
     checkpoints::drain();
 }
