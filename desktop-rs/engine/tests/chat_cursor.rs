@@ -207,6 +207,42 @@ fn a_cursor_supersedes_old_badges_and_mute_hides_without_reading() {
     assert!(host.requests("POST", "/chat-read").is_empty());
 }
 
+#[test]
+fn a_downgrade_returns_to_legacy_reads_on_the_same_host() {
+    let host = Host::start_with("cursor-downgrade", &["--chat-read-cursor"]);
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.engine.select("mike");
+    deliver(&mut d, &host, &[alert(3, 2, "r3")]);
+    assert!(unread(&d));
+    host.control("/__control/chat-read-feature", json!({"enabled":false}));
+    d.changes.clear();
+    d.engine.reconnect();
+    d.until_within(
+        "renegotiated feature",
+        Duration::from_secs(15),
+        |e, changes| {
+            e.connected()
+                && e.connection_state() == "live"
+                && changes
+                    .iter()
+                    .any(|change| matches!(change, Change::ServerInfo))
+        },
+    );
+    assert!(!unread(&d));
+    let mut old = alert(4, 3, "delta");
+    old.as_object_mut().unwrap().remove("chat_cursor");
+    deliver(&mut d, &host, &[old]);
+    assert!(unread(&d));
+    d.engine.select("rachel");
+    d.until("plain selection on older Host", |_| {
+        host.requests("POST", "/select")
+            .iter()
+            .any(|r| r["body"] == json!({"session":"rachel"}))
+    });
+    assert!(!unread(&d));
+}
+
 /// Driven by server-rs/tools/tests/unread_push_loopback.py inside its
 /// disposable container. No address, account or token from the environment.
 #[test]
