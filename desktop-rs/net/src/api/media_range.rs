@@ -28,6 +28,10 @@ pub struct MediaRange {
     pub bytes: Vec<u8>,
     /// The whole file's length, when the Host said it.
     pub total: Option<u64>,
+    /// Reuse is forbidden when the origin explicitly requires a fresh read.
+    pub cacheable: bool,
+    /// Only a strongly validated immutable asset may spill to a temporary file.
+    pub immutable: Option<(String, std::time::Instant)>,
 }
 
 impl ApiClient {
@@ -100,7 +104,7 @@ async fn read_part(mut response: reqwest::Response, start: u64, last: u64) -> Re
     if status == StatusCode::RANGE_NOT_SATISFIABLE {
         let total = text.and_then(unsatisfied_total).filter(|&n| n <= start)
             .ok_or("The Host did not confirm the end of the media")?;
-        return Ok(MediaRange { start, bytes: Vec::new(), total: Some(total) });
+        return Ok(MediaRange { start, bytes: Vec::new(), total: Some(total), cacheable: false, immutable: None });
     }
     let (skip, want, total) = if status == StatusCode::PARTIAL_CONTENT {
         let (first, end, total) = text.and_then(span_of).ok_or("The Host's part has no usable Content-Range")?;
@@ -140,7 +144,46 @@ async fn read_part(mut response: reqwest::Response, start: u64, last: u64) -> Re
         // unused reservation before a replay can retain it in the LRU.
         bytes.shrink_to_fit();
     }
-    Ok(MediaRange { start, bytes, total })
+    let (cacheable, immutable) = cache_policy(status, response.headers());
+    Ok(MediaRange { start, bytes, total, cacheable, immutable })
+}
+
+fn cache_policy(
+    status: StatusCode,
+    headers: &reqwest::header::HeaderMap,
+) -> (bool, Option<(String, std::time::Instant)>) {
+    use reqwest::header::{AGE, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG};
+    let mut immutable = false;
+    let mut lifetime = None;
+    for field in headers.get_all(CACHE_CONTROL) {
+        let Ok(value) = field.to_str() else { return (false, None) };
+        for directive in value.split(',').map(str::trim) {
+            let (name, arg) = directive.split_once('=').map_or((directive, ""), |(name, arg)| (name.trim(), arg.trim()));
+            if name.eq_ignore_ascii_case("no-store") || name.eq_ignore_ascii_case("no-cache") {
+                return (false, None);
+            }
+            if directive.eq_ignore_ascii_case("immutable") { immutable = true; }
+            if name.eq_ignore_ascii_case("max-age") {
+                let Some(seconds) = decimal(arg) else { return (false, None) };
+                if lifetime.replace(seconds).is_some() { return (false, None); }
+            }
+        }
+    }
+    let age = match headers.get(AGE) {
+        Some(value) => value.to_str().ok().and_then(decimal).unwrap_or(u64::MAX),
+        None => 0,
+    };
+    if lifetime.is_some_and(|n| n <= age) { return (false, None); }
+    let tag = headers.get(ETAG).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let kind = headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !immutable || status != StatusCode::PARTIAL_CONTENT || headers.contains_key(CONTENT_ENCODING)
+        || !(kind.starts_with("video/") || kind.starts_with("audio/"))
+        || headers.get_all(ETAG).iter().count() != 1
+        || tag.len() != 66 || !tag.starts_with('"') || !tag.ends_with('"')
+        || !tag.as_bytes()[1..65].iter().all(u8::is_ascii_hexdigit)
+    { return (true, None); }
+    let until = lifetime.and_then(|n| std::time::Instant::now().checked_add(Duration::from_secs(n-age)));
+    (true, until.map(|until| (tag.to_owned(), until)))
 }
 
 /// Drop the prefix, keep at most `keep` bytes and never drain a whole
@@ -387,5 +430,35 @@ mod tests {
         assert_eq!(api.media_range("/ok", 0, 4).await.unwrap().bytes, b"0123");
         assert!(api.media_range("/broken", 0, 4).await.is_err());
         assert!(api.media_range("/extra", 0, 4).await.is_err());
+    }
+}
+
+#[cfg(test)]
+mod retention {
+    use super::*;
+    use reqwest::header::{AGE, CACHE_CONTROL, CONTENT_TYPE, ETAG, HeaderMap, HeaderValue};
+
+    #[test]
+    fn only_fresh_immutable_audio_or_video_ranges_are_disk_candidates() {
+        let mut h = HeaderMap::new();
+        let status = StatusCode::PARTIAL_CONTENT;
+        h.insert(CONTENT_TYPE, HeaderValue::from_static("video/mp4"));
+        h.insert(ETAG, HeaderValue::from_str(&format!("\"{}\"", "af".repeat(32))).unwrap());
+        h.insert(CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable"));
+        assert!(cache_policy(status, &h).1.is_some());
+        assert!(cache_policy(StatusCode::OK, &h).1.is_none());
+        for denied in ["no-store", "no-cache", "NO-CACHE=\"fields\"", "max-age=0"] {
+            let mut disallowed = h.clone();
+            disallowed.append(CACHE_CONTROL, HeaderValue::from_static(denied));
+            assert_eq!(cache_policy(status, &disallowed), (false, None));
+        }
+        h.insert(AGE, HeaderValue::from_static("31536000"));
+        assert_eq!(cache_policy(status, &h), (false, None));
+        h.remove(AGE);
+        h.insert(CONTENT_TYPE, HeaderValue::from_static("application/pdf"));
+        assert!(cache_policy(status, &h).1.is_none());
+        h.insert(CONTENT_TYPE, HeaderValue::from_static("audio/mp4"));
+        h.insert(ETAG, HeaderValue::from_static("W/\"clip\""));
+        assert!(cache_policy(status, &h).1.is_none());
     }
 }

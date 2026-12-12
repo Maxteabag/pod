@@ -69,6 +69,7 @@ impl Source {
     pub(super) fn fail(&self) {
         if !self.failed.swap(true, Ordering::AcqRel) {
             self.closing.stop();
+            super::backing::remove(&self.scope);
             slab_cache().lock().expect("slabs").remove(&self.scope);
         }
     }
@@ -85,7 +86,12 @@ impl Source {
     }
 
     async fn fetch(&self, cancel: &Interrupt, start: u64, length: u64) -> Result<MediaRange, String> {
-        let read = self.api.media_range_at(self.scope.generation, &self.path, start, length);
+        let read = async {
+            if let Some(hit) = super::backing::read(&self.scope, start, length).await {
+                return Ok(hit);
+            }
+            self.api.media_range_at(self.scope.generation, &self.path, start, length).await
+        };
         self.interruptible(cancel, read).await
     }
 }
@@ -184,11 +190,24 @@ impl Stream {
                 None
             };
             let head = Arc::new(part.bytes);
+            if let (Some(total), Some(tag)) = (self.total, &part.immutable) {
+                super::backing::store(&self.source.runtime, &self.source.scope, total, tag, first, head.clone(), tail.clone());
+            } else {
+                super::backing::remove(&self.source.scope);
+            }
             let mut cache = slab_cache().lock().expect("slabs");
             self.check_active()?;
-            cache.insert(&self.source.scope, first, head.clone(), self.total);
-            if let Some(tail) = &tail {
-                cache.insert(&self.source.scope, first + 1, tail.clone(), self.total);
+            if !cache.validate(&self.source.scope, part.immutable.as_ref()) {
+                return Err("The Host's media changed during playback".into());
+            }
+            if part.cacheable {
+                cache.insert(&self.source.scope, first, head.clone(), self.total);
+                if let Some(tail) = &tail {
+                    cache.insert(&self.source.scope, first + 1, tail.clone(), self.total);
+                }
+                cache.record_expiry(&self.source.scope, part.immutable);
+            } else {
+                cache.remove(&self.source.scope);
             }
             self.buffer = if first == slab { head } else { tail.ok_or("Missing media slab")? };
         }
