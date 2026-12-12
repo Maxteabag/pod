@@ -13,6 +13,52 @@ pub enum Failure {
 
 type Result<T> = std::result::Result<T, Failure>;
 
+#[derive(Clone, Copy)]
+pub enum Revocation {
+    Disable,
+    Offboard,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct RevocationReceipt {
+    /// Older servers do not report the state of Host shutdown.
+    pub pending_stops: Option<u64>,
+}
+
+impl RevocationReceipt {
+    fn parse(id: &str, action: Revocation, response: &Value) -> Result<Self> {
+        let ok = response.get("ok");
+        if !response.is_object()
+            || ok.is_some_and(|value| value.as_bool() != Some(true))
+            || !response["error"].is_null()
+        {
+            return Err(Failure::Invalid);
+        }
+        // A legacy POST can have an empty object. A legacy PATCH confirms
+        // the change with the disabled user instead of an explicit "ok".
+        let user = &response["user"];
+        let user_id = user.get("id");
+        let active = user.get("active");
+        if (response.get("user").is_some() && !user.is_object())
+            || user_id.is_some_and(|v| v.as_str() != Some(id))
+            || active.is_some_and(|v| v.as_bool() != Some(false))
+        {
+            return Err(Failure::Invalid);
+        }
+        if matches!(action, Revocation::Disable)
+            && ok.is_none()
+            && (user_id.is_none() || active.is_none())
+        {
+            return Err(Failure::Invalid);
+        }
+        let pending_stops = match &response["pending_stops"] {
+            Value::Null => None,
+            n => Some(n.as_u64().ok_or(Failure::Invalid)?),
+        };
+        Ok(Self { pending_stops })
+    }
+}
+
 fn rows<T>(object: Value, key: &str, parse: fn(&Value) -> Option<T>) -> Result<Vec<T>> {
     object[key]
         .as_array()
@@ -79,22 +125,42 @@ impl OrgHttpClient {
         Ok(())
     }
 
-    pub async fn offboard_member(&self, id: &str) -> Result<()> {
+    async fn post_offboard(&self, id: &str) -> Result<Value> {
         // Build the encoded user segment exactly as for PATCH.
         let mut req = self
             .api
             .console_request("POST", "/v1/users", Some(id), Some(serde_json::json!({})))
             .ok_or(Failure::Invalid)?;
         req.url.push_str("/offboard");
-        self.console_response(req, 200).await?;
-        Ok(())
+        self.console_response(req, 200).await
+    }
+
+    async fn patch_member(&self, id: &str, change: Change) -> Result<Value> {
+        let body = change.body().ok_or(Failure::Invalid)?;
+        self.console("PATCH", "/v1/users", Some(id), Some(body), 200)
+            .await
+    }
+
+    pub async fn revoke_member_access(
+        &self,
+        id: &str,
+        action: Revocation,
+    ) -> Result<RevocationReceipt> {
+        let response = match action {
+            Revocation::Disable => self.patch_member(id, Change::Active(false)).await?,
+            Revocation::Offboard => self.post_offboard(id).await?,
+        };
+        RevocationReceipt::parse(id, action, &response)
+    }
+
+    pub async fn offboard_member(&self, id: &str) -> Result<()> {
+        self.revoke_member_access(id, Revocation::Offboard)
+            .await
+            .map(drop)
     }
 
     pub async fn change_member(&self, id: &str, change: Change) -> Result<Member> {
-        let body = change.body().ok_or(Failure::Invalid)?;
-        let response = self
-            .console("PATCH", "/v1/users", Some(id), Some(body), 200)
-            .await?;
+        let response = self.patch_member(id, change).await?;
         Member::parse(&response["user"])
             .filter(|row| row.person.id == id)
             .ok_or(Failure::Invalid)

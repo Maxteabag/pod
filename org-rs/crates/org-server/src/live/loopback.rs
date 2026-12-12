@@ -1,6 +1,7 @@
 //! Real HTTP upgrades on two local TCP sockets. Only the Vertex peer is a
 //! WebSocket fixture. Reach the ledger via the shared usage API.
 mod paired_host;
+mod resilience;
 
 use super::{
     metering_tests::{settings, snapshot},
@@ -165,6 +166,10 @@ impl Lab {
     }
 
     async fn connected(&self) -> (Client, Mock) {
+        self.connected_with("Bearer synthetic").await
+    }
+
+    async fn connected_with(&self, expected_auth: &str) -> (Client, Mock) {
         let mut client = self.client().await;
         let setup = json!({"setup":{"model":"global","endpoint":"ws://invalid","contextWindowCompression":null,"cost":0,"tools":[{}]}});
         client.send(Message::text(setup.to_string())).await.unwrap();
@@ -176,7 +181,7 @@ impl Lab {
                     req.uri().path(),
                     "/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent"
                 );
-                assert_eq!(req.headers()["authorization"], "Bearer synthetic");
+                assert_eq!(req.headers()["authorization"], expected_auth);
                 Ok(response)
             }),
         )
@@ -222,6 +227,40 @@ async fn closed(stream: &mut (impl StreamExt<Item = Result<Message, Error>> + Un
         matches!(next, Some(Ok(Message::Close(_))) | None),
         "expected WebSocket close"
     );
+}
+
+#[tokio::test]
+async fn replayed_partial_final_counts_once_even_after_other_modalities() {
+    let lab = Lab::new(60).await;
+    let (mut client, mut vertex) = lab.connected().await;
+    let prompt = json!({"usageMetadata":{
+        "promptTokensDetails":[{"modality":"TEXT","tokenCount":1}]
+    }});
+    let end = json!({"serverContent":{"turnComplete":true},"usageMetadata":{
+        "responseTokensDetails":[{"modality":"AUDIO","tokenCount":2}]
+    }});
+    for frame in [&prompt, &end, &end, &end] {
+        vertex.send(Message::text(frame.to_string())).await.unwrap();
+        assert_eq!(receive(&mut client).await, *frame);
+    }
+    let summary = lab
+        .usage(Request::get("/v1/usage/summary"), Value::Null)
+        .await;
+    let row = &summary["rows"][0];
+    assert_eq!(row["input_units"], 1);
+    assert_eq!(row["output_units"], 2);
+    assert_eq!(row["cost_usd"].as_f64(), Some(9.0));
+    assert_eq!(row["cost_nok"].as_f64(), Some(18.0));
+    let charges = lab
+        .state
+        .db
+        .with_conn(|db| {
+            Ok(db.query_row("SELECT count(*) FROM usage_ledger", [], |r| {
+                r.get::<_, i64>(0)
+            })?)
+        })
+        .unwrap();
+    assert_eq!(charges, 2);
 }
 
 #[tokio::test]
@@ -460,19 +499,38 @@ async fn enrolled_runner_is_not_a_billable_user() {
 }
 
 #[tokio::test]
-async fn exhausted_parallel_session_stops_idle_connection() {
+async fn hard_budget_rejects_a_second_live_session_before_dial() {
     let lab = Lab::new(60).await;
     lab.cap(20).await;
-    let (mut idle, mut idle_peer) = lab.connected().await;
     let (mut active, mut active_peer) = lab.connected().await;
+    // Exercise a different transport against the same database while the
+    // Live session still owns the last balance.
+    let config = json!({"mock_loopback":true,"stt":{
+        "base_url":format!("http://{}", lab.mock.local_addr().unwrap()),
+        "token_file":lab.file,"usd":6000,"nok":60000
+    }});
+    let request = Request::post("/v1/audio/transcriptions")
+        .header("authorization", format!("Bearer {}", lab.token))
+        .header("content-type", "audio/wav")
+        .body(Body::from("synthetic audio"))
+        .unwrap();
+    let app = crate::gateway::test_routes(&config.to_string()).with_state(lab.state.clone());
+    let response = timeout(WAIT, app.oneshot(request)).await.unwrap().unwrap();
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    let mut other = lab.client().await;
+    other.send(Message::text(r#"{"setup":{}}"#)).await.unwrap();
+    closed(&mut other).await;
+    lab.no_dial().await;
     active_peer
         .send(Message::text(snapshot().to_string()))
         .await
         .unwrap();
     closed(&mut active).await;
     closed(&mut active_peer).await;
-    closed(&mut idle).await;
-    closed(&mut idle_peer).await;
+    assert_eq!(
+        lab.rejected(lab.request()).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
 }
 
 #[tokio::test]
@@ -552,4 +610,83 @@ async fn oracle_rejects_extra_capabilities_before_opening_provider() {
         closed(&mut client).await;
         lab.no_dial().await;
     }
+}
+
+async fn offboard_member(lab: &Lab) {
+    let endpoint = lab
+        .url
+        .strip_prefix("ws://")
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap();
+    let response = lab
+        .state
+        .http_client
+        .post(format!(
+            "http://{endpoint}/v1/users/{}/offboard",
+            lab.member
+        ))
+        .bearer_auth(&lab.owner)
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let result: Value = response.json().await.unwrap();
+    assert_eq!(result["user"]["active"], false);
+    assert_eq!(result["counts"]["sessions"], 1);
+    assert_eq!(lab.rejected(lab.request()).await, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn offboard_closes_live_before_client_setup_without_contacting_a_provider() {
+    let lab = Lab::new(60).await;
+    let mut client = lab.client().await;
+    offboard_member(&lab).await;
+    closed(&mut client).await;
+    lab.no_dial().await;
+}
+
+#[tokio::test]
+async fn offboard_closes_live_during_a_stalled_provider_handshake() {
+    let lab = Lab::new(60).await;
+    let mut client = lab.client().await;
+    client.send(Message::text(r#"{"setup":{}}"#)).await.unwrap();
+    // Accept the TCP socket but never complete the WebSocket handshake.
+    let (pending, _) = timeout(WAIT, lab.mock.accept()).await.unwrap().unwrap();
+    offboard_member(&lab).await;
+    closed(&mut client).await;
+    drop(pending);
+    timeout(WAIT, async {
+        loop {
+            let held: i64 = lab
+                .state
+                .db
+                .with_conn(|db| {
+                    Ok(db.query_row("SELECT count(*) FROM usage_inflight", [], |row| row.get(0))?)
+                })
+                .unwrap();
+            if held == 0 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the abandoned connection kept its budget reservation");
+}
+
+#[tokio::test]
+async fn offboard_closes_both_live_peers_and_suppresses_late_output() {
+    let lab = Lab::new(60).await;
+    let (mut client, mut vertex) = lab.connected().await;
+    offboard_member(&lab).await;
+    // The idle check may already have won. Otherwise the very next provider
+    // frame must end the session without delivering its contents.
+    let _ = vertex
+        .send(Message::text(r#"{"serverContent":{"turnComplete":true}}"#))
+        .await;
+    closed(&mut client).await;
+    closed(&mut vertex).await;
 }

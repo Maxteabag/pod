@@ -254,11 +254,6 @@ pub(crate) fn refresh_audio_cards(app: &App) {
     }
 }
 
-pub fn card(artifact: &Value, engine: &Engine, state: &CardState) -> ArtifactItem {
-    let overrides = crate::commands::overrides_of(engine);
-    card_with_overrides(artifact, engine, state, &overrides)
-}
-
 pub fn card_with_overrides(
     artifact: &Value,
     engine: &Engine,

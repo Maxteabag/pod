@@ -39,6 +39,21 @@ Required subcommands / flags:
    - `POST /v1/runners` -> `{"name":"...","groups":["engineering"]}` -> `201 {"runner_id":"...","enrollment_token":"..."}`
    - `POST /v1/runners/enroll` -> `{"enrollment_token":"...","host_public_key":"<b64?>"}` -> `200 {"runner_id":"...","host_token":"..."}` (single-use).
 
+### Member offboarding
+
+A signed-in owner or administrator sends `POST /v1/users/{id}/offboard`
+with no body or an empty JSON object. The same transaction runs for
+`PATCH /v1/users/{id}` with `{"active":false}` and SCIM deactivation.
+It revokes the user's credentials and invitations, suspends personal
+assignments and appends an immutable `user_offboarded` receipt. Removing
+the last active owner returns 409. An administrator cannot retire an owner.
+
+The member API returns 200 with `user`, `counts` and `pending_stops`.
+Access ends before any stop callback. An inactive member's unexpired
+access and Host credentials receive 403 for `/v1/me/host` and `/v1/bundle`.
+See the [offboarding contract](../../org-rs/member-api.md#offboard-a-member)
+for counts, retries and reactivation rules.
+
 ### Tier 2 — Enterprise OIDC/PKCE & SCIM 2.0
 1. **OIDC Config (Org Owner only):**
    - `PUT /v1/auth/oidc/config` -> `{"enabled":true,"issuer_url":"...","client_id":"...","jwks_uri":"...","authorization_endpoint":"...","token_endpoint":"...","group_claim":"groups","group_role_map":{"Sales":"member","Platform-Admins":"org_admin"}}` -> `200 {"ok":true}`
@@ -68,6 +83,24 @@ Roles: `org_owner`, `org_admin`, `group_admin`, `member`, `external_guest`.
 - `GET /v1/bundle` (authenticated user or joined `pod-host`): returns the caller's effective merged **Ed25519-signed Policy & Skill Bundle**:
   - `{"org_id":"...","revision":N,"issued_at":MS,"user_id":"...","groups":[...],"effective_classification":"...","require_local_stt":bool,"org_rules":[...],"group_rules":[...],"denied_tools":[...],"denied_domains":[...],"skills":[...],"mcp_servers":[...],"signature":"<base64-ed25519-over-canonical-payload>"}`
   - Supports `If-None-Match` / `ETag` (`304 Not Modified` when unchanged).
+
+### Opt-in skill proposals
+
+The [sharing guide](../../org-rs/docs/team-sharing.md) describes the CLI and
+redaction rules. These endpoints require a signed-in internal user's device.
+
+- `POST /v1/skills/proposals` accepts `{"consent":true,"scope":"group:ops","name":"check-release","content":"Check the release log."}`, with optional `description` and `version`. A 201 returns the pending proposal with its `id`, rendered Markdown, `sha256`, scope, author and timestamps. Unredacted text or missing consent cannot enter the queue. Unknown fields, including transcript and session references, are refused.
+- `GET /v1/skills/proposals` returns `{"proposals":[...]}` for the submitter and eligible reviewers only. A `personal` proposal is visible only to its submitter.
+- `POST /v1/skills/proposals/{id}/withdraw` lets the submitter withdraw a pending candidate and clears the draft text in the queue. A completed review returns 409.
+- `POST /v1/skills/proposals/{id}/approve` and `/reject` take an empty body or `{}`. Review requires an Org owner, Org administrator or the explicit administrator of that group. Only an owner may self-review a shared draft. Personal reviews require the proposer. Success returns `id`, `status`, `skill_id` and `policy_revision` (the latter two null for rejection). Replays and name conflicts return 409. Publication, review, revision and audit commit together.
+- `PUT /v1/skills/subscriptions` takes `{"scope":"group:ops","enabled":true}` or the equivalent for `org`. `GET` returns `{"subscriptions":["group:ops"]}`. Shared promotions require both consent and current membership to enter the signed bundle. Personal approvals enter only that user's bundle.
+
+### Team front desks
+
+- `POST /v1/front-desk` registers `{"desk_id":"help","group_slug":"ops","owner_user_id":"usr_example","artifact_ids":["art_example"]}` (201). A group maintainer or Org administrator selects same-group standalone text publications. Omitting the owner designates the caller. Other owners must accept with `POST /v1/front-desk/{desk_id}/accept`. `GET /v1/front-desk` lists visible desks. `DELETE /v1/front-desk/{desk_id}` removes a desk and its requests.
+- `POST /v1/front-desk/{desk_id}/ask` accepts `{"question":"Where is the release checklist?"}` from an active group member or enrolled member Host. Other authenticated callers receive 403. Only `question` and the optional `escalate` boolean are accepted. False forbids handoff, true requests it, omission enables automatic routing.
+- A 200 returns `desk_id` and `status`. An `answered` result has verbatim `answer` and `source` with `artifact_id`, `title` and `sha256`. A miss is `no_match`. A judgment with handoff disabled is `needs_review`. Otherwise `approval_required` carries `escalation` with `owner_user_id`, `approval_id` and `decision_card`. The card contains the exact question, `response_type: "approval"` and the two structured Yes and No actions.
+- `GET /v1/front-desk/approvals` lists the owner's pending desk cards. They also appear on `GET /v1/approvals`. Only the designated owner can `POST /v1/approvals/{id}/resolve` with `{"decision":"approved"}` or `{"decision":"rejected"}`. A second resolution returns 409. The requester reads `pending`, `approved` or `rejected` from `GET /v1/front-desk/{desk_id}/requests/{id}`. Desk decisions cannot be consumed as tool approvals.
 
 ---
 

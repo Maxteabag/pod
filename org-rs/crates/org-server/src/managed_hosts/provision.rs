@@ -26,7 +26,7 @@ enum Start {
 }
 
 fn member(session: &Session, conn: &Connection) -> Result<Principal, ApiError> {
-    let who = session.human(conn)?;
+    let who = Session::require_device(session.managed_principal(conn)?)?;
     if who.is_external_guest() {
         return Err(ApiError::forbidden(
             "forbidden",
@@ -60,6 +60,10 @@ fn begin(state: &AppState, session: &Session, conn: &Connection) -> Result<Start
     let who = member(session, conn)?;
     let assignments = Assignments::load(conn, &state.org_id)?;
     if let Some((host, kind)) = assignments.resolve(&who.user_id, &who.groups) {
+        // Membership may have changed since the directory was written.
+        if retire::pending(conn, &state.org_id, &who.user_id)? != 0 {
+            return Ok(Start::Retired(who.user_id));
+        }
         return assignment(conn, state, &who, host, kind).map(Start::Assigned);
     }
     if state.host_hooks.provision.is_none() {

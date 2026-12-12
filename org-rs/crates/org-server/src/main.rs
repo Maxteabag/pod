@@ -1,3 +1,6 @@
+mod cli;
+
+use axum::serve::ListenerExt;
 use org_core::AppState;
 use org_server::try_build_app;
 use std::path::PathBuf;
@@ -7,7 +10,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn print_usage() {
     eprintln!(
-        "Usage:\n  pod-org-host --version\n  pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]"
+        "Usage:\n  pod-org-host --version\n  pod-org-host skill-draft --help\n  pod-org-host front-desk --help\n  pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]"
     );
 }
 
@@ -17,6 +20,10 @@ async fn main() -> ExitCode {
     if args.is_empty() {
         print_usage();
         return ExitCode::from(2);
+    }
+
+    if cli::handles(&args) {
+        return cli::run(&args).await;
     }
 
     if args.iter().any(|a| a == "--version" || a == "-V") {
@@ -73,6 +80,16 @@ async fn main() -> ExitCode {
     };
     let listen_addr = listen_addr.unwrap_or_else(|| "127.0.0.1:8080".to_string());
 
+    // Opening an unclaimed Org can rotate its bootstrap token. A competing
+    // process that cannot serve must not invalidate the live instance's token.
+    let listener = match tokio::net::TcpListener::bind(&listen_addr).await {
+        Ok(l) => l,
+        Err(err) => {
+            eprintln!("failed to bind {listen_addr}: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+
     // Keep platform-injected credentials out of process arguments and logs.
     // The CLI flag remains available for existing deployments.
     let bootstrap_token = bootstrap_token.or_else(|| {
@@ -93,14 +110,6 @@ async fn main() -> ExitCode {
         println!("BOOTSTRAP_TOKEN={token}");
     }
 
-    let listener = match tokio::net::TcpListener::bind(&listen_addr).await {
-        Ok(l) => l,
-        Err(err) => {
-            eprintln!("failed to bind {listen_addr}: {err}");
-            return ExitCode::FAILURE;
-        }
-    };
-
     println!(
         "pod-org-host listening on {} (org_id={})",
         listen_addr, state.org_id
@@ -110,6 +119,13 @@ async fn main() -> ExitCode {
         eprintln!("failed to initialize managed Host activity");
         return ExitCode::FAILURE;
     };
+    // A small SSE delta can follow the response headers before their ACK.
+    // Send it immediately, even when the client keeps the connection open.
+    let listener = listener.tap_io(|socket| {
+        if let Err(error) = socket.set_nodelay(true) {
+            eprintln!("could not set TCP_NODELAY: {error}");
+        }
+    });
     let server = axum::serve(listener, app).with_graceful_shutdown(async {
         let _ = tokio::signal::ctrl_c().await;
     });

@@ -79,7 +79,11 @@ an identical retry. Desktop and iOS retry that specific outcome within the
 same login, using waits of 1, 2, 4 and then 8 seconds for up to two minutes.
 Each callback has a 40-second deadline. A lost acknowledgement can be retried
 with the same assignment. Review generic 502 errors before retrying.
-A competing assignment or a change in authority can retire an in-flight job.
+A competing assignment retires pending personal creation, including after a
+202 or a lost response. Org checks for displaced jobs when it registers a
+Host, at startup and when the member asks for a Host again. The same write
+revokes the pending credential, clears its stored secret and queues a stop
+for the original ID. A change in authority can also retire an in-flight job.
 
 ### Stop
 

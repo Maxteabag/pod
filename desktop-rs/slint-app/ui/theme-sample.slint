@@ -1,0 +1,61 @@
+import { Grid } from "@beauty/tokens.slint";
+// A miniature of the candidate palette. All sample colours and the typeface
+// belong to the preset even when the surrounding page uses a different one.
+export struct ThemeSample {
+    present: bool,
+    tagline: string,
+    family: string,
+    paper: color,
+    raised: color,
+    edge: color,
+    ink: color,
+    accent: color,
+    link: color,
+    success: color,
+    radius: length,
+}
+
+export component ThemeSwatch inherits Rectangle {
+    in property <ThemeSample> sample;
+    width: Grid.u39;
+    height: Grid.u17;
+    border-radius: Math.min(Grid.u5, root.sample.radius * 0.65);
+    border-color: root.sample.edge;
+    border-width: Grid.pixel;
+    background: root.sample.paper;
+    clip: true;
+    Text {
+        x: Grid.optical3;
+        width: Grid.u17;
+        height: root.height;
+        text: "Aa";
+        font-family: root.sample.family;
+        font-size: Grid.optical17;
+        color: root.sample.ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: Grid.u19;
+        y: Grid.optical3;
+        width: Grid.optical37;
+        height: Grid.u14;
+        border-radius: root.border-radius * 0.75;
+        background: root.sample.raised;
+        Rectangle {
+            x: Grid.u2; y: Grid.u2; width: Grid.optical29; height: Grid.optical9;
+            border-radius: root.border-radius * 0.45;
+            background: root.sample.accent;
+        }
+        Rectangle {
+            x: Grid.u2; y: Grid.u8; width: Grid.optical13; height: Grid.u4;
+            border-radius: root.border-radius * 0.4;
+            background: root.sample.link;
+        }
+        Rectangle {
+            x: Grid.u10; y: Grid.u8; width: Grid.optical13; height: Grid.u4;
+            border-radius: root.border-radius * 0.4;
+            background: root.sample.success;
+        }
+    }
+}

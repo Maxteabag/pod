@@ -23,6 +23,11 @@ impl Actor {
         if !self.follows(turn, attempt) {
             return Ok(Outputs::default());
         }
+        // A shim can disappear after releasing its tool but before "ready".
+        // Read its records and fence any surviving process before resuming.
+        if SpoolReader::new(self.profile.spool_path_of(turn, attempt)).has_launch_evidence() {
+            return self.shim_gone(turn, attempt, now_ms);
+        }
         // Nothing was given to the tool: the turn is tried again, or ends with its sender told
         // (R121). An opening has a rule of its own, and a turn that is stopped ends. A turn
         // the Host refused for its provider, or whose agent's folder is gone, ends at once:
@@ -162,7 +167,9 @@ impl Actor {
         if !self.recorder.agent().live().is_some_and(Turn::has_process) {
             return Ok(out);
         }
-        if !steering::inactive_owner(self.recorder.agent())? {
+        if let Some(live) = self.live.as_ref()
+            && !live.steering.process_ended(self.recorder.agent())?
+        {
             out.actions.push(Action::Follow {
                 turn,
                 attempt: self.attempt_of_live(turn),

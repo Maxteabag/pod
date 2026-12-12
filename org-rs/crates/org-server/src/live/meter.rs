@@ -185,11 +185,19 @@ pub(super) struct Charge {
     pub nok: i64,
 }
 
+enum Turn {
+    Open,
+    // A turnComplete marker can precede a standalone usage frame.
+    Ended(Tokens),
+    // Only a final with its own counters can identify a partial replay.
+    Reported(Tokens),
+}
+
 pub(super) struct Meter {
     session: Uuid,
     sequence: u64,
     seen: Tokens,
-    complete: bool,
+    turn: Turn,
     usd: u128,
     nok: u128,
 }
@@ -200,7 +208,7 @@ impl Meter {
             session: Uuid::new_v4(),
             sequence: 0,
             seen: Tokens::default(),
-            complete: false,
+            turn: Turn::Open,
             // Round up to the first micro once per session and carry fractions
             // across frames and turns. Splitting a report cannot change its cost.
             usd: 999_999,
@@ -216,18 +224,31 @@ impl Meter {
             .map(|m| m.tokens().ok_or(()))
             .transpose()?;
         let new_content = content.model_turn.is_some() || content.input_transcription.is_some();
-        let distinct_final = counts.is_some_and(|c| c != self.seen && c != Tokens::default());
-        if self.complete
-            && (if content.turn_complete {
-                distinct_final
+        let report = counts.filter(|c| *c != Tokens::default());
+        let previous = match self.turn {
+            Turn::Open => None,
+            Turn::Ended(counts) | Turn::Reported(counts) => Some(counts),
+        };
+        let new_turn = previous.is_some_and(|prior| {
+            if content.turn_complete {
+                report.is_some_and(|current| current != prior)
             } else {
                 new_content
-            })
-        {
+            }
+        });
+        if new_turn {
             self.seen = Tokens::default();
-            self.complete = false;
+            self.turn = Turn::Open;
         }
-        self.complete |= content.turn_complete;
+        if content.turn_complete {
+            if let Some(counts) = report {
+                self.turn = Turn::Reported(counts);
+            } else if matches!(self.turn, Turn::Open) {
+                self.turn = Turn::Ended(self.seen);
+            }
+        } else if let (Turn::Ended(_), Some(counts)) = (&self.turn, report) {
+            self.turn = Turn::Ended(counts);
+        }
         let Some(snapshot) = counts else {
             return Ok(None);
         };

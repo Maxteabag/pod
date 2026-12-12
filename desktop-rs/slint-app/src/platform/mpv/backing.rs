@@ -6,6 +6,7 @@
 
 use std::collections::VecDeque;
 use std::fs::File;
+#[cfg(unix)]
 use std::os::unix::fs::FileExt;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
@@ -18,6 +19,34 @@ use tokio::runtime::Handle;
 // Reserve the advertised size before opening the file, even for a sparse seek.
 const BUDGET: u64 = 256 << 20;
 const SLOTS: usize = 8;
+
+#[cfg(unix)]
+type CacheFile = File;
+#[cfg(not(unix))]
+type CacheFile = CursorFile;
+
+// Platforms without FileExt's exact positional operations share a cursor.
+// Lock only this asset for one block on a disk worker. Readers of queued
+// blocks and all other files remain independent.
+#[cfg(any(test, not(unix)))]
+struct CursorFile(Mutex<File>);
+
+#[cfg(any(test, not(unix)))]
+impl CursorFile {
+    fn read_exact_at(&self, bytes: &mut [u8], at: u64) -> std::io::Result<()> {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut file = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        file.seek(SeekFrom::Start(at))?;
+        file.read_exact(bytes)
+    }
+
+    fn write_all_at(&self, bytes: &[u8], at: u64) -> std::io::Result<()> {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut file = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        file.seek(SeekFrom::Start(at))?;
+        file.write_all(bytes)
+    }
+}
 
 enum Block {
     Absent,
@@ -42,8 +71,8 @@ struct Asset {
     total: u64,
     etag: String,
     expires: Mutex<Instant>,
-    // One writer per asset. Positional reads can run concurrently with it.
-    file: OnceLock<File>,
+    // One writer per asset. Positional reads can run concurrently on Unix.
+    file: OnceLock<CacheFile>,
     blocks: Mutex<FileBlocks>,
 }
 
@@ -165,6 +194,8 @@ impl Asset {
                 && self.file.get().is_none()
                 && let Ok(file) = tempfile::tempfile()
             {
+                #[cfg(not(unix))]
+                let file = CursorFile(Mutex::new(file));
                 let _ = self.file.set(file);
             }
             let written = self.valid()
@@ -346,6 +377,26 @@ pub(super) fn store(
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn cursor_backing_reads_the_exact_offset_across_concurrent_writes_and_rewinds() {
+        let file = CursorFile(Mutex::new(tempfile::tempfile().unwrap()));
+        std::thread::scope(|scope| {
+            for index in 0_u8..4 {
+                let file = &file;
+                scope.spawn(move || {
+                    let offset = u64::from(index) * 1024;
+                    file.write_all_at(&[index; 1024], offset).unwrap();
+                    for start in [911, 7, 128, 0] {
+                        let mut bytes = [0; 100];
+                        file.read_exact_at(&mut bytes, offset + start).unwrap();
+                        assert_eq!(bytes, [index; 100]);
+                    }
+                });
+            }
+        });
+        assert!(file.read_exact_at(&mut [0; 2], 4095).is_err());
+    }
 
     fn client() -> ApiClient {
         let client = ApiClient::new(tokio::runtime::Handle::current(), |_| {});

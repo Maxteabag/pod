@@ -1,9 +1,13 @@
 //! Organization metering. Authentication, authorization and the operation share
 //! one SQLite snapshot, including when several server processes use the file.
 mod budgets;
+mod evidence;
 mod ledger;
 mod money;
+mod reservation;
+pub(crate) use reservation::Reservation;
 mod summary;
+mod value;
 
 use axum::extract::{FromRequestParts, Query, State};
 use axum::http::{header, request::Parts, StatusCode};
@@ -22,6 +26,12 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/usage/events", post(ingest).layer(Extension(gateway)))
         .route("/v1/usage/summary", get(summary))
+        .route(
+            "/v1/usage/value-feedback",
+            post(value::submit).get(value::recent),
+        )
+        .route("/v1/usage/roi", get(value::roi))
+        .route("/v1/compliance/snapshot", get(evidence::snapshot))
         .route("/v1/usage/budgets", get(budgets).put(update))
         .layer(axum::middleware::map_response(
             |mut response: axum::response::Response| async move {
@@ -102,6 +112,17 @@ impl Gateway {
     }
 }
 
+/// The newest committed receipt is a durable lower bound on accounting
+/// time. Read it through the usage_window index in the same snapshot as
+/// admission or settlement. A wall-clock correction must not reopen last
+/// month's budget or make the latest charges disappear from a summary.
+fn receipt_time(conn: &Connection, wall: i64) -> Result<i64, ApiError> {
+    let last: Option<i64> = conn
+        .prepare_cached("SELECT MAX(ts_ms) FROM usage_ledger")?
+        .query_row([], |row| row.get(0))?;
+    Ok(last.map_or(wall, |at| at.max(wall)))
+}
+
 fn transaction<T>(
     state: &AppState,
     behavior: TransactionBehavior,
@@ -109,7 +130,7 @@ fn transaction<T>(
 ) -> Result<T, ApiError> {
     state.db.with_conn(|conn| {
         let tx = Transaction::new_unchecked(conn, behavior)?;
-        let result = operation(&tx, now_ms())?;
+        let result = operation(&tx, receipt_time(&tx, now_ms())?)?;
         tx.commit()?;
         Ok(result)
     })
@@ -157,6 +178,17 @@ fn admin(conn: &Connection, bearer: &Bearer) -> Result<Principal, ApiError> {
     Ok(principal)
 }
 
+fn signed_admin(conn: &Connection, bearer: &Bearer) -> Result<(), ApiError> {
+    let principal = admin(conn, bearer)?;
+    if principal.is_runner || principal.host_id.is_some() || principal.device_id.is_none() {
+        return Err(ApiError::forbidden(
+            "device_required",
+            "sign in as an administrator",
+        ));
+    }
+    Ok(())
+}
+
 async fn budgets(
     State(state): State<AppState>,
     bearer: Bearer,
@@ -170,10 +202,12 @@ async fn budgets(
 async fn update(
     State(state): State<AppState>,
     bearer: Bearer,
+    headers: axum::http::HeaderMap,
     Json(body): Json<budgets::Update>,
 ) -> Result<Json<budgets::Updated>, ApiError> {
     transaction(&state, TransactionBehavior::Immediate, |conn, now| {
         let principal = admin(conn, &bearer)?;
+        org_core::control::check(conn, &headers)?;
         budgets::upsert(conn, now, &principal.user_id, body).map(Json)
     })
 }
@@ -203,11 +237,16 @@ pub(crate) fn check_live_budget(
     transaction(state, TransactionBehavior::Deferred, |conn, now| {
         ledger::permitted(conn, user_id)?;
         Remote::Voice.check(conn, user_id)?;
-        check_budget(conn, user_id, now)
+        check_budget_at(conn, user_id, now)
     })
 }
 
-pub(crate) fn check_budget(conn: &Connection, user_id: &str, now: i64) -> Result<(), ApiError> {
+// The HTTP gateway holds its own transaction across authentication and admission.
+pub(crate) fn check_budget(conn: &Connection, user_id: &str) -> Result<(), ApiError> {
+    check_budget_at(conn, user_id, receipt_time(conn, now_ms())?)
+}
+
+fn check_budget_at(conn: &Connection, user_id: &str, now: i64) -> Result<(), ApiError> {
     let month = budgets::month(conn, now)?;
     if budgets::accounts(conn, user_id, &month)?
         .iter()
@@ -243,7 +282,7 @@ impl Remote {
         if (voice && org.require_local_stt) || restricted(&org.data_classification) {
             return Err(denied());
         }
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT g.data_classification,g.policy_json FROM groups g
          JOIN group_members gm ON gm.group_id=g.id WHERE gm.user_id=?1",
         )?;

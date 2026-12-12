@@ -10,6 +10,8 @@
 //! run in the system terminal without a window (see `agent_terminal.rs`).
 
 // E2E-only test-inspection hooks in runtime modules are exercised under `--features e2e`.
+// Headless checks keep stdout and stderr on the invoking console.
+#![cfg_attr(all(windows, not(feature = "e2e")), windows_subsystem = "windows")]
 #![cfg_attr(not(feature = "e2e"), allow(dead_code))]
 
 mod agent_terminal;
@@ -23,6 +25,8 @@ mod e2e;
 mod explorer_nav;
 #[cfg(feature = "e2e")]
 mod headless;
+#[cfg(feature = "e2e")]
+mod onboarding_checks;
 mod host_down_view;
 mod keymap;
 mod keymap_view;
@@ -51,6 +55,7 @@ mod find_view;
 mod help;
 mod help_view;
 mod look;
+mod studio;
 mod mention_view;
 mod search_view;
 mod select_text;
@@ -100,6 +105,9 @@ pub use app::events::{audio_notices, pump, pump_now};
 pub(crate) use app::events::with_window;
 pub(crate) use app::refresh::sync_saved_hosts;
 pub(crate) use view::open_link;
+
+#[path = "../../slint_theme.rs"]
+mod slint_theme;
 
 slint::include_modules!();
 

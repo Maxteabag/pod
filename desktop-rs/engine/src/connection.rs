@@ -13,6 +13,19 @@ use clarp_core::tr;
 // i18n-screen: pairing
 
 impl Engine {
+    /// A fresh desktop may probe the default address before the user has
+    /// installed anything. Pairing refusals and saved connections still
+    /// report their own errors.
+    pub fn waiting_for_first_setup(&self) -> bool {
+        self.error_source == "server-info"
+            && self.error_is_transport
+            && self.connection_state == "offline"
+            && clarp_core::settings::is_loopback_url(&self.base_url)
+            && !self.has_stored_credential
+            && self.roster().agents().is_empty()
+            && self.saved_hosts().is_empty()
+    }
+
     pub fn has_stored_credential(&self) -> bool {
         self.has_stored_credential
     }
@@ -82,6 +95,10 @@ impl Engine {
     /// Connects with `token`, or without one the stored device token (then
     /// the local admin token for a loopback Host).
     pub fn connect_to_server(&mut self, url: &str, token: &str) {
+        if clarp_core::endpoint::is_pairing_link_scheme(url) {
+            self.pair_device(url, "");
+            return;
+        }
         self.set_base_url(url);
         self.token = token.trim().to_owned();
         if !self.token.is_empty() {
@@ -139,6 +156,10 @@ impl Engine {
             (link.url, link.code)
         } else if let Some(link) = clarp_core::endpoint::parse_pairing_link(code) {
             (link.url, link.code)
+        } else if clarp_core::endpoint::is_pairing_link_scheme(url) || code.contains("://") {
+            // i18n: Pairing, a work invitation or an incomplete pairing link is in the wrong field
+            self.set_error(&tr!("Check the pairing link. For a work invite, choose Use an invite."));
+            return;
         } else {
             (url.to_owned(), code.trim().to_owned())
         };
@@ -147,13 +168,20 @@ impl Engine {
             self.set_error(&tr!("Enter the one-time pairing code"));
             return;
         }
-        self.set_base_url(&url);
-        let Some(endpoint) = Url::parse(&self.base_url).ok().filter(|u| u.host_str().is_some_and(|h| !h.is_empty())) else {
-            // i18n: pairing dialog, error: the Host address is not a web address
-            self.set_error(&tr!("Enter a valid Pod server URL"));
+        // A bad entry should leave the user's current chats and address intact.
+        let Some(endpoint) = Url::parse(url.trim().trim_end_matches('/')).ok().filter(|u| {
+            matches!(u.scheme(), "http" | "https") && u.host_str().is_some()
+                && u.username().is_empty() && u.password().is_none()
+        }) else {
+            // i18n: Pairing dialog, a code requires the computer's address
+            self.set_error(&tr!("Enter your computer’s address above or paste the full pairing link."));
             return;
         };
-        self.retire_endpoint();
+        if self.base_url == normalized_base_url(&url) {
+            self.retire_endpoint();
+        } else {
+            self.set_base_url(&url);
+        }
         self.reset_transient_state();
         self.reset_artifact_summary();
         self.api.set_endpoint(endpoint, "");

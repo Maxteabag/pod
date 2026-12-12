@@ -22,6 +22,10 @@ use super::{
 #[derive(Default)]
 pub(super) struct State {
     owner: Option<InputOwner>,
+    // The process of this attempt, independent of whether it accepts extra
+    // input. A spawn record alone must never enable steering.
+    #[cfg(target_os = "linux")]
+    process: Option<(u32, clarp_spool::ProcessOwner)>,
     stream: steering::Stream,
     primary_uuid: Option<String>,
     primary_started: bool,
@@ -144,6 +148,10 @@ impl State {
 
     pub(super) fn record(&mut self, entry: &Line) -> Option<Value> {
         match entry {
+            #[cfg(target_os = "linux")]
+            Line::Shim(ShimEvent::Prepared { pid, owner }) => {
+                self.process = Some((*pid, owner.clone()));
+            }
             Line::Shim(ShimEvent::InputOpen {
                 shim_pid,
                 shim_start,
@@ -192,6 +200,18 @@ impl State {
             _ => {}
         }
         None
+    }
+
+    /// Check the identity from this attempt's spool, including after a Host
+    /// restart. Older spools only named the owner of a pending follow-up.
+    pub(super) fn process_ended(&self, agent: &Agent) -> Result<bool, ActorError> {
+        #[cfg(target_os = "linux")]
+        if let Some((pid, owner)) = &self.process {
+            return super::orphan::process_ended(*pid, owner).map_err(|error| {
+                ActorError::Io(format!("could not fence the turn's old tool: {error}"))
+            });
+        }
+        inactive_owner(agent)
     }
 
     /// The id a lane's line says its tool read, where the tool's own record confirms it
@@ -573,6 +593,5 @@ pub(super) fn queue_started(batch: &Batch<'_>, out: &mut Outputs, turn: TurnId, 
         queue,
     });
 }
-
 
 mod actor;

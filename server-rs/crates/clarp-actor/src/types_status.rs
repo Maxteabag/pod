@@ -286,6 +286,8 @@ pub struct Marks {
     pub user_word: bool,
     /// The user asked for the running turn to finish before this message is read.
     pub wait_for_turn: bool,
+    /// A private, single-attempt fleet receipt, never a client message ID.
+    pub helper_receipt: Option<String>,
 }
 
 /// A send refused: the trace it names belongs to another message of the agent.

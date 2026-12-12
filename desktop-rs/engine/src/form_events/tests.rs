@@ -462,6 +462,7 @@ fn changed_url_needs_verified_repair_and_drains_without_reusing_policy() {
 
 #[test]
 fn relaunch_revalidates_a_repaired_legacy_queue_before_the_first_retry() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     let root = Scratch::new();
@@ -490,6 +491,8 @@ fn relaunch_revalidates_a_repaired_legacy_queue_before_the_first_retry() {
     assert!(writer.upgrade().is_none());
     assert!(old_store.upgrade().is_none());
     let marker = root.0.join("pending-repairs.json");
+    assert!(marker.is_file());
+    #[cfg(unix)]
     assert_eq!(
         std::fs::metadata(&marker).unwrap().permissions().mode() & 0o777,
         0o600
@@ -723,7 +726,7 @@ fn last_page_releases_the_directory_lock_and_draft_while_the_host_stays_live() {
         0
     );
     let writer = Arc::downgrade(&lock(&owner).logs[&key].journal);
-    let directory = std::fs::File::open(root.0.join(&key)).unwrap();
+    let directory = journal::writer_handle(&root.0.join(&key)).unwrap();
     FormEvents::release_page(&owner, &key);
     assert!(directory.try_lock().is_err());
     assert_eq!(lock(&owner).logs[&key].pages, 1);

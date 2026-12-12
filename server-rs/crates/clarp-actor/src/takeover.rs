@@ -133,6 +133,7 @@ impl Actor {
         for record in &read.records {
             match &record.entry {
                 Entry::Shim(ShimEvent::Session { .. } | ShimEvent::InputOpen { .. }) => {}
+                Entry::Shim(ShimEvent::Prepared { .. }) if !spawned => {}
                 Entry::Shim(ShimEvent::Spawned { .. }) => spawned = true,
                 Entry::Out(line) if line.trim().is_empty() => {}
                 Entry::Out(line) => {
@@ -273,6 +274,7 @@ impl Actor {
         for record in read.records {
             match record.entry {
                 Entry::Shim(ShimEvent::Session { .. } | ShimEvent::InputOpen { .. }) => {}
+                Entry::Shim(ShimEvent::Prepared { .. }) if !spawned => {}
                 Entry::Shim(ShimEvent::Spawned { .. }) => spawned = true,
                 Entry::Out(line) if line.trim().is_empty() => {}
                 Entry::Out(line) => {

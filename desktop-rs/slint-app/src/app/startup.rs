@@ -56,6 +56,16 @@ fn launch_arguments(args: &[String]) -> Vec<String> {
 pub(crate) fn run() {
     perf::launched();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // A protocol invocation must never be reparsed as arbitrary CLI flags.
+    if args.first().is_some_and(|arg| arg == "--pod-url") && crate::launch::protocol::parse(&args).is_none() {
+        eprintln!("Pod Desktop: invalid protocol invocation");
+        std::process::exit(2);
+    }
+    #[cfg(windows)]
+    if args.iter().any(|arg| matches!(arg.as_str(), "--help" | "-h" | "--version" | "-v" | "--pair")) {
+        // SAFETY: attach only to the invoking terminal for CLI output.
+        unsafe { use windows_sys::Win32::System::Console::*; AttachConsole(ATTACH_PARENT_PROCESS); }
+    }
     for line in clarp_core::dirs::move_out_of_the_server_folder() {
         eprintln!("clarp-slint: {line}");
     }
@@ -65,6 +75,9 @@ pub(crate) fn run() {
     }
     // An agent's terminal on its Host, in the system terminal: no window.
     let settings = settings();
+    if let Err(e) = clarp_core::reading_theme::restore(settings.get(clarp_core::reading_theme::CUSTOM_KEY)) {
+        eprintln!("Theme Studio · {e}");
+    }
     if let Some(parsed) = agent_terminal::arguments(&args, &settings) {
         std::process::exit(agent_terminal::run(parsed, settings));
     }
@@ -257,6 +270,7 @@ pub(crate) fn run() {
     });
     APP.with(|a| *a.borrow_mut() = Some(state.clone()));
     wire_window(&state, &window);
+    crate::studio::wire(&window);
 
     // `--theme` is the reading theme from now on, like choosing it.
     if arg("--theme").is_some() && state.engine.borrow().reading_theme() != theme {
@@ -286,7 +300,7 @@ pub(crate) fn run() {
     motion::start(headless);
     view::start_turn_clock();
     if let Some(socket) = &socket {
-        launch::listen(socket);
+        launch::listen(socket, &launch_args);
     }
     pump_now(&state);
     let setting = state
@@ -294,7 +308,9 @@ pub(crate) fn run() {
         .borrow()
         .settings()
         .boolean("launch/newAgentOnStartup", false);
-    if quick_summon_cli.quick_summon {
+    if let Some(link) = launch::protocol::parse(&launch_args) {
+        link.open(&state, &window);
+    } else if quick_summon_cli.quick_summon {
         quick_summon::open(&state, &window, initial_quick_summon_window, true);
     } else if options.launch_on_startup(false, setting, headless) {
         launch::start(&state, &window, launch::Request::from_options(&options));
@@ -305,7 +321,9 @@ pub(crate) fn run() {
         crate::e2e::start(out);
     } else if let Some(name) = check {
         let out = arg("--out").unwrap_or_else(|| ".".into());
-        if name == "org-console" {
+        if matches!(name.as_str(), "onboarding" | "first-draft") {
+            crate::onboarding_checks::start(&name, out);
+        } else if name == "org-console" {
             crate::org_view::check::start(out);
         } else {
             crate::e2e::start_check(&name, out);
@@ -318,10 +336,24 @@ pub(crate) fn run() {
         std::process::exit(1);
     }
     crate::playback::shutdown();
+    #[cfg(windows)]
+    platform::diagnostics::stop();
     platform::audio::stop();
     // exit() runs no destructors: save drafts and the layout first.
     if let Some(app) = crate::app() {
         app.engine.borrow_mut().shutdown();
+    }
+    // Windows tears down other threads before running thread-local
+    // destructors at process exit. Drop the engine here, while its Tokio
+    // runtime can still join its workers and finish pending I/O.
+    #[cfg(windows)]
+    {
+        #[cfg(feature = "e2e")]
+        eprintln!("clarp-slint: closing window and runtime");
+        drop(window);
+        drop(APP.take());
+        #[cfg(feature = "e2e")]
+        eprintln!("clarp-slint: shutdown complete");
     }
     #[cfg(feature = "e2e")]
     std::process::exit(crate::e2e::exit_code());

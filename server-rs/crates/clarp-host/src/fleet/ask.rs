@@ -71,6 +71,15 @@ pub(super) enum Ask {
         target: String,
         answer: Answer<()>,
     },
+    PrepareHandoff {
+        pair: handoffs::Pair,
+        answer: Answer<handoffs::Ticket>,
+    },
+    FinishHandoff {
+        ticket: handoffs::Ticket,
+        accepted: Option<bool>,
+        answer: Answer<()>,
+    },
     /// An agent that comes from another Host, as it was known there.
     Adopt {
         record: AgentRecord,
@@ -282,6 +291,8 @@ impl Ask {
             Self::Mark { .. } => "Mark",
             Self::HelperStopped { .. } => "HelperStopped",
             Self::Noted { .. } => "Noted",
+            Self::PrepareHandoff { .. } => "PrepareHandoff",
+            Self::FinishHandoff { .. } => "FinishHandoff",
             Self::Adopt { .. } => "Adopt",
             Self::StoredAgent { .. } => "StoredAgent",
             Self::PastLedger { .. } => "PastLedger",

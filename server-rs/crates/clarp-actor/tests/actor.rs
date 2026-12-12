@@ -6371,6 +6371,7 @@ fn from_an_agent(id: &str, trace: &str) -> (Message, Marks) {
         trace_named: true,
         user_word: false,
         wait_for_turn: false,
+        helper_receipt: None,
     };
     (message, marks)
 }
@@ -8112,6 +8113,7 @@ fn a_chat_once_read_as_a_helpers_keeps_the_turns_other_agents_gave_it() {
         trace_named: true,
         user_word: false,
         wait_for_turn: false,
+        helper_receipt: None,
     };
     let (_, out) = actor
         .send_marked(&wake, Admission::Queue, None, &housekeeping, world.tick())
@@ -8506,4 +8508,144 @@ fn cut_short_turn_respects_stop_waiting_user_and_automated_turn_exclusions() {
         "note quotes original message: {}",
         cut.note.text
     );
+}
+
+#[test]
+fn a_prepared_child_that_fails_exec_keeps_the_launch_backoff_across_split_reads() {
+    fn refuse(actor: &mut Actor, order: &ShimOrder, t: i64) -> Outputs {
+        let mut spool = SpoolWriter::create(&order.spool).unwrap();
+        spool
+            .append(&Record {
+                t,
+                entry: Line::Shim(ShimEvent::Prepared {
+                    pid: 42,
+                    owner: clarp_spool::ProcessOwner {
+                        shim_pid: 41,
+                        shim_start: "old-boot:101".into(),
+                        tool_start: "old-boot:102".into(),
+                        pid_namespace: 0,
+                    },
+                }),
+            })
+            .unwrap();
+        // Exercise reading the preparation on its own as well as with the
+        // refusal. Neither is a successful launch.
+        if order.attempt.is_multiple_of(2) {
+            let progress = actor.spool_changed(t).unwrap();
+            assert!(progress.actions.is_empty());
+        }
+        spool
+            .append(&Record {
+                t,
+                entry: Line::Shim(ShimEvent::SpawnFailed {
+                    error: "missing program".into(),
+                }),
+            })
+            .unwrap();
+        actor.spool_changed(t).unwrap()
+    }
+    let mut world = World::new("prepared-refusal");
+    let mut actor = world.open();
+    let now = world.tick();
+    let (_, out) = actor
+        .send(&message("u-prepared", "go"), Admission::Queue, now)
+        .unwrap();
+    let tries = r121_refuse_all(&mut world, &mut actor, out, now, refuse);
+    assert_eq!(
+        tries.iter().map(|(_, at)| *at).collect::<Vec<_>>(),
+        [0, 1000, 2000, 4000, 8000, 16000, 32000, 64000, 124000]
+    );
+    assert!(actor.status().live.is_none());
+    assert_eq!(
+        actor.status().last.unwrap().outcome,
+        Outcome::not_started("missing program".into())
+    );
+}
+
+#[test]
+fn losing_ready_after_a_launch_uses_recovery_instead_of_a_direct_retry() {
+    for started in [false, true] {
+        let mut world = World::new(if started {
+            "lost-ready"
+        } else {
+            "lost-prepare"
+        });
+        let mut actor = world.open();
+        let now = world.tick();
+        let (_, out) = actor
+            .send(&message("u-uncertain", "go"), Admission::Queue, now)
+            .unwrap();
+        let order = r121_launch(&out).unwrap();
+        let mut writer = SpoolWriter::create(&order.spool).unwrap();
+        let entry = if started {
+            ShimEvent::Spawned { pid: 42 }
+        } else {
+            ShimEvent::Prepared {
+                pid: 42,
+                owner: clarp_spool::ProcessOwner {
+                    shim_pid: 41,
+                    shim_start: "old-boot:101".into(),
+                    tool_start: "old-boot:102".into(),
+                    pid_namespace: 0,
+                },
+            }
+        };
+        writer
+            .append(&Record {
+                t: now,
+                entry: Line::Shim(entry),
+            })
+            .unwrap();
+        drop(writer);
+        let gone = actor
+            .launch_failed(order.turn, order.attempt, "lost ready", world.tick())
+            .unwrap();
+        assert!(r121_launch(&gone).is_none());
+        assert_eq!(gone.cut_short.unwrap().note.id, "u-cut-short-1");
+        assert_eq!(actor.retry_at(), None);
+        assert_eq!(actor.status().live, None);
+        assert!(matches!(
+            actor.status().last.unwrap().outcome,
+            Outcome::Interrupted { .. }
+        ));
+    }
+}
+
+#[test]
+fn silent_takeover_requires_a_started_tool_even_when_the_child_was_prepared() {
+    let mut world = World::new("prepared-takeover");
+    world.backend = Arc::new(Claude::new());
+    let mut actor = world.open();
+    let (_, out) = actor
+        .send(&message("u-first", "first"), Admission::Queue, world.tick())
+        .unwrap();
+    let order = r121_launch(&out).unwrap();
+    let mut spool = SpoolWriter::create(&order.spool).unwrap();
+    spool
+        .append(&Record {
+            t: world.tick(),
+            entry: Line::Shim(ShimEvent::Prepared {
+                pid: 42,
+                owner: clarp_spool::ProcessOwner {
+                    shim_pid: 41,
+                    shim_start: "old-boot:101".into(),
+                    tool_start: "old-boot:102".into(),
+                    pid_namespace: 0,
+                },
+            }),
+        })
+        .unwrap();
+    let before = std::fs::metadata(&order.spool).unwrap().len();
+    spool
+        .append(&Record {
+            t: world.tick(),
+            entry: Line::Shim(ShimEvent::Spawned { pid: 42 }),
+        })
+        .unwrap();
+    let after = std::fs::metadata(&order.spool).unwrap().len();
+    world.hint(&mut actor);
+    world.send(&mut actor, "u-second", "second", Admission::Queue);
+    let offer = actor.takeover_offer(TurnId(2)).unwrap().unwrap();
+    assert!(!actor.takeover_quiet(&offer, before).unwrap());
+    assert!(actor.takeover_quiet(&offer, after).unwrap());
 }

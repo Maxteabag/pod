@@ -13,11 +13,32 @@ case $1 in codeblocks-en|codeblocks-nb|codeblocks-zh-Hans|codeblocks-hi|codebloc
     set -- codeblocks "${2:-slint-app/docs/checks/$1}"
 esac
 name=$1; out=$(realpath -m "${2:-slint-app/docs/checks}"); mkdir -p "$out"
-# Every artifact type and its interactions run in one long check.
-case $name in web-timings|artifacts|artifact-open|scroll-jump|live|row-overlap|frame-budget) limit=300 ;; artifact-keys|scrollbar) limit=600 ;; *) limit=120 ;; esac
+case $name in
+    themes)
+        # run_stages gives each theme 15 seconds for both captures. Allow
+        # another minute for launch and the three setup stages, keeping
+        # the usual two-minute limit as a floor for individual theme shots.
+        limit=$(/usr/bin/python3 - <<'PY'
+import json, os
+from pathlib import Path
+selection = os.environ.get("CLARP_CHECK_THEMES")
+if selection:
+    count = len(selection.split(","))
+else:
+    catalogs = ("core/src/reading_themes.json", "core/src/personalities.json")
+    count = sum(len(json.loads(Path(path).read_bytes())) for path in catalogs)
+print(max(120, 60 + 15 * count))
+PY
+        ) || exit 1
+        ;;
+    web-timings|artifacts|artifact-open|scroll-jump|live|row-overlap|frame-budget) limit=300 ;;
+    artifact-keys|scrollbar) limit=600 ;;
+    *) limit=120 ;;
+esac
 # desktop reports presence, which needs an unlocked login session: its own,
 # not the machine's (a CI runner has none).
 [ "$name" = desktop ] && export CLARP_TEST_LOGIN=unlocked
+[[ "$name" == instance || "$name" == protocol-links ]] && export CLARP_TEST_INSTANCE=1
 # notify-daemon sends popups over D-Bus to its own slow daemon on the
 # private bus, not into the notification log.
 [[ "$name" == notify-daemon || "$name" == notify-restart ]] && export CLARP_TEST_NOTIFY_DAEMON=1
@@ -165,9 +186,15 @@ if [ "$name" = web-timings ]; then
     wrap=(xvfb-run -a --server-args="-screen 0 1280x800x24 -nolisten tcp" "${wrap[@]}")
 fi
 passes=(once); [ "$name" = startup ] && passes=(cold warm)
-# keymap saves its bindings (fonts its font) to a scratch settings file and
-# starts again (restart) to find them; the others keep settings in memory.
-settings=off; case $name in keymap|fonts) passes=(once restart); settings="$scratch/settings.json" ;; esac
+# Restart with the same scratch settings to verify the saved bindings,
+# font or Studio theme. Most checks keep settings in memory.
+settings=off; case $name in keymap|fonts|theme-studio) passes=(once restart); settings="$scratch/settings.json" ;; esac
+# The voice check first verifies playback, then records a synthetic note.
+# New installations start muted. Opt this throwaway profile into playback.
+if [ "$name" = voice ]; then
+    settings="$scratch/settings.json"
+    printf '%s\n' '{"audio/muted":false}' > "$settings"
+fi
 # customize edits its settings file by hand, as a person would.
 [ "$name" = customize ] && settings="$scratch/settings.json"
 # chat-zoom zooms, then starts again (restart) to find the zoom kept.
@@ -175,31 +202,45 @@ settings=off; case $name in keymap|fonts) passes=(once restart); settings="$scra
 # form-events runs it twice too: what the first run queued is delivered by
 # the second (the scratch data folder and the fake Host outlive the app).
 [ "$name" = form-events ] && passes=(first second)
+expected=E2E_PASS
 if [ "$name" = notify-restart ]; then
+    # The wrapper keeps one private bus alive across two app processes.
+    expected=$'E2E_PASS\nE2E_PASS'
     export CLARP_RESTART_LOG="$scratch/daemon.jsonl" CLARP_TRANSCRIPT_CACHE="$scratch/d/notification-cache"
     wrap=(/usr/bin/python3 "$PWD/slint-app/tests/restart-notifications.py" "${wrap[@]}")
 fi
+failed=0
+logs=()
 for pass in "${passes[@]}"; do
-[ "$pass" = once ] || echo "perf pass: $pass"
-CLARP_EXPLORER_FAILURE_OUT="$out" CLARP_CHECK_PASS=$pass env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_SESSION_ID CLARP_BASE_URL="http://127.0.0.1:$(cat "$scratch/port")" CLARP_TOKEN=probe-token CLARP_SETTINGS="$settings" \
-    HOME="$scratch/home" XDG_RUNTIME_DIR="$scratch/run" \
-    XDG_CONFIG_HOME="$scratch/c" XDG_CACHE_HOME="$scratch/k" XDG_DATA_HOME="$scratch/d" XDG_STATE_HOME="$scratch/s" \
-    CLARP_AUDIO_OUTPUT=null CLARP_AUDIO_INPUT="file:$scratch/voice.wav" CLARP_KEYRING=off \
-    CLARP_TEST_OPEN_URL="$open_log" CLARP_TEST_HOST_LOG="$scratch/host.log" \
-    CLARP_TEST_ATTACH_FILE="$scratch/photo.png" CLARP_TEST_NOTIFY_LOG="$scratch/notifications" \
-    CLARP_TEST_FOREGROUND=1 CLARP_TEST_CLIPBOARD="$scratch/clipboard" \
-    CLARP_TEST_TERMINAL_LOG="$scratch/terminal.jsonl" PATH="$scratch/bin:$PATH" \
-    timeout "$limit" dbus-run-session --config-file="$PWD/tests/private-bus.conf" -- \
-    "${wrap[@]}" "target/${CLARP_CHECK_PROFILE:-debug}/clarp-slint" --check "$name" --out "$out" 2>&1 | tee -a "$scratch/run.log" | grep -E "^(ok|FAIL|E2E|perf)|panicked"
+    [ "$pass" = once ] || echo "perf pass: $pass"
+    log="$scratch/$pass.log"
+    logs+=("$log")
+    CLARP_EXPLORER_FAILURE_OUT="$out" CLARP_CHECK_PASS=$pass env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_SESSION_ID CLARP_BASE_URL="http://127.0.0.1:$(cat "$scratch/port")" CLARP_TOKEN=probe-token CLARP_SETTINGS="$settings" \
+        HOME="$scratch/home" XDG_RUNTIME_DIR="$scratch/run" \
+        XDG_CONFIG_HOME="$scratch/c" XDG_CACHE_HOME="$scratch/k" XDG_DATA_HOME="$scratch/d" XDG_STATE_HOME="$scratch/s" \
+        CLARP_AUDIO_OUTPUT=null CLARP_AUDIO_INPUT="file:$scratch/voice.wav" CLARP_KEYRING=off \
+        CLARP_TEST_OPEN_URL="$open_log" CLARP_TEST_HOST_LOG="$scratch/host.log" \
+        CLARP_TEST_ATTACH_FILE="$scratch/photo.png" CLARP_TEST_NOTIFY_LOG="$scratch/notifications" \
+        CLARP_TEST_FOREGROUND=1 CLARP_TEST_CLIPBOARD="$scratch/clipboard" \
+        CLARP_TEST_TERMINAL_LOG="$scratch/terminal.jsonl" PATH="$scratch/bin:$PATH" \
+        timeout "$limit" dbus-run-session --config-file="$PWD/tests/private-bus.conf" -- \
+        "${wrap[@]}" "target/${CLARP_CHECK_PROFILE:-debug}/clarp-slint" --check "$name" --out "$out" 2>&1 | tee "$log" | grep -E "^(ok|FAIL|E2E|perf)|panicked"
+    pipeline=("${PIPESTATUS[@]}")
+    # A restart must pass on its own. A crash after printing E2E_PASS
+    # still fails the check, as does a missing, extra or failed verdict.
+    if ! verdict=$(grep -E '^E2E_(PASS|FAIL)' "$log") || [[ $verdict != "$expected" ]] ||
+        (( pipeline[0] || pipeline[1] || pipeline[2] )); then
+        printf 'FAIL %s (%s) process=%s tee=%s filter=%s verdict=%q\n' "$name" "$pass" "${pipeline[@]}" "$verdict" >&2
+        failed=1
+    fi
 done
 # The app's whole log beside the shots, to read when a stage times out.
-cp "$scratch/run.log" "$out/app.log"
+cat "${logs[@]}" > "$out/app.log" || exit 1
 # What the fake Host was asked, and when.
 cp "$scratch/host.log" "$out/host.log" 2>/dev/null
 # artifact-open: what the third-party web saw, and what Chrome rendered.
 [ -f "$scratch/third-party.log" ] && cp "$scratch/third-party.log" "$scratch"/browser.log.page*.dom "$out/" 2>/dev/null
 if [ "$name" = notify-restart ]; then
     cp "$CLARP_RESTART_LOG" "$out/daemon.jsonl"
-    [ "$(grep -c '^E2E_PASS' "$scratch/run.log")" = 2 ] || exit 1
 fi
-grep -q "^E2E_PASS" "$scratch/run.log" && ! grep -q "^E2E_FAIL" "$scratch/run.log"
+exit "$failed"

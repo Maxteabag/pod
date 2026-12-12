@@ -31,7 +31,7 @@ pub(crate) fn initialize(state: &AppState) -> Result<(), ApiError> {
     // schema first, including hosts upgraded from prior versions.
     state.db.write(|conn| {
         conn.execute_batch(include_str!("activity/schema.sql"))?;
-        Ok(())
+        crate::managed_hosts::retire::displaced(conn, &state.org_id)
     })
 }
 
@@ -198,9 +198,11 @@ async fn wake(
     session: Session,
     Path(id): Path<String>,
 ) -> Result<Json<Activity>, ApiError> {
-    let (host, actor) = state
-        .db
-        .with_conn(|c| authorize_wake(c, &state, &session, &id))?;
+    let (host, actor, revision) = state.db.with_conn(|c| {
+        let (host, actor) = authorize_wake(c, &state, &session, &id)?;
+        let revision = leases::revision(c, &host)?;
+        Ok((host, actor, revision))
+    })?;
     let result = probe::read(&state, &host, |conn| {
         let (current, user) = authorize_wake(conn, &state, &session, &id)?;
         Ok(current == host && actor == user)
@@ -210,6 +212,9 @@ async fn wake(
         let (current, user) = authorize_wake(conn, &state, &session, &id)?;
         if current != host || actor != user {
             return Err(denied());
+        }
+        if let (Some(revision), Ok(activity)) = (revision.as_deref(), &result) {
+            leases::observe(conn, &id, revision, activity.keep_awake, now_ms())?;
         }
         record_audit(
             conn,
@@ -221,7 +226,6 @@ async fn wake(
         )?;
         Ok(())
     })?;
-    // A manual read may overlap a report. Only the Host enrolls itself.
     result.map(Json).map_err(|_| {
         ApiError::new(
             StatusCode::BAD_GATEWAY,

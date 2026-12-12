@@ -9,6 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use clarp_core::prefs::{self, Kind, Spec};
+use clarp_core::settings::PreferenceEdit;
 use clarp_engine::Change;
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -21,13 +22,9 @@ use clarp_core::tr;
 pub const EDITOR: &str = "pref-editor";
 pub const CONFIRM: &str = "pref-confirm";
 
-/// What the value editor is editing, and the value to put back on Escape.
-#[derive(Debug, Clone)]
-struct Editing {
-    /// A setting's name, or "import" for the import path.
-    name: String,
-    theme: String,
-    before: Option<Value>,
+enum Editing {
+    Value(Box<PreferenceEdit>),
+    Import,
 }
 
 type ConfirmCallback = Box<dyn FnOnce(&Rc<App>, &AppWindow)>;
@@ -36,7 +33,7 @@ thread_local! {
     static EDITING: RefCell<Option<Editing>> = const { RefCell::new(None) };
     /// What changes a row's height, as last applied: when it changes, the
     /// chat measures its rows again.
-    static SHAPE: RefCell<String> = const { RefCell::new(String::new()) };
+    static SHAPE: RefCell<Option<ShapeInputs>> = const { RefCell::new(None) };
     /// The settings file's last change seen (its mtime and length).
     pub(super) static SEEN: RefCell<Option<(std::time::SystemTime, u64)>> = const { RefCell::new(None) };
     pub(super) static WATCH: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
@@ -67,10 +64,6 @@ fn notice(lines: Vec<String>) {
     NOTICES.with(|n| *n.borrow_mut() = lines);
 }
 
-fn text_of(settings: &clarp_core::settings::Settings, name: &str) -> String {
-    prefs::find(name).map(|spec| prefs::current(settings, spec, &prefs::theme_of(settings))).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
-}
-
 /// The theme's colours with the user's overrides, and the font size, over
 /// what `view::apply_theme` just set (it calls this).
 pub fn over_theme(window: &AppWindow, theme: &str) {
@@ -78,6 +71,20 @@ pub fn over_theme(window: &AppWindow, theme: &str) {
     let Ok(engine) = app.engine.try_borrow() else { return };
     let settings = engine.settings();
     let palette = window.global::<Palette>();
+    // The code font is independent of any colour fallback below.
+    if let Some(code) = prefs::find("codefont").and_then(|s| prefs::stored(settings, s, theme)).and_then(|v| v.as_str().map(str::to_owned)).filter(|c| !c.trim().is_empty()) {
+        palette.set_code_family(code.trim().into());
+    }
+    // A foreign settings edit must never replace Studio's verified colours
+    // with a palette the editor itself would have rejected.
+    if theme == clarp_core::reading_theme::CUSTOM_ID
+        && let Some(overrides) = settings.get(prefs::COLOR_OVERRIDES_KEY).and_then(|v| v.get(theme))
+        && !overrides.is_null()
+        && let Err(e) = beauty_compiler::validate(prefs::themed(settings, theme))
+    {
+        notice(vec![e]);
+        return;
+    }
     for spec in prefs::specs() {
         let Kind::Color { role } = spec.kind else { continue };
         let Some(color) = prefs::stored(settings, spec, theme).and_then(|v| prefs::validate(spec, &v).ok()).and_then(|v| v.as_str().and_then(crate::view::color)) else {
@@ -116,48 +123,31 @@ pub fn over_theme(window: &AppWindow, theme: &str) {
     {
         palette.set_focus(accent);
     }
-    // The font size is the font picker's override (apply_theme reads it);
-    // a code font of one's own replaces the one the theme's font gives.
-    if let Some(code) = prefs::find("codefont").and_then(|s| prefs::stored(settings, s, theme)).and_then(|v| v.as_str().map(str::to_owned)).filter(|c| !c.trim().is_empty()) {
-        palette.set_code_family(code.trim().into());
-    }
 }
 
 fn reading_has_no_focus(theme: &str) -> bool {
     clarp_core::reading_theme::theme(theme).get("focus").is_none()
 }
 
-struct ShapeInputs<'a> {
+/// Use the same effective dimensions as the Slint transcript. A change
+/// invalidates both the current height map and saved maps from other chats.
+#[derive(Clone, Debug, PartialEq)]
+struct ShapeInputs {
     code_size: f32,
     paragraph_spacing: f32,
     heading_scale: f32,
     measure: f32,
     bubble_width: f32,
     message_spacing: f32,
-    code_font: &'a str,
-    font_weight: &'a str,
+    code_font: SharedString,
+    font_weight: String,
     body_size: f32,
-    body_family: &'a str,
-}
-
-fn format_shape_key(s: &ShapeInputs<'_>) -> String {
-    use std::fmt::Write;
-    let mut out = String::with_capacity(96);
-    let _ = write!(
-        out,
-        "{}/{}/{}/{}/{}/{}/{}/{}/{}/{}",
-        s.code_size,
-        s.paragraph_spacing,
-        s.heading_scale,
-        s.measure,
-        s.bubble_width,
-        s.message_spacing,
-        s.code_font,
-        s.font_weight,
-        s.body_size,
-        s.body_family,
-    );
-    out
+    body_family: SharedString,
+    chrome_family: String,
+    keyboard_focus: bool,
+    unit: f32,
+    zoom: f32,
+    layout: SharedString,
 }
 
 /// Applies every preference to the window, guarding Slint global property
@@ -188,7 +178,8 @@ pub fn apply(app: &App, window: &AppWindow) {
     let bubble_width = n("bubblewidth");
     let message_spacing = n("messagespacing");
     let font_weight = choice("fontweight");
-    let code = text_of(settings, "codefont");
+    let theme_id = prefs::theme_of(settings);
+    let palette = window.global::<Palette>();
     let body = window.global::<Palette>().get_body_size();
     let family = window.global::<Palette>().get_body_family();
     let family_str = family.as_str();
@@ -196,8 +187,8 @@ pub fn apply(app: &App, window: &AppWindow) {
     let keyboard_focus = prefs::keyboard_focus(settings);
     let measure_px = if raw_measure > 0.0 {
         raw_measure * body * advance
-    } else if !keyboard_focus && settings.get("typography/measure").is_none() {
-        820.0
+    } else if settings.get("typography/measure").is_none() {
+        clarp_core::reading_theme::effective(&theme_id)["measure"].as_f64().unwrap() as f32
     } else {
         0.0
     };
@@ -231,24 +222,30 @@ pub fn apply(app: &App, window: &AppWindow) {
     set_if!(look.get_follow(), |v| look.set_follow(v), flag("follow"));
     set_if!(look.get_line_step(), |v| look.set_line_step(v), 40.0 * n("scrollspeed") / 100.0);
     set_if!(look.get_zoom(), |v| look.set_zoom(v), n("chatzoom") / 100.0);
-    let shape = format_shape_key(&ShapeInputs {
+    let chrome_family = crate::view::chrome_family(&theme_id, keyboard_focus);
+    let shape = ShapeInputs {
         code_size,
         paragraph_spacing,
         heading_scale,
-        measure: raw_measure,
+        measure: measure_px,
         bubble_width,
         message_spacing,
-        code_font: &code,
-        font_weight: &font_weight,
+        code_font: palette.get_code_family(),
+        font_weight,
         body_size: body,
-        body_family: family_str,
-    });
-    let reshaped = SHAPE.with(|s| {
-        let changed = *s.borrow() != shape;
-        if changed {
-            *s.borrow_mut() = shape;
+        body_family: family,
+        chrome_family: chrome_family.clone(),
+        keyboard_focus,
+        unit: look.get_unit(),
+        zoom: look.get_zoom(),
+        layout: window.global::<crate::Design>().get_layout_key(),
+    };
+    let reshaped = SHAPE.with_borrow_mut(|saved| {
+        if saved.as_ref() == Some(&shape) {
+            return false;
         }
-        changed
+        *saved = Some(shape);
+        true
     });
     if reshaped {
         look.set_generation(look.get_generation().wrapping_add(1));
@@ -261,9 +258,6 @@ pub fn apply(app: &App, window: &AppWindow) {
         |v| look.set_show_attention_numbers(v),
         prefs::show_attention_numbers(settings)
     );
-    let theme_id = prefs::theme_of(settings);
-    let chrome_family = crate::view::chrome_family(&theme_id, keyboard_focus);
-    let palette = window.global::<Palette>();
     if palette.get_chrome_family().as_str() != chrome_family {
         palette.set_chrome_family(chrome_family.into());
     }
@@ -507,11 +501,12 @@ fn range_of(spec: &Spec, theme: &str) -> String {
 /// The value editor for `name`, on its current value.
 pub fn open_editor(app: &Rc<App>, window: &AppWindow, name: &str) {
     let Some(spec) = prefs::find(name) else { return };
-    let (theme, before, current) = {
+    let (theme, edit, current) = {
         let engine = app.engine.borrow();
         let settings = engine.settings();
         let theme = prefs::theme_of(settings);
-        (theme.clone(), prefs::stored(settings, spec, &theme), prefs::shown(settings, spec))
+        let edit = PreferenceEdit::new(settings, spec, &theme);
+        (theme, edit, prefs::shown(settings, spec))
     };
     let editor = window.global::<PrefEditor>();
     editor.set_name(spec.name.into());
@@ -526,8 +521,7 @@ pub fn open_editor(app: &Rc<App>, window: &AppWindow, name: &str) {
         Kind::Number { .. } => prefs::current(app.engine.borrow().settings(), spec, &theme).as_f64().map(|n| n.to_string()).unwrap_or(current),
         _ => current,
     };
-    editor.set_text(text.clone().into());
-    editor.set_error("".into());
+    editor.set_text(text.into());
     let swatches: Vec<Swatch> = if colour {
         prefs::palette(&theme)
             .into_iter()
@@ -537,8 +531,8 @@ pub fn open_editor(app: &Rc<App>, window: &AppWindow, name: &str) {
         Vec::new()
     };
     editor.set_swatches(ModelRc::new(VecModel::from(swatches)));
-    EDITING.with(|e| *e.borrow_mut() = Some(Editing { name: spec.name.to_owned(), theme, before }));
-    preview(app, window, &text);
+    EDITING.with_borrow_mut(|e| *e = Some(Editing::Value(Box::new(edit))));
+    show_preview(app, window, spec);
     crate::commands::open_overlay(app, window, EDITOR);
     editor.set_focus_request(editor.get_focus_request() + 1);
 }
@@ -558,71 +552,104 @@ pub(crate) fn open_import(app: &Rc<App>, window: &AppWindow) {
     editor.set_error("".into());
     editor.set_warnings(ModelRc::new(VecModel::from(Vec::<SharedString>::new())));
     editor.set_swatches(ModelRc::new(VecModel::from(Vec::<Swatch>::new())));
-    EDITING.with(|e| *e.borrow_mut() = Some(Editing { name: "import".into(), theme: String::new(), before: None }));
+    EDITING.with_borrow_mut(|e| *e = Some(Editing::Import));
     crate::commands::open_overlay(app, window, EDITOR);
     editor.set_focus_request(editor.get_focus_request() + 1);
 }
 
-/// Applies what is typed as it is typed (a value that is not valid yet is
-/// said, and changes nothing).
-pub(super) fn preview(app: &Rc<App>, window: &AppWindow, text: &str) {
-    let Some(editing) = EDITING.with(|e| e.borrow().clone()) else { return };
+/// Opening the editor shows the current swatch and warnings without saving.
+fn show_preview(app: &App, window: &AppWindow, spec: &Spec) {
     let editor = window.global::<PrefEditor>();
-    if editing.name == "import" {
-        return;
-    }
-    let Some(spec) = prefs::find(&editing.name) else { return };
-    let result = {
-        let mut engine = app.engine.borrow_mut();
-        let settings = engine.settings_mut();
-        let current = prefs::current(settings, spec, &editing.theme);
-        prefs::parse(spec, &current, text).and_then(|value| prefs::set(settings, spec, &editing.theme, value))
+    editor.set_error("".into());
+    let (warnings, shown) = {
+        let engine = app.engine.borrow();
+        let settings = engine.settings();
+        let warnings = match spec.kind {
+            Kind::Color { role } => prefs::readability_warnings(settings, &prefs::theme_of(settings), role),
+            _ => Vec::new(),
+        };
+        (warnings, prefs::shown(settings, spec))
     };
-    match result {
-        Ok(()) => {
-            editor.set_error("".into());
-            let (warnings, shown) = {
-                let engine = app.engine.borrow();
-                let settings = engine.settings();
-                let warnings = match spec.kind {
-                    Kind::Color { role } => prefs::readability_warnings(settings, &editing.theme, role),
-                    _ => Vec::new(),
-                };
-                (warnings, prefs::shown(settings, spec))
-            };
-            if let Some(color) = crate::view::color(&shown) {
-                editor.set_preview(color);
-            }
-            editor.set_warnings(ModelRc::new(VecModel::from(warnings.into_iter().map(SharedString::from).collect::<Vec<_>>())));
-            changed(app, window, spec);
-        }
-        Err(error) => editor.set_error(error.into()),
+    if let Some(color) = crate::view::color(&shown) {
+        editor.set_preview(color);
     }
+    editor.set_warnings(ModelRc::new(VecModel::from(warnings.into_iter().map(SharedString::from).collect::<Vec<_>>())));
 }
 
-/// Puts the value from before the editor opened back.
-fn restore(app: &Rc<App>, editing: &Editing) {
-    let Some(spec) = prefs::find(&editing.name) else { return };
-    let mut engine = app.engine.borrow_mut();
-    let settings = engine.settings_mut();
-    match &editing.before {
-        Some(value) => {
-            if let Err(error) = prefs::set(settings, spec, &editing.theme, value.clone()) {
-                eprintln!("clarp-slint: could not put {} back: {error}", spec.name);
-                prefs::reset(settings, spec, &editing.theme);
+pub(super) fn preview(app: &Rc<App>, window: &AppWindow, text: &str) {
+    edit_value(app, window, Some(text));
+}
+
+pub(super) fn reset_editor(app: &Rc<App>, window: &AppWindow) {
+    edit_value(app, window, None);
+}
+
+/// A reset is a preview too. Commit just one field and remember exactly
+/// what made it to disk before any refresh can deliver another edit.
+fn edit_value(app: &Rc<App>, window: &AppWindow, text: Option<&str>) {
+    let result = EDITING.with_borrow_mut(|slot| {
+        let Editing::Value(edit) = slot.as_mut()? else { return None };
+        let spec = *edit.spec();
+        let mut engine = app.engine.borrow_mut();
+        let settings = engine.settings_mut();
+        let result = match text {
+            Some(text) => {
+                let current = prefs::current(settings, &spec, edit.theme());
+                prefs::parse(&spec, &current, text).and_then(|value| edit.set(settings, value))
             }
-        }
-        None => prefs::reset(settings, spec, &editing.theme),
+            None => edit.reset(settings),
+        };
+        Some((spec, result))
+    });
+    let Some((spec, result)) = result else { return };
+    let editor = window.global::<PrefEditor>();
+    if let Err(error) = result {
+        editor.set_error(error.into());
+        return;
     }
+    if text.is_none() {
+        let engine = app.engine.borrow();
+        let settings = engine.settings();
+        let shown = match spec.kind {
+            Kind::Number { .. } => prefs::current(settings, &spec, &prefs::theme_of(settings)).as_f64().map(|n| n.to_string()).unwrap_or_default(),
+            _ => prefs::shown(settings, &spec),
+        };
+        drop(engine);
+        editor.set_text(shown.into());
+    }
+    show_preview(app, window, &spec);
+    changed(app, window, &spec);
+}
+
+/// An external write can arrive before the next watch tick. Refresh the
+/// window even when the rejected edit never changed its local settings.
+pub(crate) fn edit_failed(app: &Rc<App>, window: &AppWindow, error: String) {
+    reload(app, window);
+    notice(vec![error]);
+    refresh_views(app, window);
+}
+
+fn dismiss_stale_editor(app: &Rc<App>, window: &AppWindow) {
+    let stale = EDITING.with_borrow_mut(|slot| {
+        if let Some(Editing::Value(edit)) = slot && !edit.is_current(app.engine.borrow().settings()) {
+            *slot = None;
+            return true;
+        }
+        false
+    });
+    if stale && window.get_overlay() == EDITOR {
+        crate::commands::close_overlay(app, window);
+    }
+    crate::font_view::dismiss_stale(app, window);
 }
 
 pub fn cancel_editor(app: &Rc<App>, window: &AppWindow) {
-    if let Some(editing) = EDITING.with(|e| e.borrow_mut().take())
-        && editing.name != "import"
-    {
-        restore(app, &editing);
-        if let Some(spec) = prefs::find(&editing.name) {
-            changed(app, window, spec);
+    if let Some(Editing::Value(mut edit)) = EDITING.with_borrow_mut(Option::take) {
+        let result = edit.cancel(app.engine.borrow_mut().settings_mut());
+        match result {
+            Ok(true) => changed(app, window, edit.spec()),
+            Ok(false) => reload(app, window),
+            Err(error) => edit_failed(app, window, error),
         }
     }
     CONFIRMING.with(|c| c.borrow_mut().clear());
@@ -632,11 +659,11 @@ pub fn cancel_editor(app: &Rc<App>, window: &AppWindow) {
 }
 
 pub(super) fn accept_editor(app: &Rc<App>, window: &AppWindow) {
-    let Some(editing) = EDITING.with(|e| e.borrow().clone()) else { return };
+    let Some(importing) = EDITING.with_borrow(|e| e.as_ref().map(|edit| matches!(edit, Editing::Import))) else { return };
     let text = window.global::<PrefEditor>().get_text().to_string();
-    if editing.name == "import" {
+    if importing {
         if import(app, window, &text) {
-            EDITING.with(|e| e.borrow_mut().take());
+            EDITING.with_borrow_mut(Option::take);
             crate::commands::close_overlay(app, window);
         }
         return;
@@ -645,21 +672,9 @@ pub(super) fn accept_editor(app: &Rc<App>, window: &AppWindow) {
     if !window.global::<PrefEditor>().get_error().is_empty() {
         return;
     }
-    EDITING.with(|e| e.borrow_mut().take());
+    EDITING.with_borrow_mut(Option::take);
     crate::commands::close_overlay(app, window);
     refresh_views(app, window);
-}
-
-pub(super) fn reset_editor(app: &Rc<App>, window: &AppWindow) {
-    let Some(editing) = EDITING.with(|e| e.borrow().clone()) else { return };
-    let Some(spec) = prefs::find(&editing.name) else { return };
-    prefs::reset(app.engine.borrow_mut().settings_mut(), spec, &editing.theme);
-    let shown = match spec.kind {
-        Kind::Number { .. } => prefs::current(app.engine.borrow().settings(), spec, &editing.theme).as_f64().map(|n| n.to_string()).unwrap_or_default(),
-        _ => prefs::shown(app.engine.borrow().settings(), spec),
-    };
-    window.global::<PrefEditor>().set_text(shown.clone().into());
-    preview(app, window, &shown);
 }
 
 mod files;
@@ -667,7 +682,7 @@ pub use files::*;
 
 #[cfg(test)]
 mod tests {
-    use super::{ShapeInputs, format_shape_key};
+    use super::ShapeInputs;
 
     #[test]
     fn shape_key_encodes_all_layout_dimensions_deterministically() {
@@ -678,16 +693,20 @@ mod tests {
             measure: 72.0,
             bubble_width: 80.0,
             message_spacing: 14.0,
-            code_font: "JetBrains Mono",
-            font_weight: "400",
+            code_font: "JetBrains Mono".into(),
+            font_weight: "400".into(),
             body_size: 15.0,
-            body_family: "Inter",
+            body_family: "Inter".into(),
+            chrome_family: "Inter".into(),
+            keyboard_focus: false,
+            unit: 1.0,
+            zoom: 1.0,
+            layout: "bubble/regular/1.4".into(),
         };
-        let a = format_shape_key(&base);
-        let b = format_shape_key(&base);
-        let c = format_shape_key(&ShapeInputs { font_weight: "500", ..base });
-        assert_eq!(a, b);
-        assert_ne!(a, c);
-        assert_eq!(a, "95/10/115/72/80/14/JetBrains Mono/400/15/Inter");
+        assert_eq!(base, base.clone());
+        assert_ne!(base, ShapeInputs { measure: 450., ..base.clone() });
+        assert_ne!(base, ShapeInputs { layout: "bubble/regular/1.55".into(), ..base.clone() });
+        assert_ne!(base, ShapeInputs { font_weight: "500".into(), ..base.clone() });
+        assert_ne!(base, ShapeInputs { zoom: 1.25, ..base.clone() });
     }
 }

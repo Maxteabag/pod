@@ -11,10 +11,18 @@ use std::path::{Path, PathBuf};
 pub const MACOS_FOLDER: &str = "com.maxteabag.Clarp.desktop";
 
 /// `linux` under `HOME` on Linux, `macos` on macOS.
+#[cfg(unix)]
 fn per_platform(linux: &str, macos: &str) -> String {
     if cfg!(target_os = "macos") { format!("{macos}/{MACOS_FOLDER}") } else { linux.to_owned() }
 }
 
+#[cfg(windows)]
+fn under(variable: &str, _: &str, _: &str) -> Option<PathBuf> {
+    std::env::var_os(variable).filter(|dir| !dir.is_empty()).map(PathBuf::from)
+        .or_else(|| dirs::data_local_dir().map(|base| base.join("Pod").join("Desktop")))
+}
+
+#[cfg(unix)]
 fn under(variable: &str, linux: &str, macos: &str) -> Option<PathBuf> {
     std::env::var_os(variable)
         .filter(|dir| !dir.is_empty())
@@ -22,8 +30,34 @@ fn under(variable: &str, linux: &str, macos: &str) -> Option<PathBuf> {
         .or_else(|| home().map(|home| home.join(per_platform(linux, macos))))
 }
 
-/// The user's home folder (`HOME`).
+/// New files inherit the user profile ACL on Windows. Unix needs an explicit mode.
+pub fn private_options() -> std::fs::OpenOptions {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+}
+
+/// Prefer the Windows known folder when Downloads has been relocated.
+pub fn downloads() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(folder) = dirs::download_dir().filter(|p| p.is_dir()) {
+        return folder;
+    }
+    let home = home().unwrap_or_else(std::env::temp_dir);
+    let folder = home.join("Downloads");
+    if folder.is_dir() { folder } else { home }
+}
+
+/// The user's profile folder on Windows and HOME on Unix.
 pub fn home() -> Option<PathBuf> {
+    #[cfg(windows)]
+    { dirs::home_dir() }
+    #[cfg(unix)]
     std::env::var_os("HOME").filter(|home| !home.is_empty()).map(PathBuf::from)
 }
 
@@ -51,7 +85,7 @@ pub fn state_home() -> Option<PathBuf> {
 /// `~/.config/MaxTeaBag/ClarpSlint`, on macOS the desktop's own folder.
 pub fn app_config_dir() -> Option<PathBuf> {
     let config = config_home()?;
-    Some(if cfg!(target_os = "macos") { config } else { config.join("MaxTeaBag").join("ClarpSlint") })
+    Some(if cfg!(any(target_os = "macos", windows)) { config } else { config.join("MaxTeaBag").join("ClarpSlint") })
 }
 
 /// Early macOS builds kept settings and layouts in

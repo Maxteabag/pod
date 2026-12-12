@@ -1,15 +1,12 @@
 mod directory;
 pub(crate) mod offboard;
 use crate::managed_hosts::retire;
-use axum::extract::{FromRequestParts, Path, State};
-use axum::http::request::Parts;
+use axum::body::HttpBody;
+use axum::extract::{FromRequest, Path, Request, State};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use directory::directory;
-use org_core::{
-    authenticate_token, bump_policy_revision_conn, extract_bearer_token, record_audit, ApiError,
-    AppState, Principal, Role,
-};
+use org_core::{bump_policy_revision_conn, record_audit, ApiError, AppState, Principal, Role};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -21,69 +18,20 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/v1/users/{id}/offboard", post(offboard_user))
 }
 
-// Authenticate inside the transaction, after receiving the entire request.
-// A principal captured before a slow body arrives can already be demoted,
-// disabled or have had its device revoked when the write begins.
-pub(crate) struct Session(String);
-
-impl FromRequestParts<AppState> for Session {
-    type Rejection = ApiError;
-    async fn from_request_parts(parts: &mut Parts, _: &AppState) -> Result<Self, ApiError> {
-        Ok(Self(extract_bearer_token(parts)?))
-    }
-}
-
-impl Session {
-    pub(crate) fn fingerprint(&self) -> String {
-        org_core::sha256_hex(self.0.as_bytes())
-    }
-
-    pub(crate) fn principal(&self, conn: &Connection) -> Result<Principal, ApiError> {
-        authenticate_token(conn, &self.0)
-    }
-
-    pub(crate) fn human(&self, conn: &Connection) -> Result<Principal, ApiError> {
-        let p = self.principal(conn)?;
-        if !signed_in(&p) {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "a signed-in user is required",
-            ));
-        }
-        Ok(p)
-    }
-
-    pub(crate) fn admin(&self, conn: &Connection) -> Result<Principal, ApiError> {
-        let p = self.human(conn)?;
-        if !p.is_org_admin() {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "organization administrator required",
-            ));
-        }
-        Ok(p)
-    }
-}
-
-fn signed_in(p: &Principal) -> bool {
-    !p.is_runner && p.host_id.is_none() && p.device_id.is_some()
-}
+pub(crate) use org_core::auth::Session;
 
 async fn list_users(
     State(state): State<AppState>,
     session: Session,
 ) -> Result<Json<Value>, ApiError> {
-    state.db.with_conn(|conn| {
-        let tx = conn.unchecked_transaction()?;
-        let p = session.principal(&tx)?;
+    session.read(&state.db, |conn, p| {
         if p.is_external_guest() {
             return Err(ApiError::forbidden(
                 "forbidden",
                 "external guests cannot list the organization directory",
             ));
         }
-        let users = directory(&tx, &state.org_id, None, signed_in(&p) && p.is_org_admin())?;
-        tx.commit()?;
+        let users = directory(conn, &state.org_id, None, p.is_human() && p.is_org_admin())?;
         Ok(Json(json!({"users": users})))
     })
 }
@@ -134,20 +82,30 @@ pub(crate) fn require_other_owner(conn: &Connection, id: &str) -> Result<(), Api
     Ok(())
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Offboard {}
-
 async fn offboard_user(
     state: State<AppState>,
     session: Session,
     id: Path<String>,
-    Json(_): Json<Offboard>,
+    headers: axum::http::HeaderMap,
+    request: Request,
 ) -> Result<Json<Value>, ApiError> {
+    // This command takes either no body or {}. An empty Rust struct also
+    // accepts [] through Serde, which must never authorize a destructive action.
+    if !request.body().is_end_stream() {
+        let invalid =
+            |status| ApiError::new(status, "invalid_offboard", "Expected an empty JSON object");
+        let Json(payload) = Json::<Value>::from_request(request, &())
+            .await
+            .map_err(|err| invalid(err.status()))?;
+        if !matches!(payload, Value::Object(fields) if fields.is_empty()) {
+            return Err(invalid(axum::http::StatusCode::UNPROCESSABLE_ENTITY));
+        }
+    }
     patch_user(
         state,
         session,
         id,
+        headers,
         Json(UserPatch {
             role: None,
             active: Some(false),
@@ -160,10 +118,12 @@ async fn patch_user(
     State(state): State<AppState>,
     session: Session,
     Path(id): Path<String>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<UserPatch>,
 ) -> Result<Json<Value>, ApiError> {
     let (mut result, flush) = state.db.write(|conn| {
         let actor = session.admin(conn)?;
+        org_core::control::check(conn, &headers)?;
         let (old_role, was_active) = account(conn, &id)?;
         protect_owner(&actor, &old_role)?;
         if req.active.is_none() && req.role.is_none() {
