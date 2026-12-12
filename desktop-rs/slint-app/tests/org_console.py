@@ -3,7 +3,8 @@
 
 From desktop-rs on the build machine:
     python3 slint-app/tests/org_console.py target/org-check 640x520
-    python3 slint-app/tests/org_console.py target/org-wide 1280x800
+    python3 slint-app/tests/org_console.py target/org-wide 1280x800 settled
+    python3 slint-app/tests/org_console.py target/org-legacy 640x520 legacy
 """
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,8 +24,9 @@ def person(key, role):
 
 
 class Fixture:
-    def __init__(self, scratch):
+    def __init__(self, scratch, mode):
         self.scratch = scratch
+        self.mode = mode
         self.users = {name: person(name, role) for name, role in [
             ("owner", "org_owner"), ("admin", "org_admin"), ("sky", "member"),
             ("guest", "external_guest"), ("lead", "group_admin")]}
@@ -39,6 +41,12 @@ class Fixture:
         self.errors = []
         self.writes = []
         self.after_offboard = []
+
+    def revocation(self, offboard):
+        if self.mode == "legacy":
+            return {"ignored": True} if offboard else dict(user=self.users["sky"])
+        return dict(ok=True, user=self.users["sky"], counts=dict(devices=1, tokens=2, hosts=1),
+                    pending_stops=0 if self.mode == "settled" else 1)
 
     def respond(self, verb, path, token, body):
         assert path.startswith("/team/")
@@ -94,14 +102,17 @@ class Fixture:
         if path == "/v1/users/sky" and verb == "PATCH":
             assert body in ({"role": "group_admin"}, {"active": False}, {"active": True})
             self.users["sky"].update(body)
-            return 200, dict(user=self.users["sky"])
+            if body == {"active": False}:
+                return 200, self.revocation(False)
+            # A previous Host retirement can still be pending on reactivation.
+            return 200, dict(user=self.users["sky"], pending_stops=1)
         if path == "/v1/users/sky/offboard" and verb == "POST":
             assert body == {} and self.users["sky"]["active"]
             self.users["sky"].update(active=False, managed_host_id=None, managed_host_name=None)
-            # The response does not carry a member. Both lists must be read again.
+            # Both lists must be read again, even when the response carries the member.
             self.invites.append(dict(id="withdrawn", email="sky@example.test", display_name="Sky",
                                      role="member", groups=[], expires_at=1, status="revoked"))
-            return 200, {"ignored": True}
+            return 200, self.revocation(True)
         if path == "/v1/usage/summary?window=30d" and verb == "GET":
             return 200, dict(rows=[
                 dict(user_id="sky", group_slug="design" if i else None,
@@ -166,9 +177,11 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_PATCH = do_DELETE = do_PUT = do_POST = request_fixture
 
 
-def run(scratch, out, size):
+def run(scratch, out, size, mode):
+    assert mode in ("pending", "settled", "legacy")
+    (scratch / mode).touch()
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        server.fixture = Fixture(scratch)
+        server.fixture = Fixture(scratch, mode)
         worker = Thread(target=server.serve_forever)
         worker.start()
         try:
@@ -192,4 +205,5 @@ def run(scratch, out, size):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as root:
-        run(Path(root), Path(sys.argv[1]).resolve(), sys.argv[2])
+        run(Path(root), Path(sys.argv[1]).resolve(), sys.argv[2],
+            sys.argv[3] if len(sys.argv) > 3 else "pending")

@@ -86,6 +86,15 @@ fn verify_warning(c: &OrgConsole<'_>, action: &str) {
     }
 }
 
+fn verify_busy(c: &OrgConsole<'_>) {
+    assert!(c.get_loading() && !c.get_editable());
+    c.invoke_offboard("sky".into());
+    c.invoke_toggle_active("sky".into());
+    assert!(c.get_question().is_empty());
+    c.invoke_confirm(true);
+    assert!(c.get_loading());
+}
+
 fn cleared(w: &AppWindow) {
     state_cleared(w);
     assert!(item(w, "org-members").is_none() && item(w, "org-budgets").is_none());
@@ -150,6 +159,7 @@ struct Check {
     stage: u32,
     since: Instant,
     signed_out_frame: u64,
+    disable_notice: String,
 }
 
 impl Check {
@@ -287,12 +297,15 @@ impl Check {
             }
             9 => {
                 assert_eq!(sky().role, "Group admin");
+                assert_eq!(c.get_notice(), "Member updated");
                 c.invoke_toggle_active("sky".into());
                 verify_warning(&c, "Disable");
                 c.invoke_confirm(true);
+                verify_busy(&c);
             }
             10 => {
                 assert!(!sky().active);
+                self.disable_notice = c.get_notice().to_string();
                 assert!(item(&w, "org-offboard:sky").is_none());
                 c.invoke_offboard("sky".into());
                 assert!(c.get_question().is_empty());
@@ -301,6 +314,7 @@ impl Check {
             }
             11 => {
                 assert!(sky().active);
+                assert_eq!(c.get_notice(), "Member updated");
                 self.shot("filtered");
                 click(&w, "org-offboard:sky");
             }
@@ -314,10 +328,20 @@ impl Check {
             13 => {
                 verify_warning(&c, "Offboard");
                 click(&w, "org-confirm");
-                assert!(c.get_loading());
-                c.invoke_confirm(true);
+                verify_busy(&c);
             }
             14 => {
+                let pending = "Access revoked. Host shutdown is pending.";
+                let expected = if self.control.join("pending").exists() {
+                    (pending, pending)
+                } else {
+                    ("Member updated", "Member offboarded")
+                };
+                assert_eq!(
+                    (self.disable_notice.as_str(), c.get_notice().as_str()),
+                    expected,
+                    "Disable and Offboard notices after refreshing the directory"
+                );
                 assert!(!sky().active && sky().detail.contains("No Host assigned"));
                 assert!(
                     c.get_people()
@@ -484,6 +508,7 @@ pub fn start(out: String) {
         stage: 0,
         since: Instant::now(),
         signed_out_frame: 0,
+        disable_notice: String::new(),
     };
     let timer = slint::Timer::default();
     let state = std::cell::RefCell::new(check);
