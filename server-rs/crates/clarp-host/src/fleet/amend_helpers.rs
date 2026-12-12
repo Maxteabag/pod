@@ -345,15 +345,59 @@ impl Fleet {
         else {
             return Ok(None);
         };
+        let view = self.members[at].agent.view();
+        let reported_turn = view
+            .status
+            .live
+            .as_ref()
+            .map(|live| live.turn.0)
+            .or_else(|| view.status.last.as_ref().map(|last| last.id.0));
+        let Some((record, state)) = self.helper_change(at, event, reported_turn) else {
+            return Ok(None);
+        };
+        let before_dir = announce.then(|| self.directory.borrow().clone());
+        let session = record.session.clone();
+        // Nobody waits for the helper's own thread to have it.
+        let (took, _taken) = oneshot::channel();
+        if matches!(
+            event,
+            "marked_running" | "marked_done" | "failed" | "parent_gone"
+        ) {
+            // Explicit decisions take precedence over earlier reports, even
+            // if their fleet write failed and will be retried after a restart.
+            let bytes =
+                serde_json::to_vec(&record).map_err(|error| Unavailable::new(error.to_string()))?;
+            self.store
+                .put_together(&[
+                    (super::AGENTS.into(), agent_id.to_owned(), Some(bytes)),
+                    (super::handoffs::TABLE.into(), agent_id.to_owned(), None),
+                ])
+                .map_err(|error| Unavailable::new(error.to_string()))?;
+            self.replaced(at, record, took);
+        } else {
+            self.replace(at, record, took)?;
+        }
+        if let Some(before_dir) = before_dir {
+            self.announce_helper_state(&before_dir, &session);
+        }
+        Ok(Some(state.to_string()))
+    }
+
+    /// Plan the change without publishing it. A handoff commits this row and
+    /// its delivery receipt in the same fleet transaction.
+    pub(super) fn helper_change(
+        &self,
+        at: usize,
+        event: &str,
+        reported_turn: Option<u64>,
+    ) -> Option<(AgentRecord, &'static str)> {
         // A helper awaiting removal keeps its own tombstone, including when its parent goes.
         if self.members[at].agent.accepting_work().is_err() {
-            return Ok(None);
+            return None;
         }
         let before = &self.members[at].record;
         let current = before.helper_state.as_deref().unwrap_or("");
-        let Some(moved) = helpers::next_state(current, event) else {
-            return Ok(None);
-        };
+        let moved = helpers::next_state(current, event)?;
         let view = self.members[at].agent.view();
         let last = view.status.last.as_ref();
         if event == "ended_unreported"
@@ -363,31 +407,18 @@ impl Fleet {
                         || turn.id.0 <= before.helper_accounted_turn.unwrap_or(0)
                 }))
         {
-            return Ok(None);
+            return None;
         }
         let mut record = before.clone();
         record.helper_state = Some(moved.state.to_string());
         record.helper_completed_at_ms = moved.completed.then(|| self.now_ms());
         let accounted = match event {
-            "reported" => view
-                .status
-                .live
-                .as_ref()
-                .map(|live| live.turn.0)
-                .or_else(|| last.map(|turn| turn.id.0)),
+            "reported" => reported_turn,
             "ended_unreported" | "marked_running" => last.map(|turn| turn.id.0),
             _ => None,
         };
         record.helper_accounted_turn = record.helper_accounted_turn.max(accounted);
-        let before_dir = announce.then(|| self.directory.borrow().clone());
-        let session = record.session.clone();
-        // Nobody waits for the helper's own thread to have it.
-        let (took, _taken) = oneshot::channel();
-        self.replace(at, record, took)?;
-        if let Some(before_dir) = before_dir {
-            self.announce_helper_state(&before_dir, &session);
-        }
-        Ok(Some(moved.state.to_string()))
+        Some((record, moved.state))
     }
 
     /// Explicit `/stop` on a helper: when it has no live turn, unpaused queue, active
@@ -581,6 +612,11 @@ impl Fleet {
             }
         }
         if helper.helper_state.as_deref() == Some(state) {
+            // Reaffirming the current state also supersedes older pending
+            // handoffs. There is no roster edit to announce in this case.
+            self.store
+                .delete(super::handoffs::TABLE, &helper.agent_id)
+                .map_err(|error| Unavailable::new(error.to_string()))?;
             return Ok(Ok(state.to_string()));
         }
         match self.helper_event(&helper.agent_id, event, true)? {
@@ -599,6 +635,7 @@ impl Fleet {
     }
 
     pub(super) fn look_after_helpers(&mut self) -> Result<(), Unavailable> {
+        self.retry_handoffs();
         let now = self.now_ms();
         let idle_after = self.works.config.helper_idle_after_ms;
         let quiet: Vec<_> = self

@@ -13,6 +13,7 @@ pub(crate) mod computer_jobs;
 pub(crate) mod delegations;
 mod directory;
 mod handle;
+mod handoffs;
 mod lifecycle;
 mod personas;
 pub(crate) mod portrait_jobs;
@@ -75,6 +76,12 @@ const LAUNCH_USAGE: &str = "launch-path-usage";
 
 /// What this desk keeps, declared once (`kept.rs`: the registry walks it at every start).
 pub(crate) const KEPT: &[crate::kept::Kind] = &[
+    crate::kept::Kind::table(
+        handoffs::TABLE,
+        crate::kept::Policy::Book,
+        crate::kept::Key::Plain,
+        crate::kept::fits::<Vec<handoffs::Pending>>,
+    ),
     crate::kept::Kind::table(
         AGENTS,
         crate::kept::Policy::Rows,
@@ -234,6 +241,9 @@ struct Fleet {
     works: Works,
     store: Box<dyn KeyValue>,
     members: Vec<Arc<Member>>,
+    /// Only interrupted handoffs need a journal read. In-flight sends own
+    /// their own completion and never race this recovery list.
+    unfinished_handoffs: Vec<handoffs::Ticket>,
     /// The agents that were removed, by id: their name and session as last kept.
     gone: BTreeMap<String, (String, String)>,
     /// The agents being removed whose thread has not answered its close yet, by id: when they
@@ -356,6 +366,12 @@ impl Fleet {
                     answer,
                 } => {
                     let _ = answer.send(self.noted(&sender, &target));
+                }
+                Ask::PrepareHandoff { pair, answer } => {
+                    let _ = answer.send(self.prepare_handoff(pair));
+                }
+                Ask::FinishHandoff { ticket, accepted, answer } => {
+                    let _ = answer.send(self.finish_handoff(ticket, accepted));
                 }
                 Ask::Amend {
                     key,

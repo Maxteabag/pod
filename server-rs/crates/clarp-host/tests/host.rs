@@ -115,6 +115,8 @@ mod harness_providers;
 mod helper_conversation;
 #[path = "host/helper_moved.rs"]
 mod helper_moved;
+#[path = "host/helper_recovery.rs"]
+mod helper_recovery;
 #[path = "host/helper_reports.rs"]
 mod helper_reports;
 #[path = "host/hotseat_auto_repair.rs"]

@@ -223,6 +223,7 @@ impl World {
             trace_named: true,
             user_word: false,
             wait_for_turn: false,
+            helper_receipt: None,
         };
         let now = self.tick();
         let (_, out) = actor
