@@ -461,6 +461,11 @@ impl Worker {
                 told["event"] = json!(event.id());
                 told["alert"] = json!(alert);
                 told["message_id"] = told["source_message_id"].clone();
+                // A draft can already be on screen with this exact id.
+                // Only the closing revision contains the completed answer.
+                if !reply.entry.id().is_empty() && reply.revision > 0 {
+                    told["chat_cursor_message_revision"] = json!(reply.revision);
+                }
                 let (body_loc, extra) = crate::pusher::preview_keys(&record, &told);
                 // A phone that is not listening is pushed to, when the rule says so. With a
                 // sound when the agent still waits for an answer from the user.
@@ -506,7 +511,22 @@ impl Worker {
                         .and_then(|message| message.trace_id.as_deref())
                         .unwrap_or(""),
                 };
-                wire::failed_notification(&record, ended, &turn)
+                wire::failed_notification(&record, ended, &turn).map(|mut told| {
+                    // Retry needs the user's prompt id. Reading needs the
+                    // distinct notice that explains why the turn failed.
+                    let marker = format!("marker-{}", turn.message_id);
+                    let closing = self.ended.as_ref()
+                        .filter(|end| end.turn == ended.id.0)
+                        .map(|end| end.closes.as_str());
+                    if let Some(row) = [Some(marker.as_str()), closing].into_iter().flatten()
+                        .filter_map(|id| actor.row(id).ok().flatten())
+                        .find(|row| matches!(&row.entry, Entry::Notice(n) if n.turn == Some(ended.id.0)))
+                    {
+                        told["chat_cursor_message_id"] = json!(row.entry.id());
+                        told["chat_cursor_message_revision"] = json!(row.revision);
+                    }
+                    told
+                })
             }
         {
             let event = clarp_kernel::notify_events::Event::Failed;

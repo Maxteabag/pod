@@ -384,6 +384,12 @@ def run_devices(host, relay, keys, baseline):
         check(single["chat_cursor_message_id"], first["source_message_id"], "passive focus")
         push = relay.accepted_for(new, "notification_id", first["notification_id"])
         assert_cursor(push, 1, 0)
+        turns = desktop.request("/log?session=" + session)["turns"]
+        revision = next(m["revision"] for m in turns if m["id"] == first["source_message_id"])
+        require(revision > 0, "missing final reply revision")
+        for surface in (first, stale, single, push):
+            check(surface["chat_cursor_message_revision"], revision, "same closing row")
+        emit("reply-revision", sources=4, revision=revision)
         check(push["event_seq"], first["event_seq"], "SSE and APNs alert order")
         require("sound" not in push["aps"], "ordinary reply buzzed")
         require("badge" not in push["aps"], "per-Host total would overwrite a multi-Host badge")
@@ -413,7 +419,8 @@ def run_devices(host, relay, keys, baseline):
             assert_cursor(next(r for r in roster["agents"] if r["session"] == session), 1, 1)
         updated = phone.request("/agents/" + session, headers={"If-None-Match": row_tag})
         assert_cursor(updated, 1, 1)
-        require("chat_cursor_message_id" not in updated, "retained a read source")
+        require("chat_cursor_message_id" not in updated and "chat_cursor_message_revision" not in updated,
+                "retained a read source")
         emit("read-cache", roster=True, single=True, delta=delta["delta"])
         repeated = tablet.request("/chat-read", request)
         check(repeated["read_through_seq"], receipt["read_through_seq"], "duplicate guarded read")
@@ -427,8 +434,11 @@ def run_devices(host, relay, keys, baseline):
         for bad in [request, request | {"if_latest": 8}, request | {"agent_id": "other", "if_latest": 2}]:
             check(desktop.request("/chat-read", bad, expected=(409,))["error"],
                   "chat_cursor_changed", "read fence")
-        for bad in [{"if_latest": 2}, {"agent_id": aid}, {"agent_id": aid, "if_latest": True},
-                    {"agent_id": aid, "if_latest": -1}, {"agent_id": aid, "if_latest": "2"}]:
+        malformed = [{"if_latest": 2}, {"agent_id": aid}, {"agent_id": aid, "if_latest": True},
+                     {"agent_id": aid, "if_latest": -1}, {"agent_id": aid, "if_latest": "2"},
+                     {"if_agent_id": ""}, {"if_agent_id": None}, {"if_agent_id": True},
+                     {"if_agent_id": aid, "agent_id": aid, "if_latest": 2}]
+        for bad in malformed:
             desktop.request("/chat-read", {"session": session, **bad}, expected=(400,))
         assert_cursor(tablet.request("/agents/" + session), 2, 1)
         with contextlib.closing(Stream(tablet, first["event_id"])) as resumed:
@@ -442,7 +452,7 @@ def run_devices(host, relay, keys, baseline):
             for frame in order:
                 client.accept(frame)
             check((client.count(aid), client.badge()), (1, 1), "snapshot/SSE/push convergence")
-        emit("read-race", permutations=720, ordered_read=True, stale_rejections=3, malformed_rejections=5)
+        emit("read-race", permutations=720, ordered_read=True, stale_rejections=3, malformed_rejections=len(malformed))
         desktop.request("/select", {"session": session})
         focus = live.wait(lambda e: e["type"] == "agent-focus" and e["session"] == session, "opened")
         assert_cursor(focus, 2, 2)
@@ -525,6 +535,8 @@ def run_delivery(host, relay, keys, state):
         require(stream.events[0]["truncated"], "restart replay was not marked truncated")
         row = tablet.row(second)
         check(row["chat_cursor_message_id"], pending["source_message_id"], "source after restart")
+        check(row["chat_cursor_message_revision"], pending["chat_cursor_message_revision"],
+              "closing revision after restart")
         delayed = tablet.mark(second, agent_id=row["agent_id"], if_latest=row["chat_cursor"]["latest"])
         check(delayed["order_epoch"], pending["order_epoch"], "read through prior epoch")
         check(delayed["read_through_seq"], pending["event_seq"], "prior message boundary")

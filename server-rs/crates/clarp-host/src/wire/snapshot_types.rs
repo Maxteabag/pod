@@ -132,6 +132,8 @@ pub(crate) struct WireAgentRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chat_cursor_message_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub chat_cursor_message_revision: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub quiet: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<i64>,

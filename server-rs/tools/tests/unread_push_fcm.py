@@ -4,6 +4,7 @@ import contextlib
 import json
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -142,6 +143,9 @@ def compare(host, relay, keys, fcm, baseline):
         check(json.loads(data["chat_cursor"]), ios["chat_cursor"], "alert cursor")
         for key in ["session", "agent_id", "event_seq", "order_epoch", "message_id"]:
             check(data[key], str(ios[key]), "alert " + key)
+        if not baseline:
+            check(data["chat_cursor_message_revision"], str(first["chat_cursor_message_revision"]),
+                  "Android closing revision")
         read = desk.mark(session)
         ios = relay.accepted_read(apple, read)
         _, _, data, _ = fcm.wait(token, read)
@@ -188,6 +192,7 @@ def compare(host, relay, keys, fcm, baseline):
         fcm.wait(new, later)
         check(sum(r[2].get("notification_id") == cancelled["notification_id"] for r in fcm.calls.events),
               1, "a read could not cancel the Android retry")
+        failure_rows(host, desk, live, relay, apple, fcm, new)
         fcm.configure(new, "reply", (404, None))
         dead = desk.notice(live, session, "unregistered")
         fcm.wait(new, dead, 404)
@@ -197,6 +202,41 @@ def compare(host, relay, keys, fcm, baseline):
             time.sleep(.05)
         emit("android-recovery", early_silent_read=True, cancelled_retries=1,
              refreshed_credentials=1, removed_dead_tokens=1)
+
+
+def failure_rows(host, desk, live, relay, apple, fcm, token):
+    """The failure row counts as the visible reply. Retry still names the prompt."""
+    with tempfile.TemporaryDirectory() as folder:
+        session = host.request("/agents", {"name": "Birch", "backend": "scripted", "cwd": folder})["session"]
+    for number in (1, 2):
+        enabled = number == 1
+        if not enabled:
+            host.request("/notification-settings", {"events": {"failed": False}})
+        event = desk.notice(live, session, f"fail-{number}")
+        check(event["event"], "failed", "missing temporary folder")
+        check(event["type"], "user-notification" if enabled else "chat-unread", "failure alert switch")
+        check(event["chat_cursor"], {"latest": number, "read_through": number - 1}, "failure cursor")
+        marker = event["chat_cursor_message_id"]
+        row = next(t for t in desk.request("/log?session=" + session)["turns"] if t["id"] == marker)
+        require(row.get("error") and marker != event["cause_message_id"], "failure notice must differ from prompt")
+        for surface in [event, desk.row(session)]:
+            check(surface["chat_cursor_message_id"], marker, "failure row")
+            check(surface["chat_cursor_message_revision"], row["revision"], "failure revision")
+        if enabled:
+            ios = relay.accepted_for(apple, "notification_id", event["notification_id"])
+            _, _, android, _ = fcm.wait(token, event)
+            for surface in (ios, android):
+                check(surface["message_id"], event["cause_message_id"], "retry action")
+                check(surface["chat_cursor_message_id"], marker, "read target")
+                check(int(surface["chat_cursor_message_revision"]), row["revision"], "failure push revision")
+        cleared = desk.mark(session, agent_id=event["agent_id"], if_latest=number)
+        fcm.wait(token, cleared)
+        relay.accepted_read(apple, cleared)
+    require(not any(call[2].get("notification_id") == event["notification_id"] for call in fcm.calls.events),
+            "switched-off failure sent to Android")
+    require(not any(item["payload"].get("notification_id") == event["notification_id"]
+                    for _, _, item, _, _ in relay.requests.events), "switched-off failure sent to APNs")
+    emit("failure-rows", displayed=2, alerts=1, silent=1, retry_names_prompt=True)
 
 def queued_decisions(binary, root, owner, relay, baseline):
     """A blocked Android chat lane must keep its later question durable."""

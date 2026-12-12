@@ -218,9 +218,17 @@ def two_hosts(binary):
         relay.accepted_for(target, "notification_id", notice["notification_id"])
         stale = {"agent_id":old["agent_id"], "if_latest":1, "session":new}
         check(desktop.request("/chat-read", stale, expected=(409,))["error"], "chat_cursor_changed", "old identity")
+        stale_button = {"if_agent_id":old["agent_id"], "session":new}
+        check(phone.request("/chat-read", stale_button, expected=(409,))["error"], "chat_cursor_changed",
+              "button on old banner")
         assert_cursor(phone.row(new), 1, 0)
+        more = desktop.notice(stream, new, "new-owner")
+        relay.accepted_for(target, "notification_id", more["notification_id"])
+        opened = phone.mark(new, if_agent_id=notice["agent_id"])
+        assert_cursor(opened, 2, 2)
+        assert_cursor(relay.accepted_read(target, opened), 2, 2)
         assert_cursor(homes[1][2].row(session), 1, 1)
         for item in homes:
             item[3].check_unique()
         emit("two-hosts", badge=counts, collapse_ids=len(set(collapses)), stale_rejected=True,
-             session_reused=(session == new))
+             session_reused=(session == new), stale_button_rejected=True, marked_by_new_button=2)

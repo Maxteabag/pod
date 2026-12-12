@@ -223,14 +223,24 @@ pub(crate) async fn chat_read(
     if session.is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "session required"));
     }
-    let expected = match (asked.get("if_latest"), asked.get("agent_id")) {
-        (None, None) => None,
-        (Some(latest), Some(Value::String(id))) if !id.trim().is_empty() => Some(Expected {
+    let expected = match (
+        asked.get("if_latest"),
+        asked.get("agent_id"),
+        asked.get("if_agent_id"),
+    ) {
+        (None, None, None) => None,
+        (None, None, Some(Value::String(id))) if !id.trim().is_empty() => Some(Expected {
             agent_id: id.clone(),
-            latest: latest
-                .as_u64()
-                .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "invalid chat cursor"))?,
+            latest: None,
         }),
+        (Some(latest), Some(Value::String(id)), None) if !id.trim().is_empty() => {
+            Some(Expected {
+                agent_id: id.clone(),
+                latest: Some(latest.as_u64().ok_or_else(|| {
+                    ApiError::new(StatusCode::BAD_REQUEST, "invalid chat cursor")
+                })?),
+            })
+        }
         _ => {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
