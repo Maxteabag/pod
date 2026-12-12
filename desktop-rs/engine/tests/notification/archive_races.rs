@@ -233,6 +233,51 @@ fn a_second_open_looks_up_its_owner_after_the_click_even_with_a_list_in_flight()
 }
 
 #[test]
+fn an_earlier_click_returning_last_cannot_retire_the_open_archive_route() {
+    let (host, mut d) = active_only("same-owner-reversed");
+    host.control("/__control/add-agent", json!({"session":"import"}));
+    d.until("active fixed name", |e| e.roster().find("import").is_some());
+    let path = "/agents/snapshot";
+    host.control(RELEASE, json!({"path":path,"once":true}));
+    let mark = d
+        .engine
+        .check_notification_click("import", HOME, "import-id", None);
+    d.until("first click held the active row", |_| {
+        host.requests("HELD", path).len() == 1
+    });
+    host.control(
+        "/__control/agent",
+        json!({
+            "session":"import","announce":false,"set":{"archived_at":1700000000}
+        }),
+    );
+    assert_eq!(
+        check_owner(&mut d, "import", "import-id"),
+        ClickState::Ready
+    );
+    d.engine.select("import");
+    assert!(d.engine.roster().find("import").is_some());
+    host.control(RELEASE, json!({}));
+    assert_eq!(
+        verify_click(&mut d, "import", HOME, "import-id", mark),
+        ClickState::Ready
+    );
+    d.engine.mark_notification_read("import", HOME, "import-id");
+    d.until("the earlier read still reaches the same owner", |_| {
+        host.requests("POST", "/chat-read")
+            .iter()
+            .any(|r| r["body"] == json!({"session":"import","if_agent_id":"import-id"}))
+    });
+    barrier(&mut d, &host);
+    assert!(d.engine.roster().find("import").is_none());
+    assert_eq!(d.engine.selected_session(), "import");
+    assert!(
+        d.engine
+            .notification_target_matches("import", HOME, "import-id")
+    );
+}
+
+#[test]
 fn sessions_named_after_fixed_routes_are_verified_from_a_fresh_full_list() {
     let (host, mut d) = active_only("reserved-route-names");
     for session in ["snapshot", "archived", "import"] {

@@ -242,6 +242,7 @@ one_snapshot = threading.Event()
 notification_release = threading.Event()
 notification_release.set()
 notification_route = ""
+notification_once = False
 notification_expired = False
 notification_settings = {
     "events": [{"id": i, "message_key": f"notify.event.{i}", "default": d, "on": d} for i, d in NOTIFY_EVENTS],
@@ -1851,8 +1852,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def notification_reply(self, status, body):
+        global notification_route
         path = urlparse(self.path).path
         if path == notification_route and not notification_release.is_set():
+            if notification_once:
+                notification_route = ""
             record({"method": "HELD", "path": path})
             if not notification_release.wait(30):
                 return self.reply(503, {"error": "fixture held notification response"})
@@ -3029,8 +3033,9 @@ class Handler(BaseHTTPRequestHandler):
             live_step(session, {"event": event}, set(body.get("skip", [])))
             return self.reply(200, {"ok": True})
         if url.path == "/__control/hold-notification-response":
-            global notification_route, notification_expired
+            global notification_route, notification_expired, notification_once
             notification_route = body.get("path", "")
+            notification_once = bool(body.get("once", False))
             notification_expired = bool(body.get("expired", False))
             if notification_route:
                 notification_release.clear()
