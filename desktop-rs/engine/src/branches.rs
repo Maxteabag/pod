@@ -4,6 +4,7 @@ use crate::{Change, Engine};
 use clarp_core::all_hosts;
 use clarp_core::branches::{Source, eligible, exact};
 use clarp_core::json::{self, Object};
+use clarp_core::protocol::Agent;
 use clarp_core::tr;
 use serde_json::json;
 use std::collections::HashMap;
@@ -19,6 +20,41 @@ pub(crate) struct Branches {
     in_flight: HashMap<String, Pending>,
     waiting: Vec<Created>,
     replies: Vec<Result<Created, ()>>,
+    // The two panes must agree on which fork they are comparing. Positions
+    // in the sibling list change when a fork is created or archived.
+    choices: HashMap<String, Comparison>,
+}
+
+#[derive(Clone)]
+struct Comparison {
+    from: Source,
+    fork_id: String,
+    fork_chat: String,
+}
+
+impl Comparison {
+    fn between(a: &Agent, b: &Agent) -> Option<Self> {
+        let (source, fork) = if a.branch_from.as_ref().is_some_and(|s| s.refers_to(b)) {
+            (b, a)
+        } else {
+            (a, b)
+        };
+        let from = fork.branch_from.as_ref().filter(|s| s.refers_to(source))?;
+        Some(Self {
+            from: from.clone(),
+            fork_id: fork.agent_id.clone(),
+            fork_chat: fork.conversation_id.clone(),
+        })
+    }
+
+    fn joins(&self, a: &Agent, b: &Agent) -> bool {
+        let child = |c: &Agent| {
+            c.agent_id == self.fork_id
+                && c.conversation_id == self.fork_chat
+                && c.branch_from.as_ref() == Some(&self.from)
+        };
+        (self.from.refers_to(a) && child(b)) || (self.from.refers_to(b) && child(a))
+    }
 }
 
 struct Pending {
@@ -200,7 +236,8 @@ impl Engine {
                     row.agent_id == created.agent_id
                         && row.conversation_id == created.conversation_id
                         && row.branch_from.as_ref() == Some(&created.pending.from)
-                        && !row.is_helper()
+                        && row.role != "helper"
+                        && row.parent_agent_id.is_empty()
                         && !row.archived
                         && row.moved_to.is_empty()
                 });
@@ -255,7 +292,7 @@ impl Engine {
             {
                 continue;
             }
-            self.with_panes(|tree| tree.show_related(&created.session, true));
+            self.follow_branch(&source.session, &created.session, true);
             if created.truncated {
                 // i18n: the new chat contains recent text only
                 self.set_error(&tr!(
@@ -265,13 +302,72 @@ impl Engine {
         }
     }
 
-    pub fn follow_branch(&mut self, session: &str, target: &str, compare: bool) -> bool {
-        if !self
-            .roster()
+    /// Every link in the merged roster is already scoped to the right Host.
+    /// A new source/fork pair takes precedence over alphabetical order.
+    pub fn branch_choices(&self, session: &str) -> (Vec<&Agent>, usize) {
+        let roster = self.roster();
+        let links = roster.branch_links(session);
+        let index = self
+            .branches
+            .choices
+            .get(session)
+            .and_then(|choice| {
+                let here = roster.find(session)?;
+                links.iter().position(|target| choice.joins(here, target))
+            })
+            .unwrap_or_default();
+        (links, index)
+    }
+
+    pub fn showing_branch_point(&self, session: &str, cut: &Source) -> bool {
+        let (links, index) = self.branch_choices(session);
+        self.roster()
+            .find(session)
+            .is_some_and(|a| cut.refers_to(a))
+            && links
+                .get(index)
+                .is_some_and(|child| child.branch_from.as_ref() == Some(cut))
+    }
+
+    fn choose_branch(&mut self, session: &str, target: &str, both: bool) -> bool {
+        let roster = self.peers.merged.as_ref().unwrap_or(&self.roster);
+        let Some(here) = roster.find(session) else {
+            return false;
+        };
+        let Some(choice) = roster
             .branch_links(session)
-            .iter()
-            .any(|a| a.session == target)
-        {
+            .into_iter()
+            .find(|row| row.session == target)
+            .and_then(|other| Comparison::between(here, other))
+        else {
+            return false;
+        };
+        self.branches
+            .choices
+            .retain(|session, _| roster.find(session).is_some());
+        if both {
+            self.branches
+                .choices
+                .insert(target.to_owned(), choice.clone());
+            self.changes.push(Change::Composer(target.to_owned()));
+        }
+        self.branches.choices.insert(session.to_owned(), choice);
+        self.changes.push(Change::Composer(session.to_owned()));
+        true
+    }
+
+    /// Cycling through candidates changes only this pane's link and marker.
+    pub fn next_branch(&mut self, session: &str) -> bool {
+        let (links, index) = self.branch_choices(session);
+        if links.len() < 2 {
+            return false;
+        }
+        let target = links[(index + 1) % links.len()].session.clone();
+        self.choose_branch(session, &target, false)
+    }
+
+    pub fn follow_branch(&mut self, session: &str, target: &str, compare: bool) -> bool {
+        if !self.choose_branch(session, target, true) {
             return false;
         }
         self.with_panes(|tree| tree.show_related(target, compare));

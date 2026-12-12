@@ -49,13 +49,29 @@ impl App {
         view.view_name = clarp_core::chat_view::label(engine.chat_view(session)).into();
         view.replies_only = engine.chat_view_conversation(session);
         let mut links = Vec::new();
+        view.branch_index = 0;
         view.branch_detached = agent.is_some_and(|a| a.branch_from.is_some());
         if view.branches_offered {
             let source = agent.and_then(|a| a.branch_from.as_ref());
-            for relative in engine.roster().branch_links(session) {
+            let (relatives, selected) = engine.branch_choices(session);
+            view.branch_index = selected as i32;
+            let mut names = std::collections::HashMap::new();
+            if relatives.len() > 1 {
+                for &other in &relatives {
+                    *names.entry(clarp_core::protocol::display_name(other)).or_insert(0usize) += 1;
+                }
+            }
+            for relative in relatives {
                 let parent = source.is_some_and(|s| s.refers_to(relative));
                 if parent { view.branch_detached = false; }
                 let name = clarp_core::protocol::display_name(relative);
+                let disambiguated;
+                let name = if names.get(name).is_some_and(|count| *count > 1) {
+                    disambiguated = format!("{} · {}", relative.session, name);
+                    disambiguated.as_str()
+                } else {
+                    name
+                };
                 let label = if parent {
                     // i18n: branch link to the original agent
                     clarp_core::tr!("Forked from {}", name)
@@ -227,12 +243,12 @@ impl App {
             pane.view.read_only_host = read_only_host;
             pane.view.can_send = can_send;
             pane.view.down = down;
-            if let Some(mut row) = self.panes.row_data(index).filter(|row| row.id == pane.view.id) {
+            if let Some((slot, mut row)) = self.rendered_pane(index, pane.view.id.as_str()) {
                 row.down_shown = pane.view.down_shown;
                 row.read_only_host = pane.view.read_only_host.clone();
                 row.can_send = pane.view.can_send;
                 row.down = pane.view.down.clone();
-                self.panes.set_row_data(index, row);
+                self.panes.set_row_data(slot, row);
             }
         }
     }
@@ -252,9 +268,9 @@ impl App {
                 continue;
             }
             pane.view.stall = stall.into();
-            if let Some(mut row) = self.panes.row_data(index).filter(|row| row.id == pane.view.id) {
+            if let Some((slot, mut row)) = self.rendered_pane(index, pane.view.id.as_str()) {
                 row.stall = pane.view.stall.clone();
-                self.panes.set_row_data(index, row);
+                self.panes.set_row_data(slot, row);
             }
         }
     }
@@ -275,9 +291,9 @@ impl App {
                 continue;
             }
             pane.view.availability = line.into();
-            if let Some(mut row) = self.panes.row_data(index).filter(|row| row.id == pane.view.id) {
+            if let Some((slot, mut row)) = self.rendered_pane(index, pane.view.id.as_str()) {
                 row.availability = pane.view.availability.clone();
-                self.panes.set_row_data(index, row);
+                self.panes.set_row_data(slot, row);
             }
         }
     }

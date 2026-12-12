@@ -175,6 +175,13 @@ pub fn wire(window: &AppWindow) {
             crate::pump_now(&app);
         }
     });
+    menu.on_next_branch(|pane| {
+        if let Some(app) = crate::app() {
+            let session = app.session_of(&pane);
+            app.engine.borrow_mut().next_branch(&session);
+            crate::pump_now(&app);
+        }
+    });
     menu.on_follow_branch(|pane, target, compare| {
         if let Some(app) = crate::app() {
             let session = app.session_of(&pane);

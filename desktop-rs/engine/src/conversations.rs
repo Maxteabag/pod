@@ -372,6 +372,16 @@ impl Engine {
             return;
         }
         self.with_conversation(session, |c| c.apply_log(object, kind));
+        // A failed read reports both a chat error and a Host banner. A
+        // successful retry retires that exact banner, never another chat's
+        // failure or an unrelated action that happened while it loaded.
+        if self.error_source.strip_prefix("log-")
+            .and_then(|source| source.split_once(':'))
+            .is_some_and(|(_, failed)| failed == session)
+            && self.conversations.get(session).is_some_and(|c| !c.history_failed())
+        {
+            self.clear_error();
+        }
         if kind == LoadKind::Delta {
             self.mutate_roster(|r| r.apply_log_delta(session, object));
         }

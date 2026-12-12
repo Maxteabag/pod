@@ -87,7 +87,7 @@ impl App {
                 pane.view.live_stop_key = key.into();
                 let view = self.pane_view(pane);
                 pane.view = view.clone();
-                self.panes.set_row_data(index, view);
+                self.publish_pane(index, view);
             }
         }
         drop(panes);
@@ -352,13 +352,13 @@ impl App {
                     && engine.roster().find(&session).is_some_and(|agent| agent.branch_from.is_some())
                     && engine.log_waiting(&session);
                 pane.view.loading_messages = waiting || chat.is_some_and(|c| c.loading());
-                pane.view.messages_failed = !pane.view.loading_messages && chat.is_some_and(|c| !c.error().is_empty());
+                pane.view.messages_failed = !pane.view.loading_messages && chat.is_some_and(|c| c.history_failed());
                 // A search ring created by a jump is tied to the same row
                 // as the persistent fork marker. A new chat or reused ID
                 // must not inherit the highlight or its keyboard action.
                 if let Some(mark) = &pane.branch_mark
                     && (pane.marked.0 != session
-                        || engine.roster().find(&session).is_none_or(|agent| !mark.refers_to(agent))
+                        || !engine.showing_branch_point(&session, mark)
                         || engine.conversation(&session).is_none_or(|chat| {
                             chat.conversation_id() != mark.conversation_id
                                 || clarp_core::branches::exact(chat.rows(), &mark.message_id, mark.message_revision).is_none()

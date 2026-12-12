@@ -2158,6 +2158,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"paths": ["/home/fake/src", "/home/fake/notes"][: int(query.get("limit", "5"))]})
         if url.path == "/log":
             session = query.get("session", "")
+            if session == "fork-2" and chat_view.get("fork_unavailable"):
+                return self.reply(503, {"error": "Transcript temporarily unavailable"})
             if session == "fork-2" and chat_view.get("hold_fork_log"):
                 release_fork_log.wait(15)
                 return self.reply(409, {"error": "Transcript not ready"})
@@ -2658,7 +2660,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/__control/chat-view":
             # Test control: the chat_view and conversation_fork features (read
             # from /server-info on connecting), and whether writes are refused.
-            for key in ("on", "fork", "refuse", "grows", "helper", "branches", "delay_branch", "miss_switch"):
+            for key in ("on", "fork", "refuse", "grows", "helper", "branches", "delay_branch", "miss_switch", "fork_unavailable"):
                 if key in body:
                     chat_view[key] = bool(body[key])
             if "hold_fork_log" in body:

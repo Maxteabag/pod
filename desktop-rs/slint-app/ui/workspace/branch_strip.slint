@@ -6,14 +6,11 @@ import { PaneView, ChatMenu } from "models.slint";
 // The view control changes detail in place. Only the fork action makes a new chat.
 export component BranchStrip inherits Rectangle {
     in property <PaneView> pane;
-    in-out property <int> index;
     clip: false;
-    property <int> at: root.index < root.pane.branch-links.length ? root.index : 0;
+    property <int> at: root.pane.branch-index < root.pane.branch-links.length ? root.pane.branch-index : 0;
     property <bool> linked: root.pane.branch-links.length > 0;
     property <bool> lineage: root.linked || root.pane.branch-detached;
     property <bool> narrow: self.width < 580px;
-    property <string> session: root.pane.session;
-    changed session => { root.index = 0; }
     background: Palette.raised.with-alpha(0.42);
     Rectangle { y: parent.height - 1px; height: 1px; background: Palette.border.with-alpha(0.7); }
     HorizontalLayout {
@@ -110,7 +107,7 @@ export component BranchStrip inherits Rectangle {
             accessible-id: "branch-next:" + root.pane.id;
             tip: self.label;
             tip-below: true;
-            clicked => { root.index = root.at + 1 < root.pane.branch-links.length ? root.at + 1 : 0; }
+            clicked => { ChatMenu.next-branch(root.pane.id); }
         }
         if root.linked: TipButton {
             width: self.captioned-width;
