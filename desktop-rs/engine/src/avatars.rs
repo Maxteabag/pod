@@ -4,7 +4,7 @@
 //! a session's file and gets None until it is there, and makes the round
 //! portraits it draws from it (`clarp_core::media::round_portrait`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -19,14 +19,38 @@ pub(crate) struct Avatars {
     sources: HashMap<String, String>,
     /// session → the URL that failed (not asked for again)
     failures: HashMap<String, String>,
-    /// tag → (session, URL)
-    requests: HashMap<String, (String, String)>,
+    /// One in-flight read and crop per Host-qualified URL. Several workers
+    /// can use the same bundled portrait.
+    requests: HashMap<String, String>,
+    waiting: HashMap<String, HashSet<String>>,
     next: u64,
     revision: u64,
     /// Where portraits are cached; by default the Rust client's cache.
     directory: Option<std::path::PathBuf>,
     /// The portrait cropper's queue (started with the first portrait).
     rounder: Option<Sender<Round>>,
+}
+
+impl Avatars {
+    pub(crate) fn reset_reads(&mut self) {
+        self.requests.clear();
+        self.waiting.clear();
+    }
+
+    fn finish(&mut self, tag: &str) -> Option<(String, HashSet<String>)> {
+        let key = self.requests.remove(tag)?;
+        let mut sessions = self.waiting.remove(&key)?;
+        sessions.retain(|s| self.urls.get(s) == Some(&key));
+        Some((key, sessions))
+    }
+
+    fn failed(&mut self, tag: &str) {
+        if let Some((key, sessions)) = self.finish(tag) {
+            for session in sessions {
+                self.failures.insert(session, key.clone());
+            }
+        }
+    }
 }
 
 /// A downloaded portrait to crop square and write to `path`.
@@ -73,33 +97,37 @@ impl Engine {
             avatars.sources.remove(session);
             return None;
         }
-        if avatars.urls.get(session) != Some(&url) {
-            avatars.urls.insert(session.to_owned(), url.clone());
+        let key = format!("{}{url}", self.base_url);
+        if avatars.urls.get(session) != Some(&key) {
+            avatars.urls.insert(session.to_owned(), key.clone());
             avatars.sources.remove(session);
             avatars.failures.remove(session);
         }
         if let Some(source) = avatars.sources.get(session) {
             return Some(source.clone());
         }
-        if avatars.failures.get(session) == Some(&url) {
+        if avatars.failures.get(session) == Some(&key) {
             return None;
         }
-        let base = self.base_url.clone();
+        if let Some(waiting) = avatars.waiting.get_mut(&key) {
+            if !waiting.contains(session) {
+                waiting.insert(session.to_owned());
+            }
+            return None;
+        }
         let cached = self
             .portrait_root()
-            .map(|root| clarp_core::media::portrait_cache_path(&root, &format!("{base}{url}")))
-            .filter(|path| path.exists());
+            .map(|root| clarp_core::media::portrait_cache_path(&root, &key))
+            .filter(|path| path.metadata().is_ok_and(|m| m.is_file() && m.len() > 0));
         if let Some(path) = cached {
             let source = url::Url::from_file_path(&path).map(|u| u.to_string()).unwrap_or_default();
             self.avatars.sources.insert(session.to_owned(), source.clone());
             return Some(source);
         }
-        if self.avatars.requests.values().any(|(s, u)| s == session && *u == url) {
-            return None;
-        }
         self.avatars.next += 1;
         let tag = format!("avatar:{}", self.avatars.next);
-        self.avatars.requests.insert(tag.clone(), (session.to_owned(), url.clone()));
+        self.avatars.waiting.insert(key.clone(), HashSet::from([session.to_owned()]));
+        self.avatars.requests.insert(tag.clone(), key);
         self.api.get_bytes(&tag, &url);
         None
     }
@@ -110,19 +138,17 @@ impl Engine {
         }
         // The request stays listed until the portrait is cached, so it is
         // not asked for again meanwhile.
-        let Some((session, url)) = self.avatars.requests.get(tag).cloned() else { return true };
+        let Some(key) = self.avatars.requests.get(tag) else { return true };
         let mime = clarp_core::media::mime(content_type);
         if bytes.is_empty() || bytes.len() > clarp_core::media::MAX_PORTRAIT_BYTES || !mime.starts_with("image/") {
-            eprintln!("Engine: {session}'s portrait is not an image ({mime}, {} bytes)", bytes.len());
-            self.avatars.requests.remove(tag);
-            self.avatars.failures.insert(session, url);
+            eprintln!("Engine: unreadable portrait ({mime}, {} bytes)", bytes.len());
+            self.avatars.failed(tag);
             return true;
         }
-        let Some(path) = self.portrait_root().map(|root| clarp_core::media::portrait_cache_path(&root, &format!("{}{url}", self.base_url)))
+        let Some(path) = self.portrait_root().map(|root| clarp_core::media::portrait_cache_path(&root, key))
         else {
             eprintln!("Engine: no cache folder for portraits");
-            self.avatars.requests.remove(tag);
-            self.avatars.failures.insert(session, url);
+            self.avatars.failed(tag);
             return true;
         };
         // Checking and cropping a Host portrait (512 px) can take
@@ -134,22 +160,25 @@ impl Engine {
             eprintln!("Engine: the portrait rounder stopped");
             self.avatars.rounder = None;
             let round = error.0;
-            self.avatars.requests.remove(&round.tag);
+            let _ = self.avatars.finish(&round.tag);
         }
         true
     }
 
     pub(crate) fn portrait_cached(&mut self, cached: Cached) {
         let Cached { tag, path, result } = cached;
-        let Some((session, url)) = self.avatars.requests.remove(&tag) else { return };
         if let Err(error) = result {
+            if !self.avatars.requests.contains_key(&tag) { return; }
             eprintln!("Engine: could not cache {}: {error}", path.display());
-            self.avatars.failures.insert(session, url);
+            self.avatars.failed(&tag);
             return;
         }
-        if self.avatars.urls.get(&session) == Some(&url) {
+        let Some((_, sessions)) = self.avatars.finish(&tag) else { return };
+        if !sessions.is_empty() {
             let source = url::Url::from_file_path(&path).map(|u| u.to_string()).unwrap_or_default();
-            self.avatars.sources.insert(session, source);
+            for session in sessions {
+                self.avatars.sources.insert(session, source.clone());
+            }
             self.avatars.revision += 1;
             self.changes.push(Change::Avatars);
         }
@@ -171,9 +200,9 @@ impl Engine {
         if !tag.starts_with("avatar:") {
             return false;
         }
-        if let Some((session, url)) = self.avatars.requests.remove(tag) {
-            eprintln!("Engine: {session}'s portrait failed: {detail}");
-            self.avatars.failures.insert(session, url);
+        if self.avatars.requests.contains_key(tag) {
+            eprintln!("Engine: portrait failed: {detail}");
+            self.avatars.failed(tag);
         }
         true
     }
@@ -194,10 +223,7 @@ fn start_rounder(sender: Sender<crate::Message>, wake: std::sync::Arc<dyn Fn() +
             let mut next = Some(first);
             while let Some(Round { tag, path, bytes }) = next {
                 let result = match clarp_core::media::square_portrait(&bytes) {
-                    Some(portrait) => path
-                        .parent()
-                        .map_or(Ok(()), std::fs::create_dir_all)
-                        .and_then(|()| std::fs::write(&path, portrait))
+                    Some(portrait) => clarp_core::media::cache_portrait(&path, &portrait)
                         .map_err(|e| e.to_string()),
                     None => Err(format!("not a readable image ({} bytes)", bytes.len())),
                 };
@@ -215,4 +241,31 @@ fn start_rounder(sender: Sender<crate::Message>, wake: std::sync::Arc<dyn Fn() +
         eprintln!("Engine: no portrait rounder: {error}");
     }
     queue
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portrait_failure_respects_changed_sources_and_retired_connections() {
+        let mut cache = Avatars::default();
+        let key = "host-a/portrait".to_owned();
+        cache.urls.insert("first".into(), key.clone());
+        cache.urls.insert("second".into(), key.clone());
+        cache.requests.insert("a".into(), key.clone());
+        cache.waiting.insert(key.clone(), HashSet::from(["first".into(), "second".into()]));
+        cache.urls.insert("first".into(), "host-b/portrait".into());
+        cache.failed("a");
+        assert_eq!(cache.failures, HashMap::from([("second".into(), key.clone())]));
+        assert!(cache.waiting.is_empty());
+
+        cache.requests.insert("old".into(), key.clone());
+        cache.waiting.insert(key.clone(), HashSet::from(["second".into()]));
+        cache.reset_reads();
+        cache.requests.insert("new".into(), key.clone());
+        cache.waiting.insert(key.clone(), HashSet::from(["second".into()]));
+        assert!(cache.finish("old").is_none());
+        assert_eq!(cache.finish("new"), Some((key, HashSet::from(["second".into()]))));
+    }
 }

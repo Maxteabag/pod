@@ -175,6 +175,7 @@ impl Engine {
     }
 
     pub(crate) fn reset_transient_state(&mut self) {
+        self.avatars.reset_reads();
         // Replies from the old endpoint generation are discarded. A fresh
         // snapshot will reconcile any fork accepted before the disconnect.
         self.branches = Default::default();
