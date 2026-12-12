@@ -5,7 +5,8 @@ pub(super) use worker::run;
 use super::{denied, target, Target};
 use crate::members::Session;
 use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
+use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use org_core::{now_ms, random_token_hex, sha256_hex, ApiError, AppState};
@@ -46,6 +47,16 @@ fn personal(c: &Connection, state: &AppState, member: &str, id: &str) -> Result<
     Ok(host)
 }
 
+fn active(c: &Connection, member: &str, actor: &str) -> Result<bool, ApiError> {
+    Ok(c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM tokens t JOIN devices d ON d.id=t.device_id
+      WHERE t.token_hash=?1 AND t.user_id=?2 AND t.kind='access' AND t.host_id IS NULL
+        AND t.revoked=0 AND t.expires_at>?3 AND d.revoked=0 AND d.user_id=t.user_id)",
+        params![actor, member, now_ms()],
+        |r| r.get(0),
+    )?)
+}
+
 fn authorize(
     c: &Connection,
     state: &AppState,
@@ -53,7 +64,7 @@ fn authorize(
     id: &str,
 ) -> Result<Target, ApiError> {
     let who = session.human(c)?;
-    if who.is_external_guest() {
+    if who.is_external_guest() || !active(c, &who.user_id, &session.fingerprint())? {
         return Err(denied());
     }
     personal(c, state, &who.user_id, id)
@@ -189,9 +200,12 @@ async fn accept(
                 | "orchestrator_fallback"
                 | "unheard_audio_sessions"
                 | "transcription_id"
-                | "call_id"
         )
-    }) {
+    }) || body["hands_free"] == true
+        || body["orchestrator_fallback"] == true
+    {
+        // A routed voice command can deliberately change chat. It keeps
+        // using the Host's existing routing endpoint and receipt semantics.
         return Err(invalid());
     }
     let chat = field(&body, "session")?;
@@ -244,9 +258,12 @@ async fn status(
     State(state): State<AppState>,
     session: Session,
     Path(id): Path<String>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<impl IntoResponse, ApiError> {
     session.read(&state.db, |c, who| {
         let who = Session::require_device(who)?;
+        if who.is_external_guest() || !active(c, &who.user_id, &session.fingerprint())? {
+            return Err(denied());
+        }
         let (host, binding): (String, String) = c
             .query_row(
                 "SELECT host,binding FROM edge_sends WHERE id=?1 AND member=?2",
@@ -258,6 +275,9 @@ async fn status(
         if personal(c, &state, &who.user_id, &host)?.token_hash != binding {
             return Err(denied());
         }
-        Ok(Json(receipt(c, &state, &id, &who.user_id)?))
+        Ok((
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(receipt(c, &state, &id, &who.user_id)?),
+        ))
     })
 }

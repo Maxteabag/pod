@@ -130,7 +130,7 @@ impl Engine {
         };
         self.sse.stop();
         self.sse.set_endpoint(endpoint.clone(), &self.token);
-        self.reset_transient_state();
+        self.reset_transient_state(true);
         // The features are read again from /server-info.
         self.server_info_loaded = false;
         self.host_modules = clarp_core::modules::HostModuleManifest::default();
@@ -176,7 +176,7 @@ impl Engine {
         }
     }
 
-    pub(crate) fn reset_transient_state(&mut self) {
+    pub(crate) fn reset_transient_state(&mut self, reconnecting: bool) {
         self.reset_transcript_images();
         self.presentation_cache.clear();
         self.roster_loaded = false;
@@ -194,16 +194,31 @@ impl Engine {
         for session in std::mem::take(&mut self.log_in_flight) {
             self.with_conversation(&session, |c| c.set_loading(false));
         }
-        self.send_in_flight.clear();
+        // Reopening the Host stream does not cancel a separate Org request.
+        // Preserve its slot, pending row and status poll on this same Host.
+        if !reconnecting {
+            for client in self.edge.pending.drain() {
+                self.send_owners.remove(&client);
+            }
+        }
+        self.send_in_flight.retain(|_, id| self.edge.pending.contains(id));
         for (session, queued) in std::mem::take(&mut self.pending_sends) {
+            if self.send_in_flight.contains_key(&session) {
+                self.pending_sends.insert(session, queued);
+                continue;
+            }
             for pending in queued {
                 self.with_conversation(&session, |c| c.mark_delivery_failed(&pending.client_id));
             }
         }
-        for (client, (session, _)) in std::mem::take(&mut self.deliveries) {
-            self.with_conversation(&session, |c| c.mark_delivery_failed(&client));
+        for (client, (session, counter)) in std::mem::take(&mut self.deliveries) {
+            if self.edge.pending.contains(&client) {
+                self.deliveries.insert(client, (session, counter));
+            } else {
+                self.with_conversation(&session, |c| c.mark_delivery_failed(&client));
+            }
         }
-        self.set_sending(false);
+        self.set_sending(self.has_active_sends());
     }
 
     pub(crate) fn set_connecting(&mut self, value: bool) {
