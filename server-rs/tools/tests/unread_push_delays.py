@@ -418,6 +418,53 @@ def set_due(root, at):
         return len(rows)
 
 
+def intervening_restarts(binary, root, owner, relay):
+    """Read two replies after both original processes have gone away."""
+    from unread_push_loopback import launch
+    with launch(binary, root, owner, relay) as host:
+        keys = [host.pair(name) for name in ("Desktop", "Phone", "Tablet")]
+        desk, phone, tablet = [Client(host.port, key) for key in keys]
+        target = grant(relay, "a"*64, 1)
+        phone.register("a"*64, target)
+        require(presence(desk, 1, True), "arm first desk")
+        earlier, later = [host.request("/agents", {"name": name, "backend": "scripted"})["session"]
+                          for name in ("Pine", "Aspen")]
+        with contextlib.closing(Stream(tablet)) as live:
+            before = ask(host, earlier, "before-restart")
+            first = desk.notice(live, later, "before-restart")
+        wait_for_timer(root, relay, before, escalated=True, attempt=0)
+    with launch(binary, root, owner, relay) as host:
+        desk, _, tablet = [Client(host.port, key) for key in keys]
+        require(presence(desk, 2, True), "arm second desk")
+        with contextlib.closing(Stream(tablet)) as live:
+            second = desk.notice(live, earlier, "after-restart")
+            after = ask(host, later, "after-restart")
+        wait_for_timer(root, relay, after, escalated=True, attempt=0)
+        require(first["order_epoch"] != second["order_epoch"], "expected two process epochs")
+    with launch(binary, root, owner, relay) as host:
+        tablet = Client(host.port, keys[2])
+        for session, event in [(earlier, second), (later, first)]:
+            read = tablet.mark(session, agent_id=event["agent_id"], if_latest=1)
+            check(read["order_epoch"], event["order_epoch"], "read retains the original epoch")
+            relay.accepted_read(target, read)
+        with contextlib.closing(sqlite3.connect((root / "data" / "fleet.db").as_uri() + "?mode=ro",
+                                               uri=True)) as db:
+            pending = [json.loads(value)["decision_id"] for value, in db.execute(
+                "SELECT value FROM kv WHERE tbl='push-reminder'")]
+    # Deliver the remaining timers with the first card ordered before
+    # the control. The original dates and identities are left intact.
+    check(set_due(root, {before: 1, after: int(time.time()*1000) + 3500}), len(pending), "pending rows")
+    with launch(binary, root, owner, relay) as host:
+        expected_alert(relay, target, after, 45)
+        relay.accepted_read(target, host.mark(later))
+        cards = [item["payload"]["decision_id"] for t, item in relay.accepted.events
+                 if t == target and item["payload"].get("decision_id") and item["pushType"] == "alert"]
+        emit("intervening-restarts", earlier_pending=before in pending, later_pending=after in pending,
+             earlier_received=cards.count(before), later_received=cards.count(after))
+        check(pending, [after], "a later displayed reply must cover the older question across restarts")
+        check(cards, [after], "only the later question is still due")
+
+
 def covered_refusal(binary, root, owner, relay):
     """Do not resurrect a claimed question after a guarded read through an old reply."""
     from unread_push_loopback import launch
