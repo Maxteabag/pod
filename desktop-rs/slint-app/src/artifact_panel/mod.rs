@@ -384,9 +384,7 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
     let is_report_mode = bridge.get_mode() == "report";
     let on_preview_tab =
         bridge.get_aux_tab() == "canvas" && bridge.get_tab() == "preview" && !bridge.get_editing();
-    if !open || (!is_report_mode && bridge.get_mode() != "pdf") || !on_preview_tab {
-        reader::reset(&bridge);
-    }
+    reader::sync(&bridge);
     let is_html = CURRENT_IS_HTML.with(|h| h.get());
     let artifact_id = CURRENT_ID.with(|c| c.borrow().clone());
     let enabled = clarp_core::prefs::in_panel_webview_enabled(app.engine.borrow().settings());
@@ -594,7 +592,6 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
         reader::hide(&bridge);
         return true;
     }
-    if chord == "Ctrl+F" && reader::show(&bridge) { return true; }
     if bridge.get_editing() {
         if chord == "Escape" {
             bridge.set_editing(false);
@@ -610,6 +607,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
         }
         return false;
     }
+    if chord == "Ctrl+F" && reader::show(&bridge) { return true; }
     let mode = bridge.get_mode();
     let total = LIST_IDS.with(|l| l.borrow().len()) as i32;
     if mode == "list" {

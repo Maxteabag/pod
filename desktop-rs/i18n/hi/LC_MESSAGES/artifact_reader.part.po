@@ -10,6 +10,16 @@ msgstr "रिपोर्ट में खोजें"
 msgid "No headings. Type to search."
 msgstr "कोई शीर्षक नहीं है। खोजने के लिए लिखें।"
 
+#. Only the displayed differences between revisions
+msgid "Find in diff"
+msgstr "अंतर में खोजें"
+
+msgid "Find in code"
+msgstr "कोड में खोजें"
+
+msgid "Find in source"
+msgstr "स्रोत में खोजें"
+
 #. PDF preview navigation
 msgid "Find in PDF preview"
 msgstr "PDF के पूर्वावलोकन में खोजें"

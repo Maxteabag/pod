@@ -5,6 +5,74 @@ import { Field } from "../fields.slint";
 import { BlockIcon } from "../transcript.slint";
 import { ArtifactPanelBridge } from "models.slint";
 
+// Ask the displayed input for its actual caret, including soft breaks and
+// glyph shaping. Setting a selection does not focus the input or edit text.
+export component ReaderText inherits TextInput {
+    in property <int> request;
+    in property <length> view-width;
+    in property <length> view-height;
+    out property <int> marked;
+    out property <length> match-y;
+    out property <length> line-height: self.font-metrics.ascent - self.font-metrics.descent;
+    callback found(length, length);
+    callback cursor-moved(int);
+    property <length> caret-x;
+    property <bool> measuring;
+    single-line: false;
+    read-only: true;
+    text-cursor-width: 0px;
+    wrap: word-wrap;
+    font-family: Palette.code-family;
+    selection-background-color: Palette.selection;
+    selection-foreground-color: Palette.selected-text;
+
+    // Remeasure on reflow, never on ordinary scrolling. Width and height
+    // include any changes caused by the navigator expanding or collapsing.
+    property <{jump: int, w: length, h: length, vw: length, vh: length, size: length, family: string, wrap: bool}> layout: {
+        jump: root.request,
+        w: root.request != 0 ? root.width : 0px,
+        h: root.request != 0 ? root.height : 0px,
+        vw: root.request != 0 ? root.view-width : 0px,
+        vh: root.request != 0 ? root.view-height : 0px,
+        size: root.request != 0 ? root.font-size : 0px,
+        family: root.request != 0 ? root.font-family : "",
+        wrap: root.request != 0 && root.wrap != TextWrap.no-wrap,
+    };
+    init => { root.locate(); }
+    changed layout => { root.locate(); }
+    function locate() {
+        if (root.request == 0 || !root.read-only || ArtifactPanelBridge.reader-start < 0
+            || ArtifactPanelBridge.reader-end <= ArtifactPanelBridge.reader-start) {
+            if (root.marked != 0) { root.clear-selection(); }
+            root.marked = 0;
+            return;
+        }
+        if (root.width <= 0px || root.height <= 0px || root.view-width <= 0px || root.view-height <= 0px) { return; }
+        root.measuring = true;
+        // On a horizontal scroll, center both ends when the match fits.
+        if (root.wrap == TextWrap.no-wrap) {
+            root.set-selection-offsets(ArtifactPanelBridge.reader-start, ArtifactPanelBridge.reader-end);
+        }
+        let far = root.caret-x;
+        root.set-selection-offsets(ArtifactPanelBridge.reader-end, ArtifactPanelBridge.reader-start);
+        root.measuring = false;
+        root.marked = root.request;
+        let middle = root.wrap == TextWrap.no-wrap && Math.abs(far - root.caret-x) < root.view-width
+            ? (far + root.caret-x) / 2 : root.caret-x;
+        root.found(middle, root.match-y);
+    }
+    cursor-position-changed(pos) => {
+        if (root.measuring) {
+            root.caret-x = pos.x;
+            root.match-y = pos.y;
+        } else {
+            // Leave a subsequent manual selection alone when Find closes.
+            if (root.has-focus) { root.marked = 0; }
+            root.cursor-moved(root.cursor-position-byte-offset);
+        }
+    }
+}
+
 // An empty field lists the headings or mounted PDF pages. Choosing a row
 // moves the original document at its current zoom.
 export component ReportNavigator inherits Rectangle {
@@ -18,7 +86,8 @@ export component ReportNavigator inherits Rectangle {
     property <int> total: ArtifactPanelBridge.reader-results.length;
     property <int> selected: ArtifactPanelBridge.reader-selected;
     property <bool> expanded: true;
-    property <bool> results: root.expanded && !ArtifactPanelBridge.reader-busy;
+    property <bool> results: root.expanded && !ArtifactPanelBridge.reader-busy
+        && (!ArtifactPanelBridge.reader-plain || ArtifactPanelBridge.reader-text != "");
     property <length> list-height: root.results ? Math.min(5, Math.max(1, root.total)) * Grid.u15 : 0px;
     height: root.list-y + root.list-height;
     vertical-stretch: 0;
@@ -27,7 +96,7 @@ export component ReportNavigator inherits Rectangle {
     accessible-role: groupbox;
     accessible-id: "artifact-reader-navigation";
     // i18n: artifact reader, headings and search results in this report
-    accessible-label: @tr("Contents and search");
+    accessible-label: ArtifactPanelBridge.reader-plain ? ArtifactPanelBridge.reader-plain-label : @tr("Contents and search");
 
     function begin() {
         root.expanded = true;
@@ -38,7 +107,9 @@ export component ReportNavigator inherits Rectangle {
     }
     property <bool> typing: field.has-focus;
     changed typing => { ArtifactPanelBridge.reader-typing = root.typing; }
-    changed selected => {
+    // A replacement query can select the very same index before the next frame.
+    property <int> jump: ArtifactPanelBridge.reader-jump;
+    changed jump => {
         if (root.selected >= 0 && ArtifactPanelBridge.reader-enter != 0) {
             ArtifactPanelBridge.reader-enter = 0;
             root.expanded = false;
@@ -98,7 +169,8 @@ export component ReportNavigator inherits Rectangle {
                 input-id: "artifact-reader-query";
                 text <=> ArtifactPanelBridge.reader-text;
                 // i18n: search the text on the pages shown in the PDF preview
-                placeholder-text: root.pdf ? @tr("Find in PDF preview") : @tr("Find in report");
+                placeholder-text: ArtifactPanelBridge.reader-plain ? ArtifactPanelBridge.reader-plain-label
+                    : root.pdf ? @tr("Find in PDF preview") : @tr("Find in report");
                 accessible-label: self.placeholder-text;
                 horizontal-stretch: 1;
                 min-width: 0px;
@@ -118,18 +190,21 @@ export component ReportNavigator inherits Rectangle {
                 font-size: 11 * Look.unit;
             }
             BlockIcon {
+                accessible-id: "artifact-reader-previous";
                 icon: @image-url("../icons/chevron-up.svg");
                 // i18n: navigate to the previous matching paragraph or heading
                 label: @tr("Previous match");
                 clicked => { root.step(-1); }
             }
             BlockIcon {
+                accessible-id: "artifact-reader-next";
                 icon: @image-url("../icons/chevron-down.svg");
                 // i18n: navigate to the next matching paragraph or heading
                 label: @tr("Next match");
                 clicked => { root.step(1); }
             }
             BlockIcon {
+                accessible-id: "artifact-reader-close";
                 icon: @image-url("../icons/close.svg");
                 // i18n: close the search field, keeping the report open
                 label: @tr("search.close" => "Close search");
