@@ -18,6 +18,7 @@ export component Modal inherits Rectangle {
     background: Palette.scrim;
     TouchArea { clicked => { root.dismissed(); } }
     card := Rectangle {
+        accessible-role: groupbox;
         accessible-id: root.card-id;
         width: Math.min(root.card-width, root.width - Grid.u20);
         height: Math.min(root.card-height, root.height - Grid.u20);
