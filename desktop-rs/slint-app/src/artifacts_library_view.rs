@@ -9,7 +9,7 @@ use chrono::Utc;
 use clarp_engine::Change;
 use clarp_presenter::artifacts_library::{self as presenter, ArtifactFilter};
 use serde_json::Value;
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 
 use crate::artifacts_view::DeleteConfirmation;
 use crate::{App, AppWindow, ArtifactLibraryItem, ArtifactsLibraryBridge, model_sync, pump_now};
@@ -71,7 +71,9 @@ pub fn clear_if_hidden(window: &AppWindow) {
     if window.get_surface() == "artifacts" {
         return;
     }
-    POLL.with(|p| p.borrow_mut().take());
+    if POLL.with_borrow_mut(Option::take).is_some() && !crate::artifact_panel::is_open(window) {
+        crate::panel_webview::release_blank();
+    }
     ARMED_DELETE.with_borrow_mut(DeleteConfirmation::cancel);
     let bridge = window.global::<ArtifactsLibraryBridge>();
     model_sync::clear_model_rc(&bridge.get_items(), |m| bridge.set_items(m));
@@ -122,6 +124,13 @@ pub fn show(app: &App, window: &AppWindow) {
         })
         .collect();
     let bridge = window.global::<ArtifactsLibraryBridge>();
+    if rows.iter().any(|r| r.can_open && r.raw_kind == "html_form") {
+        crate::panel_webview::prepare_when(|_, window| {
+            window.get_surface() == "artifacts"
+                && window.global::<ArtifactsLibraryBridge>().get_items().iter()
+                    .any(|r| r.can_open && r.raw_kind == "html_form")
+        });
+    }
     model_sync::sync_model_rc(&bridge.get_items(), rows, |m| bridge.set_items(m));
     if bridge.get_filter().as_str() != vm.filter.as_str() {
         bridge.set_filter(vm.filter.into());

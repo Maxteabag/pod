@@ -213,5 +213,20 @@ pub(super) fn run() {
             visit(&mut stages, id, round, !warm, false);
         }
     }
+    stages.push(("open the artifact library", Box::new(|app, window, _| {
+        check(!panel_webview::is_alive(), "the last live document has closed");
+        crate::artifacts_library_view::open(app, window);
+        true
+    })));
+    stages.push(("verify library preparation", Box::new(|_, window, elapsed| {
+        if !panel_webview::test_blank_ready() && elapsed < Duration::from_secs(12) {
+            return false;
+        }
+        check(panel_webview::test_blank_ready() && !panel_webview::is_alive(),
+              "library preparation left only a hidden, idle, unbound web view");
+        artifact_panel::trim_caches(window);
+        check(!panel_webview::test_blank_ready(), "trimming discards the prepared page");
+        true
+    })));
     run_stages(stages);
 }

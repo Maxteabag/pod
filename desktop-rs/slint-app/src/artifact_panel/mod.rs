@@ -129,6 +129,7 @@ pub fn is_open(window: &AppWindow) -> bool {
 
 /// Keep only the current inline preview when the window is hidden or occluded.
 pub(crate) fn trim_caches(window: &AppWindow) {
+    panel_webview::release_blank();
     pdf::trim_caches(is_open(window));
 }
 
@@ -389,6 +390,9 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
     let is_html = CURRENT_IS_HTML.with(|h| h.get());
     let artifact_id = CURRENT_ID.with(|c| c.borrow().clone());
     let enabled = clarp_core::prefs::in_panel_webview_enabled(app.engine.borrow().settings());
+    if !enabled {
+        panel_webview::release_blank();
+    }
 
     let should_exist = open && is_report_mode && is_html && enabled
         && report_is_current(app, window, &artifact_id);
