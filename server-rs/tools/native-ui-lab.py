@@ -372,7 +372,7 @@ def verify(stack, owner, member, ui):
             {
                 "CLARP_BASE_URL": host.url,
                 "CLARP_TOKEN": host.token,
-                "CLARP_HEADLESS_SIZE": "1440x760",
+                "CLARP_HEADLESS_SIZE": "1440x900",
                 "CLARP_KEYRING": "off",
                 "CLARP_SETTINGS": "off",
                 "CLARP_TEST_FOREGROUND": "1",
@@ -439,6 +439,9 @@ def verify(stack, owner, member, ui):
         forged_action=409,
         cli_start_to_event_ms=latency,
     )
+    # The window uses its untouched suggestion. The CLI chooses a shorter ID.
+    type_id = "pod-labs-command" if ui else "labs-command"
+    org_path = f"/v1/org/artifact-types/{type_id}"
     if ui:
         wait_for(
             lambda: host.api("GET", "/artifact-types")["count"] == 1,
@@ -455,18 +458,18 @@ def verify(stack, owner, member, ui):
         host.cli(
             "promote-type",
             artifact_id,
-            "labs-command",
+            type_id,
             "--name",
             "Pod Labs Command",
             "--expected-revision",
             "2",
         )
     saved = host.cli("list-types", ctl=True)["artifact_types"][0]
-    assert saved["type_id"] == "labs-command" and saved["has_action_command"]
+    assert saved["type_id"] == type_id and saved["has_action_command"]
     template = json.dumps(saved["spec"])
     assert "data" not in saved["spec"] and "{{headline}}" in template
     assert "{{check_log}}" in template and "Opened the worker pool" not in template
-    assert (host.home / "data/artifact-types/labs-command.json").is_file()
+    assert (host.home / f"data/artifact-types/{type_id}.json").is_file()
     data = {
         **sample["data"],
         "ready": 21,
@@ -482,7 +485,7 @@ def verify(stack, owner, member, ui):
         host.session,
         "New run",
         "--type",
-        "labs-command",
+        type_id,
         "--data",
         json.dumps(data),
     )["artifact"]
@@ -495,15 +498,15 @@ def verify(stack, owner, member, ui):
     assert typed["payload"]["portable_digest"] == saved["portable_digest"]
     assert host.api("GET", "/artifact-types?capabilities=1")["can_publish"]
     host.api(
-        "POST", "/artifact-types/labs-command/share", {"expected_digest": "stale"}, 409
+        "POST", f"/artifact-types/{type_id}/share", {"expected_digest": "stale"}, 409
     )
-    preview = host.cli("share-type", "labs-command", "--validate-only", ctl=True)
+    preview = host.cli("share-type", type_id, "--validate-only", ctl=True)
     assert preview["valid"] and preview["spec"] == saved["spec"]
     assert preview["portable_digest"] == saved["portable_digest"]
     assert not request(ORG, reader, "GET", "/v1/org/artifact-types")["artifact_types"]
     record(
         "promoted_and_reused",
-        type_id="labs-command",
+        type_id=type_id,
         first=18,
         second=21,
         stale_share=409,
@@ -518,17 +521,15 @@ def verify(stack, owner, member, ui):
     else:
         assert host.cli(
             "share-type",
-            "labs-command",
+            type_id,
             "--expected-digest",
             preview["portable_digest"],
             ctl=True,
         )["verified"]
-    shared = request(ORG, reader, "GET", "/v1/org/artifact-types/labs-command")
+    shared = request(ORG, reader, "GET", org_path)
     assert shared["spec"] == saved["spec"] and "action_command" not in shared["spec"]
-    request(
-        ORG, reader, "PUT", "/v1/org/artifact-types/labs-command", shared["spec"], 403
-    )
-    request(ORG, reader, "DELETE", "/v1/org/artifact-types/labs-command", status=403)
+    request(ORG, reader, "PUT", org_path, shared["spec"], 403)
+    request(ORG, reader, "DELETE", org_path, status=403)
     peer = Host(stack, 7800, member, "Peer")
     assert peer.cli("list-types", "--org")["count"] == 1
     remote = peer.cli(
@@ -536,7 +537,7 @@ def verify(stack, owner, member, ui):
         peer.session,
         "Shared",
         "--type",
-        "labs-command",
+        type_id,
         "--org",
         "--data",
         json.dumps(data),
@@ -623,7 +624,7 @@ def verify(stack, owner, member, ui):
     )
     # More than one complete 4 MiB catalog response. The second member
     # follows the Org cursor through its own Host and both CLI layers.
-    ids = ["labs-command"]
+    ids = [type_id]
     for index in range(35):
         key = f"reading-{index:02}"
         definition = {
