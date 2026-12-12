@@ -118,12 +118,34 @@ fn primary_payload(directory: &Directory) -> Value {
     clarp_oracle::primary_payload(&primary_config(directory))
 }
 
+/// Derive the anonymous agent's default at provisioning time. Keeping it out of the
+/// owner's settings lets a new signed policy change the default on the next delegation.
+fn effective_primary(app: &App, directory: &Directory) -> clarp_oracle::PrimaryConfig {
+    let configured = [PRIMARY_BACKEND_KEY, PRIMARY_MODEL_KEY, PRIMARY_EFFORT_KEY]
+        .into_iter()
+        .any(|key| directory.setting(key).is_some_and(|s| !s.trim().is_empty()));
+    if configured {
+        return primary_config(directory);
+    }
+    let routing = crate::config::EffectiveGateway::for_app(app);
+    if !routing.profiles_only() {
+        return primary_config(directory);
+    }
+    // With no profile, leave the model empty. Dispatch still requires a
+    // permitted gateway profile before admitting any work.
+    clarp_oracle::PrimaryConfig {
+        backend: clarp_backend::gateway::ID.to_string(),
+        model: routing.default_profile_id().unwrap_or_default().to_string(),
+        effort: String::new(),
+    }
+}
+
 /// Lazily provisions the anonymous internal Oracle primary agent (`oracle-internal`) with the
 /// current `oracle.primary_*` settings, or synchronizes it if its backend/model/effort changed.
 pub(super) async fn ensure_internal_primary(app: &App) -> Result<Arc<Member>, String> {
     let cfg = {
         let directory = app.fleet.directory();
-        let cfg = primary_config(&directory);
+        let cfg = effective_primary(app, &directory);
         if let Some(existing) = directory.oracle_internal()
             && existing.record.backend == cfg.backend
             && existing.record.model == cfg.model
