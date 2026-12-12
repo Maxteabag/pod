@@ -233,10 +233,9 @@ dependencies = [
 name = "clarp-artifacts"
 version = "0.0.1"
 dependencies = [
+ "pod-ui-v1",
  "serde",
  "serde_json",
- "sha2",
- "url",
 ]
 
 [[package]]
@@ -1457,6 +1456,16 @@ dependencies = [
  "fdeflate",
  "flate2",
  "miniz_oxide 0.8.9",
+]
+
+[[package]]
+name = "pod-ui-v1"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "url",
 ]
 
 [[package]]

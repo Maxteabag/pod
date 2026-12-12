@@ -1,5 +1,5 @@
 use super::Fields;
-use crate::custom_types::is_valid_field_key;
+use crate::is_valid_field_key;
 use serde_json::Value;
 
 /// A single pass, even when a value itself contains template delimiters. Only

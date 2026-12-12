@@ -31,6 +31,72 @@ fn text_fields(row: &Value, names: &[&str]) -> Check {
     Ok(())
 }
 
+/// Normalize only known containers. Never reinterpret payload data,
+/// sample text or action arguments as additional children.
+pub(super) fn normalize(spec: &mut Value) -> Check {
+    fn children(nodes: &mut Value, depth: usize) -> Check {
+        if depth > 12 {
+            return Err("native UI layout is nested too deeply".into());
+        }
+        for block in nodes.as_array_mut().ok_or("expected blocks")? {
+            let obj = block.as_object_mut().ok_or("expected block")?;
+            let alias = match obj.get("type").and_then(Value::as_str) {
+                Some("table") => Some(("items", "rows")),
+                Some("list" | "rows" | "timeline") => Some(("rows", "items")),
+                Some("tabs" | "split" | "columns") => {
+                    if let Some(items) = obj.get_mut("items").and_then(Value::as_array_mut) {
+                        for item in items {
+                            if let Some(inner) = item.get_mut("blocks") {
+                                children(inner, depth + 1)?;
+                            }
+                        }
+                    }
+                    None
+                }
+                Some("collapsible") => {
+                    if let Some(inner) = obj.get_mut("blocks") {
+                        children(inner, depth + 1)?;
+                    }
+                    None
+                }
+                _ => None,
+            };
+            if let Some((other, canonical)) = alias
+                && let Some(value) = obj.remove(other)
+                && obj.insert(canonical.into(), value).is_some()
+            {
+                return Err("supply either items or rows".into());
+            }
+            if matches!(
+                obj.get("type").and_then(Value::as_str),
+                Some("list" | "rows" | "timeline" | "actions" | "buttons")
+            ) && let Some(items) = obj.get_mut("items").and_then(Value::as_array_mut)
+            {
+                for item in items {
+                    if let Some(action) = item.get_mut("action").and_then(Value::as_object_mut)
+                        && !action.contains_key("type")
+                        && action.contains_key("id")
+                    {
+                        action.insert("type".into(), Value::String("action".into()));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+    if let Some(nodes) = spec.get_mut("blocks") {
+        children(nodes, 0)?;
+    }
+    if let Some(sections) = spec.get_mut("sections").and_then(Value::as_array_mut) {
+        for section in sections {
+            if let Some(nodes) = section.get_mut("blocks") {
+                children(nodes, 0)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn validate(spec: &Value, template: bool) -> Check {
     if !spec.is_object()
         || !["header", "blocks", "sections"]
@@ -39,7 +105,10 @@ pub(super) fn validate(spec: &Value, template: bool) -> Check {
     {
         return Err("expected dashboard header, blocks or sections".into());
     }
-    if spec.get("header").is_some_and(|h| !h.is_object()) {
+    if spec
+        .get("header")
+        .is_some_and(|h| !h.is_object() && !placeholder(h, template))
+    {
         return Err("expected header object".into());
     }
     text_fields(
@@ -109,6 +178,13 @@ fn check_blocks<'a>(
             return Err("columns must be an integer".into());
         }
         let kind = block.get("type").map(text).transpose()?.unwrap_or("card");
+        if kind == "chart"
+            && let Some(style) = block.get("style")
+            && !placeholder(style, template)
+            && !matches!(style.as_str(), Some("bar" | "bars" | "line" | "sparkline"))
+        {
+            return Err("unsupported chart style".into());
+        }
         match kind {
             "tabs" | "split" | "columns" => {
                 let panes = array(&block["items"])?;
@@ -232,6 +308,9 @@ fn check_action(action: &Value, template: bool) -> Check {
         return Err("invalid native action".into());
     }
     text_fields(action, &["type", "id", "session", "text", "url"])?;
+    if action.get("url").is_some() && action["type"] != "open_url" {
+        return Err("URL requires an open_url action".into());
+    }
     match action
         .get("type")
         .map(text)

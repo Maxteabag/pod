@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::json;
 
 fn sample() -> Definition {
     Definition::parse(json!({
@@ -158,4 +159,31 @@ fn native_ui_gallery_is_a_valid_portable_layout_for_both_widths() {
     }
     assert!(offers_action(&view, "check", &json!({"zone":2})));
     assert!(!offers_action(&view, "check", &json!({"zone":"2"})));
+}
+
+#[test]
+fn native_ui_shared_parser_keeps_aliases_and_rejects_hidden_hooks_before_sending() {
+    let mut raw = json!({"schema":"pod_ui_v1","type_id":"lab","name":"Lab","spec":{
+        "header":"{{heading}}",
+        "blocks":[
+            {"type":"table","headers":["Worker"],"items":"{{nodes}}"},
+            {"type":"list","rows":"{{work}}"}
+        ]
+    }});
+    let def = Definition::from_catalog("lab", &raw).unwrap();
+    let fields = json!({"heading":{"title":"Workers"},"nodes":[["Alfa"]],
+        "work":[{"title":"Worker 1","action":{"id":"details"}}]})
+    .as_object()
+    .unwrap()
+    .clone();
+    let instance = def.instance_from(fields, 1, "org").unwrap();
+    assert_eq!(instance["spec"]["header"]["title"], "Workers");
+    assert_eq!(instance["spec"]["blocks"][0]["rows"][0][0], "Alfa");
+    assert_eq!(
+        instance["spec"]["blocks"][1]["items"][0]["action"]["type"],
+        "action"
+    );
+    assert!(Definition::from_catalog("wrong", &raw).is_err());
+    raw["spec"]["blocks"][1]["action_command"] = json!("not portable");
+    assert!(Definition::from_catalog("lab", &raw).is_err());
 }

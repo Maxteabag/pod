@@ -5,6 +5,12 @@ Each Host supplies its own instance data and binds the template locally.
 The catalog uses the Org SQLite database and the existing Org bearer API.
 It needs no provider account, object store or external renderer.
 
+The validator lives in `contract/pod-ui-v1` and is shared with the
+Host. The Org Dockerfile uses the repository root as its build context.
+Its Docker ignore list includes only the Org sources and that contract.
+Build with `docker build -f org-rs/deploy/Dockerfile -t pod-org-host:local .`.
+Both Compose files select that context.
+
 ## Access
 
 Send an Org access or enrolled Host token as `Authorization: Bearer <token>`.
