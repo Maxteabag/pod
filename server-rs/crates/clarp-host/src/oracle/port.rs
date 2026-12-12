@@ -9,8 +9,8 @@ use futures_util::future::BoxFuture;
 use serde_json::{Map, Value};
 
 use super::{
-    agents, eleven_realtime_enabled, ensure_internal_primary, keep, managed, primary_config,
-    primary_payload, voice_plan, voice_told,
+    agents, effective_primary, eleven_realtime_enabled, ensure_internal_primary, keep, managed,
+    primary_config, primary_payload, voice_plan, voice_told,
 };
 use crate::edge::{ApiError, App};
 use crate::owner::OwnerFile;
@@ -92,13 +92,18 @@ impl OracleControlPort for App {
     }
 
     fn primary_read(&self) -> BoxFuture<'_, Value> {
-        Box::pin(async move { primary_payload(&self.fleet.directory()) })
+        Box::pin(async move { primary_payload(self) })
     }
 
     fn primary_update(&self, said: Map<String, Value>) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             let _turn = self.oracle.turn.lock().await;
-            let current = primary_config(&self.fleet.directory());
+            let current = if said.contains_key("backend") {
+                // An explicit backend must not inherit an implicit managed model.
+                primary_config(&self.fleet.directory())
+            } else {
+                effective_primary(self, &self.fleet.directory())
+            };
             let updated = clarp_oracle::validate_primary_update(
                 &current,
                 &said,
@@ -123,7 +128,7 @@ impl OracleControlPort for App {
                 return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, why));
             }
 
-            Ok(primary_payload(&self.fleet.directory()))
+            Ok(primary_payload(self))
         })
     }
 
