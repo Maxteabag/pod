@@ -179,6 +179,16 @@ impl Stream {
             };
             self.check_active()?;
             self.check_length(part.start, length, part.total, part.bytes.len())?;
+            if !part.cacheable {
+                // The current decoder can consume both halves of a single
+                // response. No block may be offered to a later stream.
+                super::backing::remove(&self.source.scope);
+                slab_cache().lock().expect("slabs").remove(&self.source.scope);
+                self.buffer_start = part.start;
+                self.buffer = Arc::new(part.bytes);
+                self.checked_next = false;
+                return Ok(());
+            }
             let first = part.start / CHUNK;
             // Split only after validating the entire response. Both slabs
             // retain independent allocations and independent LRU lifetimes.
@@ -190,24 +200,21 @@ impl Stream {
                 None
             };
             let head = Arc::new(part.bytes);
-            if let (Some(total), Some(tag)) = (self.total, &part.immutable) {
-                super::backing::store(&self.source.runtime, &self.source.scope, total, tag, first, head.clone(), tail.clone());
-            } else {
-                super::backing::remove(&self.source.scope);
-            }
             let mut cache = slab_cache().lock().expect("slabs");
             self.check_active()?;
             if !cache.validate(&self.source.scope, part.immutable.as_ref()) {
                 return Err("The Host's media changed during playback".into());
             }
-            if part.cacheable {
-                cache.insert(&self.source.scope, first, head.clone(), self.total);
-                if let Some(tail) = &tail {
-                    cache.insert(&self.source.scope, first + 1, tail.clone(), self.total);
-                }
-                cache.record_expiry(&self.source.scope, part.immutable);
+            cache.insert(&self.source.scope, first, head.clone(), self.total);
+            if let Some(tail) = &tail {
+                cache.insert(&self.source.scope, first + 1, tail.clone(), self.total);
+            }
+            cache.record_expiry(&self.source.scope, part.immutable.clone());
+            drop(cache);
+            if let (Some(total), Some(tag)) = (self.total, &part.immutable) {
+                super::backing::store(&self.source.runtime, &self.source.scope, total, tag, first, head.clone(), tail.clone());
             } else {
-                cache.remove(&self.source.scope);
+                super::backing::remove(&self.source.scope);
             }
             self.buffer = if first == slab { head } else { tail.ok_or("Missing media slab")? };
         }
@@ -239,8 +246,8 @@ impl Stream {
             return;
         }
         self.checked_next = true;
-        let next = self.buffer_start + CHUNK;
-        if self.total.is_some_and(|t| next >= t) || self.prefetch.is_some() {
+        let next = self.buffer_start + self.buffer.len() as u64;
+        if !next.is_multiple_of(CHUNK) || self.total.is_some_and(|t| next >= t) || self.prefetch.is_some() {
             return;
         }
         // The first request and random seeks stay small. After sustained
@@ -286,6 +293,7 @@ impl Stream {
         }
         if self.position < self.buffer_start || self.position >= self.buffer_start + self.buffer.len() as u64 {
             self.load_slab(self.position / CHUNK)?;
+            self.check_active()?;
         }
         let from = (self.position - self.buffer_start) as usize;
         if from >= self.buffer.len() {
