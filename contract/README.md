@@ -51,3 +51,8 @@ is an example with both a mobile and desktop layout. The
 and action in a reusable definition without programs or instance data.
 Host, Org and Desktop contract tests read the same file. See
 [Host operations and client rules](../docs/native-artifacts.md).
+
+The pure [pod-ui-v1 crate](pod-ui-v1/) is compiled by the Host and Org.
+It binds only layout values. It has no command runner, networking, storage
+or client dependency. The optional catalog layer verifies the allowed
+display fields before publication and again on receipt.

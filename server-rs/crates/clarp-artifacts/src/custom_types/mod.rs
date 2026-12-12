@@ -31,14 +31,7 @@ pub use validate::{
     is_valid_slug, validate_type_spec,
 };
 
-/// Maximum serialized size of a single `ArtifactTypeSpec` definition (128 KiB).
-pub const MAX_SPEC_BYTES: usize = 128 * 1024;
-
-/// Maximum length of a `type_id`, `view_id`, or `target_type` slug.
-pub const MAX_SLUG_LEN: usize = 64;
-
-/// Minimum length of a `type_id` slug.
-pub const MIN_TYPE_ID_LEN: usize = 2;
+pub use pod_ui_v1::{MAX_SPEC_BYTES, MAX_SLUG_LEN, MIN_TYPE_ID_LEN, RESERVED_BUILTIN_TYPE_IDS};
 
 /// Maximum number of fields per `ArtifactTypeSpec`.
 pub const MAX_FIELDS: usize = 64;
@@ -96,28 +89,6 @@ pub const MAX_CHECKLIST_LABEL_LEN: usize = 240;
 
 /// Maximum characters in a `FileRef` path/asset_id or `Relation` target ID.
 pub const MAX_REF_LEN: usize = 256;
-
-/// Built-in core artifact kinds that cannot be shadowed by a custom `ArtifactTypeSpec::type_id`.
-pub const RESERVED_BUILTIN_TYPE_IDS: [&str; 18] = [
-    "native_ui",
-    "decision",
-    "html_form",
-    "render_spec",
-    "plan",
-    "document",
-    "research",
-    "data",
-    "code_change",
-    "release",
-    "directory",
-    "workflow_run",
-    "file",
-    "report",
-    "image",
-    "image_gallery",
-    "live_task",
-    "event",
-];
 
 /// Canonical design-system accent tokens recommended for custom artifact types.
 pub const ACCENT_TOKENS: [&str; 10] = [

@@ -1,0 +1,8 @@
+**
+!org-rs/Cargo.toml
+!org-rs/Cargo.lock
+!org-rs/crates/**/Cargo.toml
+!org-rs/crates/**/src/**/*.rs
+!org-rs/crates/**/src/**/*.sql
+!contract/pod-ui-v1/Cargo.toml
+!contract/pod-ui-v1/src/**/*.rs

@@ -1,8 +1,8 @@
 services:
   pod-org-host:
     build:
-      context: ..
-      dockerfile: deploy/Dockerfile
+      context: ../..
+      dockerfile: org-rs/deploy/Dockerfile
     image: pod-org-host:local
     container_name: pod-org-host
     restart: unless-stopped

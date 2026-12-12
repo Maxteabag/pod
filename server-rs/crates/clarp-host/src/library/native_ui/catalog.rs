@@ -90,15 +90,10 @@ async fn http(url: String, token: String, put: Option<Value>) -> Result<Value, A
 }
 
 fn entry(row: &Value, id: &str) -> Result<Definition, ApiError> {
-    let def = Definition::parse(row["spec"].clone()).map_err(|_| gateway())?;
-    if def.type_id != id
-        || row["type_id"] != id
-        || def.command.is_some()
-        || def.action_command.is_some()
-    {
+    if row["type_id"] != id {
         return Err(gateway());
     }
-    Ok(def)
+    Definition::from_catalog(id, &row["spec"]).map_err(|_| gateway())
 }
 
 pub(crate) async fn list(app: &App) -> Result<Value, ApiError> {
@@ -140,6 +135,8 @@ pub(crate) async fn share(
         ));
     }
     let portable = local.portable();
+    // Validate locally before any network I/O, even with --validate-only.
+    Definition::from_catalog(id, &json!(portable)).map_err(invalid)?;
     if validate_only {
         return Ok(
             json!({"valid":true,"type_id":id,"spec":portable,"portable_digest":digest,"org_connected":connected(app)}),
