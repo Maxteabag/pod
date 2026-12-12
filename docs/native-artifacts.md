@@ -54,8 +54,9 @@ Open the chat card for a live view. On Desktop, expand the canvas for
 side-by-side panes. **Save as Type** uses the title to suggest a local ID.
 For a title like **Report**, the suggested ID is `view-report` to keep
 the built-in name available. Choose **Name…** to change either field.
-After saving,
-an eligible publisher can use **Share with Org**. Reopening an instance
+While naming, an incoming title change updates each field you have left
+untouched. After saving, an eligible publisher can use **Share with Org**.
+Reopening an instance
 from a local type also offers sharing. The Host verifies that its saved
 template still matches before publishing.
 The iOS sheet asks for a name on promotion and confirms the type before
@@ -73,6 +74,12 @@ Give each worker or sensor a unique label in the first column. Desktop
 can keep that row selected even when its readings change or a sort moves
 it. A filter, tab or selection belongs to the open Host and artifact.
 A second Host can use the same artifact ID for a different view.
+
+On Desktop, the layout follows the current palette, type scale, control
+size, borders and spacing. A local [Theme Studio](theme-engine.md)
+document can change those properties while the inspector stays open.
+The publishing agent only needs to supply semantic tones. Each teammate
+sees the same data in their own theme.
 
 ## Payloads and bindings
 

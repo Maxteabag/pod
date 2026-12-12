@@ -70,7 +70,7 @@ export component ArtifactCard inherits Rectangle {
                 border-color: root.artifact.failed ? Palette.danger.with-alpha(0.3) : Palette.rule;
                 if root.artifact.kind == "native_ui": Image {
                     source: @image-url("icons/rail-dashboards.svg");
-                    width: 15px * ChatText.scale;
+                    width: Grid.optical15 * ChatText.scale;
                     height: self.width;
                     colorize: root.artifact.failed ? Palette.danger : Palette.accent;
                 }
@@ -141,7 +141,7 @@ export component ArtifactCard inherits Rectangle {
             }
         }
         if root.artifact.native-metrics.length > 0: HorizontalLayout {
-            spacing: 6px;
+            spacing: Space.small;
             for tile in root.artifact.native-metrics: MetricCard { tile: tile; }
         }
         if root.artifact.kind == "countdown": CountdownBody { artifact: root.artifact; }

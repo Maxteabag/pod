@@ -458,7 +458,7 @@ export component Dashboards inherits Rectangle {
                             if DashboardsBridge.blocks.length > 0: NativeBody {
                                 bands: DashboardsBridge.blocks;
                                 artifact: false;
-                                available-width: dashboard-view.visible-width - 36px;
+                                available-width: dashboard-view.visible-width - 2 * Space.inset;
                             }
 
                             if DashboardsBridge.selected-id != "" && DashboardsBridge.active-kind == "native" && !DashboardsBridge.detail-loading && DashboardsBridge.blocks.length == 0: Rectangle {
