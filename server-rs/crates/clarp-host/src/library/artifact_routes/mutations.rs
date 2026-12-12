@@ -36,6 +36,9 @@ pub(crate) async fn posted(
         return render_spec::publish(app, &data, validate_only, capable, turn).await;
     }
     let artifact = made(app, &object(body)?, validate_only, capable, turn).await?;
+    if validate_only && artifact["valid"] == true {
+        return Ok((StatusCode::OK, artifact));
+    }
     Ok((StatusCode::CREATED, json!({ "artifact": artifact })))
 }
 
@@ -98,7 +101,10 @@ pub(in crate::library) async fn made(
         let (_, answer) = render_spec::publish(app, &fields, validate_only, capable, turn).await?;
         return Ok(answer.get("artifact").cloned().unwrap_or(answer));
     }
-    let kind = said(data, "type", "");
+    let mut kind = said(data, "type", "");
+    if matches!(kind.trim().to_ascii_lowercase().as_str(),"native_ui" | "fleeting") {
+        kind = clarp_artifacts::native_ui::KIND.to_owned();
+    }
     if matches!(
         kind.trim().to_lowercase().as_str(),
         "decision" | "question" | "plan"
@@ -122,6 +128,10 @@ pub(in crate::library) async fn made(
     let Some(member) = app.member(session.trim()) else {
         return Err(conflict(artifacts::create_of_nobody(&new)));
     };
+    if new.kind == clarp_artifacts::native_ui::KIND {
+        native_ui::check_maker(app, &member.record.session, turn, false).await?;
+        new.payload = Some(native_ui::resolve(app, new.payload.take()).await?);
+    }
     new.source_trace_id =
         crate::turn_identity::publishing_trace(app, turn, &member.record.agent_id).await?;
     // Auto-probe duration_ms for audio/video/video-story artifacts referencing /media/<asset_id>
@@ -180,6 +190,9 @@ pub(in crate::library) async fn made(
         elsewhere(&|book| book.any(id).is_some()),
         elsewhere(&|book| book.get(id).is_some()),
     );
+    if new.kind == clarp_artifacts::native_ui::KIND && new.validate_only {
+        return native_ui::preview(app, &member, new, taken_elsewhere);
+    }
     let want = Want::Create {
         new,
         taken_elsewhere,
@@ -210,6 +223,11 @@ pub(in crate::library) async fn post_artifact(
                 return Err(crate::bound_privacy::words_refused(&member.record.persona));
             }
         }
+    }
+    if let Some((id, op @ ("promote-type" | "refresh" | "action"))) = path.split_once('/') {
+        return native_ui::operation(&app, id, op, &body, &principal, &headers)
+            .await
+            .map(Json);
     }
     if let Some(id) = path.strip_suffix("/events") {
         events::full(&principal)?;
@@ -450,6 +468,12 @@ pub(in crate::library) async fn changed_as(
             missing()
         });
     };
+    if action == "update"
+        && member.agent.view().books.artifacts.get(&artifact_id)
+            .is_some_and(|a| a.kind == clarp_artifacts::native_ui::KIND)
+    {
+        return Err(refused(StatusCode::CONFLICT, "use PUT or PATCH to update native UI data"));
+    }
     let done = ask_agent(member, want).await?;
     let artifact = shown(app, done.artifact, "", capable).await;
     Ok(if action == "update" {

@@ -50,7 +50,8 @@ use validate::{payload, require_payload, shown_as_it_is, text_of};
 pub use decisions::{Decision, Delivery};
 
 /// The kinds of artifact the contract knows.
-const TYPES: [&str; 16] = [
+const TYPES: [&str; 17] = [
+    "native_ui",
     "countdown",
     "html_form",
     "decision",

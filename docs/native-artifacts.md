@@ -1,0 +1,156 @@
+# Native UI artifacts
+
+A worker count in a chat can grow into a reusable operations view. The agent
+publishes a dashboard layout beside its readings. The Host binds that data once
+for every revision. Slint and SwiftUI display the resulting tree using the
+current theme. New arrangements of supported blocks require no client rebuild.
+Adding a new primitive still requires a renderer on each platform.
+
+Check `GET /server-info` for `contract.features.pod_ui_v1` (Host 247). Use a
+Desktop or iOS build with a native artifact viewer. The [wire schema](../contract/schemas/pod-ui-v1.json)
+and [Pod Labs Command fixture](../contract/fixtures/pod-labs-command.json) cover
+Android implementers too. No Android app update is included in this change.
+Older builds can still display existing dashboards and artifacts.
+
+## From one question to an Org type
+
+These commands use the checkout's example data. Both `pod-ctl` and
+`pod-agent-artifacts` accept the same arguments and print JSON. Run them
+within an agent turn on a supporting Host. Replace the example readings
+when publishing a real status report.
+
+```bash
+file=@contract/fixtures/pod-labs-command.json
+pod-agent-artifacts create-ui "$CLARP_SESSION" "Pod Labs Command" "$file" --validate-only
+id=$(pod-agent-artifacts create-ui "$CLARP_SESSION" "Pod Labs Command" "$file" | jq -er .artifact.artifact_id)
+
+pod-agent-artifacts update-ui "$id" --expected-revision 1 \
+  '{"ready":18,"queue":"2 runs","headline":"Two runs are waiting for a worker."}'
+pod-agent-artifacts promote-type "$id" labs-command --name "Pod Labs Command"
+data=$(jq -c '.data + {ready: 21, headline: "A separate run"}' "${file#@}")
+pod-ctl create-ui "$CLARP_SESSION" "New run" --type labs-command --data "$data"
+
+pod-ctl share-type labs-command --validate-only
+pod-ctl share-type labs-command
+pod-ctl list-types --org
+pod-ctl create-ui "$CLARP_SESSION" "Another team" --org --type labs-command --data "$data"
+```
+
+A *fleeting* artifact has no registration. It lives in the ordinary artifact
+library until discarded. Save as Type snapshots its template and local hooks.
+The original instance and its revisions remain independent. A second promotion
+to the same ID fails with 409, including simultaneous saves. Deliberate
+replacement uses PUT. An existing instance continues to work when its type is
+edited or removed. Each new Org instance downloads the current definition.
+It does not overwrite a local type with the same ID.
+
+## Payloads and bindings
+
+The smallest payload is a dashboard. For example, an agent can send
+`{"blocks":[{"type":"card","body":"The export is ready."}]}`. A wrapper adds
+data and an optional parameter map. Every declared parameter must be present
+with the stated type. Additional data keys are allowed. Keys in bindings are
+lowercase snake case. An exact `{{key}}` keeps the JSON value's type, including
+a whole array of items or table rows. Embedded tokens insert scalars in a
+string. Substitution is single-pass. Neither shell commands nor keys undergo
+substitution.
+
+```json
+{
+  "parameters": {"ready":"number"},
+  "spec": {
+    "header": {"title":"Build queue","badge":"Live","badge_tone":"good"},
+    "blocks": [
+      {"type":"progress","items":[{"label":"Ready","value":"{{ready}}","max":24}]},
+      {"type":"table","id":"queue","headers":["Run","State"],"rows":"{{rows}}",
+       "filterable":true,"sortable":true}
+    ]
+  },
+  "data": {"ready":17,"rows":[["42","Ready"],["43","Waiting"]]}
+}
+```
+
+Keep a stable, unique block `id` for interactive controls and an `id` and
+`title` on each tab. Each layout can use `header`, `blocks` and
+`sections:[{title,subtitle,blocks}]`. The default specification works at every
+width. Supply another complete specification in `desktop_layout` (alias
+`desktop`) to override it on a computer. With `desktop_only:true` iOS shows
+a notice. Leave a mobile layout in `spec` for universal artifacts.
+
+- `metrics`, `progress`, `chart`, `list`, `pills`, `actions`, `card` and
+  `divider` retain the dashboard item shapes. `kpi`, `stats`, `gauges`, `bars`,
+  `sparkline`, `rows`, `tags`, `status` and `buttons` remain aliases.
+  Chart styles include `bar`, `line` and `sparkline`.
+- `header` uses the same title, subtitle, badge and badge tone as the root.
+  `kv` has label/value items. `timeline` uses list items. `code`, `diff` and
+  `markdown` have a text `body`.
+- `tabs`, `split` and `columns` have `items:[{id,title,blocks}]`.
+  `collapsible` holds `blocks` and optional `expanded`.
+  On narrow screens columns can stack in source order.
+- `table` uses headers and equally wide scalar rows. Use the boolean
+  `sortable`, `filterable` and `dense` flags. `filter_bar` accepts a placeholder.
+- Use semantic tones such as `good`, `warn`, `bad`, `accent` and `muted`.
+  The client chooses colors and typography. Avoid presentation code.
+- A list item or button can offer an action. Use `{type:"refresh"}`,
+  `{type:"open_chat",session}`, `{type:"send_agent",session,text}`,
+  `{type:"open_url",url}` for a web link, or `{type:"action",id,payload}`
+  for an explicitly invoked local hook. Payloads are flat objects.
+
+## Host API
+
+- `POST /artifacts` takes `{session,title,type:"native_ui",payload}`.
+  `type:"fleeting"` is an alias. To instantiate a type send
+  `payload:{type_id,data,source:"local"|"org"}`. Use `?validate_only=1` to
+  check creation or data edits without a write. No hook runs on validation.
+- `GET /artifacts/{id}` returns `{artifact}`. The viewer reads
+  `payload.schema`, `revision`, `spec`, `desktop_layout`, `desktop_only`,
+  `type_id`, `has_command`, `has_action_command` and `refresh_interval_sec`.
+  Treat the bound spec as inert. Never execute text from a response.
+- `PATCH /artifacts/{id}` takes `{expected_revision,data}`. Keys in `data`
+  replace those keys on the instance, including entire arrays. PUT replaces
+  the data object. CLI edits merge unless given `--replace`. A fleeting
+  layout can also replace `spec` or `desktop_layout`. The optional revision
+  fence is checked on the owning agent's writer. On 409 read the current row
+  before deciding how to reconcile. The original id, chat and creation time
+  remain stable.
+- Watch the authenticated event stream for `artifact_updated` with
+  `artifact_id`, `session`, `agent_id`, `artifact_type` and `revision`.
+  Existing kinds keep `artifact-updated`. Fetch detail on open and on
+  invalidation, coalesce bursts, ignore older replies and scope state to the
+  Host and artifact. Keep the scroll container mounted across revisions.
+- `POST /artifacts/{id}/promote-type` takes `{type_id,name}`. The Host writes
+  `<data_dir>/artifact-types/<type_id>.json`. IDs are 2–64 lowercase ASCII
+  characters, start with a letter and end with a letter or digit. Interior
+  underscores and hyphens are allowed. Built-in IDs are reserved.
+  `GET /artifact-types` lists both native and field-based types, starter
+  templates and `org_connected`. PUT to the collection or its `/{type_id}`
+  child saves the complete definition. GET and DELETE address that child.
+  Legacy field schemas still support POST and generated create forms.
+- `POST /artifact-types/{type_id}/share` sends the template to the configured
+  [Org catalog](../org-rs/docs/artifact-types.md) and verifies the stored
+  definition by reading it back. `GET /artifact-types?source=org` lists it.
+  Use the Host's configured Org URL and bearer. A member can read the
+  catalog. Publishing requires an Org administrator or owner. The template
+  contains every literal in the layout, including action arguments. Bind
+  private readings through data and inspect the preview before sharing.
+  Commands and instance data stay local.
+
+## Refresh and actions
+
+An optional local `command` reads current data JSON on stdin and prints the
+replacement data object. It runs on `POST /artifacts/{id}/refresh`, including
+a viewer's refresh timer (zero for manual, otherwise at least five seconds).
+GET and list requests have no side effects. An unchanged reading produces
+no new revision. A slow generator cannot overwrite an intervening update.
+
+`POST /artifacts/{id}/action` takes `{action,payload,expected_revision?}`.
+Only a named action and payload offered by the current layout can invoke
+`action_command`. The hook reads the same stdin, with `CLARP_ACTION` and
+`CLARP_PAYLOAD` in its environment. Stdout becomes the result message.
+An imported or shared template cannot install a shell program.
+
+Local programs execute with Host privileges in its data directory. Use only
+trusted commands. Both receive `CLARP_DATA_DIR`, `POD_ARTIFACT_ID` and
+`POD_ARTIFACT_SESSION`. Keep commands short and handle stdin as untrusted
+JSON. The execution budget is 15 seconds. Each template fits in 128 KiB and
+a bound instance in 1 MiB. A hook failure leaves the previous content intact.

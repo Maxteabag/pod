@@ -1,0 +1,123 @@
+//! Use only this Host's configured Org and its existing membership. A catalog
+//! entry can never supply a URL, bearer or Host program.
+use super::*;
+use std::time::Duration;
+
+fn connection(app: &App) -> Option<(String, String)> {
+    let base = crate::org::org_base(app.config.org_url.as_deref()?)?;
+    let token = crate::org::host_token()?;
+    Some((format!("{base}/v1/org/artifact-types"), token))
+}
+
+pub(crate) fn connected(app: &App) -> bool {
+    connection(app).is_some()
+}
+
+fn gateway() -> ApiError {
+    refused(
+        StatusCode::BAD_GATEWAY,
+        "Org catalog unavailable or invalid",
+    )
+}
+
+async fn request(app: &App, id: Option<&str>, put: Option<Value>) -> Result<Value, ApiError> {
+    let (mut url, token) =
+        connection(app).ok_or_else(|| refused(StatusCode::CONFLICT, "Org is not connected"))?;
+    if let Some(id) = id {
+        check_id(id)?;
+        url.push('/');
+        url.push_str(id);
+    }
+    tokio::task::spawn_blocking(move || {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(15)))
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .proxy(None)
+            .build()
+            .into();
+        let auth = format!("Bearer {token}");
+        let mut response = match put {
+            Some(body) => agent
+                .put(&url)
+                .header("Authorization", &auth)
+                .send_json(body),
+            None => agent.get(&url).header("Authorization", &auth).call(),
+        }
+        .map_err(|_| gateway())?;
+        match response.status().as_u16() {
+            200..=299 => {}
+            401 | 403 => {
+                return Err(refused(
+                    StatusCode::FORBIDDEN,
+                    "Org catalog permission denied",
+                ));
+            }
+            404 => {
+                return Err(refused(
+                    StatusCode::NOT_FOUND,
+                    "Org type or catalog not found",
+                ));
+            }
+            400 | 409 | 422 => return Err(refused(StatusCode::CONFLICT, "Org refused this type")),
+            _ => return Err(gateway()),
+        }
+        let bytes = response
+            .body_mut()
+            .with_config()
+            .limit(4 * 1024 * 1024)
+            .read_to_vec()
+            .map_err(|_| gateway())?;
+        serde_json::from_slice(&bytes).map_err(|_| gateway())
+    })
+    .await
+    .map_err(|_| gateway())?
+}
+
+fn entry(row: &Value, id: &str) -> Result<Definition, ApiError> {
+    let def = Definition::parse(row["spec"].clone()).map_err(|_| gateway())?;
+    if def.type_id != id
+        || row["type_id"] != id
+        || def.command.is_some()
+        || def.action_command.is_some()
+    {
+        return Err(gateway());
+    }
+    Ok(def)
+}
+
+pub(crate) async fn list(app: &App) -> Result<Value, ApiError> {
+    let rows = request(app, None, None).await?;
+    let mut types = Vec::new();
+    for row in rows["artifact_types"].as_array().ok_or_else(gateway)? {
+        let id = row["type_id"]
+            .as_str()
+            .filter(|v| !v.is_empty())
+            .ok_or_else(gateway)?;
+        let def = entry(row, id)?;
+        types.push(json!({"type_id":id,"source":"org","spec":def}));
+    }
+    Ok(json!({"org_connected":true,"count":types.len(),"artifact_types":types}))
+}
+
+pub(super) async fn fetch(app: &App, id: &str) -> Result<Definition, ApiError> {
+    entry(&request(app, Some(id), None).await?, id)
+}
+
+pub(crate) async fn share(app: &App, id: &str, validate_only: bool) -> Result<Value, ApiError> {
+    let local = local_type(app, id).await?;
+    let portable = local.portable();
+    if validate_only {
+        return Ok(
+            json!({"valid":true,"type_id":id,"spec":portable,"org_connected":connected(app)}),
+        );
+    }
+    let saved = request(app, Some(id), Some(json!(portable))).await?;
+    if entry(&saved, id)? != portable || fetch(app, id).await? != portable {
+        return Err(gateway());
+    }
+    Ok(
+        json!({"type_id":id,"source":"org","spec":portable,"verified":true,
+        "local_hooks_omitted":local.command.is_some()||local.action_command.is_some()}),
+    )
+}

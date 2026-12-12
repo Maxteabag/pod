@@ -8,14 +8,14 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use clarp_artifacts::custom_types::{
-    ArtifactBlockSpec, ArtifactTypeSpec, MAX_SPEC_BYTES, STARTER_TEMPLATE_IDS, starter_template,
+    ArtifactBlockSpec, MAX_SPEC_BYTES, STARTER_TEMPLATE_IDS, starter_template,
 };
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
 use super::type_routes::{ArtifactTypesPort, routes_for};
-use super::type_store::{self, StoredArtifactType};
+use super::type_store::{self, StoredArtifactType, TypeSpec};
 use crate::edge::ApiError;
 
 #[derive(Clone, Default)]
@@ -43,7 +43,8 @@ impl ArtifactTypesPort for MockArtifactTypesPort {
 
     fn upsert_artifact_type(
         &self,
-        spec: ArtifactTypeSpec,
+        spec: TypeSpec,
+        create_only: bool,
     ) -> BoxFuture<'_, Result<(StoredArtifactType, bool), ApiError>> {
         let fail = self.fail;
         let items = self.items.clone();
@@ -56,12 +57,18 @@ impl ArtifactTypesPort for MockArtifactTypesPort {
                 ));
             }
             let mut guard = items.lock().unwrap();
-            let created = !guard.contains_key(&spec.type_id);
+            let created = !guard.contains_key(spec.id());
+            if create_only && !created {
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    "artifact type already exists",
+                ));
+            }
             let stored = StoredArtifactType {
                 spec: spec.clone(),
                 updated_at: now_ms,
             };
-            guard.insert(spec.type_id, stored.clone());
+            guard.insert(spec.id().to_owned(), stored.clone());
             Ok((stored, created))
         })
     }
@@ -100,7 +107,12 @@ impl ArtifactTypesPort for MockArtifactTypesPort {
     }
 }
 
-async fn send(router: &Router, method: Method, uri: &str, body: Option<String>) -> (StatusCode, Value) {
+async fn send(
+    router: &Router,
+    method: Method,
+    uri: &str,
+    body: Option<String>,
+) -> (StatusCode, Value) {
     let req_body = body.map_or_else(Body::empty, Body::from);
     let request = Request::builder()
         .method(method)
@@ -256,23 +268,29 @@ fn type_store_persists_lists_overwrites_and_deletes_atomically() {
     let mut inv = starter_template("invoice").unwrap();
     let pr = starter_template("pr_review").unwrap();
 
-    let (stored_pr, created_pr) = type_store::upsert(&root, &pr, 1000).unwrap();
+    let (stored_pr, created_pr) =
+        type_store::upsert(&root, &TypeSpec::Fields(pr), 1000, false).unwrap();
     assert!(created_pr);
-    assert_eq!(stored_pr.spec.type_id, "pr_review");
+    assert_eq!(stored_pr.spec.id(), "pr_review");
 
-    let (_, created_inv) = type_store::upsert(&root, &inv, 2000).unwrap();
+    let (_, created_inv) =
+        type_store::upsert(&root, &TypeSpec::Fields(inv.clone()), 2000, false).unwrap();
     assert!(created_inv);
 
     // Deterministic sorted order: invoice before pr_review.
     let listed = type_store::list(&root).unwrap();
-    let ids: Vec<&str> = listed.iter().map(|s| s.spec.type_id.as_str()).collect();
+    let ids: Vec<&str> = listed.iter().map(|s| s.spec.id()).collect();
     assert_eq!(ids, vec!["invoice", "pr_review"]);
 
     // Overwrite updates in place.
     inv.version = 3;
-    let (_, created_again) = type_store::upsert(&root, &inv, 3000).unwrap();
+    let (_, created_again) =
+        type_store::upsert(&root, &TypeSpec::Fields(inv), 3000, false).unwrap();
     assert!(!created_again);
-    assert_eq!(type_store::get(&root, "invoice").unwrap().unwrap().spec.version, 3);
+    assert_eq!(
+        json!(type_store::get(&root, "invoice").unwrap().unwrap().spec)["version"],
+        3
+    );
 
     // Delete removes cleanly.
     assert!(type_store::delete(&root, "invoice").unwrap());
@@ -280,4 +298,83 @@ fn type_store_persists_lists_overwrites_and_deletes_atomically() {
     assert!(type_store::get(&root, "invoice").unwrap().is_none());
 
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn native_ui_registry_uses_the_same_routes_without_disclosing_hooks() {
+    let router = routes_for::<MockArtifactTypesPort>().with_state(MockArtifactTypesPort::default());
+    let body = json!({"schema":"pod_ui_v1","name":"Lab","spec":{"blocks":[{"type":"divider"}]},"command":"private program"});
+    let path = "/artifact-types/labs-command";
+    let (status, saved) = send(&router, Method::PUT, path, Some(body.to_string())).await;
+    assert_eq!(status, 201, "{saved}");
+    assert_eq!(saved["type_id"], "labs-command");
+    assert_eq!(saved["has_command"], true);
+    let (_, list) = send(&router, Method::GET, "/artifact-types", None).await;
+    assert!(!list.to_string().contains("private program"));
+    let (_, row) = send(&router, Method::GET, path, None).await;
+    assert_eq!(row["spec"]["name"], "Lab");
+    assert!(row["spec"].get("command").is_none());
+    assert_eq!(row["spec"]["schema"], "pod_ui_v1");
+    let mut other = body;
+    other["type_id"] = json!("other");
+    assert_eq!(
+        send(&router, Method::PUT, path, Some(other.to_string()))
+            .await
+            .0,
+        400
+    );
+    assert_eq!(
+        send(
+            &router,
+            Method::PUT,
+            "/artifact-types",
+            Some(other.to_string())
+        )
+        .await
+        .0,
+        201
+    );
+    assert_eq!(
+        send(
+            &router,
+            Method::DELETE,
+            "/artifact-types?type_id=other",
+            None
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        send(&router, Method::GET, "/artifact-types/other", None)
+            .await
+            .0,
+        404
+    );
+}
+
+#[test]
+fn native_ui_promote_concurrently_keeps_one_complete_template() {
+    let root = std::env::temp_dir().join(format!("pod-native-ui-{}", crate::ids::hex(12)));
+    std::fs::create_dir(&root).unwrap();
+    let first = |n| {
+        let def = clarp_artifacts::native_ui::Definition::parse(json!({
+            "type_id":"labs","name":format!("Lab {n}"),
+            "spec":{"header":{"title":format!("Title {n}")}},
+            "action_command":format!("echo {n}")
+        }))
+        .unwrap();
+        type_store::upsert(&root, &TypeSpec::Native(def), 1000, true)
+    };
+    let results = std::thread::scope(|scope| {
+        let jobs: Vec<_> = (1..=8).map(|n| scope.spawn(move || first(n))).collect();
+        jobs.into_iter()
+            .filter_map(|j| j.join().unwrap().ok())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(results.len(), 1);
+    let saved = type_store::get(&root, "labs").unwrap().unwrap();
+    assert_eq!(saved.spec, results[0].0.spec);
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+    std::fs::remove_dir_all(root).unwrap();
 }

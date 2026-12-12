@@ -5,6 +5,11 @@ description: Create, update, list, or delete custom user dashboards served by th
 
 # Pod Custom Dashboards
 
+On builds with `pod_ui_v1`, native dashboards and artifacts share the same
+SwiftUI and Slint block vocabulary. Use `pod-native-artifacts` for an inline
+chat view, live instance edits or saving and sharing a template. The dashboard
+manifest and its command output keep their existing formats.
+
 > **Availability:** These endpoints are available when `GET /server-info`'s `modules` lists `dashboards`.
 
 Build and maintain custom dashboards that render directly in the **Dashboards** tab of the Pod iOS app, served live by the Pod Host from `<data_dir>/dashboards/` (no Host restart needed).

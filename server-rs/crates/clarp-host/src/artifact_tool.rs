@@ -7,6 +7,8 @@
 //!
 //! Publish-render-spec prints the refusal body as the Python tool does.
 
+mod native_ui;
+
 use axum::body::Bytes;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -20,6 +22,10 @@ use crate::tools::{ToolAnswer, ToolCall};
 pub(crate) use clarp_artifacts::cli::{Parsed, parse};
 
 const USAGE: &str = "usage: agent_artifacts.py create SESSION TYPE TITLE [SUMMARY] [JSON_PAYLOAD] | \
+create-ui SESSION TITLE (JSON|@FILE|--type ID [--org]) [--data JSON] [--validate-only] | \
+update-ui ARTIFACT_ID DATA [--expected-revision N] [--replace] [--validate-only] | \
+promote-type ARTIFACT_ID TYPE_ID [--name NAME] [--validate-only] | \
+share-type TYPE_ID [--validate-only] | list-types [--org] | \
 publish-render-spec REQUEST_FILE [--validate-only] | \
 create-form SESSION TITLE HTML_FILE SCHEMA_FILE --version V --artifact-id ID | \
 create-report SESSION TITLE HTML_FILE [--summary S] [--artifact-id ID] [--version V] | \
@@ -538,13 +544,19 @@ async fn form_events(app: &App, call: &ToolCall, args: &[String]) -> Result<Valu
 }
 
 /// Answers the tool.
-pub async fn run(app: &App, call: &ToolCall) -> ToolAnswer {
+pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
     let failed = |why: String| ToolAnswer::said(1, format!("agent_artifacts: {why}"));
     let Some((cmd, rest)) = call.argv.split_first() else {
         return failed("list index out of range".to_string());
     };
     let printed = |value: &Value| ToolAnswer::printed(0, value.to_string());
     let result: Result<Value, String> = match (cmd.as_str(), rest.len()) {
+        ("create-ui" | "update-ui" | "promote-type" | "share-type" | "list-types", _) => {
+            return match native_ui::run(app, call, cmd, rest, owner).await {
+                Ok(value) => printed(&value),
+                Err(reason) => ToolAnswer::printed(1, json!({"error": reason}).to_string()),
+            };
+        }
         ("form-events", _) => form_events(app, call, rest).await,
         ("publish-render-spec", _) => return publish_render_spec(app, call, rest).await,
         ("create-form", _) => create_form(app, call, rest).await,

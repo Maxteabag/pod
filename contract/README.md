@@ -41,3 +41,10 @@ these files are the parts a computer can verify.
 - `reference-client/` — `clarp-client.mjs`, a minimal working client
   (under 250 lines, no dependencies beyond global fetch). If it cannot stay
   small, the contract is too complex.
+
+## Native UI artifacts
+
+[The pod_ui_v1 schema](schemas/pod-ui-v1.json) describes fleeting, named
+and bound layouts. [Pod Labs Command](fixtures/pod-labs-command.json)
+is an example with both a mobile and desktop layout. See
+[Host operations and client rules](../docs/native-artifacts.md).

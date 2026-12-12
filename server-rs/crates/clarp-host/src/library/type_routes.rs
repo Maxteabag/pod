@@ -1,7 +1,7 @@
 //! SOLID port trait and HTTP router for Custom User-Defined Artifact Types (`/artifact-types`).
 
 use axum::body::Bytes;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -12,8 +12,10 @@ use clarp_artifacts::custom_types::{
 };
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
-use super::type_store::{self, StoredArtifactType};
+use super::native_ui::catalog;
+use super::type_store::{self, StoredArtifactType, TypeSpec};
 use crate::edge::{ApiError, App};
 
 /// Narrow SOLID port backing `/artifact-types` and `/artifact-types/{type_id}` CRUD.
@@ -21,11 +23,19 @@ use crate::edge::{ApiError, App};
 /// Decouples HTTP contract handling, schema validation, and form projection from concrete
 /// disk storage so routes can be contract-tested in memory with zero disk I/O.
 pub trait ArtifactTypesPort: Clone + Send + Sync + 'static {
+    fn org_connected(&self) -> bool {
+        false
+    }
+    fn org_types(&self) -> BoxFuture<'_, Result<Value, ApiError>> {
+        Box::pin(async { Err(ApiError::new(StatusCode::CONFLICT, "Org is not connected")) })
+    }
+
     fn list_artifact_types(&self) -> BoxFuture<'_, Result<Vec<StoredArtifactType>, ApiError>>;
 
     fn upsert_artifact_type(
         &self,
-        spec: ArtifactTypeSpec,
+        spec: TypeSpec,
+        create_only: bool,
     ) -> BoxFuture<'_, Result<(StoredArtifactType, bool), ApiError>>;
 
     fn get_artifact_type(
@@ -37,6 +47,12 @@ pub trait ArtifactTypesPort: Clone + Send + Sync + 'static {
 }
 
 impl ArtifactTypesPort for App {
+    fn org_connected(&self) -> bool {
+        catalog::connected(self)
+    }
+    fn org_types(&self) -> BoxFuture<'_, Result<Value, ApiError>> {
+        Box::pin(catalog::list(self))
+    }
     fn list_artifact_types(&self) -> BoxFuture<'_, Result<Vec<StoredArtifactType>, ApiError>> {
         let root = type_store::artifact_types_root(&self.config.data_dir);
         Box::pin(async move {
@@ -49,15 +65,27 @@ impl ArtifactTypesPort for App {
 
     fn upsert_artifact_type(
         &self,
-        spec: ArtifactTypeSpec,
+        spec: TypeSpec,
+        create_only: bool,
     ) -> BoxFuture<'_, Result<(StoredArtifactType, bool), ApiError>> {
         let root = type_store::artifact_types_root(&self.config.data_dir);
         let now_ms = self.clock.now_ms();
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || type_store::upsert(&root, &spec, now_ms))
-                .await
-                .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?
-                .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err))
+            tokio::task::spawn_blocking(move || {
+                type_store::upsert(&root, &spec, now_ms, create_only)
+            })
+            .await
+            .map_err(|err| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?
+            .map_err(|err| {
+                ApiError::new(
+                    if err == "artifact type already exists" {
+                        StatusCode::CONFLICT
+                    } else {
+                        StatusCode::INTERNAL_SERVER_ERROR
+                    },
+                    err,
+                )
+            })
         })
     }
 
@@ -88,21 +116,34 @@ impl ArtifactTypesPort for App {
 /// Generic SOLID router for `/artifact-types` and `/artifact-types/{type_id}`.
 pub fn routes_for<P: ArtifactTypesPort>() -> Router<P> {
     Router::new()
-        .route("/artifact-types", get(h_list::<P>).post(h_upsert::<P>))
+        .route(
+            "/artifact-types",
+            get(h_list::<P>)
+                .post(h_upsert::<P>)
+                .put(h_upsert::<P>)
+                .delete(h_delete_query::<P>),
+        )
         .route(
             "/artifact-types/{type_id}",
-            get(h_get::<P>).delete(h_delete::<P>),
+            get(h_get::<P>).put(h_put::<P>).delete(h_delete::<P>),
         )
 }
 
-fn wire_stored_type(stored: &StoredArtifactType) -> Value {
-    json!({
-        "type_id": stored.spec.type_id,
-        "spec": stored.spec,
-        "create_form": project_create_form(&stored.spec),
-        "updated_at": stored.updated_at,
-        "source": "custom",
-    })
+pub(super) fn wire_stored_type(stored: &StoredArtifactType) -> Value {
+    let mut row =
+        json!({"type_id":stored.spec.id(),"updated_at":stored.updated_at,"source":"custom"});
+    match &stored.spec {
+        TypeSpec::Fields(spec) => {
+            row["spec"] = json!(spec);
+            row["create_form"] = project_create_form(spec);
+        }
+        TypeSpec::Native(def) => {
+            row["spec"] = json!(def.portable());
+            row["has_command"] = json!(def.command.is_some());
+            row["has_action_command"] = json!(def.action_command.is_some());
+        }
+    }
+    row
 }
 
 fn wire_starter_template(spec: &ArtifactTypeSpec) -> Value {
@@ -115,23 +156,62 @@ fn wire_starter_template(spec: &ArtifactTypeSpec) -> Value {
 }
 
 /// `GET /artifact-types` — list persisted custom artifact types and built-in starter templates.
-async fn h_list<P: ArtifactTypesPort>(State(port): State<P>) -> Result<Json<Value>, ApiError> {
+async fn h_list<P: ArtifactTypesPort>(
+    State(port): State<P>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    list(&port, query.get("source").map(String::as_str))
+        .await
+        .map(Json)
+}
+
+pub(crate) async fn list<P: ArtifactTypesPort>(
+    port: &P,
+    source: Option<&str>,
+) -> Result<Value, ApiError> {
+    match source {
+        Some("org") => return port.org_types().await,
+        Some("local") | None => {}
+        _ => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "expected source=org or local",
+            ));
+        }
+    }
     let stored = port.list_artifact_types().await?;
     let artifact_types: Vec<Value> = stored.iter().map(wire_stored_type).collect();
     let starters: Vec<Value> = starter_templates()
         .iter()
         .map(wire_starter_template)
         .collect();
-    Ok(Json(json!({
+    Ok(json!({
+        "org_connected":port.org_connected(),
         "artifact_types": artifact_types,
         "starter_templates": starters,
         "count": stored.len(),
-    })))
+    }))
 }
 
 /// `POST /artifact-types` — validate and create or update a custom [`ArtifactTypeSpec`].
 async fn h_upsert<P: ArtifactTypesPort>(
     State(port): State<P>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    save(port, None, body).await
+}
+
+async fn h_put<P: ArtifactTypesPort>(
+    State(port): State<P>,
+    AxumPath(id): AxumPath<String>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    save(port, Some(id), body).await
+}
+
+async fn save<P: ArtifactTypesPort>(
+    port: P,
+    id: Option<String>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
     if body.len() > MAX_SPEC_BYTES {
@@ -140,21 +220,40 @@ async fn h_upsert<P: ArtifactTypesPort>(
             "artifact type spec exceeds maximum size",
         ));
     }
-    let spec: ArtifactTypeSpec = serde_json::from_slice(&body)
-        .map_err(|err| ApiError::new(StatusCode::BAD_REQUEST, format!("invalid JSON: {err}")))?;
-
-    if let Err(validation) = validate_type_spec(&spec) {
-        return Ok((
-            StatusCode::BAD_REQUEST,
-            Json(json!({
-                "error": "invalid artifact type spec",
-                "violations": validation.violations,
-            })),
-        )
-            .into_response());
+    let mut raw: Value = serde_json::from_slice(&body)
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "invalid JSON"))?;
+    if let Some(id) = id {
+        if !raw.is_object() || raw.get("type_id").is_some_and(|key| key != &id) {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "type_id does not match path",
+            ));
+        }
+        raw["type_id"] = json!(id);
     }
-
-    let (stored, created) = port.upsert_artifact_type(spec).await?;
+    let spec = if raw.get("schema").is_some() || raw.get("spec").is_some() {
+        let def = clarp_artifacts::native_ui::Definition::parse(raw)
+            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e))?;
+        if def.type_id.is_empty() {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "type_id required"));
+        }
+        TypeSpec::Native(def)
+    } else {
+        let spec: ArtifactTypeSpec = serde_json::from_value(raw).map_err(|err| {
+            ApiError::new(StatusCode::BAD_REQUEST, format!("invalid JSON: {err}"))
+        })?;
+        if let Err(validation) = validate_type_spec(&spec) {
+            return Ok((
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "error":"invalid artifact type spec","violations":validation.violations,
+                })),
+            )
+                .into_response());
+        }
+        TypeSpec::Fields(spec)
+    };
+    let (stored, created) = port.upsert_artifact_type(spec, false).await?;
     let status = if created {
         StatusCode::CREATED
     } else {
@@ -206,4 +305,15 @@ async fn h_delete<P: ArtifactTypesPort>(
         ));
     }
     Ok(Json(json!({ "ok": true, "type_id": type_id })))
+}
+
+async fn h_delete_query<P: ArtifactTypesPort>(
+    state: State<P>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    h_delete(
+        state,
+        AxumPath(query.get("type_id").cloned().unwrap_or_default()),
+    )
+    .await
 }

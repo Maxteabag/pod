@@ -1,0 +1,206 @@
+//! Public lifecycle checks on isolated Host processes. No backend turns are sent.
+use super::*;
+
+fn command() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../../contract/fixtures/pod-labs-command.json"
+    ))
+    .unwrap()
+}
+
+fn publish(host: &Host, session: &str, body: Value) -> String {
+    let (status, res) = host.ask(
+        "POST",
+        "/artifacts",
+        Some(&json!({"session":session,"type":"native_ui","title":"Pod Labs","payload":body})),
+    );
+    assert_eq!(status, 201, "{res}");
+    assert_eq!(res["artifact"]["payload"]["revision"], 1);
+    res["artifact"]["artifact_id"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn native_ui_live_changes_promotions_and_typed_instances_survive_restart() {
+    let place = Place::new("native-artifact");
+    let host = place.start_with("native-test", &["--launcher", "direct"]);
+    assert_eq!(host.get("/peers"), json!([]));
+    let session = host.new_agent("Lab");
+    let payload = command();
+    let raw = payload.to_string();
+    let invoke = |args: &[&str]| {
+        let mut argv = vec!["pod-agent-artifacts"];
+        argv.extend_from_slice(args);
+        let (exit, out, err) = tool(&host, &place.root, None, &argv);
+        assert_eq!(exit, 0, "{out} {err}");
+        serde_json::from_str::<Value>(&out).unwrap()
+    };
+    let checked = invoke(&["create-ui", &session, "Pod Labs", &raw, "--validate-only"]);
+    assert_eq!(checked["valid"], true);
+    assert!(
+        host.get("/artifacts?type=native_ui")["artifacts"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let opened = invoke(&["create-ui", &session, "Pod Labs", &raw]);
+    let id = opened["artifact"]["artifact_id"].as_str().unwrap();
+    let path = format!("/artifacts/{id}");
+    let first = host.get(&path);
+    assert_eq!(first["artifact"]["payload"]["revision"], 1);
+    let heard = host.listen_at("/events?token=native-test");
+    wait_for("stream opened", || !heard.lock().unwrap().is_empty());
+    let next = invoke(&[
+        "update-ui",
+        id,
+        r#"{"ready":18}"#,
+        "--expected-revision",
+        "1",
+    ]);
+    assert_eq!(next["artifact"]["payload"]["revision"], 2);
+    wait_for("app receives updated revision", || {
+        heard.lock().unwrap().iter().any(|e| {
+            e["type"] == "artifact_updated" && e["artifact_id"] == id && e["revision"] == 2
+        })
+    });
+    let updated = host.get(&path);
+    assert_eq!(
+        updated["artifact"]["payload"]["spec"]["blocks"][1]["items"][0]["value"],
+        18
+    );
+    assert_eq!(
+        updated["artifact"]["created_at"],
+        first["artifact"]["created_at"]
+    );
+    let good = json!({"action":"check","payload":{"scope":"workers"}});
+    let action = format!("{path}/action");
+    assert_eq!(host.post(&action, good)["message"], "Worker check complete");
+    assert_eq!(
+        host.ask(
+            "POST",
+            &action,
+            Some(&json!({"action":"check","payload":{"scope":"fleet"}}))
+        )
+        .0,
+        409
+    );
+    let name = "labs-command";
+    assert_eq!(
+        invoke(&["promote-type", id, name, "--validate-only"])["valid"],
+        true
+    );
+    assert_eq!(host.get("/artifact-types")["count"], 0);
+    let saved = invoke(&["promote-type", id, name]);
+    assert_eq!(saved["type_id"], name);
+    assert!(saved["spec"].get("data").is_none());
+    assert!(saved["spec"].get("action_command").is_none());
+    assert_eq!(
+        host.ask(
+            "POST",
+            &format!("{path}/promote-type"),
+            Some(&json!({"type_id":name}))
+        )
+        .0,
+        409
+    );
+    let mut data = payload["data"].clone();
+    data["ready"] = json!(22);
+    let another = host.new_agent("Second");
+    let other = invoke(&[
+        "create-ui",
+        &another,
+        "Second",
+        "--type",
+        name,
+        "--data",
+        &data.to_string(),
+    ]);
+    let again = other["artifact"]["artifact_id"].as_str().unwrap();
+    assert_ne!(again, id);
+    for body in [
+        host.get("/artifacts"),
+        host.get("/artifacts?full=1"),
+        host.get(&path),
+        invoke(&["list-types"]),
+    ] {
+        assert!(!body.to_string().contains("CLARP_ACTION"));
+    }
+    let (status, _) = host.ask("DELETE", "/artifact-types/labs-command", None);
+    assert_eq!(status, 200);
+    host.kill();
+    let host = place.start_with("native-test", &["--launcher", "direct"]);
+    assert_eq!(host.get("/peers"), json!([]));
+    assert_eq!(host.get(&path)["artifact"]["payload"]["data"]["ready"], 18);
+    assert_eq!(
+        host.get(&format!("/artifacts/{again}"))["artifact"]["payload"]["data"]["ready"],
+        22
+    );
+    assert_eq!(host.get("/artifact-types")["count"], 0);
+}
+
+#[test]
+fn native_ui_conflicting_writers_and_failed_refresh_never_advance_twice() {
+    let place = Place::new("native-race");
+    let host = place.start_with("race-test", &["--launcher", "direct"]);
+    assert_eq!(host.get("/peers"), json!([]));
+    let s = host.new_agent("Race");
+    let id = publish(
+        &host,
+        &s,
+        json!({"spec":{"blocks":[{"type":"card","body":"{{name}}"}]},"data":{"name":"one"},"command":"printf 'invalid'"}),
+    );
+    let path = format!("/artifacts/{id}");
+    let patch = |name: &str| {
+        host.ask(
+            "PATCH",
+            &path,
+            Some(&json!({"data":{"name":name},"expected_revision":1})),
+        )
+        .0
+    };
+    let mut codes = std::thread::scope(|scope| {
+        let a = scope.spawn(|| patch("two"));
+        let b = scope.spawn(|| patch("three"));
+        [a.join().unwrap(), b.join().unwrap()]
+    });
+    codes.sort();
+    assert_eq!(codes, [200, 409]);
+    assert_eq!(
+        host.ask("POST", &format!("{path}/refresh"), Some(&json!({})))
+            .0,
+        502
+    );
+    assert_eq!(
+        host.ask(
+            "POST",
+            &path,
+            Some(&json!({"payload_patch":{"revision":99}}))
+        )
+        .0,
+        409
+    );
+    assert_eq!(host.ask("PATCH", &path, Some(&json!({"data":[] }))).0, 409);
+    assert_eq!(host.ask("PUT", &path, Some(&json!({"data":{} }))).0, 409);
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            &format!("{path}?validate_only=1"),
+            Some(&json!({"data":{"name":"preview"}}))
+        )
+        .0,
+        200
+    );
+    assert_eq!(host.get(&path)["artifact"]["revision"], 2);
+    let id = publish(
+        &host,
+        &s,
+        json!({"blocks":[{"type":"card","body":"{{name}}"}],"data":{"name":"before"},"command":r#"printf '{"name":"after"}'"#,"refresh_interval_sec":5}),
+    );
+    let refresh = format!("/artifacts/{id}/refresh");
+    let live = host.post(&refresh, json!({}));
+    assert_eq!(
+        live["artifact"]["payload"]["spec"]["blocks"][0]["body"],
+        "after"
+    );
+    assert_eq!(live["artifact"]["revision"], 2);
+    assert_eq!(host.post(&refresh, json!({}))["changed"], false);
+}
