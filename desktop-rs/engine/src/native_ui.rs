@@ -116,7 +116,13 @@ impl Engine {
         owner.native_canvas = Some(NativeCanvas {
             id: id.to_owned(),
             scope: owner.native_scope(),
-            artifact: native_artifact(row),
+            // The feed can have the same revision as the detail. Mounting a
+            // sample here would suppress the complete tree on that first read.
+            artifact: if row["preview_only"] == true {
+                None
+            } else {
+                native_artifact(row)
+            },
             saved_type: String::new(),
             org_connected: false,
             message: String::new(),
@@ -244,7 +250,7 @@ impl Engine {
                 (
                     "action",
                     format!("{}/action", c.path()),
-                    json!({"action":id, "payload":payload}),
+                    json!({"action":id, "payload":payload, "expected_revision":c.artifact.as_ref().map(|a|a.revision)}),
                 )
             }
             NativeCommand::Promote { type_id, name } => {
@@ -339,7 +345,9 @@ impl Engine {
                 }
             }
             Ok(obj) if tag.starts_with("native-ui:share:") => {
-                if obj.get("ok").and_then(Value::as_bool) == Some(false) {
+                if obj.get("verified").and_then(Value::as_bool) != Some(true)
+                    || obj.get("type_id").and_then(Value::as_str) != Some(c.shareable_type())
+                {
                     c.error = tr!("Sharing failed");
                 } else {
                     c.message = tr!("Shared with Org");
@@ -426,6 +434,27 @@ mod tests {
         json!({"artifact_id":id,"type":"native_ui","session":"ops",
             "payload":{"schema":"pod_ui_v1","revision":revision,"has_command":true,
                 "has_action_command":true,"spec":{"blocks":[{"body":"Status"}]}}})
+    }
+
+    #[test]
+    fn native_ui_chat_sample_never_masks_detail_at_the_same_revision() {
+        let mut e = engine();
+        let mut preview = row("a", 1);
+        preview["preview_only"] = json!(true);
+        e.open_native_canvas(&preview);
+        let canvas = e.native_canvas().unwrap();
+        assert!(canvas.artifact.is_none());
+        let read = canvas.read.clone();
+        e.panels_json(&read, json!({"artifact": row("a",1)}).as_object().unwrap());
+        assert_eq!(
+            e.native_canvas()
+                .unwrap()
+                .artifact
+                .as_ref()
+                .unwrap()
+                .revision,
+            1
+        );
     }
 
     #[test]

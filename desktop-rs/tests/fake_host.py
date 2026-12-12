@@ -3197,7 +3197,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/artifacts/native-health/promote-type":
             return self.reply(200, {"type_id": body["type_id"], "spec": {"schema": "pod_ui_v1"}})
         if url.path == "/artifact-types/node-watch/share":
-            return self.reply(200, {"ok": True})
+            return self.reply(200, {"type_id": "node-watch", "verified": True})
         if url.path.startswith("/artifacts/") and url.path.endswith("/events"):
             failure = failures.get(url.path)
             if failure and failure[1] > 0:
