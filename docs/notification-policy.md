@@ -6,8 +6,8 @@ A completed turn notifies User if and only if the turn contains deliberate
 user-facing content on a user-facing channel. user-facing content is either
 `<speak>...</speak>` voice content or visible plain assistant reply text after
 private team blocks, no-op markers, and internal/tool-only output are removed.
-When the decision is true, app badge and chat unread fire together. Push is
-normally coupled to the same decision, except for the user's per-agent mute setting.
+When a reply counts as unread it also contributes to the chat badge. Alert
+delivery additionally depends on event settings and desktop presence.
 
 Audio playback is deliberately separate. Muting the phone suppresses TTS
 playback only; it does not suppress a notification decision for a completed
@@ -206,13 +206,12 @@ global `call` choice, which is `rings.enabled`.
   `primary_action`) but no sentence, folder or provider message. Its request's push says
   `<name> asks` / `Open Clarp to answer.` with no `options`, no `response_type` and no
   answering category: a tap opens the card.
-- A chat read and the end of a request are different pushes. A chat read
-  (`read-<session>`) advances the read-through boundary. A
-  request's end (`read-decision-<decision_id>`) is sent once for that request, beside any
-  other card's, and is no reading of the chat.
-- A request held for the desk is pushed after three minutes only if its chat was not opened
-  or read, it is still pending at the same revision, and it has not run out. Only a request
-  the desk actually held back is re-offered.
+- A chat read advances the read-through boundary. Ending a request sends a
+  separate silent clear for that decision. Its collapse ID is distinct from
+  every other card and from the chat read on each Host.
+- After three minutes the Host rechecks a request held for the desk. A phone
+  receives it only if the same revision is still pending, unexpired and
+  outside any intervening read boundary.
 - A call switched off for an agent holds back a ring that begins to ring. What became of a
   ring that was pushed (answered, declined, missed, cancelled) still follows it.
 - Every route that changes the choices (`POST /notification-settings`,
@@ -326,17 +325,17 @@ answer it from a button: `decision_id`, `response_type`, `revision`, and
 
 ### At the desk
 
-While a desk is present the phones get no pushes, as before, with one
-exception. A request goes to the desk at once (the event above). If it is still
-pending three minutes later and its chat was not opened or read on any device in
-the meantime (`agent-focus`, `chat-read`), the phones get it after all, desk or
-no desk. The Host saves a reminder with the decision ID, agent, revision and due
-time. It restores outstanding timers after a restart and regenerates the
-notification from the current card and privacy settings. Reading the chat
-cancels outstanding reminders in the same transaction. Only a still-pending
-card at the same revision can reach a phone.
+While a desk is present, it receives the question immediately. If the same
+revision still waits after three minutes, each phone that missed it can
+receive a reminder. The Host saves a timer with the decision ID, agent,
+revision, issue order and due time. It restores outstanding timers after a
+restart and rebuilds each notification using current privacy settings.
+A phone that already received the question is excluded from a partial retry.
 
-`chat-read`: `{"type": "chat-read", "session": "vera", "agent_id": "a1", "at_ms": 1795010000000}`.
+Reading the chat cancels covered reminders in the same transaction. Explicit
+Mark Read and a normal selection cover the whole chat. Passive focus alone
+does not acknowledge anything. An automatic read of a reply leaves later
+questions pending.
 
 ### Push payloads
 
