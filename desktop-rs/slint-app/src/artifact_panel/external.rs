@@ -298,6 +298,12 @@ pub(crate) fn resolve_external_open_action(input: &ExternalOpenInput<'_>) -> Ext
 pub fn open_external(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     let mode = bridge.get_mode().to_string();
+    if matches!(mode.as_str(), "pdf" | "image") {
+        super::pdf::validate(app, &bridge);
+        if !bridge.get_can_open_external() {
+            return;
+        }
+    }
     let kind = bridge.get_kind().to_string();
     let title = bridge.get_title().to_string();
     let browser = bridge.get_browser();
