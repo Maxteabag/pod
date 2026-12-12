@@ -114,6 +114,9 @@ fn check_controls(window: &crate::AppWindow, tag: &str, labels: [&str; 7]) {
         "scope-snoozed",
     ];
     for (id, expected) in ids.into_iter().zip(labels) {
+        if window.get_explorer_compact() && id == "sidebar-search" {
+            continue;
+        }
         let Some(item) = element(id) else {
             check(false, &format!("{tag} exposes {id}"));
             continue;
@@ -141,6 +144,85 @@ fn check_controls(window: &crate::AppWindow, tag: &str, labels: [&str; 7]) {
             buttons.push(bounds);
         }
     }
+}
+
+fn decision(id: &str, owner: &str) {
+    send(
+        "/__control/attention",
+        json!({"items":[{
+            "session":"mike", "agent_id":owner, "decision_id":id, "id":id,
+            "revision":1, "kind":"decision", "title":"Review", "response_type":"approval"
+        }]}),
+    );
+}
+
+fn largest(out: &str, compact: bool) -> Stage {
+    let folder = out.to_owned();
+    let name = if compact {
+        "maximum-compact"
+    } else {
+        "maximum-narrow"
+    };
+    (
+        name,
+        Box::new(move |_, window, elapsed| {
+            let look = window.global::<crate::Look>();
+            if window.get_explorer_compact() != compact
+                || (look.get_unit() - 1.8).abs() > 0.001
+                || (look.get_explorer_width() - 180.0).abs() > 0.1
+                || clarp_core::i18n::current() != "es"
+                || elapsed < Duration::from_millis(500)
+            {
+                return false;
+            }
+            let actual = [
+                window.get_triage_working(),
+                window.get_triage_needs(),
+                window.get_triage_snoozed(),
+            ];
+            // Width stress. Keep the original roster and return the exact counts.
+            window.set_triage_working(35);
+            window.set_triage_needs(123);
+            window.set_triage_snoozed(8);
+            check_controls(
+                window,
+                name,
+                [
+                    "Nuevo chat",
+                    "Buscar chats…",
+                    "Mensaje para Rachel",
+                    "Todos",
+                    "Trabajando 35",
+                    "Te necesitan 123",
+                    "Pospuestos 8",
+                ],
+            );
+            let list = ElementQuery::from_root(window)
+                .match_predicate(|e| {
+                    e.accessible_role() == Some(AccessibleRole::List)
+                        && e.accessible_id().is_none_or(|id| id != "explorer-scopes")
+                        && e.size().width > 0.0
+                })
+                .find_all()
+                .into_iter()
+                .min_by(|a, b| a.absolute_position().x.total_cmp(&b.absolute_position().x));
+            check(
+                list.is_some_and(|e| e.size().height >= 100.0),
+                "the 180% filters leave room for chat rows",
+            );
+            shot(&folder, name);
+            window.set_triage_working(actual[0]);
+            window.set_triage_needs(actual[1]);
+            window.set_triage_snoozed(actual[2]);
+            if !compact {
+                check(
+                    crate::commands::run(&app_now(), window, "toggle-compact"),
+                    "enable compact explorer",
+                );
+            }
+            true
+        }),
+    )
 }
 
 fn translated(
@@ -307,7 +389,7 @@ pub(super) fn unread_check(out: String) {
             "1 ulest samtale",
             "123 uleste samtaler",
             [
-                "Ny chat",
+                "Ny samtale",
                 "Søk i chatter…",
                 "Melding til Rachel",
                 "Alle",
@@ -367,7 +449,7 @@ pub(super) fn unread_check(out: String) {
             "1 个未读会话",
             "123 个未读会话",
             [
-                "新建聊天",
+                "新建对话",
                 "搜索聊天…",
                 "发给 Rachel 的消息",
                 "全部",
@@ -470,6 +552,7 @@ pub(super) fn unread_check(out: String) {
             true
         }),
     ));
+    let large = out.clone();
     stages.push((
         "read after transient failure",
         Box::new(move |_, window, elapsed| {
@@ -488,8 +571,113 @@ pub(super) fn unread_check(out: String) {
                 &format!("one guarded retry after the 503, {} total reads", reads.len()),
             );
             shot(&out, "read");
+            decision("former-card", "a2");
             true
         }),
     ));
+    stages.push((
+        "stale keyboard target",
+        Box::new(|app, _, _| {
+            if !app
+                .engine
+                .borrow()
+                .attention_items()
+                .iter()
+                .any(|d| d["id"] == "former-card")
+            {
+                return false;
+            }
+            headless::press_with(&[Key::Control], "j");
+            true
+        }),
+    ));
+    stages.push((
+        "previous owner skipped",
+        Box::new(|app, _, _| {
+            check(
+                app.engine.borrow().selected_session() == "rachel",
+                "Ctrl+J skips the previous owner's question",
+            );
+            decision("replacement-card", "other");
+            true
+        }),
+    ));
+    stages.push((
+        "replacement keyboard target",
+        Box::new(|app, _, _| {
+            if !app
+                .engine
+                .borrow()
+                .attention_items()
+                .iter()
+                .any(|d| d["id"] == "replacement-card")
+            {
+                return false;
+            }
+            headless::press_with(&[Key::Control], "j");
+            true
+        }),
+    ));
+    stages.push((
+        "new owner opened",
+        Box::new(|app, _, _| {
+            if app.engine.borrow().selected_session() != "mike" {
+                return false;
+            }
+            check(
+                posts("/chat-read").len() == 2,
+                "Ctrl+J opened the current owner without consuming any new reply",
+            );
+            headless::press_with(&[Key::Control], "k");
+            true
+        }),
+    ));
+    stages.push((
+        "keyboard search",
+        Box::new(|_, window, elapsed| {
+            if !window.get_switcher_open() || elapsed < Duration::from_millis(200) {
+                return false;
+            }
+            headless::type_text("rach");
+            true
+        }),
+    ));
+    stages.push((
+        "keyboard selection",
+        Box::new(|_, window, _| {
+            if window.get_switcher_query() != "rach"
+                || !window
+                    .get_switcher_rows()
+                    .row_data(0)
+                    .is_some_and(|r| r.label == "Rachel")
+            {
+                return false;
+            }
+            headless::press(Key::Return);
+            true
+        }),
+    ));
+    stages.push((
+        "resize translated sidebar",
+        Box::new(|app, window, _| {
+            if app.engine.borrow().selected_session() != "rachel" || window.get_switcher_open() {
+                return false;
+            }
+            check(
+                posts("/chat-read").len() == 2,
+                "Ctrl+K and Enter return to Rachel without repeating a read",
+            );
+            crate::settings_view::pick(&app_now(), window, "language", "es");
+            for setting in ["explorerwidth=180", "chromesize=180"] {
+                check(
+                    crate::commands::run(&app_now(), window, &format!("pref-set:{setting}")),
+                    setting,
+                );
+            }
+            true
+        }),
+    ));
+    stages.push(largest(&large, false));
+    stages.push(largest(&large, true));
     run_stages(stages);
 }

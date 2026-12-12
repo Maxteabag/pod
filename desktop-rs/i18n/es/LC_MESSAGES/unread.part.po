@@ -12,10 +12,6 @@ msgstr[1] "{n} conversaciones sin leer"
 msgid "Pod could not verify this chat. Open the chat and try again."
 msgstr "Pod no ha podido verificar este chat. Abre el chat e inténtalo de nuevo."
 
-#. Chat list, button to start a new chat
-msgid "New chat"
-msgstr "Nuevo chat"
-
 #. Navigation rail, accessible name of the new chat keyboard shortcut
 msgid "New chat (Ctrl+N)"
 msgstr "Nuevo chat (Ctrl+N)"
@@ -23,11 +19,3 @@ msgstr "Nuevo chat (Ctrl+N)"
 #. Chat list, search field placeholder and accessible name
 msgid "Search chats…"
 msgstr "Buscar chats…"
-
-#. Composer, placeholder for a message to the named agent
-msgid "Message {}…"
-msgstr "Mensaje para {}…"
-
-#. Composer, reply placeholder when the agent has no name
-msgid "Reply…"
-msgstr "Responder…"

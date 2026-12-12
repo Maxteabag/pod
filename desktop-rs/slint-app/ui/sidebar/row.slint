@@ -143,8 +143,8 @@ export component ScopeBar inherits Rectangle {
     property <length> second: needs-pill.fit-width + 2px + snoozed-pill.fit-width;
     property <bool> split: self.first + 2px + self.second > self.available;
     property <bool> stacked: Math.max(self.first, self.second) > self.available;
-    property <length> step: all-pill.height + 2px;
-    height: 2px + self.step * (self.stacked ? 4 : self.split ? 2 : 1);
+    property <length> first-bottom: Math.max(all-pill.y + all-pill.height, working-pill.y + working-pill.height);
+    height: Math.max(self.first-bottom, Math.max(needs-pill.y + needs-pill.height, snoozed-pill.y + snoozed-pill.height)) + 2px;
     pure function fitted(natural: length, pair: length) -> length {
         root.stacked ? root.available : natural + (root.split
             ? (root.available - pair) / 2
@@ -162,7 +162,7 @@ export component ScopeBar inherits Rectangle {
     }
     working-pill := ScopePill {
         x: root.stacked ? 2px : all-pill.x + all-pill.width + 2px;
-        y: root.stacked ? 2px + root.step : 2px;
+        y: root.stacked ? all-pill.y + all-pill.height + 2px : 2px;
         width: root.fitted(self.fit-width, root.first);
         accessible-id: "scope-working";
         // i18n: chat list, filter for busy agents
@@ -173,7 +173,7 @@ export component ScopeBar inherits Rectangle {
     }
     needs-pill := ScopePill {
         x: root.split ? 2px : working-pill.x + working-pill.width + 2px;
-        y: root.split ? working-pill.y + root.step : 2px;
+        y: root.split ? root.first-bottom + 2px : 2px;
         width: root.fitted(self.fit-width, root.second);
         accessible-id: "scope-needs-you";
         // i18n: chat list, filter for chats waiting for the user's attention
@@ -184,7 +184,7 @@ export component ScopeBar inherits Rectangle {
     }
     snoozed-pill := ScopePill {
         x: root.stacked ? 2px : needs-pill.x + needs-pill.width + 2px;
-        y: root.stacked ? needs-pill.y + root.step : needs-pill.y;
+        y: root.stacked ? needs-pill.y + needs-pill.height + 2px : needs-pill.y;
         width: root.fitted(self.fit-width, root.second);
         accessible-id: "scope-snoozed";
         // i18n: chat list, filter for chats set aside for later

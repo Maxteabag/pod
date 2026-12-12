@@ -12,22 +12,10 @@ msgstr[1] "{n} uleste samtaler"
 msgid "Pod could not verify this chat. Open the chat and try again."
 msgstr "Pod kunne ikke bekrefte denne chatten. Åpne chatten og prøv igjen."
 
-#. Chat list, button to start a new chat
-msgid "New chat"
-msgstr "Ny chat"
-
 #. Navigation rail, accessible name of the new chat keyboard shortcut
 msgid "New chat (Ctrl+N)"
-msgstr "Ny chat (Ctrl+N)"
+msgstr "Ny samtale (Ctrl+N)"
 
 #. Chat list, search field placeholder and accessible name
 msgid "Search chats…"
 msgstr "Søk i chatter…"
-
-#. Composer, placeholder for a message to the named agent
-msgid "Message {}…"
-msgstr "Melding til {}…"
-
-#. Composer, reply placeholder when the agent has no name
-msgid "Reply…"
-msgstr "Svar…"
