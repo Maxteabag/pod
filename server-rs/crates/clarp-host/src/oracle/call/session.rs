@@ -23,7 +23,9 @@ enum Pending {
     },
 }
 
+mod drive;
 mod readout;
+use drive::drive;
 use readout::{DeferredReadout, Gather, readout_permitted, retain_after_hold, take_readout};
 
 /// The one task of a call: everything of the call that changes is here.
@@ -37,7 +39,7 @@ struct Session<'a> {
     /// The routing that is under way, and the place of the action it waits for.
     route: Option<Route>,
     pending: Option<Pending>,
-    /// Personal voices that bind tool authority to an input transcript.
+    /// Voices that bind tool authority to an input transcript, including managed Gemini.
     check_input: bool,
     doing: Option<(i64, usize)>,
     came: mpsc::UnboundedSender<Came>,
@@ -319,7 +321,7 @@ impl Session<'_> {
                     memory.finish(opened, place, &receipt, &owner_of, now_ms)
                 });
                 match finished.await {
-                    Ok(Ok(())) if self.check_input => {
+                    Ok(Ok(())) => {
                         // The line may close during the ready-input poll. Include the
                         // verified link in call_work even if we never get to narrate it.
                         if let Some(id) = receipt["operation_id"].as_str().filter(|s| !s.is_empty())
@@ -329,7 +331,6 @@ impl Session<'_> {
                         }
                         self.pending = Some(Pending::Receipt(receipt, self.rows().await));
                     }
-                    Ok(Ok(())) => self.routed(Fed::Receipt(&receipt)).await,
                     _ => self.routed(Fed::Failed).await,
                 }
             }
@@ -337,7 +338,7 @@ impl Session<'_> {
     }
 
     /// Something the desk of the handoffs says to tell this call.
-    fn handoff(&mut self, (what, boundary): handoffs::Notice, personal_gemini: bool) {
+    fn handoff(&mut self, (what, boundary): handoffs::Notice) {
         let now = self.now();
         let (machine, said) = (&mut self.machine, &mut self.said);
         match what {
@@ -349,7 +350,7 @@ impl Session<'_> {
                 if let Some(parts) = &mut self.buffered {
                     parts.clear();
                 }
-                if machine.openai_realtime() || personal_gemini {
+                if self.check_input {
                     // Retire microphone authority only. The answer already
                     // playing on the phone must drain during preparation.
                     self.retired.through(boundary);
@@ -357,9 +358,9 @@ impl Session<'_> {
                 }
             }
             ToCall::Resume => {
-                if machine.held() && (machine.openai_realtime() || personal_gemini) {
+                if machine.held() && self.check_input {
                     self.retired.through(boundary);
-                    if personal_gemini {
+                    if !machine.openai_realtime() {
                         said.voice(json!({"type":"oracle_v2.resume_input"}));
                     }
                 }
@@ -531,7 +532,7 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
     let mut session = Session {
         app,
         call: &call,
-        check_input: machine.openai_realtime() || voice.personal_gemini(),
+        check_input: machine.openai_realtime() || voice.personal_gemini() || voice.managed(),
         machine,
         began: Instant::now(),
         said: Said::default(),
@@ -558,7 +559,7 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
     let markers = session.check_input.then(|| line.markers());
     let mut handoff_tells = handoffs::opened(app, known, markers).await;
     while let Ok(what) = handoff_tells.try_recv() {
-        session.handoff(what, voice.personal_gemini());
+        session.handoff(what);
     }
     if direct {
         // A phone that asked for it is told that no router is asked in this call.
@@ -633,13 +634,12 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
         };
         close_socket = tokio::time::timeout_at(close_by, bye).await.is_ok();
     }
-    if !matches!(ending, Ending::Replaced) {
-        // The end of the call is kept with its thread: a call that begins soon goes on as
-        // this one.
-        let now = session.now();
-        session.machine.ends(now);
-        let _ = session.keeps().await;
-    }
+    // An immediate takeover after a long quiet spell still belongs to
+    // this call. Refresh the resume time before releasing its claim.
+    // The save is conditional on the original thread owner and token.
+    let now = session.now();
+    session.machine.ends(now);
+    let _ = session.keeps().await;
     if let Some(used) = voice.used() {
         eprintln!(
             "oracleV2Close provider=gemini seconds={} voice_estimate_usd={} reconnects={}",
@@ -655,329 +655,6 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
         .teller()
         .try_send(Told::Close(ENDED_WELL, String::new()));
     handoffs::closed(app, &call.owner, &call.token).await;
-}
-
-/// Process the two sockets on a single task. A pending routing decision
-/// consumes a fixed prefix of both inputs before it may start an effect.
-async fn drive(
-    session: &mut Session<'_>,
-    line: &mut Line,
-    voice: &mut Upstream,
-    mut stopped: mpsc::UnboundedReceiver<()>,
-    mut comes: mpsc::UnboundedReceiver<Came>,
-    mut handoff_tells: mpsc::UnboundedReceiver<handoffs::Notice>,
-) -> Result<Ending, Disconnected> {
-    let app = session.app;
-    let call = session.call;
-    let mut tick = tokio::time::interval(TICK);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut phone_spoke = Instant::now();
-    let mut signs_seen = line.signs_of_life();
-    // The kinds of event of the voice no part of this Host reads, said once a call.
-    let mut unread: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let check_input = session.check_input;
-    let mut batch: Option<PendingInput> = None;
-    let mut deferred: Option<DeferredReadout> = None;
-    let (mut read_voice, mut read_phone) = (false, false);
-    let ending = loop {
-        // What the step before this told is said now, in its order; then what it said to
-        // keep is kept.
-        if !voice.current(app)
-            || (voice.managed()
-                && app
-                    .fleet
-                    .directory()
-                    .by_session(&call.asked.contact)
-                    .is_some_and(|member| !member.record.speaks_to_cloud()))
-        {
-            return Err(Disconnected::Provider);
-        }
-        // A verified tool receipt must survive even if takeover wins a
-        // pending provider replacement or a write is cancelled.
-        if matches!(session.pending, Some(Pending::Receipt(..))) && !session.keeps().await {
-            break Ending::Left;
-        }
-        let mut outputs = std::mem::take(&mut session.said.0).into_iter();
-        while let Some(output) = outputs.next() {
-            if let Some((write, parts)) =
-                take_readout(&session.machine, &mut session.buffered, &output)
-            {
-                if !readout_permitted(&mut handoff_tells, |what| {
-                    session.handoff(what, voice.personal_gemini());
-                }) {
-                    let rest = std::iter::once(output).chain(outputs);
-                    session.said.0.extend(rest.filter(retain_after_hold));
-                    break;
-                }
-                // A cue or a storage write can yield to a caller interrupt
-                // or a provider cancellation. Drain that input on the normal
-                // call task before giving the result to the voice.
-                if PendingInput::before_readout(&mut batch, line, &mut voice.socket)? {
-                    if matches!(write, ReadoutWrite::Function(_)) {
-                        session.buffered = Some(parts);
-                    }
-                    deferred = Some(DeferredReadout::new(
-                        &session.machine,
-                        write,
-                        output,
-                        outputs,
-                    ));
-                    (read_voice, read_phone) = (false, false);
-                    break;
-                }
-                if !voice.current(app) {
-                    return Err(Disconnected::Provider);
-                }
-                if !session
-                    .deliver_readout(line, &mut stopped, voice, write, &parts)
-                    .await?
-                {
-                    return Ok(Ending::Left);
-                }
-                continue;
-            }
-            match output {
-                Output::Voice(event) => {
-                    if event["type"] == "oracle_v2.resume_input" && voice.needs_fresh_input() {
-                        // Consume already readable old output, accounting and
-                        // cancellation while input authority remains held.
-                        let mut waiting = batch
-                            .take()
-                            .map(PendingInput::into_voice)
-                            .unwrap_or_default();
-                        waiting.extend(PendingInput::available(&mut voice.socket)?);
-                        let reset =
-                            voice.renew_input(&call.token, session.machine.fragments(), waiting);
-                        connected(line, &mut stopped, reset).await?;
-                    }
-                    connected(line, &mut stopped, voice.send(app, event)).await?
-                }
-                Output::Hook(hook) => connected(line, &mut stopped, voice.hook(hook)).await?,
-                Output::Phone(event) => {
-                    let message = Told::Text(python::dumps_ascii(&event));
-                    connected_by(line, &mut stopped, voice.deadline(), async {
-                        line.tell(message).await.then_some(()).ok_or(())
-                    })
-                    .await?;
-                }
-            }
-        }
-        if !session.said.0.is_empty() {
-            continue;
-        }
-        // Once all functions and transcripts from the packet are bound,
-        // retire cancellations for queued and active requests together.
-        // A replacement handshake can also withdraw pending functions.
-        if voice.events.is_empty()
-            && session.machine.routing() != 0
-            && let Some(gemini) = voice.machine()
-        {
-            let now = session.now();
-            gemini.withdraw_cancelled(&mut session.machine, now);
-        }
-        if voice.events.is_empty()
-            && voice.due()
-            && (!voice.personal_gemini()
-                || PendingInput::before_departure(&mut batch, &mut voice.socket)?)
-            && connected(line, &mut stopped, voice.resume("go_away")).await?
-        {
-            // A resumed provider has a different receive buffer.
-            batch = None;
-        }
-        // A personal input reset can retire a function without an explicit
-        // cancellation. Only check after the packet's events and withdrawals.
-        if voice.events.is_empty()
-            && let Some(route) = &session.route
-            && !voice.request_current(route.ident())
-        {
-            let now = session.now();
-            session.machine.withdraw_gemini_request(route.ident(), now);
-        }
-        if let Some(event) = voice.events.pop_front() {
-            // A kind of event of the voice nothing here reads (a session's standby, a kind to
-            // come) is passed over, and said once a call by its type alone. What the Host put
-            // there itself (`oracle_v2.*`, as a second voice's reconnect) is no such event.
-            let own = event["type"]
-                .as_str()
-                .is_some_and(|kind| kind.starts_with("oracle_v2."));
-            if !own
-                && let Some(kind) = clarp_kernel::live_call::unread_voice_event(&event)
-                && unread.insert(kind.clone())
-            {
-                eprintln!("oracleVoiceEventUnread type={kind}");
-            }
-            let now = session.now();
-            session.machine.voice(&event, &mut session.said, now);
-            continue;
-        }
-        if voice.setup_expired() {
-            return Err(Disconnected::Provider);
-        }
-        if session.machine.closed() {
-            // The voice said that the call is over.
-            break Ending::VoiceGone;
-        }
-        if !session.keeps().await {
-            break Ending::Left;
-        }
-        // One routing at a time: the next thing the voice wanted is taken up when the one
-        // before is over.
-        if deferred.is_none()
-            && session.route.is_none()
-            && let Some(ident) = session.machine.next_wanted()
-        {
-            if !voice.request_current(&ident) {
-                let now = session.now();
-                session.machine.withdraw_gemini_request(&ident, now);
-            }
-            session.route = Some(session.machine.route(&ident));
-            session.routed(Fed::Begin).await;
-            continue;
-        }
-        if (deferred.is_some() || (check_input && session.pending.is_some())) && batch.is_none() {
-            batch = Some(PendingInput::snapshot(line, &mut voice.socket)?);
-            (read_voice, read_phone) = (false, false);
-        }
-        // Give each side a turn per round. After the last frame in a
-        // snapshot, check the stop and handoff queues once more. No number
-        // of ready packets is itself permission to launch a tool.
-        let voice_ready = batch.as_ref().is_none_or(PendingInput::has_voice);
-        let phone_ready = batch.as_ref().is_none_or(PendingInput::has_phone);
-        let dispatch = batch.as_ref().is_some_and(PendingInput::finished);
-        let draining = check_input || batch.is_some();
-        let deadline = voice.deadline();
-        tokio::select! {
-            biased;
-            // A later call of the same phone takes this one's place.
-            Some(()) = stopped.recv() => break Ending::Replaced,
-            () = async {
-                match deadline {
-                    Some(at) => tokio::time::sleep_until(at).await,
-                    None => std::future::pending().await,
-                }
-            } => return Err(Disconnected::Provider),
-            Some(came) = comes.recv(), if batch.is_none() => {
-                session.came(came).await;
-                (read_voice, read_phone) = (false, false);
-            }
-            // What became of a handoff of this call, as its desk says to tell it.
-            Some(what) = handoff_tells.recv() => session.handoff(what, voice.personal_gemini()),
-            said = async {
-                match batch.as_mut() {
-                    Some(ready) => ready.take_voice().map(Ok),
-                    None => voice.socket.next().await,
-                }
-            }, if !draining || (!read_voice && voice_ready) => {
-                read_voice = true;
-                let event = match said {
-                    Some(Ok(Message::Text(text))) => serde_json::from_str::<Value>(text.as_str()).ok(),
-                    Some(Ok(Message::Binary(bytes))) => serde_json::from_slice::<Value>(&bytes).ok(),
-                    // The voice ended the call in its own way: nothing more is said.
-                    Some(Ok(Message::Close(_))) if !voice.adapted() => break Ending::VoiceGone,
-                    other @ (Some(Ok(Message::Close(_))) | Some(Err(_)) | None) => {
-                        if !voice.managed() {
-                            match other {
-                                Some(Ok(Message::Close(Some(frame)))) => {
-                                    eprintln!(
-                                        "oracleV2UpstreamClose code={} reason={:?}",
-                                        frame.code, frame.reason
-                                    );
-                                }
-                                Some(Err(err)) => eprintln!("oracleV2UpstreamError err={err}"),
-                                _ => {}
-                            }
-                            if connected(line, &mut stopped, voice.resume("connection_lost")).await? {
-                                batch = None;
-                                continue;
-                            }
-                        }
-                        return Err(Disconnected::Provider);
-                    }
-                    Some(Ok(_)) => None,
-                };
-                if let Some(event) = event.filter(Value::is_object) {
-                    connected(line, &mut stopped, voice.receive(app,event)).await?;
-                }
-            }
-            heard = tokio::time::timeout_at(phone_spoke + PHONE_IDLE, line.heard()), if !draining || (!read_phone && phone_ready) => {
-                read_phone = true;
-                if let Ok(Some(message)) = &heard {
-                    if let Some(ready) = batch.as_mut() {
-                        ready.took_phone();
-                    }
-                    if session.retired.discard(message) {
-                        phone_spoke = Instant::now();
-                        signs_seen = line.signs_of_life();
-                        continue;
-                    }
-                }
-                phone_spoke = Instant::now();
-                let signs = line.signs_of_life();
-                let alive = signs != signs_seen;
-                signs_seen = signs;
-                match heard {
-                    Ok(Some(Heard::Text(text))) => {
-                        let now = session.now();
-                        if voice.managed() && let Some(input) = super::super::managed::Input::phone(&text) {
-                            session.said.voice(input);
-                            continue;
-                        }
-                        let phoned = session.machine.phone(&text, &mut session.said, now);
-                        if matches!(phoned, Phoned::Close { .. }) {
-                            app.oracle.calls.closing(&call.owner);
-                        }
-                    }
-                    Ok(Some(Heard::Bytes(_))) => {}
-                    // It said nothing for a while, and was there all the same.
-                    Err(_) if alive => {}
-                    // The phone is gone, or it gave no sign of life for too long.
-                    Ok(None) | Err(_) => break Ending::Left,
-                }
-            }
-            _ = tick.tick(), if session.pending.is_none() && deferred.is_none() => {
-                connected(line, &mut stopped, voice.flush_paused_input()).await?;
-                // A tick can consume a result or attention cursor. No
-                // automatic readout exists until provider setup succeeds.
-                if voice.ready_for_readouts() {
-                    session.ticked().await;
-                }
-                (read_voice, read_phone) = (false, false);
-            },
-            _ = std::future::ready(()), if draining && (read_voice || read_phone || dispatch) => {
-                (read_voice, read_phone) = (false, false);
-                if dispatch {
-                    // A yield inside recv() is not evidence that control
-                    // queues are empty. Check them without yielding before
-                    // the bound request can launch.
-                    if let Some(ready) = batch.as_mut()
-                        && ready.refresh(line, &mut voice.socket)?
-                    {
-                        continue;
-                    }
-                    if stopped.try_recv().is_ok() {
-                        break Ending::Replaced;
-                    }
-                    if line.disconnected() {
-                        break Ending::Left;
-                    }
-                    if let Ok(what) = handoff_tells.try_recv() {
-                        session.handoff(what, voice.personal_gemini());
-                        continue;
-                    }
-                    if voice.setup_expired() {
-                        return Err(Disconnected::Provider);
-                    }
-                    batch = None;
-                    if let Some(waiting) = deferred.take() {
-                        waiting.resume(&mut session.machine, &mut session.said, &mut session.buffered);
-                    } else {
-                        session.dispatch().await;
-                    }
-                }
-            }
-        }
-    };
-    Ok(ending)
 }
 
 pub(in crate::oracle) fn routes() -> Router<App> {

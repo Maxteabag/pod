@@ -43337,16 +43337,53 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
     call.told_of("oracle_v2.playback_flush", 1);
     call.told_of("oracle_v2.quiet", 1);
     assert_eq!(call.of_kind("session.output_audio.delta").len(), 1);
+    // Delayed words from the interrupted side have no fresh mic input.
+    // Process usage from the same connection as an ordering barrier.
+    first.says(
+        &json!({"serverContent":{"inputTranscription":{"text":"stale suffix"}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"stale"}]}}),
+    );
     first.says(&json!({"usageMetadata":{"thoughtsTokenCount":1000}}));
     assert_eq!(
         call.told_of("oracle_v2.usage", 1)[0]["voice_estimate_usd"],
         0.0045
     );
+    assert!(call.of_kind("session.input_transcript.delta").is_empty());
+    let mic_count = || {
+        first
+            .told()
+            .iter()
+            .filter(|v| v["realtimeInput"]["audio"].is_object())
+            .count()
+    };
+    let end_count = || {
+        first
+            .told()
+            .iter()
+            .filter(|v| v["realtimeInput"]["audioStreamEnd"] == true)
+            .count()
+    };
+    call.says(&json!({"type":"session.input_audio.append","audio":loud()}));
+    wait_for("a fresh microphone packet after the interrupt", || {
+        mic_count() == 2
+    });
     router.wants(
         json!([{"type":"message","content":[{"type":"output_text","text":"The pump is ready."}]}]),
     );
-    first.says(&json!({"serverContent":{"inputTranscription":{"text":"What about the pump?"}},
-        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"pump","args":{"request":"What about the pump?"}}]}}));
+    first.says(&json!({"serverContent":{"inputTranscription":{"text":"What about the"}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"pump","args":{"request":"What about the"}}]}}));
+    call.told_of("session.input_transcript.delta", 1);
+    // A new syllable arrives before the original quiet interval expires.
+    // Hold back its words until the actual stream-end write is observed.
+    std::thread::sleep(Duration::from_millis(350));
+    let ends = end_count();
+    call.says(&json!({"type":"session.input_audio.append","audio":loud()}));
+    wait_for("the correction reached Gemini", || mic_count() == 3);
+    wait_for("the new microphone stream was closed", || {
+        end_count() > ends
+    });
+    assert!(router.asked.lock().unwrap().is_empty());
+    first.says(&json!({"serverContent":{"inputTranscription":{"text":" pump?"}}}));
     wait_for("Gemini receives the routed answer", || {
         first.told().iter().any(|v| {
             let r = &v["toolResponse"]["functionResponses"][0];
@@ -43356,6 +43393,16 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
                     .is_some_and(|s| s.contains("The pump is ready."))
         })
     });
+    let (_, full) = router.question(0);
+    let words: Value = serde_json::from_str(full["input"].as_str().unwrap()).unwrap();
+    let complete: String = words["current_user_requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|part| part["text"].as_str())
+        .collect();
+    assert!(complete.contains("What about the") && complete.contains("pump?"));
+    assert!(!complete.contains("stale suffix"));
     router.wants(
         json!([{"type":"message","content":[{"type":"output_text","text":"The fresh reply."}]}]),
     );
@@ -43390,6 +43437,25 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
                 .as_str()
                 .is_some_and(|t| t.contains("[Host, speak] The fresh reply."))
     }));
+    // This time the last audible packet never produces words. Neither
+    // the pending prefix nor the late, unbound suffix can launch work.
+    let delta_count = call.of_kind("session.input_transcript.delta").len();
+    first.says(
+        &json!({"serverContent":{"inputTranscription":{"text":"Do not"}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"unclear"}]}}),
+    );
+    call.told_of("session.input_transcript.delta", delta_count + 1);
+    call.says(&json!({"type":"session.input_audio.append","audio":loud()}));
+    wait_for("unconfirmed words prompt for the whole request", || {
+        first.told().iter().any(|v| {
+            let answer = &v["toolResponse"]["functionResponses"][0];
+            answer["id"] == "unclear"
+                && answer["response"]["result"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("repeat the full request"))
+        })
+    });
+    assert_eq!(router.asked.lock().unwrap().len(), 2);
     first.says(
         &json!({"sessionResumptionUpdate":{"resumable":true,"newHandle":"resume-1"},"goAway":{}}),
     );
