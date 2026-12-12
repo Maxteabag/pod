@@ -70,6 +70,14 @@ fn peer(url: &str, primary: &FormEventStore) -> Engine {
     peer
 }
 
+fn candidate(url: &str, expected: &str, answer: &Object) -> Engine {
+    let mut engine = disconnected(url, None);
+    engine.peer = true;
+    engine.repair_identity = Some(expected.into());
+    engine.form_events_server_info(answer);
+    engine
+}
+
 fn policy_tag(store: &FormEventStore, key: &str) -> String {
     let request = lock(store).logs[key].delivery.config.unwrap();
     format!("form-events-config:{key}:{request}")
@@ -230,7 +238,10 @@ fn same_address_repair_acknowledges_only_the_prefix_even_with_an_old_page() {
     old.form_events_due(&key, abandoned);
     assert!(lock(&page).logs[&key].delivery.in_flight.is_some());
 
-    let mut repaired = peer(B, &primary);
+    let mut repaired = candidate(B, "b", &info("b"));
+    repaired.accept_form_event_repair(&old, &primary).unwrap();
+    repaired.repair_identity = None;
+    repaired.attach_peer_form_events(&primary);
     assert!(Arc::ptr_eq(&page, &repaired.form_event_store()));
     assert!(!old.active_journals());
     assert!(lock(&page).logs[&key].delivery.in_flight.is_none());
@@ -326,7 +337,11 @@ fn restart_drains_legacy_and_scoped_queues_only_for_the_recorded_authority() {
     let mut a = root.primary();
     let key_a = a.open_form_events(FORM, &json!(3)).unwrap();
     assert!(!paths.contains(&key_a));
-    assert!(journal::candidates(&root.0, &a.form_event_origin()).is_empty());
+    assert!(
+        journal::candidates(&root.0, &a.form_event_origin())
+            .keys
+            .is_empty()
+    );
     assert_eq!(
         lock(&a.form_events)
             .draft(
@@ -408,16 +423,13 @@ fn changed_url_needs_verified_repair_and_drains_without_reusing_policy() {
     assert!(old.active_journals());
     drop(unrelated);
 
-    let mut accepted = disconnected(A, None);
-    accepted.peer = true;
-    accepted.repair_identity = Some("b".into());
     let replacement = info("b");
     assert!(clarp_net::probe::same_host(&replacement, "b"));
-    accepted.form_events_server_info(&replacement);
+    let mut accepted = candidate(A, "b", &replacement);
     accepted.attach_peer_form_events(&primary);
     assert!(!accepted.active_journals());
     assert!(old.active_journals());
-    accepted.accept_form_event_repair(&old, &primary);
+    accepted.accept_form_event_repair(&old, &primary).unwrap();
     accepted.repair_identity = None;
     accepted.attach_peer_form_events(&primary);
     assert!(Arc::ptr_eq(&accepted.sender_for(&key).unwrap(), &page));
@@ -449,6 +461,186 @@ fn changed_url_needs_verified_repair_and_drains_without_reusing_policy() {
 }
 
 #[test]
+fn relaunch_revalidates_a_repaired_legacy_queue_before_the_first_retry() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = Scratch::new();
+    let origin = format!("b|{B}");
+    let key = journal::locations(&origin, &journal::hash(FORM, &json!(3)))[1].clone();
+    let payload = json!({"source":B,"answer":"kept at the old address"});
+    let mut replacement = info("renamed");
+    replacement.insert("previous_server_ids".into(), json!(["b"]));
+    let (writer, old_store) = {
+        let dir = root.0.join(&key);
+        EventLog::open(&dir, FORM, &json!(3))
+            .unwrap()
+            .save_draft_key(&origin, Some("old_only"))
+            .unwrap();
+        let primary = store(Some(root.0.clone()));
+        let mut old = peer(B, &primary);
+        let page = old.form_event_store();
+        assert_eq!(old.open_form_events(FORM, &json!(3)).unwrap(), key);
+        FormEvents::log_to(&page, &key, &payload, FIRST, &origin).unwrap();
+        let writer = Arc::downgrade(&lock(&page).logs[&key].journal);
+        let mut accepted = candidate(A, "b", &replacement);
+        accepted.accept_form_event_repair(&old, &primary).unwrap();
+        // Quit even before peer_identified can attach the replacement.
+        (writer, Arc::downgrade(&page))
+    };
+    assert!(writer.upgrade().is_none());
+    assert!(old_store.upgrade().is_none());
+    let marker = root.0.join("pending-repairs.json");
+    assert_eq!(
+        std::fs::metadata(&marker).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let expected = disk(&root, &key).batch().unwrap();
+    assert_eq!(expected.ids, [FIRST]);
+    assert_eq!(expected.body["events"][0]["event"], payload);
+
+    // Neither matching address alone, matching id alone, nor a new id
+    // that has stopped attesting to the original identity is sufficient.
+    for (url, answer) in [
+        (A, info("b")),
+        ("https://unrelated.invalid", replacement.clone()),
+        (A, info("renamed")),
+    ] {
+        let mut wrong = disconnected(url, Some(root.0.clone()));
+        wrong.form_events_server_info(&answer);
+        assert!(wrong.active_journals());
+        assert!(lock(&wrong.form_events).predecessors.is_empty());
+        assert!(wrong.sender_for(&key).is_none());
+    }
+    assert_eq!(disk(&root, &key).batch().unwrap(), expected);
+
+    let mut live = disconnected(A, Some(root.0.clone()));
+    assert!(live.sender_for(&key).is_none());
+    live.form_events_server_info(&replacement);
+    let source = lock(&live.form_events).predecessors[0].clone();
+    assert_eq!(lock(&source).origin, origin);
+    assert_eq!(live.form_event_origin(), format!("renamed|{A}"));
+    assert!(!Arc::ptr_eq(&live.form_events, &source));
+    wait_until(&mut live, || {
+        lock(&source)
+            .logs
+            .get(&key)
+            .is_some_and(|e| e.delivery.scheduled.is_some())
+    });
+    assert!(Arc::ptr_eq(&live.sender_for(&key).unwrap(), &source));
+    assert!(lock(&source).logs[&key].delivery.config.is_none());
+    let revoked = lock(&source).logs[&key].delivery.scheduled.unwrap();
+    live.form_events_server_info(&info("renamed"));
+    live.form_events_due(&key, revoked);
+    assert!(live.sender_for(&key).is_none());
+    assert!(lock(&source).logs[&key].delivery.in_flight.is_none());
+    live.form_events_server_info(&replacement);
+    wait_until(&mut live, || {
+        lock(&source).logs[&key].delivery.scheduled.is_some()
+    });
+    let token = lock(&source).logs[&key].delivery.scheduled.unwrap();
+    assert_ne!(token, revoked);
+    live.form_events_due(&key, token);
+    let tag = format!("form-events:{key}:{token}");
+    assert!(live.receiver.try_iter().any(|message| matches!(
+        message, Message::Reply(ApiReply::Failed { tag: sent, status: 0, .. }) if sent == tag
+    )));
+    assert_eq!(
+        lock(&source).logs[&key]
+            .delivery
+            .in_flight
+            .as_ref()
+            .unwrap()
+            .1,
+        expected
+    );
+    assert!(live.form_events_json(&tag, &receipt(FIRST)));
+    wait_until(&mut live, || !lock(&source).logs.contains_key(&key));
+    let log = disk(&root, &key);
+    assert_eq!(log.pending(), 0);
+    assert_eq!(log.origin(), Some(origin.as_str()));
+    assert_eq!(log.cached_draft_key(&origin), Some(Some("old_only".into())));
+    assert!(Journal::open(&root.0, &origin, &key, None).is_ok());
+}
+
+#[test]
+fn stale_or_unverified_candidates_and_failed_persistence_never_move_a_queue() {
+    let root = Scratch::new();
+    let primary = store(Some(root.0.clone()));
+    let mut old = peer(B, &primary);
+    let key = old.open_form_events(FORM, &json!(3)).unwrap();
+    let origin = old.form_event_origin();
+    FormEvents::log_to(&old.form_events, &key, &json!({"owner":B}), FIRST, &origin).unwrap();
+    let marker = root.0.join("pending-repairs.json");
+    let mut wrong = candidate(A, "b", &info("other"));
+    assert!(wrong.accept_form_event_repair(&old, &primary).is_err());
+    let mut late = candidate(A, "b", &info("b"));
+    late.api.retire_media();
+    assert!(late.accept_form_event_repair(&old, &primary).is_err());
+    let mut changed = candidate(A, "b", &info("b"));
+    changed.base_url = "https://other.invalid".into();
+    assert!(changed.accept_form_event_repair(&old, &primary).is_err());
+    let mut unrelated = peer(A, &primary);
+    unrelated.repair_identity = Some("b".into());
+    assert!(unrelated.accept_form_event_repair(&old, &primary).is_err());
+    assert!(!marker.exists());
+
+    std::fs::create_dir(&marker).unwrap();
+    let mut blocked = candidate(A, "b", &info("b"));
+    assert!(blocked.accept_form_event_repair(&old, &primary).is_err());
+    blocked.repair_identity = None;
+    blocked.attach_peer_form_events(&primary);
+    assert!(blocked.sender_for(&key).is_none());
+    assert!(Arc::ptr_eq(
+        &old.sender_for(&key).unwrap(),
+        &old.form_events
+    ));
+    let log = disk(&root, &key);
+    assert_eq!(log.origin(), Some(origin.as_str()));
+    assert_eq!(log.batch().unwrap().ids, [FIRST]);
+}
+
+#[test]
+fn returning_to_the_original_address_cancels_repair_before_new_events() {
+    let root = Scratch::new();
+    let origin = format!("b|{B}");
+    let key = {
+        let primary = store(Some(root.0.clone()));
+        let mut old = peer(B, &primary);
+        let key = old.open_form_events(FORM, &json!(3)).unwrap();
+        let page = old.form_event_store();
+        FormEvents::log_to(&page, &key, &json!({"n":1}), FIRST, &origin).unwrap();
+        let mut moved = candidate(A, "b", &info("b"));
+        moved.accept_form_event_repair(&old, &primary).unwrap();
+        moved.repair_identity = None;
+        moved.attach_peer_form_events(&primary);
+        wait_until(&mut moved, || {
+            lock(&page).logs[&key].delivery.scheduled.is_some()
+        });
+        let stale = lock(&page).logs[&key].delivery.scheduled.unwrap();
+        let returned = peer(B, &primary);
+        assert!(Arc::ptr_eq(&returned.sender_for(&key).unwrap(), &page));
+        assert!(moved.sender_for(&key).is_none());
+        moved.form_events_due(&key, stale);
+        assert!(lock(&page).logs[&key].delivery.in_flight.is_none());
+        FormEvents::log_to(&page, &key, &json!({"n":2}), SECOND, &origin).unwrap();
+        key
+    };
+    let primary = store(Some(root.0.clone()));
+    let unrelated = peer(A, &primary);
+    assert!(lock(&unrelated.form_events).predecessors.is_empty());
+    let mut original = peer(B, &primary);
+    let store = original.form_event_store();
+    wait_until(&mut original, || {
+        lock(&store)
+            .logs
+            .get(&key)
+            .is_some_and(|e| e.delivery.scheduled.is_some())
+    });
+    assert!(Arc::ptr_eq(&original.sender_for(&key).unwrap(), &store));
+    assert_eq!(disk(&root, &key).batch().unwrap().ids, [FIRST, SECOND]);
+}
+
+#[test]
 fn off_stays_off_for_primary_and_peer() {
     let mut app = disconnected(A, None);
     app.form_events_server_info(&info("a"));
@@ -476,7 +668,7 @@ fn an_unidentified_queue_is_neither_adopted_nor_repaired_under_a_policy() {
     let mut app = root.primary();
     let key = app.open_form_events(FORM, &json!(3)).unwrap();
     assert_ne!(root.0.join(&key), dir);
-    assert!(journal::candidates(&root.0, &origin).is_empty());
+    assert!(journal::candidates(&root.0, &origin).keys.is_empty());
     assert_eq!(
         std::fs::read(&outbox).unwrap().as_slice(),
         partial.as_slice()
@@ -513,6 +705,129 @@ fn a_policy_change_imports_the_previous_draft_even_if_a_new_save_beats_the_worke
     );
     assert_eq!(log.pending(), 1);
     assert_eq!(log.batch().unwrap().body["events"][0]["event"]["n"], 1);
+}
+
+#[test]
+fn last_page_releases_the_directory_lock_and_draft_while_the_host_stays_live() {
+    let root = Scratch::new();
+    let mut app = root.primary();
+    let owner = app.form_event_store();
+    let origin = app.form_event_origin();
+    let key = app.open_form_events(FORM, &json!(3)).unwrap();
+    assert_eq!(app.open_form_events(FORM, &json!(3)).unwrap(), key);
+    let first = policy_tag(&owner, &key);
+    assert!(app.form_events_failure(&first, "offline", 503));
+    let draft = json!({"notes":[{"answer":"only this page"}]});
+    assert_eq!(
+        FormEvents::draft_to(&owner, &key, &draft, &origin).unwrap(),
+        0
+    );
+    let writer = Arc::downgrade(&lock(&owner).logs[&key].journal);
+    let directory = std::fs::File::open(root.0.join(&key)).unwrap();
+    FormEvents::release_page(&owner, &key);
+    assert!(directory.try_lock().is_err());
+    assert_eq!(lock(&owner).logs[&key].pages, 1);
+    FormEvents::release_page(&owner, &key);
+    assert!(app.active_journals());
+    assert!(writer.upgrade().is_none());
+    assert!(lock(&owner).logs.is_empty());
+    assert!(lock(&owner).locations.is_empty());
+    directory.try_lock().unwrap();
+    drop(directory);
+
+    // A later policy must not import a closed page's previous draft.
+    assert_eq!(app.open_form_events(FORM, &json!(3)).unwrap(), key);
+    let second = policy_tag(&owner, &key);
+    assert_ne!(first, second);
+    FormEvents::release_page(&owner, &key);
+    policy(&mut app, &first, "ignored");
+    assert_eq!(policy_tag(&owner, &key), second);
+    policy(&mut app, &second, "notes");
+    wait_until(&mut app, || !lock(&owner).logs.contains_key(&key));
+    assert!(!EventLog::has_outbox(&root.0.join(&key)).unwrap());
+    assert!(root.0.join(&key).join("events-config.json").is_file());
+}
+
+#[test]
+fn closing_before_policy_and_receipt_keeps_the_draft_until_its_event_drains() {
+    let root = Scratch::new();
+    let mut app = root.primary();
+    let owner = app.form_event_store();
+    let origin = app.form_event_origin();
+    let key = app.open_form_events(FORM, &json!(3)).unwrap();
+    let writer = Arc::downgrade(&lock(&owner).logs[&key].journal);
+    let tag = policy_tag(&owner, &key);
+    let draft = json!({"items":[{"who":A,"number":1}]});
+    assert_eq!(
+        FormEvents::draft_to(&owner, &key, &draft, &origin).unwrap(),
+        0
+    );
+    FormEvents::release_page(&owner, &key);
+    policy(&mut app, &tag, "items");
+    wait_until(&mut app, || {
+        lock(&owner).logs[&key].delivery.scheduled.is_some()
+    });
+    let batch = disk(&root, &key).batch().unwrap();
+    assert_eq!(batch.body["events"][0]["event"], draft["items"][0]);
+    let timer = lock(&owner).logs[&key].delivery.scheduled.unwrap();
+    app.form_events_due(&key, timer);
+    assert!(Journal::open(&root.0, &origin, &key, None).is_err());
+    assert!(app.form_events_json(
+        &format!("form-events:{key}:{timer}"),
+        &receipt(&batch.ids[0])
+    ));
+    wait_until(&mut app, || !lock(&owner).logs.contains_key(&key));
+    assert!(writer.upgrade().is_none());
+    let reopened = Journal::open(&root.0, &origin, &key, None).unwrap();
+    assert_eq!(reopened.pending(), 0);
+    reopened.log(&json!({"who":A,"number":2}), SECOND).unwrap();
+    assert_eq!(reopened.batch().unwrap().unwrap().cursor, 2);
+}
+
+#[test]
+fn disconnect_retires_unanswered_policy_without_releasing_another_page() {
+    let root = Scratch::new();
+    let mut app = root.primary();
+    let owner = app.form_event_store();
+    let closed = app.open_form_events(FORM, &json!(3)).unwrap();
+    let kept = app.open_form_events("still-open", &json!(3)).unwrap();
+    let first = policy_tag(&owner, &kept);
+    FormEvents::release_page(&owner, &closed);
+    app.reset_form_events();
+    assert!(!lock(&owner).logs.contains_key(&closed));
+    assert_eq!(lock(&owner).logs[&kept].pages, 1);
+    app.form_events_server_info(&info("a"));
+    assert!(Arc::ptr_eq(&app.form_event_store(), &owner));
+    assert_ne!(policy_tag(&owner, &kept), first);
+    assert_eq!(lock(&owner).logs.len(), 1);
+}
+
+#[test]
+fn recovery_finishing_during_reopen_cannot_discard_or_duplicate_a_writer() {
+    let root = Scratch::new();
+    let origin = format!("a|{A}");
+    let version = json!(3);
+    let key = journal::locations(&origin, &journal::hash(FORM, &version))[0].clone();
+    let owner = shared(root.0.clone(), &origin);
+    let page = FormEvents::open(&owner, &key, Some((FORM, &version))).unwrap();
+    let worker = FormEvents::open(&owner, &key, None).unwrap();
+    assert!(Arc::ptr_eq(&page, &worker));
+    drop(page);
+    FormEvents::release_page(&owner, &key);
+    assert!(Journal::open(&root.0, &origin, &key, Some((FORM, &version))).is_err());
+    let both = std::sync::Barrier::new(2);
+    let page = std::thread::scope(|threads| {
+        threads.spawn(|| {
+            both.wait();
+            FormEvents::finish(&owner, &key, worker);
+        });
+        both.wait();
+        FormEvents::open(&owner, &key, Some((FORM, &version))).unwrap()
+    });
+    assert!(Arc::ptr_eq(&page, &lock(&owner).logs[&key].journal));
+    assert_eq!(lock(&owner).logs[&key].pages, 1);
+    page.log(&json!({"source":"reopen"}), FIRST).unwrap();
+    assert_eq!(disk(&root, &key).batch().unwrap().ids, [FIRST]);
 }
 
 #[test]

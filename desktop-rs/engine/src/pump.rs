@@ -92,6 +92,7 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        self.retire_form_events();
         self.sse.stop();
         self.flush_drafts();
         self.flush_panes();

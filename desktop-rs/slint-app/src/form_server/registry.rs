@@ -84,7 +84,9 @@ pub(super) struct Form {
     pub context: FormContext,
     pub html: Arc<String>,
     pub draft: Arc<Mutex<Arc<Value>>>,
-    pub events: Option<Events>,
+    // A revalidated browser page inherits the original journal lease.
+    // The last binding or request to let go releases that open exactly once.
+    pub events: Option<Arc<Events>>,
     marker: Option<clarp_core::artifact_summary::ContentMarker>,
     active: AtomicBool,
     last_used: AtomicU64,
@@ -283,7 +285,7 @@ impl Page<'_> {
                 context: self.context,
                 html: Arc::new(html),
                 draft: Arc::new(Mutex::new(Arc::new(json!({})))),
-                events,
+                events: events.map(Arc::new),
                 marker: self.marker,
                 active: AtomicBool::new(true),
                 last_used: AtomicU64::new(tick()),

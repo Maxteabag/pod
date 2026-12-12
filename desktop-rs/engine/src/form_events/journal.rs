@@ -51,16 +51,25 @@ pub(super) fn location(root: &Path, origin: &str, form: &str) -> Result<String, 
     Ok(current)
 }
 
-pub(super) fn candidates(root: &Path, origin: &str) -> Vec<String> {
+// A partial scan can still recover the readable queues. It cannot certify
+// that a previous origin has drained.
+pub(super) struct Candidates {
+    pub keys: Vec<String>,
+    pub complete: bool,
+}
+
+pub(super) fn candidates(root: &Path, origin: &str) -> Candidates {
     let owner = hash(origin, &Value::Null);
     let prefix = format!("{owner}-");
     let mut keys = Vec::new();
+    let mut complete = true;
     for parent in [PathBuf::new(), PathBuf::from("peers").join(&owner)] {
         let dir = root.join(&parent);
         let listing = match std::fs::read_dir(&dir) {
             Ok(listing) => listing,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => {
+                complete = false;
                 eprintln!(
                     "Engine: cannot list the form event journals in {}: {error}",
                     dir.display()
@@ -68,7 +77,11 @@ pub(super) fn candidates(root: &Path, origin: &str) -> Vec<String> {
                 continue;
             }
         };
-        for item in listing.flatten() {
+        for item in listing {
+            let Ok(item) = item else {
+                complete = false;
+                continue;
+            };
             let name = item.file_name();
             let Some(name) = name.to_str() else { continue };
             let form = name.strip_prefix(&prefix).unwrap_or(name);
@@ -79,6 +92,7 @@ pub(super) fn candidates(root: &Path, origin: &str) -> Vec<String> {
                 Ok(true) => {}
                 Ok(false) => continue,
                 Err(error) => {
+                    complete = false;
                     eprintln!("Engine: cannot inspect the event outbox: {error}");
                     continue;
                 }
@@ -88,17 +102,21 @@ pub(super) fn candidates(root: &Path, origin: &str) -> Vec<String> {
                     keys.push(parent.join(name).to_string_lossy().into_owned());
                 }
                 Ok(Some(_)) => {}
-                Ok(None) => eprintln!(
-                    "Engine: queued form events in {} have no recorded Host",
-                    item.path().display()
-                ),
+                Ok(None) => {
+                    complete = false;
+                    eprintln!(
+                        "Engine: queued form events in {} have no recorded Host",
+                        item.path().display()
+                    );
+                }
                 Err(error) => {
+                    complete = false;
                     eprintln!("Engine: a form event journal cannot be identified: {error}")
                 }
             }
         }
     }
-    keys
+    Candidates { keys, complete }
 }
 
 struct Disk {
