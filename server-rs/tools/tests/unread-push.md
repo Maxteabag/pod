@@ -39,9 +39,23 @@ A successful process exits zero and prints one `finished` record. Each `complete
 
 This test observes the Host wire protocol and the simulated relay's acceptance. The Worker integration lab separately exercises its HTTP/2 encoder, signing, grants and provider responses. A provider acceptance cannot prove a phone displayed the alert. A read restored from the next roster can repair a dropped silent push.
 
+## Desktop rendering and shortcuts
+
+Use the desktop's headless check runner with a debug build that has the
+`e2e` feature. Both cases use private fixture Hosts.
+
+- `unread` follows a streamed reply while scrolled up, changes the language
+  in place, and checks the row and counter descriptions in all six languages.
+  End triggers a guarded read. The fixture refuses the first attempt and
+  checks the retry. The test also exercises local snooze, a replaced agent,
+  Ctrl+J and Ctrl+K, a 180-pixel sidebar, and compact mode at 180% label size.
+- `unread-peers` installs two Hosts with identical chat names. It uses real
+  shortcut events to select each Host, ignores a decision naming the wrong
+  owner, and checks that a new agent cannot inherit an earlier local snooze.
+
 ## Focused concurrency checks
 
-Pass one `--race` name per invocation. The `handoff` and `portrait` cases use the FCM fixture image described above. Every case uses new synthetic pairings and a fresh disposable database.
+Pass one `--race` name per invocation. The `handoff`, `portrait`, `choices` and `grouping` cases use the FCM fixture image described above. Every case uses new synthetic pairings and a fresh disposable database.
 
 - `--race archive` aligns the due times of 16 committed reminders after stopping the Host. Eight archived chats each have two waiting recipients. A later marker orders the check after all claims. Only this focused case advances the due times. The longer `--reminders` case verifies the real interval.
 - `--race card-clear` withdraws a delivered decision and reads its chat while Apple submissions are blocked. After restart the two original phones must each get both distinct dismissals. The third phone joined later.
