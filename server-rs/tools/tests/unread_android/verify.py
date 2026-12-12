@@ -1,0 +1,332 @@
+"""Read the accessibility tree of the debug app paired to a fresh Host."""
+
+import contextlib
+import json
+import re
+import secrets
+import shlex
+import tempfile
+import threading
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from urllib.parse import urlencode
+
+from bridge import Bridge
+from unread_push_fcm import Fcm
+from unread_push_loopback import Client, Relay, Stream, check, emit, launch, require
+
+APP = "com.maxteabag.clarp"
+MAIN = APP + "/.MainActivity"
+RECEIVER = APP + "/.push.DebugPushReceiver"
+LOCAL = "http://10.0.2.2:"
+LANG = {
+    "en": ("2 unread replies", "Chats, 1 unread"),
+    "nb": ("2 uleste svar", "Chatter, 1 ulest"),
+    "es": ("2 respuestas sin leer", "Chats, 1 sin leer"),
+    "fr": ("2 réponses non lues", "Discussions, 1 non lu"),
+    "hi": ("2 जवाब पढ़ने बाकी", "चैट, 1 पढ़ना बाकी"),
+    "zh-Hans": ("2 条未读回复", "聊天，1 条未读"),
+}
+
+
+class Android:
+    def __init__(self, adb, shell, out):
+        self.adb = adb
+        self.shell = shell
+        self.out = out
+        self.last = []
+        self.private = []
+        self.screen_count = 0
+
+    def read(self):
+        raw = self.adb("exec-out", "uiautomator", "dump", "/dev/tty").decode(errors="replace")
+        if "<?xml" not in raw or "</hierarchy>" not in raw:
+            return []
+        xml = raw[raw.index("<?xml") : raw.rindex("</hierarchy>") + 12]
+        nodes = []
+        for node in ET.fromstring(xml).iter("node"):
+            if node.get("package") not in (
+                APP,
+                "com.android.permissioncontroller",
+                "android",
+                "com.android.systemui",
+            ):
+                continue
+            bounds = [int(n) for n in re.findall(r"-?\d+", node.get("bounds", ""))]
+            if len(bounds) != 4:
+                continue
+            for field in ("text", "content-desc"):
+                label = node.get(field, "").strip()
+                if label:
+                    nodes.append((label, bounds, field))
+        self.last = nodes
+        return nodes
+
+    def save(self, label, *, screenshot=True):
+        output = json.dumps(self.last, ensure_ascii=False, indent=2)
+        for token in self.private:
+            output = output.replace(token, "redacted")
+        (self.out / (label + ".json")).write_text(output)
+        if screenshot and not any(any(k in l for k in self.private) for l, _, _ in self.last):
+            png = self.adb("exec-out", "screencap", "-p", timeout=25)
+            require(png.startswith(b"\x89PNG"), "screenshot failed")
+            (self.out / (label + ".png")).write_bytes(png)
+            self.screen_count += 1
+
+    def labels(self, what, expected=(), forbidden=(), timeout=80):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            tree = self.read()
+            lines = "\n".join(l for l, _, _ in tree)
+            if tree and all(x in lines for x in expected) and not any(x in lines for x in forbidden):
+                return tree
+            time.sleep(0.5)
+        self.save("failed-" + what, screenshot=what != "pair")
+        raise AssertionError("missing UI stage " + what)
+
+    def tap(self, label):
+        row = next((node for node in self.last if label == node[0]), None)
+        if row is None:
+            row = next((node for node in self.last if label in node[0]), None)
+        require(row is not None, "button missing")
+        x1, y1, x2, y2 = row[1]
+        self.shell("input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+    def link(self, route, **fields):
+        url = "clarp://" + route + "?" + urlencode(fields)
+        text = self.shell(
+            "am", "start", "-W", "-a", "android.intent.action.VIEW", "-n", MAIN, "-d", shlex.quote(url)
+        )
+        require("Error" not in text, "intent failed")
+
+    def pair(self, host, relay, bridge):
+        url = LOCAL + str(bridge.server_port)
+        code = host.request("/pairing/issue", {"scope": "full", "device_name": "Emulator", "url": url})["code"]
+        self.private.extend([code])
+        self.link("pair", name="Test Pod", url=url, code=code, server_id=relay.host)
+        self.labels("pair", ["Add Server"])
+        self.tap("Add Server")
+
+    def inject(self, data):
+        args = ["am", "broadcast", "-n", RECEIVER, "-a", APP + ".debug.PUSH"]
+        for name, value in data.items():
+            require(isinstance(value, str) and re.fullmatch("[a-z0-9_]+", name), "invalid FCM data")
+            args += ["--es", name, shlex.quote(value)]
+        reply = self.shell(*args)
+        require("Broadcast completed" in reply, "debug FCM delivery")
+
+    def delivered(self, session):
+        reply = self.shell(
+            "am", "broadcast", "-n", RECEIVER, "-a", APP + ".debug.READ_DELIVERED", "--es", "session", session
+        )
+        marker = 'data="'
+        if marker not in reply:
+            raise AssertionError("missing debug delivery proof")
+        return json.loads(reply.split(marker, 1)[1].rsplit('"', 1)[0])
+
+    def locale(self, lang):
+        result = self.shell("cmd", "locale", "set-app-locales", APP, "--user", "0", "--locales", lang)
+        require(not any(t in result for t in ("Exception", "Unknown", "Error")), "app locale change")
+        answer = self.shell("cmd", "locale", "get-app-locales", APP, "--user", "0")
+        require(lang.lower().replace("-", "_") in answer.lower().replace("-", "_"), "language not applied")
+
+
+def wait(what, predicate, timeout=50):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(0.3)
+    raise AssertionError("timeout waiting for " + what)
+
+
+def paired(stage, ui, host, relay, fcm, bridge):
+    desktop = Client(host.port, host.pair("Desktop"))
+    transport = Client(host.port, host.pair("Disposable Android transport"))
+    token = "emulator-android-transport-001"
+    fcm.register(transport, token)
+    name = host.request("/agents", {"backend": "scripted", "name": "Maple"})["session"]
+    secondary = host.request("/agents", {"backend": "scripted", "name": "Cedar"})["session"]
+    ui.pair(host, relay, bridge)
+    ui.labels("roster", ["Maple", "Cedar"], ["Add Pod Server?", "Adding Server"])
+    ui.save("paired")
+    emit("android-pair", roster=True, host="disposable", activity="debug", loopback=True)
+
+    def row():
+        return desktop.row(name)["chat_cursor"]
+
+    with contextlib.closing(Stream(desktop)) as live:
+
+        def reply(key, agent=name):
+            event = desktop.notice(live, agent, key)
+            return fcm.wait(token, event)[2]
+
+        if stage == "cold":
+            return cold_mark(ui, bridge, name, row, reply)
+        first = reply("alpha")
+        second = reply("beta")
+        ui.labels("two", LANG["en"])
+        ui.save("two")
+        check(row(), {"latest": 2, "read_through": 0}, "unopened list")
+        host.request("/agent-mute", {"session": name, "muted": True})
+        hidden = desktop.notice(live, name, "muted")
+        check(hidden["unread"], False, "muted turn")
+        check(hidden["push"], False, "muted alert")
+        ui.labels("mute", ["Maple", "reply muted"])
+        was_hidden = not any("2 unread replies" in text or "Chats, 1 unread" in text for text, _, _ in ui.last)
+        ui.save("muted")
+        check(row(), {"latest": 2, "read_through": 0}, "mute cannot acknowledge earlier replies")
+        host.request("/agent-mute", {"session": name, "muted": False})
+        ui.labels("unmute", LANG["en"])
+        emit("android-mute", hidden=was_hidden, earlier_replies=2, new_unread=0)
+        ui.inject(first)
+        ui.inject(second)
+        ui.inject(second)
+        ui.labels("replay", LANG["en"])
+        seen = ui.delivered(name)
+        (ui.out / "notifications.json").write_text(json.dumps(seen, ensure_ascii=False))
+        emit(
+            "android-badge",
+            replies=2,
+            chats=1,
+            replay=True,
+            children=len(seen),
+            messages=sum(len(n["messages"]) for n in seen),
+        )
+        if stage == "all":
+            ui.shell("settings", "put", "system", "font_scale", "1.8")
+            check(ui.shell("settings", "get", "system", "font_scale"), "1.8", "Android font scale")
+            for language, texts in LANG.items():
+                ui.locale(language)
+                tree = ui.labels("count-" + language, texts)
+                ui.save("large-" + language)
+                labels = [t for t in tree if t[2] == "content-desc"]
+                count_visible = all(any(msg in t[0] for t in labels) for msg in texts)
+                require(count_visible, "missing semantic count for " + language)
+                emit("android-locale", language=language, font_scale=1.8, descriptions=True)
+            ui.locale("en")
+            ui.labels("locale-reset", LANG["en"])
+            ui.shell("cmd", "uimode", "night", "yes")
+            ui.labels("dark", LANG["en"])
+            ui.save("dark")
+            ui.shell("cmd", "uimode", "night", "no")
+            ui.labels("light", LANG["en"])
+        boundary = desktop.mark(name)
+        silent = fcm.wait(token, boundary)[2]
+        ui.inject(silent)
+        ui.labels("remote-read", ["Maple"], ["unread"])
+        ui.save("remote-read")
+        check(row(), {"latest": 2, "read_through": 2}, "read on Desktop")
+        ui.inject(first)
+        ui.labels("late", ["Maple"], ["unread"])
+        require(not ui.delivered(name), "reply appeared after its read")
+        emit("android-clear", late_alerts=0, unread=0)
+        if stage != "all":
+            return
+        ui.shell("settings", "put", "system", "font_scale", "1.0")
+        ui.link("chat", session=secondary, server_instance_id=relay.host)
+        ui.labels("second-chat", ["Cedar"])
+        current = reply("keyboard")
+        bridge.reject = (name, 3)
+        ui.shell("input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_TAB")
+        wait("keyboard opens and reads the current chat", lambda: row() == {"latest": 3, "read_through": 3})
+        ui.labels("keyboard-chat", ["Maple"])
+        bridge.check_retry(name, 3, current["agent_id"])
+        ui.save("keyboard-chat")
+        ui.inject(current)
+        require(not ui.delivered(name), "foreground notification")
+        emit("android-keyboard", shortcut="Ctrl+Tab", guarded_read=True, foreground_alerts=0)
+        for i in range(13):
+            reply("history-" + str(i))
+        wait("following read", lambda: row() == {"latest": 16, "read_through": 16})
+        for _ in range(2):
+            ui.shell("input", "swipe", "380", "450", "380", "1250", "560")
+        ui.labels("history", ["Maple"])
+        ui.save("history")
+        later = reply("above-tail")
+        ui.inject(later)
+        ui.labels("above-tail", ["Maple"])
+        ui.save("above-tail")
+        check(row(), {"latest": 17, "read_through": 16}, "scroll position")
+        count = len(ui.delivered(name))
+        emit("android-scrolled", unread=1, foreground_alerts=count)
+        check(count, 0, "foreground scrolled-up chat buzzed")
+        for _ in range(6):
+            ui.shell("input", "swipe", "380", "1150", "380", "260", "300")
+            if row()["read_through"] == 17:
+                break
+        wait("returned to bottom", lambda: row()["read_through"] == 17)
+        ui.labels("tail", ["Maple", "above-tail"])
+        ui.save("tail")
+        emit("android-tail", unread=0, read_through=17)
+        require(was_hidden, "a muted row retained its badge")
+        require(len(seen) == 1 and len(seen[0]["messages"]) == 2, "duplicate or missed system notification")
+
+
+def exercise(stage, adb, shell, out):
+    ui = Android(adb, shell, out)
+    with tempfile.TemporaryDirectory() as tmp, Relay() as relay:
+        thread = threading.Thread(target=relay.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with (
+                Fcm(relay) as fcm,
+                launch(Path("/binlab/clarp-host"), Path(tmp), secrets.token_hex(24), relay) as host,
+            ):
+                with Bridge(host) as bridge:
+                    paired(stage, ui, host, relay, fcm, bridge)
+                emit("android-ui-complete", screens=ui.screen_count, fcm_frames=len(fcm.calls.events))
+        finally:
+            relay.shutdown()
+            thread.join(6)
+
+
+def cold_mark(ui, bridge, chat, row, reply):
+    # Observe the actual notification and invoke the system's PendingIntent
+    # after the debug app in this disposable emulator has left memory.
+    ui.shell("input", "keyevent", "KEYCODE_HOME")
+    data = reply("ready")
+    ui.inject(data)
+    banners = wait("Android notification", lambda: ui.delivered(chat))
+    require("Mark read" in banners[0]["actions"], "no phone mark action")
+    require("Mark read" in banners[0]["wear"], "no watch mark action")
+    check(row(), {"latest": 1, "read_through": 0}, "read before tapping")
+    ui.shell("cmd", "statusbar", "expand-notifications")
+    ui.labels("banner", ["reply ready"])
+    ui.save("banner")
+    if not any(t.lower() == "mark read" for t, _, _ in ui.last):
+        expand = next((t for t, _, _ in ui.last if "expand" in t.lower()), None)
+        if expand:
+            ui.tap(expand)
+    wait("Mark read button", lambda: any(t.lower() == "mark read" for t, _, _ in ui.read()), 12)
+    ui.save("actions")
+
+    def pid():
+        return ui.shell("pidof " + APP + " || true")
+
+    previous = pid()
+    require(previous.isdigit(), "foreground process count")
+    ui.shell("am", "kill", "--user", "0", APP)
+    wait("release Android process", lambda: not pid(), 12)
+    count = len(bridge.buttons)
+    mark = next(t for t, _, _ in ui.last if t.lower() == "mark read")
+    ui.tap(mark)
+    wait("read sent by a cold process", lambda: row() == {"latest": 1, "read_through": 1}, 25)
+    check(bridge.buttons[count:], [(chat, data["agent_id"])], "exactly one guarded notification read")
+    require(pid() != previous, "new process required")
+    wait("notification gone", lambda: not ui.delivered(chat), 20)
+    ui.shell("cmd", "statusbar", "collapse")
+    ui.shell("am", "start", "-W", "-n", MAIN)
+    ui.labels("cold-done", ["Maple"], ["unread"])
+    ui.save("cold-done")
+    emit(
+        "android-cold-action",
+        original_process_gone=True,
+        phone_action=True,
+        wear_action_present=True,
+        guarded_posts=1,
+        notification_children=0,
+        unread=0,
+    )
