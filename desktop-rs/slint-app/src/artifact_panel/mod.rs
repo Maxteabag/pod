@@ -462,7 +462,8 @@ pub fn show_save_toast(window: &AppWindow, text: &str) {
 /// artifact via `POST /artifacts`.
 pub fn save_message_as_artifact(app: &Rc<App>, window: &AppWindow, pane_id: &str, message_id: &str) {
     let session = app.session_of(pane_id);
-    if session.is_empty() {
+    if viewer::chat_key(&app.engine.borrow(), &session, message_id).is_none() {
+        recipient_unavailable(window);
         return;
     }
     let Some(markdown) = crate::select_text::message_text(app, pane_id, message_id) else {
@@ -475,9 +476,21 @@ pub fn save_message_as_artifact(app: &Rc<App>, window: &AppWindow, pane_id: &str
     }
 }
 
+fn recipient_unavailable(window: &AppWindow) {
+    // i18n: the original chat or Host pairing is no longer available
+    show_save_toast(window, &clarp_core::tr!("Chat unavailable. Reopen the original item."));
+}
+
 fn save_current_message_as_artifact(app: &Rc<App>, window: &AppWindow) {
     let ctx = CURRENT_MESSAGE.with(|m| m.borrow().clone());
     let Some(ctx) = ctx else { return };
+    let current = CURRENT_CANVAS_KEY.with(|k| {
+        k.borrow().as_ref().is_some_and(|key| viewer::message_current(&app.engine.borrow(), key, &ctx))
+    });
+    if !current {
+        recipient_unavailable(window);
+        return;
+    }
     if app.engine.borrow_mut().save_answer_as_artifact(&ctx.session, &ctx.message_id, &ctx.markdown) {
         let bridge = window.global::<ArtifactPanelBridge>();
         bridge.set_saved_artifact(true);

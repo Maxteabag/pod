@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 
+use clarp_engine::Engine;
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -9,7 +10,7 @@ use super::canvas::{CanvasKey, clear_canvas_versions, init_canvas_content};
 use super::citations::sync_aux_tabs;
 use super::pdf::{open_image_file, open_pdf, show_inline_summary};
 use super::{
-    CURRENT_EXTERNAL_PATH,
+    CURRENT_CANVAS_KEY, CURRENT_EXTERNAL_PATH,
     CURRENT_ID, CURRENT_IS_HTML, CURRENT_MESSAGE, LIST_FINGERPRINT, LIST_IDS, LIST_SESSION,
     MessageContext, PANEL_BOUNDS, PINNED_SOURCES, PanelRoute, clear_pdf_bridge, is_pdf_artifact,
     panel_route_for_artifact, schedule_bounds_settle, session_artifacts, sync_chat_artifacts, sync_webview,
@@ -28,17 +29,22 @@ pub(super) struct Owner<'a> {
     pub origin: String,
     pub pairing: Option<clarp_engine::MediaPairing>,
     pub peer: bool,
+    pub agent: &'a str,
 }
 
 impl<'a> Owner<'a> {
-    fn resolve(engine: &'a clarp_engine::Engine, id: &str) -> Option<Self> {
-        let owner = engine.form_owner(id)?;
-        Some(Self {
+    fn resolve(engine: &'a Engine, id: &str, row: &Value) -> Option<Self> {
+        Some(Self::from_engine(engine, engine.form_owner(id)?, row))
+    }
+
+    pub fn from_engine(engine: &'a Engine, owner: &'a Engine, row: &Value) -> Self {
+        Self {
             server: owner.server_id(),
             origin: owner.form_event_origin(),
             pairing: owner.media_pairing_for(""),
             peer: !std::ptr::eq(owner, engine),
-        })
+            agent: agent_id(engine, row["session"].as_str().unwrap_or_default()),
+        }
     }
 
     pub fn key(&self, id: &str, row: &Value) -> Option<CanvasKey> {
@@ -59,10 +65,81 @@ impl<'a> Owner<'a> {
             return None;
         }
         Some(CanvasKey::scoped(
-            &["artifact", self.server, &self.origin, session, id],
+            &["artifact", self.server, &self.origin, session, self.agent, id],
             self.pairing.clone(),
         ))
     }
+}
+
+fn agent_id<'a>(engine: &'a Engine, session: &str) -> &'a str {
+    engine.roster().find(session).map_or("", |agent| agent.agent_id.as_str())
+}
+
+fn chat_session(session: &str) -> bool {
+    let local = clarp_core::all_hosts::split(session).map_or(session, |(_, local)| local);
+    !local.trim().is_empty()
+        && !local.starts_with('@')
+        && !clarp_core::panes::is_artifact_session(local)
+}
+
+/// A pane can outlive its connection. Qualify primary chats too, since their
+/// bare session and message IDs can recur on a different Host.
+pub(super) fn chat_key(engine: &Engine, session: &str, message: &str) -> Option<CanvasKey> {
+    if !chat_session(session) {
+        return None;
+    }
+    let origin = clarp_core::all_hosts::split(session)
+        .map_or_else(|| engine.form_event_origin(), |(server, _)| server.to_owned());
+    Some(CanvasKey::scoped(
+        &["message", &origin, session, agent_id(engine, session), message],
+        Some(engine.media_pairing_for(session)?),
+    ))
+}
+
+pub(super) fn artifact_recipient(
+    engine: &Engine,
+    key: &CanvasKey,
+    owner: &Owner<'_>,
+    id: &str,
+    row: &Value,
+) -> Option<String> {
+    let session = row["session"].as_str()?;
+    if !chat_session(session)
+        || owner.key(id, row).as_ref() != Some(key)
+        || key.pairing.as_ref()? != &engine.media_pairing_for(session)?
+    {
+        return None;
+    }
+    Some(session.to_owned())
+}
+
+pub(super) fn message_current(engine: &Engine, key: &CanvasKey, ctx: &MessageContext) -> bool {
+    chat_key(engine, &ctx.session, &ctx.message_id).as_ref() == Some(key)
+}
+
+/// Standalone files and blocks carry no chat identity. Their opener is
+/// only a proposed destination and requires explicit confirmation.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum Recipient {
+    Source(String),
+    Proposed(String, CanvasKey),
+}
+
+pub(super) fn recipient(engine: &Engine) -> Option<Recipient> {
+    let key = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone())?;
+    let id = CURRENT_ID.with(|c| c.borrow().clone());
+    if !id.is_empty() {
+        let row = engine.artifact_row(&id)?;
+        let owner = Owner::resolve(engine, &id, &row)?;
+        return artifact_recipient(engine, &key, &owner, &id, &row).map(Recipient::Source);
+    }
+    CURRENT_MESSAGE.with(|m| {
+        if let Some(ctx) = m.borrow().as_ref() {
+            return message_current(engine, &key, ctx).then(|| Recipient::Source(ctx.session.clone()));
+        }
+        let (session, captured) = LOCAL_CHAT.with(|slot| slot.borrow().clone())?;
+        (chat_key(engine, &session, "")? == captured).then_some(Recipient::Proposed(session, key))
+    })
 }
 
 pub(super) struct HostReport {
@@ -79,10 +156,18 @@ pub(super) struct HostReport {
 }
 
 thread_local! {
+    static LOCAL_CHAT: RefCell<Option<(String, CanvasKey)>> = const { RefCell::new(None) };
     static HOST_REPORT: RefCell<Option<HostReport>> = const { RefCell::new(None) };
 }
 
+pub(super) fn propose_chat(engine: &Engine, session: &str) {
+    LOCAL_CHAT.with(|slot| {
+        *slot.borrow_mut() = chat_key(engine, session, "").map(|key| (session.to_owned(), key));
+    });
+}
+
 pub(super) fn clear_binding() {
+    LOCAL_CHAT.with(|slot| slot.borrow_mut().take());
     HOST_REPORT.with(|slot| slot.borrow_mut().take());
 }
 
@@ -139,14 +224,11 @@ impl HostReport {
 
     fn current(&self, app: &App, id: &str) -> bool {
         let engine = app.engine.borrow();
-        let Some(owner) = Owner::resolve(&engine, id) else {
-            return false;
-        };
         let Some(row) = engine.artifact_row(id) else {
             return false;
         };
-        owner
-            .key(id, &row)
+        Owner::resolve(&engine, id, &row)
+            .and_then(|owner| owner.key(id, &row))
             .is_some_and(|key| self.matches(&key, &row))
     }
 
@@ -173,8 +255,8 @@ pub(crate) fn can_refresh_report(window: &AppWindow, id: &str) -> bool {
 /// A removed or reassigned row cannot replace a mounted report.
 pub(crate) fn report_owner_current(app: &App, id: &str) -> bool {
     let engine = app.engine.borrow();
-    let Some(owner) = Owner::resolve(&engine, id) else { return false; };
     let Some(row) = engine.artifact_row(id) else { return false; };
+    let Some(owner) = Owner::resolve(&engine, id, &row) else { return false; };
     let Some(key) = owner.key(id, &row) else { return false; };
     HOST_REPORT.with(|slot| slot.borrow().as_ref().is_some_and(|r| r.key == key))
 }
@@ -353,6 +435,22 @@ pub(super) fn show_list(app: &App, window: &AppWindow, session: &str) {
 /// pane from which the artifact was opened).
 pub(super) fn mark_panel_open(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
+    if bridge.get_aux_tab() == "canvas" {
+        let engine = app.engine.borrow();
+        let id = CURRENT_ID.with(|c| c.borrow().clone());
+        if matches!(bridge.get_mode().as_str(), "pdf" | "image") {
+            // Inline files have no canvas history, but Audio Overview
+            // still needs the original owner before opening a split pumps.
+            let key = engine.artifact_row(&id).and_then(|row| {
+                Owner::resolve(&engine, &id, &row)?.key(&id, &row)
+            });
+            CURRENT_CANVAS_KEY.with(|k| *k.borrow_mut() = key);
+        } else if id.is_empty() && CURRENT_MESSAGE.with(|m| m.borrow().is_none())
+            && bridge.get_mode() != "list"
+        {
+            propose_chat(&engine, engine.selected_session());
+        }
+    }
     bridge.set_open(true);
     if window.get_surface() == "chats" {
         let (opener, had) = {
@@ -483,7 +581,7 @@ pub(crate) fn show_sourced_report(
     if !artifact_id.is_empty() {
         let engine = app.engine.borrow();
         if let Some(row) = engine.artifact_row(artifact_id)
-            && let Some(owner) = Owner::resolve(&engine, artifact_id)
+            && let Some(owner) = Owner::resolve(&engine, artifact_id, &row)
         {
             network_access_info =
                 crate::form_server::validated_origins(&row["connect_origins"]).join(", ");
@@ -499,10 +597,8 @@ pub(crate) fn show_sourced_report(
     }
     let key = if let Some(host) = binding.as_ref() {
         host.key.clone()
-    } else if let Some(ctx) = &message
-        && let Some(pairing) = app.engine.borrow().media_pairing_for(&ctx.session)
-    {
-        CanvasKey::scoped(&["message", &ctx.session, &ctx.message_id], Some(pairing))
+    } else if let Some(ctx) = &message {
+        chat_key(&app.engine.borrow(), &ctx.session, &ctx.message_id).unwrap_or_else(CanvasKey::local)
     } else {
         CanvasKey::local()
     };

@@ -71,7 +71,27 @@ pub(super) struct History {
     pub bytes: usize,
 }
 
+pub(super) enum VersionChange {
+    Ignore,
+    Dirty,
+    Show(usize, Rc<Snapshot>),
+}
+
 impl History {
+    pub fn select(&self, key: &CanvasKey, active: i32, index: i32, dirty: bool) -> VersionChange {
+        if index == active || index < 0 {
+            return VersionChange::Ignore;
+        }
+        let idx = index as usize;
+        let Some(target) = self.entries.iter().filter(|r| r.key == *key).nth(idx) else {
+            return VersionChange::Ignore;
+        };
+        if dirty {
+            return VersionChange::Dirty;
+        }
+        VersionChange::Show(idx, target.clone())
+    }
+
     pub fn versions(&self, key: &CanvasKey) -> Vec<Rc<Snapshot>> {
         self.entries
             .iter()
@@ -171,7 +191,9 @@ pub(super) fn init_canvas_content(
     bridge.set_dirty(false);
     bridge.set_edit_text(text.clone());
     bridge.set_cursor_offset(0);
-    CURRENT_CANVAS_KEY.with(|k| *k.borrow_mut() = Some(key.clone()));
+    if CURRENT_CANVAS_KEY.with(|k| k.borrow_mut().replace(key.clone())).as_ref() != Some(&key) {
+        bridge.set_steer_instruction(SharedString::new());
+    }
     if text.is_empty() {
         clear_version_models(bridge);
         return None;
@@ -356,11 +378,22 @@ pub(super) fn select_canvas_version(app: &App, window: &AppWindow, idx: i32) {
     let Some(key) = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone()) else {
         return;
     };
-    let Ok(idx) = usize::try_from(idx) else {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if idx >= bridge.get_version_count() {
         return;
+    }
+    let target = CANVAS_REVISIONS.with(|m| {
+        m.borrow().select(&key, bridge.get_active_version_index(), idx, bridge.get_dirty())
+    });
+    let (idx, target) = match target {
+        VersionChange::Ignore => return,
+        VersionChange::Dirty => {
+            // i18n: keep unsaved edits until the user chooses Save or Revert
+            show_save_toast(window, &clarp_core::tr!("Save or revert edits before switching versions."));
+            return;
+        }
+        VersionChange::Show(idx, target) => (idx, target),
     };
-    let target = CANVAS_REVISIONS.with(|m| m.borrow().versions(&key).get(idx).cloned());
-    let Some(target) = target else { return };
     let live = viewer::select_snapshot(app, window, Some(target.number), target.html);
     apply_canvas_text_to_view(window, target.text.clone(), target.html, live);
     sync_version_bridge(&window.global::<ArtifactPanelBridge>(), &key, idx, None);
@@ -369,12 +402,9 @@ pub(super) fn select_canvas_version(app: &App, window: &AppWindow, idx: i32) {
 
 pub(super) fn step_canvas_version(app: &App, window: &AppWindow, delta: i32) {
     let bridge = window.global::<ArtifactPanelBridge>();
-    let count = bridge.get_version_count();
-    if count <= 1 {
-        return;
+    if let Some(next) = bridge.get_active_version_index().checked_add(delta) {
+        select_canvas_version(app, window, next);
     }
-    let next = (bridge.get_active_version_index() + delta).clamp(0, count - 1);
-    select_canvas_version(app, window, next);
 }
 
 pub(super) fn steer_canvas(app: &Rc<App>, window: &AppWindow, instruction: &str, send_now: bool) {
@@ -388,25 +418,99 @@ pub(super) fn steer_canvas(app: &Rc<App>, window: &AppWindow, instruction: &str,
         String::new()
     };
     let prompt = format_steer_prompt(&title, &excerpt, instruction);
-    bridge.set_steer_instruction(SharedString::new());
+    let action = if send_now && !instruction.trim().is_empty() {
+        Request::Revise
+    } else {
+        Request::Draft
+    };
+    request(app, window, action, prompt);
+}
 
-    if send_now && !instruction.trim().is_empty() {
-        let session = app.active_session();
-        if !session.is_empty() {
-            app.engine.borrow_mut().send_to(&session, &prompt, true);
-            crate::pump_now(app);
-            // i18n: Canvas actions, confirmation that the agent received a request to revise the content
-            show_save_toast(window, &clarp_core::tr!("Sent revision request"));
-            return;
+enum Request {
+    Revise,
+    Draft,
+    Audio,
+}
+
+fn request(app: &Rc<App>, window: &AppWindow, action: Request, prompt: String) {
+    let recipient = viewer::recipient(&app.engine.borrow());
+    match recipient {
+        None => recipient_unavailable(window),
+        Some(viewer::Recipient::Source(session)) => dispatch(app, window, &session, action, &prompt),
+        Some(viewer::Recipient::Proposed(session, key)) => {
+            let destination = {
+                let engine = app.engine.borrow();
+                if clarp_core::all_hosts::is_peer_session(&session) {
+                    session.clone()
+                } else {
+                    let host = if engine.server_id().is_empty() {
+                        engine.base_url()
+                    } else {
+                        engine.server_id()
+                    };
+                    format!("{session} · {host}")
+                }
+            };
+            let (title, verb) = match action {
+                // i18n: confirm the recipient of a standalone document request
+                Request::Draft => (clarp_core::tr!("Add to composer?"), clarp_core::tr!("Add")),
+                Request::Revise => (clarp_core::tr!("Send revision request?"), clarp_core::tr!("Send")),
+                Request::Audio => (clarp_core::tr!("Request Audio Overview?"), clarp_core::tr!("Send")),
+            };
+            crate::look::confirm_callback(
+                app, window, title, destination, verb, true, move |app, window| {
+                    let current = viewer::recipient(&app.engine.borrow());
+                    if current == Some(viewer::Recipient::Proposed(session.clone(), key)) {
+                        dispatch(app, window, &session, action, &prompt);
+                    } else {
+                        recipient_unavailable(window);
+                    }
+                },
+            );
         }
     }
-    let pane_id = app.active_id().to_string();
-    if !pane_id.is_empty() {
-        app.set_draft_at(&pane_id, &prompt, prompt.len());
-        app.focus_composer();
-        // i18n: Canvas actions, confirmation that the content was inserted into the message composer
-        show_save_toast(window, &clarp_core::tr!("Added to composer"));
+}
+
+fn dispatch(app: &Rc<App>, window: &AppWindow, session: &str, action: Request, prompt: &str) {
+    let confirmation = match action {
+        Request::Draft => {
+            // Opening a split focuses the artifact pane. Only the source
+            // chat can own this draft, even if it has no visible pane.
+            let previous = app.engine.borrow().draft(session);
+            let text = if previous.is_empty() {
+                prompt.to_owned()
+            } else {
+                format!("{previous}\n\n{prompt}")
+            };
+            let pane = app.pane_state.borrow().iter()
+                .find(|pane| pane.session == session)
+                .map(|pane| pane.id.clone());
+            if let Some(pane) = pane {
+                app.set_draft_at(&pane, &text, text.len());
+                app.engine.borrow_mut().with_panes(|p| p.focus_pane(&pane));
+                app.focus_composer();
+            } else {
+                app.engine.borrow_mut().set_draft(session, &text);
+            }
+            // i18n: the source chat whose composer received this request
+            clarp_core::tr!("Added to composer for {}", session)
+        }
+        Request::Revise | Request::Audio => {
+            app.engine.borrow_mut().send_to(session, prompt, true);
+            if matches!(action, Request::Audio) {
+                // i18n: Canvas actions, confirmation that an audio summary was requested
+                clarp_core::tr!("Requested Audio Overview")
+            } else {
+                // i18n: Canvas actions, confirmation that the agent received a request to revise the content
+                clarp_core::tr!("Sent revision request")
+            }
+        }
+    };
+    if !matches!(action, Request::Audio) {
+        window.global::<ArtifactPanelBridge>().set_steer_instruction(SharedString::new());
     }
+    crate::pump_now(app);
+    show_save_toast(window, &confirmation);
 }
 
 fn export_dir() -> PathBuf {
@@ -481,13 +585,7 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
             let prompt = format!(
                 "Create a concise spoken Audio Overview summarizing \"{label}\". Highlight the key takeaways, decisions, and open questions in a clear conversational script, and generate an audio artifact if audio synthesis is available."
             );
-            let session = app.active_session();
-            if !session.is_empty() {
-                app.engine.borrow_mut().send_to(&session, &prompt, true);
-                crate::pump_now(app);
-                // i18n: Canvas actions, confirmation that an audio summary was requested
-                show_save_toast(window, &clarp_core::tr!("Requested Audio Overview"));
-            }
+            request(app, window, Request::Audio, prompt);
         }
         _ => {}
     }
