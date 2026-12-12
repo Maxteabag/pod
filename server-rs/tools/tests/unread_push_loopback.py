@@ -167,7 +167,7 @@ class Client:
         self.port = port
         self.headers = {"Authorization": "Bearer " + auth, "Content-Type": "application/json"}
 
-    def request(self, path, body=None, *, expected=(200,), headers=None, method=None):
+    def request(self, path, body=None, *, expected=(200,), headers=None, method=None, tagged=False):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=35)
         try:
             conn.request(method or ("GET" if body is None else "POST"), path,
@@ -175,7 +175,8 @@ class Client:
             response = conn.getresponse()
             raw = response.read()
             require(response.status in expected, f"{path} returned HTTP {response.status}")
-            return json.loads(raw) if raw else None
+            result = json.loads(raw) if raw else None
+            return (result, response.getheader("ETag")) if tagged else result
         finally:
             conn.close()
 
@@ -390,6 +391,11 @@ def run_devices(host, relay, keys, baseline):
     with contextlib.closing(Stream(desktop)) as live:
         request = dict(session=session, agent_id=aid, if_latest=1)
         before = len(relay.accepted.events)
+        saved, tag = tablet.request("/agents/snapshot", tagged=True)
+        require(tag and saved.get("revision") is not None, "missing roster validators")
+        old_row, row_tag = phone.request("/agents/" + session, tagged=True)
+        assert_cursor(old_row, 1, 0)
+        require(row_tag, "missing single-agent validator")
         receipt = desktop.request("/chat-read", request)
         assert_cursor(receipt, 1, 1)
         pushed = relay.accepted_read(new, receipt, before)
@@ -400,6 +406,15 @@ def run_devices(host, relay, keys, baseline):
             check(seen[key], receipt[key], "SSE receipt " + key)
             check(pushed[key], receipt[key], "silent read " + key)
         check(pushed["kind"], "read", "silent read push")
+        refreshed, new_tag = tablet.request("/agents/snapshot", tagged=True, headers={"If-None-Match": tag})
+        require(new_tag and new_tag != tag, "unchanged snapshot tag after read")
+        delta = tablet.request("/agents/snapshot?after_revision=" + str(saved["revision"]))
+        for roster in [refreshed, delta]:
+            assert_cursor(next(r for r in roster["agents"] if r["session"] == session), 1, 1)
+        updated = phone.request("/agents/" + session, headers={"If-None-Match": row_tag})
+        assert_cursor(updated, 1, 1)
+        require("chat_cursor_message_id" not in updated, "retained a read source")
+        emit("read-cache", roster=True, single=True, delta=delta["delta"])
         repeated = tablet.request("/chat-read", request)
         check(repeated["read_through_seq"], receipt["read_through_seq"], "duplicate guarded read")
         second_reply = desktop.notice(live, session, "b")
