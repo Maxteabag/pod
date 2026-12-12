@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// Only the immutable agent id is needed to reopen an archived decision.
+/// The agent's book remains authoritative for ownership, state and revision.
+const DECISION_OWNER: &str = "decision-owner";
+pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
+    DECISION_OWNER,
+    crate::kept::Key::Plain,
+    crate::kept::text,
+)];
+
 pub(super) async fn create_decision(
     State(app): State<App>,
     body: axum::body::Bytes,
@@ -33,6 +42,17 @@ pub(crate) async fn asked_of(
     let asked = ask_agent(member, Want::Request(Box::new(ask_of(data))))
         .await?
         .artifact;
+    if let Some(id) = asked["decision"]["decision_id"].as_str()
+        && asked["decision"]["status"] == "pending"
+    {
+        app.fleet
+            .keep_said(
+                DECISION_OWNER,
+                id.to_owned(),
+                Some(member.record.agent_id.as_bytes().to_vec()),
+            )
+            .await;
+    }
     push_request(app, &asked).await;
     Ok(asked)
 }
@@ -412,7 +432,21 @@ pub(crate) async fn decide(
         } => on_behalf_session.clone(),
         _ => None,
     };
-    let fleet = Fleet::holding(app, &decision_id);
+    let mut fleet = Fleet::holding(app, &decision_id);
+    if fleet.asker(&decision_id).is_none()
+        && let Some(id) = app.fleet.kept(DECISION_OWNER, decision_id.clone()).await?
+        && let Ok(owner) = std::str::from_utf8(&id)
+    {
+        // A delivered card no longer has a timer to load its agent on
+        // restart. Wake just its mailbox and reread the actual holder.
+        let directory = app.fleet.directory();
+        if let Some(member) = directory.by_id(owner)
+            && member.agent.books_if_loaded().is_none()
+        {
+            let _ = member.agent.queue().await?;
+        }
+        fleet = Fleet::holding(app, &decision_id);
+    }
     let Some(member) = fleet.asker(&decision_id) else {
         return Err(refused(StatusCode::CONFLICT, "decision not found"));
     };
@@ -464,9 +498,15 @@ pub(crate) async fn decide(
         let done = ask_agent(member, want).await?;
         return Ok(json!({ "artifact": done.artifact, "undone": done.changed }));
     }
+    let can_undo = matches!(&want, Want::Resolve { hold_ms, .. } if *hold_ms > 0);
     let done = ask_agent(member, want).await?;
     if done.changed {
         push_ended(app, member, &decision_id);
+        if !can_undo {
+            app.fleet
+                .keep_said(DECISION_OWNER, decision_id.clone(), None)
+                .await;
+        }
     }
     if action != "resolve" {
         // A card withdrawn or dismissed asks nothing any more: what the Host kept of it goes.
