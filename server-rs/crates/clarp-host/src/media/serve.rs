@@ -296,6 +296,11 @@ pub(super) async fn serve_media_meta(
                 stream_parts(meta, id, first, length)
             }
         }
+    } else if status == StatusCode::PARTIAL_CONTENT
+        && length <= super::seek::MAX_WINDOW
+        && is_streamed_av(&mime_type)
+    {
+        super::seek::body(hub, meta, id, first, length).await
     } else {
         stream_parts(meta, id, first, length)
     };
@@ -428,7 +433,7 @@ pub(super) fn stream_blob(req: StreamRequest) -> Body {
 
 /// Stream media bytes directly from disk (one open fd, sequential chunks) or `blobs`
 /// without contending on the single gallery writer thread.
-fn stream_parts(meta: CachedAssetMeta, id: String, first: u64, length: u64) -> Body {
+pub(super) fn stream_parts(meta: CachedAssetMeta, id: String, first: u64, length: u64) -> Body {
     stream_blob(StreamRequest {
         blobs: meta.blobs,
         blob: meta.blob,

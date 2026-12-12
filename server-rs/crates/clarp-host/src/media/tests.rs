@@ -18,6 +18,8 @@ use clarp_store_mem::MemBlobs;
 
 use super::*;
 
+mod window_checks;
+
 struct CountingBlobs {
     inner: Arc<dyn Blobs>,
     reads: Arc<AtomicUsize>,
