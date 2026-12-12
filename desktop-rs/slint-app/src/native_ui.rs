@@ -45,7 +45,6 @@ struct PendingSend {
 thread_local! {
     static PENDING:RefCell<Option<PendingSend>>=const{RefCell::new(None)};
     static STATES: RefCell<HashMap<Key, NativeState>> = RefCell::default();
-    static CAPACITY: RefCell<[usize; 2]> = const { RefCell::new([2, 1]) };
     static ACTIONS: RefCell<Option<(Key, u64, Vec<NativeDashboardAction>)>> = const { RefCell::new(None) };
     static TIMER: RefCell<Option<(Key, u64, slint::Timer)>> = const { RefCell::new(None) };
 }
@@ -160,12 +159,10 @@ fn block(b: DashBlockVm) -> DashBlockView {
 // Keep the same Slint repeaters alive on refresh so an editing text field
 // retains focus, selection and IME, and long tables retain their viewport.
 pub fn sync_bands(
-    artifact: bool,
     current: &ModelRc<DashBand>,
     blocks: Vec<DashBlockVm>,
     attach: impl FnOnce(ModelRc<DashBand>),
 ) {
-    let capacity = CAPACITY.with_borrow(|c| c[artifact as usize]);
     let mut bands = vec![];
     for b in blocks {
         if b.lanes.is_empty() {
@@ -175,14 +172,13 @@ pub fn sync_bands(
                 }]),
             });
         } else {
-            let mut lanes = b.lanes.into_iter();
-            while lanes.len() > 0 {
-                bands.push(DashBand {
-                    lanes: model(lanes.by_ref().take(capacity).map(|lane| DashColumn {
-                        blocks: model(lane.into_iter().map(block)),
-                    })),
-                });
-            }
+            // Keep the logical columns in one model. Slint wraps them at
+            // the viewport width of each mounted dashboard or canvas.
+            bands.push(DashBand {
+                lanes: model(b.lanes.into_iter().map(|lane| DashColumn {
+                    blocks: model(lane.into_iter().map(block)),
+                })),
+            });
         }
     }
     use model_sync::{reuse_nested_model_rc as reuse, reuse_nested_model_rc_with as nested};
@@ -417,15 +413,6 @@ pub fn wire(window: &AppWindow) {
             state.sort(id.to_string(), column as usize)
         })
     });
-    bridge.on_layout(|artifact, capacity| {
-        let updated = CAPACITY.with_borrow_mut(|c| {
-            let cap = capacity.max(1) as usize;
-            std::mem::replace(&mut c[artifact as usize], cap) != cap
-        });
-        if updated {
-            change(artifact, |_| {});
-        }
-    });
     bridge.on_select_row(|artifact, id, index| {
         let Some(window) = crate::window() else {
             return;
@@ -616,7 +603,7 @@ pub fn show(app: &App, window: &AppWindow) {
         }
     }
     ACTIONS.with_borrow_mut(|slot| *slot = Some((k.clone(), a.revision, actions)));
-    sync_bands(true, &bridge.get_bands(), blocks, |m| bridge.set_bands(m));
+    sync_bands(&bridge.get_bands(), blocks, |m| bridge.set_bands(m));
     timer(k, a.refresh_interval_sec);
 }
 

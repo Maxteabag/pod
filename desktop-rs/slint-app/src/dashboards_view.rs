@@ -265,7 +265,7 @@ pub fn show(app: &App, window: &AppWindow) {
     if vm.blocks.is_empty() {
         model_sync::clear_model_rc(&bridge.get_blocks(), |m| bridge.set_blocks(m));
     } else {
-        native_ui::sync_bands(false, &bridge.get_blocks(), vm.blocks, |m| bridge.set_blocks(m));
+        native_ui::sync_bands(&bridge.get_blocks(), vm.blocks, |m| bridge.set_blocks(m));
     }
     sync_auto_refresh(window, &vm.auto_refresh_id, vm.auto_refresh_sec);
 }

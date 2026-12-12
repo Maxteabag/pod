@@ -18,6 +18,7 @@ export component NativeCanvas inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: 6px;
+        alignment: start;
         NativeButton {
             text: @tr("Refresh");
             enabled: !NativeBridge.busy && !NativeBridge.loading;
@@ -46,7 +47,6 @@ export component NativeCanvas inherits VerticalLayout {
             enabled: !NativeBridge.busy;
             clicked => { NativeBridge.share(); }
         }
-        if root.width > 500px: Rectangle { horizontal-stretch: 1; }
     }
     if !NativeBridge.saving && NativeBridge.shareable != "": Text {
         text: @tr("Sharing {} includes template text and action arguments. Live data and commands stay here.", NativeBridge.shareable);
@@ -162,7 +162,11 @@ export component NativeCanvas inherits VerticalLayout {
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
-            NativeBody { bands: NativeBridge.bands; artifact: true; }
+            NativeBody {
+                bands: NativeBridge.bands;
+                artifact: true;
+                available-width: view.visible-width - 4px;
+            }
         }
     }
 }
