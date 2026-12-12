@@ -21,6 +21,7 @@ macro_rules! on_peer {
 }
 
 mod avatars;
+pub use avatars::PortraitFiles;
 mod peers;
 pub mod blocks;
 mod composer;
@@ -209,6 +210,7 @@ enum Message {
     Sse(SseSignal),
     Credential { base: String, token: String },
     SnapshotDue,
+    PortraitRetry(String),
     /// The back-off after a failed snapshot is over (its token).
     SnapshotRetryDue(u64),
     RoomsDue(u64),

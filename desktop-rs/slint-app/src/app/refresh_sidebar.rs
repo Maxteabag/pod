@@ -407,7 +407,7 @@ impl App {
         }
     }
 
-    fn portrait_for_session(&self, session: &str, logical: f32) -> slint::Image {
+    fn portrait_for_session(&self, session: &str, logical: f32, images: &mut avatar_view::Rows) -> slint::Image {
         if let Some(pair) = session.strip_prefix("pair:") {
             let sessions: Vec<String> = {
                 let engine = self.engine.borrow();
@@ -421,25 +421,27 @@ impl App {
                     .collect()
             };
             if let [first, second] = sessions.as_slice() {
-                return avatar_view::pair_portrait(self, first, second, logical);
+                return avatar_view::row_portrait(self, &[first, second], logical, images);
             }
             return slint::Image::default();
         }
-        avatar_view::portrait(self, session, logical)
+        avatar_view::row_portrait(self, &[session], logical, images)
     }
 
     /// Portraits for the chat list: an agent's own, a pair room's two
     /// agents' in one (from `pair:<agent>:<agent>`), at the explorer's size.
-    pub(super) fn with_portraits(&self, window: &AppWindow, mut rows: Vec<ChatRow>) -> Vec<ChatRow> {
+    pub(super) fn with_portraits(&self, window: &AppWindow, mut rows: Vec<ChatRow>, list: avatar_view::List) -> Vec<ChatRow> {
         let sizes = avatar_view::sizes(self);
         let logical = if window.get_explorer_compact() {
             sizes.compact
         } else {
             sizes.row
         };
+        let mut images = avatar_view::Rows::default();
         for row in &mut rows {
-            row.portrait = self.portrait_for_session(row.session.as_str(), logical);
+            row.portrait = self.portrait_for_session(row.session.as_str(), logical, &mut images);
         }
+        avatar_view::replace_rows(list, images);
         rows
     }
 
@@ -470,11 +472,9 @@ impl App {
 
     /// In-place portrait update when only `Change::Avatars` fired: skips
     /// rebuilding the roster tree and triage state when only images decoded.
-    pub(super) fn refresh_portraits(&self, window: &AppWindow, model: &VecModel<ChatRow>) {
+    pub(super) fn refresh_portraits(&self, window: &AppWindow, model: &VecModel<ChatRow>, list: avatar_view::List) {
         let count = model.row_count();
-        if count == 0 {
-            return;
-        }
+        let mut images = avatar_view::Rows::default();
         let sizes = avatar_view::sizes(self);
         let logical = if window.get_explorer_compact() {
             sizes.compact
@@ -485,12 +485,13 @@ impl App {
             let Some(mut row) = model.row_data(index) else {
                 continue;
             };
-            let next = self.portrait_for_session(row.session.as_str(), logical);
+            let next = self.portrait_for_session(row.session.as_str(), logical, &mut images);
             if row.portrait != next {
                 row.portrait = next;
                 model.set_row_data(index, row);
             }
         }
+        avatar_view::replace_rows(list, images);
     }
 
     /// `rows` in the order `model` shows them while the list is held (the
