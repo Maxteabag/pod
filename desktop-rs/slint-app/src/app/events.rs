@@ -33,8 +33,7 @@ impl App {
                     platform::audio::with(platform::audio::Audio::silence);
                 }
                 Change::Endpoint => {
-                    // The open video read from the Host that was.
-                    playback::close();
+                    playback::endpoint_changed();
                     let endpoint = self.engine.borrow().endpoint();
                     platform::audio::with(|audio| match &endpoint {
                         Some((url, token)) => audio.set_endpoint(Some(url.clone()), token),

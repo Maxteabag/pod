@@ -5,7 +5,7 @@
 //! software renderer draws each picture into memory, which the window shows
 //! as an image. mpv never sees the Host's address or credential: it reads
 //! `clarp-media://<n>`, a stream this module serves from the Host with the
-//! app's own client (`ApiClient::media_range`).
+//! app's own client (`ApiClient::media_range_at`).
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -34,7 +34,7 @@ pub(super) const ERROR_GENERIC: c_int = -20;
 
 /// The protocol mpv reads the Host's media through.
 const PROTOCOL: &str = "clarp-media";
-/// Aligned byte-range slab size (512 KiB, matching Host slab streaming).
+/// Aligned byte-range slab size (512 KiB).
 pub(super) const CHUNK: u64 = 512 << 10;
 /// Bounded RAM budget for cached media slabs across active and recent streams (16 MiB).
 pub(super) const SLAB_CACHE_MAX_BYTES: usize = 16 << 20;
@@ -235,11 +235,13 @@ pub enum Update {
 }
 
 
+mod cache;
+pub(crate) use cache::retire_media;
 mod stream;
 #[cfg(test)]
 mod tests;
 
-use stream::{Source, sources, stream_open};
+use stream::{Interrupt, Source, sources, stream_open};
 
 /// Raw pointers handed between threads; mpv's client and render APIs are
 /// thread-safe within the rules this module keeps (one waiter for events,
@@ -275,9 +277,10 @@ unsafe extern "C" fn render_wanted(data: *mut c_void) {
 pub struct Player {
     mpv: Ptr,
     stopping: Arc<AtomicBool>,
-    /// Held while the handle may still be used from here after `stopping`
-    /// is set; the event thread takes it before destroying mpv.
-    alive: Arc<Mutex<()>>,
+    closing: Arc<Interrupt>,
+    /// Guards calls on the handle and owns the renderer until teardown.
+    /// The opener can still join it if the event thread cannot start.
+    alive: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
     wake: Arc<Wake>,
     width: Arc<AtomicU32>,
     height: Arc<AtomicU32>,
@@ -300,8 +303,9 @@ impl Player {
         let lib = lib()?;
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let source = NEXT.fetch_add(1, Ordering::SeqCst);
-        let cache_scope = format!("{base_url}\0{path}");
-        sources().lock().expect("sources").insert(source, Source { api, cache_scope, path: path.to_owned(), runtime });
+        let closing = Arc::new(Interrupt::default());
+        let media = Arc::new(Source::new(api, runtime, base_url, path, closing.clone(), autoplay));
+        sources().lock().expect("sources").insert(source, media.clone());
         // SAFETY: mpv_create has no preconditions; null means out of memory.
         let mpv = unsafe { (lib.create)() };
         if mpv.is_null() {
@@ -351,10 +355,13 @@ impl Player {
         } else if std::env::var("CLARP_AUDIO_OUTPUT").is_ok_and(|o| o == "null") {
             set("ao", "null");
         }
-        let fail = |what: &str, code: c_int| {
+        let destroy = || {
             // SAFETY: the handle is ours and used by nothing else yet.
             unsafe { (lib.terminate_destroy)(mpv) };
             sources().lock().expect("sources").remove(&source);
+        };
+        let fail = |what: &str, code: c_int| {
+            destroy();
             format!("{what}: {}", error_text(lib, code))
         };
         // SAFETY: the handle is configured and not yet initialized.
@@ -365,7 +372,8 @@ impl Player {
         }
         let protocol = CString::new(PROTOCOL).expect("protocol");
         // SAFETY: an initialized handle; stream_open has the required signature.
-        let code = unsafe { (lib.stream_cb_add_ro)(mpv, protocol.as_ptr(), std::ptr::null_mut(), stream_open) };
+        let registration = std::ptr::without_provenance_mut(source as usize);
+        let code = unsafe { (lib.stream_cb_add_ro)(mpv, protocol.as_ptr(), registration, stream_open) };
         if code < 0 {
             // i18n: video player error: the player did not start
             return Err(fail(&clarp_core::tr!("Couldn't start the video player"), code));
@@ -390,6 +398,7 @@ impl Player {
         let player = Self {
             mpv: Ptr(mpv),
             stopping: Arc::default(),
+            closing: closing.clone(),
             alive: Arc::default(),
             wake: Arc::default(),
             width: Arc::new(AtomicU32::new(640)),
@@ -407,32 +416,28 @@ impl Player {
         let renderer = match renderer {
             Ok(thread) => thread,
             Err(error) => {
+                // Player::drop must not send "stop" to the handle fail frees.
+                player.stopping.store(true, Ordering::SeqCst);
                 // SAFETY: nothing else uses the context or handle yet.
                 unsafe { (lib.render_free)(render) };
                 // i18n: video player error: the video drawing did not start; {} is the technical reason
                 return Err(fail(&clarp_core::tr!("Couldn't start the video renderer ({})", error), ERROR_GENERIC));
             }
         };
+        *player.alive.lock().expect("player") = Some(renderer);
         {
             let (stopping, alive, wake, mpv) = (player.stopping.clone(), player.alive.clone(), player.wake.clone(), player.mpv);
             let spawned = std::thread::Builder::new().name("clarp-video-events".into()).spawn(move || {
-                event_loop(lib, mpv, &stopping, &*deliver);
-                // From here the window's calls leave mpv alone (they check
-                // `stopping` holding `alive`), also when mpv ended by itself.
-                {
-                    let _alive = alive.lock();
-                    stopping.store(true, Ordering::SeqCst);
-                }
-                // Tear down: the renderer first (it frees the context), then mpv.
-                wake.ring();
-                let _ = renderer.join();
+                event_loop(lib, mpv, &stopping, &media, &*deliver);
+                closing.stop();
+                stop_renderer(&stopping, &alive, &wake);
                 // SAFETY: no thread uses the handle any more.
                 unsafe { (lib.terminate_destroy)(mpv.0) };
                 sources().lock().expect("sources").remove(&source);
             });
             if spawned.is_err() {
-                player.stopping.store(true, Ordering::SeqCst);
-                player.wake.ring();
+                stop_renderer(&player.stopping, &player.alive, &player.wake);
+                destroy();
                 // i18n: video player error: the player did not start
                 return Err(clarp_core::tr!("Couldn't start the video player"));
             }
@@ -520,8 +525,23 @@ impl Player {
     }
 }
 
+/// Fence all window calls under the handle lock. Join outside that
+/// lock so a normal close never waits for the render context to free.
+fn stop_renderer(stopping: &AtomicBool, alive: &Mutex<Option<std::thread::JoinHandle<()>>>, wake: &Wake) {
+    let renderer = {
+        let mut guard = alive.lock().expect("player");
+        stopping.store(true, Ordering::SeqCst);
+        guard.take()
+    };
+    wake.ring();
+    if let Some(renderer) = renderer {
+        let _ = renderer.join();
+    }
+}
+
 impl Drop for Player {
     fn drop(&mut self) {
+        self.closing.stop();
         // The sound stops now, whatever teardown takes; nothing here waits
         // for mpv (the event thread tears it down).
         let stop = CString::new("stop").expect("stop");
@@ -600,7 +620,7 @@ fn render_loop(lib: &'static Lib, render: Ptr, wake: &Wake, stopping: &AtomicBoo
     unsafe { (lib.render_free)(render.0) };
 }
 
-fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, deliver: &(dyn Fn(Update) + Send + Sync)) {
+fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, media: &Source, deliver: &(dyn Fn(Update) + Send + Sync)) {
     let mut state = State { paused: true, volume: 100.0, speed: 1.0, ..State::default() };
     let mut sent = state.clone();
     let mut last_sent = Instant::now() - Duration::from_secs(1);
@@ -618,8 +638,7 @@ fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, deliver: &(dyn
                 let end = unsafe { &*event.data.cast::<RawEndFile>() };
                 if end.reason == END_FILE_ERROR {
                     eprintln!("clarp-slint video: playback failed: {}", error_text(lib, end.error));
-                    // i18n: video player error: the video could not be played
-                    state.failed = Some(clarp_core::tr!("Couldn't play this video"));
+                    media.fail();
                 }
             }
             EVENT_PROPERTY_CHANGE if !event.data.is_null() => {
@@ -641,8 +660,21 @@ fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, deliver: &(dyn
                     9 => state.speed = double().unwrap_or(state.speed),
                     _ => {}
                 }
+                if matches!(event.reply_userdata, 1 | 8) {
+                    media.set_playing(!state.paused && !state.seeking);
+                }
             }
             _ => {}
+        }
+        // A demuxer can turn a failed read into EOF. Do not signal a
+        // successful finish (which would also clear the resume position).
+        if media.failed() {
+            state.ended = false;
+            state.buffering = false;
+            // i18n: video player error: the video could not be played
+            state.failed = Some(clarp_core::tr!("Couldn't play this video"));
+            deliver(Update::State(state));
+            break;
         }
         // Position alone goes out ten times a second; anything else at once.
         let only_moved = State { position: sent.position, ..state.clone() } == sent;

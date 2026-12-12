@@ -3,12 +3,14 @@
 //! as `get_bytes`, so an in-app player streams without ever holding the URL
 //! or the token itself.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use reqwest::StatusCode;
-use reqwest::header::{CONTENT_RANGE, RANGE};
+use reqwest::header::{CONTENT_RANGE, RANGE, TRANSFER_ENCODING};
+use reqwest::{StatusCode, Version};
 
-use super::{ApiClient, auth_headers_with_value, http_status_text, same_origin};
+use super::{ApiClient, auth_headers_with_value, http_status_text, resolve, same_origin};
 
 /// How long one part may take, start to last byte: a read never hangs.
 const PART_TIMEOUT: Duration = Duration::from_secs(30);
@@ -29,19 +31,47 @@ pub struct MediaRange {
 }
 
 impl ApiClient {
+    /// Retire a dedicated playback client, including in-flight and prefetched reads.
+    pub fn retire_media(&self) {
+        let mut endpoint = self.endpoint.write().expect("endpoint lock");
+        endpoint.base = None;
+        endpoint.auth_header = None;
+        self.generation.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Changes on every re-pair, even at the same address. A stream may
+    /// only fetch parts for the endpoint it was opened against.
+    pub fn media_generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
+    }
+
+    /// Identity shared by clones of this client. A cache can compare weak
+    /// pointers without keeping the client or its credentials alive.
+    pub fn media_owner(&self) -> Weak<dyn Send + Sync> {
+        Arc::<AtomicU64>::downgrade(&self.generation)
+    }
+
     /// Bytes `start..start + len` of the Host's media at `path` (fewer at its
-    /// end, none past it), `len` at most `MAX_PART`. The body is read in
-    /// chunks and never past what was asked, whatever the Host says it sends:
-    /// a part longer than asked, or one that begins elsewhere, is refused. A
+    /// end, none past it), `len` at most `MAX_PART`. Only the requested
+    /// window is kept, whatever the Host sends. A part advertising a
+    /// longer span or beginning elsewhere is refused. A
     /// Host that ignores the range (200) is read past up to the part, within
     /// `MAX_SKIP`.
     pub async fn media_range(&self, path: &str, start: u64, len: u64) -> Result<MediaRange, String> {
+        self.media_range_at(self.media_generation(), path, start, len).await
+    }
+
+    /// Also fences pending reads and prefetches across an endpoint change.
+    pub async fn media_range_at(&self, generation: u64, path: &str, start: u64, len: u64) -> Result<MediaRange, String> {
         let len = len.clamp(1, MAX_PART);
         let (base, auth) = self.snapshot();
-        let url = self.resolve(path).filter(|url| base.as_ref().is_some_and(|b| same_origin(url, b)));
+        if self.media_generation() != generation {
+            return Err("Media endpoint changed".into());
+        }
+        let url = base.as_ref().and_then(|b| resolve(b, path).filter(|url| same_origin(url, b)));
         let Some(url) = url else { return Err("Refusing cross-origin authenticated media".into()) };
-        let last = start.saturating_add(len) - 1;
-        let mut response = self
+        let last = start.saturating_add(len - 1);
+        let response = self
             .media
             .get(url)
             .headers(auth_headers_with_value(auth.as_ref(), "video/*,audio/*,*/*"))
@@ -50,68 +80,115 @@ impl ApiClient {
             .send()
             .await
             .map_err(|error| error.without_url().to_string())?;
-        let status = response.status();
-        let content_range = response.headers().get(CONTENT_RANGE).and_then(|v| v.to_str().ok()).map(str::to_owned);
-        if status == StatusCode::RANGE_NOT_SATISFIABLE {
-            return Ok(MediaRange { start, bytes: Vec::new(), total: content_range.as_deref().and_then(total_of) });
+        let part = read_part(response, start, last).await?;
+        if self.media_generation() != generation {
+            return Err("Media endpoint changed".into());
         }
-        if !status.is_success() {
-            return Err(http_status_text(status));
+        Ok(part)
+    }
+}
+
+async fn read_part(mut response: reqwest::Response, start: u64, last: u64) -> Result<MediaRange, String> {
+    let status = response.status();
+    let fields = response.headers().get_all(CONTENT_RANGE);
+    let mut ranges = fields.iter();
+    let range = ranges.next();
+    if ranges.next().is_some() {
+        return Err("The Host sent conflicting Content-Range headers".into());
+    }
+    let text = range.and_then(|v| v.to_str().ok());
+    if status == StatusCode::RANGE_NOT_SATISFIABLE {
+        let total = text.and_then(unsatisfied_total).filter(|&n| n <= start)
+            .ok_or("The Host did not confirm the end of the media")?;
+        return Ok(MediaRange { start, bytes: Vec::new(), total: Some(total) });
+    }
+    let (skip, want, total) = if status == StatusCode::PARTIAL_CONTENT {
+        let (first, end, total) = text.and_then(span_of).ok_or("The Host's part has no usable Content-Range")?;
+        // An aligned part can be short only at a confirmed EOF. Otherwise
+        // the next read of the same part would mistake a gap for EOF.
+        let expected = total.map_or(last, |t| last.min(t.saturating_sub(1)));
+        if first != start || end < first || end != expected || total == Some(0) {
+            return Err(format!("The Host sent another part than asked (bytes {first}-{end} for {start}-{last})"));
         }
-        if status == StatusCode::PARTIAL_CONTENT {
-            let (first, end, total) = content_range.as_deref().and_then(span_of).ok_or("The Host's part has no usable Content-Range")?;
-            if first != start || end < first || end > last || total.is_some_and(|t| end >= t) {
-                return Err(format!("The Host sent another part than asked (bytes {first}-{end} for {start}-{last})"));
-            }
-            let want = end - first + 1;
-            let bytes = read_body(&mut response, 0, want).await?;
-            if (bytes.len() as u64) != want {
-                return Err("The Host's part ended early".into());
-            }
-            return Ok(MediaRange { start, bytes, total });
+        let want = end - first + 1;
+        if response.content_length().is_some_and(|n| n != want) {
+            return Err("The Host's part length disagrees with Content-Range".into());
         }
+        (0, want, total)
+    } else if status == StatusCode::OK && range.is_none() {
         // The whole file, from its start: read past what comes before the part.
         if start > MAX_SKIP {
             return Err("The Host doesn't send parts of its media".into());
         }
+        let len = last - start + 1;
         let total = response.content_length();
-        let bytes = read_body(&mut response, start, len).await?;
-        Ok(MediaRange { start, bytes, total })
+        (start, total.map_or(len, |t| len.min(t.saturating_sub(start))), total)
+    } else {
+        return Err(http_status_text(status));
+    };
+    // A chunked or multiplexed part can deliver the advertised bytes and
+    // then fail instead of ending cleanly. Check its terminator too.
+    let framed = status == StatusCode::PARTIAL_CONTENT
+        && (response.headers().contains_key(TRANSFER_ENCODING)
+            || matches!(response.version(), Version::HTTP_2 | Version::HTTP_3));
+    let mut bytes = read_body(&mut response, skip, want, framed).await?;
+    if bytes.len() as u64 != want {
+        if status == StatusCode::PARTIAL_CONTENT || total.is_some() {
+            return Err("The Host's part ended early".into());
+        }
+        // A lengthless whole response may be a tiny file. Release the
+        // unused reservation before a replay can retain it in the LRU.
+        bytes.shrink_to_fit();
     }
+    Ok(MediaRange { start, bytes, total })
 }
 
-/// Reads the body in chunks: drops the first `skip` bytes, keeps at most
-/// `keep` after them and stops reading there, so a Host can never make
-/// this hold more than `keep` (nor read more than `skip + keep`).
-async fn read_body(response: &mut reqwest::Response, skip: u64, keep: u64) -> Result<Vec<u8>, String> {
+/// Drop the prefix, keep at most `keep` bytes and never drain a whole
+/// file to reach EOF. For a framed part reject the first excess byte.
+async fn read_body(response: &mut reqwest::Response, skip: u64, keep: u64, framed: bool) -> Result<Vec<u8>, String> {
     let mut kept = Vec::with_capacity(keep.min(MAX_PART) as usize);
     let mut seen: u64 = 0;
-    while (kept.len() as u64) < keep {
+    while framed || (kept.len() as u64) < keep {
         let Some(chunk) = response.chunk().await.map_err(|error| error.without_url().to_string())? else { break };
         let from = skip.saturating_sub(seen).min(chunk.len() as u64) as usize;
         seen += chunk.len() as u64;
         let room = (keep - kept.len() as u64) as usize;
         let take = &chunk[from..];
+        if framed && take.len() > room {
+            return Err("The Host's part exceeded its Content-Range".into());
+        }
         kept.extend_from_slice(&take[..take.len().min(room)]);
     }
     Ok(kept)
 }
 
-/// `bytes 0-99/1234` -> 1234; `bytes */1234` -> 1234.
-fn total_of(range: &str) -> Option<u64> {
-    range.rsplit_once('/').and_then(|(_, total)| total.trim().parse().ok())
+fn byte_spec(range: &str) -> Option<&str> {
+    let (unit, spec) = range.trim().split_once(' ')?;
+    unit.eq_ignore_ascii_case("bytes").then_some(spec.trim())
+}
+
+fn decimal(s: &str) -> Option<u64> {
+    let s = s.trim();
+    if !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok()
+}
+
+fn unsatisfied_total(range: &str) -> Option<u64> {
+    decimal(byte_spec(range)?.strip_prefix("*/")?)
 }
 
 /// `bytes 100-199/1234` -> (100, 199, Some(1234)); `/*` -> no total.
 fn span_of(range: &str) -> Option<(u64, u64, Option<u64>)> {
-    let spec = range.trim().strip_prefix("bytes")?.trim();
+    let spec = byte_spec(range)?;
     let (span, total) = spec.split_once('/')?;
     let (first, end) = span.split_once('-')?;
     let total = match total.trim() {
         "*" => None,
-        digits => Some(digits.parse().ok()?),
+        digits => Some(decimal(digits)?),
     };
-    Some((first.trim().parse().ok()?, end.trim().parse().ok()?, total))
+    Some((decimal(first)?, decimal(end)?, total))
 }
 
 #[cfg(test)]
@@ -206,9 +283,12 @@ mod tests {
 
     #[test]
     fn content_range_is_read() {
-        assert_eq!(total_of("bytes 0-99/1234"), Some(1234));
-        assert_eq!(total_of("bytes */1234"), Some(1234));
-        assert_eq!(total_of("bytes 0-99/*"), None);
+        assert_eq!(unsatisfied_total("bytes 0-99/1234"), None);
+        assert_eq!(unsatisfied_total("bytes */1234"), Some(1234));
+        assert_eq!(unsatisfied_total("bytes 0-99/*"), None);
+        assert_eq!(unsatisfied_total("garbage/1234"), None);
+        assert_eq!(span_of("bytes+100-199/1234"), None);
+        assert_eq!(span_of("bytes +100-199/1234"), None);
         assert_eq!(span_of("bytes 100-199/1234"), Some((100, 199, Some(1234))));
         assert_eq!(span_of("bytes 100-199/*"), Some((100, 199, None)));
         assert_eq!(span_of("bytes */1234"), None);
@@ -253,5 +333,59 @@ mod tests {
         let _ = client(port).media_range("/media/a", 0, u64::MAX).await.expect("part");
         let head = seen.lock().unwrap()[0].to_ascii_lowercase();
         assert!(head.contains(&format!("range: bytes=0-{}", MAX_PART - 1)), "{head}");
+    }
+
+    #[tokio::test]
+    async fn an_incomplete_part_cannot_claim_the_end_of_a_file() {
+        let (port, _) = host(|head, _| {
+            let reply = match head.split_whitespace().nth(1).unwrap() {
+                "/short" => "206 Partial Content\r\ncontent-range: bytes 0-1/10\r\ncontent-length: 2\r\n\r\n01",
+                "/unconfirmed" => "206 Partial Content\r\ncontent-range: bytes 0-1/*\r\ncontent-length: 2\r\n\r\n01",
+                "/truncated" => "206 Partial Content\r\ncontent-range: bytes 0-3/8\r\ncontent-length: 4\r\n\r\n01",
+                "/length" => "206 Partial Content\r\ncontent-range: bytes 0-3/8\r\ncontent-length: 5\r\n\r\n01234",
+                "/early" => "416 Range Not Satisfiable\r\ncontent-range: bytes */8\r\ncontent-length: 0\r\n\r\n",
+                "/missing" => "416 Range Not Satisfiable\r\ncontent-length: 0\r\n\r\n",
+                "/empty" => "204 No Content\r\n\r\n",
+                _ => unreachable!(),
+            };
+            format!("HTTP/1.1 {reply}")
+        }).await;
+        let api = client(port);
+        for path in ["/short", "/unconfirmed", "/truncated", "/length", "/early", "/missing", "/empty"] {
+            assert!(api.media_range(path, 0, 4).await.is_err(), "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn queued_parts_cannot_use_a_different_pairing() {
+        let (port, log) = host(ranged).await;
+        let api = client(port);
+        let old = api.media_generation();
+        let owner = api.media_owner();
+        assert!(owner.ptr_eq(&api.clone().media_owner()));
+        assert!(!owner.ptr_eq(&client(port).media_owner()));
+        api.set_endpoint(url::Url::parse(&format!("http://127.0.0.1:{port}")).unwrap(), "paired-again");
+        assert!(api.media_range_at(old, "/media/a", 0, 4).await.is_err());
+        assert!(log.lock().unwrap().is_empty());
+        assert_eq!(api.media_range("/media/a", 0, 4).await.unwrap().bytes, b"0123");
+        drop(api);
+        assert!(owner.upgrade().is_none());
+    }
+
+    #[tokio::test]
+    async fn chunked_parts_must_finish_cleanly() {
+        let (port, _) = host(|head, _| {
+            let end = match head.split_whitespace().nth(1).unwrap() {
+                "/ok" => "0\r\n\r\n",
+                "/extra" => "1\r\nX\r\n0\r\n\r\n",
+                "/broken" => "",
+                _ => unreachable!(),
+            };
+            format!("HTTP/1.1 206 Partial Content\r\ncontent-range: bytes 0-3/4\r\ntransfer-encoding: chunked\r\n\r\n4\r\n0123\r\n{end}")
+        }).await;
+        let api = client(port);
+        assert_eq!(api.media_range("/ok", 0, 4).await.unwrap().bytes, b"0123");
+        assert!(api.media_range("/broken", 0, 4).await.is_err());
+        assert!(api.media_range("/extra", 0, 4).await.is_err());
     }
 }
