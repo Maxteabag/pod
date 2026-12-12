@@ -140,7 +140,7 @@ impl App {
     pub(super) fn chat_rows(&self, engine: &Engine, window: &AppWindow) -> Vec<ChatRow> {
         use clarp_core::sidebar::{FilterInput, TreeInput};
         let mut laps = perf::Laps::new();
-        let rows = engine.roster().sidebar_rows();
+        let mut rows = engine.roster().sidebar_rows();
         laps.lap("roster rows");
         let trees: Vec<TreeInput> = rows.iter().map(TreeInput::from).collect();
         let mut sidebar = self.sidebar.borrow_mut();
@@ -156,6 +156,15 @@ impl App {
         let scope = window.get_scope().to_string();
         let pending = triage::pending(engine);
         let snoozes = triage::active_snoozes(engine, &rows);
+        // The local filter changes only this list and its accessibility
+        // descriptions. Acknowledging a reply still requires displaying it.
+        if !snoozes.is_empty() {
+            for row in &mut rows {
+                if row.unread && snoozes.contains_key(&row.session) {
+                    row.unread = false;
+                }
+            }
+        }
         let mut by_agent_id: std::collections::HashMap<&str, &clarp_core::roster::AgentRow> =
             std::collections::HashMap::with_capacity(rows.len());
         for row in &rows {

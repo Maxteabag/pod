@@ -7,7 +7,7 @@ use super::{
 use crate::headless;
 use i_slint_backend_testing::{AccessibleRole, ElementQuery};
 use serde_json::json;
-use slint::{ComponentHandle, platform::Key};
+use slint::{ComponentHandle, Model, platform::Key};
 use std::time::Duration;
 
 fn send(path: &str, body: serde_json::Value) {
@@ -36,14 +36,57 @@ fn upsert(text: &str) {
 }
 
 fn row_description(window: &crate::AppWindow) -> Option<String> {
+    description_for(window, "Rachel")
+}
+
+fn description_for(window: &crate::AppWindow, name: &'static str) -> Option<String> {
     ElementQuery::from_root(window)
-        .match_predicate(|e| {
+        .match_predicate(move |e| {
             e.size().width > 0.0
                 && e.accessible_role() == Some(AccessibleRole::ListItem)
-                && e.accessible_label().is_some_and(|s| s.contains("Rachel"))
+                && e.accessible_label().is_some_and(|s| s.contains(name))
         })
         .find_first()
         .map(|e| e.accessible_description().unwrap_or_default().to_string())
+}
+
+fn same_preview(position: i32) {
+    send(
+        "/__control/event",
+        json!({
+            "type":"chat-unread","event":"reply","session":"mike","agent_id":"a2",
+            "source_message_id":format!("reply-{position}"),"unread":true,"badge":true,
+            "alert":false,"preview":"Done","chat_cursor":{"latest":position,"read_through":0}
+        }),
+    );
+}
+
+fn check_local_filter(app: &crate::App, window: &crate::AppWindow, visible: bool) {
+    let engine = app.engine.borrow();
+    let row = window.get_chats().iter().find(|r| r.session == "mike");
+    check(
+        row.is_some_and(|r| r.unread == visible && r.snoozed.is_empty() == visible),
+        "the row and the local snooze agree",
+    );
+    check(
+        description_for(window, "Mike").is_some_and(|s| s.is_empty() != visible),
+        "the screen reader and the dot agree",
+    );
+    check(
+        crate::switcher::agents(&engine, "Mike")
+            .iter()
+            .any(|item| item.target == "mike" && item.detail.contains("未读") == visible),
+        "the switcher reflects the same localized unread state",
+    );
+    check(
+        engine
+            .roster()
+            .find("mike")
+            .is_some_and(|agent| agent.unread)
+            && posts("/chat-read").is_empty()
+            && posts("/agent-snooze").is_empty(),
+        "the device filter does not consume a reply or change the Host snooze",
+    );
 }
 
 fn check_controls(window: &crate::AppWindow, tag: &str, labels: [&str; 7]) {
@@ -336,6 +379,82 @@ pub(super) fn unread_check(out: String) {
     ] {
         stages.push(translated(&out, tag, label, one, many, controls));
     }
+    stages.push((
+        "device filter",
+        Box::new(|app, _, _| {
+            crate::triage::set(app, "mike", "hour");
+            same_preview(1);
+            true
+        }),
+    ));
+    stages.push((
+        "hidden unread",
+        Box::new(|app, window, _| {
+            if app.engine.borrow().latest_chat_position("mike") != Some(1) {
+                return false;
+            }
+            check_local_filter(app, window, false);
+            crate::triage::set(app, "mike", "message");
+            same_preview(2);
+            true
+        }),
+    ));
+    stages.push((
+        "repeated preview",
+        Box::new(|app, window, _| {
+            if app.engine.borrow().latest_chat_position("mike") != Some(2)
+                || window.get_triage_snoozed() != 0
+            {
+                return false;
+            }
+            check_local_filter(app, window, true);
+            crate::triage::set(app, "mike", "hour");
+            send(
+                "/__control/agent",
+                json!({"session":"mike","set":{
+                    "agent_id":"other","chat_cursor":{"latest":1,"read_through":0}
+                }}),
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "snooze handoff",
+        Box::new(|app, window, _| {
+            if app.engine.borrow().latest_chat_position("mike") != Some(1) {
+                return false;
+            }
+            check_local_filter(app, window, true);
+            send(
+                "/__control/event",
+                json!({
+                    "type":"chat-read","agent_id":"other","session":"mike",
+                    "chat_cursor":{"latest":1,"read_through":1}
+                }),
+            );
+            true
+        }),
+    ));
+    stages.push((
+        "other chat read",
+        Box::new(|app, window, _| {
+            if app
+                .engine
+                .borrow()
+                .roster()
+                .find("mike")
+                .is_none_or(|a| a.unread)
+                || description_for(window, "Mike").as_deref() != Some("")
+            {
+                return false;
+            }
+            check(
+                unread() && !report().reading_the_end(),
+                "only Rachel remains unread above the end",
+            );
+            true
+        }),
+    ));
     stages.push((
         "end key",
         Box::new(|_, _, _| {

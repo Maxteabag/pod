@@ -29,7 +29,7 @@ fn stored(engine: &Engine) -> Map<String, Value> {
 
 pub fn snooze_for_message(engine: &Engine, session: &str, last_message: &str) -> Option<Snooze> {
     let map = engine.settings().get(SETTING)?.as_object()?;
-    snooze_entry(map, session, last_message, now_ms())
+    local_snooze(engine, map, session, last_message, now_ms())
 }
 
 pub fn active_snoozes(engine: &Engine, rows: &[AgentRow]) -> HashMap<String, String> {
@@ -44,7 +44,7 @@ pub fn active_snoozes(engine: &Engine, rows: &[AgentRow]) -> HashMap<String, Str
     let now = now_ms();
     rows.iter()
         .filter_map(|row| {
-            snooze_entry(map, &row.session, &row.last_message, now)
+            local_snooze(engine, map, &row.session, &row.last_message, now)
                 .map(|s| (row.session.clone(), label(&s)))
         })
         .collect()
@@ -112,18 +112,25 @@ pub fn set(app: &App, session: &str, how: &str) {
     }
     {
         let mut engine = app.engine.borrow_mut();
-        let message = engine
-            .roster()
-            .find(session)
-            .map(|a| a.last_message.clone())
-            .unwrap_or_default();
+        let Some(agent) = engine.roster().find(session) else {
+            return;
+        };
         let mut map = stored(&engine);
         if how == "wake" {
-            map.remove(session);
+            if map
+                .get(session)
+                .is_some_and(|value| same_chat(&engine, session, value))
+            {
+                map.remove(session);
+            }
         } else {
             map.insert(
                 session.to_owned(),
-                json!({"until": until_for(how), "message": message}),
+                json!({
+                    "until": until_for(how), "message": agent.last_message,
+                    "host": host_for(&engine, session), "agent_id": agent.agent_id,
+                    "latest": engine.latest_chat_position(session)
+                }),
             );
         }
         engine.settings_mut().set(SETTING, Value::Object(map));
@@ -163,18 +170,13 @@ pub fn tick(app: &App) {
         let now = now_ms();
         map.iter()
             .filter(|(session, entry)| {
-                let snooze = Snooze {
-                    until: entry.get("until").and_then(Value::as_i64).unwrap_or(0),
-                    message: entry
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned(),
-                };
-                match roster.find(session) {
-                    Some(agent) => !holds(&snooze, &agent.last_message, now),
-                    None => snooze.until > 0 && now >= snooze.until,
-                }
+                let until = entry.get("until").and_then(Value::as_i64).unwrap_or(0);
+                (until > 0 && now >= until)
+                    || (until == 0
+                        && same_chat(&engine, session, entry)
+                        && roster.find(session).is_some_and(|agent| {
+                            local_snooze(&engine, map, session, &agent.last_message, now).is_none()
+                        }))
             })
             .map(|(session, _)| session.clone())
             .collect::<Vec<_>>()
