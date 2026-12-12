@@ -70,7 +70,17 @@ impl Parameter {
 }
 
 impl Definition {
-    pub fn parse(raw: Value) -> Result<Self, String> {
+    pub fn parse(mut raw: Value) -> Result<Self, String> {
+        // A single desktop-only layout needs no second copy for mobile.
+        if raw["desktop_only"] == true
+            && raw.get("spec").is_none()
+            && let Some(fields) = raw.as_object_mut()
+            && let Some(layout) = fields
+                .remove("desktop_layout")
+                .or_else(|| fields.remove("desktop"))
+        {
+            fields.insert("spec".to_owned(), layout);
+        }
         let def: Self = serde_json::from_value(raw)
             .map_err(|e| format!("invalid native UI definition: {e}"))?;
         def.validate()?;

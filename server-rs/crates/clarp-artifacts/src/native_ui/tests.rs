@@ -82,3 +82,23 @@ fn reject_bad_templates_links_and_over_expansion() {
     d.insert("team".into(), json!("x".repeat(20_000)));
     assert!(def.instance(d, 1).is_err());
 }
+
+#[test]
+fn native_ui_desktop_only_needs_just_one_layout_and_ignores_hidden_controls() {
+    let def=Definition::parse(json!({"desktop_only":true,"desktop":{"blocks":[
+        {"title":"Implicit dashboard card","body":"A note"},
+        {"type":"card","body":"Another note","blocks":[{"type":"buttons","items":[{"label":"Hidden","action":{"id":"run"}}]}]}
+    ]}})).unwrap();
+    let payload = def.instance(Fields::new(), 1).unwrap();
+    assert_eq!(payload["desktop_only"], true);
+    assert_eq!(payload["spec"]["blocks"][0]["body"], "A note");
+    assert!(!offers_action(&payload, "run", &json!({})));
+}
+
+#[test]
+fn native_ui_bad_bound_header_does_not_poison_a_mobile_decoder() {
+    let def = Definition::parse(json!({"spec":{"header":{"title":"{{caption}}"}}})).unwrap();
+    let mut fields = Fields::new();
+    fields.insert("caption".into(), json!(42));
+    assert!(def.instance(fields, 1).is_err());
+}
