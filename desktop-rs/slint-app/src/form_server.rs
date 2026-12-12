@@ -195,7 +195,7 @@ fn handle(stream: TcpStream, port: u16) {
                 if !form.active() { return expired(&stream); }
                 respond_with(&stream, 200, mime, "", [&before, &form.html, &after]);
             } else {
-                let extra = format!("Content-Security-Policy: {REPORT_POLICY}\\r\\n");
+                let extra = format!("Content-Security-Policy: {REPORT_POLICY}\r\n");
                 respond_with(&stream, 200, mime, &extra, [report_prefix(), &form.html, ""]);
             }
         }

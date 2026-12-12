@@ -2393,8 +2393,10 @@ fn third_party() -> Vec<Value> {
 /// bridge, links that leave it open in a new tab.
 fn check_report_page(page: &str) {
     let head = page.split("\r\n\r\n").next().unwrap_or_default().to_ascii_lowercase();
-    check(head.contains(&format!("content-security-policy: {}", crate::form_server::REPORT_POLICY.to_ascii_lowercase())),
-        "the report's policy comes as a header, out of its HTML's reach");
+    let policy = format!("content-security-policy: {}", crate::form_server::REPORT_POLICY.to_ascii_lowercase());
+    check(head.split("\r\n").any(|line| line == policy)
+        && head.split("\r\n").any(|line| line == "connection: close"),
+        "the report policy and connection close occupy separate complete header lines");
     check(page.contains(crate::form_server::REPORT_POLICY) && !page.contains("clarpForm") && page.contains("a.target = '_blank'"),
         "a bridge-free page whose links away open in a new tab");
 }
