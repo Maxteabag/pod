@@ -79,8 +79,9 @@ struct FeedState {
 
 #[derive(Default)]
 pub(crate) struct Updates {
-    /// Fences queued replies that reached the UI before a Host change.
+    /// Fences queued replies even when the same endpoint is reinstalled.
     host_epoch: u64,
+    changed_host: bool,
     attention_items: Vec<Value>,
     background_jobs: Vec<Value>,
     artifacts: Vec<Value>,
@@ -91,9 +92,9 @@ pub(crate) struct Updates {
     intervals: Intervals,
     /// The Host refused `representation=flat-v1` (400): ask in full.
     plain_artifacts: bool,
-    /// Artifact ids being read one by one, and those that changed again
-    /// meanwhile (read once more).
-    items_pending: HashSet<String>,
+    next_item: u64,
+    /// Artifact id to request number, and ids changed again meanwhile.
+    items_pending: std::collections::HashMap<String, u64>,
     items_owed: HashSet<String>,
     /// Items read while the whole list was in flight: the list may predate
     /// them, so they are applied again on top of it.
@@ -198,17 +199,31 @@ impl Updates {
     }
 
     pub(crate) fn initial_host(&self) -> bool {
-        self.host_epoch == 0
+        !self.changed_host
     }
 
     pub(crate) fn clear_host_rows(&mut self) {
         *self = Self {
             host_epoch: self.host_epoch + 1,
+            changed_host: true,
             data_version: self.data_version + 1,
             process_revision: self.process_revision + 1,
             intervals: self.intervals,
             ..Default::default()
         };
+    }
+
+    /// A replaced endpoint drops its outstanding reads. Keep only the
+    /// demand for them until the same Host and credential answer again.
+    pub(crate) fn retire_reads(&mut self) {
+        self.host_epoch += 1;
+        for state in &mut self.feeds {
+            if std::mem::take(&mut state.pending) || state.throttle.as_mut().is_some_and(Throttle::fire) {
+                state.owed = Owed::User;
+            }
+        }
+        self.items_owed.extend(self.items_pending.drain().map(|(id, _)| id));
+        self.item_overrides.clear();
     }
 
     fn artifact_tag(&self, tag: &str) -> String {
@@ -579,7 +594,9 @@ impl Engine {
         }
         if let Some(owner) = self.form_owner_mut(artifact_id) {
             owner.post_html_form(artifact_id, version, answers);
-        } else if self.updates.initial_host() && self.can_submit_unlisted() && self.artifact_identity_ready() {
+        } else if self.updates.initial_host() && self.can_submit_unlisted()
+            && self.artifact_identity_ready() && !self.artifact_gone(artifact_id)
+        {
             self.post_html_form(artifact_id, version, answers);
         }
     }
@@ -609,6 +626,18 @@ impl Engine {
         let body = clarp_core::text::save_answer_artifact_payload(session, markdown, &fallback);
         self.api.create_artifact(&self.updates.artifact_tag(&format!("save-artifact:{session}|{message_id}")), body);
         true
+    }
+
+    pub(crate) fn resume_update_reads(&mut self) {
+        for feed in Feed::ALL {
+            let state = self.updates.feed(feed);
+            if !state.pending && state.owed != Owed::Nothing {
+                self.start_list(feed, Instant::now());
+            }
+        }
+        for id in std::mem::take(&mut self.updates.items_owed) {
+            self.fetch_local_artifact(&id);
+        }
     }
 
     /// The user asked (opened Updates, Refresh, an action's reply): all
@@ -679,13 +708,15 @@ impl Engine {
             self.request_list(Feed::Artifacts, false);
             return;
         }
-        if self.updates.items_pending.contains(artifact_id) {
+        if self.updates.items_pending.contains_key(artifact_id) {
             self.updates.items_owed.insert(artifact_id.to_owned());
             return;
         }
-        self.updates.items_pending.insert(artifact_id.to_owned());
+        self.updates.next_item += 1;
+        let request = self.updates.next_item;
+        self.updates.items_pending.insert(artifact_id.to_owned(), request);
         let path = update_feeds::artifact_item_path(artifact_id, !self.updates.plain_artifacts);
-        self.api.get_with_timeout(&self.updates.artifact_tag(&format!("artifact-item:{artifact_id}")), &path, UPDATES_TIMEOUT);
+        self.api.get_with_timeout(&self.updates.artifact_tag(&format!("artifact-item:{request}:{artifact_id}")), &path, UPDATES_TIMEOUT);
     }
 
     /// `user`: now, past the interval; otherwise an event's, at most once
@@ -717,13 +748,12 @@ impl Engine {
 
     pub(super) fn start_list(&mut self, feed: Feed, now: Instant) {
         let interval = self.updates.interval(feed);
-        // Credential lookup can leave the old endpoint installed until
-        // reconnect. Do not start a list under the next Host's epoch.
         if !self.artifact_identity_ready() {
             return;
         }
         let epoch = self.updates.host_epoch;
         let state = self.updates.feed(feed);
+        let resumed = !state.pending && state.owed != Owed::Nothing;
         state.pending = true;
         state.owed = Owed::Nothing;
         state.generation += 1;
@@ -740,6 +770,11 @@ impl Engine {
         };
         self.changes.push(Change::Updates);
         if feed == Feed::Artifacts {
+            // A retired reply can have populated the validator without
+            // its rows ever reaching this engine.
+            if resumed {
+                self.api.clear_conditional_etag(&path);
+            }
             self.api.get_if_modified_with_timeout(&tag, &path, UPDATES_TIMEOUT);
         } else {
             self.api.get_with_timeout(&tag, &path, UPDATES_TIMEOUT);

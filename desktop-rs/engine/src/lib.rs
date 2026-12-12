@@ -205,7 +205,7 @@ pub enum Change {
 enum Message {
     Reply(ApiReply),
     Sse(SseSignal),
-    Credential { base: String, token: String },
+    Credential { base: String, token: String, generation: u64 },
     SnapshotDue,
     /// The back-off after a failed snapshot is over (its token).
     SnapshotRetryDue(u64),

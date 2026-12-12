@@ -115,6 +115,11 @@ impl Engine {
         self.sse.set_timing(timing);
     }
 
+    pub(crate) fn request_server_info(&self) {
+        let tag = format!("server-info:{}", self.api.media_generation());
+        self.api.get(&tag, "/server-info", &[]);
+    }
+
     pub fn reconnect(&mut self) {
         self.host_down.started = true;
         self.rooms_unsupported = false;
@@ -151,7 +156,7 @@ impl Engine {
             self.set_connection_state("connecting");
         }
         self.outage_reconnecting();
-        self.api.get("server-info", "/server-info", &[]);
+        self.request_server_info();
         self.force_snapshot();
         if self.restored_from_cache && !self.selected.is_empty() && !clarp_core::all_hosts::is_peer_session(&self.selected) {
             let selected = self.selected.clone();

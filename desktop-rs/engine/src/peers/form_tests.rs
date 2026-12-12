@@ -499,3 +499,195 @@ fn peer_report_stays_on_its_host_through_hydration_and_close() {
     assert!(app.peers.list[0].engine.artifact_summary_defers("report"));
     assert_blocked(&mut app, "report");
 }
+
+#[test]
+fn queued_identity_cannot_revive_a_forgotten_or_replaced_endpoint() {
+    for forget in [true, false] {
+        let mut app = primary(None);
+        rows(&mut app, vec![form("old", "primary")]);
+        app.api.set_endpoint(app.base_url.parse().unwrap(), &app.token);
+        let generation = app.api.media_generation();
+        let retry = app.outage.retry;
+        let send = |reply| app.sender.send(Message::Reply(reply)).unwrap();
+        let info = json!({"server_id":"primary","capabilities":{"features":["html_form_events"]}});
+        for tag in [format!("server-info:{generation}"), "server-info".into()] {
+            send(ApiReply::Json { tag, object: info.as_object().unwrap().clone() });
+        }
+        send(ApiReply::Failed { tag: format!("server-info:{generation}"), message: "old outage".into(), status: 502 });
+        send(ApiReply::Json {
+            tag: format!("pairing:{generation}"),
+            object: json!({"device":{"token":"stale"}}).as_object().unwrap().clone(),
+        });
+        app.sender.send(Message::Credential {
+            base: app.base_url.clone(), token: "stale".into(), generation,
+        }).unwrap();
+
+        if forget {
+            app.forget_credential();
+        } else {
+            app.set_base_url("http://127.0.0.1:2");
+        }
+        assert!(app.endpoint().is_none());
+        assert!(app.api.resolve("/server-info").is_none());
+        app.server_info_retry_due(retry);
+        let changes = app.pump();
+        assert!(!app.server_info_loaded && !app.form_events_supported);
+        assert!(app.server_id().is_empty());
+        assert!(app.verified_artifact_scope().is_none());
+        assert!(app.artifact_row("old").is_none());
+        assert!(!app.sse.running() && !app.outage_active());
+        assert!(app.token.is_empty() && app.saved_hosts().is_empty());
+        assert!(changes.contains(&Change::Endpoint));
+    }
+}
+
+#[test]
+fn current_server_info_retry_identifies_only_its_own_connection() {
+    let mut app = primary(None);
+    app.set_base_url("http://127.0.0.1:2");
+    app.token = "second-token".into();
+    app.request_server_info();
+    let tag = requests(&app).pop().unwrap();
+    assert_eq!(tag, format!("server-info:{}", app.api.media_generation()));
+    app.handle_failure(&tag, "gateway", 502);
+    assert!(app.outage_active());
+    assert_eq!(app.outage.server_info_attempt, 1);
+    app.server_info_retry_due(app.outage.retry);
+    let retry = requests(&app).pop().unwrap();
+    assert_eq!(retry, tag);
+    let info = json!({"server_id":"second","name":"Second","capabilities":{"features":["html_form_events"]}});
+    app.handle_reply(ApiReply::Json { tag: retry, object: info.as_object().unwrap().clone() });
+    assert_eq!(app.server_id(), "second");
+    assert!(app.server_info_loaded && app.form_events_supported);
+    assert_eq!(app.outage.server_info_attempt, 0);
+    assert!(app.verified_artifact_scope().unwrap().starts_with("second|"));
+}
+
+#[test]
+fn verified_scope_survives_reinstallation_but_only_after_identification() {
+    let mut app = primary(None);
+    let scope = app.verified_artifact_scope().unwrap().to_owned();
+    assert!(!scope.contains(app.token.as_str()));
+    let endpoint = app.base_url.parse::<url::Url>().unwrap();
+    app.api.set_endpoint(endpoint.clone(), &app.token);
+    let pairing = app.media_pairing_for("").unwrap();
+    app.reset_artifact_summary();
+    app.api.set_endpoint(endpoint, &app.token);
+    assert!(app.media_pairing_for("").as_ref() != Some(&pairing));
+    assert!(app.verified_artifact_scope().is_none());
+    identify(&mut app, "primary");
+    assert_eq!(app.verified_artifact_scope(), Some(scope.as_str()));
+    app.reset_artifact_summary();
+    identify(&mut app, "replacement");
+    assert_ne!(app.verified_artifact_scope(), Some(scope.as_str()));
+}
+
+#[test]
+fn same_owner_retries_pending_reads_once_and_rejects_old_replies() {
+    let mut app = primary(None);
+    let scope = app.verified_artifact_scope().unwrap().to_owned();
+    rows(&mut app, vec![form("held", "primary")]);
+    app.load_updates();
+    app.load_updates();
+    app.fetch_artifact("next");
+    app.fetch_artifact("next");
+    app.load_publications("author");
+    let old = requests(&app);
+    assert_eq!(old.len(), 6);
+    app.reset_artifact_summary();
+    app.reset_artifact_summary();
+    assert!(!app.updates_loading() && !app.publications_state("author").loading);
+    assert!(app.verified_artifact_scope().is_none() && app.form_owner("held").is_none());
+    assert!(requests(&app).is_empty());
+    identify(&mut app, "primary");
+    assert_eq!(app.verified_artifact_scope(), Some(scope.as_str()));
+    assert!(std::ptr::eq(app.form_owner("held").unwrap(), &app));
+    let new = requests(&app);
+    assert_eq!(new.len(), 6);
+    let stale = json!({"artifacts":[form("old","stale")],"artifact":form("next","stale")});
+    for tag in old {
+        assert!(!new.contains(&tag));
+        app.handle_json(&tag, stale.as_object().unwrap());
+        app.handle_failure(&tag, "old", 404);
+        app.handle_not_modified(&tag);
+    }
+    assert!(app.updates_loading() && app.publications_state("author").loading);
+    assert!(app.artifact_row("old").is_none() && app.artifact_row("next").is_none());
+    assert_eq!(app.artifacts_not_modified_count(), 0);
+    for tag in new {
+        let value = if tag.starts_with("updates:artifacts:") {
+            json!({"artifacts":[form("held","primary")]})
+        } else if tag.contains("artifact-item:") {
+            json!({"artifact":form("next","fresh")})
+        } else {
+            json!({})
+        };
+        app.handle_json(&tag, value.as_object().unwrap());
+    }
+    assert!(!app.updates_loading() && !app.publications_state("author").loading);
+    assert_eq!(app.artifact_row("next").unwrap()["content"], "<h1>fresh</h1>");
+    assert!(requests(&app).is_empty());
+    app.submit_html_form("unlisted", json!(1), json!({"answer":"standalone"}));
+    assert!(requests(&app).iter().any(|tag| tag.contains("form-submit:unlisted|")));
+    app.fetch_artifact("next");
+    app.load_background_jobs();
+    assert_eq!(requests(&app).len(), 2);
+    app.reset_artifact_summary();
+    app.token = "different-token".into();
+    identify(&mut app, "primary");
+    assert_ne!(app.verified_artifact_scope(), Some(scope.as_str()));
+    assert!(app.update_artifacts().is_empty() && requests(&app).is_empty());
+}
+
+#[test]
+fn deletion_fences_pending_pages_items_and_hydration_on_the_owning_host() {
+    for cause in ["event", "item", "hydration"] {
+        let mut app = primary(None);
+        add_peer(&mut app, "second", 2);
+        rows(&mut app, vec![form("same", "primary")]);
+        let peer = &mut app.peers.list[0].engine;
+        rows(peer, vec![slim("same")]);
+        publication(peer, form("same", "second"));
+        assert_eq!(peer.need_artifact("same"), Hydration::Loading);
+        peer.fetch_artifact("same");
+        peer.start_list(Feed::Artifacts, Instant::now());
+        peer.load_publications("other");
+        let mut tags = requests(peer);
+        let find = |part: &str| tags.iter().find(|t| t.contains(part)).unwrap().as_str();
+        let old_item = find("artifact-item:");
+        let body = find("artifact-hydrate:");
+        match cause {
+            "event" => peer.handle_sse(clarp_net::SseSignal::Event(
+                json!({"type":"artifact-deleted","artifact_id":"same"}).as_object().unwrap().clone(),
+            )),
+            "item" => peer.handle_failure(old_item, "gone", 404),
+            _ => peer.handle_failure(body, "gone", 404),
+        }
+        assert!(peer.form_owner("same").is_none());
+        assert!(peer.held_publication_artifact("same").is_none());
+        assert_eq!(peer.artifact_hydration("same"), Hydration::Gone);
+        peer.fetch_artifact("same");
+        let fresh = requests(peer).pop().unwrap();
+        assert_ne!(fresh, old_item);
+        if cause == "event" {
+            // A refresh may share the still outstanding publication GET.
+            peer.load_publications("other");
+            tags.extend(requests(peer));
+        }
+        let stale = json!({"artifact":form("same","old"),"artifacts":[form("same","old"),form("other","kept")]});
+        for tag in &tags {
+            peer.handle_json(tag, stale.as_object().unwrap());
+        }
+        assert!(peer.artifact_row("same").is_none());
+        assert!(peer.held_publication_artifact("other").is_some());
+        assert_eq!(peer.artifact_cache_size(), (0, 0));
+        app.rebuild_merged();
+        assert!(std::ptr::eq(app.form_owner("same").unwrap(), &app));
+        assert_eq!(app.artifact_row("same").unwrap()["content"], "<h1>primary</h1>");
+        let peer = &mut app.peers.list[0].engine;
+        peer.handle_json(&fresh, json!({"artifact":form("same","new")}).as_object().unwrap());
+        assert_eq!(peer.artifact_row("same").unwrap()["content"], "<h1>new</h1>");
+        app.rebuild_merged();
+        assert!(app.form_owner("same").is_none(), "both Hosts list the id again");
+    }
+}
