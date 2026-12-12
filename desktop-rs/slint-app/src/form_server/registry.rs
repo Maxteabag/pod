@@ -18,6 +18,9 @@ const SVG_END: &str = "</body></html>";
 pub(crate) struct FormContext {
     pub(crate) owner: String,
     pub(crate) pairing: Option<MediaPairing>,
+    // Stable only after this Host and credential have been verified.
+    // A connection generation alone cannot identify a saved draft.
+    verified_scope: Option<String>,
     session: String,
     pub(crate) version: Value,
     schema: Value,
@@ -32,6 +35,7 @@ impl FormContext {
         Self {
             owner,
             pairing: None,
+            verified_scope: None,
             session: row["session"].as_str().unwrap_or_default().to_owned(),
             version: row["version"].clone(),
             schema: if interactive {
@@ -57,7 +61,21 @@ impl FormContext {
             owner.form_events_supported(),
         );
         context.pairing = owner.media_pairing_for("");
+        context.verified_scope = owner.verified_artifact_scope().map(str::to_owned);
         Some(context)
+    }
+
+    fn can_restore(&self, other: &Self) -> bool {
+        self.verified_scope.is_some()
+            && self.verified_scope == other.verified_scope
+            && self.owner == other.owner
+            && self.session == other.session
+            && self.version == other.version
+            && self.schema == other.schema
+            && self.origins == other.origins
+            && self.interactive
+            && other.interactive
+            && self.events == other.events
     }
 }
 
@@ -65,7 +83,7 @@ pub(super) struct Form {
     pub artifact_id: String,
     pub context: FormContext,
     pub html: Arc<String>,
-    pub draft: Mutex<Arc<Value>>,
+    pub draft: Arc<Mutex<Arc<Value>>>,
     pub events: Option<Events>,
     marker: Option<clarp_core::artifact_summary::ContentMarker>,
     active: AtomicBool,
@@ -90,14 +108,30 @@ impl Form {
         let Some(now) = FormContext::for_artifact(engine, id, &row) else {
             return false;
         };
-        if self.context != now {
-            return false;
-        }
+        self.context == now && self.same_bytes(&row)
+    }
+
+    fn same_bytes(&self, row: &Value) -> bool {
         if let Some(html) = row["content"].as_str() {
             return self.html.as_str() == html;
         }
         // A summary can replace a hydrated row without changing its page.
-        self.marker.is_some() && self.marker == clarp_core::artifact_summary::content_marker(&row)
+        self.marker.is_some() && self.marker == clarp_core::artifact_summary::content_marker(row)
+    }
+
+    /// Create a separate binding so an old request that has crossed the
+    /// event loop stays invalid even if the original browser URL is restored.
+    fn resume(&self, context: FormContext) -> Self {
+        Self {
+            artifact_id: self.artifact_id.clone(),
+            context,
+            html: self.html.clone(),
+            draft: self.draft.clone(),
+            events: self.events.clone(),
+            marker: self.marker.clone(),
+            active: AtomicBool::new(true),
+            last_used: AtomicU64::new(self.last_used.load(Ordering::Relaxed)),
+        }
     }
 }
 
@@ -127,31 +161,63 @@ pub(super) fn lookup(token: &str) -> Option<Arc<Form>> {
     Some(form)
 }
 
-/// Invalidate writable pages when an endpoint, row or grant changes. Never
-/// keep the registry locked while inspecting the engine or writing a journal.
+/// Suspend writes during a reconnect or while the row is paged out.
+/// Restore the same browser tab only for the verified page that issued it.
+/// All inactive pages still count towards the normal page budget.
 pub(crate) fn reconcile(engine: &Engine) {
     let Some(store) = PAGES.get() else {
         return;
     };
-    let mut forms: Vec<_> = {
+    let entries: Vec<_> = {
         let Ok(pages) = store.lock() else {
             return;
         };
         pages
-            .values()
-            .filter(|form| form.context.interactive)
-            .cloned()
+            .iter()
+            .filter(|(_, entry)| entry.context.interactive)
+            .map(|(token, entry)| (token.clone(), Arc::clone(entry)))
             .collect()
     };
-    forms.retain(|form| !form.current(engine));
-    if forms.is_empty() {
-        return;
-    }
-    for form in forms {
+    for (token, form) in entries {
+        let id = &form.artifact_id;
+        let Some(row) = engine.artifact_row(id) else {
+            form.active.store(false, Ordering::Release);
+            if matches!(engine.artifact_hydration(id), clarp_engine::Hydration::Gone)
+                && let Ok(mut pages) = store.lock()
+            {
+                pages.remove(&token);
+            }
+            continue;
+        };
+        let Some(context) = FormContext::for_artifact(engine, id, &row) else {
+            form.active.store(false, Ordering::Release);
+            continue;
+        };
+        let same_bytes = form.same_bytes(&row);
+        if form.active() && form.context == context && same_bytes {
+            continue;
+        }
         form.active.store(false, Ordering::Release);
-    }
-    if let Ok(mut pages) = store.lock() {
-        pages.retain(|_, form| form.active());
+        if form.context.owner != context.owner
+            || form.context.verified_scope != context.verified_scope
+        {
+            continue;
+        }
+        let same_events = form.events.as_ref().is_none_or(|journal| {
+            engine
+                .form_owner(id)
+                .is_some_and(|owner| Arc::ptr_eq(&journal.store, &owner.form_event_store()))
+        });
+        let rebind = same_bytes && same_events && form.context.can_restore(&context);
+        if let Ok(mut pages) = store.lock()
+            && pages.get(&token).is_some_and(|old| Arc::ptr_eq(old, &form))
+        {
+            if rebind {
+                pages.insert(token, Arc::new(form.resume(context)));
+            } else {
+                pages.remove(&token);
+            }
+        }
     }
 }
 
@@ -188,6 +254,7 @@ impl Page<'_> {
             if old.context.interactive
                 && old.artifact_id == self.id
                 && old.context.owner == self.context.owner
+                && old.context.verified_scope == self.context.verified_scope
             {
                 old.active.store(false, Ordering::Release);
                 false
@@ -215,7 +282,7 @@ impl Page<'_> {
                 artifact_id: self.id.to_owned(),
                 context: self.context,
                 html: Arc::new(html),
-                draft: Mutex::new(Arc::new(json!({}))),
+                draft: Arc::new(Mutex::new(Arc::new(json!({})))),
                 events,
                 marker: self.marker,
                 active: AtomicBool::new(true),
@@ -321,6 +388,28 @@ mod tests {
             assert_eq!(**pages[&next].draft.lock().unwrap(), json!({}));
             assert!(pages.contains_key(&peer));
         }
+    }
+
+    #[test]
+    fn reconnect_restores_only_verified_credentials_and_never_reactivates_an_old_request() {
+        let mut pages = Pages::new();
+        let mut p = page("home", "form");
+        p.context.verified_scope = Some("credential A".into());
+        let token = p.register(&mut pages, None);
+        let old = pages[&token].clone();
+        *old.draft.lock().unwrap() = Arc::new(json!({"choice":"reopen"}));
+        old.active.store(false, Ordering::Release);
+        let mut context = page("home", "form").context;
+        assert!(!old.context.can_restore(&context));
+        context.verified_scope = Some("credential B".into());
+        assert!(!old.context.can_restore(&context));
+        context.verified_scope = Some("credential A".into());
+        assert!(old.context.can_restore(&context));
+        let resumed = old.resume(context);
+        assert!(!old.active() && resumed.active());
+        assert_eq!(resumed.draft.lock().unwrap()["choice"], "reopen");
+        assert!(old.same_bytes(&json!({"content":"form"})));
+        assert!(!old.same_bytes(&json!({"content":"new script"})));
     }
 
     #[test]

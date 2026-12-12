@@ -186,6 +186,7 @@ fn handle(stream: TcpStream, port: u16) {
     if request.method == "POST" && !form.context.interactive {
         return respond(&stream, 403, "text/plain", "read-only report");
     }
+    if !form.active() { return expired(&stream); }
     match (request.method.as_str(), action) {
         ("GET", "") => {
             let mime = "text/html; charset=utf-8";
@@ -383,7 +384,10 @@ fn form_frame(draft: &Value, event_log: bool, origins: &[String], internal_origi
   }}
   const say = (text) => {{ const s = document.getElementById('clarp-status'); if (s) s.textContent = text; }};
   const post = (type, answers) => fetch(location.pathname + '/' + type, {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify(answers)}})
-    .then((r) => {{ if (type === 'submit') say(r.ok ? 'Sent to Pod. The chat shows whether the agent got them.' : 'Pod did not take the answers.'); }})
+    .then((r) => {{
+      if (!r.ok) say(type === 'submit' ? 'Pod did not take the answers. Reopen this form.' : 'Draft not saved. Reopen this form before leaving.');
+      else if (type === 'submit') say('Sent to Pod. The chat shows whether the agent got them.');
+    }})
     .catch(() => say('Pod is not running.'));
   function uuid() {{
     const bytes = crypto.getRandomValues(new Uint8Array(16));

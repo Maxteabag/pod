@@ -428,6 +428,7 @@ pub fn step(app: &App, direction: i32) {
         }
     };
     if ids[next] != cursor {
+        super::cancel_pending_open(app);
         TILE.with(|t| t.set(0));
     }
     *app.artifact_cursor.borrow_mut() = ids[next].clone();
@@ -649,6 +650,7 @@ pub(super) fn seek_tick(app: &App) -> bool {
 
 /// Escape on a card: the keyboard leaves it (stays on the chat).
 pub fn leave(app: &App) {
+    super::cancel_pending_open(app);
     app.artifact_cursor.borrow_mut().clear();
     SEEK.with(|s| s.borrow_mut().take());
     app.refresh(&[Change::Updates]);
