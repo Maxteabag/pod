@@ -262,9 +262,35 @@ pub(super) async fn create(
             return Ok((status, Json(body)).into_response());
         }
     };
-    Ok(Json(json!({"session":record.session,"agent_id":record.agent_id,
-        "conversation_id":record.conversation_id,"branch_from":record.branch_from.as_ref().map(Source::public),
-        "truncated":truncated})).into_response())
+    // Registration publishes the route before its worker has opened the
+    // private log. Wait for that worker's committed view so the very first
+    // snapshot following this response can identify the new conversation.
+    let unavailable = || ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "branch_unconfirmed");
+    let destination = || {
+        app.fleet
+            .directory()
+            .by_session(&record.session)
+            .cloned()
+            .filter(|member| {
+                member.record.agent_id == record.agent_id
+                    && member.record.conversation_id == record.conversation_id
+                    && member.record.branch_from == record.branch_from
+            })
+            .ok_or_else(unavailable)
+    };
+    destination()?.agent.row_is_its_own().await;
+    let opened = destination()?;
+    if opened.agent.view().status.head_revision == 0 {
+        return Err(unavailable());
+    }
+    Ok(Json(json!({
+        "session": record.session,
+        "agent_id": record.agent_id,
+        "conversation_id": record.conversation_id,
+        "branch_from": record.branch_from.as_ref().map(Source::public),
+        "truncated": truncated
+    }))
+    .into_response())
 }
 
 #[cfg(test)]
