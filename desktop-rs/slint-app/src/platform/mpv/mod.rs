@@ -17,6 +17,8 @@ use clarp_net::ApiClient;
 const FORMAT_FLAG: c_int = 3;
 const FORMAT_DOUBLE: c_int = 5;
 const EVENT_SHUTDOWN: c_int = 1;
+const EVENT_COMMAND_REPLY: c_int = 5;
+const EVENT_PLAYBACK_RESTART: c_int = 21;
 const EVENT_END_FILE: c_int = 7;
 const EVENT_FILE_LOADED: c_int = 8;
 const EVENT_PROPERTY_CHANGE: c_int = 22;
@@ -223,6 +225,9 @@ pub struct State {
     pub volume: f64,
     pub muted: bool,
     pub seeking: bool,
+    pub seek_reply: u64,
+    pub seek_rejected: bool,
+    pub restarted_seek: u64,
     pub speed: f64,
     pub failed: Option<String>,
 }
@@ -388,16 +393,20 @@ impl Player {
     }
 
     fn command(&self, args: &[&CStr]) {
-        let Ok(lib) = lib() else { return };
+        self.command_ticket(0, args);
+    }
+
+    fn command_ticket(&self, ticket: u64, args: &[&CStr]) -> bool {
+        let Ok(lib) = lib() else { return false };
         let _alive = self.alive.lock();
         if self.stopping.load(Ordering::SeqCst) {
-            return;
+            return false;
         }
         let mut argv: Vec<*const c_char> = args.iter().map(|a| a.as_ptr()).collect();
         argv.push(std::ptr::null());
-        // SAFETY: a live handle (the player isn't dropped) and a NULL-ended
-        // argv, which mpv copies before returning.
-        unsafe { (lib.command_async)(self.mpv.0, 0, argv.as_mut_ptr()) };
+        // SAFETY: a live handle and a NULL-terminated argument list
+        // copied by mpv before the asynchronous call returns.
+        unsafe { (lib.command_async)(self.mpv.0, ticket, argv.as_mut_ptr()) >= 0 }
     }
 
     fn set_flag(&self, name: &str, value: bool) {
@@ -430,9 +439,12 @@ impl Player {
 
     /// Moves to `seconds` from the start, exactly.
     pub fn seek_to(&self, seconds: f64) {
-        let to = CString::new(format!("{:.3}", seconds.max(0.0))).expect("seconds");
-        let (seek, absolute) = (CString::new("seek").expect("seek"), CString::new("absolute+exact").expect("flags"));
-        self.command(&[seek.as_c_str(), to.as_c_str(), absolute.as_c_str()]);
+        self.commit_seek(seconds, 0);
+    }
+
+    pub fn commit_seek(&self, seconds: f64, ticket: u64) -> bool {
+        let Ok(to) = CString::new(format!("{:.3}", seconds.max(0.0))) else { return false };
+        self.command_ticket(ticket, &[c"seek", to.as_c_str(), c"absolute+exact"])
     }
 
     /// A scrubbing preview can use the nearest keyframe. Release still uses seek_to.
@@ -568,6 +580,13 @@ fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, media: &Source
         let event = unsafe { &*(lib.wait_event)(mpv.0, 0.25) };
         match event.event_id {
             EVENT_SHUTDOWN => break,
+            EVENT_COMMAND_REPLY if event.reply_userdata > state.seek_reply => {
+                state.seek_reply = event.reply_userdata;
+                state.seek_rejected = event.error < 0;
+            }
+            EVENT_PLAYBACK_RESTART if !state.seek_rejected => {
+                state.restarted_seek = state.seek_reply;
+            }
             EVENT_FILE_LOADED => {
                 state.loaded = true;
                 state.failed = None;
