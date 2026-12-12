@@ -175,7 +175,6 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     let g = clarp_core::reading_theme::grammar(id);
     crate::avatar_view::set_shape(g.avatar);
     let palette = window.global::<Palette>();
-    crate::slint_theme::apply(&palette, &design, id);
     // The standard widgets follow the theme's light or dark scheme.
     let light = theme.get("light").and_then(|v| v.as_bool()).unwrap_or(false);
     palette.set_light(light);
@@ -199,6 +198,6 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
         }
         _ => eprintln!("clarp-slint: theme {id} has no shimmer colours"),
     }
-    // The reader's own colours and size over the theme's.
-    crate::look::over_theme(window, id);
+    // Apply personal overrides before resolving the rail's count colours.
+    crate::slint_theme::apply(&palette, &design, id, || crate::look::over_theme(window, id));
 }

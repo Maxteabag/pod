@@ -86,7 +86,10 @@ and raised lightnesses, caps their difference at 0.08 in OKLab and removes
 chroma. It also removes chroma from the theme’s muted ink. The resulting
 surface must stay within 1.5:1 of the sunken rail. Digits need at least
 4.5:1 and absolute APCA Lc 60 against that surface. The same rule applies
-in Studio. No additional document fields are needed.
+in Studio. No additional document fields are needed. When a personal
+override makes the original digits illegible on a preset, the adapter
+chooses the closest readable neutral surface without changing the saved
+override. Clearing the override restores the compiled pair.
 
 Only the attention and intentions-attention feeds use `Palette.alert-surface`
 and `Palette.alert-text`, the verified accent pair. Selection changes the
