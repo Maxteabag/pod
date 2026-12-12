@@ -16,7 +16,7 @@ const REFRESH: &str = "/artifacts/native-health/refresh";
 const PROMOTE: &str = "/artifacts/native-health/promote-type";
 const SHARE: &str = "/artifact-types/node-watch/share";
 
-fn element(id: &str) -> Option<ElementHandle> {
+pub(super) fn element(id: &str) -> Option<ElementHandle> {
     let id = id.to_string();
     ElementQuery::from_root(&crate::window()?)
         .match_predicate(move |e| {
@@ -392,10 +392,51 @@ pub(super) fn run(out: String) {
                 );
                 headless::press_with(&[Key::Control], "a");
                 headless::type_text("custom-name");
+                check(
+                    window.global::<NativeBridge>().get_type_id() == "custom-name",
+                    "the type ID field accepted the custom name",
+                );
+                check(
+                    control(
+                        "/__control/native-ui",
+                        &json!({"revision":5,"event":"artifact_updated","title":"New watch"}),
+                    )
+                    .is_ok(),
+                    "rename the artifact during naming",
+                );
+                true
+            }),
+        ),
+        preserved(5),
+        (
+            "keep individual edits during a rename",
+            Box::new(|_, w, _| {
+                let b = w.global::<NativeBridge>();
+                check(
+                    b.get_saving()
+                        && b.get_type_id() == "custom-name"
+                        && b.get_type_name() == "New watch",
+                    "only the untouched display name follows the rename",
+                );
                 true
             }),
         ),
         button("Cancel"),
+        (
+            "cancel naming",
+            Box::new(|_, w, _| {
+                let b = w.global::<NativeBridge>();
+                check(
+                    !b.get_saving()
+                        && b.get_type_id() == "new-watch"
+                        && b.get_type_name() == "New watch",
+                    "Cancel restores both suggestions from the newest title",
+                );
+                true
+            }),
+        ),
+        push(6, "artifact_updated"),
+        preserved(6),
         button("Save as Type"),
         (
             "type receipt",
@@ -407,8 +448,8 @@ pub(super) fn run(out: String) {
                 check(
                     saves.len() == 1
                         && saves[0]["body"]
-                            == json!({"type_id":"node-watch","name":"Node watch","expected_revision":4}),
-                    "promotion pins the viewed revision",
+                            == json!({"type_id":"node-watch","name":"Node watch","expected_revision":6}),
+                    "one-click promotion follows the current title and pins the viewed revision",
                 );
                 check(
                     posts(REFRESH).len() == 1 && posts(REFRESH)[0]["body"] == json!({}),
@@ -438,7 +479,7 @@ pub(super) fn run(out: String) {
                 check(
                     control(
                         "/__control/native-ui",
-                        &json!({"revision":5,"event":"artifact-updated",
+                        &json!({"revision":7,"event":"artifact-updated",
                     "org_connected":false,"type_id":"node-watch"}),
                     )
                     .is_ok(),
@@ -457,7 +498,7 @@ pub(super) fn run(out: String) {
                 if !c
                     .native_metrics
                     .row_data(0)
-                    .is_some_and(|m| m.value == "8105")
+                    .is_some_and(|m| m.value == "8107")
                 {
                     return false;
                 }
@@ -469,7 +510,7 @@ pub(super) fn run(out: String) {
                 true
             }),
         ),
-        preserved(5),
+        preserved(7),
         (
             "disconnected Org",
             Box::new(|app, w, elapsed| {

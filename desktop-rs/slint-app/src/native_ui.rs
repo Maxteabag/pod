@@ -377,6 +377,17 @@ fn answer_send(approved: bool) {
     pump_now(&app);
 }
 
+/// A title edit from the Host can arrive during naming. Keep each field
+/// the user has changed, and refresh the other field independently.
+fn suggest_type(bridge: &NativeBridge<'_>, title: &str) {
+    if !bridge.get_type_name_edited() {
+        bridge.set_type_name(title.chars().take(120).collect::<String>().into());
+    }
+    if !bridge.get_type_id_edited() {
+        bridge.set_type_id(dashboards::suggested_type_id(title).into());
+    }
+}
+
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<NativeBridge>();
     bridge.on_filter(|artifact, id, value| {
@@ -447,8 +458,9 @@ pub fn wire(window: &AppWindow) {
             return;
         };
         let ui = window.global::<NativeBridge>();
-        ui.set_type_name(artifact.title.chars().take(120).collect::<String>().into());
-        ui.set_type_id(dashboards::suggested_type_id(&artifact.title).into());
+        ui.set_type_id_edited(false);
+        ui.set_type_name_edited(false);
+        suggest_type(&ui, &artifact.title);
         ui.set_saving(false);
     });
     bridge.on_save(|| {
@@ -518,6 +530,8 @@ pub fn clear(window: &AppWindow) {
     bridge.set_prompt(Default::default());
     bridge.set_keyboard(false);
     bridge.set_saving(false);
+    bridge.set_type_id_edited(false);
+    bridge.set_type_name_edited(false);
     bridge.set_type_id(Default::default());
     bridge.set_type_name(Default::default());
     bridge.set_title(Default::default());
@@ -574,6 +588,9 @@ pub fn show(app: &App, window: &AppWindow) {
         return;
     }
     let header = a.spec.header.as_ref();
+    if bridge.get_revision().is_empty() || panel.get_title() != a.title.as_str() {
+        suggest_type(&bridge, &a.title);
+    }
     panel.set_title(a.title.as_str().into());
     bridge.set_title(header.map_or("", |h| &h.title).into());
     bridge.set_subtitle(header.map_or("", |h| &h.subtitle).into());
