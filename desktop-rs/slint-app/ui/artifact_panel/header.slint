@@ -219,7 +219,10 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 accessible-checked: ArtifactPanelBridge.wrap;
                 clicked => { ArtifactPanelBridge.wrap = !ArtifactPanelBridge.wrap; }
             }
-            if ArtifactPanelBridge.mode == "report" && ArtifactPanelBridge.tab == "preview" && ArtifactPanelBridge.blocks.length > 0: BlockIcon {
+            if ArtifactPanelBridge.tab == "preview" && (
+                (ArtifactPanelBridge.mode == "report" && ArtifactPanelBridge.blocks.length > 0)
+                || (ArtifactPanelBridge.mode == "pdf" && ArtifactPanelBridge.pdf-pages.length > 0)
+            ): BlockIcon {
                 y: (parent.height - self.height) / 2;
                 accessible-id: "artifact-reader-open";
                 size: 15px;

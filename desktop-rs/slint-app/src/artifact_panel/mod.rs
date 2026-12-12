@@ -384,7 +384,7 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
     let is_report_mode = bridge.get_mode() == "report";
     let on_preview_tab =
         bridge.get_aux_tab() == "canvas" && bridge.get_tab() == "preview" && !bridge.get_editing();
-    if !open || !is_report_mode || !on_preview_tab {
+    if !open || (!is_report_mode && bridge.get_mode() != "pdf") || !on_preview_tab {
         reader::reset(&bridge);
     }
     let is_html = CURRENT_IS_HTML.with(|h| h.get());

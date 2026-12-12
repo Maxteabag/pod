@@ -127,6 +127,69 @@ component ReaderMark inherits Rectangle {
     accessible-role: text;
 }
 
+// A report with a single fitted table can recycle rows directly in its
+// ListView. Chat, wide tables and mixed reports use the same cells intact.
+export component FittedTableRow inherits HorizontalLayout {
+    in property <TableRow> data-row;
+    in property <int> row-index;
+    in property <[float]> sizes;
+    in property <bool> wide;
+    in property <bool> measuring;
+    in property <length> body-size;
+    in property <brush> body-color;
+    in property <int> reader-line: -1;
+    in property <int> reader-request;
+    in property <int> reader-probe;
+    callback reader-mounted(int);
+    callback reader-placed(int, length, length);
+    callback link-clicked(string);
+
+    spacing: 0px;
+    alignment: start;
+    for cell[column] in root.data-row.cells: cell-box := Rectangle {
+        // Its width from table_fit.rs: 0 out of view.
+        property <length> size: column < root.sizes.length ? root.sizes[column] * 1px : 0px;
+        horizontal-stretch: 0;
+        min-width: self.size;
+        max-width: self.size;
+        preferred-width: self.size;
+        // A conditional child contributes no intrinsic
+        // height to this rectangle. Measure the visible
+        // text at its fitted width so the row and the
+        // enclosing ListView see every wrapped line.
+        min-height: self.size > 0px
+            ? Math.max(root.body-size, cell-text.preferred-height) + 12px
+            : 0px;
+        border-width: self.size > 0px ? 1px : 0px;
+        border-color: Palette.rule;
+        accessible-role: text;
+        accessible-id: !root.measuring && root.data-row.header ? "table-head:" + column : "";
+        background: root.data-row.header ? Palette.raised : column == 0 && root.wide ? Palette.window : transparent;
+        if column == 0 && root.reader-line == root.row-index: ReaderMark {
+            y: 0px;
+            height: cell-box.height;
+            accessible-id: "reader-table:" + root.row-index;
+            request: root.reader-request;
+            probe: root.reader-probe;
+            mounted => { root.reader-mounted(root.row-index); }
+            placed(top, h) => { root.reader-placed(root.row-index, top, h); }
+        }
+        cell-text := StyledText {
+            visible: cell-box.size > 0px;
+            x: 6px;
+            y: 6px;
+            width: Math.max(0px, cell-box.size - 12px);
+            height: Math.max(0px, cell-box.height - 12px);
+            text: cell;
+            default-color: root.data-row.header ? Palette.chrome-text : root.body-color;
+            default-font-size: root.body-size * 0.95;
+            default-font-family: Palette.body-family;
+            link-color: Palette.link;
+            link-clicked(url) => { root.link-clicked(url); }
+        }
+    }
+}
+
 export component Block inherits VerticalLayout {
     in property <MessageBlock> block;
     in property <string> pane-id;
@@ -552,51 +615,20 @@ export component Block inherits VerticalLayout {
                         x: 0px;
                         y: 0px;
                         width: table-view.width;
-                        for table-row[row-index] in root.block.rows: HorizontalLayout {
-                            spacing: 0px;
-                            alignment: start;
-                            for cell[column] in table-row.cells: cell-box := Rectangle {
-                                // Its width from table_fit.rs: 0 out of view.
-                                property <length> size: column < table-box.sizes.length ? table-box.sizes[column] * 1px : 0px;
-                                horizontal-stretch: 0;
-                                min-width: self.size;
-                                max-width: self.size;
-                                preferred-width: self.size;
-                                // A conditional child contributes no intrinsic
-                                // height to this rectangle. Measure the visible
-                                // text at its fitted width so the row and the
-                                // enclosing ListView see every wrapped line.
-                                min-height: self.size > 0px
-                                    ? Math.max(root.body-size, cell-text.preferred-height) + 12px
-                                    : 0px;
-                                border-width: self.size > 0px ? 1px : 0px;
-                                border-color: Palette.rule;
-                                accessible-role: text;
-                                accessible-id: !root.measuring && table-row.header ? "table-head:" + column : "";
-                                background: table-row.header ? Palette.raised : column == 0 && table-box.wide ? Palette.window : transparent;
-                                if column == 0 && root.reader-line == row-index: ReaderMark {
-                                    y: 0px;
-                                    height: cell-box.height;
-                                    accessible-id: "reader-table:" + row-index;
-                                    request: root.reader-request;
-                                    probe: root.reader-probe;
-                                    mounted => { root.reader-mounted(row-index); }
-                                    placed(top, h) => { root.reader-placed(row-index, top, h); }
-                                }
-                                cell-text := StyledText {
-                                    visible: cell-box.size > 0px;
-                                    x: 6px;
-                                    y: 6px;
-                                    width: Math.max(0px, cell-box.size - 12px);
-                                    height: Math.max(0px, cell-box.height - 12px);
-                                    text: cell;
-                                    default-color: table-row.header ? Palette.chrome-text : root.body-color;
-                                    default-font-size: root.body-size * 0.95;
-                                    default-font-family: Palette.body-family;
-                                    link-color: Palette.link;
-                                    link-clicked(url) => { root.link-clicked(url); }
-                                }
-                            }
+                        for table-row[row-index] in root.block.rows: FittedTableRow {
+                            data-row: table-row;
+                            row-index: row-index;
+                            sizes: table-box.sizes;
+                            wide: table-box.wide;
+                            measuring: root.measuring;
+                            body-size: root.body-size;
+                            body-color: root.body-color;
+                            reader-line: root.reader-line;
+                            reader-request: root.reader-request;
+                            reader-probe: root.reader-probe;
+                            reader-mounted(line) => { root.reader-mounted(line); }
+                            reader-placed(line, top, h) => { root.reader-placed(line, top, h); }
+                            link-clicked(url) => { root.link-clicked(url); }
                         }
                     }
                 }

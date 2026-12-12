@@ -63,7 +63,8 @@ fn render_pdf_range(
 ) -> Result<Vec<PathBuf>, String> {
     std::fs::create_dir_all(out_dir)
         .map_err(|e| format!("Could not prepare PDF workspace: {e}"))?;
-    let prefix = out_dir.join("page");
+    // Isolate each attempt. A renderer can leave output behind on error.
+    let mut prefix = "ppm";
     let first = first_page.to_string();
     let last = last_page.to_string();
     let mut rendered_ok = false;
@@ -73,7 +74,7 @@ fn render_pdf_range(
     match std::process::Command::new("pdftoppm")
         .args(["-png", "-r", "150", "-f", &first, "-l", &last])
         .arg(pdf_path)
-        .arg(&prefix)
+        .arg(out_dir.join(prefix))
         .output()
     {
         Ok(out) if out.status.success() => rendered_ok = true,
@@ -83,10 +84,11 @@ fn render_pdf_range(
 
     // 2. Fallback: pdftocairo
     if !rendered_ok {
+        prefix = "cairo";
         match std::process::Command::new("pdftocairo")
             .args(["-png", "-r", "150", "-f", &first, "-l", &last])
             .arg(pdf_path)
-            .arg(&prefix)
+            .arg(out_dir.join(prefix))
             .output()
         {
             Ok(out) if out.status.success() => rendered_ok = true,
@@ -99,7 +101,8 @@ fn render_pdf_range(
 
     // 3. Fallback: Ghostscript
     if !rendered_ok {
-        let gs_out = format!("-sOutputFile={}/page-%04d.png", out_dir.display());
+        prefix = "gs";
+        let gs_out = format!("-sOutputFile={}/gs-%04d.png", out_dir.display());
         match std::process::Command::new("gs")
             .args([
                 "-q",
@@ -114,7 +117,7 @@ fn render_pdf_range(
             .arg(pdf_path)
             .output()
         {
-            Ok(out) if out.status.success() => {}
+            Ok(out) if out.status.success() => rendered_ok = true,
             Ok(out) if last_err.is_empty() => {
                 last_err = String::from_utf8_lossy(&out.stderr).trim().to_owned()
             }
@@ -122,23 +125,52 @@ fn render_pdf_range(
         }
     }
 
-    let mut pngs: Vec<PathBuf> = std::fs::read_dir(out_dir)
-        .map_err(|e| e.to_string())?
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("png"))
-        .collect();
-    pngs.sort_by_key(|p| natural_page_number(p));
-
-    if pngs.is_empty() {
-        let detail = if last_err.is_empty() {
-            "No PDF renderer (pdftoppm/pdftocairo/gs) produced pages".to_owned()
-        } else {
-            last_err
-        };
-        return Err(format!("Inline PDF preview unavailable: {detail}"));
+    if rendered_ok {
+        let pngs = std::fs::read_dir(out_dir)
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .map(|e| e.path());
+        if let Some(paths) = page_files(pngs, prefix, first_page, last_page) {
+            return Ok(paths);
+        }
     }
-    Ok(pngs)
+    let detail = if last_err.is_empty() {
+        "No PDF renderer (pdftoppm/pdftocairo/gs) produced pages".to_owned()
+    } else {
+        last_err
+    };
+    Err(format!("Inline PDF preview unavailable: {detail}"))
+}
+
+// Match page numbers to the text extractor's indices. Ghostscript can
+// number a requested subrange from one instead of its source page number.
+fn page_files(
+    paths: impl Iterator<Item = PathBuf>,
+    prefix: &str,
+    first: i32,
+    last: i32,
+) -> Option<Vec<PathBuf>> {
+    let name = format!("{prefix}-");
+    let mut files: Vec<_> = paths
+        .filter(|p| {
+            p.extension().is_some_and(|ext| ext == "png")
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(&name))
+        })
+        .collect();
+    files.sort_by_key(|p| natural_page_number(p));
+    let start = natural_page_number(files.first()?);
+    if (start != first as usize && !(prefix == "gs" && start == 1))
+        || files.len() > (last - first + 1) as usize
+        || files
+            .iter()
+            .enumerate()
+            .any(|(n, p)| natural_page_number(p) != start + n)
+    {
+        return None;
+    }
+    Some(files)
 }
 
 pub(in super::super) fn decode_pdf_pngs(
@@ -421,6 +453,27 @@ pub(super) fn render_pdf_pages_progressive(
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn png_fallback_keeps_only_a_contiguous_run_from_the_successful_renderer() {
+        let select = |names: &[&str], prefix: &str| {
+            page_files(names.iter().map(PathBuf::from), prefix, 3, 5)
+        };
+        let files = select(
+            &["ppm-3.png", "gs-0002.png", "gs-0001.png", "cairo-4.png"],
+            "gs",
+        )
+        .unwrap();
+        assert_eq!(
+            files,
+            [PathBuf::from("gs-0001.png"), PathBuf::from("gs-0002.png")]
+        );
+        assert!(select(&["ppm-3.png", "ppm-5.png"], "ppm").is_none());
+        assert!(select(&["ppm-3.png", "ppm-03.png"], "ppm").is_none());
+        assert!(select(&["cairo-01.png"], "cairo").is_none());
+        assert!(select(&["ppm-3.png", "ppm-04.png"], "cairo").is_none());
+        assert!(select(&["cairo-3.png", "cairo-04.png"], "cairo").is_some());
+    }
 
     const PAGE: &[u8] = b"P6\n2 1\n255\n\x0a\x20\x09\xff\x00\x01";
 

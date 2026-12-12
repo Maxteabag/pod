@@ -14,6 +14,8 @@ use crate::{App, AppWindow, ArtifactPanelBridge, MessageImage, PdfPageItem};
 use super::*;
 
 mod raster;
+mod text;
+pub(super) use text::PreviewText;
 use raster::{decode_image_buffer, render_pdf_pages_progressive};
 #[cfg(test)]
 pub(super) use raster::{decode_pdf_pngs, natural_page_number};
@@ -116,6 +118,7 @@ impl Selection {
 struct LocalFile {
     _dir: tempfile::TempDir,
     path: PathBuf,
+    published: Option<std::fs::Metadata>,
 }
 
 impl LocalFile {
@@ -139,7 +142,12 @@ impl LocalFile {
         let dir = raster::private_dir("clarp-inline-").ok()?;
         let path = dir.path().join(name);
         std::fs::write(&path, bytes).ok()?;
-        Some(Arc::new(Self { _dir: dir, path }))
+        let published = if bytes.starts_with(b"%PDF") {
+            std::fs::metadata(&path).ok()
+        } else {
+            None
+        };
+        Some(Arc::new(Self { _dir: dir, path, published }))
     }
 }
 
@@ -434,6 +442,9 @@ pub(super) fn validate(app: &App, bridge: &ArtifactPanelBridge<'_>) {
             && bridge.get_mode() == kind.mode()
             && CURRENT_ID.with(|c| *c.borrow() == id)
         {
+            if kind == Kind::Pdf {
+                super::reader::reset(bridge);
+            }
             CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
             clear_pdf_bridge(bridge);
             crate::model_sync::clear_model_rc(&bridge.get_images(), |m| bridge.set_images(m));
@@ -613,6 +624,9 @@ fn post(
                     unavailable(&bridge, selection.kind);
                 }
             }
+        }
+        if stage == Stage::Ready && bridge.get_reader_active() && bridge.get_mode() == "pdf" {
+            super::reader::run_query(&bridge);
         }
     });
 }

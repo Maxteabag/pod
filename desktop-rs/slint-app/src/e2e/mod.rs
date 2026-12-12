@@ -50,6 +50,7 @@ mod avatar_checks;
 mod playback_checks;
 mod reader_timing;
 mod media_timing;
+mod pdf_navigation;
 pub(crate) mod web_timing;
 mod reader_checks;
 mod card_playback;
@@ -638,6 +639,7 @@ pub fn start_check(name: &str, out: String) {
         "host-down" => host_down_checks::host_down_check(out),
         "reader-timings" => reader_timing::run(out),
         "media-timings" => media_timing::run(out),
+        "pdf-navigation" => pdf_navigation::run(out),
         "web-timings" => web_timing::run(),
         "playback" => playback_checks::playback_check(out, false),
         "card-playback" => card_playback::run(out),

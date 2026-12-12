@@ -1,5 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Palette, Look, ChatText, ChromeText, ChatLook } from "theme.slint";
+import { FittedTableRow, TableFit } from "transcript/blocks.slint";
 import { Block, MessageBlock, TableRow, MessageImage } from "transcript.slint";
 import {
     PanelArtifactItem, PdfPageItem, PanelVersionItem, PanelDiffLine,
@@ -101,7 +102,14 @@ export component ArtifactSidePanel inherits Rectangle {
     clip: true;
     background: Palette.sunken;
 
-    out property <length> report-offset: report-body.content-y;
+    out property <length> report-offset: fitted-table.visible ? fitted-table.content-y : report-body.content-y;
+    property <length> report-height: fitted-table.visible ? fitted-table.visible-height : report-body.visible-height;
+    property <length> report-bottom: Math.min(0px, root.report-height
+        - (fitted-table.visible ? fitted-table.content-height : report-body.content-height));
+    function position-report(y: length) {
+        if (fitted-table.visible) { fitted-table.content-y = y; }
+        else { report-body.content-y = y; }
+    }
     changed report-offset => {
         if (root.active-body) {
             ArtifactPanelBridge.report-offset = root.report-offset;
@@ -159,21 +167,18 @@ export component ArtifactSidePanel inherits Rectangle {
         running: root.visible && root.pin-ticks > 0;
         triggered => {
             if (root.pin-ticks <= 0) { return; }
-            report-body.content-y = root.pin-end ? Math.min(0px, report-body.visible-height - report-body.content-height) : 0px;
+            root.position-report(root.pin-end ? root.report-bottom : 0px);
             root.pin-ticks -= 1;
         }
     }
     function pin(end: bool) {
         root.pin-end = end;
         root.pin-ticks = 20;
-        report-body.content-y = end ? Math.min(0px, report-body.visible-height - report-body.content-height) : 0px;
+        root.position-report(end ? root.report-bottom : 0px);
     }
     function scroll-report(delta: length) {
         root.pin-ticks = 0;
-        report-body.content-y = Math.max(
-            Math.min(0px, report-body.visible-height - report-body.content-height),
-            Math.min(0px, report-body.content-y - delta)
-        );
+        root.position-report(Math.clamp(root.report-offset - delta, root.report-bottom, 0px));
     }
 
     property <bool> show-diff-view: root.on-canvas
@@ -259,8 +264,8 @@ export component ArtifactSidePanel inherits Rectangle {
             if (ArtifactPanelBridge.mode == "report" && !root.show-source-view && !root.show-diff-view) {
                 if (event.text == Key.UpArrow) { root.scroll-report(-40px); return accept; }
                 if (event.text == Key.DownArrow) { root.scroll-report(40px); return accept; }
-                if (event.text == Key.PageUp) { root.scroll-report(-report-body.visible-height * 0.9); return accept; }
-                if (event.text == Key.PageDown || event.text == " ") { root.scroll-report(report-body.visible-height * 0.9); return accept; }
+                if (event.text == Key.PageUp) { root.scroll-report(-root.report-height * 0.9); return accept; }
+                if (event.text == Key.PageDown || event.text == " ") { root.scroll-report(root.report-height * 0.9); return accept; }
                 if (event.text == Key.Home) { root.pin(false); return accept; }
                 if (event.text == Key.End) { root.pin(true); return accept; }
             }
@@ -676,11 +681,20 @@ export component ArtifactSidePanel inherits Rectangle {
                         }
                     }
                 }
-                Rectangle {
+                viewport := Rectangle {
                     vertical-stretch: 1;
                     accessible-role: groupbox;
                     accessible-label: ArtifactPanelBridge.title;
-                    accessible-id: root.active-body && report-body.visible ? "reader-viewport" : "";
+                    property <bool> reading: report-container.visible && !ArtifactPanelBridge.webview-active;
+                    property <[MessageBlock]> entries: root.active-body && self.reading
+                        ? ArtifactPanelBridge.blocks : root.empty-blocks;
+                    property <length> text-size: ChatText.body * ArtifactPanelBridge.zoom;
+                    // Reserve the scrollbar and the panel padding. If a column
+                    // might be hidden, keep the regular block's paging controls.
+                    property <bool> by-row: self.entries.length == 1 && self.entries[0].kind == "table"
+                        && self.entries[0].rows.length > 0 && TableFit.end(self.entries[0].columns,
+                            Math.max(0px, self.width - 50px) / 1px, self.text-size * 0.62 / 1px, 12) == 1;
+                    accessible-id: root.active-body && self.reading ? "reader-viewport" : "";
                     if ArtifactPanelBridge.blocks.length == 0 && report-container.visible: Text {
                         x: 16px;
                         y: 16px;
@@ -688,6 +702,46 @@ export component ArtifactSidePanel inherits Rectangle {
                         text: @tr("Nothing to show");
                         color: Palette.muted;
                         font-size: 13 * Look.unit;
+                    }
+                    // A long plan or data sheet can fill one block. Recycle
+                    // its visible rows while preserving a single table in the
+                    // accessibility tree, even after the header scrolls away.
+                    fitted-table := ListView {
+                        visible: viewport.by-row;
+                        width: parent.width;
+                        height: parent.height;
+                        property <int> jump: ArtifactPanelBridge.reader-jump;
+                        property <[TableRow]> empty-rows;
+                        property <[TableRow]> rows: self.visible ? viewport.entries[0].rows : self.empty-rows;
+                        property <[float]> sizes: self.visible
+                            ? TableFit.widths(viewport.entries[0].columns, 1, Math.max(0px, self.visible-width - 34px) / 1px,
+                                             viewport.text-size * 0.62 / 1px, 12) : [];
+                        accessible-role: AccessibleRole.table;
+                        accessible-id: self.visible ? "table" : "";
+                        // i18n: number of columns in the table shown in the reader
+                        accessible-label: self.visible
+                            ? @tr("{n} column" | "{n} columns" % viewport.entries[0].columns.length) : "";
+                        changed jump => {
+                            if (self.visible && ArtifactPanelBridge.reader-target == 0) {
+                                root.pin-ticks = 0;
+                                self.ensure-row-visible(Math.max(0, ArtifactPanelBridge.reader-line), ScrollBehavior.instant);
+                            }
+                        }
+                        for data-row[index] in fitted-table.rows: VerticalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: index == 0 ? 6px : 0px;
+                            padding-bottom: index + 1 == fitted-table.rows.length ? 6px : 0px;
+                            FittedTableRow {
+                                data-row: data-row;
+                                row-index: index;
+                                sizes: fitted-table.sizes;
+                                reader-line: ArtifactPanelBridge.reader-target == 0 ? ArtifactPanelBridge.reader-line : -1;
+                                body-size: viewport.text-size;
+                                body-color: ArtifactPanelBridge.reader-target == 0 ? Palette.accent : Palette.text;
+                                link-clicked(url) => { ArtifactPanelBridge.link-clicked(url); }
+                            }
+                        }
                     }
                     report-body := ListView {
                         property <int> jump: ArtifactPanelBridge.reader-jump;
@@ -706,10 +760,11 @@ export component ArtifactSidePanel inherits Rectangle {
                                 self.requested = self.jump;
                             }
                         }
-                        visible: report-container.visible && !ArtifactPanelBridge.webview-active;
+                        visible: viewport.reading && !viewport.by-row;
+                        changed visible => { if (!self.visible) { self.requested = 0; } }
                         width: parent.width;
                         height: parent.height;
-                        for block[block-index] in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "report" && !root.show-source-view && !root.show-diff-view && !ArtifactPanelBridge.webview-active ? ArtifactPanelBridge.blocks : root.empty-blocks: VerticalLayout {
+                        for block[block-index] in report-body.visible ? viewport.entries : root.empty-blocks: VerticalLayout {
                             padding-left: 16px;
                             padding-right: 16px;
                             padding-top: 6px;
@@ -758,6 +813,7 @@ export component ArtifactSidePanel inherits Rectangle {
         if root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "image" && !root.show-source-view && !root.show-diff-view: ArtifactPanelImageView { }
 
         // 1g. Inline PDF Preview (rasterized pages rendered natively in Slint)
+        if root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "pdf" && ArtifactPanelBridge.reader-active: ReportNavigator { }
         pdf-container := ArtifactPanelPdfViewer {
             active-body: root.active-body;
             on-canvas: root.on-canvas;

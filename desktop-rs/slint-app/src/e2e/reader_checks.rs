@@ -56,9 +56,9 @@ fn bounds(window: &AppWindow, id: String) -> Option<(f32, f32)> {
 
 // Check the selected mark in the original code input or first table cell,
 // independently of the ListView's estimated offset and the result list.
-fn destination(out: &str, index: i32, line: usize, step: i32) -> Stage {
+fn destination(out: &str, index: i32, line: usize, step: i32, block_index: i32) -> Stage {
     let dir = out.to_owned();
-    let code = index < 2;
+    let code = block_index == 1;
     let kind = if code { "code" } else { "table" };
     let expected = format!("findme {} {line}", if code { "code" } else { "row" });
     let mut traced = false;
@@ -74,8 +74,12 @@ fn destination(out: &str, index: i32, line: usize, step: i32) -> Stage {
                 traced = true;
                 println!(
                     "reader waiting for {kind} {line}: selected={} target={} line={} offset={} mark={:?} table={:?} view={:?}",
-                    b.get_reader_selected(), b.get_reader_target(), b.get_reader_line(), b.get_report_offset(),
-                    bounds(window, format!("reader-{kind}:{line}")), bounds(window, "table".into()),
+                    b.get_reader_selected(),
+                    b.get_reader_target(),
+                    b.get_reader_line(),
+                    b.get_report_offset(),
+                    bounds(window, format!("reader-{kind}:{line}")),
+                    bounds(window, "table".into()),
                     bounds(window, "reader-viewport".into()),
                 );
                 shot(&dir, &format!("reader-waiting-{kind}-{line}"));
@@ -100,7 +104,6 @@ fn destination(out: &str, index: i32, line: usize, step: i32) -> Stage {
                         .is_some_and(|s| s.contains(expected.as_str())),
                 "each destination has its own excerpt",
             );
-            let block_index = if code { 1 } else { 2 };
             check(
                 b.get_reader_typing()
                     && b.get_reader_target() == block_index
@@ -132,13 +135,20 @@ fn destination(out: &str, index: i32, line: usize, step: i32) -> Stage {
                     i_slint_core::styled_text::get_raw_text(&cell).contains(expected.as_str()),
                     "the marked row contains the requested cell",
                 );
+                if block_index == 0 && line == 220 {
+                    check(
+                        bounds(window, "table-head:0".into()).is_none(),
+                        "the off-screen header has been recycled",
+                    );
+                }
             }
             println!(
                 "reader {expected} y={top} height={h} viewport={view}..{}",
                 view + height
             );
             if step != 0 {
-                shot(&dir, &format!("reader-{kind}-{line}"));
+                let context = if block_index == 0 { "grid" } else { kind };
+                shot(&dir, &format!("reader-{context}-{line}"));
                 if step < 0 {
                     headless::press_with(&[Key::Shift], Key::Return);
                 } else {
@@ -480,11 +490,11 @@ pub(super) fn run(out: String) {
                 true
             }),
         ),
-        destination(&tall, 0, 49, 1),
-        destination(&tall, 1, 171, 1),
-        destination(&tall, 2, 64, 1),
-        destination(&tall, 3, 192, -1),
-        destination(&tall, 2, 64, 0),
+        destination(&tall, 0, 49, 1, 1),
+        destination(&tall, 1, 171, 1, 1),
+        destination(&tall, 2, 64, 1, 2),
+        destination(&tall, 3, 192, -1, 2),
+        destination(&tall, 2, 64, 0, 2),
         (
             "copy and close",
             Box::new(|app, window, _| {
@@ -493,6 +503,46 @@ pub(super) fn run(out: String) {
                     b.get_copy_text() == tall_document().as_str(),
                     "location changes preserve the complete original Markdown",
                 );
+                artifact_panel::close(app, window);
+                true
+            }),
+        ),
+        (
+            "open a single long table",
+            Box::new(|app, window, _| {
+                let source = tall_document();
+                let table = source[source.find("| Key |").unwrap()..]
+                    .replace("ordinary row 1 |", "findme row 1 |")
+                    .replace("ordinary row 220 |", "findme row 220 |");
+                show(app, window, &table);
+                let b = window.global::<ArtifactPanelBridge>();
+                check(
+                    b.get_blocks().row_count() == 1 && b.get_copy_text() == table.as_str(),
+                    "the complete table is still available to Copy and Find",
+                );
+                b.invoke_reader_toggle();
+                true
+            }),
+        ),
+        (
+            "find in a recycled table",
+            Box::new(|_, window, _| {
+                if !window.global::<ArtifactPanelBridge>().get_reader_typing() {
+                    return false;
+                }
+                headless::type_text("findme");
+                headless::press(Key::Return);
+                true
+            }),
+        ),
+        destination(&tall, 0, 1, 1, 0),
+        destination(&tall, 1, 64, 1, 0),
+        destination(&tall, 2, 192, 1, 0),
+        destination(&tall, 3, 220, -1, 0),
+        destination(&tall, 2, 192, 0, 0),
+        (
+            "close fitted table",
+            Box::new(|app, window, _| {
                 artifact_panel::close(app, window);
                 true
             }),
