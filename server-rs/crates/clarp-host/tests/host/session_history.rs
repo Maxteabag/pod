@@ -551,9 +551,15 @@ fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
             .contains(&json!("--resume"))
     );
     assert_eq!(host.turns(parent).len(), source.len());
-    host.post(
-        &format!("/agents/{child}/sessions/new"),
-        json!({"mode":"fresh"}),
+    let current = host.get(&format!("/agents/{child}/sessions"));
+    let stale =
+        json!({"expected_agent_id":current["agent_id"], "expected_conversation_id":"older"});
+    let rotate = format!("/agents/{child}/sessions/new");
+    assert_eq!(host.ask("POST", &rotate, Some(&stale)).0, 409);
+    let switched = host.post(
+        &rotate,
+        json!({"mode":"fresh", "expected_agent_id":current["agent_id"],
+        "expected_conversation_id":current["active"]["conversation_id"]}),
     );
     assert!(
         host.get("/agents/snapshot")["agents"]
@@ -564,9 +570,78 @@ fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
             .unwrap()["branch_from"]
             .is_null()
     );
+    let saved = switched["archived_session"]["history_id"].as_str().unwrap();
+    let restore = format!("/agents/{child}/sessions/{saved}/restore");
+    assert_eq!(host.ask("POST", &restore, Some(&stale)).0, 409);
+    host.post(
+        &restore,
+        json!({"expected_agent_id":current["agent_id"],
+        "expected_conversation_id":switched["conversation_id"]}),
+    );
+    let restored = host.get("/agents/snapshot");
+    assert_eq!(
+        restored["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["session"] == child)
+            .unwrap()["branch_from"],
+        from
+    );
     host.post(
         &format!("/agents/{parent}/sessions/new"),
         json!({"mode":"fresh"}),
     );
     assert_eq!(host.ask("POST", &path, Some(&request)).0, 409);
+}
+
+#[test]
+fn conversation_branch_does_not_steer_a_running_source_or_claim_its_queue() {
+    let place = Place::new("branch-running");
+    let host = place.start();
+    let session = host.new_agent("Runner");
+    host.send(&session, "sleep 60", "first-branch-turn");
+    wait_for("pending source turn", || {
+        host.state(&session) == "thinking" && !host.turns(&session).is_empty()
+    });
+    host.post(
+        "/send",
+        json!({"session":session,"text":"waiting outside the cut",
+        "queue_if_busy":true,"client_msg_id":"still-in-queue"}),
+    );
+    let snapshot = || {
+        host.get("/agents/snapshot")["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["session"] == session)
+            .unwrap()
+            .clone()
+    };
+    let before = snapshot();
+    let rows = host.turns(&session);
+    assert_eq!(before["busy"], true);
+    assert_eq!(before["queued_turn_count"], 1);
+    let receipt = host.post(
+        &format!("/agents/{session}/branch"),
+        json!({
+        "agent_id":before["agent_id"],"conversation_id":before["conversation_id"],
+        "message_id":rows[0]["id"],"request_id":"branch-while-running"}),
+    );
+    let branch = receipt["session"].as_str().unwrap();
+    let copied = host.turns(branch);
+    assert_eq!(copied.len(), 1);
+    assert_eq!(copied[0]["text"], "sleep 60");
+    let after = snapshot();
+    for field in [
+        "busy",
+        "queued_turn_count",
+        "turn_started_at",
+        "conversation_id",
+        "head_revision",
+    ] {
+        assert_eq!(after[field], before[field], "{field}");
+    }
+    assert_eq!(host.turns(&session).len(), rows.len());
+    host.post("/stop", json!({"session":session}));
 }

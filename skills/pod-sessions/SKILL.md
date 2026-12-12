@@ -30,6 +30,17 @@ task uses `pod-sub-agent fork`. For a one-off status question use
 `pod-status-fork`. The Conversation and Session views show different amounts
 of detail in the same chat. Changing the view creates no new agent.
 
+On a desktop Host with `contact_session_history` and
+`guarded_session_switch`, **Saved chats** lists this agent’s conversations.
+The reader confirms a switch across devices. The Host refuses a stale choice.
+Switching saves the current messages and keeps the same agent. A saved fork
+carries its source link when restored. On iOS, previous conversations are in
+the chat profile.
+
+The desktop **Watch** filter includes folded helpers with stalls or quota
+warnings. **Copy brief** on desktop and the **Front desk** row in iOS Chats
+tools copy a summary on the reader’s device. They do not send any message.
+
 ## Read the chat-list preview
 
 On a Rust Host with feature `chat_preview_parts` in `GET /server-info`, read

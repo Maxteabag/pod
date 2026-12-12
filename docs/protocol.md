@@ -3595,6 +3595,18 @@ Success returns the new `session`, `agent_id`, `conversation_id`, `truncated`
 and `branch_from`. This last object also appears on the new agent in
 `/agents/snapshot`. It holds only the three source IDs. Resolve the source
 on that Host, matching both agent and conversation before offering a jump.
-Switching the branch to a fresh conversation clears its lineage. Duplicate
+The branch origin stays with the saved conversation when switching to a fresh one. Restoring that conversation restores its origin. Duplicate
 delivery while that branch exists returns the same agent. After uncertain
 delivery, refresh the roster before attempting another action.
+
+
+### Switching conversations on the same agent
+
+When both `contact_session_history` and `guarded_session_switch` are offered,
+a picker can bind `POST /agents/{session}/sessions/new` and
+`POST /agents/{session}/sessions/{history_id}/restore` to the chat it read.
+Include both `expected_agent_id` and `expected_conversation_id` in the JSON
+body, using the agent and active conversation from `GET /agents/{session}/sessions`.
+A missing half or changed identity gives 409 before rotation. Omitting both
+keeps the original contract. A switch archives the current chat when it has
+messages. It changes the agent's active conversation across devices.

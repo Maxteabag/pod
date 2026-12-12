@@ -98,12 +98,17 @@ fn publish_session_changed(
     app.hub.availability_moved(&record.agent_id);
 }
 
-async fn persist_conversation_id(app: &App, agent_id: &str, conversation_id: &str) {
+async fn persist_conversation_id(
+    app: &App,
+    agent_id: &str,
+    conversation_id: &str,
+    branch_from: Option<branches::Source>,
+) {
     match app
         .fleet
         .amend_any(
             agent_id.to_string(),
-            Amend::ConversationId(conversation_id.to_string()),
+            Amend::ConversationId(conversation_id.to_string(), branch_from),
         )
         .await
     {
@@ -113,6 +118,44 @@ async fn persist_conversation_id(app: &App, agent_id: &str, conversation_id: &st
             .unkept("session-history", &format!("amend refused: {why:?}")),
         Err(why) => app.fleet.unkept("session-history", &why.0),
     }
+}
+
+/// Clients that opened a history picker can bind the switch to the chat
+/// they saw. Check after taking the rotation lock, before reading or writing
+/// any archive. Older clients retain the original request shape.
+fn check_switch(app: &App, member: &Member, body: &Bytes) -> Result<(), Box<Response>> {
+    if body.is_empty() || body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(());
+    }
+    let value: Value =
+        serde_json::from_slice(body).map_err(|_| Box::new(bad_request_response("bad json")))?;
+    let Some(object) = value.as_object() else {
+        return Err(Box::new(bad_request_response(
+            "request body must be a JSON object",
+        )));
+    };
+    if !object.contains_key("expected_agent_id") && !object.contains_key("expected_conversation_id")
+    {
+        return Ok(());
+    }
+    let record = &member.record;
+    if object.get("expected_agent_id").and_then(Value::as_str) != Some(&record.agent_id)
+        || object
+            .get("expected_conversation_id")
+            .and_then(Value::as_str)
+            != Some(&record.conversation_id)
+        || !app
+            .fleet
+            .directory()
+            .by_session(&record.session)
+            .is_some_and(|current| {
+                current.record.agent_id == record.agent_id
+                    && current.record.conversation_id == record.conversation_id
+            })
+    {
+        return Err(Box::new(conflict_response("source_changed")));
+    }
+    Ok(())
 }
 
 fn parse_new_session_mode(body: &Bytes) -> Result<NewSessionMode, Box<Response>> {
@@ -239,6 +282,9 @@ async fn new_session(
     }
     let lock = agent_lock(&member.record.agent_id);
     let _guard = lock.lock().await;
+    if let Err(response) = check_switch(&app, &member, &body) {
+        return *response;
+    }
     if is_agent_busy(&member) {
         return busy_response();
     }
@@ -270,7 +316,11 @@ async fn new_session(
             compacted_summary.clone(),
             now_ms,
         );
-        let snapshot = SessionSnapshot { entry, messages };
+        let snapshot = SessionSnapshot {
+            entry,
+            messages,
+            branch_from: member.record.branch_from.clone(),
+        };
         if let Err(why) = write_snapshot(&dir, &snapshot) {
             return ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, why).into_response();
         }
@@ -325,7 +375,13 @@ async fn new_session(
         None
     };
 
-    persist_conversation_id(&app, &member.record.agent_id, &rotated.conversation_id).await;
+    persist_conversation_id(
+        &app,
+        &member.record.agent_id,
+        &rotated.conversation_id,
+        None,
+    )
+    .await;
     publish_session_changed(
         &app,
         &member.record,
@@ -348,6 +404,7 @@ async fn new_session(
 async fn restore_session(
     State(app): State<App>,
     AxumPath((session, history_id)): AxumPath<(String, String)>,
+    body: Bytes,
 ) -> Response {
     let member = match resolve_agent(&app, &session) {
         Ok(member) => member,
@@ -367,6 +424,9 @@ async fn restore_session(
     }
     let lock = agent_lock(&member.record.agent_id);
     let _guard = lock.lock().await;
+    if let Err(response) = check_switch(&app, &member, &body) {
+        return *response;
+    }
     if is_agent_busy(&member) {
         return busy_response();
     }
@@ -398,6 +458,7 @@ async fn restore_session(
         let snapshot = SessionSnapshot {
             entry,
             messages: current_messages,
+            branch_from: member.record.branch_from.clone(),
         };
         if let Err(why) = write_snapshot(&dir, &snapshot) {
             return ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, why).into_response();
@@ -471,7 +532,13 @@ async fn restore_session(
     }
     cleanup_file(&snapshot_path(&dir, &history_id));
 
-    persist_conversation_id(&app, &member.record.agent_id, &rotated.conversation_id).await;
+    persist_conversation_id(
+        &app,
+        &member.record.agent_id,
+        &rotated.conversation_id,
+        target.branch_from,
+    )
+    .await;
     publish_session_changed(
         &app,
         &member.record,
@@ -541,4 +608,3 @@ pub fn routes() -> Router<App> {
             post(restore_session),
         )
 }
-
