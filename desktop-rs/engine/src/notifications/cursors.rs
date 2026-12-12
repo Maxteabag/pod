@@ -17,6 +17,7 @@ struct Cursor {
     revision: i64,
     conversation: String,
     submitted: Option<u64>,
+    failures: u32,
 }
 
 impl Cursor {
@@ -35,6 +36,7 @@ impl Cursor {
             self.conversation.clear();
             self.latest = latest;
             self.submitted = None;
+            self.failures = 0;
         }
         if latest == self.latest {
             if let Some(id) = row
@@ -63,7 +65,7 @@ impl Cursor {
 
     fn loaded(&self, conversation: &clarp_core::conversation::Conversation) -> bool {
         if !self.unread()
-            || self.submitted == Some(self.latest)
+            || self.submitted.is_some()
             || conversation.loading()
             || conversation.is_empty()
         {
@@ -85,6 +87,7 @@ pub(super) struct Book {
     // A session name may be reused. The immutable agent id owns its counts.
     by_agent: HashMap<String, Cursor>,
     pub(super) restored_selection: Option<String>,
+    next_submission: u64,
 }
 
 impl Book {
@@ -123,6 +126,7 @@ impl Book {
         self.enabled = enabled;
         for cursor in self.by_agent.values_mut() {
             cursor.submitted = None;
+            cursor.failures = 0;
         }
     }
 }
@@ -252,20 +256,21 @@ impl Engine {
     }
 
     /// The UI calls this only when a focused, visible pane actually follows
-    /// the end. Send only the latest loaded position, once per connection.
+    /// the end. Send only the latest loaded position, one attempt at a time.
     pub fn read_visible_chat(&mut self, session: &str) {
         if session.is_empty() || self.selected != session {
             return;
         }
         on_peer!(self.peer_mut(session), |engine, local| engine
             .read_visible_chat(local));
-        if !self.has_chat_cursors() {
+        if !self.has_chat_cursors() || !self.connected() {
             return;
         }
         let Some(agent) = self.roster.find(session).filter(|r| !r.quiet) else {
             return;
         };
-        let Some(cursor) = self.notifications.cursors.by_agent.get_mut(&agent.agent_id) else {
+        let book = &mut self.notifications.cursors;
+        let Some(cursor) = book.by_agent.get_mut(&agent.agent_id) else {
             return;
         };
         if !self
@@ -276,10 +281,17 @@ impl Engine {
             return;
         }
         let latest = cursor.latest;
-        cursor.submitted = Some(latest);
+        book.next_submission = book.next_submission.wrapping_add(1);
+        cursor.submitted = Some(book.next_submission);
         let tag = format!(
             "{READ_TAG}{}",
-            json!([self.server_id, session, agent.agent_id, latest])
+            json!([
+                self.server_id,
+                session,
+                agent.agent_id,
+                latest,
+                book.next_submission
+            ])
         );
         self.api.post_json(
             &tag,
@@ -291,9 +303,53 @@ impl Engine {
         );
     }
 
+    fn pending_read(&mut self, scope: &str) -> Option<&mut Cursor> {
+        let (host, session, agent, latest, submission) =
+            serde_json::from_str::<(String, String, String, u64, u64)>(scope).ok()?;
+        if host != self.server_id
+            || !self.has_chat_cursors()
+            || !self
+                .roster
+                .find(&session)
+                .is_some_and(|r| r.agent_id == agent && !r.quiet)
+        {
+            return None;
+        }
+        self.notifications
+            .cursors
+            .by_agent
+            .get_mut(&agent)
+            .filter(|cursor| {
+                cursor.unread() && cursor.latest == latest && cursor.submitted == Some(submission)
+            })
+    }
+
+    pub(super) fn visible_read_failed(&mut self, scope: &str, status: u16) {
+        let Some(cursor) = self.pending_read(scope) else {
+            return;
+        };
+        if matches!(status, 0 | 408 | 429 | 500..=599) {
+            let delay = std::time::Duration::from_secs((1u64 << cursor.failures.min(6)).min(60));
+            cursor.failures = cursor.failures.saturating_add(1);
+            self.after(delay, crate::Message::ChatReadRetryDue(scope.into()));
+        }
+        // A lost response might already have committed. A conflict may
+        // reveal a later unread. Never turn either into a blanket read.
+        self.request_snapshot();
+    }
+
+    pub(crate) fn chat_read_retry_due(&mut self, scope: &str) {
+        if let Some(cursor) = self.pending_read(scope) {
+            cursor.submitted = None;
+            // Ask the UI to re-evaluate visibility and scroll position.
+            // A timer alone cannot acknowledge a chat.
+            self.changes.push(crate::Change::Roster);
+        }
+    }
+
     pub(super) fn visible_read_response(&mut self, scope: &str, row: &Object) {
-        if let Ok((host, session, agent, latest)) =
-            serde_json::from_str::<(String, String, String, u64)>(scope)
+        if let Ok((host, session, agent, latest, _)) =
+            serde_json::from_str::<(String, String, String, u64, u64)>(scope)
             && host == self.server_id
             && row.get("ok").and_then(Value::as_bool) == Some(true)
             && row.get("session").and_then(Value::as_str) == Some(session.as_str())

@@ -268,7 +268,7 @@ impl Engine {
             }
             return;
         }
-        if self.lifecycle_failure(tag, message, status) || self.notifications_failure(tag, &detail) {
+        if self.lifecycle_failure(tag, message, status) || self.notifications_failure(tag, &detail, status) {
             return;
         }
         if self.render_spec_failure(tag, message, status) || self.panels_failure(tag, message, status) {

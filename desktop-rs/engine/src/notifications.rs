@@ -486,7 +486,7 @@ impl Engine {
         false
     }
 
-    pub(crate) fn notifications_failure(&mut self, tag: &str, detail: &str) -> bool {
+    pub(crate) fn notifications_failure(&mut self, tag: &str, detail: &str, status: u16) -> bool {
         if tag == SETTINGS_TAG {
             // The Host kept what it had: read it again and say why.
             eprintln!("Engine: notification settings failed: {detail}");
@@ -502,13 +502,7 @@ impl Engine {
             return true;
         }
         if let Some(scope) = tag.strip_prefix(cursors::READ_TAG) {
-            // A stale automatic read must never turn into a blanket one.
-            if let Ok((host, session, agent, _)) = serde_json::from_str::<(String, String, String, u64)>(scope)
-                && host == self.server_id
-                && self.roster.find(&session).is_some_and(|row| row.agent_id == agent)
-            {
-                self.request_snapshot();
-            }
+            self.visible_read_failed(scope, status);
             return true;
         }
         if let Some(session) = tag.strip_prefix("chat-read:") {

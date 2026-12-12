@@ -56,6 +56,7 @@ mod row_overlap_checks;
 mod quiet_checks;
 #[cfg(target_os = "linux")]
 mod notify_checks;
+mod unread_checks;
 mod conversation_checks;
 // ---- the keyboard after the window loses and regains it
 mod refocus_checks;
@@ -598,6 +599,7 @@ pub fn start_check(name: &str, out: String) {
         "keymap" => keymap_check(out),
         "voice" => voice_check(out),
         "desktop" => desktop_check(out),
+        "unread" => unread_checks::unread_check(out),
         #[cfg(target_os = "linux")]
         "notify-restart" => notify_checks::restart_check(),
         #[cfg(target_os = "linux")]

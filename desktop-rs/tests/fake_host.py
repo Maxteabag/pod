@@ -3298,6 +3298,8 @@ class Handler(BaseHTTPRequestHandler):
             if ordered is None:
                 broadcast({"type": "chat-read", **receipt})
             else:
+                if (status := ordered.pop("fail", None)) is not None:
+                    return self.reply(status, {"error": "synthetic read failure"})
                 if ordered.pop("hold", False) and not chat_read_release.wait(15):
                     return self.reply(503, {"error": "fixture did not release chat-read"})
                 receipt.update(ordered)
