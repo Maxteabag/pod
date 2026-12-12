@@ -6,9 +6,11 @@ use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+mod signing_file;
+pub(crate) use signing_file::clear_staging;
 
 const SECRET_SEAL_PREFIX: &str = "enc:v1:";
 const SECRET_SEAL_AAD: &[u8] = b"pod-org-managed-host-token-v1";
@@ -21,24 +23,7 @@ pub struct OrgSigningKey {
 
 impl OrgSigningKey {
     pub fn load_or_generate(path: &Path) -> Result<Self, ApiError> {
-        if path.exists() {
-            let bytes = fs::read(path)?;
-            Self::from_pkcs8(&bytes)
-        } else {
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let rng = SystemRandom::new();
-            let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng)
-                .map_err(|_| ApiError::internal("failed to generate Ed25519 keypair"))?;
-            fs::write(path, pkcs8.as_ref())?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-            }
-            Self::from_pkcs8(pkcs8.as_ref())
-        }
+        signing_file::load_or_generate(path)
     }
 
     pub fn generate_ephemeral() -> Result<Self, ApiError> {
