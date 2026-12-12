@@ -79,6 +79,16 @@ async fn main() -> ExitCode {
     };
     let listen_addr = listen_addr.unwrap_or_else(|| "127.0.0.1:8080".to_string());
 
+    // Opening an unclaimed Org can rotate its bootstrap token. A competing
+    // process that cannot serve must not invalidate the live instance's token.
+    let listener = match tokio::net::TcpListener::bind(&listen_addr).await {
+        Ok(l) => l,
+        Err(err) => {
+            eprintln!("failed to bind {listen_addr}: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+
     // Keep platform-injected credentials out of process arguments and logs.
     // The CLI flag remains available for existing deployments.
     let bootstrap_token = bootstrap_token.or_else(|| {
@@ -98,14 +108,6 @@ async fn main() -> ExitCode {
     if let (None, Some(token)) = (bootstrap_token, plain_bootstrap) {
         println!("BOOTSTRAP_TOKEN={token}");
     }
-
-    let listener = match tokio::net::TcpListener::bind(&listen_addr).await {
-        Ok(l) => l,
-        Err(err) => {
-            eprintln!("failed to bind {listen_addr}: {err}");
-            return ExitCode::FAILURE;
-        }
-    };
 
     println!(
         "pod-org-host listening on {} (org_id={})",
