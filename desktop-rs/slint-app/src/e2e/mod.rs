@@ -34,6 +34,7 @@ mod link_hint_checks;
 mod theme_checks;
 mod workspace_checks;
 mod chrome_checks;
+mod split_focus;
 use workspace_checks::{composer_check, panes_check};
 mod preference_checks;
 use preference_checks::{switcher_check, settings_check, keymap_check};
@@ -594,6 +595,7 @@ pub fn start_check(name: &str, out: String) {
         "composer" => composer_check(out),
         "panes" => panes_check(out),
         "workspace-chrome" => chrome_checks::workspace_chrome(out),
+        "split-focus" => split_focus::run(out),
         "switcher" => switcher_check(out),
         "settings" => settings_check(out),
         "language" => language_checks::language_check(out),

@@ -70,6 +70,7 @@ export component Workspace inherits Rectangle {
     // The panes' area may shrink to the window; the panes inside wrap.
     min-width: 0px;
     in property <[PaneView]> panes;
+    in property <int> pane-press;
     in property <[SplitView]> splits;
     in property <[WorkspaceTab]> workspaces;
     in property <string> save-warning;
@@ -196,6 +197,7 @@ export component Workspace inherits Rectangle {
         width: Math.max(Grid.pixel, Math.round(pane.width * root.width / Grid.pixel) * Grid.pixel - root.active-gap);
         height: Math.max(Grid.pixel, Math.round(pane.height * root.area-height / Grid.pixel) * Grid.pixel - root.active-gap);
         pane: pane;
+        pane-press: root.pane-press;
         activate => { root.activate(pane.id); }
         new-agent => { root.new-agent(); }
         open-terminal => { root.open-terminal(pane.id); }

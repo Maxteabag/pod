@@ -86,7 +86,6 @@ export component Pane inherits Rectangle {
         : Palette.border;
     border-radius: Look.keyboard-focus ? Design.fine : (root.multi-pane ? Design.chip : 0px);
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     clip: true;
     // Dim an inactive chat pane subtly with a translucent scrim (skip on
     // artifact panes so embedded HTML/PDF content stays crisp).
@@ -156,7 +155,9 @@ export component Pane inherits Rectangle {
         interval: 1ms;
         running: root.pending-focus != "";
         triggered => {
-            if (root.pending-focus == "composer") { composer.focus(); } else { transcript.focus(); }
+            if (root.pane.shown && root.pane.active) {
+                if (root.pending-focus == "composer") { composer.focus(); } else { transcript.focus(); }
+            }
             root.pending-focus = "";
         }
     }
@@ -380,10 +381,23 @@ export component Pane inherits Rectangle {
         }
     }
 
-    // A click anywhere but the composer makes the pane active.
-    TouchArea {
-        clicked => { ChatMenu.open = ""; root.activate(); }
+    // A parent TouchArea sees hover even over controls that consume the
+    // press. Observe the window press here without stealing a child's click.
+    in property <int> pane-press;
+    changed pane-press => {
+        if (pane-pointer.has-hover && root.pane.shown && !root.pane.active && !root.pane.is-artifact) {
+            ChatMenu.open = "";
+            if (composer-box.available && root.pane.session != "" && pane-pointer.mouse-y >= composer-box.y) {
+                composer.focus();
+            } else {
+                transcript.focus();
+            }
+            root.report();
+            root.activate();
+        }
     }
+    pane-pointer := TouchArea {
+      clicked => { ChatMenu.open = ""; root.activate(); }
     // Folded, the composer is a line 16px high: a click that misses it by
     // a little (in the chat frame's bottom margin, the pane's padding under
     // it) still gives it the keyboard, rather than leaving Normal mode to
@@ -655,6 +669,7 @@ export component Pane inherits Rectangle {
             clicked => { composer.focus(); }
           }
         }
+    }
     }
     // The sent text in flight: from the editor to the bubble, taking on
     // the bubble's colour, corners, padding and text size on the way; at
