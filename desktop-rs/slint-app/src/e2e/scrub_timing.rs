@@ -66,6 +66,8 @@ struct Trace {
     dispatch: Vec<(f64, f64, f64)>,
     commands: Vec<(f64, u64, u32, String)>,
     paints: Vec<(f64, Option<u32>)>,
+    positions: Vec<u32>,
+    checkpoints: Vec<Option<u32>>,
     end: Option<(f64, u32, bool)>,
     active_cpu: Option<f64>,
     bridge_cancel: bool,
@@ -118,13 +120,21 @@ fn begin(surface: Rect, origin: u32) -> Instant {
             dispatch: Vec::with_capacity(HZ),
             commands: Vec::with_capacity(64),
             paints: Vec::new(),
+            positions: Vec::new(),
+            checkpoints: Vec::new(),
             end: None,
             active_cpu: None,
             bridge_cancel: false,
         });
     });
+    let key = video().key;
     headless::after_draw(Some(Box::new(move || {
-        record(|t, at| t.paints.push((at, visible_ms(surface))));
+        record(|t, at| {
+            t.paints.push((at, visible_ms(surface)));
+            let window = crate::window().expect("mounted player");
+            t.positions.push(millis(f64::from(bridge(&window).get_position())));
+            t.checkpoints.push(playback::saved_position(&key).map(millis));
+        });
     })));
     start
 }
@@ -268,9 +278,11 @@ fn report(gesture: Option<Gesture>) {
     let trace = json!({
         "inputs": t.inputs, "dispatch": t.dispatch, "commands": t.commands,
         "paints": t.paints, "draw_ms": paint_ms, "changes": moves, "error_ms": errors,
+        "checkpoint_ms": t.checkpoints, "position_ms": t.positions,
     });
     println!("perf scrub_timing {}", json!({
         "case": case, "display_hz": 60, "origin_ms": t.origin, "window_ms": elapsed,
+        "checkpoint_final_ms": playback::saved_position(&video().key).map(millis),
         "active_cpu_ms": t.active_cpu.unwrap_or(cpu), "active_ms": end,
         "motions": t.inputs.len().saturating_sub(1), "motion_hz": motion_hz,
         "preview_count": previews, "exact_count": t.commands.len() - previews,
@@ -289,6 +301,12 @@ fn report(gesture: Option<Gesture>) {
         check(moves.last().is_some_and(|m| m.1 >= HIGH), "playback covered the drag interval");
         return;
     };
+    check(t.positions[..split].iter().all(|&p| p == ORIGIN)
+        && t.positions[split..].iter().all(|&p| p.abs_diff(g.expected()) < 40),
+        "preview pictures leave the playhead at origin until the final action");
+    check(t.checkpoints[..split].iter().all(|v| v.is_some_and(|p| p.abs_diff(ORIGIN) < 40))
+        && playback::saved_position(&video().key).is_some_and(|p| millis(p).abs_diff(g.expected()) < 40),
+        "the checkpoint stayed at origin during previews and settled at the exact action");
     let count = if g.hold { 2 } else { HZ };
     check(t.inputs.len() == count + 1
         && t.inputs.first().is_some_and(|i| i.2 && i.1 == g.from)
