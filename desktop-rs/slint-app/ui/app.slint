@@ -168,7 +168,7 @@ export component AppWindow inherits Window {
     in property <string> save-warning-keep-key;
     in property <bool> workspace-bar;
     in-out property <bool> sidebar-visible: true;
-    in-out property <bool> shortcuts-visible: true;
+    out property <bool> shortcuts-visible: Look.keyboard-hints;
     in property <string> keyboard-mode;
 
     // ---- vim & shortcut bar state
@@ -392,13 +392,13 @@ export component AppWindow inherits Window {
             x: 0;
             y: 0;
             width: parent.width;
-            height: parent.height - (root.shortcuts-visible ? footer.height : 0px);
+            height: parent.height - footer.height;
             if root.nav-rail-visible: NavRail {
                 surface: root.surface;
                 attention: root.attention;
                 intentions-attention: root.intentions-attention;
                 artifacts-open: ArtifactPanelBridge.open;
-                artifacts-count: ArtifactPanelBridge.total-count;
+                artifacts-count: ArtifactsLibraryBridge.total-count;
                 muted: root.muted;
                 keyboard-focus: Look.keyboard-focus;
                 server-initial: root.server-initial;
@@ -641,7 +641,8 @@ export component AppWindow inherits Window {
             }
         }
         footer := ShortcutBar {
-            visible: root.shortcuts-visible;
+            // A typed Vim command or search is input, even with hints off.
+            visible: root.shortcuts-visible || root.vim-line != "";
             y: parent.height - self.height;
             width: parent.width;
             mode: root.keyboard-mode;
@@ -654,7 +655,7 @@ export component AppWindow inherits Window {
         }
         if root.vim-which.length > 0: VimWhichKey {
             x: parent.width - self.width - Grid.u8;
-            y: parent.height - (root.shortcuts-visible ? footer.height : 0px) - self.height - Grid.u5;
+            y: parent.height - footer.height - self.height - Grid.u5;
             pending: root.vim-pending;
             items: root.vim-which;
         }
@@ -678,7 +679,7 @@ export component AppWindow inherits Window {
             width: parent.width;
             height: parent.height;
             overlay: root.overlay;
-            footer-inset: root.shortcuts-visible ? footer.height : 0px;
+            footer-inset: footer.height;
             overlay-closed => { root.overlay-closed(); }
             link-clicked(url) => { root.link-clicked(url); }
         }

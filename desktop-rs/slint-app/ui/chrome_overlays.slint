@@ -26,7 +26,7 @@ export component ShortcutBar inherits Rectangle {
     in property <string> vim-mode-label;
     in property <string> vim-line;
     in property <string> vim-message;
-    height: Grid.u15;
+    height: self.visible ? Grid.u15 : 0px;
     background: Palette.sunken;
     Rectangle { y: 0; height: Grid.pixel; background: Palette.border; }
     HorizontalLayout {

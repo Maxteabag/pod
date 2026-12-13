@@ -60,6 +60,7 @@ component RailButton inherits Rectangle {
     }
     accessible-role: button;
     accessible-label: root.tip;
+    accessible-value: root.badge > 0 ? "" + root.badge : "";
     accessible-action-default => { root.clicked(); }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     RailIcon {
@@ -76,11 +77,11 @@ component RailButton inherits Rectangle {
         // Keep the top-right square of the Artifacts glyph unobscured.
         x: parent.width - self.width;
         y: Grid.u2;
-        width: Grid.u8;
+        width: Math.max(Grid.u8, count.preferred-width + Grid.u2);
         height: Grid.u8;
         border-radius: Design.control;
         background: root.alert-badge ? Palette.alert-surface : Palette.count-surface;
-        Text {
+        count := Text {
             text: root.badge;
             color: root.alert-badge ? Palette.alert-text : Palette.count-text;
             horizontal-alignment: center;
