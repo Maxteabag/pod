@@ -228,6 +228,26 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
         ] {
             if let Some(b) = f.item(id) {
                 crop(name, b.pad(8.));
+                // Use textured portraits to catch unloaded images and solid
+                // calibration swatches. The native rail fixture separately
+                // uses a uniform colour to locate the exact clip boundary.
+                let (left, top, width, height) = rect(b, scale, &image);
+                let mut colours = std::collections::BTreeSet::new();
+                if width >= 16 && height >= 16 {
+                    let centre_x = left + width / 2;
+                    let centre_y = top + height / 2;
+                    for j in centre_y - 8..centre_y + 8 {
+                        for i in centre_x - 8..centre_x + 8 {
+                            colours.insert(image.get_pixel(i, j).0);
+                        }
+                    }
+                }
+                if colours.len() < 16 {
+                    faults.push(format!(
+                        "{name} portrait · only {} distinct interior colours",
+                        colours.len()
+                    ));
+                }
                 // For a round avatar even a thin ring passes the four axes
                 // at full coverage. Sample the middle fifth of each side
                 // away from the antialiased corners. Compare with the exact
@@ -263,7 +283,7 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
                         "{name} Story ring · incomplete four-side ink {sides:?}"
                     ));
                 }
-                ring.push(json!({"name":name,"ink":sides}));
+                ring.push(json!({"name":name,"ink":sides,"portraitColours":colours.len()}));
             } else {
                 faults.push(format!("missing {name} avatar"));
             }
