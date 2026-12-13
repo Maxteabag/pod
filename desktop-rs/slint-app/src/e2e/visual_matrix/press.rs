@@ -1,6 +1,6 @@
 //! Use the real Send button. Cancel the press outside the target so this
 //! check cannot submit a message or change the rest of the picker fixture.
-use crate::e2e::{Rect, Stage, check, element, live_checks, posts, rect};
+use crate::e2e::{Rect, Stage, check, live_checks, native_ui_checks::element, posts, rect};
 use crate::{AppWindow, Palette, headless};
 use serde_json::json;
 use slint::{

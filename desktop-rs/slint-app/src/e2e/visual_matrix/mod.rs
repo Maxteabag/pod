@@ -329,7 +329,7 @@ pub(super) fn start(out: String) {
             Box::new(move |app, w, elapsed| {
                 let Some(start) = split_at else {
                     app.set_draft_at(&app.active_id(), "", 0);
-                    crate::commands::run(app, w, "split-right");
+                    crate::commands::run(&app_now(), w, "split-right");
                     split_at = Some(headless::frames_drawn());
                     return false;
                 };
