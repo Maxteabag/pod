@@ -622,10 +622,12 @@ pub fn project_model_popover_for_session(
         .iter()
         .position(|(id, _)| *id == backend)
         .map_or(-1, |i| i as i32);
+    // Only the empty ID selects Default. A model outside the catalog has
+    // no checked row and must wait for explicit navigation.
     let model_index = model_ids
         .iter()
         .position(|id| *id == model)
-        .map_or(0, |i| i as i32);
+        .map_or(-1, |i| i as i32);
     let effort_index = effort_ids
         .iter()
         .position(|id| *id == effort)

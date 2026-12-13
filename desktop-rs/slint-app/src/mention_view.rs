@@ -362,18 +362,16 @@ pub fn pick_model(app: &Rc<App>, window: &AppWindow, pane_id: &str, index: i32) 
     if !current_picker(app, pane_id) {
         return;
     }
-    let (instant, session, backend, chosen) = POPOVER.with(|p| {
+    let Some((instant, session, backend, model)) = POPOVER.with(|p| {
         let s = p.borrow();
-        (
-            s.instant,
-            s.session.clone(),
-            s.backend.clone(),
-            usize::try_from(index)
-                .ok()
-                .and_then(|i| s.model_ids.get(i).cloned()),
-        )
-    });
-    let Some(model) = chosen else { return };
+        // current_picker verified this model against the live session or
+        // new chat. Only a change should reset or revalidate its effort.
+        let model = s.model_ids.get(usize::try_from(index).ok()?)?;
+        if model == &s.model {
+            return None;
+        }
+        Some((s.instant, s.session.clone(), s.backend.clone(), model.clone()))
+    }) else { return };
     if instant {
         crate::launch_view::set_instant_model(app, window, &model);
         open_model_popover(app, window, pane_id);
