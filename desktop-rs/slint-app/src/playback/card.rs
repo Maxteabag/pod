@@ -92,7 +92,6 @@ pub(crate) fn show_card(app: &App, id: &str, request: Request, quick: bool) {
     if !bridge.get_has_rate() || (!quick && !floating::toggle()) {
         let error = bridge.get_message();
         super::close();
-        // i18n: chat media card, opening a separate player window failed
         let why = if error.is_empty() {
             // i18n: Media card error when opening a separate player window fails.
             clarp_core::tr!("Could not open the floating player")

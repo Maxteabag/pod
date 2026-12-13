@@ -119,7 +119,6 @@ impl Empty {
         // SAFETY: mpv is configured and has not yet been initialized.
         let code = unsafe { (lib.initialize)(mpv) };
         if code < 0 {
-            // i18n: video player error: the player did not start
             return Err(format!(
                 "{}: {}",
                 // i18n: Playback error before the underlying video player error detail.
@@ -142,7 +141,6 @@ impl Empty {
         // SAFETY: initialized handle and a terminated software parameter list.
         let code = unsafe { (lib.render_create)(&mut render, mpv, params.as_mut_ptr()) };
         if code < 0 {
-            // i18n: video player error: the video drawing did not start
             return Err(format!(
                 "{}: {}",
                 // i18n: Playback error before the underlying video renderer error detail.

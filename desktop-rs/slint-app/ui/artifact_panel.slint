@@ -724,7 +724,6 @@ export component ArtifactSidePanel inherits Rectangle {
                                              viewport.text-size * 0.62 / Grid.pixel, 12) : [];
                         accessible-role: AccessibleRole.table;
                         accessible-id: self.visible ? "table" : "";
-                        // i18n: number of columns in the table shown in the reader
                         accessible-label: self.visible
                             // i18n: Table accessibility label announcing the number of columns.
                             ? @tr("{n} column" | "{n} columns" % viewport.entries[0].columns.length) : "";
