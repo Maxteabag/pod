@@ -280,9 +280,59 @@ pub fn ink_ratio(pixels: impl Iterator<Item = crate::color::Rgb>) -> f64 {
     luma[luma.len() - 4] / luma[3]
 }
 
+/// Ordered native navigation targets in window coordinates. The rail may
+/// have a scrolling body in very short windows. This check is for the
+/// sizes that can show the entire registered catalog at once.
+pub fn rail_targets(rail: Box2, buttons: &[(&str, Box2)]) -> Result<(), String> {
+    if buttons.is_empty()
+        || ![rail.0, rail.1, rail.2, rail.3]
+            .into_iter()
+            .all(f32::is_finite)
+    {
+        return Err("expected navigation buttons in a finite activity bar".into());
+    }
+    let mut last: Option<(&str, Box2)> = None;
+    for &(name, rect) in buttons {
+        let Box2(x, y, width, height) = rect;
+        if ![x, y, width, height].iter().all(|x| x.is_finite())
+            || width < 24.
+            || height < 24.
+            || rail.inset(rect) < -0.01
+        {
+            return Err(format!(
+                "{name} {rect:?} needs a 24 px target inside {rail:?}"
+            ));
+        }
+        if let Some((previous, above)) = last {
+            let gap = y - above.bottom();
+            if gap < 1.99 {
+                return Err(format!(
+                    "{previous} ends at {:.1}, {name} starts at {y:.1}, gap {gap:.1} px needs >= 2 px",
+                    above.bottom()
+                ));
+            }
+        }
+        last = Some((name, rect));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_activity_bar_rejects_inverted_rows_even_if_both_fit_individually() {
+        let frame = Box2(42., 16., 56., 408.);
+        let teams = ("teams", Box2(46., 296., 48., 40.));
+        let voice = |y| ("voice", Box2(46., y, 48., 40.));
+        assert!(rail_targets(frame, &[]).is_err());
+        assert!(rail_targets(frame, &[teams, voice(292.)]).is_err());
+        assert!(rail_targets(frame, &[teams, voice(337.)]).is_err());
+        assert!(rail_targets(frame, &[teams, voice(338.)]).is_ok());
+        assert!(rail_targets(frame, &[teams, voice(385.)]).is_err());
+        assert!(rail_targets(frame, &[teams, voice(f32::NAN)]).is_err());
+    }
 
     #[test]
     fn the_picker_caps_short_and_tall_viewports() {
@@ -385,34 +435,4 @@ mod tests {
             f.items.insert(item.into(), previous);
         }
     }
-}
-
-/// Ordered native navigation targets in window coordinates. The rail may
-/// have a scrolling body in very short windows. This check is for the
-/// sizes that can show the entire registered catalog at once.
-pub fn rail_targets(rail: Box2, buttons: &[(&str, Box2)]) -> Result<(), String> {
-    let mut last: Option<(&str, Box2)> = None;
-    for &(name, rect) in buttons {
-        let Box2(x, y, width, height) = rect;
-        if ![x, y, width, height].iter().all(|x| x.is_finite())
-            || width < 24.
-            || height < 24.
-            || rail.inset(rect) < -0.01
-        {
-            return Err(format!(
-                "{name} {rect:?} needs a 24 px target inside {rail:?}"
-            ));
-        }
-        if let Some((previous, above)) = last {
-            let gap = y - above.bottom();
-            if gap < 1.99 {
-                return Err(format!(
-                    "{previous} ends at {:.1}, {name} starts at {y:.1}, gap {gap:.1} px needs >= 2 px",
-                    above.bottom()
-                ));
-            }
-        }
-        last = Some((name, rect));
-    }
-    Ok(())
 }
