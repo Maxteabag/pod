@@ -44,8 +44,8 @@ impl Engine {
                 Message::DraftsDue(token) => self.drafts_due(token),
                 Message::PanesWritten(result) => self.panes_written(result),
                 Message::Narrator(timer) => self.narrator_due(timer),
-                Message::CredentialStored { base, result } => self.credential_stored(&base, result),
-                Message::CredentialRemoved { base, result } => self.credential_removed(&base, result),
+                Message::CredentialStored { base, generation, result } => self.credential_stored(&base, generation, result),
+                Message::CredentialRemoved { base, generation, result } => self.credential_removed(&base, generation, result),
                 Message::CreatedAgentDue(session) => self.created_agent_due(&session),
                 Message::UpdatesDue => self.updates_due(),
                 Message::UpdatesFeedDue(feed) => self.updates_feed_due(feed),
@@ -54,7 +54,11 @@ impl Engine {
                 Message::CacheSaveDue(session) => self.cache_save_due(&session),
                 Message::SearchCache(chats) => self.search_cache_read(chats),
                 Message::FormEventsDue { key, token } => self.form_events_due(&key, token),
-                Message::PeerCredential { base, token, generation } => self.peer_credential(&base, token, generation),
+                Message::PeerCredential { base, token, generation } => {
+                    if !self.credential_removals.contains_key(&base) {
+                        self.peer_credential(&base, token, generation);
+                    }
+                }
                 Message::PeersDue(generation) => self.peers_due(generation),
                 Message::OutageGraceDue(epoch) => self.outage_grace_due(epoch),
                 Message::ServerInfoRetryDue(attempt) => self.server_info_retry_due(attempt),

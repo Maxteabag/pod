@@ -217,8 +217,8 @@ enum Message {
     DraftsDue(u64),
     PanesWritten(clarp_core::panes::WriteResult),
     Narrator(narrator::NarratorTimer),
-    CredentialStored { base: String, result: Result<(), String> },
-    CredentialRemoved { base: String, result: Result<(), String> },
+    CredentialStored { base: String, generation: u64, result: Result<(), String> },
+    CredentialRemoved { base: String, generation: u64, result: Result<(), String> },
     /// Look again for a created session the roster did not show yet.
     CreatedAgentDue(String),
     UpdatesDue,
@@ -372,7 +372,7 @@ pub struct Engine {
     base_url: String,
     token: String,
     settings: Settings,
-    runtime: Arc<tokio::runtime::Runtime>,
+    runtime: Arc<EngineRuntime>,
     sender: Sender<Message>,
     receiver: Receiver<Message>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -498,6 +498,9 @@ pub struct Engine {
     loaded_skills: loaded_skills::LoadedSkillsState,
     keyring: bool,
     has_stored_credential: bool,
+    // The one-shot peer lookup can arrive even after removal or re-pairing.
+    // Keep the normalized address so only fresh primary results refill it.
+    credential_removals: HashMap<String, connection::Removal>,
     /// Optional requests whose failure was already logged once.
     quiet_failures: HashSet<String>,
     stops: stop::Stops,
@@ -550,6 +553,21 @@ pub struct Engine {
     cache_key: String,
 }
 
+// A repaired peer can still be saving a token when it becomes the primary.
+// Keep storage ordering with the runtime shared by all of this window's Hosts.
+pub(crate) struct EngineRuntime {
+    runtime: tokio::runtime::Runtime,
+    credential_tasks: std::sync::Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
+}
+
+impl std::ops::Deref for EngineRuntime {
+    type Target = tokio::runtime::Runtime;
+
+    fn deref(&self) -> &Self::Target {
+        &self.runtime
+    }
+}
+
 impl Engine {
     /// `wake` is called from any thread whenever there is something to
     /// [`pump`](Self::pump); it must only schedule the pump on the UI thread.
@@ -560,13 +578,14 @@ impl Engine {
             .enable_all()
             .build()
             .map_err(|e| format!("cannot start the network runtime: {e}"))?;
+        let runtime = EngineRuntime { runtime, credential_tasks: Default::default() };
         let engine = Self::build(config, Arc::new(runtime), Arc::new(wake));
         Ok(engine)
     }
 
     /// An engine on `runtime`, waking the UI with `wake` (a peer shares the
     /// primary's).
-    pub(crate) fn build(config: Config, runtime: Arc<tokio::runtime::Runtime>, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+    pub(crate) fn build(config: Config, runtime: Arc<EngineRuntime>, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
         let (sender, receiver) = channel();
         let post = |sender: Sender<Message>, wake: Arc<dyn Fn() + Send + Sync>| {
             move |message: Message| {
@@ -693,6 +712,7 @@ impl Engine {
             loaded_skills: loaded_skills::LoadedSkillsState::default(),
             keyring,
             has_stored_credential: false,
+            credential_removals: HashMap::new(),
             quiet_failures: HashSet::new(),
             stops: stop::Stops::default(),
             retries: turn_retry::Retries::default(),
