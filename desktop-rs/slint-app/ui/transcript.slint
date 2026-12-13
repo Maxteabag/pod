@@ -24,13 +24,10 @@ export {
 
 // i18n-screen: chat
 
-// This virtualised list follows the latest message until the reader scrolls
-// up. Reaching the end again or pressing End resumes following.
+// Scroll up to pause following. Reach the end or press End to resume.
 export component Transcript inherits FocusScope {
     in property <[MessageRow]> rows;
-    // The pane (the scroll book's key), whether its workspace tab is currently
-    // shown, the rows it asks to have measured and, from their heights, how
-    // far down the chat each row starts (one more: the chat's whole height).
+    // The scroll book stores each row’s offset and the total measured height per pane.
     in property <string> pane-id;
     in property <string> backend;
     in property <string> agent-name;
@@ -44,11 +41,8 @@ export component Transcript inherits FocusScope {
     in property <[MeasureRow]> measure;
     in property <[float]> before;
     in-out property <bool> follow: true;
-    // The row message search jumped to, by id.
     in property <string> marked;
-    // The send animation (workspace.slint): the row a sent message flies
-    // to, drawn at `flight-reveal` (0 in flight, rising in a fade). The
-    // row reports where its bubble is drawn (in the window) as it moves.
+    // Hide the destination until the flying bubble lands, then fade it in.
     in property <string> flight-id;
     in property <float> flight-reveal: 1;
     out property <string> flight-drawn-id;
@@ -57,8 +51,7 @@ export component Transcript inherits FocusScope {
     out property <length> flight-width;
     out property <length> flight-height;
     out property <{left: length, top: length, right: length}> flight-insets;
-    // A message of one's own sent another way (dictation, a card): it
-    // fades in (Settings → Send animation; unless it is in flight).
+    // Sends from dictation and cards fade in without a flight.
     property <string> fade-id;
     property <duration> fade-start;
     property <float> fade-reveal: root.fade-id == "" || ChatLook.reduced-motion ? 1 : SendFlight.ease-out((animation-tick() - root.fade-start) / SendFlight.fade);
@@ -90,15 +83,9 @@ export component Transcript inherits FocusScope {
     callback select-message(string);
     // The reader reached the oldest loaded row: time for the page before.
     callback reached-top();
-    // The scroll journal: a move of the offset that was not the reader's
-    // own wheel or touchpad (its cause), or a jump of over a viewport no
-    // one asked for ("unexplained"): the cause, the old and new offset,
-    // where both are in the chat (0 the top, 1 the end), the content and
-    // viewport heights, at-end, follow and the row count.
+    // Journal programmatic scrolling and unexplained jumps larger than a viewport.
     callback journal(string, length, length, float, float, length, length, bool, bool, int);
-    // The reader reached the top and an older page was asked for: the
-    // oldest row and the row count then. Nothing moves until the page has
-    // landed above (the oldest row is another and there are more rows).
+    // Hold position until the oldest row changes and the row count grows.
     property <bool> holding;
     property <string> held-first;
     property <int> held-count;
@@ -112,9 +99,7 @@ export component Transcript inherits FocusScope {
     }
     // Mirrors the list's height so a streaming row that grows is followed.
     property <length> list-height: list.content-height;
-    // What the chat would draw, for the dashcam (ScrollBook.frame).
-    // Uses top-id / bottom-id captured by TranscriptRow::mark() rather than
-    // indexing root.rows[...] (which clones a whole MessageRow on every tick).
+    // Reuse the marked top and bottom IDs to avoid cloning MessageRows on every tick.
     property <{offset: length, content: length, viewport: length, top: string, top-index: int, follow: bool, reading: bool, rows: int}> shot: {
         offset: list.content-y,
         content: list.content-height,
@@ -144,9 +129,7 @@ export component Transcript inherits FocusScope {
         scrolled => { root.reader-scrolled(); }
         width: parent.width;
         height: parent.height;
-        // The list's own bar sizes its thumb from its estimate of the rows'
-        // heights (the average of those drawn), which changes as the reader
-        // scrolls: the transcript draws its own from the measured heights.
+        // Use measured heights for the scrollbar. ListView estimates drift while scrolling.
         vertical-scrollbar-policy: always-off;
         for row[index] in root.rows: TranscriptRow {
             message: row;
