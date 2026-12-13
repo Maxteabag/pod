@@ -16,7 +16,8 @@ def exercise(host, args):
     sessions = [host.create(f'feedback-repeat-{n}', 'agy-acp')
                 for n in range(args.rounds if args.pairs else 1)]
     host.samples = {session: {} for session in sessions}
-    host.follow(0, sessions)
+    host.start_load(args.heavy)
+    before = len(host.bursts)
 
     def trial(session, i):
         label = session + '-' + str(i)
@@ -48,7 +49,7 @@ def exercise(host, args):
             raise RuntimeError('requires the temporary timing probes')
         origin = marks['send']
         result = {k: round((v - origin)/1e6, 3) for k, v in marks.items() if k != 'pid'}
-        result.update(session=session, index=i, pid=marks['pid'], clock='handler')
+        result.update(session=session, index=i, pid=marks['pid'], clock='handler', agents=len(host.load))
         result['phases'] = [(label, round((at - origin)/1e6, 2)) for at, label in host.phases[session] if at >= start]
         print(json.dumps(result), flush=True)
         return result
@@ -79,6 +80,7 @@ def exercise(host, args):
                   *(values[math.ceil(p * len(values))-1] for p in (.50, .95)))
     count = len({r['pid'] for r in cold + repeats})
     print('distinct provider processes', count)
+    print('pressure events', host.load_count(before))
     if count != len(cold) + (0 if args.warm else len(repeats)) or host.failures:
         raise RuntimeError('unexpected process count or SSE failure', host.failures)
 
@@ -88,6 +90,7 @@ if __name__ == '__main__':
     parser.add_argument('--bin', type=Path, default=REPO/'server-rs/target/debug')
     parser.add_argument('--rounds', type=int, default=20)
     parser.add_argument('--warm', action='store_true')
+    parser.add_argument('--heavy', action='store_true', help='hold the same 52 background agents and SSE burst')
     parser.add_argument('--pairs', action='store_true', help='use a new agent for every cold/repeat pair')
     args = parser.parse_args()
     if args.rounds < 1:

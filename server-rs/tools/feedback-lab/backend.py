@@ -104,6 +104,12 @@ def acp():
                 chunk('agent_message_chunk', ' ready')
             result = dict(stopReason='end_turn')
         emit(jsonrpc='2.0', id=request['id'], result=result)
+        if method == 'session/prompt' and (root / 'freeze').exists():
+            # Finish cleanly, then stop reading stdin entirely. The next
+            # large request must not keep the runtime alive through Stop.
+            mark('frozen')
+            time.sleep(60)
+            return
         if method == 'session/prompt' and (root / 'leave').exists():
             mark('leaving')
             return

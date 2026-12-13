@@ -61,7 +61,9 @@ def measure(home, mode, ui):
             rec = json.loads(line)
             if rec.get('method') not in ('GET','POST') or not start <= rec.get('at', 0)*1e9 < mark['click']:
                 continue
-            if rec['path'] in ('/select', '/log', '/live', '/events', '/chat-read', '/viewport') and 'mike' in str(rec):
+            visibility = rec['path'].startswith('/events/') or rec['path'] in (
+                '/select', '/log', '/live', '/events', '/chat-read', '/viewport')
+            if visibility and 'mike' in str(rec):
                 raise RuntimeError('speculation reached the Host', mode, rec['path'])
         return dict(mode=mode, ms=mark['ns']/1e6, frame=mark['frame'])
     finally:
@@ -73,8 +75,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--ui', type=Path, default=REPO/'desktop-rs/target/release/clarp-slint')
     parser.add_argument('--rounds', type=int, default=20)
+    parser.add_argument('--modes', nargs='+', choices=['cold', 'hover', 'press'], default=['cold', 'hover', 'press'])
     args = parser.parse_args()
-    modes = ['cold', 'hover', 'press']
+    if args.rounds < 1:
+        parser.error('rounds must be positive')
+    modes = args.modes
     samples = {m: [] for m in modes}
     for i in range(args.rounds):
         offset = i % len(modes)
