@@ -168,7 +168,7 @@ pub fn conversation_view_check(out: String) {
             crate::chat_menu::close(window);
             check(control("/__control/turns", &json!({"session": SESSION, "turns": tagged_rows()})).is_ok(), "the chat's rows land with the Host's view tags");
             check(control("/__control/agent", &json!({"session": SESSION, "set": {"chat_view": "conversation", "conversation_fork": true}})).is_ok(), "the agent's chat view is Conversation on the Host");
-            check(control("/__control/chat-view", &json!({"on": true, "fork": true})).is_ok(), "the Host turns chat_view and conversation_fork on");
+            check(control("/__control/chat-view", &json!({"on": true, "fork": true, "branches": true})).is_ok(), "the Host turns chat views and both fork actions on");
             app.engine.borrow_mut().reconnect();
             true
         })),
@@ -206,7 +206,7 @@ pub fn conversation_view_check(out: String) {
             check(w(), "W opens the latest finished turn's work");
             true
         })),
-        ("show work", Box::new(move |_app, _window, elapsed| {
+        ("show work", Box::new(move |app, _window, elapsed| {
             if !has("w-1") || elapsed < Duration::from_millis(300) {
                 return false;
             }
@@ -215,6 +215,8 @@ pub fn conversation_view_check(out: String) {
             check(at("u-1") < at("f-1") && at("f-1") + 1 == at("w-1") && at("w-1") + 1 == at("w-2") && at("w-2") < at("u-2"),
                 &format!("the turn's left-out rows show under its reply, in their order (#727): {ids:?}"));
             let boxed = one_box(&["w-1", "w-2"]);
+            check(app.engine.borrow().branches_offered(SESSION) && frame("msg-fork:w-2").is_none(),
+                "the same work box includes a tool row without a fork action");
             check(boxed.is_ok(), &format!("inside one bordered box, as on iOS: {boxed:?}"));
             check(row("f-1").is_some_and(|r| r.work_box.is_empty()) && row("u-2").is_some_and(|r| r.work_box.is_empty()), "the reply and the next message are outside it");
             check(row("f-1").is_some_and(|r| r.work_open), "the reply's Show work is lit (it folds them again)");

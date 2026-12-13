@@ -59,14 +59,20 @@ impl WatchFrames {
         {
             self.with_portraits += 1;
         }
-        let working = app_now()
-            .engine
-            .borrow()
-            .roster()
-            .agents()
-            .iter()
-            .filter(|a| a.busy)
-            .count();
+        let app = app_now();
+        let engine = app.engine.borrow();
+        let working = engine.roster().agents().iter().filter(|a| a.busy).count();
+        let brief =
+            clarp_presenter::fleet_brief::Brief::read(engine.roster(), engine.attention_items());
+        let summary = super::element("front-desk-summary")
+            .and_then(|e| e.accessible_label())
+            .unwrap_or_default();
+        if (brief.working != working || summary != brief.line().as_str()) && self.fault.is_none() {
+            self.fault = Some(format!(
+                "frame {} showed {summary:?} for {working} working agents",
+                self.draws
+            ));
+        }
         if self.activity.last() != Some(&working) {
             self.activity.push(working);
         }

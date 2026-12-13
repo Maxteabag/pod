@@ -88,7 +88,11 @@ export component TranscriptRow inherits HorizontalLayout {
     property <bool> side-fork: root.forkable && root.message.stamp == ""
         && (root.message.author == "user" || root.message.author == "assistant");
     property <length> fork-offset: root.message.author == "user" ? 2 * root.action-slot : root.action-slot + Grid.u4;
-    property <length> fork-space: root.side-fork ? Math.max(0px, root.fork-offset - root.gutter) : 0px;
+    // Commentary and its tool-only neighbours draw consecutive bands of
+    // one work box. Keep their left edges aligned even without a button.
+    property <length> fork-space: root.branches-offered && root.message.work-box != ""
+        ? Math.max(0px, root.action-slot + Grid.u4 - root.gutter)
+        : root.side-fork ? Math.max(0px, root.fork-offset - root.gutter) : 0px;
     property <length> action-gutter: Math.max(root.fork-space, root.outgoing && Design.log ? Grid.u14 * ChatText.scale : 0px);
     property <length> available: Math.max(Grid.pixel, root.lane - Grid.u16 - root.action-gutter);
     property <length> envelope: root.outgoing && !Design.log
