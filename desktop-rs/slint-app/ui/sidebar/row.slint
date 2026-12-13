@@ -91,7 +91,9 @@ export component ScopePill inherits Button {
     min-width: Grid.u12;
     preferred-width: Grid.u12;
     height: Design.target;
-    primary: root.on;
+    primary: root.on && !Design.ruled && !Design.borderless;
+    property <color> ink: root.primary ? Palette.accent-text : root.on ? Palette.accent
+        : root.hovered ? Palette.chrome-text : Palette.muted;
     subtle: true;
     hovered: touch.has-hover;
     down: touch.pressed;
@@ -103,7 +105,7 @@ export component ScopePill inherits Button {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: Grid.u7; height: Grid.u7;
-        colorize: root.on ? Palette.accent-text : touch.has-hover ? Palette.chrome-text : Palette.muted;
+        colorize: root.ink;
     }
     if !root.icon-only: HorizontalLayout {
         padding-left: Space.tight;
@@ -111,13 +113,20 @@ export component ScopePill inherits Button {
         alignment: center;
         ChromeLabel {
             text: root.words;
-            color: root.on ? Palette.accent-text : touch.has-hover ? Palette.chrome-text : Palette.muted;
+            color: root.ink;
             font-size: ChromeText.note;
-            font-weight: root.on ? Design.weight : 500;
+            font-weight: root.on ? Design.weight : 400;
             horizontal-alignment: center;
             vertical-alignment: center;
             overflow: elide;
         }
+    }
+    if root.on && Design.ruled && !Design.borderless: Rectangle {
+        x: Space.tight;
+        width: parent.width - 2 * Space.tight;
+        height: Design.stroke;
+        y: parent.height - self.height;
+        background: Palette.accent;
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }

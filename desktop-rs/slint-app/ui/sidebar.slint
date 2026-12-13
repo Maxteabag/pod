@@ -2,13 +2,10 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { Backdrop, Design } from "design.slint";
 import { Surface, Panel, Button, Row as MenuRow, SectionHeader, ChromeLabel } from "primitives.slint";
 import { ListView } from "std-widgets.slint";
-import { Field, Editor } from "fields.slint";
-import { Palette, Focus, FocusRing, Frame, PaneFrame, Look, ChatLook, ChromeText, RevealText, Motion } from "theme.slint";
-import { CompactWork, ProcessIndicator } from "processes.slint";
+import { Field } from "fields.slint";
+import { Palette, Focus, FocusRing, Frame, PaneFrame, Look, ChromeText } from "theme.slint";
 import { ProfileBridge } from "profile.slint";
-import { AgentAvatar, AvatarArt } from "avatar.slint";
 import { HostDownBridge, HostDownListRow } from "host_down.slint";
-import { Chip } from "kit/chips.slint";
 import { RailItem } from "navrail.slint";
 
 import { ChatRow, RowChoice, RowMenu, ScopePill, ListSwitch, Row } from "sidebar/row.slint";
@@ -84,14 +81,24 @@ export component Sidebar inherits Surface {
     in property <[RailItem]> workspace-menu-items;
     in-out property <bool> workspace-menu-open: false;
     changed nav-rail-visible => { if (root.nav-rail-visible) { root.workspace-menu-open = false; } }
-    // The search shows only while in use: / opens it, and leaving it empty
-    // hides it again.
+    // Compact, minimal and keyboard layouts reveal search with / and
+    // collapse it again once the empty field loses focus.
     property <bool> searching;
+    property <bool> show-search: (!Look.keyboard-focus && !root.minimal && !root.compact) || root.searching || search.text != "";
     property <bool> search-focus: search.has-focus;
     changed search-focus => { if (!self.search-focus && search.text == "") { root.searching = false; } }
     public function focus-search() { root.searching = true; search.focus(); }
     public function clear-search() { search.text = ""; root.searching = search.has-focus; root.filter-changed(); }
-    framed: Look.keyboard-focus;
+    function toggle-search() {
+        if (root.searching || search.text != "") {
+            root.clear-search();
+            root.searching = false;
+            list.focus();
+        } else {
+            root.focus-search();
+        }
+    }
+    background: Palette.sunken;
     clip: true;
     property <string> shown-kind: root.showing-pairs ? "rooms" : root.showing-archive ? "archived" : "chats";
     property <[ChatRow]> shown: root.showing-pairs ? root.rooms : root.showing-archive ? root.archived : root.rows;
@@ -163,6 +170,14 @@ export component Sidebar inherits Surface {
     // The [e] Explorer frame holds the whole sidebar: search, New agent,
     // scope and the list.
     property <bool> explorer-active: Focus.mode == "sidebar" || Focus.mode == "search";
+    property <length> action-inset: Look.keyboard-focus
+        ? Grid.u2 + Math.max(Look.border-width, Look.focus-border-width) + Space.tight : Space.normal;
+    property <length> search-height: Math.max(Grid.u17, Look.header-target);
+    property <length> list-inset: Design.ruled && !Look.keyboard-focus ? 0px
+        : root.width < Grid.u90 ? Space.tight : Space.normal;
+    // Four filter targets still fit across the narrowest compact sidebar.
+    property <length> scope-pad: (root.width < Grid.u90 ? Space.small
+        : Look.keyboard-focus ? Space.inset : Space.normal) - root.list-inset;
     // Placed (x/y/width/height bound to parent) so no lazily instantiated
     // ListView row or badge can ever propagate an intrinsic min-width up to
     // AppWindow's HorizontalLayout and widen the sidebar mid-traversal.
@@ -176,16 +191,16 @@ export component Sidebar inherits Surface {
         padding-right: 0px;
         padding-bottom: 0px;
         spacing: 0px;
-        // Use the shared header height in Standard mode so the bottom hairline
-        // aligns pixel-for-pixel with PaneHeader, NavRail, and ArtifactPanel.
-        if !Look.keyboard-focus: Rectangle {
+        // Match the other columns' header in Standard mode. In keyboard
+        // mode the labelled frame already reserves space along the top.
+        if !Look.keyboard-focus || !root.minimal: Rectangle {
             min-width: 0px;
-            height: Look.header-height;
+            height: Look.keyboard-focus ? Look.header-target + Design.header-air : Look.header-height;
             vertical-stretch: 0;
             HorizontalLayout {
                 min-width: 0px;
-                padding-left: Space.normal;
-                padding-right: Space.normal;
+                padding-left: root.action-inset;
+                padding-right: root.action-inset;
                 spacing: Space.small;
                 alignment: stretch;
                 Button {
@@ -193,52 +208,45 @@ export component Sidebar inherits Surface {
                     min-width: 0px;
                     height: Look.header-target;
                     horizontal-stretch: 1;
-                    tinted: true;
+                    subtle: Design.ruled || Design.borderless;
+                    tinted: !self.subtle && !Design.slot;
                     down: new-touch.pressed;
                     hovered: new-touch.has-hover;
                     accessible-id: "sidebar-new-chat";
                     // i18n: chat list, top button that starts a new chat (noun phrase)
                     accessible-label: @tr("New chat");
                     accessible-action-default => { root.new-agent(); }
-                    HorizontalLayout {
-                        padding-left: Space.room;
-                        padding-right: Space.room;
-                        spacing: Space.normal;
-                        alignment: root.width < Grid.optical135 ? center : start;
-                        Image {
-                            source: @image-url("icons/plus.svg");
-                            width: Grid.u7;
-                            height: Grid.u7;
-                            y: (parent.height - self.height) / 2;
-                            colorize: Palette.accent;
-                        }
-                        if root.width >= Grid.optical135: SectionHeader {
-                            // i18n: chat list, prominent button at the top of the sidebar that starts a new conversation
-                            text: @tr("New chat");
-                            color: Palette.text;
-                        }
+                    Image {
+                        source: @image-url("icons/plus.svg");
+                        width: Grid.u7;
+                        height: Grid.u7;
+                        x: new-title.visible ? Space.room : (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        colorize: Palette.accent;
+                    }
+                    new-title := SectionHeader {
+                        x: Space.room + Grid.u7 + Space.normal;
+                        height: parent.height;
+                        visible: parent.width >= self.x + self.preferred-width + Space.room;
+                        // i18n: chat list, prominent button at the top of the sidebar that starts a new conversation
+                        text: @tr("New chat");
+                        font-family: Look.keyboard-focus ? Palette.chrome-family : Palette.display-family;
+                        color: Palette.text;
                     }
                     new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
                 }
-                if root.minimal || root.compact: Button {
+                if !Look.keyboard-focus && (root.minimal || root.compact): Button {
                     y: (parent.height - self.height) / 2;
                     width: self.height;
                     height: Look.header-target;
+                    subtle: Design.ruled || Design.borderless;
                     down: filter-touch.pressed;
                     hovered: filter-touch.has-hover;
                     selected: root.searching || search.text != "";
                     accessible-id: "sidebar-filter-toggle";
                     // i18n: chat list, icon button beside New chat that toggles the chat filter box
                     accessible-label: @tr("Filter chats");
-                    accessible-action-default => {
-                        if (root.searching || search.text != "") {
-                            root.clear-search();
-                            root.searching = false;
-                            list.focus();
-                        } else {
-                            root.focus-search();
-                        }
-                    }
+                    accessible-action-default => { root.toggle-search(); }
                     Image {
                         source: @image-url("icons/rail-search.svg");
                         width: Grid.optical15;
@@ -247,88 +255,38 @@ export component Sidebar inherits Surface {
                         y: (parent.height - self.height) / 2;
                         colorize: root.searching || search.text != "" ? Palette.accent : Palette.muted;
                     }
-                    filter-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            if (root.searching || search.text != "") {
-                                root.clear-search();
-                                root.searching = false;
-                                list.focus();
-                            } else {
-                                root.focus-search();
-                            }
-                        }
-                    }
+                    filter-touch := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-search(); } }
                 }
             }
-            Rectangle {
+            if !Look.keyboard-focus && !Design.borderless: Rectangle {
                 y: parent.height - Design.stroke;
                 width: parent.width;
                 height: Design.stroke;
                 background: Palette.rule;
             }
         }
-        VerticalLayout {
-            min-width: 0px;
-            vertical-stretch: 1;
-            padding-top: Look.keyboard-focus ? 0px : Space.normal;
-            padding-left: root.width < Grid.u90 ? Space.tight : Space.normal;
-            padding-right: root.width < Grid.u90 ? Space.tight : Space.normal;
-            padding-bottom: Look.keyboard-focus ? (Space.normal + Frame.bottom) : Space.normal;
-            spacing: Design.gap;
-        if Look.keyboard-focus && !root.minimal: HorizontalLayout {
-            padding-left: Space.normal;
-            padding-right: Space.normal;
-            spacing: Space.small;
-            vertical-stretch: 0;
-            Button {
-                height: Look.header-target;
-                horizontal-stretch: 1;
-                tinted: true;
-                down: kf-new-touch.pressed;
-                hovered: kf-new-touch.has-hover;
-                accessible-id: "sidebar-new-chat";
-                // i18n: chat list, top button that starts a new chat (noun phrase)
-                accessible-label: @tr("New chat");
-                accessible-action-default => { root.new-agent(); }
-                HorizontalLayout {
-                    padding-left: Space.room;
-                    padding-right: Space.room;
-                    spacing: Space.normal;
-                    alignment: root.width < Grid.optical135 ? center : start;
-                    Image {
-                        source: @image-url("icons/plus.svg");
-                        width: Grid.u7;
-                        height: Grid.u7;
-                        y: (parent.height - self.height) / 2;
-                        colorize: Palette.accent;
-                    }
-                    if root.width >= Grid.optical135: SectionHeader {
-                        // i18n: chat list, prominent button at the top of the sidebar that starts a new conversation
-                        text: @tr("New chat");
-                        color: Palette.text;
-                    }
-                }
-                kf-new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
-            }
-        }
+        // Keep the input alive for focus-search(). This wrapper sits in the
+        // zero-spacing layout so hiding it also removes its entire gutter.
         HorizontalLayout {
-            padding-left: root.width < Grid.u90 ? Space.pin : Look.keyboard-focus ? Space.room : Space.tight;
-            padding-right: root.width < Grid.u90 ? Space.pin : Look.keyboard-focus ? Space.room : Space.tight;
+            min-width: 0px;
+            padding-left: root.action-inset;
+            padding-right: root.action-inset;
+            padding-top: root.show-search ? Design.header-air : 0px;
             vertical-stretch: 0;
-            spacing: Space.small;
-            visible: (!Look.keyboard-focus && !root.minimal && !root.compact) || root.searching || search.text != "";
-            height: self.visible ? Grid.u17 : 0px;
+            visible: root.show-search;
+            height: root.show-search ? root.search-height + Design.header-air : 0px;
             Rectangle {
-                height: Grid.u17;
+                height: root.show-search ? root.search-height : 0px;
                 accessible-role: groupbox;
                 accessible-id: "sidebar-search-box";
                 horizontal-stretch: 1;
-                opacity: !Look.keyboard-focus || root.explorer-active ? 1 : 0.45;
                 min-width: 0px;
                 search := Field {
                     width: parent.width;
                     height: parent.height;
+                    background: Design.ruled && !self.has-focus ? transparent : Palette.control.with-alpha(Design.surface-opacity);
+                    border-width: self.has-focus ? Math.max(Grid.pixel, Design.stroke)
+                        : Design.ruled || Design.borderless ? 0px : Design.stroke;
                     search-icon: true;
                     clearable: true;
                     placeholder-text: root.compact
@@ -341,48 +299,53 @@ export component Sidebar inherits Surface {
                         : @tr("Search chats…");
                     edited => { root.filter-changed(); }
                 }
+                if Design.ruled && !Design.borderless && !search.has-focus: Rectangle {
+                    y: parent.height - Design.stroke;
+                    height: Design.stroke;
+                    background: Palette.rule;
+                }
                 FocusRing { shown: Focus.mode == "search"; }
             }
-            // Hide sidebar and New agent are keys (Ctrl+B, Ctrl+N) in the
-            // shortcut bar, not buttons.
         }
+        VerticalLayout {
+            min-width: 0px;
+            vertical-stretch: 1;
+            padding-top: root.show-search ? Design.gap : Design.header-air;
+            padding-left: root.list-inset;
+            padding-right: root.list-inset;
+            padding-bottom: Look.keyboard-focus ? (Space.normal + Frame.bottom) : Space.normal;
+            spacing: Design.gap;
         // In Minimal UI, clicking the filter icon (or viewing Rooms/Archived)
         // reveals a compact 3-tab switcher so mouse users can reach Agent
         // conversations (Rooms) and Archived chats in 1 click without cluttering
         // the default minimal view.
-        if root.minimal && (root.searching || search.text != "" || root.showing-pairs || root.showing-archive): HorizontalLayout {
-            padding-left: Space.tight;
-            padding-right: Space.tight;
+        if root.minimal && (root.show-search || root.showing-pairs || root.showing-archive): HorizontalLayout {
+            min-width: 0px;
+            padding-left: root.scope-pad;
+            padding-right: root.scope-pad;
             spacing: Space.tight;
             vertical-stretch: 0;
             height: Design.target;
-            cross-axis-alignment: center;
-            Chip {
+            ScopePill {
                 // i18n: chat list compact view switcher: regular chats
                 label: @tr("Chats");
-                active: !root.showing-pairs && !root.showing-archive;
-                solid: true;
-                label-size: ChromeText.detail;
-                pad-x: Space.normal;
+                icon: @image-url("icons/rail-chats.svg");
+                on: !root.showing-pairs && !root.showing-archive;
                 clicked => { root.show-archive(false); }
             }
-            Chip {
+            ScopePill {
                 // i18n: chat list compact view switcher: agent-to-agent conversations
                 label: @tr("Rooms");
                 count: root.rooms.length;
-                active: root.showing-pairs;
-                solid: true;
-                label-size: ChromeText.detail;
-                pad-x: Space.normal;
+                icon: @image-url("icons/rail-teams.svg");
+                on: root.showing-pairs;
                 clicked => { root.show-pairs(true); }
             }
-            Chip {
+            ScopePill {
                 // i18n: chat list compact view switcher: archived chats
                 label: @tr("Archived");
-                active: root.showing-archive;
-                solid: true;
-                label-size: ChromeText.detail;
-                pad-x: Space.normal;
+                icon: @image-url("icons/restore.svg");
+                on: root.showing-archive;
                 clicked => { root.show-archive(true); }
             }
         }
@@ -392,16 +355,16 @@ export component Sidebar inherits Surface {
         // Needs you / Snoozed) uses one target plus the two edges.
         if !root.minimal: VerticalLayout {
             vertical-stretch: 0;
-            padding-left: root.width < Grid.u90 ? 0px : Look.keyboard-focus ? Space.room : Space.tight;
-            padding-right: root.width < Grid.u90 ? 0px : Look.keyboard-focus ? Space.room : Space.tight;
+            padding-left: root.scope-pad;
+            padding-right: root.scope-pad;
             spacing: Space.tight;
             scopes := Rectangle {
                 min-width: 0px;
                 clip: true;
-                height: Design.target + 2 * Space.tight;
-                border-radius: Look.keyboard-focus ? Look.r-control : Design.inner + Space.tight;
-                background: Palette.sunken;
-                border-width: Design.stroke;
+                height: Design.target + Grid.u2;
+                border-radius: Look.keyboard-focus ? Look.r-control : Design.inner + Design.fine;
+                background: Design.ruled || Design.borderless ? transparent : Palette.sunken;
+                border-width: Design.ruled || Design.borderless ? 0px : Design.stroke;
                 border-color: Palette.rule;
                 accessible-role: AccessibleRole.list;
                 accessible-id: "explorer-scopes";
@@ -427,7 +390,7 @@ export component Sidebar inherits Surface {
                     width: extra-scope-row.preferred-width;
                     border-radius: Design.card;
                     background: Palette.accent.with-alpha(0.16);
-                    border-width: Grid.pixel;
+                    border-width: Design.stroke;
                     border-color: Palette.accent.with-alpha(0.4);
                     accessible-role: button;
                     accessible-id: root.scope == "unread" ? "scope-unread" : "scope-done";
@@ -501,7 +464,7 @@ export component Sidebar inherits Surface {
         // A Host that does not answer: one quiet row each (its chats stay,
         // shown offline), opening its page. Not while the device is offline:
         // the window's banner says it once.
-        if !HostDownBridge.device-offline: VerticalLayout {
+        if !HostDownBridge.device-offline && HostDownBridge.rows.length > 0: VerticalLayout {
             vertical-stretch: 0;
             for down in HostDownBridge.rows: HostDownListRow { item: down; }
         }
@@ -619,7 +582,7 @@ export component Sidebar inherits Surface {
         }
     }
     // Single crisp vertical separator on the sidebar's trailing edge (Standard mode).
-    if !Look.keyboard-focus: Rectangle {
+    if !Look.keyboard-focus && !Design.borderless: Rectangle {
         x: parent.width - Design.stroke;
         y: 0px;
         width: Design.stroke;
@@ -636,7 +599,7 @@ export component Sidebar inherits Surface {
         // i18n: sidebar, title on the frame around the chat list (noun: the panel that lists the agents' chats); the key shown beside it stays as is
         label: @tr("Explorer");
         active: root.explorer-active;
-        surface: Palette.raised;
+        surface: Palette.sunken;
     }
     // Concentric Workspace / More popover anchored above the footer, overlaid
     // without affecting sidebar width.
