@@ -294,7 +294,7 @@ impl Worker {
                                 Some((start, order.clone(), fit, mcp))
                             });
                         if let Some(pool) = pool {
-                            pool.guard_turn(&mut order);
+                            pool.guard_turn(&mut order, launcher.shim());
                         }
                         // Every non-fork per-turn Claude launch holds its per-agent session lock
                         // exclusively so two turns of the same agent can never write or fork the
@@ -308,6 +308,7 @@ impl Worker {
                                 run,
                                 &claude_agent_id,
                                 &session,
+                                launcher.shim(),
                             )
                         {
                             tell(&tx, turn, attempt, Told::Failed(error.to_string()));
@@ -318,6 +319,7 @@ impl Worker {
                                 &mut order,
                                 &start.run,
                                 &fit.session,
+                                launcher.shim(),
                             )
                         {
                             tell(&tx, turn, attempt, Told::Failed(error.to_string()));

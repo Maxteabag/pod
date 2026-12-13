@@ -188,7 +188,12 @@ async fn serve(config: Config) -> Result<(), String> {
                 .map(|(tool, command)| {
                     let lock = (!config.seats_tool.is_empty())
                         .then(|| config.data_dir.join(format!("account-{tool}.lock")));
-                    clarp_host::pool::Service::with_lock(tool, command, clock.clone(), lock)
+                    clarp_host::pool::Service::with_lock(
+                        tool,
+                        command,
+                        clock.clone(),
+                        lock.map(|path| (path, config.shim.as_path())),
+                    )
                 })
                 .collect()
         } else {

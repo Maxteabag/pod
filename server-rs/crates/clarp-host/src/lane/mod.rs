@@ -528,7 +528,7 @@ fn owners(run: &Path, agent_id: &str) -> bool {
 }
 
 /// A turn of its own process holds its conversation's lock (under `locks`, named by `thread`)
-/// shared for its whole life: `flock --shared --nonblock --no-fork LOCK` before its program. A
+/// shared for its whole life: `clarp-shim lock --shared --nonblock --no-fork LOCK` before its program. A
 /// lane holds the same lock exclusive for as long as its tool lives, so the conversation never
 /// has two writers; a turn that finds it held fails at once. `shim` is the launcher's own shim,
 /// named here for a program given as `clarp-shim`, which the launcher would otherwise name.
@@ -571,16 +571,7 @@ fn guard_exec_with(
 ) -> io::Result<()> {
     std::fs::create_dir_all(locks)?;
     let lock = clarp_shim::lane::thread_lock(locks, thread);
-    if order.program == "clarp-shim" {
-        order.program = shim.to_string_lossy().into_owned();
-    }
-    let program = std::mem::replace(&mut order.program, "flock".into());
-    let args = std::mem::take(&mut order.args);
-    order.args = flags.iter().map(|flag| (*flag).to_owned()).collect();
-    order.args.push("--no-fork".into());
-    order.args.push(lock.to_string_lossy().into_owned());
-    order.args.push(program);
-    order.args.extend(args);
+    crate::launcher::guard_order(order, shim, &lock, flags);
     Ok(())
 }
 

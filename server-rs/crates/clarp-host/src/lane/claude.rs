@@ -188,10 +188,14 @@ pub(crate) fn session_name(order: &ShimOrder) -> Option<&str> {
     flag(&order.args, "--resume").or_else(|| flag(&order.args, "--session-id"))
 }
 
-/// A turn of a process of its own takes its conversation's lock exclusively, so neither a lane
-/// nor another per-turn Claude process can write or fork the same session concurrently (issue #1003).
-pub(crate) fn guard_turn(order: &mut ShimOrder, run: &Path, session: &str) -> io::Result<()> {
-    super::guard_exec(order, &threads(run), session, Path::new("clarp-shim"))
+/// A per-turn process takes the shared side of the lane's conversation lock.
+pub(crate) fn guard_turn(
+    order: &mut ShimOrder,
+    run: &Path,
+    session: &str,
+    shim: &Path,
+) -> io::Result<()> {
+    super::guard_exec(order, &threads(run), session, shim)
 }
 
 /// Guards a per-turn Claude launch with a per-agent exclusive session lock (`--exclusive
@@ -202,9 +206,10 @@ pub(crate) fn guard_agent_session(
     run: &Path,
     agent_id: &str,
     session: &str,
+    shim: &Path,
 ) -> io::Result<()> {
     let key = format!("{agent_id}-{session}");
-    super::guard_exec_exclusive_wait(order, &threads(run), &key, Path::new("clarp-shim"), 1)
+    super::guard_exec_exclusive_wait(order, &threads(run), &key, shim, 1)
 }
 
 impl Lane {
@@ -505,21 +510,36 @@ mod tests {
         let run = std::env::temp_dir().join(format!("claude-lane-guard-{}", std::process::id()));
         let mut turn = order(&ARGS);
         assert_eq!(super::session_name(&turn), Some("s-1"));
-        guard_turn(&mut turn, &run, "s-1").unwrap();
-        assert_eq!(turn.program, "flock");
-        assert_eq!(&turn.args[..3], ["--shared", "--nonblock", "--no-fork"]);
-        assert!(turn.args[3].starts_with(run.join("claude-threads").to_str().unwrap()));
-        assert_eq!(turn.args[4], "claude");
-
-        let mut turn2 = order(&ARGS);
-        super::guard_agent_session(&mut turn2, &run, "agent-1", "s-1").unwrap();
-        assert_eq!(turn2.program, "flock");
+        let shim = std::path::Path::new("/release/clarp-shim");
+        super::guard_agent_session(&mut turn, &run, "agent-1", "s-1", shim).unwrap();
+        guard_turn(&mut turn, &run, "s-1", shim).unwrap();
+        assert_eq!(turn.program, "/release/clarp-shim");
         assert_eq!(
-            &turn2.args[..4],
-            ["--exclusive", "--timeout", "1", "--no-fork"]
+            &turn.args[..4],
+            ["lock", "--shared", "--nonblock", "--no-fork"]
         );
-        assert!(turn2.args[4].starts_with(run.join("claude-threads").to_str().unwrap()));
-        assert_eq!(turn2.args[5], "claude");
+        let locks = run.join("claude-threads");
+        assert_eq!(
+            PathBuf::from(&turn.args[4]),
+            clarp_shim::lane::thread_lock(&locks, "s-1")
+        );
+        assert_eq!(
+            &turn.args[5..11],
+            [
+                "/release/clarp-shim",
+                "lock",
+                "--exclusive",
+                "--timeout",
+                "1",
+                "--no-fork"
+            ]
+        );
+        assert_eq!(
+            PathBuf::from(&turn.args[11]),
+            clarp_shim::lane::thread_lock(&locks, "agent-1-s-1")
+        );
+        assert_eq!(turn.args[12], "claude");
+        assert_eq!(&turn.args[13..], ARGS);
 
         // Conversation forks do not lock the parent session.
         let mut forked = order(&["-p", "--resume", "s-1", "--fork-session"]);
