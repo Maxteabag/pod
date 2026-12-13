@@ -1,7 +1,8 @@
 //! `--check avatars --out DIR`: agent portraits are drawn at the device
 //! size they are shown at, with soft (antialiased) round edges, in two
 //! themes, at two interface scales and at two avatar sizes: the explorer,
-//! the compact explorer, a pair room and the profile header.
+//! the compact explorer, a pair room and the profile header. Inspect the
+//! Story stroke for each shape and density in both sidebar layouts at 1x.
 //! Each stage saves the window and a zoomed crop of Rachel's and Mike's
 //! portraits (`avatars-STAGE-NAME-zoom.png`) to look at the edges by eye.
 //! Needs the fake Host (Rachel's portrait is a flat blue, so its edge can
@@ -9,6 +10,7 @@
 
 use std::time::Duration;
 
+use beauty_compiler::grammar::Avatar;
 use serde_json::json;
 use slint::{ComponentHandle, Model};
 
@@ -92,10 +94,16 @@ fn blends(frame: &image::RgbaImage, bounds: (u32, u32, u32)) -> usize {
     count
 }
 
-/// Counts strongly green ring pixels (`Palette.success`) in the 1..4 px halo
-/// outside an avatar's circular portrait: working agents must NOT draw a green
-/// ring (green rings are reserved exclusively for Stories).
-fn green_ring_pixels(frame: &image::RgbaImage, bounds: (u32, u32, u32), scale: f32) -> usize {
+// The accent colour can be mint, cyan or even neutral. Sample the live
+// theme instead of inferring its role from the strongest colour channel.
+fn accent_pixel(frame: &image::RgbaImage, x: u32, y: u32, color: slint::Color) -> bool {
+    frame.get_pixel_checked(x, y).is_some_and(|p| {
+        p[0].abs_diff(color.red()) <= 8 && p[1].abs_diff(color.green()) <= 8 && p[2].abs_diff(color.blue()) <= 8
+    })
+}
+
+/// A busy agent without a Story may tint its name, but never its ring.
+fn accent_ring_pixels(frame: &image::RgbaImage, bounds: (u32, u32, u32), scale: f32, color: slint::Color) -> usize {
     let (x0, y0, size) = bounds;
     let cx = x0 as f32 + size as f32 / 2.0;
     let cy = y0 as f32 + size as f32 / 2.0;
@@ -106,19 +114,16 @@ fn green_ring_pixels(frame: &image::RgbaImage, bounds: (u32, u32, u32), scale: f
     let max_x = ((cx as u32) + pad).min(frame.width().saturating_sub(1));
     let min_y = (cy as u32).saturating_sub(pad);
     let max_y = ((cy as u32) + pad).min(frame.height().saturating_sub(1));
-    let mut green = 0usize;
+    let mut count = 0;
     for y in min_y..=max_y {
         for x in min_x..=max_x {
             let dist = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
-            if dist >= inner && dist <= outer {
-                let [r, g, b, _] = frame.get_pixel(x, y).0;
-                if i32::from(g) > i32::from(r) + 25 && i32::from(g) > i32::from(b) + 25 {
-                    green += 1;
-                }
+            if dist >= inner && dist <= outer && accent_pixel(frame, x, y, color) {
+                count += 1;
             }
         }
     }
-    green
+    count
 }
 
 /// Saves the window and zoomed crops of the named avatars; returns the
@@ -171,6 +176,97 @@ fn change_setting(window: &crate::AppWindow, id: &str) {
     }
 }
 
+/// A row can clip a correctly rasterized mask. Check the portrait against
+/// the actual row clip and both pixels of the painted ring on every axis.
+fn story_edges(out: &str, stage: &str, window: &crate::AppWindow, logical: f32, shape: Avatar) {
+    let Some((left, top, width, height)) = super::explorer_row("Rachel") else {
+        return check(false, &format!("{stage}: missing sidebar row"));
+    };
+    let Some((frame, (x, y, size))) = capture(out, stage, window, &["Rachel"], logical) else {
+        return check(false, &format!("{stage}: missing sidebar portrait"));
+    };
+    let clearance = [
+        x as f32 - left,
+        y as f32 - top,
+        left + width - (x + size) as f32,
+        top + height - (y + size) as f32,
+    ];
+    // Three pixels of outset and two clear pixels beyond the inside
+    // border. Device positions in capture() round to the nearest pixel.
+    let needed = 3. + window.global::<crate::Design>().get_stroke() + 2.;
+    check(clearance.iter().all(|&gap| gap + 0.5 >= needed), &format!("{stage}: room for the entire Story ring on all sides {clearance:?}"));
+    let color = window.global::<crate::Palette>().get_accent();
+    let ink = |x, y| accent_pixel(&frame, x, y, color);
+    let (cx, cy) = (x + size / 2, y + size / 2);
+    let edges = [2, 3].map(|d| [
+        ink(x.saturating_sub(d), cy), ink(cx, y.saturating_sub(d)),
+        ink(x + size + d - 1, cy), ink(cx, y + size + d - 1),
+    ]);
+    check(edges.iter().flatten().all(|&painted| painted), &format!("{stage}: full Story stroke on left, top, right and bottom {edges:?}"));
+
+    // A round ring would also pass at the four midpoints. Check the rest
+    // of the requested silhouette, excluding only antialiased edge pixels.
+    let mask = clarp_core::media::shaped_ring(size + 6, 2., shape);
+    let missing = mask.enumerate_pixels().filter(|(dx, dy, pixel)| {
+        pixel[3] == 255 && !ink(x.saturating_sub(3) + dx, y.saturating_sub(3) + dy)
+    }).count();
+    check(missing == 0, &format!("{stage}: {shape:?} ring missing {missing} opaque pixels"));
+}
+
+fn story_case(out: String, theme: &'static str, shape: Avatar, compact: bool, density: &'static str, pad: f32) -> Stage {
+    let logical = if compact { LARGE_COMPACT } else { LARGE_ROW };
+    let stage = format!("story-{theme}-{}-{density}", if compact { "compact" } else { "expanded" });
+    let mut started = false;
+    let mut ready = None;
+    ("story edges", Box::new(move |app, window, _| {
+        if !started {
+            app.engine.borrow_mut().set_reading_theme(theme);
+            let app = super::app_now();
+            if window.get_explorer_compact() != compact {
+                crate::look::set_pref(&app, window, "compactexplorer", if compact { "on" } else { "off" });
+            }
+            crate::look::set_pref(&app, window, "density", density);
+            started = true;
+            return false;
+        }
+        let ringed = window.get_chats().iter().any(|r| {
+            r.session == "rachel" && r.story_unseen && r.portrait.size().width == logical as u32
+        });
+        if !ringed || scale(window) != 1. || window.get_explorer_compact() != compact
+            || window.global::<crate::Look>().get_density_pad() != pad || app.engine.borrow().reading_theme() != theme
+        {
+            return false;
+        }
+        // save_frame reads the last painted frame, which can still predate the new data.
+        let frame = crate::headless::frames_drawn();
+        if frame == *ready.get_or_insert(frame) {
+            return false;
+        }
+        story_edges(&out, &stage, window, logical, shape);
+        true
+    }))
+}
+
+fn story_stages(out: &str, stages: &mut Vec<Stage>) {
+    stages.push(("new story", Box::new(|app, window, _| {
+        crate::profile_view::close(app, window);
+        crate::platform::desktop::set_ui_scale(1.0);
+        let story = json!({"artifacts": [{"artifact_id": "ring", "type": "story", "session": "rachel",
+            "title": "New story", "updated_at": chrono::Utc::now().timestamp_millis()}]});
+        check(control("/__control/artifacts", &story).is_ok(), "Rachel publishes a Story");
+        app.engine.borrow_mut().load_stories();
+        true
+    })));
+    // Each theme uses the tightest rhythm, with a different silhouette.
+    for (theme, shape) in [("cyber-terminal", Avatar::Tile), ("tokyo-neon", Avatar::Soft), ("hacker", Avatar::Round)] {
+        for compact in [true, false] {
+            for (density, pad) in [("compact", -4.), ("comfortable", 0.), ("spacious", 5.)] {
+                stages.push(story_case(out.to_owned(), theme, shape, compact, density, pad));
+            }
+        }
+    }
+}
+
 pub fn avatars_check(out: String) {
     let o = |n: usize| (0..n).map(|_| out.clone()).collect::<Vec<_>>();
     let [o1, o2, o3, o4, o5, o6, o7, o8, o9] = <[String; 9]>::try_from(o(9)).expect("nine");
@@ -178,7 +274,7 @@ pub fn avatars_check(out: String) {
     let frames = std::rc::Rc::new(std::cell::Cell::new(0u64));
     let frames2 = std::rc::Rc::new(std::cell::Cell::new(0u64));
     let (frames_seen, frames2_at) = (frames.clone(), frames2.clone());
-    let stages: Vec<Stage> = vec![
+    let mut stages: Vec<Stage> = vec![
         ("live", Box::new(|app, window, _| {
             let sessions: Vec<String> = window.get_chats().iter().map(|r| r.session.to_string()).collect();
             if app.engine.borrow().connection_state() != "live" || !sessions.iter().any(|s| s == "mike") {
@@ -235,8 +331,8 @@ pub fn avatars_check(out: String) {
             }
             measure(&o5, "paper-1.5x-large-working", window, LARGE_ROW);
             if let Some((frame, mike_bounds)) = capture(&o5, "paper-1.5x-large-working-mike", window, &["Mike"], LARGE_ROW) {
-                let green = green_ring_pixels(&frame, mike_bounds, scale(window));
-                check(green == 0, &format!("working agent Mike renders no green avatar ring ({green} green halo pixels)"));
+                let count = accent_ring_pixels(&frame, mike_bounds, scale(window), window.global::<crate::Palette>().get_accent());
+                check(count == 0, &format!("working agent Mike renders no Story ring ({count} accent pixels)"));
             } else {
                 check(false, "Mike's avatar is an image in the explorer while working");
             }
@@ -317,5 +413,6 @@ pub fn avatars_check(out: String) {
             true
         })),
     ];
+    story_stages(&out, &mut stages);
     run_stages(stages);
 }

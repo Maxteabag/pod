@@ -1,4 +1,4 @@
-import { Space, Grid, Defaults } from "@beauty/tokens.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Row as SelectableRow, Badge, ChromeLabel, Button } from "../primitives.slint";
 import { Palette, Focus, FocusRing, Look, ChatLook, ChromeText, RevealText, Motion } from "../theme.slint";
@@ -263,11 +263,14 @@ export component Row inherits SelectableRow {
     callback done-toggled(string);
     callback fold-toggled();
     callback restore();
-    // Compact density can remove four pixels at each edge. Reserve that
-    // space for both the title and the avatar before centering them.
-    property <length> top-height: root.compact
-        ? Math.max(Design.row-height, Math.max(AvatarArt.compact, title-line.preferred-height) + Math.max(Grid.u4, Design.gap))
-        : Math.max(Grid.u21, AvatarArt.row) + 2 * Design.gap;
+    property <length> avatar-size: root.compact ? AvatarArt.compact : AvatarArt.row;
+    property <length> natural-height: root.compact
+        ? Math.max(Design.row-height, Math.max(root.avatar-size, title-line.preferred-height) + Math.max(Grid.u4, Design.gap))
+        : Math.max(Grid.u21, root.avatar-size) + 2 * Design.gap;
+    // Compact density can take away the entire gap. Keep the ring inside
+    // the row border without moving other rows when a Story comes or goes.
+    property <length> top-height: Math.max(root.natural-height + 2 * Look.density-pad,
+        Math.max(root.avatar-size + 2 * AvatarArt.ring-clearance, title-line.preferred-height));
     // Keep the full name readable at narrow widths. Preserve the timestamp
     // on its own line for both active and idle chats.
     property <bool> tight-row: root.compact || root.width < Grid.u110;
@@ -287,9 +290,9 @@ export component Row inherits SelectableRow {
     min-width: 0px;
     clip: true;
     height: root.compact
-        ? root.top-height + 2 * Look.density-pad + (root.issue-below ? ChromeText.note * Design.ui-leading + Design.gap : 0px)
+        ? root.top-height + (root.issue-below ? ChromeText.note * Design.ui-leading + Design.gap : 0px)
             + (root.has-branches ? Math.max(Grid.u7, ChromeText.note * Design.ui-leading) + Design.gap : 0px)
-        : Math.max(root.top-height + 2 * Look.density-pad, text-col.preferred-height);
+        : Math.max(root.top-height, text-col.preferred-height);
     opacity: root.chat.archived ? 0.65 : 1;
     current: root.cursor;
     chosen: root.chat.selected;
@@ -335,14 +338,17 @@ export component Row inherits SelectableRow {
     layout := HorizontalLayout {
         min-width: 0px;
         height: root.height;
-        padding-left: root.tight-row ? Space.small + Math.min(root.chat.depth, 2) * Space.tight
-            : Space.room + Math.min(root.chat.depth, 4) * Space.gutter;
+        // Deep helper chains must still leave room for the avatar and fold button.
+        padding-left: Math.min(root.tight-row ? Space.small + Math.min(root.chat.depth, 2) * Space.tight
+                : Space.room + Math.min(root.chat.depth, 4) * Space.gutter,
+            Math.max(0px, root.width - root.avatar-size - 3 * self.spacing
+                - (!root.tight-row && root.chat.fold-count > 0 ? Grid.u12 : 0px)));
         padding-right: root.tight-row ? Space.tight : Space.room;
         spacing: root.tight-row ? Space.tight : Space.room;
         if !root.tight-row && root.chat.fold-count > 0: Button {
             width: Grid.u12;
             height: Math.min(root.top-height, Design.target);
-            y: (root.top-height - self.height) / 2 + Look.density-pad;
+            y: (root.top-height - self.height) / 2;
             subtle: true;
             hovered: fold.has-hover;
             down: fold.pressed;
@@ -361,14 +367,14 @@ export component Row inherits SelectableRow {
         // Green ring is reserved exclusively for unseen Stories; subtle border ring
         // marks seen Stories; attention queue keeps its accent ring when enabled.
         avatar := AgentAvatar {
-            size: root.compact ? AvatarArt.compact : AvatarArt.row;
-            y: (root.top-height - self.height) / 2 + Look.density-pad;
+            size: root.avatar-size;
+            y: (root.top-height - self.height) / 2;
             portrait: root.chat.portrait;
             name: root.chat.name;
             initial: root.chat.initial;
             initial-color: Palette.chrome-text;
             ringed: root.chat.story-unseen || root.chat.story-seen || (Look.show-attention-numbers && root.chat.queue > 0);
-            ring-color: root.chat.story-unseen ? Palette.success
+            ring-color: root.chat.story-unseen ? Palette.accent
                 : (Look.show-attention-numbers && root.chat.queue > 0) ? Palette.accent
                 : Palette.border;
             if (root.chat.story-unseen || root.chat.story-seen) && !root.chat.archived: TouchArea {
@@ -380,8 +386,8 @@ export component Row inherits SelectableRow {
             min-width: 0px;
             horizontal-stretch: 1;
             alignment: start;
-            padding-top: (root.compact ? (root.top-height - title-line.preferred-height) / 2 : Design.gap) + Look.density-pad;
-            padding-bottom: (root.compact ? 0px : Design.gap) + Look.density-pad;
+            padding-top: (root.compact ? (root.top-height - title-line.preferred-height) / 2 : Design.gap + Look.density-pad);
+            padding-bottom: root.compact ? 0px : Design.gap + Look.density-pad;
             spacing: Design.gap / 2;
             title-line := HorizontalLayout {
                 min-width: 0px;
@@ -416,15 +422,15 @@ export component Row inherits SelectableRow {
                         font-weight: 700;
                     }
                 }
-                // A working agent's name is green, and a glow travels through
-                // its letters (still green, with Reduce Motion). Scrolled out
+                // A working agent's name uses the primary colour, and a glow
+                // travels through its letters unless motion is reduced. Scrolled out
                 // of view the glow holds still (the phase only: the row's
                 // layout must not depend on where it is).
                 if !root.shimmering: ChromeLabel {
                     accessible-id: "chat-row-name:" + root.chat.session;
                     font-size: ChromeText.body;
                     text: root.chat.name;
-                    color: root.chat.busy ? Palette.success : Palette.chrome-text;
+                    color: root.chat.busy ? Palette.accent : Palette.chrome-text;
                     font-weight: root.chat.unread || root.chat.busy ? Design.weight : 400;
                     overflow: elide;
                     min-width: 0px;
@@ -453,7 +459,7 @@ export component Row inherits SelectableRow {
                             // Clip the whole run at the edge of the column.
                             overflow: clip;
                             text: letter;
-                            color: Palette.success.mix(Defaults.media-white, 1 - self.glow * 0.75);
+                            color: Palette.accent.mix(Palette.chrome-text, 1 - self.glow * 0.75);
                             font-weight: Design.weight;
                             vertical-alignment: center;
                         }
@@ -642,7 +648,7 @@ export component Row inherits SelectableRow {
                     height: Grid.u3;
                     y: (parent.height - self.height) / 2;
                     border-radius: Design.fine;
-                    background: Palette.success;
+                    background: Palette.accent;
                 }
                 Text {
                     min-width: 0px;

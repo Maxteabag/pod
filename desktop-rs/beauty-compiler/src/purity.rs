@@ -6,6 +6,8 @@ use i_slint_compiler::{
 };
 use std::{fs, path::Path};
 
+mod layout;
+
 pub fn inspect(source: &str) -> Result<(), String> {
     let mut diag = BuildDiagnostics::default();
     let root = parser::parse(source.to_owned(), None, &mut diag);
@@ -13,6 +15,7 @@ pub fn inspect(source: &str) -> Result<(), String> {
         return Err(diag.to_string_vec().join("\n"));
     }
     let mut problems = vec![];
+    layout::inspect(&root, source, &mut problems);
     for node in root.descendants() {
         for item in node.children_with_tokens() {
             let Some(token) = item.as_token() else {
@@ -174,6 +177,13 @@ fn raw_length(value: &str) -> bool {
 }
 
 pub fn audit(dir: &Path) {
+    let mut errors = Vec::new();
+    audit_files(dir, &mut errors);
+    errors.sort();
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+fn audit_files(dir: &Path, errors: &mut Vec<String>) {
     println!("cargo:rerun-if-changed={}", dir.display());
     for file in fs::read_dir(dir).unwrap() {
         let entry = file.unwrap();
@@ -185,11 +195,11 @@ pub fn audit(dir: &Path) {
             path.display()
         );
         if kind.is_dir() {
-            audit(&path);
+            audit_files(&path, errors);
         } else if path.extension().is_some_and(|ext| ext == "slint") {
             let source = fs::read_to_string(&path).unwrap();
             if let Err(problems) = inspect(&source) {
-                panic!("{}:{problems}", path.display());
+                errors.extend(problems.lines().map(|line| format!("{}:{line}", path.display())));
             }
         }
     }

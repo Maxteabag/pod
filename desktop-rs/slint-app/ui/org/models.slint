@@ -122,6 +122,8 @@ export global OrgBridge {
     in property <string> org-public-key;
     in property <string> org-version;
     in property <bool> signed-in;
+    in property <bool> access-denied;
+    out property <bool> connected: self.signed-in && !self.access-denied;
     in property <string> user-id;
     in property <string> user-display-name;
     in property <string> user-email;

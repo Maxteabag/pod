@@ -11,6 +11,10 @@ export global AvatarArt {
     in property <length> row: Grid.u22;
     in property <length> compact: Grid.u16;
     in property <length> card: Grid.u20;
+    // Status stroke plus the clear gap around the portrait. Clipping rows
+    // reserve this much space on each side, even before a Story arrives.
+    out property <length> ring-outset: Grid.optical3;
+    out property <length> ring-clearance: self.ring-outset + Design.stroke + Space.pin;
     // Bumped when the scale changes: the rings are made again.
     in property <int> revision;
     // A white ring `stroke` wide just inside a `size` square, antialiased,
@@ -36,7 +40,7 @@ export component AgentAvatar inherits Rectangle {
     in property <color> initial-color: Palette.text;
     // A ring round the avatar in `ring-color` (Story indicator or attention queue).
     in property <bool> ringed;
-    in property <color> ring-color: Palette.success;
+    in property <color> ring-color: Palette.accent;
     in property <float> ring-opacity: 1;
     width: root.size;
     height: root.size;
@@ -62,19 +66,20 @@ export component AgentAvatar inherits Rectangle {
         source: root.portrait;
         image-fit: fill;
     }
-    // One clear pixel between the portrait and the ring.
+    // Center the complete raster. At fractional scales, separately rounding
+    // the edges of the logical box can lose its bottom or rightmost pixel.
     if root.ringed: Image {
-        x: -Grid.optical3;
-        y: -Grid.optical3;
-        width: root.size + Grid.u3;
-        height: root.size + Grid.u3;
-        source: AvatarArt.ring(root.size + Grid.u3, Grid.u1, AvatarArt.revision);
+        source: AvatarArt.ring(root.size + 2 * AvatarArt.ring-outset, Grid.u1, AvatarArt.revision);
+        width: self.source.width * Grid.device;
+        height: self.width;
+        x: (root.size - self.width) / 2;
+        y: (root.size - self.height) / 2;
         colorize: root.ring-color.with-alpha(root.ring-opacity);
     }
 }
 
 // Agent avatar with Story ring state and a shared working phase for ActivitySweep.
-// Working state never draws a green avatar ring (reserved exclusively for Stories).
+// Only an unseen Story draws a primary ring. Working state affects the sweep.
 export component AvatarActivity inherits Rectangle {
     in property <image> portrait;
     in property <string> name;
@@ -97,7 +102,7 @@ export component AvatarActivity inherits Rectangle {
         symbol: root.symbol;
         size: root.size;
         ringed: root.story-unseen || root.story-seen;
-        ring-color: root.story-unseen ? Palette.success : Palette.border;
+        ring-color: root.story-unseen ? Palette.accent : Palette.border;
         ring-opacity: 1;
     }
     if root.story-unseen || root.story-seen: TouchArea {
@@ -116,7 +121,7 @@ export component ActivitySweep inherits Rectangle {
         width: root.width * 0.3;
         height: root.height;
         x: -self.width + Math.max(0, (root.phase - 0.05) / 0.95) * (root.width + self.width);
-        background: Palette.success.with-alpha(0.1);
+        background: Palette.accent.with-alpha(0.1);
     }
 }
 

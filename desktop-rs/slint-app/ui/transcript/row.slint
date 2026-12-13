@@ -76,8 +76,8 @@ export component TranscriptRow inherits HorizontalLayout {
     // next row was drawn over it.
     // The measure (Settings → Line length) narrows and centers every row's lane,
     // aligning transcript prose, bubbles, and disclosures with the centered composer.
-    property <length> lane: Look.measure > 0px ? Math.min(root.list-width, Look.measure * Look.zoom + Grid.u16) : root.list-width;
-    property <length> gutter: Math.max(Grid.u8, (root.list-width - root.lane) / 2 + Grid.u8);
+    property <length> column-width: Look.column-width(root.list-width);
+    property <length> gutter: (root.list-width - root.column-width) / 2;
     property <bool> outgoing: root.message.author == "user" && root.message.receipt.key == "";
     property <bool> reply-body: root.message.author == "assistant" && root.message.receipt.key == ""
         && root.message.blocks.length > 0 && root.message.work-box == "";
@@ -96,9 +96,9 @@ export component TranscriptRow inherits HorizontalLayout {
         ? Math.max(0px, root.action-slot + Grid.u4 - root.gutter)
         : root.side-fork ? Math.max(0px, root.fork-offset - root.gutter) : 0px;
     property <length> action-gutter: Math.max(root.fork-space, root.outgoing && Design.log ? Grid.u14 * ChatText.scale : 0px);
-    property <length> available: Math.max(Grid.pixel, root.lane - Grid.u16 - root.action-gutter);
+    property <length> available: Math.max(Grid.pixel, root.column-width - root.action-gutter);
     property <length> envelope: root.outgoing && !Design.log
-        ? Math.min(root.available, (root.lane - Grid.u16) * Look.bubble-share) : root.available;
+        ? Math.min(root.available, root.column-width * Look.bubble-share) : root.available;
     property <length> content-width: Math.max(Grid.pixel, root.envelope - 2 * root.side-pad - root.icon-room);
     // Hover actions appear in a sleek floating pill when hovered;
     // exclude activity, system, live, error, receipt, and pure tool-call fold rows.

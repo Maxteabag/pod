@@ -1,3 +1,4 @@
+import { TooltipArea } from "tooltip.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -27,7 +28,7 @@ export component RailIcon inherits Image {
         : root.icon-key == "teams" ? @image-url("icons/rail-teams.svg")
         : root.icon-key == "organization" ? @image-url("icons/rail-org.svg")
         : root.icon-key == "voice" ? (root.muted ? @image-url("icons/rail-muted.svg") : @image-url("icons/rail-sound.svg"))
-        : root.icon-key == "interaction-mode" ? @image-url("icons/terminal.svg")
+        : root.icon-key == "interaction-mode" ? @image-url("icons/keyboard.svg")
         : @image-url("icons/rail-settings.svg");
 }
 
@@ -62,7 +63,11 @@ component RailButton inherits Rectangle {
     accessible-label: root.tip;
     accessible-value: root.badge > 0 ? "" + root.badge : "";
     accessible-action-default => { root.clicked(); }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    touch := TooltipArea {
+        tip: root.tip;
+        beside: true;
+        mouse-cursor: pointer; clicked => { root.clicked(); }
+    }
     RailIcon {
         icon-key: root.icon-key;
         muted: root.muted;
@@ -87,25 +92,6 @@ component RailButton inherits Rectangle {
             horizontal-alignment: center;
             vertical-alignment: center;
             font-size: ChromeText.micro;
-        }
-    }
-    if touch.has-hover && root.tip != "": Rectangle {
-        x: parent.width + Grid.u4;
-        y: (parent.height - self.height) / 2;
-        width: rail-tip.preferred-width + Grid.u8;
-        height: Grid.u13;
-        border-radius: Design.chip;
-        background: Palette.raised;
-        border-width: Grid.pixel;
-        border-color: Palette.border;
-        drop-shadow-blur: Grid.u5;
-        drop-shadow-color: Palette.shadow.with-alpha(0.220);
-        rail-tip := Text {
-            text: root.tip;
-            color: Palette.text;
-            font-size: ChromeText.small;
-            horizontal-alignment: center;
-            vertical-alignment: center;
         }
     }
 }
@@ -150,7 +136,7 @@ export component NavRail inherits Rectangle {
         : root.is-primary-active(6) ? 6
         : root.is-primary-active(7) ? 7 : -1;
 
-    // Unified top header slot matching Look.header-height (44px Standard / 32px Keyboard).
+    // The rail and adjacent panes share one header height.
     Rectangle {
         x: 0px;
         y: 0px;
@@ -182,26 +168,11 @@ export component NavRail inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 colorize: Palette.accent;
             }
-            rail-new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
-            if rail-new-touch.has-hover: Rectangle {
-                x: parent.width + Grid.u6;
-                y: (parent.height - self.height) / 2;
-                width: rail-new-tip.preferred-width + Grid.u8;
-                height: Grid.u13;
-                border-radius: Look.r-chip;
-                background: Palette.raised;
-                border-width: Grid.pixel;
-                border-color: Palette.border;
-                drop-shadow-blur: Grid.u5;
-                drop-shadow-color: Palette.shadow.with-alpha(0.220);
-                rail-new-tip := Text {
-                    // i18n: Navigation bar, button to start a conversation
-                    text: @tr("New chat");
-                    color: Palette.text;
-                    font-size: ChromeText.small;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
+            rail-new-touch := TooltipArea {
+                // i18n: Navigation bar, button to start a conversation
+                tip: @tr("New chat");
+                beside: true;
+                mouse-cursor: pointer; clicked => { root.new-agent(); }
             }
         }
         Rectangle {
@@ -295,26 +266,11 @@ export component NavRail inherits Rectangle {
             accessible-role: button;
             // i18n: navigation rail, accessibility label of the dot at the bottom that shows whether the Host is reachable (noun)
             accessible-label: @tr("Host connection");
-            host-touch := TouchArea { mouse-cursor: pointer; clicked => { root.open-connection(); } }
-            if host-touch.has-hover: Rectangle {
-                x: parent.width + Grid.u4;
-                y: (parent.height - self.height) / 2;
-                width: host-tip.preferred-width + Grid.u8;
-                height: Grid.u13;
-                border-radius: Look.r-chip;
-                background: Palette.raised;
-                border-width: Grid.pixel;
-                border-color: Palette.border;
-                drop-shadow-blur: Grid.u5;
-                drop-shadow-color: Palette.shadow.with-alpha(0.220);
-                host-tip := Text {
-                    // i18n: Navigation bar, label for choosing or managing the Host connection
-                    text: @tr("Host connection");
-                    color: Palette.text;
-                    font-size: ChromeText.small;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
+            host-touch := TooltipArea {
+                // i18n: Navigation bar, label for choosing or managing the Host connection
+                tip: @tr("Host connection");
+                beside: true;
+                mouse-cursor: pointer; clicked => { root.open-connection(); }
             }
         }
     }

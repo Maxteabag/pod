@@ -246,6 +246,20 @@ fn hierarchy(colors: &Palette, light: bool) -> Result<(), String> {
 }
 
 fn harmony(colors: &Palette) -> Result<(), String> {
+    // A saturated amber primary calls for warm red and green status
+    // lights. Check the displayed colours, including imported palettes.
+    let (_, chroma, hue) = oklch(colors["accent"]);
+    if chroma >= 0.12 && (48.0..=90.0).contains(&hue) {
+        let (_, dc, danger) = oklch(colors["danger"]);
+        let (_, sc, success) = oklch(colors["success"]);
+        if dc < 0.04 || !(5.0..=43.0).contains(&danger)
+            || sc < 0.04 || !(120.0..=166.0).contains(&success)
+        {
+            return Err(format!(
+                "E: amber accent needs coral danger and green success (OKLCH hues {danger:.1}°, {success:.1}°)"
+            ));
+        }
+    }
     for [first, second] in [
         ["danger", "warning"],
         ["danger", "success"],
