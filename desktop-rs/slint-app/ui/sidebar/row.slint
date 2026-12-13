@@ -170,11 +170,20 @@ export component ListSwitch inherits SelectableRow {
     }
 }
 
+// The row describes unread state to accessibility clients. In compact
+// mode there is no preview line, so keep its dot beside the name.
+component UnreadDot inherits Rectangle {
+    width: Grid.u4;
+    height: Grid.u4;
+    border-radius: Design.chip;
+    background: Palette.accent;
+}
+
 export component Row inherits SelectableRow {
     in property <ChatRow> chat;
     // The keyboard cursor is on this row.
     in property <bool> cursor;
-    // Compact explorer: the avatar and the name only.
+    // Compact explorer omits the preview and timestamp.
     in property <bool> compact;
     in property <bool> reduced-motion;
     // Shown and scrolled into view: its process spinner may turn.
@@ -198,7 +207,8 @@ export component Row inherits SelectableRow {
     callback restore();
     // The avatar's line: room for the avatar size chosen.
     property <length> top-height: root.compact
-        ? Math.max(Design.row-height, AvatarArt.compact + Math.max(Grid.u4, Design.gap))
+        ? Math.max(Math.max(Design.row-height, AvatarArt.compact + Math.max(Grid.u4, Design.gap)),
+                   title-line.preferred-height + Design.gap)
         : Math.max(Grid.u21, AvatarArt.row) + 2 * Design.gap;
     // Keep the full name readable at narrow widths. Preserve the timestamp
     // on its own line for both active and idle chats.
@@ -280,10 +290,10 @@ export component Row inherits SelectableRow {
             min-width: 0px;
             horizontal-stretch: 1;
             alignment: start;
-            padding-top: (root.compact ? (root.top-height - Space.section) / 2 : Design.gap) + Look.density-pad;
+            padding-top: (root.compact ? (root.top-height - title-line.preferred-height) / 2 : Design.gap) + Look.density-pad;
             padding-bottom: (root.compact ? 0px : Design.gap) + Look.density-pad;
             spacing: Design.gap / 2;
-            HorizontalLayout {
+            title-line := HorizontalLayout {
                 min-width: 0px;
                 spacing: Space.small;
                 // The attention queue: 1 is where Ctrl+J goes next.
@@ -308,6 +318,7 @@ export component Row inherits SelectableRow {
                 // of view the glow holds still (the phase only: the row's
                 // layout must not depend on where it is).
                 if !root.shimmering: ChromeLabel {
+                    accessible-id: "chat-row-name:" + root.chat.session;
                     font-size: ChromeText.body;
                     text: root.chat.name;
                     color: root.chat.busy ? Palette.success : Palette.chrome-text;
@@ -373,6 +384,10 @@ export component Row inherits SelectableRow {
                     only: "agents";
                     children: root.chat.running-helpers;
                     clicked => { root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+                }
+                if root.compact && root.chat.unread: UnreadDot {
+                    accessible-id: "chat-unread-dot:" + root.chat.session;
+                    y: (parent.height - self.height) / 2;
                 }
                 // Compact has no preview line: a snoozed row's "z" sits here.
                 if root.compact && root.chat.snoozed != "": Text {
@@ -458,12 +473,9 @@ export component Row inherits SelectableRow {
                     color: Palette.warning;
                     font-size: ChromeText.note;
                 }
-                if root.chat.unread: Rectangle {
-                    width: Grid.u4;
-                    height: Grid.u4;
+                if root.chat.unread: UnreadDot {
+                    accessible-id: "chat-unread-dot:" + root.chat.session;
                     y: (parent.height - self.height) / 2;
-                    border-radius: Design.chip;
-                    background: Palette.accent;
                 }
             }
             if !root.compact && root.chat.moved != "": Text {
