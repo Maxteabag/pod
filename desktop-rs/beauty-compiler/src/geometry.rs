@@ -45,6 +45,19 @@ impl Box2 {
             && actions.0 - self.right() >= 8. - epsilon
     }
 
+    /// A compressed split still needs a visible status and two distinct
+    /// pointer targets. Exclude any part hidden outside the pane clip.
+    pub fn split_header(self, warning: Self, library: Self, menu: Self) -> bool {
+        warning.2 >= 10.
+            && warning.3 >= 10.
+            && [warning, library, menu]
+                .iter()
+                .all(|b| b.0 >= self.0 - 0.5 && b.right() <= self.right() + 0.5)
+            && [library, menu].iter().all(|b| b.2 >= 24. && b.3 >= 24.)
+            && warning.right() + 2. <= library.0 + 0.5
+            && library.right() + 2. <= menu.0 + 0.5
+    }
+
     fn inset(self, child: Self) -> f32 {
         (child.0 - self.0)
             .min(child.1 - self.1)
@@ -254,6 +267,17 @@ pub fn ink_ratio(pixels: impl Iterator<Item = crate::color::Rgb>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn narrow_header_rejects_lost_warnings_and_colliding_actions() {
+        let pane = Box2(0., 40., 100., 30.);
+        let warning = Box2(23., 8., 14., 14.);
+        let library = Box2(39., 2., 28., 28.);
+        let menu = Box2(69., 2., 28., 28.);
+        assert!(pane.split_header(warning, library, menu));
+        assert!(!pane.split_header(Box2(35., 2., 0., 12.), library, menu));
+        assert!(!pane.split_header(warning, Box2(39., 2., 51., 28.), menu));
+    }
 
     #[test]
     fn keyboard_meter_must_clear_both_neighbours_and_share_the_title_baseline() {
