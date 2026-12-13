@@ -52,6 +52,10 @@ impl Drop for Lab {
 
 impl Lab {
     async fn new(seconds: u32) -> Self {
+        Self::with_env(seconds, |_| None).await
+    }
+
+    async fn with_env(seconds: u32, env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Self {
         let state = AppState::new_in_memory("Test org").unwrap();
         crate::activity::initialize(&state).unwrap();
         let (member, token) = create_test_user_and_token(
@@ -93,7 +97,7 @@ impl Lab {
                 *price = json!(price.as_u64().unwrap() * 1_000_000);
             }
         }
-        let mut config = Config::parse(&value.to_string()).unwrap();
+        let mut config = Config::parse_with_env(&value.to_string(), env).unwrap();
         config.mock = Some(mock.local_addr().unwrap());
         let app = routes(Some(config))
             .merge(crate::managed_hosts::router())
@@ -189,7 +193,10 @@ impl Lab {
         .unwrap()
         .unwrap();
         let setup = receive(&mut vertex).await;
-        assert_eq!(setup["setup"]["model"],"projects/test-project/locations/europe-west4/publishers/google/models/gemini-live-2.5-flash-native-audio");
+        assert_eq!(
+            setup["setup"]["model"],
+            "projects/test-project/locations/europe-west4/publishers/google/models/gemini-4-live"
+        );
         assert!(setup["setup"]["contextWindowCompression"]["slidingWindow"].is_object());
         assert_eq!(
             setup["setup"]["generationConfig"]["responseModalities"],
@@ -535,7 +542,12 @@ async fn hard_budget_rejects_a_second_live_session_before_dial() {
 
 #[tokio::test]
 async fn oracle_profile_correlates_tools_and_preserves_metering() {
-    let lab = Lab::new(60).await;
+    let lab = Lab::with_env(60, |key| match key {
+        "POD_LIVE_GEMINI_MODEL" => Some("gemini-4-live-test".into()),
+        "POD_LIVE_VERTEX_LOCATION" => Some("global".into()),
+        _ => None,
+    })
+    .await;
     let mut client = lab.client().await;
     let profile = json!({"setup":{"podOracle":{"version":1,"instructions":"Test context"}}});
     client
@@ -545,6 +557,10 @@ async fn oracle_profile_correlates_tools_and_preserves_metering() {
     let (stream, _) = timeout(WAIT, lab.mock.accept()).await.unwrap().unwrap();
     let mut vertex = tokio_tungstenite::accept_async(stream).await.unwrap();
     let setup = receive(&mut vertex).await;
+    assert_eq!(
+        setup["setup"]["model"],
+        "projects/test-project/locations/global/publishers/google/models/gemini-4-live-test"
+    );
     assert_eq!(setup["setup"]["inputAudioTranscription"], json!({}));
     assert_eq!(setup["setup"]["outputAudioTranscription"], json!({}));
     assert_eq!(
