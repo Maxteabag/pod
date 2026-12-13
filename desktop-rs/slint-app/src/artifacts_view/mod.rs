@@ -51,7 +51,9 @@ pub use navigation::{card_heights, selectables};
 pub(crate) use navigation::work_target;
 pub use pictures::with_images;
 #[cfg(feature = "e2e")]
-pub(crate) use pictures::{evict_reusable_pictures, pictures_landed};
+pub(crate) use pictures::evict_reusable_pictures;
+#[cfg(all(feature = "e2e", target_os = "linux"))]
+pub(crate) use pictures::pictures_landed;
 pub(crate) use pictures::{PICTURES_MAX_BYTES, give_back_freed_memory, trim_caches, viewport_changed as picture_viewport_changed};
 
 use browser::opens_in_browser;

@@ -127,7 +127,7 @@ thread_local! {
     static DECODING: Cell<bool> = const { Cell::new(false) };
     static PENDING: RefCell<HashMap<PictureKey, Pending>> = RefCell::default();
     static RESUME: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
-    #[cfg(feature = "e2e")]
+    #[cfg(all(feature = "e2e", target_os = "linux"))]
     static PICTURES_LANDED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
@@ -384,7 +384,7 @@ fn picture_landed(key: PictureKey, sizes: Arc<AtomicU8>, original: Original, dec
         Ok(decoded) => store_picture(key.clone(), original, decoded),
         Err(_) => fail(key.clone(), Failure { epoch: None, keep_thumbnail: false }),
     }
-    #[cfg(feature = "e2e")]
+    #[cfg(all(feature = "e2e", target_os = "linux"))]
     PICTURES_LANDED.with(|landed| landed.set(landed.get() + 1));
     // This also notices demand added after render's final size check.
     app.patch_picture(&window, &key);
@@ -790,7 +790,7 @@ pub(crate) fn evict_reusable_pictures() {
 }
 
 /// Completed pictures observed by the frame-budget driver.
-#[cfg(feature = "e2e")]
+#[cfg(all(feature = "e2e", target_os = "linux"))]
 pub fn pictures_landed() -> u64 {
     PICTURES_LANDED.with(std::cell::Cell::get)
 }
