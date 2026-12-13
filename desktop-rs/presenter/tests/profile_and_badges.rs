@@ -129,8 +129,8 @@ struct FakeBadgePort {
 }
 
 impl BadgeSummaryPort for FakeBadgePort {
-    fn active_session_artifact_count(&self, session: &str) -> usize {
-        if session.is_empty() { 0 } else { self.artifacts }
+    fn artifact_library_count(&self) -> usize {
+        self.artifacts
     }
     fn attention_count(&self) -> usize {
         self.attention
@@ -371,6 +371,12 @@ fn profile_hints_and_file_url_decoding() {
     let choice_hints = profile_hints(&choice_input, |a| a.to_owned());
     assert!(choice_hints.iter().any(|(_, l)| l == "Change"));
 
+    let artifacts = ProfileHintInput { cursor: "publications".into(), ..Default::default() };
+    assert_eq!(SECTIONS[0], ("publications", "Artifacts"));
+    assert!(profile_hints(&artifacts, str::to_owned).iter().any(|(key, label)| {
+        key == "profile-enter" && label == "All artifacts"
+    }));
+
     assert_eq!(
         file_path("file:///tmp/hello%20world/test%231.txt")
             .unwrap()
@@ -393,7 +399,7 @@ fn badge_summary_presenter_enforces_module_gating_across_presets() {
     // Full preset: all badges active.
     let mut settings = Settings::in_memory();
     registry.reconcile_for_settings(&settings, None, &[]);
-    let full = BadgeSummaryPresenter.project((&registry, &port, "sess-1"));
+    let full = BadgeSummaryPresenter.project((&registry, &port));
     assert_eq!(full.count_for(NavBadgeKind::Artifacts), 5);
     assert_eq!(full.count_for(NavBadgeKind::Attention), 3);
     assert_eq!(full.count_for(NavBadgeKind::IntentionsAttention), 4);
@@ -402,7 +408,7 @@ fn badge_summary_presenter_enforces_module_gating_across_presets() {
     // Standard preset: Intentions disabled -> intentions badge must be 0.
     prefs::set_text(&mut settings, "modulespreset", "standard").unwrap();
     registry.reconcile_for_settings(&settings, None, &[]);
-    let standard = project_nav_badges(&registry, &port, "sess-1");
+    let standard = project_nav_badges(&registry, &port);
     assert_eq!(standard.artifacts, 5);
     assert_eq!(standard.attention, 3);
     assert_eq!(standard.intentions_attention, 0);
@@ -410,7 +416,7 @@ fn badge_summary_presenter_enforces_module_gating_across_presets() {
     // Minimal preset: Updates and Intentions disabled -> only Core artifacts badge stays.
     prefs::set_text(&mut settings, "modulespreset", "minimal").unwrap();
     registry.reconcile_for_settings(&settings, None, &[]);
-    let minimal = project_nav_badges(&registry, &port, "sess-1");
+    let minimal = project_nav_badges(&registry, &port);
     assert_eq!(minimal.artifacts, 5);
     assert_eq!(minimal.attention, 0);
     assert_eq!(minimal.intentions_attention, 0);
