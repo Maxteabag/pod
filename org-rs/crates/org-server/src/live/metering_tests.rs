@@ -19,9 +19,104 @@ pub(super) fn snapshot() -> Value {
 }
 
 #[test]
-fn pinned_config_rejects_ambiguous_prices_and_project_paths() {
+fn vertex_targets_keep_the_dial_and_setup_in_the_same_location() {
     let config = Config::parse(&settings().to_string()).unwrap();
-    assert_eq!(config.endpoint(),"wss://europe-west4-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent");
+    assert_eq!(
+        config.endpoint(),
+        "wss://europe-west4-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent"
+    );
+    assert_eq!(
+        config.setup()["setup"]["model"],
+        "projects/test-project/locations/europe-west4/publishers/google/models/gemini-4-live"
+    );
+    for (location, host) in [
+        ("global", "aiplatform.googleapis.com"),
+        ("eu", "aiplatform.eu.rep.googleapis.com"),
+        ("us", "aiplatform.us.rep.googleapis.com"),
+        ("europe-west4", "europe-west4-aiplatform.googleapis.com"),
+        (
+            "asia-northeast1",
+            "asia-northeast1-aiplatform.googleapis.com",
+        ),
+    ] {
+        let config = Config::parse_with_env(&settings().to_string(), |key| match key {
+            "VERTEX_LOCATION" => Some(location.into()),
+            "VERTEX_LIVE_MODEL" => Some("gemini-4.1-live-test".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(
+            config.endpoint(),
+            format!(
+                "wss://{host}/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent"
+            )
+        );
+        assert_eq!(
+            config.setup()["setup"]["model"],
+            format!("projects/test-project/locations/{location}/publishers/google/models/gemini-4.1-live-test")
+        );
+    }
+}
+
+#[test]
+fn live_specific_settings_take_precedence_and_invalid_pins_disable_live() {
+    let parse = |location: &str, model: &str| {
+        Config::parse_with_env(&settings().to_string(), |key| match key {
+            "POD_LIVE_VERTEX_LOCATION" => Some(location.into()),
+            "POD_LIVE_GEMINI_MODEL" => Some(model.into()),
+            "VERTEX_LOCATION" => Some("global".into()),
+            "VERTEX_LIVE_MODEL" => Some("gemini-4-live".into()),
+            _ => None,
+        })
+    };
+    let config = parse("eu", "gemini-4-live-test").unwrap();
+    assert_eq!(
+        config.setup()["setup"]["model"],
+        "projects/test-project/locations/eu/publishers/google/models/gemini-4-live-test"
+    );
+    for location in [
+        "",
+        "EU",
+        " global",
+        "eu\n",
+        "europe-west",
+        "us-east1.example",
+        "global@evil.invalid",
+        "us-west1:123",
+        "eu/../../global",
+        "eu?x",
+        "us-central1#x",
+    ] {
+        assert!(parse(location, "gemini-4-live").is_none(), "{location:?}");
+    }
+    assert!(parse(&format!("{}-west1", "a".repeat(50)), "gemini-4-live").is_none());
+    for model in [
+        "",
+        "gemini-",
+        "gemini-..",
+        "models/gemini-4-live",
+        "gemini-4/live",
+        "gemini-4-live?x",
+        "gemini-4-live\n",
+    ] {
+        assert!(parse("eu", model).is_none(), "{model:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn non_unicode_location_cannot_fall_back_to_global() {
+    use std::os::unix::ffi::OsStringExt;
+    let config = Config::parse_with_env(&settings().to_string(), |key| match key {
+        "POD_LIVE_VERTEX_LOCATION" => Some(std::ffi::OsString::from_vec(vec![0xff])),
+        "VERTEX_LOCATION" => Some("global".into()),
+        _ => None,
+    });
+    assert!(config.is_none());
+}
+
+#[test]
+fn pinned_config_rejects_ambiguous_prices_and_project_paths() {
     for invalid in [json!("test/../global"), json!(""), json!("a@b.example")] {
         let mut value = settings();
         value["project"] = invalid;
@@ -32,9 +127,11 @@ fn pinned_config_rejects_ambiguous_prices_and_project_paths() {
         value["prices"]["nok"]["output_audio"] = invalid;
         assert!(Config::parse(&value.to_string()).is_none());
     }
-    let mut value = settings();
-    value["endpoint"] = json!("ws://localhost");
-    assert!(Config::parse(&value.to_string()).is_none());
+    for field in ["endpoint", "location", "model"] {
+        let mut value = settings();
+        value[field] = json!("ws://localhost");
+        assert!(Config::parse(&value.to_string()).is_none());
+    }
 }
 
 #[test]
