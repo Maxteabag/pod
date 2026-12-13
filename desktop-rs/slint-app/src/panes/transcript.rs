@@ -320,11 +320,7 @@ impl App {
             }
         }
         if updated > 0 {
-            let tail = pane.shown.last().map(|s| (s.3.clone(), s.2.clone()));
-            if pane.tail.is_some() && tail != pane.tail && !pane.report.follows {
-                pane.view.news = true;
-            }
-            pane.tail = tail;
+            pane.record_tail();
             crate::scroll_journal::event(&pane.id, &format!("rows -0 +0 ~{updated}"));
             pane.book.mark_rows_changed();
             crate::scroll_book::measure_soon();
@@ -648,15 +644,10 @@ impl App {
         }));
         pane.has_images = !pane.rows.image_rows.is_empty();
         let (removed, inserted, updated) = sync_rows(&pane.messages, &mut pane.shown, fresh, rows, |id| pane.book.invalidate(id));
-        // The latest row changed while the reader does not follow the end
-        // (scrolled up, whether or not the end shows for a frame): news.
-        // Older rows read in at the top leave the latest row as it was.
-        let tail = pane.shown.last().map(|s| (s.3.clone(), s.2.clone()));
-        if pane.tail.is_some() && tail != pane.tail && !pane.report.follows {
-            pane.view.news = true;
-        }
-        pane.tail = tail;
+        pane.record_tail();
         if removed + inserted + updated > 0 {
+            // Scalar changes (including stamps) are visible in the book's
+            // row snapshots. Keep prior heights until changed rows report.
             pane.book.mark_rows_changed();
             crate::scroll_journal::event(&pane.id, &format!("rows -{removed} +{inserted} ~{updated}"));
         }

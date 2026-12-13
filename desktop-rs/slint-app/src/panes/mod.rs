@@ -88,6 +88,10 @@ fn row_signature(
 ) -> String {
     use std::fmt::Write;
     let mut out = String::with_capacity(48);
+    // The source time survives a theme switch even when the displayed
+    // clock disappears. Keep this field first so record_tail can omit it.
+    out.push_str(&row.stamp);
+    out.push('|');
     for (idx, a) in artifacts.iter().enumerate() {
         if idx > 0 {
             out.push(',');
@@ -190,8 +194,7 @@ pub struct PaneState {
     /// Unsent messages of one's own: when each was first shown (its status
     /// shows once `SEND_STATUS_GRACE` has passed).
     unsent: std::collections::HashMap<String, std::time::Instant>,
-    /// The chat's latest row as last presented (its key and signature):
-    /// a change while the reader is scrolled up is news (`view.news`).
+    /// The latest key and content signature, excluding clock visibility.
     tail: Option<(String, String)>,
     /// Cached O(1) flags for `motion::sync`, `artifacts_view::sync_clock`, and
     /// in-place decoded picture patching so none of them scan unrelated panes.
@@ -215,6 +218,25 @@ impl PaneState {
 
     pub fn is_shown(&self) -> bool {
         self.view.shown
+    }
+
+    /// A new tail while scrolled up is news. Older pages and a change in
+    /// timestamp visibility leave the same content below the reader.
+    fn record_tail(&mut self) {
+        let tail = self.shown.last().map(|(source, _, signature, key)| {
+            // Only durable rows use row_signature's leading HH:MM field.
+            // Live and other synthetic signatures keep their first field.
+            let content = if source.source_row == usize::MAX {
+                signature.as_str()
+            } else {
+                signature.split_once('|').map_or(signature.as_str(), |(_, rest)| rest)
+            };
+            (key.clone(), content.to_owned())
+        });
+        if self.tail.is_some() && tail != self.tail && !self.report.follows {
+            self.view.news = true;
+        }
+        self.tail = tail;
     }
 
     fn new(id: &str) -> Self {
