@@ -50,6 +50,7 @@ impl Engine {
                 Message::UpdatesDue => self.updates_due(),
                 Message::UpdatesFeedDue(feed) => self.updates_feed_due(feed),
                 Message::IntentionsDue => self.intentions_due(),
+                Message::PortraitRetry(tag) => self.retry_portrait(&tag),
                 Message::PortraitsCached(cached) => cached.into_iter().for_each(|c| self.portrait_cached(c)),
                 Message::CacheSaveDue(session) => self.cache_save_due(&session),
                 Message::SearchCache(chats) => self.search_cache_read(chats),
@@ -88,6 +89,7 @@ impl Engine {
     /// Writes what waits in memory (drafts, the pane layout) and stops the
     /// event stream; for a window that exits without dropping the engine.
     pub fn shutdown(&mut self) {
+        self.avatars.abandon_requests();
         self.sse.stop();
         self.flush_drafts();
         self.flush_panes();

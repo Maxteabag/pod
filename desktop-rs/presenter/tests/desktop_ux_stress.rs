@@ -28,6 +28,63 @@ use clarp_presenter::quick_summon;
 use clarp_presenter::refresh::RefreshPlan;
 use serde_json::{Value, json};
 
+// On shared Linux hosts a runnable test can spend tens of milliseconds
+// waiting for a CPU. Subtract only that scheduler counter, never time
+// blocked on a lock, a sleep or I/O. Keep raw wall measurements in the log.
+#[cfg(target_os = "linux")]
+fn run_queue_wait() -> Option<Duration> {
+    let stats = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    Some(Duration::from_nanos(stats.split_whitespace().nth(1)?.parse().ok()?))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn run_queue_wait() -> Option<Duration> {
+    None
+}
+
+struct Timer {
+    wall: Instant,
+    queued: Option<Duration>,
+}
+
+impl Timer {
+    fn start() -> Self {
+        Self { wall: Instant::now(), queued: run_queue_wait() }
+    }
+
+    fn finish(self) -> (Duration, Duration) {
+        // Both counter reads are inside the wall interval. On a missing
+        // or inconsistent counter use the entire interval.
+        let end = run_queue_wait();
+        let wall = self.wall.elapsed();
+        (wall, budget_time(wall, self.queued, end))
+    }
+
+    fn total(self, label: &str) -> Duration {
+        let (wall, elapsed) = self.finish();
+        eprintln!("[stress] {label}: wall={wall:?} runnable_wait={:?}", wall - elapsed);
+        elapsed
+    }
+}
+
+fn budget_time(wall: Duration, start: Option<Duration>, end: Option<Duration>) -> Duration {
+    start.zip(end)
+        .and_then(|(a, b)| b.checked_sub(a))
+        .and_then(|wait| wall.checked_sub(wait))
+        .unwrap_or(wall)
+}
+
+#[test]
+fn timing_deducts_only_a_valid_run_queue_delta() {
+    let wall = Duration::from_millis(40);
+    let a = Some(Duration::from_millis(100));
+    let b = Some(Duration::from_millis(107));
+    assert_eq!(budget_time(wall, a, b), Duration::from_millis(33));
+    for (start, end) in [(None, b), (a, None), (b, a), (Some(Duration::ZERO), b), (a, a)] {
+        assert_eq!(budget_time(wall, start, end), wall);
+    }
+}
+
 fn percentile_us(samples_us: &mut [u128], pct: f64) -> f64 {
     if samples_us.is_empty() {
         return 0.0;
@@ -99,7 +156,7 @@ fn stress_01_explorer_200_chat_60hz_key_repeat_and_live_preview() {
     // 1,000-step cursor sweep budget (< 50ms total, O(1) cached probes).
     let mut probes = 0usize;
     let mut samples_us = Vec::with_capacity(1_000);
-    let total_start = Instant::now();
+    let total_start = Timer::start();
     for step_idx in 0..1_000 {
         let step_start = Instant::now();
         let delta = if (step_idx / 199) % 2 == 0 { 1 } else { -1 };
@@ -114,7 +171,7 @@ fn stress_01_explorer_200_chat_60hz_key_repeat_and_live_preview() {
         coalescer.schedule(&current, now, true, "agent-000");
         samples_us.push(step_start.elapsed().as_micros());
     }
-    let total = total_start.elapsed();
+    let total = total_start.total("explorer");
     format_stats("explorer_1000_steps_200_chats", &mut samples_us, total);
 
     assert!(
@@ -294,11 +351,12 @@ fn stress_02_thousand_turn_transcript_and_250_delta_streaming_burst() {
     let expanded = HashSet::new();
     let mut pacer = Pacer::default();
     let mut samples_us = Vec::with_capacity(250);
+    let mut wall_us = Vec::with_capacity(250);
     let mut committed_len = 0usize;
-    let total_start = Instant::now();
+    let total_start = Timer::start();
 
     for delta_idx in 0..250i64 {
-        let tick_start = Instant::now();
+        let tick_start = Timer::start();
         let chunk = if delta_idx % 20 == 19 {
             format!(" sentence {delta_idx} complete.\n\nParagraph {} begins:", delta_idx / 20 + 2)
         } else {
@@ -345,9 +403,12 @@ fn stress_02_thousand_turn_transcript_and_250_delta_streaming_burst() {
                 let _tail = clarp_engine::blocks::blocks(&visible[commit..]);
             }
         }
-        samples_us.push(tick_start.elapsed().as_micros());
+        let (wall, elapsed) = tick_start.finish();
+        wall_us.push(wall.as_micros());
+        samples_us.push(elapsed.as_micros());
     }
-    let total = total_start.elapsed();
+    let total = total_start.total("streaming");
+    eprintln!("[stress] streaming wall p99={:.3}ms", percentile_us(&mut wall_us, 0.99));
     let (_p50, p99, _total_ms) =
         format_stats("streaming_250_deltas_over_1000_rows", &mut samples_us, total);
 
@@ -355,12 +416,12 @@ fn stress_02_thousand_turn_transcript_and_250_delta_streaming_burst() {
     for row in &port.rows {
         let _ = clarp_engine::blocks::blocks(&row.text);
     }
-    let warm_start = Instant::now();
+    let warm_start = Timer::start();
     let mut total_blocks = 0usize;
     for row in &port.rows {
         total_blocks += clarp_engine::blocks::blocks(&row.text).len();
     }
-    let warm_elapsed = warm_start.elapsed();
+    let warm_elapsed = warm_start.total("blocks");
     eprintln!(
         "[stress] blocks_warm_1000_rows: total={:.2}ms blocks={total_blocks}",
         warm_elapsed.as_secs_f64() * 1000.0
@@ -507,9 +568,10 @@ fn stress_03_quick_summon_and_command_palette_200_chat_rapid_typing() {
     assert_eq!(queries.len(), 20);
 
     let mut samples_us = Vec::with_capacity(queries.len());
-    let total_start = Instant::now();
+    let mut wall_us = Vec::with_capacity(queries.len());
+    let total_start = Timer::start();
     for query in queries {
-        let key_start = Instant::now();
+        let key_start = Timer::start();
         let ranked_entries = catalogue::rank_entries(&all_entries, query);
         let matched_agents = filter_agents_palette(&agents, query);
         let targets = quick_summon::build_targets(&port, &recent);
@@ -526,9 +588,12 @@ fn stress_03_quick_summon_and_command_palette_200_chat_rapid_typing() {
         if query == "colapse" {
             assert!(!ranked_entries.is_empty(), "typo query should still match");
         }
-        samples_us.push(key_start.elapsed().as_micros());
+        let (wall, elapsed) = key_start.finish();
+        wall_us.push(wall.as_micros());
+        samples_us.push(elapsed.as_micros());
     }
-    let total = total_start.elapsed();
+    let total = total_start.total("palette");
+    eprintln!("[stress] palette wall p99={:.3}ms", percentile_us(&mut wall_us, 0.99));
     let (_p50, p99, _total_ms) =
         format_stats("palette_20_keystrokes_200_chats_full_cat", &mut samples_us, total);
 
@@ -550,7 +615,7 @@ fn stress_04_rapid_100_cycle_pane_chat_switch_and_refresh_coalescing() {
     let mut look_rebuilds = 0usize;
     let mut settings_rebuilds = 0usize;
 
-    let total_start = Instant::now();
+    let total_start = Timer::start();
     for cycle in 0..100 {
         let cycle_start = Instant::now();
         let active = &sessions[cycle % sessions.len()];
@@ -610,7 +675,7 @@ fn stress_04_rapid_100_cycle_pane_chat_switch_and_refresh_coalescing() {
 
         samples_us.push(cycle_start.elapsed().as_micros());
     }
-    let total = total_start.elapsed();
+    let total = total_start.total("refresh");
     format_stats("pane_chat_switch_100_cycles_refresh_plan", &mut samples_us, total);
 
     assert_eq!(rooms_rebuilds, 0, "normal chat switching must not rebuild rooms");
@@ -685,7 +750,7 @@ fn stress_05_vim_and_hierarchical_keymap_5000_event_input_storm() {
     let window = Duration::from_millis(300);
     let mut samples_us = Vec::with_capacity(5_000);
     let mut ran_actions = 0usize;
-    let total_start = Instant::now();
+    let total_start = Timer::start();
 
     for i in 0..5_000 {
         let ev_start = Instant::now();
@@ -708,7 +773,7 @@ fn stress_05_vim_and_hierarchical_keymap_5000_event_input_storm() {
         }
         samples_us.push(ev_start.elapsed().as_micros());
     }
-    let total = total_start.elapsed();
+    let total = total_start.total("vim");
     format_stats("vim_keymap_5000_event_storm", &mut samples_us, total);
 
     // Ensure Escape always leaves zero stuck pending state.

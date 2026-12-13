@@ -204,7 +204,7 @@ pub fn pump() {
         playback::refresh_overlays(&app);
         perf::woke(
             started,
-            format!(
+            || format!(
                 "engine {:.1} ms; {}",
                 perf::ms(engine),
                 change_names(&changes)
@@ -233,5 +233,5 @@ pub fn pump_now(app: &Rc<App>) {
         .collect();
     changes.extend(sessions.into_iter().map(Change::Conversation));
     app.refresh(&changes);
-    perf::woke(started, format!("command: {}", change_names(&changes)));
+    perf::woke(started, || format!("command: {}", change_names(&changes)));
 }

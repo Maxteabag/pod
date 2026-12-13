@@ -2,7 +2,7 @@
 //! run against the pure sidebar logic over real roster rows.
 
 use clarp_core::roster::Roster;
-use clarp_core::sidebar::{FilterInput, Sidebar, TreeInput};
+use clarp_core::sidebar::{FilterInput, Sidebar, Tree, TreeInput};
 use serde_json::{Value, json};
 
 fn obj(value: Value) -> serde_json::Map<String, Value> {
@@ -66,6 +66,48 @@ fn redesigned_roster_filters_without_mutating_source() {
     assert_eq!(v.sessions(), ["alpha"]);
     v.roster.clear_unread("alpha");
     assert!(v.sessions().is_empty());
+}
+
+#[test]
+fn flat_rebuild_keeps_source_maps_and_clears_nested_state() {
+    let mut sidebar = Sidebar::default();
+    let mut rows = [
+        TreeInput {
+            session: "child".into(), agent_id: "c".into(), parent_agent_id: "p".into(),
+            helper_chat: true, helper_state: "done".into(), ..TreeInput::default()
+        },
+        TreeInput { session: "parent".into(), agent_id: "p".into(), ..TreeInput::default() },
+    ];
+    let flat = Tree {
+        position: [("child".into(), 0), ("parent".into(), 1)].into(),
+        depth: [("child".into(), 0), ("parent".into(), 0)].into(),
+        ..Tree::default()
+    };
+    sidebar.rebuild(&rows);
+    let nested = sidebar.tree.clone();
+    assert!(nested.hidden.contains("child"));
+    assert_eq!(nested.footers["parent"][0].count, 1);
+
+    sidebar.query = "child".into();
+    sidebar.rebuild(&rows);
+    assert_eq!(sidebar.tree, flat);
+    sidebar.query.clear();
+    sidebar.unread_only = true;
+    sidebar.rebuild(&rows);
+    assert_eq!(sidebar.tree, flat);
+    sidebar.unread_only = false;
+    sidebar.rebuild(&rows);
+    assert_eq!(sidebar.tree, nested);
+
+    // A parent id alone does not nest a regular agent.
+    rows[0].helper_chat = false;
+    sidebar.rebuild(&rows);
+    assert_eq!(sidebar.tree, flat);
+    rows[0].agent_role = "helper".into();
+    sidebar.rebuild(&rows);
+    assert_eq!(sidebar.tree, nested);
+    sidebar.rebuild(&[]);
+    assert_eq!(sidebar.tree, Tree::default());
 }
 
 #[test]
@@ -263,4 +305,42 @@ mod keep_order {
         let rows = keep_order(&shown, fresh, |row| row.0, |_| false);
         assert_eq!(rows, [("a", "old"), ("b", "new preview")]);
     }
+}
+
+#[test]
+fn shared_ancestry_keeps_finished_helpers_visible_and_handles_cycles() {
+    let node = |name: &str, parent: &str, state: &str| TreeInput {
+        session: name.into(),
+        agent_id: name.into(),
+        parent_agent_id: parent.into(),
+        helper_chat: true,
+        helper_state: state.into(),
+        ..TreeInput::default()
+    };
+    let mut sidebar = Sidebar::default();
+    let mut rows = [
+        node("parent", "", ""),
+        node("middle", "parent", "reported"),
+        node("leaf", "middle", "done"),
+        node("live", "leaf", "running"),
+        node("sibling", "middle", "running"),
+        node("a", "b", "done"),
+        node("b", "a", "running"),
+        node("orphan", "missing", "done"),
+    ];
+    sidebar.rebuild(&rows);
+    assert_eq!(sidebar.tree.active_above, ["middle".into(), "leaf".into(), "a".into()].into());
+    assert_eq!(sidebar.tree.position.len(), rows.len());
+    assert!(sidebar.tree.hidden.is_empty());
+    assert_eq!(sidebar.depth("live"), 3);
+    assert_eq!(sidebar.depth("orphan"), 0);
+    rows[3].helper_state = "done".into();
+    sidebar.rebuild(&rows);
+    assert!(sidebar.tree.hidden.contains("leaf"));
+    assert!(sidebar.tree.hidden.contains("live"));
+    assert!(sidebar.tree.active_above.contains("middle"));
+    rows[4].helper_state = "done".into();
+    sidebar.rebuild(&rows);
+    assert!(!sidebar.tree.active_above.contains("middle"));
+    assert_eq!(sidebar.tree.hiding_parent["live"], "parent");
 }
