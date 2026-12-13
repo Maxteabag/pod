@@ -688,6 +688,89 @@ fn an_empty_delta_wakes_the_displayed_tail_in_active_and_archived_chats() {
 }
 
 #[test]
+fn a_page_cut_short_during_stream_recovery_leaves_the_unread_tail_reachable() {
+    let host = Host::start_with("older-page-stream-recovery", &["--chat-read-cursor"]);
+    let rows: Vec<_> = (0..120)
+        .map(|i| {
+            json!({
+                "id": format!("page-{i}"),
+                "role": if i % 2 == 0 { "user" } else { "assistant" },
+                "text": format!("turn {i}")
+            })
+        })
+        .collect();
+    host.control("/__control/turns", json!({"session":"rachel","turns":rows}));
+    host.control("/__control/agent", json!({
+        "session":"rachel", "set":{"chat_cursor":cursor(1,0),"chat_cursor_message_id":"page-119"}
+    }));
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.until("unread end with earlier pages", |e| {
+        e.selected_chat_unread()
+            && !e.log_waiting("rachel")
+            && e.conversation("rachel")
+                .is_some_and(|c| c.has_more() && c.index_of("page-119").is_some())
+    });
+    assert!(!d.engine.viewport_streaming());
+    let hold = "/__control/hold-notification-response";
+    host.control(
+        hold,
+        json!({"path":"/log","session":"rachel","once":true,"truncate":true}),
+    );
+    d.engine.load_older("rachel");
+    d.until("older page held", |_| {
+        !host.requests("HELD", "/log").is_empty()
+    });
+    let last_query = || {
+        host.requests("GET", "/log")
+            .into_iter()
+            .rev()
+            .find(|entry| entry["query"]["session"] == "rachel")
+            .unwrap()["query"]
+            .clone()
+    };
+    assert_eq!(last_query()["before"], "page-20");
+    let revision = d
+        .engine
+        .conversation("rachel")
+        .unwrap()
+        .latest_revision()
+        .to_string();
+    host.control("/__control/outage", json!({"seconds":0}));
+    d.until("only the stream reconnected", |e| {
+        e.connected() && e.outage_catching_up()
+    });
+    host.control(
+        hold,
+        json!({"path":"/log","session":"rachel","once":true,"rearm":true}),
+    );
+    d.until("reconnect delta held", |_| {
+        host.requests("HELD", "/log").len() == 2
+    });
+    assert_eq!(host.requests("TRUNCATED", "/log")[0]["status"], 200);
+    assert_eq!(last_query()["after_revision"], revision);
+    assert!(d.engine.outage_catching_up() && unread(&d));
+    host.control(hold, json!({}));
+    d.until("caught up without another change", |e| {
+        !e.outage_active() && e.connection_state() == "live" && !e.log_waiting("rachel")
+    });
+    assert!(unread(&d) && host.requests("POST", "/chat-read").is_empty());
+    host.control("/__control/chat-read-receipt", receipt(1));
+    visible_receipt(
+        &mut d,
+        "rachel",
+        "scroll back to the end",
+        Duration::from_secs(20),
+    );
+    let reads = host.requests("POST", "/chat-read");
+    assert_eq!(reads.len(), 1);
+    assert_eq!(
+        reads[0]["body"],
+        json!({"session":"rachel","agent_id":"a1","if_latest":1})
+    );
+}
+
+#[test]
 #[ignore = "requires the networkless three-client fixture"]
 fn paired_desktop_against_fixture() {
     use std::io::BufRead;
