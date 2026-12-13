@@ -439,12 +439,7 @@ fn wire_scroll_and_focus(window: &AppWindow) {
 }
 
 fn wire_settings_and_switcher(window: &AppWindow) {
-    let settings_window = window.as_weak();
-    window.on_next_setting(move |at, step| {
-        settings_window.upgrade().map_or(at, |w| {
-            crate::settings_view::next(&w.get_setting_rows(), at, step)
-        })
-    });
+    crate::settings_view::wire_navigation(window);
     window.on_setting_changed(|id, delta| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             settings_view::change(&app, &window, &id, delta);

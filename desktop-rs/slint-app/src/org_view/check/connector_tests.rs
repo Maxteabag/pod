@@ -22,6 +22,7 @@ fn check_connector_controls() {
     let (width, height, scale) = headless::size_from_env();
     headless::install(width, height, scale).unwrap();
     let w = AppWindow::new().unwrap();
+    crate::settings_view::wire_navigation(&w);
     let actions = Rc::new(RefCell::new(Vec::new()));
     let events = actions.clone();
     w.on_setting_changed(move |id, delta| events.borrow_mut().push((id.to_string(), delta)));
