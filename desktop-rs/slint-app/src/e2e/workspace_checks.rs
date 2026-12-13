@@ -17,7 +17,15 @@ pub(super) fn composer_check(out: String) {
             // even though a loopback Host normally reads files in place.
             app.engine.borrow_mut().set_shared_filesystem(false);
             check(!app.engine.borrow().shared_filesystem(), "use a remote attachment path");
-            app_now().focus_composer();
+            app.focus_composer();
+            true
+        })),
+        ("initial composer focus", Box::new(|app, _, _| {
+            // Pane focus is delivered on the next tick. Dispatching keys
+            // before that tick can send the draft to the old focus scope.
+            if !app.active_report().composer_focused {
+                return false;
+            }
             headless::type_text("draft one");
             true
         })),
