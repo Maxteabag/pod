@@ -374,18 +374,22 @@ export component Sidebar inherits Surface {
                 border-color: Palette.rule;
                 accessible-role: AccessibleRole.list;
                 accessible-id: "explorer-scopes";
+                // A single translation or large counter can be the widest.
+                // Do not mix one unlabeled icon into a group of text buttons.
+                property <bool> icons: all-filter.tight || work-filter.tight
+                    || attention-filter.tight || snooze-filter.tight;
                 HorizontalLayout {
                     min-width: 0px;
                     padding: Space.tight;
                     spacing: Space.pin;
                     // i18n: chat list, filter pill above the chats: shows every chat
-                    ScopePill { accessible-id: "scope-all"; icon: @image-url("icons/rail-chats.svg"); label: @tr("All"); on: root.scope == "all"; clicked => { root.choose-scope("all"); } }
+                    all-filter := ScopePill { icon-only: scopes.icons; accessible-id: "scope-all"; icon: @image-url("icons/rail-chats.svg"); label: @tr("All"); on: root.scope == "all"; clicked => { root.choose-scope("all"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats whose agent is busy right now
-                    ScopePill { icon: @image-url("icons/work.svg"); label: @tr("Working"); count: root.triage-working; on: root.scope == "working"; accessible-id: "scope-working"; clicked => { root.choose-scope("working"); } }
+                    work-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/work.svg"); label: @tr("Working"); count: root.triage-working; on: root.scope == "working"; accessible-id: "scope-working"; clicked => { root.choose-scope("working"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats waiting for the user's answer or attention
-                    ScopePill { icon: @image-url("icons/rail-updates.svg"); label: root.width < Grid.u124 ? @tr("Needs") : @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; clicked => { root.choose-scope("needs-you"); } }
+                    attention-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/rail-updates.svg"); label: root.width < Grid.u124 ? @tr("Needs") : @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; clicked => { root.choose-scope("needs-you"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats the user put off until later
-                    ScopePill { icon: @image-url("icons/clock.svg"); label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; clicked => { root.choose-scope("snoozed"); } }
+                    snooze-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/clock.svg"); label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; clicked => { root.choose-scope("snoozed"); } }
                 }
             }
             if root.scope == "unread" || root.scope == "done": HorizontalLayout {
@@ -430,7 +434,7 @@ export component Sidebar inherits Surface {
         if !root.showing-archive && !root.showing-pairs && !root.minimal: ListSwitch {
             glyph: "↔";
             // i18n: chat list, row that opens the list of conversations between agents (agent-to-agent rooms) (noun)
-            label: @tr("Agent conversations");
+            label: root.compact || root.width < 17 * ChromeText.body ? @tr("Rooms") : @tr("Agent conversations");
             // What it counts is the rooms behind it, not the chats below:
             // none shows no number (a 0 above a list of chats read as one).
             count: root.rooms.length > 0 ? "\{root.rooms.length}" : "";

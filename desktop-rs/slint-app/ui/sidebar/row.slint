@@ -3,6 +3,7 @@ import { Design } from "../design.slint";
 import { Row as SelectableRow, Badge, ChromeLabel, Button } from "../primitives.slint";
 import { Palette, Focus, Look, ChatLook, ChromeText, RevealText, Motion } from "../theme.slint";
 import { CompactWork, ProcessIndicator } from "../processes.slint";
+import { TooltipArea } from "../tooltip.slint";
 import { AgentAvatar, AvatarArt } from "../avatar.slint";
 
 export struct ChatRow {
@@ -76,7 +77,8 @@ export global RowMenu {
 export component ScopePill inherits Button {
     in property <string> label;
     in property <image> icon;
-    property <bool> icon-only: self.width < measured.preferred-width + Grid.u5;
+    out property <bool> tight: self.width < measured.preferred-width + Grid.u5;
+    in property <bool> icon-only: self.tight;
     measured := ChromeLabel {
         visible: false;
         text: root.words;
@@ -128,7 +130,13 @@ export component ScopePill inherits Button {
         y: parent.height - self.height;
         background: Palette.accent;
     }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    touch := TooltipArea {
+        tip: root.icon-only ? root.words : "";
+        tip-align: "center";
+        tip-below: true;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
 }
 
 // One entry row ("Agent conversations", "Archived") that swaps the list.
@@ -156,13 +164,25 @@ export component ListSwitch inherits SelectableRow {
         Text { font-size: ChromeText.body; text: root.glyph; color: Palette.muted; vertical-alignment: center; }
         Text { font-size: ChromeText.body; text: root.label; color: Palette.chrome-text; vertical-alignment: center; min-width: 0px; horizontal-stretch: 1; overflow: elide; }
         if root.unread > 0: Rectangle {
-            width: Grid.u10;
-            height: Grid.u9;
+            width: Math.max(Grid.u10, unread-label.preferred-width + Space.small);
+            height: Math.max(Grid.u9, ChromeText.note * Design.ui-leading);
             y: (parent.height - self.height) / 2;
+            border-radius: Design.fine;
             background: Palette.accent;
-            Text { text: root.unread; color: Palette.accent-text; font-size: ChromeText.note; }
+            unread-label := Text {
+                text: root.unread;
+                color: Palette.accent-text;
+                font-size: ChromeText.note;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
         }
-        Text { text: root.count; color: Palette.faint; font-size: ChromeText.detail; vertical-alignment: center; }
+        if root.count != "" && (root.unread == 0 || root.count != "\{root.unread}"): Text {
+            text: root.count;
+            color: Palette.faint;
+            font-size: ChromeText.detail;
+            vertical-alignment: center;
+        }
     }
 }
 
