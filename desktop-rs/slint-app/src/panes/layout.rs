@@ -136,7 +136,7 @@ impl App {
         (panes.len(), panes.iter().map(|p| p.messages.row_count()).sum())
     }
 
-    /// Each pane's chat and composer text, in layout order.
+    /// Each pane's chat and composer text, in window model order.
     pub fn pane_drafts(&self) -> Vec<(String, String, String)> {
         self.pane_state.borrow().iter().map(|p| (p.id.clone(), p.session.clone(), p.draft.clone())).collect()
     }

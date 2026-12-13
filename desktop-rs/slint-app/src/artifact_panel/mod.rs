@@ -564,9 +564,7 @@ fn save_current_message_as_artifact(app: &Rc<App>, window: &AppWindow) {
     }
 }
 
-/// Lightweight background sync when the side panel is closed: keeps the
-/// nav-rail artifact badge count current without allocating `PanelArtifactItem`
-/// rows or instantiating hidden list widgets on every conversation update.
+/// Only the open chat switcher needs a per-session list and count.
 pub fn sync_chat_artifacts_if_open(app: &App, window: &AppWindow) {
     crate::artifacts_view::cancel_hidden_open(app, window);
     let bridge = window.global::<ArtifactPanelBridge>();
@@ -576,14 +574,8 @@ pub fn sync_chat_artifacts_if_open(app: &App, window: &AppWindow) {
         return;
     }
     LIST_FINGERPRINT.with(|fp| fp.borrow_mut().clear());
-    let session = app.active_session();
-    let total = if session.is_empty() {
-        0
-    } else {
-        app.engine.borrow().artifact_count_for_session(&session) as i32
-    };
-    if bridge.get_total_count() != total {
-        bridge.set_total_count(total);
+    if bridge.get_total_count() != 0 {
+        bridge.set_total_count(0);
     }
     crate::model_sync::clear_model_rc(&bridge.get_items(), |m| bridge.set_items(m));
 }

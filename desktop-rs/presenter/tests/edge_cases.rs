@@ -37,7 +37,7 @@ use serde_json::{Value, json};
 fn module_gating_respects_restricted_host_manifest_for_badges() {
     struct StaticBadges;
     impl BadgeSummaryPort for StaticBadges {
-        fn active_session_artifact_count(&self, _: &str) -> usize {
+        fn artifact_library_count(&self) -> usize {
             7
         }
         fn attention_count(&self) -> usize {
@@ -61,7 +61,7 @@ fn module_gating_respects_restricted_host_manifest_for_badges() {
     assert!(reg.is_feature_active(ClarpModule::Updates));
     assert!(!reg.is_feature_active(ClarpModule::Intentions));
 
-    let badges = project_nav_badges(&reg, &StaticBadges, "s1");
+    let badges = project_nav_badges(&reg, &StaticBadges);
     assert_eq!(badges.artifacts, 7);
     assert_eq!(badges.attention, 9);
     assert_eq!(badges.intentions_attention, 0);

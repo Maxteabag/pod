@@ -11,7 +11,6 @@ use std::rc::Rc;
 use clarp_core::prefs::{self, Kind, Spec};
 use clarp_core::settings::PreferenceEdit;
 use clarp_engine::Change;
-use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{App, AppWindow, Look, Palette, PrefEditor, Swatch};
@@ -268,8 +267,7 @@ pub fn apply(app: &App, window: &AppWindow) {
         window.set_explorer_compact(next_compact);
         app.compact_width_initialized.set(false);
     }
-    let shortcuts = settings.get("appearance/shortcutsVisible").and_then(Value::as_bool).unwrap_or(keyboard_focus);
-    set_if!(window.get_shortcuts_visible(), |v| window.set_shortcuts_visible(v), shortcuts);
+    set_if!(look.get_keyboard_hints(), |v| look.set_keyboard_hints(v), flag("shortcutbar"));
     {
         let mut kept = app.prefs.borrow_mut();
         kept.timestamps = flag("timestamps");

@@ -122,7 +122,7 @@ pub fn updates_listed(values: &[Value]) -> impl Iterator<Item = &Object> {
     values
         .iter()
         .filter_map(Value::as_object)
-        .filter(|artifact| text(artifact, "type") != "workflow_run")
+        .filter(|artifact| artifact.get("type").and_then(Value::as_str) != Some("workflow_run"))
 }
 
 /// Byte offsets refer to the original source even when the target needs unescaping.

@@ -116,6 +116,7 @@ msgstr "外观"
 msgid "ARCHIVED"
 msgstr "已归档"
 
+#. agent profile, section title in capitals (noun): what the agent has published (files, images, reports, cards)
 #. Artifacts Library page, title at the top (noun, plural)
 msgid "ARTIFACTS"
 msgstr "产物"
@@ -354,10 +355,10 @@ msgstr "全部（{}）"
 msgid "All agents"
 msgstr "所有智能体"
 
-#. agent profile, Publications section, button that opens everything this agent has published
+#. agent profile, Artifacts section, button that opens everything this agent has published
 #. agent profile, shortcut bar label: opens everything the agent published
-msgid "All publications"
-msgstr "全部发布内容"
+msgid "All artifacts"
+msgstr "全部产物"
 
 #. plan or workflow card in the chat, line under the progress bar when every step is finished
 msgid "All steps done"
@@ -527,6 +528,7 @@ msgstr "已归档的智能体"
 msgid "Artifact"
 msgstr "产物"
 
+#. agent's artifacts panel (reports, files, media), title (noun, plural)
 #. chat's ⋯ menu, item that opens the agent's artifacts (published files, reports, documents) (noun)
 msgid "Artifacts"
 msgstr "产物"
@@ -2717,7 +2719,7 @@ msgstr "图片不可用"
 msgid "Image unavailable · {}"
 msgstr "图片不可用 · {}"
 
-#. agent profile, Publications section, button that opens only the images this agent has published (noun)
+#. agent profile, Artifacts section, button that opens only the images this agent has published (noun)
 #. artifacts gallery, filter chip: pictures (plural noun)
 msgid "Images"
 msgstr "图片"
@@ -4481,10 +4483,6 @@ msgstr "计划"
 msgid "PROMPT HISTORY"
 msgstr "提示词历史"
 
-#. agent profile, section title in capitals (noun): what the agent has published (files, images, reports, cards)
-msgid "PUBLICATIONS"
-msgstr "发布内容"
-
 #. Connection page, button (verb): pair with the Host using the one-time code
 msgid "Pair"
 msgstr "配对"
@@ -4771,10 +4769,6 @@ msgstr "提供商"
 #. Organization Add Managed Host button to provision a managed Host using the active org session
 msgid "Provision My Host"
 msgstr "配置我的 Host"
-
-#. publications panel (everything an agent has published: reports, files, media), title (noun, plural)
-msgid "Publications"
-msgstr "发布内容"
 
 #. agent profile, switch label (noun): phone/desktop notifications from this agent
 msgid "Push alerts"
@@ -5594,10 +5588,9 @@ msgstr ""
 msgid "Short description of what this skill provides"
 msgstr "简要说明该技能提供的功能"
 
-#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The key hints along the bottom of the window.
-#. Settings page and Ctrl+K, a preference's name, the row label. What it does: The bar along the bottom with the keys that work where the keyboard is, and the connection
-msgid "Shortcut bar"
-msgstr "快捷键栏"
+#. Settings > Keyboard, switch for the shortcut bar and keyboard mode pane labels
+msgid "Show keyboard hints"
+msgstr "显示快捷键提示"
 
 #. agent profile, "Messages between agents" drop-down, option (verb): show the messages agents send each other in this chat
 msgid "Show"
@@ -6506,11 +6499,6 @@ msgstr "回答太长，无法发送。请缩短文字。"
 msgid "The audio owner changed; please retry the playback control"
 msgstr "音频控制方已变更，请重试播放操作"
 
-#. Settings page and Ctrl+K, the line under the preference “Shortcut bar” saying what it does.
-msgid ""
-"The bar along the bottom with the keys that work where the keyboard is, and the connection"
-msgstr "底部栏，显示键盘当前位置可用的按键以及连接状态"
-
 #. Settings page and Ctrl+K, the line under the setting “Font” saying what it does
 msgid "The chat's typeface and size for this reading theme; opens the font picker."
 msgstr "此阅读主题下聊天的字体和字号；打开字体选择器。"
@@ -6559,9 +6547,9 @@ msgstr "最左侧的图标栏（聊天、动态、团队、设置）"
 msgid "The icon strip on the far left: Chats, Updates, Teams and Settings."
 msgstr "最左侧的图标栏：聊天、动态、团队和设置。"
 
-#. Settings page and Ctrl+K, the line under the setting “Shortcut bar” saying what it does
-msgid "The key hints along the bottom of the window."
-msgstr "窗口底部的按键提示。"
+#. Settings > Keyboard, description of Show keyboard hints. Chat, Insert and Explorer are pane labels.
+msgid "Show the shortcut bar and, in keyboard mode, the Chat, Insert and Explorer labels."
+msgstr "显示快捷键栏，并在键盘模式下显示“聊天”、“插入”和“聊天列表”标签。"
 
 #. Settings > Appearance, description line under the Language row; "System" is the picker's first option
 msgid "The language of the app. System follows this computer's languages."
