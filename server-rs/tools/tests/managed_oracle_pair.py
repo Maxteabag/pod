@@ -32,7 +32,10 @@ def exchange(host, bearer):
     for path in ("/server-info", "/agents/snapshot", "/oracle/status"):
         assert bearer not in json.dumps(host.request(path))
     device = SimpleNamespace(explicit=True, closed=threading.Event(), phone=phone)
-    with dial(host, device) as sock:
+    with dial(host, device, ready=False) as sock:
+        started = sock.expect("session.started")["session"]
+        assert started["provider"] == "gemini" and started["voice"] == "managed"
+        assert started["model"] == "gemini-4-live", "gateway and phone must agree on the configured model"
         sock.send({"type": "session.input_audio.append", "audio": encoded(TONE)})
         reply = sock.expect("session.output_audio.delta")["delta"]
         pcm = base64.b64decode(reply, validate=True)

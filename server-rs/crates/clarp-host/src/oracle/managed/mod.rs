@@ -19,7 +19,9 @@ pub(super) use exposure::permits_result;
 pub(super) use wire::Input;
 
 pub(super) const BILLING: &str = "oracle.gemini_billing";
-pub(super) const MODEL: &str = "gemini-live-2.5-flash-native-audio";
+// Before the gateway answers, only the family is known. Managed selection
+// belongs to that connection and may differ between calls.
+pub(super) const MODEL: &str = "gemini";
 
 pub(super) enum Access {
     Personal,

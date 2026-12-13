@@ -16,6 +16,11 @@ Upgrade and Origin. Browser origins (including null), query strings, guests and
 runners are denied. Active member device and user-bound host credentials use
 the same token, expiry and revocation checks as other organization routes.
 
+The authenticated WebSocket upgrade returns the configured Gemini model
+ID in `x-pod-live-model`. The value omits the project and location. A
+Host can use it to label the call after setup succeeds. This header has
+no effect on the selected model, account or usage charges.
+
 Send `{"setup":{}}` first and wait for `setupComplete`. In generic sessions the gateway discards
 client-supplied model and tool fields. It creates a new
 [Vertex v1 WebSocket session](https://docs.cloud.google.com/gemini/platform/models/live-api/start-manage-session)

@@ -62,6 +62,12 @@ cannot confirm that speech became a task or that anyone heard a reply.
 The optional `oracle_v2.interrupt_ack` identifies a matching local interrupt
 for playback replay only. It cannot acknowledge any task or spoken output.
 
+On a Host advertising `oracle_managed_model_receipt` (contract 249), the
+managed picker reports the Gemini family. For a confirmed managed call,
+read `session.started.session.model` to identify the gateway’s configured
+model. A value of `gemini` means the exact version is unknown. Never infer
+a version from the provider name or change the billing source to test it.
+
 On a Host advertising `oracle_gemini_playback_drain` (contract 249), Gemini
 completion can release short buffered replies on iOS. Never use a quiet hint
 as proof of delivery, handoff or task completion. Check the actual receipt.
