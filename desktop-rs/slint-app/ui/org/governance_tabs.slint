@@ -1,5 +1,6 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
+import { OrgCompliance, InlineWarning } from "compliance.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
@@ -164,6 +165,7 @@ export component OrgPoliciesTab inherits VerticalLayout {
                     clicked => { OrgBridge.policy-require-local-stt = !OrgBridge.policy-require-local-stt; }
                 }
             }
+            for issue in OrgCompliance.for-keys([OrgBridge.policy-target == "org" ? "policies.data_classification" : "groups." + OrgBridge.policy-group-slug + ".data_classification", OrgBridge.policy-target == "org" ? "policies.require_local_stt" : ""]): InlineWarning { entry: issue; }
             HorizontalLayout {
                 spacing: Space.normal;
                 // i18n: Organization policy editor, hint for a list of disallowed tools, keep the comma delimiter
@@ -412,6 +414,7 @@ export component OrgAuditTab inherits VerticalLayout {
         }
     }
 
+    for issue in OrgCompliance.for-keys(["audit.chain_valid", "infrastructure.log_retention_days"]): InlineWarning { entry: issue; }
     Rectangle {
         vertical-stretch: 1;
         border-radius: Look.r-card;

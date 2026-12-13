@@ -1,5 +1,6 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
+import { OrgCompliance, InlineWarning } from "compliance.slint";
 import { OrgConsole } from "console.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
@@ -370,6 +371,7 @@ export component OrgConnectTab inherits VerticalLayout {
             }
             // i18n: Organization single sign-on, example role mapping, preserve the machine-readable role identifiers
             Field { text <=> OrgBridge.oidc-role-map; placeholder-text: @tr("Group Role Map (e.g. Sales=member, Platform-Admins=org_admin)"); }
+            for issue in OrgCompliance.for-keys(["auth.oidc.issuer_url", "auth.oidc.authorization_endpoint", "auth.oidc.token_endpoint", "auth.oidc.jwks_uri", "auth.oidc.owner_mappings"]): InlineWarning { entry: issue; }
         }
 
         if root.show-setup: OrgCard {
@@ -377,6 +379,7 @@ export component OrgConnectTab inherits VerticalLayout {
             title: @tr("Directory Sync (SCIM)");
             // i18n: Organization directory sync, description of account creation and revocation through the directory
             subtitle: @tr("Provision users and revoke access automatically on deactivation.");
+            for issue in OrgCompliance.for-keys(["auth.scim.active_issuer"]): InlineWarning { entry: issue; }
             HorizontalLayout {
                 spacing: Space.normal;
                 // i18n: Organization directory sync, secret field hint for the directory synchronization credential
