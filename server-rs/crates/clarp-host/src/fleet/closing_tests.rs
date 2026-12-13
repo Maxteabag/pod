@@ -185,6 +185,13 @@ impl Place {
         }
     }
 
+    // The store survives a process restart. The event hub and its single
+    // notification writer belong to the process that opened the store.
+    fn restart(&mut self) -> FleetHandle {
+        self.hub = Arc::new(Hub::new(0));
+        self.start()
+    }
+
     fn start(&self) -> FleetHandle {
         let fleet = start(self.works(), self.store()).unwrap();
         // Ensure the agent owns the first open before a delete can attempt retirement.
@@ -334,7 +341,7 @@ async fn an_agent_that_answers_after_the_bound_is_removed_when_asked_again_and_n
 
 #[tokio::test]
 async fn an_agent_awaiting_removal_refuses_new_work_and_keeps_its_tombstone() {
-    let place = Place::new("close-admission");
+    let mut place = Place::new("close-admission");
     place.engine.hold(HELD);
     // Its goals cannot be retired: the tombstone alone keeps it deleted.
     place.engine.mark(HELD, |state| &mut state.cut);
@@ -382,7 +389,7 @@ async fn an_agent_awaiting_removal_refuses_new_work_and_keeps_its_tombstone() {
     assert!(!kept.ledger_retired);
     // The next start finds it deleted, and leaves its goals for a start that can retire them.
     drop(fleet);
-    let fleet = place.start();
+    let fleet = place.restart();
     assert!(fleet.directory().by_session("held").is_none());
     assert_eq!(counts(&fleet).get("agent-ledger"), Some(&1));
 }
@@ -500,7 +507,7 @@ async fn a_second_delete_while_the_first_waits_is_bounded_too_and_deletes_once()
 
 #[tokio::test]
 async fn a_delete_while_the_host_stops_is_answered_and_the_next_start_removes_the_agent_whole() {
-    let place = Place::new("close-stopping");
+    let mut place = Place::new("close-stopping");
     place.engine.hold(HELD);
     let fleet = place.start();
     let thread = fleet.directory().by_session("held").unwrap().agent.clone();
@@ -520,7 +527,7 @@ async fn a_delete_while_the_host_stops_is_answered_and_the_next_start_removes_th
     assert!(thread.close(agent::CLOSE_WITHIN));
     // The next start finds its tombstone: it is not run, its goals are retired, the focus and
     // its helper let go of it.
-    let fleet = place.start();
+    let fleet = place.restart();
     let directory = fleet.directory();
     assert!(directory.by_session("held").is_none());
     assert!(directory.gone.contains_key(HELD));
