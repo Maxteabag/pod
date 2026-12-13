@@ -25,6 +25,7 @@ pub const CAPABILITIES: &[&str] = &[
     "oracle_handoff_resume_receipt",
     "oracle_gemini_voice",
     "oracle_gemini_playback_drain",
+    "oracle_managed_model_receipt",
     "oracle_openai_realtime",
     "oracle_internal_primary",
     "oracle_eleven_realtime",

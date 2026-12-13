@@ -36,7 +36,7 @@ Bluetooth, vehicle and physical playback verification.
 
 ## Managed Gemini model reporting
 
-With `oracle_managed_model_receipt` (contract 249), the managed picker
+With `oracle_managed_model_receipt` (contract 250), the managed picker
 identifies the `gemini` family. The gateway selects the model for each
 connection. After successful setup, `session.started.session.model`
 reports the configured ID from the authenticated gateway upgrade.

@@ -371,7 +371,8 @@ def talk(org):
 
 
 def rejected(org, status):
-    with launch(org, personal=True) as (host, f):
+    personal = '[oracle]\ngemini_model = "gemini-personal-override"\n'
+    with launch(org, personal=True, suffix=personal) as (host, f):
         claim(host, f)
         select(host, "org" if org else "audio-central")
         f.reject = status
@@ -379,8 +380,10 @@ def rejected(org, status):
             pass
         assert f.dials == 1 and not f.inputs
         if status == 401 and not org:
-            assert not host.request("/oracle/status")["v2"]["available"]
-            assert "gemini" not in host.request(PICKER)["available"]
+            state = host.request("/oracle/status")["v2"]
+            choice = host.request(PICKER)
+            assert not state["available"] and "gemini" not in choice["available"]
+            assert choice["gemini"]["model"] == state["model"] == "gemini"
             with dial(host, f, 403):
                 pass
             assert f.dials == 1
