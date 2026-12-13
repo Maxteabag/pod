@@ -22,9 +22,10 @@ class Hold:
         self.status = None
 
     def capture(self, target, path, status):
-        if target != self.path or self.arrived.is_set():
+        if target != self.path or (self.arrived.is_set() and target != "/artifacts"):
             return
-        if self.session and parse_qs(urlsplit(path).query).get("session") != [self.session]:
+        key = "agent_id" if target == "/artifacts" else "session"
+        if self.session and parse_qs(urlsplit(path).query).get(key) != [self.session]:
             return
         self.status = status
         self.arrived.set()
@@ -164,6 +165,8 @@ def races(ui, host, relay, bridge, desk, live, stage):
     bridge.controlled = True
     marker("Stream barrier")
     emit("roster-connected", controls="manual SSE ordering", real_http=True, previews=True)
+    if stage == "card-owner":
+        return card_owner(ui, host, bridge, desk, create, reply, old)
     if stage != "roster":
         return archive_races(ui, host, bridge, desk, create, reply,
                              page_first=stage in ("page-first", "page-early"),
@@ -239,6 +242,52 @@ def races(ui, host, relay, bridge, desk, live, stage):
 
     desk.mark("willow")
     archive_races(ui, host, bridge, desk, create, reply)
+
+
+def card_owner(ui, host, bridge, desk, create, reply, old):
+    """A replacement log may arrive before its pending decisions."""
+    def ask(question):
+        return host.request("/decisions", {
+            "session": "maple", "title": question, "question": question,
+            "response_type": "approval", "blocks_progress": True,
+        }, expected=(201,))["artifact"]["decision"]
+
+    reply("maple", "original")
+    desk.mark("maple")
+    first = ask("Review the first orchard")
+    bridge.roster()
+    ui.labels("original-ready", ["Maple Original", "reply original"])
+    ui.tap("Maple Original")
+    ui.labels("original-decision", ["Open Maple Original profile", "Review the first orchard"])
+    ui.save("original-card")
+    ui.shell("input", "keyevent", "KEYCODE_BACK")
+    ui.labels("back-before-replacement", ["Maple Original", "Cedar"], ["Back to Chats"])
+    require(not bridge.reads, "opening an already read reply sent a read")
+    host.request("/agents/maple", method="DELETE")
+    owner = create("maple", "Maple Second")
+    require(owner["agent_id"] != old["agent_id"], "card owner did not change")
+    reply("maple", "replacement")
+    second = ask("Review the second orchard")
+    require(second["decision_id"] != first["decision_id"], "a replacement must have its own decision")
+    bridge.roster()
+    ui.labels("ready-before-card", ["Maple Second", "reply replacement", "Chats, 1 unread"])
+    with bridge.delay("/artifacts", owner["agent_id"]) as current:
+        ui.tap("Maple Second")
+        current.expect(200)
+        shown = ui.labels("replacement-before-card", ["Open Maple Second profile", "reply replacement"], timeout=25)
+        ui.save("before-card")
+        text = "\n".join(label for label, _, _ in shown)
+        stale = "Review the first orchard" in text
+        emit("android-held-card", stale=stale, previous_reply="reply original" in text,
+             early_card="Review the second orchard" in text)
+        require(not stale and "reply original" not in text, "a previous owner's decision or reply is still visible")
+        require("Review the second orchard" not in text, "the replacement card was not held")
+    ui.labels("replacement-after-card", ["Open Maple Second profile", "Review the second orchard"],
+              ["Review the first orchard", "reply original"])
+    ui.save("after-card")
+    wait("guarded read for the new owner", lambda: desk.row("maple")["chat_cursor"]["read_through"] == 1)
+    check([row[1:] for row in bridge.reads], [("maple", 1, owner["agent_id"])], "receipt for new owner only")
+    emit("android-card-owner", reads=1, owner_changed=True, earlier_card_visible=False)
 
 
 def archive_races(ui, host, bridge, desk, create, reply, page_first=False, open_early=False):
@@ -415,7 +464,7 @@ def archive_races(ui, host, bridge, desk, create, reply, page_first=False, open_
 
 
 def exercise(stage, adb, shell, out):
-    require(stage in ("roster", "archive", "page-first", "page-early"), "unrecognized roster scenario")
+    require(stage in ("roster", "card-owner", "archive", "page-first", "page-early"), "unrecognized roster scenario")
     ui = Android(adb, shell, out)
     with tempfile.TemporaryDirectory() as tmp, Relay() as relay:
         worker = threading.Thread(target=relay.serve_forever, daemon=True)
