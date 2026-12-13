@@ -12,6 +12,16 @@ use clarp_core::tr;
 
 // i18n-screen: pairing
 
+#[cfg(test)]
+mod forget_order;
+
+#[derive(PartialEq, Eq)]
+pub(super) enum Removal {
+    Pending(u64),
+    Failed(u64),
+    Done,
+}
+
 impl Engine {
     /// A fresh desktop may probe the default address before the user has
     /// installed anything. Pairing refusals and saved connections still
@@ -21,13 +31,20 @@ impl Engine {
             && self.error_is_transport
             && self.connection_state == "offline"
             && clarp_core::settings::is_loopback_url(&self.base_url)
-            && !self.has_stored_credential
+            && !self.has_stored_credential()
             && self.roster().agents().is_empty()
             && self.saved_hosts().is_empty()
     }
 
     pub fn has_stored_credential(&self) -> bool {
+        // Show Forget again without telling the outage watcher that this
+        // disconnected endpoint has a usable credential.
         self.has_stored_credential
+            || self.credential_removals.get(&self.base_url) == Some(&Removal::Failed(self.api.media_generation()))
+    }
+
+    pub(super) fn removal_pending(&self, base: &str) -> bool {
+        matches!(self.credential_removals.get(base), Some(Removal::Pending(_)))
     }
 
     /// The Hosts this desktop has connected to, most recent first.
@@ -99,6 +116,11 @@ impl Engine {
             self.pair_device(url, "");
             return;
         }
+        // Don't switch away from a newer connection or clear its token.
+        // A blank Connect during Forget must not replay on removal failure.
+        if token.trim().is_empty() && self.removal_pending(&normalized_base_url(url)) {
+            return;
+        }
         self.set_base_url(url);
         self.token = token.trim().to_owned();
         if !self.token.is_empty() {
@@ -112,7 +134,7 @@ impl Engine {
     /// persisting its `host_mode = "managed"` metadata and session token.
     pub fn connect_managed_host(&mut self, url: &str, token: &str, name: &str, org_name: &str) {
         let normalized = normalized_base_url(url);
-        if normalized.is_empty() {
+        if normalized.is_empty() || (token.trim().is_empty() && self.removal_pending(&normalized)) {
             return;
         }
         clarp_core::hosts::remember_with_mode(&mut self.settings, &normalized, name, "managed", org_name);
@@ -120,14 +142,17 @@ impl Engine {
         self.set_base_url(&normalized);
         self.token = token.trim().to_owned();
         if !self.token.is_empty() {
-            self.store_credential(self.token.clone());
             self.reconnect();
+            self.store_credential(self.token.clone());
         } else {
             self.look_up_credential();
         }
     }
 
     pub(crate) fn look_up_credential(&mut self) {
+        if self.removal_pending(&self.base_url) {
+            return;
+        }
         if self.api.resolve("/server-info").is_some() {
             self.retire_endpoint();
             self.reset_artifact_summary();
@@ -139,12 +164,9 @@ impl Engine {
             return;
         }
         let backend = clarp_net::credentials::Backend::from_settings(&self.settings);
-        let (sender, wake) = (self.sender.clone(), self.wake.clone());
-        self.runtime.spawn(async move {
+        self.queue_credential(async move {
             let token = backend.lookup(&base).await;
-            if sender.send(Message::Credential { base, token, generation }).is_ok() {
-                wake();
-            }
+            Message::Credential { base, token, generation }
         });
     }
 
@@ -202,8 +224,8 @@ impl Engine {
             }
         };
         self.token = token.clone();
-        self.store_credential(token);
         self.reconnect();
+        self.store_credential(token);
     }
 
     /// A device token that worked is worth keeping; plain tokens from the
@@ -219,23 +241,45 @@ impl Engine {
         }
     }
 
+    /// Capture the predecessor on the UI thread, before the runtime can
+    /// reorder workers. Await the entire backend call, including any blocking
+    /// work, even when its reply is stale. Other addresses run independently.
+    fn queue_credential(&mut self, job: impl Future<Output = Message> + Send + 'static) {
+        let (sender, wake) = (self.sender.clone(), self.wake.clone());
+        let mut tails = self.runtime.credential_tasks.lock().expect("credential tasks");
+        tails.retain(|_, task| !task.is_finished());
+        let previous = tails.remove(&self.base_url);
+        let task = self.runtime.spawn(async move {
+            if let Some(previous) = previous {
+                let _ = previous.await;
+            }
+            if sender.send(job.await).is_ok() {
+                wake();
+            }
+        });
+        tails.insert(self.base_url.clone(), task);
+    }
+
+    // Pairing and managed connects install the new endpoint first so the
+    // result belongs to the generation that will use this token.
     fn store_credential(&mut self, token: String) {
         let base = self.base_url.clone();
         if !self.keyring {
             eprintln!("Engine: keyring off; not storing the device token for {base}");
             return;
         }
+        let generation = self.api.media_generation();
         let backend = clarp_net::credentials::Backend::from_settings(&self.settings);
-        let (sender, wake) = (self.sender.clone(), self.wake.clone());
-        self.runtime.spawn(async move {
+        self.queue_credential(async move {
             let result = backend.store(&base, &token).await;
-            if sender.send(Message::CredentialStored { base, result }).is_ok() {
-                wake();
-            }
+            Message::CredentialStored { base, generation, result }
         });
     }
 
-    pub(crate) fn credential_stored(&mut self, server: &str, result: Result<(), String>) {
+    pub(crate) fn credential_stored(&mut self, base: &str, generation: u64, result: Result<(), String>) {
+        if base != self.base_url || generation != self.api.media_generation() {
+            return;
+        }
         match result {
             Err(message) => {
                 eprintln!("Engine: storing the device token failed: {message}");
@@ -243,7 +287,7 @@ impl Engine {
                     self.set_error(&message);
                 }
             }
-            Ok(()) if !self.token.is_empty() && normalized_base_url(server) == self.base_url => self.set_has_stored_credential(true),
+            Ok(()) if !self.token.is_empty() => self.set_has_stored_credential(true),
             Ok(()) => {}
         }
     }
@@ -260,26 +304,35 @@ impl Engine {
         self.set_error("");
         self.set_has_stored_credential(false);
         self.forget_cached_host(server_id);
-        let base = self.base_url.clone();
         if !self.keyring {
             return;
         }
+        let base = self.base_url.clone();
+        let generation = self.api.media_generation();
+        self.credential_removals.insert(base.clone(), Removal::Pending(generation));
+        // The primary may have been a peer earlier in this window.
+        self.peer_credential(&base, String::new(), 0);
         let backend = clarp_net::credentials::Backend::from_settings(&self.settings);
-        let (sender, wake) = (self.sender.clone(), self.wake.clone());
-        self.runtime.spawn(async move {
+        self.queue_credential(async move {
             let result = backend.remove(&base).await;
-            if sender.send(Message::CredentialRemoved { base, result }).is_ok() {
-                wake();
-            }
+            Message::CredentialRemoved { base, generation, result }
         });
     }
 
-    pub(crate) fn credential_removed(&mut self, server: &str, result: Result<(), String>) {
-        if let Err(message) = result {
+    pub(crate) fn credential_removed(&mut self, base: &str, generation: u64, result: Result<(), String>) {
+        let Some(removal) = self.credential_removals.get_mut(base) else { return };
+        if *removal != Removal::Pending(generation) {
+            return;
+        }
+        *removal = Removal::Done;
+        if base == self.base_url
+            && generation == self.api.media_generation()
+            && let Err(message) = result
+        {
             eprintln!("Engine: forgetting the device token failed: {message}");
-            if normalized_base_url(server) == self.base_url {
-                self.set_error(&message);
-            }
+            *removal = Removal::Failed(generation);
+            self.changes.push(Change::Connection);
+            self.set_error(&message);
         }
     }
 
@@ -310,10 +363,13 @@ impl Engine {
         self.forget_notification_reads(&server_ids);
     }
 
-    fn set_has_stored_credential(&mut self, stored: bool) {
+    pub(crate) fn set_has_stored_credential(&mut self, stored: bool) {
         if self.has_stored_credential != stored {
             self.has_stored_credential = stored;
             self.changes.push(Change::Connection);
+        }
+        if stored && self.credential_removals.contains_key(&self.base_url) {
+            self.peer_credential(&self.base_url.clone(), self.token.clone(), 0);
         }
     }
 }

@@ -96,18 +96,15 @@ impl Engine {
     }
 
     pub(crate) fn credential_looked_up(&mut self, server: &str, token: String) {
-        if normalized_base_url(server) != self.base_url {
+        if normalized_base_url(server) != self.base_url || self.removal_pending(&self.base_url) {
             return;
         }
         let stored = !token.is_empty();
         if self.token.is_empty() {
             self.token = if token.is_empty() { default_token(&self.base_url) } else { token };
         }
-        if stored != self.has_stored_credential {
-            self.has_stored_credential = stored;
-            self.changes.push(Change::Connection);
-        }
-        self.reconnect();
+        self.set_has_stored_credential(stored);
+        self.connect_endpoint();
     }
 
     /// Overrides SSE watchdog and reconnect backoff timing (tests).
@@ -121,6 +118,18 @@ impl Engine {
     }
 
     pub fn reconnect(&mut self) {
+        // A late Host probe can request a reconnect after Forget. Only a
+        // deliberate new lookup may connect without a token in that case.
+        if self.token.is_empty()
+            && self.credential_removals.contains_key(&self.base_url)
+            && (self.removal_pending(&self.base_url) || self.api.resolve("/server-info").is_none())
+        {
+            return;
+        }
+        self.connect_endpoint();
+    }
+
+    fn connect_endpoint(&mut self) {
         self.host_down.started = true;
         self.rooms_unsupported = false;
         let endpoint = match Url::parse(&self.base_url) {
