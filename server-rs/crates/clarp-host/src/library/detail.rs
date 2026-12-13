@@ -180,6 +180,9 @@ impl Source {
     pub(super) fn large_static_body(&self) -> bool {
         let art = &self.artifact;
         match art.kind.as_str() {
+            // The Host binds a native layout on the write path. An edit
+            // installs a new Arc, even with the same ID and timestamp.
+            clarp_artifacts::native_ui::KIND => true,
             "html_form" => art
                 .page
                 .as_ref()
@@ -589,6 +592,55 @@ mod tests {
         cache.remember(&artifact, "oversize", Format::Flat, encoded(MAX_BYTES + 1));
         assert_eq!(cache.kept.len(), 1);
         assert!(cache.hit(&artifact, "one", Format::Html).is_some());
+    }
+
+    #[test]
+    fn native_detail_reuses_only_the_bound_revision_and_redacted_representation() {
+        let snapshot = |revision: u64, body: &str| Source {
+            artifact: Arc::new(serde_json::from_value(json!({
+                "artifact_id":"live", "agent_id":"one", "session":"maker", "type":"native_ui",
+                "title":"Live", "summary":"", "status":"ready", "reference_id":"",
+                "created_at":1, "updated_at":2,
+                "payload":{"schema":"pod_ui_v1", "revision":revision,
+                    "definition":{"command":"hidden-hook","action_command":"hidden-action"},
+                    "spec":{"blocks":[{"type":"card","body":body}]},
+                    "desktop_layout":{"blocks":[{"type":"card","body":"Wide"}]},
+                    "data":{"label":body}}
+            })).unwrap()),
+            persona: "Maker".into(),
+            books: Arc::default(),
+        };
+        let mut cache = DetailCache::default();
+        let first = snapshot(1, "Before");
+        let next = snapshot(2, "After");
+        for source in [&first, &next] {
+            assert!(source.large_static_body());
+            for format in [Format::Full, Format::Flat] {
+                assert!(cache.hit(&source.artifact, &source.persona, format).is_none());
+                let encoded = source.encode(format, None, 17, true).unwrap();
+                let text = std::str::from_utf8(&encoded.body).unwrap();
+                assert!(!text.contains("hidden-"));
+                let mut expected = source.row(18);
+                if format == Format::Flat {
+                    expected = pages::represented(expected, "flat-v1");
+                    assert!(expected.get("payload").is_none());
+                    assert!(expected.get("desktop_layout").is_some());
+                }
+                assert_eq!(
+                    encoded.body.as_ref(),
+                    serde_json::to_vec(&json!({"artifact":expected})).unwrap()
+                );
+                cache.remember(&source.artifact, &source.persona, format, encoded.clone());
+                let hit = cache.hit(&source.artifact, &source.persona, format).unwrap();
+                assert_eq!(hit.body.as_ptr(), encoded.body.as_ptr());
+                assert!(cache.hit(&source.artifact, "Other", format).is_none());
+            }
+        }
+        let current = cache.hit(&next.artifact, &next.persona, Format::Flat).unwrap();
+        let response: Value = serde_json::from_slice(&current.body).unwrap();
+        assert_eq!(response["artifact"]["revision"], 2);
+        assert_eq!(response["artifact"]["spec"]["blocks"][0]["body"], "After");
+        assert!(cache.hit(&next.artifact, &next.persona, Format::Html).is_none());
     }
 
     #[test]
