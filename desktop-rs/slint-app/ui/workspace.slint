@@ -1,7 +1,7 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Backdrop, Design } from "design.slint";
 import { Chip, Button, ChromeLabel } from "primitives.slint";
-import { Palette, Look, ChromeText, ChatLook } from "theme.slint";
+import { Palette, Look, Frame, ChromeText, ChatLook } from "theme.slint";
 import { DraftMirror, ChatChoice, ChatMenu, PaneView, SplitView, WorkspaceTab } from "workspace/models.slint";
 import { Pane } from "workspace/pane.slint";
 
@@ -118,6 +118,12 @@ export component Workspace inherits Rectangle {
         - (root.workspaces.length < 8 ? Design.target + Design.gap / 2 : 0px)
         - Math.max(0, root.workspaces.length - 1) * Design.gap / 2);
     property <length> top: root.bar-height + (root.save-warning != "" ? Grid.u20 : 0px);
+    // The transient notice floats over one complete row. Never push the
+    // transcript down when an error arrives or expose part of a portrait.
+    out property <length> banner-height: root.tabs-shown ? root.bar-height
+        : root.save-warning != "" ? root.top
+        : root.active-gap / 2 + (Look.keyboard-focus || root.splits.length > 0 ? Space.pin : 0px)
+            + (Look.keyboard-focus ? Frame.top : 0px) + Look.header-height;
     property <length> area-height: root.height - root.top;
     // AppWindow already fills Palette.window behind Workspace; keeping this
     // transparent avoids a redundant full-window fill on every frame.
