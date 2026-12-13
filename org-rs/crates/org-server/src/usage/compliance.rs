@@ -252,6 +252,7 @@ async fn remediate(
     Json(Object(body)): Json<Object<Remediation>>,
 ) -> Result<Json<Value>, ApiError> {
     let keys = if body.setting_key.starts_with("mcps.")
+        || body.setting_key.starts_with("connectors.")
         || body.setting_key.starts_with("budgets.group.")
     {
         let checked = state.clone();

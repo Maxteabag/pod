@@ -63,6 +63,7 @@ pub(super) fn refresh(w: &AppWindow) {
         || !matches!(
             tab.as_str(),
             "connect"
+                | "connectors"
                 | "members"
                 | "budgets"
                 | "policies"

@@ -121,6 +121,7 @@ impl AppState {
             .map_err(|_| ApiError::internal("connector store unavailable"))?;
         // Concurrent first starts must agree on one durable organization ID.
         let (org_id, org_name, plain_bootstrap) = db.write(|conn| {
+            control::track_catalog(conn)?;
             let org_id = match get_meta_conn(conn, "org_id")? {
                 Some(existing) => existing,
                 None => {

@@ -28,7 +28,8 @@ server. On older clients use the CLI. An older Org server's
    with the preview's top-level ETag. See `org-rs/docs/compliance.md` for the JSON/YAML schema.
 3. Save and inspect `pod-ctl compliance apply-fixes --dry-run > preview.json`.
    For approved changes use `pod-ctl compliance apply-fixes --apply --plan preview.json`.
-   The CLI rejects changed previews before writing. It can change routing, tool approvals and service
+   The CLI rejects changed previews before writing. It can change routing,
+   tool and connector write approvals and service
    availability. Recheck outstanding findings. A stale revision requires
    a fresh preview. Never invent an owner, approval, date or infrastructure
    observation to clear a warning.

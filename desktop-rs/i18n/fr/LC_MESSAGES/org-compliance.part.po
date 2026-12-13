@@ -357,3 +357,11 @@ msgstr "Choisir la règle de reconnaissance vocale locale"
 #. Organization settings, policy and server editors
 msgid "Server ID already in use. Edit the listed server or choose another ID."
 msgstr "Cet identifiant de serveur est déjà utilisé. Modifiez le serveur de la liste ou choisissez un autre identifiant."
+
+#. Organization settings, connector policy and endpoint controls
+msgid "Connector write approval · {}"
+msgstr "Approbation des écritures du connecteur · {}"
+
+#. Organization settings, connector policy and endpoint controls
+msgid "Connector HTTPS · {}"
+msgstr "HTTPS du connecteur · {}"

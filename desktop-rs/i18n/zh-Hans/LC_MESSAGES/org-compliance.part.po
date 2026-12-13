@@ -357,3 +357,11 @@ msgstr "选择本地语音识别策略"
 #. Organization settings, policy and server editors
 msgid "Server ID already in use. Edit the listed server or choose another ID."
 msgstr "此服务器 ID 已被使用。请编辑列表中的服务器或选择其他 ID。"
+
+#. Organization settings, connector policy and endpoint controls
+msgid "Connector write approval · {}"
+msgstr "连接器写入审批 · {}"
+
+#. Organization settings, connector policy and endpoint controls
+msgid "Connector HTTPS · {}"
+msgstr "连接器 HTTPS · {}"

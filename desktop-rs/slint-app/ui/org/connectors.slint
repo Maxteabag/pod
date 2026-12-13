@@ -3,6 +3,7 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, ChromeText } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
 import { OrgBridge, OrgCard } from "models.slint";
+import { OrgCompliance, InlineWarning } from "compliance.slint";
 
 export component ConnectorsTab inherits VerticalLayout {
     min-width: 0px;
@@ -50,6 +51,7 @@ export component ConnectorsTab inherits VerticalLayout {
                             clicked => { OrgBridge.connector-action(row.id); }
                         }
                     }
+                    for issue in OrgCompliance.for-keys([row.key]): InlineWarning { entry: issue; }
                     if row.kind != "action": Rectangle { height: Grid.pixel; background: Palette.rule; }
                 }
             }
