@@ -30485,6 +30485,12 @@ else:
             .unwrap();
         }
         let host = place.start_in("", &[], &world);
+        // A cold request can return the bundled catalog while this
+        // fixture's model listing is still being collected. Check the
+        // completed discovery before exercising stop and resume.
+        wait_for("the stand-in model catalog", || {
+            host.get("/agent-model-options")["providers"][tool]["models"][0]["id"] == "synthetic"
+        });
         let picker = host.get("/agent-model-options");
         let chosen = &picker["providers"][tool];
         assert_eq!(chosen["installed"], true);
