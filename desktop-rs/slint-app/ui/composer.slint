@@ -2,13 +2,14 @@ import { ScrollView } from "std-widgets.slint";
 import { ChromeText } from "theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
-import { Panel, Row, Button, Badge, Composer as ComposerSurface, SectionHeader, ChromeLabel } from "primitives.slint";
+import { Panel, Row, Badge, Composer as ComposerSurface, SectionHeader, ChromeLabel } from "primitives.slint";
 import { PlainEditor } from "fields.slint";
-import { Palette, Look, ChatLook } from "theme.slint";
+import { Palette, Look } from "theme.slint";
 import {
     Attachment, MentionRow, MentionBridge, WaitingTurn, ComposerKeys,
     SendOption, SendChoice, TipButton, AttachmentChip,
 } from "composer/models.slint";
+import { ComposerKey, ComposerTool } from "composer/controls.slint";
 import { ComposerReadout } from "composer/readout.slint";
 import { QueueStrip } from "composer/queue_strip.slint";
 import { ComposerPlusMenuBody, ComposerModelMenuBody } from "composer/popovers.slint";
@@ -387,12 +388,9 @@ export component Composer inherits FocusScope {
                     if !Look.keyboard-focus && root.active: VerticalLayout {
                         horizontal-stretch: 0;
                         alignment: root.typing ? end : center;
-                        TipButton {
-                            anchor-top: frame.absolute-position.y;
+                        ComposerTool {
                             width: root.action-size;
                             height: root.action-size;
-                            corner-radius: Design.inner;
-                            icon-size: Grid.u8;
                             tip-start: true;
                             icon: @image-url("icons/plus.svg");
                             // i18n: composer, accessibility label and tooltip of the universal "+" context menu button
@@ -404,36 +402,53 @@ export component Composer inherits FocusScope {
                             clicked => { plus-menu.show(); }
                         }
                     }
-                    editor := PlainEditor {
-                        horizontal-stretch: 1;
-                        center-single-line: !Look.keyboard-focus;
-                        vertical-pad: Look.keyboard-focus ? 0px : Grid.u3;
-                        text <=> root.draft;
-                        placeholder-text: Look.keyboard-focus ? "" : (root.agent-name != ""
-                            // i18n: composer, placeholder of the message editor in Standard mode; {} is the agent's name
-                            ? @tr("Message {}…", root.agent-name)
-                            // i18n: composer, placeholder of the message editor in Standard mode when no agent name is set
-                            : @tr("Reply…"));
-                        // The editor wraps to the pane: it never sets the pane's width.
+                    // Size from the same editor in every mode so the caret,
+                    // wrapping and send animation all use its actual bounds.
+                    editor-well := Rectangle {
                         min-width: 0px;
-                        enabled: root.active;
-                        wrap: word-wrap;
-                        font-size: Palette.body-size;
-                        font-family: Palette.body-family;
-                        // Keep a single line level with the adjacent controls.
-                        height: clamp(
-                            self.text-height + (Look.keyboard-focus ? 0px : Grid.u6),
-                            Look.keyboard-focus ? Palette.body-size * 1.6 : Math.max(root.action-size, Palette.body-size * Design.leading + Grid.u3),
-                            Look.keyboard-focus ? Grid.u120 : Grid.u90
-                        );
-                        // i18n: composer, accessibility label of the message editor; {} is the agent's name
-                        accessible-label: @tr("Message to {}", root.agent-name);
-                        accessible-id: "composer-editor";
-                        edited(text) => {
-                            root.edited(text);
-                            MentionBridge.scan(root.pane-id, text, self.cursor);
+                        horizontal-stretch: 1;
+                        height: editor.height;
+                        property <bool> inset-editor: Design.tactile && !Look.keyboard-focus;
+                        property <length> text-inset: self.inset-editor ? Space.room : 0px;
+                        background: self.inset-editor ? Palette.sunken : transparent;
+                        border-width: self.inset-editor && !Design.borderless ? Grid.pixel : 0px;
+                        border-color: editor.has-focus ? Palette.accent.with-alpha(0.45) : Palette.shadow;
+                        border-radius: Design.inner;
+                        if editor-well.inset-editor: TouchArea {
+                            mouse-cursor: text;
+                            clicked => { editor.focus(); }
                         }
-                        cursor-moved(at) => { MentionBridge.scan(root.pane-id, self.text, at); }
+                        editor := PlainEditor {
+                            x: editor-well.text-inset;
+                            y: 0px;
+                            width: Math.max(0px, editor-well.width - 2 * editor-well.text-inset);
+                            center-single-line: !Look.keyboard-focus;
+                            vertical-pad: Look.keyboard-focus ? 0px : Grid.u3;
+                            text <=> root.draft;
+                            placeholder-text: Look.keyboard-focus ? "" : (root.agent-name != ""
+                                // i18n: composer, placeholder of the message editor in Standard mode; {} is the agent's name
+                                ? @tr("Message {}…", root.agent-name)
+                                // i18n: composer, placeholder of the message editor in Standard mode when no agent name is set
+                                : @tr("Reply…"));
+                            enabled: root.active;
+                            wrap: word-wrap;
+                            font-size: Palette.body-size;
+                            font-family: Palette.body-family;
+                            // Keep a single line level with the adjacent controls.
+                            height: clamp(
+                                self.text-height + (Look.keyboard-focus ? 0px : Grid.u6),
+                                Look.keyboard-focus ? Palette.body-size * 1.6 : Math.max(root.action-size, Palette.body-size * Design.leading + Grid.u3),
+                                Look.keyboard-focus ? Grid.u120 : Grid.u90
+                            );
+                            // i18n: composer, accessibility label of the message editor; {} is the agent's name
+                            accessible-label: @tr("Message to {}", root.agent-name);
+                            accessible-id: "composer-editor";
+                            edited(text) => {
+                                root.edited(text);
+                                MentionBridge.scan(root.pane-id, text, self.cursor);
+                            }
+                            cursor-moved(at) => { MentionBridge.scan(root.pane-id, self.text, at); }
+                        }
                     }
                     // Keep a single-line draft level with the actions. As the
                     // editor grows, Send follows the last line.
@@ -454,12 +469,10 @@ export component Composer inherits FocusScope {
                                 available: root.composer-readout-room;
                                 open-picker => { root.open-model-picker(); }
                             }
-                            if root.composer-voice-shown: TipButton {
+                            if root.composer-voice-shown: ComposerTool {
                                 width: root.action-size;
                                 height: root.action-size;
-                                corner-radius: Design.inner;
-                                icon-size: Grid.u8;
-                                icon: @image-url("icons/mic.svg");
+                                icon: @image-url("icons/voice.svg");
                                 // i18n: composer, accessibility label and tooltip of the voice dictation button
                                 label: root.recording ? @tr("Stop and send") : @tr("Record a voice message");
                                 // i18n: Message composer, microphone tooltip toggling between starting and ending a recording
@@ -468,7 +481,7 @@ export component Composer inherits FocusScope {
                                 accessible-id: "composer-voice";
                                 clicked => { root.talk(); }
                             }
-                            if !root.typing && root.busy: Button {
+                            if !root.typing && root.busy: ComposerKey {
                                 width: root.action-size;
                                 height: root.action-size;
                                 destructive: true;
@@ -480,10 +493,10 @@ export component Composer inherits FocusScope {
                                 accessible-action-default => { root.stop(); }
                                 Image {
                                     source: @image-url("icons/stop.svg");
-                                    width: Grid.optical13;
-                                    height: Grid.optical13;
+                                    width: Design.tactile ? Grid.u10 : Grid.optical13;
+                                    height: self.width;
                                     x: (parent.width - self.width) / 2;
-                                    y: (parent.height - self.height) / 2;
+                                    y: (parent.height - self.height) / 2 + parent.face-offset;
                                     colorize: stop-touch.pressed ? Palette.accent-text : Palette.danger;
                                     animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                 }
@@ -494,7 +507,7 @@ export component Composer inherits FocusScope {
                                     clicked => { root.stop(); }
                                 }
                             }
-                            if root.sendable: Button {
+                            if root.sendable: ComposerKey {
                                 width: root.action-size;
                                 height: root.action-size;
                                 primary: true;
@@ -506,10 +519,10 @@ export component Composer inherits FocusScope {
                                 accessible-action-default => { if (root.sendable) { root.submit(false); } }
                                 Image {
                                     source: @image-url("icons/send.svg");
-                                    width: Grid.u8;
-                                    height: Grid.u8;
+                                    width: Design.tactile ? Grid.u10 : Grid.u8;
+                                    height: self.width;
                                     x: (parent.width - self.width) / 2;
-                                    y: (parent.height - self.height) / 2;
+                                    y: (parent.height - self.height) / 2 + parent.face-offset;
                                     colorize: Palette.accent-text;
                                 }
                                 send-touch := TooltipArea {

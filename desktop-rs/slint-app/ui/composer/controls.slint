@@ -1,0 +1,82 @@
+import { Grid } from "@beauty/tokens.slint";
+import { Design, ChatLook } from "../design.slint";
+import { Palette } from "../theme.slint";
+import { Button } from "../primitives.slint";
+import { TooltipArea } from "../tooltip.slint";
+
+// The hit area and the accessibility box never move. The face travels into
+// its own base, taking the glyph with it and staying inside the target.
+export component ComposerKey inherits Rectangle {
+    in property <bool> down;
+    in property <bool> hovered;
+    in property <bool> primary;
+    in property <bool> destructive;
+    property <length> key-depth: Design.tactile ? Grid.u1 : 0px;
+    out property <length> face-offset: key-face.y - root.key-depth / 2;
+    accessible-role: button;
+    if Design.tactile: Rectangle {
+        y: root.key-depth;
+        width: parent.width;
+        height: parent.height - root.key-depth;
+        border-radius: Design.inner;
+        background: root.primary ? Palette.accent.darker(0.38) : Palette.shadow;
+    }
+    key-face := Button {
+        x: 0px;
+        y: root.down && !ChatLook.reduced-motion ? root.key-depth : 0px;
+        width: parent.width;
+        height: parent.height - root.key-depth;
+        primary: root.primary;
+        destructive: root.destructive;
+        subtle: !Design.tactile && !root.primary && !root.destructive;
+        down: root.down;
+        hovered: root.hovered;
+        accessible-role: none;
+        border-radius: !Design.tactile && Design.sheet && Design.borderless ? self.height / 2 : Design.inner;
+        animate y { duration: root.down ? 0ms : Design.feedback; easing: ease-out; }
+        if Design.tactile: Rectangle {
+            x: Design.inner;
+            y: key-face.border-width;
+            width: Math.max(0px, parent.width - 2 * self.x);
+            height: Grid.pixel;
+            background: Palette.chrome-text.with-alpha(root.down ? 0.06 : 0.26);
+        }
+        if Design.tactile: Rectangle {
+            x: Design.inner;
+            y: parent.height - key-face.border-width - self.height;
+            width: Math.max(0px, parent.width - 2 * self.x);
+            height: Grid.pixel;
+            background: Palette.shadow.with-alpha(0.32);
+        }
+    }
+    @children
+}
+
+export component ComposerTool inherits ComposerKey {
+    in property <image> icon;
+    in property <length> icon-size: Grid.u8;
+    in property <color> tint;
+    in property <string> label;
+    in property <string> tip;
+    in property <bool> tip-start;
+    callback clicked();
+    down: key-touch.pressed;
+    hovered: key-touch.has-hover;
+    accessible-label: root.label;
+    accessible-action-default => { key-touch.dismiss(); root.clicked(); }
+    Image {
+        source: root.icon;
+        width: root.icon-size;
+        height: root.icon-size;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + root.face-offset;
+        colorize: root.hovered && root.tint == Palette.muted ? Palette.chrome-text : root.tint;
+        animate colorize { duration: Design.feedback; easing: ease-out; }
+    }
+    key-touch := TooltipArea {
+        tip: root.tip;
+        tip-align: root.tip-start ? "start" : "end";
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
