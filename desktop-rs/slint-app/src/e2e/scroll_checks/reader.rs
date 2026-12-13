@@ -2,7 +2,7 @@ use super::*;
 
 /// `--check scroll --out DIR`.
 pub(in crate::e2e) fn scroll_check(out: String) {
-    use slint::platform::Key;
+    use slint::{ComponentHandle, platform::Key};
     let state = Rc::new(RefCell::new(State::default()));
     let s = || state.clone();
     let (out1, out2, out3, out4, out5) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
@@ -235,9 +235,17 @@ pub(in crate::e2e) fn scroll_check(out: String) {
         // 7. The wheel reaches the true end and following resumes.
         ("wheel to the end", Box::new({
             let state = s();
-            move |_, _, _| {
+            move |_, window, _| {
                 let mut st = state.borrow_mut();
-                if !until_still(&mut st, 150, || wheel(-300.0)) {
+                // Each wheel input detaches the reader until the list settles.
+                // Stop at the real last row. Repeated notches against the end
+                // would restart that timer on the polls meant to observe it.
+                let still = until_still(&mut st, 150, || {
+                    if !report().at_end || !last_row_visible().0 {
+                        wheel(-300.0);
+                    }
+                });
+                if !still || window.global::<crate::Motion>().get_held() {
                     return false;
                 }
                 let (visible, numbers) = last_row_visible();
@@ -730,10 +738,11 @@ pub(in crate::e2e) fn scroll_check(out: String) {
                                     "phase": "final", "trace_id": "convo-tb", "view": "conversation", "session_rows": 0, "timestamp": "2026-11-25T09:02:40Z"}]));
             true
         })),
-        ("filled reply read from its top", Box::new(|_, _, elapsed| {
+        ("filled reply read from its top", Box::new(move |_, _, elapsed| {
             if !holds("convo-long-b", &format!("{}\n\n{}", "First line of the permits answer.", LOREM.repeat(80))) || elapsed < Duration::from_millis(1500) {
                 return false;
             }
+            shot(&out, "scroll-05-filled-reply");
             let (top, placed) = at_top("convo-long-b");
             check(top && !report().follows && !report().at_end, &format!("a reply that fills its row in place stops at its first line (follows {}, at end {}): {placed}", report().follows, report().at_end));
             check(news(), "and the jump-to-latest dot says there is more below");
