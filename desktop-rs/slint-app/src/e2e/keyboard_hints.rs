@@ -197,7 +197,11 @@ pub fn run(out: String) {
     if restart {
         stages.push(scene("07-restarted-minimal", true, false, open_settings));
         stages.extend(settings_toggle(out.clone(), false));
-        stages.push(scene("08-restored", true, true, |_| toggle_bar()));
+        stages.push(scene("08-restored", true, true, |_| {
+            check(app_now().engine.borrow().settings().get("appearance/shortcutsVisible").is_none(),
+                "restoring the Keyboard default returns to mode-dependent visibility");
+            toggle_bar();
+        }));
         stages.push(scene("09-keyboard-shortcut", true, false, |w| {
             check(crate::commands::run(&app_now(), w, "mode-standard"), "switch to Standard");
         }));

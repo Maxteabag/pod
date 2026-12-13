@@ -338,6 +338,7 @@ patch outside the window. They measure transparency independently of blur.
 In Settings → Keyboard, turn off **Show keyboard hints** for more chat
 space. The shortcut bar and the Chat, Insert and Explorer labels disappear.
 An empty, unfocused composer also gives up its row. Press i to start typing.
-Ctrl+Shift+K changes the same preference. An explicit choice carries between
-modes. Delete restores the defaults, on in Keyboard mode and off in Standard.
+Ctrl+Shift+K changes the same preference. The defaults are on in Keyboard
+mode and off in Standard. An override carries between modes until you press
+Delete or choose the current mode’s default.
 Commands and error messages still appear while needed.
