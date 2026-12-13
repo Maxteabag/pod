@@ -701,6 +701,66 @@ async fn shared_configuration_does_not_publish_personal_skills_or_grant_desk_con
 }
 
 #[tokio::test]
+async fn template_integrity_uses_the_latest_audited_publication_without_exporting_content() {
+    let org = Org::new();
+    org.select(json!({"frameworks":["iso_9001"]})).await;
+    let key = "artifact_types.team-report.digest_matches";
+    let mut spec: Value =
+        serde_json::from_str(include_str!("member_api/fixtures/team-report.json")).unwrap();
+    for name in ["First version", "Updated private label"] {
+        spec["name"] = json!(name);
+        let request = Request::put("/v1/org/artifact-types/team-report")
+            .header("authorization", format!("Bearer {}", org.token))
+            .header("content-type", "application/json")
+            .body(Body::from(spec.to_string()))
+            .unwrap();
+        let response = org.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let p = org.read().await;
+        assert_eq!(row(&p, key)["status"], "compliant");
+        assert!(!p.to_string().contains(name));
+    }
+    org.state
+        .db
+        .with_conn(|c| {
+            c.execute("UPDATE artifact_types SET definition_json='{}'", [])?;
+            c.execute("INSERT INTO artifact_types VALUES('unrecorded','{}')", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let p = org.read().await;
+    let changed = row(&p, key);
+    assert_eq!(changed["current_value"], false);
+    assert_eq!(changed["status"], "non_compliant");
+    assert!(changed["remediation_action"].is_null());
+    assert_eq!(
+        row(&p, "artifact_types.unrecorded.digest_matches")["status"],
+        "warning"
+    );
+    org.state
+        .db
+        .with_conn(|c| {
+            c.execute(
+                "UPDATE artifact_types SET definition_json=?1 WHERE type_id='team-report'",
+                [spec.to_string()],
+            )?;
+            c.execute(
+                "UPDATE audit_log SET entry_hash='untrusted' WHERE action='artifact_type.publish'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let evidence = org
+        .request(&org.token, "audit", Value::Null, None, 200)
+        .await;
+    let unverified = row(&evidence["payload"], key);
+    assert!(unverified["current_value"].is_null());
+    assert_eq!(unverified["status"], "warning");
+    assert!(!evidence.to_string().contains("Updated private label"));
+}
+
+#[tokio::test]
 async fn a_future_receipt_never_authorizes_a_future_review_or_reopens_a_spent_cap() {
     let org = Org::new();
     let now = now_ms();

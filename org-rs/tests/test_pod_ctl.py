@@ -264,6 +264,33 @@ budgets:
         self.assertNotIn("<owner>", report)
         self.assertNotIn(self.env["POD_ORG_TOKEN"], report)
 
+    def test_framework_and_manifest_previews_show_only_invalidated_reviews(self):
+        config = {"schema": "pod.apply/1", "compliance": {"frameworks": ["gdpr", "iso_27001"],
+                  "custom_rules": {"attestations": [{"id": "review", "clause": "Schedule 8"}]}}}
+        self.file.write_text(json.dumps(config))
+        self.ctl("apply", "-f", self.file)
+        now = int(time.time() * 1000)
+        for review in ("attestations.custom.review", "attestations.dpia", "attestations.soa"):
+            self.ctl("compliance", "attest", review, "--owner", "Private owner", "--reviewed-at-ms",
+                     str(now), "--expires-at-ms", str(now + 3600000))
+        writes = self.proxy.writes
+        command = ("compliance", "frameworks", "set", "iso_27001")
+        preview = self.ctl(*command, "--dry-run")
+        self.assertEqual(preview["reviews_to_remove"], ["attestations.dpia"])
+        self.assertNotIn("Private owner", json.dumps(preview))
+        config["compliance"]["custom_rules"]["attestations"][0]["clause"] = "Schedule 9"
+        self.file.write_text(json.dumps(config))
+        plan = self.ctl("apply", "-f", self.file, "--dry-run")
+        self.assertEqual(plan["operations"][0]["reviews_to_remove"], ["attestations.custom.review"])
+        self.assertNotIn("Private owner", json.dumps(plan))
+        self.assertEqual(self.ctl(*command, "--etag", "old", ok=False)["error"], "stale_revision")
+        self.assertEqual(self.proxy.writes, writes)
+        updated = self.ctl(*command, "--etag", preview["etag"])
+        self.assertEqual(self.proxy.writes, writes + 1)
+        self.assertEqual({row["setting_key"] for row in updated["diagnostics"]
+                          if row["control_type"] == "organizational" and row["current_value"] is not None},
+                         {"attestations.soa", "attestations.custom.review"})
+
     def test_saved_plan_rejects_newly_available_fixes_without_writing(self):
         config = {"schema": "pod.apply/1", "compliance": {"frameworks": ["iso_27001"]},
                   "mcps": [{"id": "tools", "name": "Gateway", "scope": "org",

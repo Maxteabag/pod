@@ -67,6 +67,7 @@ impl Finding {
             || self.setting_key.starts_with("mcps.")
             || self.setting_key.starts_with("managed_hosts.")
             || self.setting_key.starts_with("skills.")
+            || self.setting_key.starts_with("artifact_types.")
             || self.setting_key.starts_with("front_desks.");
         let hidden_id = dynamic && !safe_label(&self.setting_key, keys);
         let hidden_group = self.current_value["group_slug"]
@@ -289,6 +290,7 @@ pub(super) fn assess(
         ));
     }
     super::settings::inspect(conn, p, now, &mut findings)?;
+    super::settings::integrity(conn, p, ok, &mut findings)?;
     let first_external = findings.len();
     external(
         p,

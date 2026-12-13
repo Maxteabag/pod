@@ -155,6 +155,20 @@ def posture(org):
     return data
 
 
+def reviews_to_remove(before, desired):
+    """Only identify recorded gates. Never copy owners into a change plan."""
+    profile = before["profile"]
+    disabled = set(profile["frameworks"]) - set(desired["frameworks"])
+    old = profile["custom_rules"]
+    new = desired.get("custom_rules", old)
+    clauses = {gate["id"]: gate["clause"] for gate in new.get("attestations", [])}
+    invalidated = {"attestations.custom." + gate["id"] for gate in old.get("attestations", [])
+                   if clauses.get(gate["id"]) != gate["clause"]}
+    return [row["setting_key"] for row in before["diagnostics"]
+            if row["control_type"] == "organizational" and row["current_value"] is not None
+            and (disabled.intersection(row["framework_ids"]) or row["setting_key"] in invalidated)]
+
+
 def change(org, before, route, method, body):
     receipt, _ = org.request(COMPLIANCE + route, method, body, before["etag"])
     after = posture(org)
@@ -308,13 +322,17 @@ def compliance(args, receipts):
     before = posture(org)
     if args.operation == "status":
         return before
+    require(args.etag is None or args.etag == before["etag"], "stale_revision")
     if args.operation == "frameworks":
         selected = [] if args.selection == "" else args.selection.split(",")
-        validate_profile({"frameworks": selected})
-        after = change(org, before, "frameworks", "PUT", {"frameworks": selected})
+        desired = {"frameworks": selected}
+        validate_profile(desired)
+        if args.dry_run:
+            return {"org_id": before["org_id"], "etag": before["etag"], "dry_run": True,
+                    "frameworks": selected, "reviews_to_remove": reviews_to_remove(before, desired)}
+        after = change(org, before, "frameworks", "PUT", desired)
         require(after["profile"] == dict(before["profile"], frameworks=selected), "readback_mismatch")
         return after
-    require(args.etag is None or args.etag == before["etag"], "stale_revision")
     review = {key: getattr(args, key) for key in ("setting_key", "owner", "reviewed_at_ms", "expires_at_ms")}
     after = change(org, before, "attestations", "POST", review)
     require(any(row["control_type"] == "organizational" and row["setting_key"] == args.setting_key
@@ -333,6 +351,8 @@ def compliance_parser(commands):
         if name == "frameworks":
             op.add_argument("action", choices=("set",))
             op.add_argument("selection", help="comma-separated framework IDs or an empty string to clear")
+            op.add_argument("--dry-run", action="store_true", help="show which recorded reviews would be deleted")
+            op.add_argument("--etag", help="require the quoted configuration revision from a preview")
         elif name == "apply-fixes":
             op.add_argument("--plan", type=Path, help="apply only the exact actions in this saved dry-run JSON")
             op.add_argument("--setting-key", help="restrict remediation to one offered setting")
@@ -511,7 +531,8 @@ def apply(org, args, receipts):
             key = (kind, identity(kind, item))
             require(key not in seen, "duplicate_resource")
             seen.add(key)
-            old = current(org, kind, item)
+            snapshot = posture(org) if kind == "compliance" else None
+            old = snapshot["profile"] if snapshot is not None else current(org, kind, item)
             change = not matches(old, item)
             require(kind != "members" or old, "unknown_member")
             require(kind != "groups" or not (old and change), "group_conflict")
@@ -519,6 +540,10 @@ def apply(org, args, receipts):
                 require(args.invite_dir and args.invite_dir.is_dir() and not args.invite_dir.is_symlink()
                         and args.invite_dir.stat().st_mode & 0o077 == 0, "private_invite_dir_required")
             receipt = {"kind": kind, "index": index, "action": "write" if change else "unchanged"}
+            if snapshot is not None and change:
+                removed = reviews_to_remove(snapshot, item)
+                if removed:
+                    receipt["reviews_to_remove"] = removed
             receipts.append(receipt)
             plan.append((kind, item, old, receipt))
     require(plan, "empty_manifest")
