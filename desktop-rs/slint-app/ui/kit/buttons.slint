@@ -30,7 +30,7 @@ export component IconButton inherits Rectangle {
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.tooltip-text;
-    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    accessible-action-default => { if (root.enabled) { touch.dismiss(); root.clicked(); } }
 
     Image {
         source: root.icon;
