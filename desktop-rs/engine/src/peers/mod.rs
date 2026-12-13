@@ -446,6 +446,7 @@ impl Engine {
         };
         let mut engine = Engine::build(config, self.runtime.clone(), self.wake.clone());
         engine.peer = true;
+        engine.inherit_edge(self);
         if !server_id.is_empty() {
             engine.cache_key = format!("clarp-server:{server_id}");
         }

@@ -308,6 +308,12 @@ pub(crate) fn message_row(
         pending: m.pending,
         // The pane decides once the grace period has passed.
         status_due: false,
+        edge_status: match m.send_state.as_str() {
+            "edge_unconfirmed" if m.delivery_failed => "edge_unconfirmed".into(),
+            stage @ ("waking" | "buffered_at_edge" | "dispatched") if m.pending => stage.into(),
+            stage @ ("edge_delivered" | "host_queued") if !m.pending && !m.delivery_failed => stage.into(),
+            _ => SharedString::new(),
+        },
         failed: m.delivery_failed,
         failure: m.delivery_error.as_str().into(),
         // A Stop withdrew this send before handoff (F4); never shown on a

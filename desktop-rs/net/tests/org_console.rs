@@ -579,3 +579,57 @@ async fn compliance_writes_use_the_displayed_revision_and_read_back_without_repl
     );
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn workspace_progress_waits_for_matching_host_response() {
+    let id = "11111111111111111111111111111111";
+    let status = "GET /v1/hosts/me/buffered-sends/11111111111111111111111111111111";
+    let (client, server) = fixture(vec![
+        ("POST /v1/hosts/me/wake-intent", json!({"host_id":"assigned"}), 200, json!({"status":"waking"})),
+        ("POST /v1/hosts/me/buffered-sends", json!({"host_id":"assigned","session":"chat","text":"test","client_msg_id":"stable"}),
+          202, json!({"id":id,"status":"buffered_at_edge"})),
+        (status, Value::Null, 503, json!({})),
+        (status, Value::Null, 200, json!({"id":id,"status":"dispatched"})),
+        (status, Value::Null, 200, json!({"id":id,"status":"delivered","host_response":{"ok":true,"session":"chat","queued":true}})),
+    ]).await;
+    client.wake_intent("assigned").await.unwrap();
+    let mut stages = Vec::new();
+    let receipt = client
+        .buffered_send(
+            "assigned",
+            json!({"session":"chat","text":"test","client_msg_id":"stable"}),
+            |stage| stages.push(stage),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stages, ["buffered_at_edge", "dispatched"]);
+    assert_eq!(receipt["queued"], true);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_revoked_or_unconfirmed_workspace_turn_is_never_delivered() {
+    for result in [
+        json!({"status":"revoked"}),
+        json!({"status":"failed"}),
+        json!({"status":"delivered"}),
+        json!({"status":"delivered","host_response":{"ok":true,"session":"other"}}),
+    ] {
+        let mut response = result;
+        response["id"] = json!("11111111111111111111111111111111");
+        let (client, server) = fixture(vec![(
+            "POST /v1/hosts/me/buffered-sends",
+            json!({"host_id":"assigned","session":"chat"}),
+            200,
+            response,
+        )])
+        .await;
+        assert!(
+            client
+                .buffered_send("assigned", json!({"session":"chat"}), |_| panic!())
+                .await
+                .is_err()
+        );
+        server.await.unwrap();
+    }
+}

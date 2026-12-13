@@ -22,7 +22,11 @@ fn identity(state: &AppState, user: &str, host: &str) -> Value {
     json!({"org_id":state.org_id,"user_id":user,"host_id":host,"slug":slug(host)})
 }
 
-async fn post(state: &AppState, url: &str, body: Value) -> Result<reqwest::Response, ApiError> {
+async fn request(
+    state: &AppState,
+    url: &str,
+    body: Value,
+) -> Result<reqwest::RequestBuilder, ApiError> {
     let token = state
         .host_hooks
         .token
@@ -36,11 +40,25 @@ async fn post(state: &AppState, url: &str, body: Value) -> Result<reqwest::Respo
             .await
             .map_err(|_| failure())?,
     };
-    let response = target
+    Ok(target
         .client
         .post(target.url)
         .bearer_auth(token)
-        .json(&body)
+        .json(&body))
+}
+
+pub(crate) async fn wake_request(
+    state: &AppState,
+    user: &str,
+    host: &str,
+) -> Result<reqwest::RequestBuilder, ApiError> {
+    let url = state.host_hooks.wake.as_deref().ok_or_else(failure)?;
+    request(state, url, identity(state, user, host)).await
+}
+
+async fn post(state: &AppState, url: &str, body: Value) -> Result<reqwest::Response, ApiError> {
+    let response = request(state, url, body)
+        .await?
         .send()
         .await
         .map_err(|_| failure())?;
