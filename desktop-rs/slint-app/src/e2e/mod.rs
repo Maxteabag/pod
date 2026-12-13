@@ -75,6 +75,8 @@ mod playback_floating;
 pub(crate) mod playback_timing;
 pub(crate) mod audio_timing;
 pub(crate) mod scrub_timing;
+#[cfg(target_os = "linux")]
+mod hd_timing;
 // ---- message search and @-mentions
 mod search_checks;
 // ---- every preference (Ctrl+K, Settings, :set, the settings file)
@@ -673,6 +675,8 @@ pub fn start_check(name: &str, out: String) {
         "playback-timings" => playback_timing::run(),
         "audio-timings" => audio_timing::run(out),
         "scrub-timings" => scrub_timing::run(out),
+        #[cfg(target_os = "linux")]
+        "hd-timings" => hd_timing::run(out),
         "playback-audio" | "playback-fallback" => playback_checks::playback_check(out, true),
         "link-hints" => link_hint_checks::link_hints_check(out),
         "live" => {
