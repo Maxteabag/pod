@@ -228,40 +228,62 @@ fn include_approvals(approvals: &mut Vec<String>, allowed: &[String]) {
     }
 }
 
-/// An unrelated save in an open editor must preserve the confirmed fix.
-/// Update only the field that changed, retaining other unsaved edits.
-pub(super) fn sync_editor(w: &AppWindow, key: &str) {
+/// Use the fresh read even after an uncertain response. The notice still
+/// needs a valid receipt. A failed read leaves the affected save disabled
+/// until the next successful refresh or a session reset.
+pub(super) fn sync_editor(w: &AppWindow, posture: &Posture, servers: Option<Vec<OrgMcpServer>>) {
+    use super::super::enterprise_gov;
+    let ui = w.global::<OrgCompliance>();
+    let key = ui.get_pending_fix();
+    if key.is_empty() {
+        return;
+    }
     let b = w.global::<OrgBridge>();
     let g = w.global::<crate::OrgGovBridge>();
-    match key {
-        "policies.require_local_stt" => b.set_policy_require_local_stt(true),
-        "routing.managed_mode" if g.get_routing_scope() == "org" => {
-            g.set_routing_managed_mode(true)
+    if b.get_active_tab() == ui.get_protected_tab() {
+        enterprise_gov::invalidate_read(w);
+    }
+    let current = posture
+        .diagnostics
+        .iter()
+        .find(|d| d.setting_key == key.as_str());
+    let flag = current.and_then(|d| d.current_value.as_bool());
+    match (key.as_str(), flag) {
+        ("policies.require_local_stt", Some(value)) => b.set_policy_require_local_stt(value),
+        ("routing.managed_mode", Some(value)) if g.get_routing_scope() == "org" => {
+            g.set_routing_managed_mode(value)
         }
-        "routing.allow_raw_models" if g.get_routing_scope() == "org" => {
-            g.set_routing_allow_raw_models(false)
+        ("routing.allow_raw_models", Some(value)) if g.get_routing_scope() == "org" => {
+            g.set_routing_allow_raw_models(value)
         }
-        _ => {
-            let Some(id) = key
-                .strip_prefix("mcps.")
-                .and_then(|s| s.strip_suffix(".requires_approval_tools"))
-            else {
-                return;
-            };
-            STATE.with_borrow_mut(|state| {
-                if let Some(server) = state.gov_mcp_servers.iter_mut().find(|s| s.id == id) {
-                    include_approvals(&mut server.requires_approval_tools, &server.allowed_tools);
-                }
-            });
-            if g.get_mcp_edit_id() == id || (g.get_mcp_edit_id().is_empty() && g.get_mcp_id() == id)
-            {
+        _ => {}
+    }
+    if let Some(servers) = servers {
+        let id = key
+            .strip_prefix("mcps.")
+            .and_then(|s| s.strip_suffix(".requires_approval_tools"));
+        if let Some(id) = id
+            && (g.get_mcp_edit_id() == id
+                || (g.get_mcp_edit_id().is_empty() && g.get_mcp_id() == id))
+        {
+            if let Some(server) = servers.iter().find(|s| s.id == id) {
                 use clarp_presenter::org::split_csv;
+                // An empty allowlist field is omitted on PUT, so the actual
+                // server approvals must survive even a blank editor draft.
                 let mut approvals = split_csv(&g.get_mcp_approval_tools());
-                include_approvals(&mut approvals, &split_csv(&g.get_mcp_allowed_tools()));
+                include_approvals(&mut approvals, &server.requires_approval_tools);
+                if current.is_some_and(|d| d.status == Status::Compliant) {
+                    include_approvals(&mut approvals, &server.allowed_tools);
+                    include_approvals(&mut approvals, &split_csv(&g.get_mcp_allowed_tools()));
+                }
                 g.set_mcp_approval_tools(approvals.join(", ").into());
+            } else {
+                g.invoke_clear_mcp_form();
             }
         }
+        enterprise_gov::replace_servers(w, servers);
     }
+    ui.set_pending_fix("".into());
 }
 
 pub(super) fn wire(w: &AppWindow) {

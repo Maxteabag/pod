@@ -9,7 +9,7 @@ use super::{STATE, set_error};
 use crate::{AppWindow, OrgBridge, OrgConsole};
 use clarp_core::{
     org_client::{
-        OrgConfig, OrgInviteCreated,
+        OrgConfig, OrgInviteCreated, OrgMcpServer,
         compliance::{Posture, Write},
         console::*,
     },
@@ -89,6 +89,9 @@ pub(super) fn reset(w: &AppWindow) {
     }
     let b = w.global::<OrgBridge>();
     let c = w.global::<OrgConsole>();
+    super::enterprise_gov::clear(w);
+    w.global::<crate::OrgCompliance>()
+        .set_pending_fix("".into());
     compliance::clear(w);
     inline::clear(w);
     c.set_verified_url("".into());
@@ -113,7 +116,7 @@ pub(super) fn reset(w: &AppWindow) {
     c.set_invite_roles(Default::default());
     clear_invite(&b, &c);
     hide_receipt(&b);
-    if is_tab(&b.get_active_tab()) {
+    if is_tab(&b.get_active_tab()) || super::enterprise_gov::restricted(&b.get_active_tab()) {
         b.set_active_tab("connect".into());
     }
 }
@@ -136,8 +139,8 @@ pub(super) fn profile(w: &AppWindow, cfg: &OrgConfig, active: bool) {
 
 pub(super) fn denied(w: &AppWindow) {
     reset(w);
-    super::sync_governance_roles(w, "", &[]);
     let b = w.global::<OrgBridge>();
+    b.set_active_tab("connect".into());
     b.set_user_role("".into());
     b.set_directory_users(Default::default());
     b.set_status_message("".into());
@@ -160,7 +163,7 @@ enum Operation {
 }
 
 enum Reply {
-    Compliance(Posture, ChangeResult, Option<String>),
+    Compliance(Posture, ChangeResult, Option<Vec<OrgMcpServer>>),
     Members(Vec<Member>, Vec<Invitation>),
     Spending {
         members: Vec<Member>,
@@ -183,15 +186,21 @@ impl Operation {
             _ => "members",
         }
     }
-    async fn execute(self, client: OrgHttpClient, cfg: OrgConfig) -> Result<Reply, Failure> {
+    async fn execute(
+        self,
+        client: OrgHttpClient,
+        cfg: OrgConfig,
+        refresh_tools: bool,
+    ) -> Result<Reply, Failure> {
         match self {
             Self::Compliance(change) => {
-                let key = change
-                    .as_ref()
-                    .and_then(Write::remediation_key)
-                    .map(str::to_owned);
                 let (posture, result) = client.compliance(&cfg.org_id, change).await?;
-                Ok(Reply::Compliance(posture, result, key))
+                let servers = if refresh_tools {
+                    Some(client.compliance_servers().await?)
+                } else {
+                    None
+                };
+                Ok(Reply::Compliance(posture, result, servers))
             }
             Self::Members | Self::Spending => {
                 let members = client.members().await?;
@@ -299,6 +308,14 @@ fn run(w: &AppWindow, op: Operation) {
         return;
     }
     let generation = epoch();
+    let ui = w.global::<crate::OrgCompliance>();
+    if let Operation::Compliance(Some(change)) = &op
+        && let Some(key) = change.remediation_key()
+    {
+        super::enterprise_gov::invalidate_read(w);
+        ui.set_pending_fix(key.into());
+    }
+    let refresh_tools = tab == "compliance" && ui.get_protected_tab() == "mcp";
     c.set_loading(true);
     c.set_error("".into());
     // A failed reload must not reactivate an old editor with no revision.
@@ -311,7 +328,7 @@ fn run(w: &AppWindow, op: Operation) {
     }
     let creating = matches!(op, Operation::Create(_));
     let task = runtime.spawn(async move {
-        let reply = op.execute(client, cfg).await;
+        let reply = op.execute(client, cfg, refresh_tools).await;
         let _ = slint::invoke_from_event_loop(move || complete(generation, tab, creating, reply));
     });
     DATA.with_borrow_mut(|d| d.task = Some(task));
@@ -331,6 +348,10 @@ fn complete(generation: u64, tab: &str, creating: bool, reply: Result<Reply, Fai
     c.set_loading(false);
     DATA.with_borrow_mut(|d| d.task = None);
     let changed_tab = b.get_active_tab() != tab;
+    let resume_editor = changed_tab
+        && tab == "compliance"
+        && reply.is_ok()
+        && b.get_active_tab() == w.global::<crate::OrgCompliance>().get_protected_tab();
     let review = DATA.with_borrow_mut(|d| d.inline_review.take());
     let prior_notice = c.get_notice();
     let refresh = reply.is_ok() && tab != "compliance";
@@ -370,7 +391,11 @@ fn complete(generation: u64, tab: &str, creating: bool, reply: Result<Reply, Fai
     if tab == "budgets" && !prior_notice.is_empty() && !c.get_error().is_empty() {
         c.set_error(format!("{prior_notice}\n{}", c.get_error()).into());
     }
-    if changed_tab {
+    if resume_editor && c.get_allowed() {
+        // Its load was held while confirmation was pending. Fetch all
+        // editor fields before permitting a subsequent configuration save.
+        super::refresh_active(&w);
+    } else if changed_tab {
         select(&w);
     } else if let Some(read) = reload {
         run(&w, read);
@@ -411,16 +436,12 @@ fn apply(w: &AppWindow, reply: Reply) -> Option<Operation> {
     let c = w.global::<OrgConsole>();
     let b = w.global::<OrgBridge>();
     match reply {
-        Reply::Compliance(posture, result, key) => {
+        Reply::Compliance(posture, result, servers) => {
             if posture.org_id != b.get_org_id().as_str() {
                 denied(w);
                 return None;
             }
-            if result == ChangeResult::Saved
-                && let Some(key) = key
-            {
-                compliance::sync_editor(w, &key);
-            }
+            compliance::sync_editor(w, &posture, servers);
             compliance::apply(w, posture, result);
         }
         Reply::Members(members, invites) => {

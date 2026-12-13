@@ -2,7 +2,9 @@
 //! text, which may contain personal data or single-use credentials.
 use super::org::OrgHttpClient;
 use clarp_core::org_client::compliance::{Posture, Write};
-use clarp_core::org_client::{OrgApiRequest, OrgInviteCreated, console::*};
+use clarp_core::org_client::{
+    OrgApiRequest, OrgInviteCreated, OrgMcpServer, console::*, parse_mcp_server,
+};
 use serde_json::Value;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -140,6 +142,25 @@ impl OrgHttpClient {
             self.console("GET", "/v1/users", None, None, 200).await?,
             "users",
             Member::parse,
+        )
+    }
+
+    /// The posture reports counts, never names. Reconcile an open editor
+    /// with the current server policy before allowing another save.
+    pub async fn compliance_servers(&self) -> Result<Vec<OrgMcpServer>> {
+        rows(
+            self.console("GET", "/v1/mcp/servers", None, None, 200)
+                .await?,
+            "servers",
+            |row| {
+                for key in ["allowed_tools", "requires_approval_tools"] {
+                    if !row[key].as_array()?.iter().all(Value::is_string) {
+                        return None;
+                    }
+                }
+                let server = parse_mcp_server(row.as_object()?);
+                (!server.id.trim().is_empty()).then_some(server)
+            },
         )
     }
 

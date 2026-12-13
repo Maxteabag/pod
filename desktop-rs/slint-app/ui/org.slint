@@ -1,6 +1,6 @@
 import { Space, Grid } from "@beauty/tokens.slint";
-import { ComplianceTab } from "org/compliance.slint";
-import { OrgConsole } from "org/console.slint";
+import { ComplianceTab, OrgCompliance } from "org/compliance.slint";
+import { OrgConsole, ConsoleText } from "org/console.slint";
 import { MembersTab } from "org/members_tab.slint";
 import { BudgetsTab } from "org/budgets_tab.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
@@ -252,10 +252,14 @@ export component OrgView inherits Rectangle {
             if OrgBridge.active-tab == "agents": OrgAgentsTab { vertical-stretch: 1; }
             if OrgBridge.active-tab == "artifacts": OrgArtifactsTab { vertical-stretch: 1; }
             if OrgBridge.active-tab == "policies": OrgPoliciesTab { vertical-stretch: 1; }
-            if OrgBridge.active-tab == "skills": OrgSkillsTab { vertical-stretch: 1; }
-            if OrgBridge.active-tab == "mcp": OrgMcpGovTab { vertical-stretch: 1; }
-            if OrgBridge.active-tab == "routing": OrgRoutingTab { vertical-stretch: 1; }
-            if OrgBridge.active-tab == "managed-hosts": OrgManagedHostsTab { vertical-stretch: 1; }
+            if OrgCompliance.protected-tab != "" && OrgCompliance.protected-tab == OrgBridge.active-tab: ConsoleText {
+                // i18n: Organization settings, the last fix has not been verified yet
+                text: @tr("Refresh Org Settings to verify the change before saving here.");
+            }
+            if OrgGovBridge.is-governance-admin && OrgBridge.active-tab == "skills": OrgSkillsTab { vertical-stretch: 1; }
+            if OrgGovBridge.is-governance-admin && OrgBridge.active-tab == "mcp": OrgMcpGovTab { vertical-stretch: 1; }
+            if OrgGovBridge.is-governance-admin && OrgBridge.active-tab == "routing": OrgRoutingTab { vertical-stretch: 1; }
+            if OrgGovBridge.is-org-admin && OrgBridge.active-tab == "managed-hosts": OrgManagedHostsTab { vertical-stretch: 1; }
             if OrgBridge.active-tab == "audit": OrgAuditTab { vertical-stretch: 1; }
             }
         }
