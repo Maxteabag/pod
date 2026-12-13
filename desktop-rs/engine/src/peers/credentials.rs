@@ -146,10 +146,13 @@ impl Engine {
         if !self.peers.enabled || base == self.base_url {
             return;
         }
+        let mut replaced = None;
         if let Some(index) = self.peers.list.iter().position(|p| p.url == base && p.engine.token != token) {
             let mut old = self.peers.list.remove(index);
             old.engine.api.retire_media();
+            old.engine.retire_cache_work();
             old.engine.shutdown();
+            replaced = Some(old.engine);
             // A new engine can reuse the server id and list counter. Retire
             // the old rows and rebuild the other Hosts' indices immediately.
             self.peers.updates_stamp = None;
@@ -157,7 +160,7 @@ impl Engine {
             self.changes.extend([Change::Roster, Change::RosterFreshness, Change::Updates, Change::Publications, Change::Media]);
         }
         if !token.is_empty() {
-            self.start_peer(base, token);
+            self.start_peer_replacing(base, token, replaced.as_deref_mut());
         }
         self.apply_badges();
     }

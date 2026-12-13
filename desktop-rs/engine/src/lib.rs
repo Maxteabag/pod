@@ -71,6 +71,7 @@ pub use render_spec::{FormState, FormView};
 pub use artifact_summary::Hydration;
 pub mod workspace;
 mod conversations;
+mod transcript_scope;
 mod replies;
 mod sse;
 mod state;
@@ -236,7 +237,7 @@ enum Message {
     /// A chat's transcript is due to be cached.
     CacheSaveDue { session: String, token: Arc<CacheWriter> },
     /// Every cached chat, read for message search off the UI thread.
-    SearchCache(Result<Vec<(String, Vec<clarp_core::protocol::Message>)>, String>),
+    SearchCache { read: Arc<str>, chats: search::CachedChats },
     /// A form's queued events are due to be sent.
     FormEventsDue { key: String, token: u64 },
     /// A saved Host's device token, looked up for reading it as a peer.
@@ -467,6 +468,7 @@ pub struct Engine {
     /// One agent's change patched or read alone (issue 841).
     roster_rows: roster_rows::RosterRows,
     transcript_cache: Option<clarp_core::transcript_cache::TranscriptCache>,
+    transcript_scope: transcript_scope::TranscriptScope,
     /// A timer belongs to one sign-in, including its ordinary reconnects.
     cache_save_token: Option<Arc<CacheWriter>>,
     /// Chats with a cache write scheduled, when each was last written, and the
@@ -706,6 +708,7 @@ impl Engine {
             chat_view: chat_view::ChatView::default(),
             roster_rows: roster_rows::RosterRows::default(),
             transcript_cache: config.transcript_cache.clone().map(clarp_core::transcript_cache::TranscriptCache::new),
+            transcript_scope: Default::default(),
             cache_save_token: None,
             cache_save_due: HashSet::new(),
             cache_saved_at: HashMap::new(),
