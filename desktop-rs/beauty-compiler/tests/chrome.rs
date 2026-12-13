@@ -36,9 +36,45 @@ fn placeholder_clearance_includes_fixed_hairlines_and_recessed_inputs() {
         "global Look { out property <length> editor-air: Design.tactile ? Space.room : 0px; }",
         "component Field inherits Rectangle { border-width: root.focused ? Grid.pixel : 0px; Text { x: Space.medium; text: root.placeholder-text; vertical-alignment: center; } }",
         "component Field inherits Rectangle { Text { text: root.placeholder-text; y: parent.height - self.height; vertical-alignment: center; } }",
+        r#"component Field inherits Rectangle { Text { text: root.on ? root.placeholder-text : ""; height: Space.room; vertical-alignment: center; } }"#,
+        "component Field inherits Rectangle { border-width: Design.stroke; Text { text: placeholder; x: Grid.optical11; vertical-alignment: center; } }",
     ] {
-        assert!(purity::inspect(broken).is_err_and(|e| e.contains("H:")), "accepted {broken}");
+        assert!(
+            purity::inspect(broken).is_err_and(|e| e.contains("H:")),
+            "accepted {broken}"
+        );
     }
+}
+
+#[test]
+fn the_placeholder_guard_covers_the_actual_draft_and_all_its_layouts() {
+    let composer = include_str!("../../slint-app/ui/composer.slint");
+    for (from, to) in [
+        ("!root.active || root.stack-actions", "!root.active"),
+        ("x: editor-well.text-inset;", "x: 0px;"),
+        (
+            "Math.max(Look.editor-air, Design.input-inset",
+            "Math.min(Look.editor-air, Design.input-inset",
+        ),
+        ("2 * editor-well.text-inset", "editor-well.text-inset"),
+    ] {
+        rejects_change("H:", composer, from, to);
+    }
+    let fields = include_str!("../../slint-app/ui/fields.slint");
+    rejects_change(
+        "H:",
+        fields,
+        "root.line-y(root.height, self.height)",
+        "root.height - self.height",
+    );
+    rejects_change(
+        "H:",
+        fields,
+        "Grid.u15 : Design.input-inset",
+        "Grid.u15 : Space.medium",
+    );
+    let forms = include_str!("../../slint-app/ui/artifacts/forms.slint");
+    rejects_change("H:", forms, "x: Design.input-inset;", "x: Space.medium;");
 }
 
 #[test]

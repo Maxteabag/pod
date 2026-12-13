@@ -100,6 +100,11 @@ pub(super) fn inspect(w: &AppWindow, out: &str, theme: &str, stacked: bool) {
         ),
     );
 
+    check_ink(w, out, &name, label, if stacked { editor } else { frame });
+}
+
+fn check_ink(w: &AppWindow, out: &str, name: &str, label: Rect, line: Rect) {
+    let scale = w.window().scale_factor();
     let image = image::open(format!("{out}/{name}.png")).unwrap().to_rgb8();
     let ink = w.global::<Palette>().get_faint();
     let mut top = image.height();
@@ -116,8 +121,7 @@ pub(super) fn inspect(w: &AppWindow, out: &str, theme: &str, stacked: bool) {
             }
         }
     }
-    let offset =
-        (top as f32 + bottom as f32) / (2. * scale) - center(if stacked { editor } else { frame });
+    let offset = (top as f32 + bottom as f32) / (2. * scale) - center(line);
     check(
         bottom > top && offset.abs() <= 1.,
         &format!("H {name} ink {top}..{bottom}, center offset {offset:.3}"),
@@ -144,7 +148,7 @@ fn append(stages: &mut Vec<Stage>, out: &str, theme: &'static str, stacked: bool
                 .and_then(crate::view::color);
             if elapsed < Duration::from_millis(300)
                 || app.active_session().is_empty() == stacked
-                || w.global::<Palette>().get_accent() != expected.unwrap()
+                || Some(w.global::<Palette>().get_accent()) != expected
             {
                 return false;
             }
@@ -152,6 +156,37 @@ fn append(stages: &mut Vec<Stage>, out: &str, theme: &'static str, stacked: bool
             true
         }),
     ));
+}
+
+// A borderless palette still draws a hairline around ordinary fields.
+// The hint and the actual editable text must start at the same position.
+fn check_field(w: &AppWindow, out: &str) -> bool {
+    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let Some(input) = descendant(&root, "connection-code") else {
+        return false;
+    };
+    let Some((field, stroke)) = ancestors(input.clone()).find_map(|item| {
+        let stroke = border_width(&item);
+        (stroke > 0.).then_some((item, stroke))
+    }) else {
+        check(false, "H pairing field missing its border");
+        return true;
+    };
+    let Some((_, label)) = hint(&field) else {
+        return false;
+    };
+    let frame = rect(&field);
+    let gap = padding(frame, label, stroke);
+    check(
+        w.global::<Design>().get_borderless()
+            && gap >= 11.99
+            && (label.0 - rect(&input).0).abs() < 0.01
+            && (center(label) - center(frame)).abs() < 0.01,
+        &format!("H fixed field {label:?} within {frame:?}, clearance {gap:.2}"),
+    );
+    shot(out, "fixed-field");
+    check_ink(w, out, "fixed-field", label, frame);
+    true
 }
 
 pub(crate) fn run(out: String) {
@@ -189,5 +224,21 @@ pub(crate) fn run(out: String) {
     for theme in clarp_core::reading_theme::themes() {
         append(&mut stages, &out, theme["id"].as_str().unwrap(), false);
     }
+    stages.push((
+        "open borderless input",
+        Box::new(|app, w, _| {
+            w.window().set_size(LogicalSize::new(980., 800.));
+            app.engine.borrow_mut().set_reading_theme("zen-light");
+            crate::pump();
+            w.invoke_run_command("connection".into());
+            true
+        }),
+    ));
+    stages.push((
+        "check ordinary field",
+        Box::new(move |_, w, elapsed| {
+            elapsed >= Duration::from_millis(450) && check_field(w, &out)
+        }),
+    ));
     run_stages(stages);
 }
