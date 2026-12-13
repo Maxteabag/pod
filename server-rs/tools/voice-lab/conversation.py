@@ -122,7 +122,7 @@ def turn(binary, row, mic, recognize, synth, stream=None, exchange=None):
             max_lag = max(max_lag, clock() - due)
             packet = slice(i, i + FRAME)
             if exchange:
-                received[packet] = exchange.microphone(mic[packet])
+                received[packet] = exchange.microphone(mic[packet], clock)
             edge = push(received[packet].tobytes())
             if edge == 1:
                 if exchange:

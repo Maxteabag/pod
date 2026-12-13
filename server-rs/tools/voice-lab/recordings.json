@@ -193,5 +193,31 @@
       "archive": "5f4491948c2bd29ac00f4b8afae2378f0a1dcdde4041b5cd284a80dff01fa9f5",
       "bytes": 1380572241
     }
+  },
+  "transferAmbient": {
+    "cooling": {
+      "source": "https://cdn.freesound.org/previews/431/431817_5340249-hq.mp3",
+      "sha256": "61515f2b3eb6ed43ffb12b6a88d069ec90f20eadb5bd5f48db6e744640175b2e",
+      "samples": "f4e3f65389f89a0144997169a29fff83fe7b942b2e0fb090dac28c381669dd6c",
+      "credit": "Audy_Leonard — Freesound 431817",
+      "license": "CC0",
+      "page": "https://freesound.org/people/Audy_Leonard/sounds/431817/"
+    },
+    "windscreen": {
+      "source": "https://cdn.freesound.org/previews/750/750219_15094574-hq.mp3",
+      "sha256": "68c7ec38f6da0afb8c94417231de97ff04badeaba80230c9ccd67149a1d7a237",
+      "samples": "92778c75ab760052371b510230dc048782d6deaaf3b91cc5b028b8c1606ff1e9",
+      "credit": "DanielHren — Freesound 750219",
+      "license": "CC0",
+      "page": "https://freesound.org/people/DanielHren/sounds/750219/"
+    },
+    "secondwindow": {
+      "source": "https://cdn.freesound.org/previews/685/685078_1661766-hq.mp3",
+      "sha256": "495011d29577af34dd37f2d858847c9061fc753a0303c74c59f10be130bf641d",
+      "samples": "87e065a020f563e888d4d33acf145d4adc799f615d1bb18cfd2631f7f7d1a0b7",
+      "credit": "felix.blume — Freesound 685078",
+      "license": "CC0",
+      "page": "https://freesound.org/people/felix.blume/sounds/685078/"
+    }
   }
 }
