@@ -210,6 +210,7 @@ Legal transitions:
 | `preparing` / `activating` | `rolled_back` | `failed` (`rolled_back`), `oracle_call` derived | The phone has the old side capturing again (Oracle for `oracle_to_agent`, hands-free for `agent_to_oracle`). |
 | `activating` | `ready` | `active` (`oracle_to_agent`); `ended` / `returned`, parent `ended` / `returned` (`agent_to_oracle`) | New side's capture is running. |
 | `activating` | `rollback_failed` | `broken` (`rollback_failed`) | |
+| `failed` (`no_ack` or `client_failed`) with `inherited_pause` | `rolled_back` | unchanged state and reason, `oracle_call` updated | Only for a confirmed restoration of the same live call by the owner of its paused microphone. |
 | `failed` (`prepare_timeout`) | `rolled_back` | unchanged state, `oracle_call` derived again | Late confirmation that the old side captures again. |
 | `broken` (`activation_timeout`) | `ready` | as `activating` + `ready` | The phone's late proof that the new side runs is accepted; only the phone knows. |
 | `broken` (`activation_timeout`) | `rolled_back` | `failed` (`rolled_back`), `oracle_call` derived | Late proof that the old side runs. |
@@ -346,6 +347,27 @@ it also precedes `session.start` upstream:
    neutral data item: `{"host_event": "handoff_failed", "agent": "Mike",
    "reason": "…"}`. Oracle decides what to say. `connect()` returns an error
    either way; for `broken` it says the call could not be resumed.
+
+With `oracle_handoff_resume_receipt` (contract 252), if a replacement
+offer inherits a pause on the same call and fails before preparation,
+the failed record carries `inherited_pause: true`. The Host releases its
+hold once. Capture on the phone remains unknown. Only a client that
+still owns the paused capture, the same local intent and the same call
+can restore that capture and acknowledge `rolled_back` on the newest
+generation. If another offer replaces it before proof arrives, that offer
+on the same call inherits the unknown capture state. The same rule
+applies when a preparation timed out and released the Host before the
+phone could confirm local capture. Acknowledging the newest failure
+updates the reported call state without starting another handoff or
+releasing the Host twice. A stale generation,
+ordinary failed offer, local Stop or replaced socket grants no authority.
+
+The Oracle phone socket survives a successful rollback. The Host fences
+any earlier microphone audio at its input queue. A personal Gemini provider
+connection that previously received microphone audio starts a fresh input
+session on rollback, as described in [Oracle v2](oracle-v2.md). This can
+add connection latency and provider costs. The selected voice and the
+Host's conversation and delegation records stay with the same call.
 
 A new Oracle call opened by the same principal while the handoff is `offered`
 or `preparing` supersedes it (`cancelled`, `superseded`). While it is

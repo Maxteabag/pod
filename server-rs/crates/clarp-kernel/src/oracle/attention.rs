@@ -44,6 +44,16 @@ const OPTIONS_SHOWN: usize = 3;
 /// of what waits, those that are still pending, the first `most` of them, each with the
 /// fields a voice needs and names of a bounded length.
 pub fn pending(listed: &[Value], most: usize) -> Vec<Value> {
+    pending_rows(listed, most, false)
+}
+
+/// The Host also needs the original maker for permission checks and the
+/// local receipt. decision_text only renders the public decision fields.
+pub fn pending_with_authors(listed: &[Value], most: usize) -> Vec<Value> {
+    pending_rows(listed, most, true)
+}
+
+fn pending_rows(listed: &[Value], most: usize, with_author: bool) -> Vec<Value> {
     let waits = listed.iter().filter(|row| row["status"] == "pending");
     let shown = waits.take(most).map(|row| {
         let name = |name: &str, most: usize| json!(cut(row.get(name), most));
@@ -71,6 +81,9 @@ pub fn pending(listed: &[Value], most: usize) -> Vec<Value> {
             })
             .collect();
         let mut record = Map::new();
+        if with_author {
+            put(&mut record, "agent_id", row["agent_id"].clone());
+        }
         put(&mut record, "decision_id", name("decision_id", 180));
         put(&mut record, "artifact_id", name("artifact_id", 180));
         put(

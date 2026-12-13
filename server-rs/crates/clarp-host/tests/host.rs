@@ -199,6 +199,8 @@ mod opencode_chat_lane;
 mod opencode_usage;
 #[path = "host/oracle_eleven.rs"]
 mod oracle_eleven;
+#[path = "host/oracle_openai_realtime.rs"]
+mod oracle_openai_realtime;
 #[path = "host/oracle_internal_primary.rs"]
 mod oracle_internal_primary;
 #[path = "host/outside_signal.rs"]
@@ -41926,6 +41928,219 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
 }
 
 #[test]
+fn oracle_direct_contact_cannot_fall_through_to_another_persona() {
+    const ADMIN: &str = "the-administrators-token";
+    const DIRECT: &str = "/oracle/v2?delegation_strategy=direct_contact";
+    let place = Place::new("oracle-direct-pin");
+    let voice = stand_in_oracle_voice();
+    let router = stand_in_oracle_router();
+    let world = [
+        ("CLARP_LIVE_ENDPOINT", voice.address.as_str()),
+        ("CLARP_ROUTER_ENDPOINT", router.address.as_str()),
+        ("OPENAI_API_KEY", "a-key-of-the-test"),
+    ];
+    let host = place.start_in(ADMIN, &[], &world);
+    let alpha = host.new_agent("Alpha");
+    let beta = host.new_agent("Beta");
+    host.post("/agent-rename", json!({"session":alpha,"name":"Casey"}));
+    host.post("/oracle/contact", json!({"session":alpha}));
+    let open = |path: &str| End::of_a_phone(socket_at(&host, ADMIN, path).unwrap());
+    let call = open(DIRECT);
+    let spoken = voice.call(0);
+    spoken.told_of("session.start", 1);
+    assert_eq!(
+        call.told_of("oracle_v2.routing_mode", 1)[0]["primary_contact"],
+        alpha
+    );
+
+    // The phone keeps the call open while another agent takes the old display name.
+    host.post("/agent-archive", json!({"session":alpha,"archived":true}));
+    host.post("/agent-rename", json!({"session":beta,"name":"Alpha"}));
+    spoken.says(&heard_by_the_voice("Check the pump.", 0, 900));
+    spoken.says(&wanted_by_the_voice("del-1"));
+    assert_eq!(
+        call.told_of("oracle_v2.notice", 1)[0]["message"],
+        "Oracle v2 could not complete a backend request. Please try again."
+    );
+    call.says(&json!({"type":"session.close"}));
+    call.ends();
+    spoken.ends();
+    assert!(spoken.of_kind("session.thinking.append").is_empty());
+    // A refusal at quiet precedes even the handoff file.
+    assert_eq!(
+        files_under(&place.root.join("data/media/oracle-handoffs")),
+        0
+    );
+    assert_eq!(
+        host.get("/oracle/delegations?all=1")["delegations"],
+        json!([])
+    );
+    assert!(host.turns(&beta).is_empty());
+    assert!(host.turns(&alpha).is_empty());
+
+    // Neither the saved selection nor an explicit one can open a call to Beta.
+    let explicit = format!("{DIRECT}&oracle_session={alpha}&new_conversation=1");
+    for path in [DIRECT, explicit.as_str()] {
+        assert_eq!(
+            refused_a_socket(&host, ADMIN, path),
+            (
+                400,
+                "Direct-to-primary mode requires a valid selected contact".to_string()
+            )
+        );
+    }
+
+    // Reading the selection while both are live must not clear it just
+    // because Beta's display name also matches the saved session.
+    host.post("/agent-archive", json!({"session":alpha,"archived":false}));
+    assert_eq!(
+        host.get("/oracle/contact"),
+        json!({"session":alpha,"persona":"Casey","stale":""})
+    );
+    let call = open(DIRECT);
+    let spoken = voice.call(1);
+    spoken.told_of("session.start", 1);
+    assert_eq!(
+        call.told_of("oracle_v2.routing_mode", 1)[0]["primary_contact"],
+        alpha
+    );
+    spoken.says(&heard_by_the_voice("Check the gauge.", 0, 900));
+    spoken.says(&wanted_by_the_voice("del-2"));
+    spoken.told_with("session.thinking.append", "Check the gauge.");
+    wait_for("Casey to receive the request", || {
+        host.turns(&alpha).iter().any(|turn| {
+            turn["origin"] == "oracle"
+                && turn["text"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("Check the gauge."))
+        })
+    });
+    assert!(host.turns(&beta).is_empty());
+    assert_eq!(
+        files_under(&place.root.join("data/media/oracle-handoffs")),
+        1
+    );
+    assert!(router.asked.lock().unwrap().is_empty());
+    call.says(&json!({"type":"session.close"}));
+    call.ends();
+    spoken.ends();
+
+    let explicit_call = open(&explicit);
+    assert_eq!(
+        explicit_call.told_of("oracle_v2.routing_mode", 1)[0]["primary_contact"],
+        alpha
+    );
+    explicit_call.says(&json!({"type":"session.close"}));
+    explicit_call.ends();
+}
+
+#[test]
+fn direct_takeover_rejects_reused_contact_session() {
+    use clarp_kernel::oracle::{NO_SUCH_CONTACT, threads::OTHER_CONTACT};
+    const DIRECT: &str = "/oracle/v2?delegation_strategy=direct_contact";
+    let place = Place::new("oracle-contact-reuse");
+    let voice = stand_in_oracle_voice();
+    let router = stand_in_oracle_router();
+    let world = [
+        ("CLARP_LIVE_ENDPOINT", voice.address.as_str()),
+        ("CLARP_ROUTER_ENDPOINT", router.address.as_str()),
+        ("OPENAI_API_KEY", "a-key-of-the-test"),
+    ];
+    let start = || place.start_in("the-administrators-token", &[], &world);
+    let host = start();
+    let (phone, _) = pair(&host, "Phone", "full");
+    let create = |name: &str| {
+        let made = host.post(
+            "/agents",
+            json!({"name":name,"session":"alpha","backend":"scripted"}),
+        );
+        assert_eq!(made["session"], "alpha");
+        made["agent"]["agent_id"].as_str().unwrap().to_string()
+    };
+    let casey = create("Casey");
+    host.post("/oracle/contact", json!({"session":" CASEY "}));
+    let first = End::of_a_phone(socket_at(&host, &phone, DIRECT).unwrap());
+    let previous = voice.call(0);
+    let thread = first.told_of("oracle_v2.context", 1)[0]["thread_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    previous.says(&heard_by_the_voice("Only for Casey.", 0, 900));
+    first.told_of("session.input_transcript.delta", 1);
+
+    // A failed takeover must not evict the old socket or dial a new voice.
+    assert_eq!(host.ask("DELETE", "/agents/alpha", None).0, 200);
+    assert_ne!(create("Robin"), casey);
+    for path in [
+        DIRECT.to_string(),
+        format!("{DIRECT}&thread_id={thread}"),
+        format!("{DIRECT}&oracle_session=alpha"),
+        format!("{DIRECT}&oracle_session=alpha&new_conversation=1"),
+    ] {
+        assert_eq!(
+            refused_a_socket(&host, &phone, &path),
+            (400, NO_SUCH_CONTACT.to_string()),
+            "{path}"
+        );
+    }
+    assert_eq!(
+        refused_a_socket(&host, &phone, "/oracle/v2"),
+        (400, OTHER_CONTACT.to_string())
+    );
+    assert_eq!(voice.keys.lock().unwrap().len(), 1);
+    first.says(&json!({"type":"session.close"}));
+    first.told_of("session.closed", 1);
+    first.ends();
+    previous.ends();
+    assert!(host.turns("alpha").is_empty());
+    assert_eq!(
+        host.get("/oracle/contact"),
+        json!({"session":"","persona":"","stale":"alpha"})
+    );
+    assert_eq!(
+        host.get("/oracle/contact"),
+        json!({"session":"","persona":"","stale":""})
+    );
+    // Even after GET clears the choice, this phone can still echo the
+    // previous session when asking to resume its last conversation.
+    assert_eq!(
+        refused_a_socket(&host, &phone, &format!("{DIRECT}&oracle_session=alpha")),
+        (400, OTHER_CONTACT.to_string())
+    );
+
+    // A deliberate new choice survives restart, but doesn't grant Robin
+    // Casey's thread by name or as the last conversation on this phone.
+    let robin = host.post("/oracle/contact", json!({"session":"Robin"}));
+    host.kill();
+    let host = start();
+    assert_eq!(host.get("/oracle/contact"), robin);
+    let named = format!("{DIRECT}&thread_id={thread}&oracle_session=alpha");
+    assert_eq!(
+        refused_a_socket(&host, &phone, &named),
+        (400, OTHER_CONTACT.to_string())
+    );
+    let fresh = End::of_a_phone(socket_at(&host, &phone, DIRECT).unwrap());
+    let next = voice.call(1);
+    let history = history_of(&next.told_of("session.start", 1)[0]["session"]);
+    assert_ne!(history["thread_id"], thread);
+    assert_eq!(history["recent_conversation"], json!([]));
+    assert_eq!(fresh.told_of("oracle_v2.context", 1)[0]["revision"], 0);
+    next.says(&heard_by_the_voice("Only for Robin.", 0, 900));
+    next.says(&wanted_by_the_voice("for-robin"));
+    wait_for("the new contact to receive a fresh request", || {
+        host.turns("alpha").iter().any(|turn| {
+            turn["origin"] == "oracle"
+                && turn["text"].as_str().is_some_and(|text| {
+                    text.contains("Only for Robin.") && !text.contains("Only for Casey.")
+                })
+        })
+    });
+    assert!(router.asked.lock().unwrap().is_empty());
+    fresh.says(&json!({"type":"session.close"}));
+    fresh.ends();
+}
+
+#[test]
 fn a_call_in_which_everything_goes_to_the_contact_hands_the_users_words_on_unread() {
     use clarp_kernel::oracle::threads;
     const ADMIN: &str = "the-administrators-token";
@@ -43231,9 +43446,44 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
     assert_eq!(status()["voice_providers"], json!(["openai", "gemini"]));
     let open = || End::of_a_phone(socket_at(&host, &phone, "/oracle/v2").unwrap());
     let end = || opened.recv_timeout(Duration::from_secs(30)).unwrap();
+    acknowledge.store(false, Ordering::SeqCst);
     let normal = open();
     let normal_voice = end();
+    wait_for("initial Gemini setup", || {
+        normal_voice.told().iter().any(|v| v["setup"].is_object())
+    });
+    // A preference round trip proves the Host consumed the early mic frame
+    // before we allow the provider to acknowledge the setup.
+    normal.says(&json!({"type":"session.input_audio.append","audio":loud()}));
+    normal.says(&json!({"type":"oracle_v2.preferences","earcons":false}));
+    normal.told_of("oracle_v2.preferences", 1);
+    assert!(normal.of_kind("session.started").is_empty());
+    assert_eq!(normal_voice.told().len(), 1);
+    normal_voice.says(&json!({"setupComplete":{}}));
     normal.told_of("session.started", 1);
+    acknowledge.store(true, Ordering::SeqCst);
+    // The mic can be held immediately after the last syllable. Verify the
+    // real call loop closes each stream exactly once, then admits new audio.
+    for count in 1..=2 {
+        normal.says(&json!({"type":"session.input_audio.append","audio":loud()}));
+        wait_for("Gemini input ended after the mic went quiet", || {
+            normal_voice
+                .told()
+                .iter()
+                .filter(|event| event["realtimeInput"]["audioStreamEnd"] == true)
+                .count()
+                >= count
+        });
+    }
+    let inputs: Vec<_> = normal_voice
+        .told()
+        .into_iter()
+        .filter(|event| event["realtimeInput"].is_object())
+        .map(|event| event["realtimeInput"].clone())
+        .collect();
+    let pcm = json!({"audio":{"data":loud(),"mimeType":"audio/pcm;rate=24000"}});
+    let end_input = json!({"audioStreamEnd":true});
+    assert_eq!(inputs, [pcm.clone(), end_input.clone(), pcm, end_input]);
     normal_voice.sends(
         json!({"usageMetadata":{"thoughtsTokenCount":100}})
             .to_string()
@@ -43285,16 +43535,77 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
     call.told_of("oracle_v2.playback_flush", 1);
     call.told_of("oracle_v2.quiet", 1);
     assert_eq!(call.of_kind("session.output_audio.delta").len(), 1);
+    // A quiet open mic must not let a delayed transcript and a new
+    // function ID from the interrupted stream authorize work.
+    let silent = clarp_kernel::python::b64encode(&[0; 960]);
+    call.says(&json!({"type":"session.input_audio.append","audio":silent}));
+    wait_for("quiet microphone pre-roll at Gemini", || {
+        first.told().iter().any(|v| v["realtimeInput"]["audio"]["data"] == silent)
+    });
+    // Process usage from the same connection as an ordering barrier.
+    first.says(
+        &json!({"serverContent":{"inputTranscription":{"text":"stale suffix"}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"stale"}]}}),
+    );
     first.says(&json!({"usageMetadata":{"thoughtsTokenCount":1000}}));
     assert_eq!(
         call.told_of("oracle_v2.usage", 1)[0]["voice_estimate_usd"],
         0.0045
     );
+    assert!(call.of_kind("session.input_transcript.delta").is_empty());
+    let mic_count = || {
+        first
+            .told()
+            .iter()
+            .filter(|v| v["realtimeInput"]["audio"].is_object())
+            .count()
+    };
+    let end_count = || {
+        first
+            .told()
+            .iter()
+            .filter(|v| v["realtimeInput"]["audioStreamEnd"] == true)
+            .count()
+    };
+    call.says(&json!({"type":"session.input_audio.append","audio":loud()}));
+    wait_for("a fresh microphone packet after the interrupt", || {
+        mic_count() == 3
+    });
     router.wants(
         json!([{"type":"message","content":[{"type":"output_text","text":"The pump is ready."}]}]),
     );
-    first.says(&json!({"serverContent":{"inputTranscription":{"text":"What about the pump?"}},
-        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"pump","args":{"request":"What about the pump?"}}]}}));
+    first.says(&json!({"serverContent":{"inputTranscription":{"text":"What about"}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"pump","args":{"request":"What about"}}]}}));
+    call.told_of("session.input_transcript.delta", 1);
+    // A partial transcript can arrive at the start of a correction.
+    // Continue the same voiced burst without another gap or VAD onset.
+    std::thread::sleep(Duration::from_millis(350));
+    let ends = end_count();
+    let vowel: Vec<u8> = (0..480)
+        .flat_map(|i| {
+            let angle = std::f64::consts::TAU * 650. * f64::from(i) / 24_000.;
+            #[allow(clippy::cast_possible_truncation)]
+            let sample = (angle.sin() * 5000.) as i16;
+            sample.to_le_bytes()
+        })
+        .collect();
+    let packet = json!({"type":"session.input_audio.append","audio":clarp_kernel::python::b64encode(&vowel)});
+    for _ in 0..5 {
+        call.says(&packet);
+    }
+    wait_for("the acoustic onset reached Gemini", || mic_count() == 8);
+    first.says(&json!({"serverContent":{"inputTranscription":{"text":" the"}}}));
+    call.told_of("session.input_transcript.delta", 2);
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(20));
+        call.says(&packet);
+    }
+    wait_for("the correction reached Gemini", || mic_count() == 28);
+    wait_for("the new microphone stream was closed", || {
+        end_count() > ends
+    });
+    assert!(router.asked.lock().unwrap().is_empty());
+    first.says(&json!({"serverContent":{"inputTranscription":{"text":" pump?"}}}));
     wait_for("Gemini receives the routed answer", || {
         first.told().iter().any(|v| {
             let r = &v["toolResponse"]["functionResponses"][0];
@@ -43304,27 +43615,121 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
                     .is_some_and(|s| s.contains("The pump is ready."))
         })
     });
+    let (_, full) = router.question(0);
+    let words: Value = serde_json::from_str(full["input"].as_str().unwrap()).unwrap();
+    let complete: String = words["current_user_requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|part| part["text"].as_str())
+        .collect();
+    assert!(complete.contains("What about the") && complete.contains("pump?"));
+    assert!(!complete.contains("stale suffix"));
     router.wants(
-        json!([{"type":"message","content":[{"type":"output_text","text":"The recalled reply."}]}]),
+        json!([{"type":"message","content":[{"type":"output_text","text":"The fresh reply."}]}]),
     );
+    let recalled = json!({"serverContent":{"inputTranscription":{"text":"Look again."}},
+        "toolCall":{"functionCalls":[{"id":"recalled","name":"delegate_to_agent"}]}});
+    let mut withdrawn = recalled.clone();
+    withdrawn["toolCallCancellation"] = json!({"ids":["recalled"]});
+    first.says(&withdrawn);
+    first.says(&recalled);
     first.says(
-        &json!({"serverContent":{"inputTranscription":{"text":"Look again."}},
-        "toolCall":{"functionCalls":[{"id":"recalled","name":"delegate_to_agent"}]},
-        "toolCallCancellation":{"ids":["recalled"]}}),
+        &json!({"serverContent":{"inputTranscription":{"text":"Check the filter instead."}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"filter"}]}}),
     );
-    wait_for("recalled route returned as ordinary commentary", || {
+    wait_for("Gemini receives only the fresh answer", || {
         first.told().iter().any(|v| {
-            v["clientContent"]["turns"][0]["parts"][0]["text"]
-                .as_str()
-                .is_some_and(|s| s.contains("[Host, speak] The recalled reply."))
+            let r = &v["toolResponse"]["functionResponses"][0];
+            r["id"] == "filter"
+                && r["response"]["result"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("The fresh reply."))
         })
     });
-    assert!(
-        !first
-            .told()
-            .iter()
-            .any(|v| v["toolResponse"]["functionResponses"][0]["id"] == "recalled")
+    let (_, question) = router.question(1);
+    let input: Value = serde_json::from_str(question["input"].as_str().unwrap()).unwrap();
+    let latest = input["current_user_requests"].as_array().unwrap();
+    assert_eq!(latest.len(), 1);
+    assert_eq!(latest[0]["text"], "Check the filter instead.");
+    assert_eq!(router.asked.lock().unwrap().len(), 2);
+    assert!(!first.told().iter().any(|v| {
+        v["toolResponse"]["functionResponses"][0]["id"] == "recalled"
+            || v["clientContent"]["turns"][0]["parts"][0]["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("[Host, speak] The fresh reply."))
+    }));
+    // A cancellation may leave a later unconsumed request. In the gap
+    // before the next function arrives the last syllable is still unheard.
+    let prior_inputs = mic_count();
+    let prior_ends = end_count();
+    let prior_words = call.of_kind("session.input_transcript.delta").len();
+    router
+        .wants(json!([{"type":"message","content":[{"type":"output_text","text":"Understood."}]}]));
+    first.says(
+        &json!({"serverContent":{"inputTranscription":{"text":"Check the notes."}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"notes"}]}}),
     );
+    call.told_of("session.input_transcript.delta", prior_words + 1);
+    first.says(&json!({"serverContent":{"inputTranscription":{"text":"Archive the report."}}}));
+    call.told_of("session.input_transcript.delta", prior_words + 2);
+    std::thread::sleep(Duration::from_millis(500));
+    call.says(&packet);
+    wait_for("the final syllable reached Gemini", || {
+        mic_count() == prior_inputs + 1
+    });
+    first.says(&json!({"toolCallCancellation":{"ids":["notes"]}}));
+    // The first quiet callback is due 1 s after the first words. Send
+    // the second proposal after that but before the new microphone flush.
+    std::thread::sleep(Duration::from_millis(650));
+    first.says(&json!({"toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"report"}]}}));
+    wait_for("the last speech flushed after cancellation", || {
+        end_count() > prior_ends
+    });
+    assert_eq!(router.asked.lock().unwrap().len(), 2);
+    first.says(
+        &json!({"serverContent":{"inputTranscription":{"text":" Actually, leave it alone."}}}),
+    );
+    wait_for("Gemini receives the corrected reply", || {
+        first.told().iter().any(|v| {
+            let r = &v["toolResponse"]["functionResponses"][0];
+            r["id"] == "report"
+                && r["response"]["result"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("Understood."))
+        })
+    });
+    let (_, corrected) = router.question(2);
+    let body: Value = serde_json::from_str(corrected["input"].as_str().unwrap()).unwrap();
+    let request: String = body["current_user_requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|part| part["text"].as_str())
+        .collect();
+    assert!(
+        request.contains("Archive the report.") && request.contains("Actually, leave it alone.")
+    );
+    assert!(!request.contains("Check the notes."));
+    // This time the last audible packet never produces words. Neither
+    // the pending prefix nor the late, unbound suffix can launch work.
+    let delta_count = call.of_kind("session.input_transcript.delta").len();
+    first.says(
+        &json!({"serverContent":{"inputTranscription":{"text":"Do not"}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"unclear"}]}}),
+    );
+    call.told_of("session.input_transcript.delta", delta_count + 1);
+    call.says(&json!({"type":"session.input_audio.append","audio":loud()}));
+    wait_for("unconfirmed words prompt for the whole request", || {
+        first.told().iter().any(|v| {
+            let answer = &v["toolResponse"]["functionResponses"][0];
+            answer["id"] == "unclear"
+                && answer["response"]["result"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("repeat the full request"))
+        })
+    });
+    assert_eq!(router.asked.lock().unwrap().len(), 3);
     first.says(
         &json!({"sessionResumptionUpdate":{"resumable":true,"newHandle":"resume-1"},"goAway":{}}),
     );

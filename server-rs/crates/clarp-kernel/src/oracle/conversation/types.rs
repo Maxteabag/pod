@@ -1,5 +1,6 @@
 use super::*;
 
+/// How long the voice must have been silent before the phone is told its reply is over.
 pub const QUIET_AFTER_MS: i64 = 1500;
 /// How long the user must have been silent before a result, or what waits for them, is told.
 pub const RESULT_SILENCE_MS: i64 = 4500;
@@ -35,8 +36,10 @@ pub(in crate::oracle) const AUDIBLE: f64 = 10_000.0;
 /// Before anything happened.
 pub(in crate::oracle) const NEVER: i64 = i64::MIN / 4;
 
-pub(in crate::oracle) const STOP_SPEAKING: &str = "Stop speaking now and listen. Do not cancel agent work.";
-pub(in crate::oracle) const NOTHING_KEPT: &str = "There is no stored agent reply to read in this call yet.";
+pub(in crate::oracle) const STOP_SPEAKING: &str =
+    "Stop speaking now and listen. Do not cancel agent work.";
+pub(in crate::oracle) const NOTHING_KEPT: &str =
+    "There is no stored agent reply to read in this call yet.";
 pub(in crate::oracle) const UNSUPPORTED: &str = "Unsupported Oracle v2 command";
 pub(in crate::oracle) const ROUTE_FAILED: &str =
     "Oracle v2 could not complete a backend request. Please try again.";
@@ -57,11 +60,26 @@ pub enum Hook {
     DelegationFinished(String),
 }
 
+/// The provider write that will carry a relay part. An adapted function
+/// can collect several appends into one response.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadoutWrite {
+    Append(String),
+    Function(String),
+}
+
 /// What a conversation tells the two sides of its call.
 pub trait Wire {
     fn hook(&mut self, hook: Hook);
     fn voice(&mut self, said: Value);
     fn phone(&mut self, said: Value);
+
+    /// A synchronous sink takes the part now. A queue returns the identity
+    /// it will report to [`Conversation::readout_written`] after the write.
+    fn readout(&mut self, event: Value) -> Option<ReadoutWrite> {
+        self.voice(event);
+        None
+    }
 }
 
 /// How what the user asks becomes work: a router decides, or everything goes to the contact.
@@ -195,6 +213,9 @@ pub struct Waiting<'a> {
 /// call of the thread tells it again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Claim {
+    /// Local only. A later voice may quote this source without a delegation.
+    pub agent_id: String,
+    pub event_id: String,
     pub kind: &'static str,
     pub id: String,
     pub reference_ts: i64,
@@ -217,11 +238,15 @@ pub(in crate::oracle) enum VoiceProtocol {
     GptLive,
     Gemini,
     ElevenLabs,
+    OpenAIRealtime,
 }
 
 impl VoiceProtocol {
     pub(in crate::oracle) fn adapted(self) -> bool {
         self != Self::GptLive
     }
-}
 
+    pub(in crate::oracle) fn isolates_input(self) -> bool {
+        matches!(self, Self::Gemini | Self::OpenAIRealtime)
+    }
+}

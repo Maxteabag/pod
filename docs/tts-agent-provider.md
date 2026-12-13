@@ -83,13 +83,13 @@ API keys are refused) and expire a year after last use.
 
 ## Google Chirp 3 HD
 
-`lib/google_tts.py` is the built-in `google` provider: one batch Cloud
-Text-to-Speech request per clip, MP3 out. `google_voice` (or a contact's
-`google` voice) is a full Google voice name from a fixed list, today the 30
-Chirp 3 HD voices for `nb-NO` (`nb-NO-Chirp3-HD-Kore`, ...). An agent with no
-Google voice at all speaks with `nb-NO-Chirp3-HD-Kore`; a saved voice that is
-not on the list is refused (`voice_unavailable`) and never replaced, so only
-the configured fallback, if any, speaks instead.
+The built-in `google` provider makes one Cloud Text-to-Speech request per clip
+and returns MP3. The picker lists each of the 30 Chirp 3 HD voices in both
+`nb-NO` and `en-US`. A contact's `google` choice uses the full voice ID.
+For example, `nb-NO-Chirp3-HD-Kore` and `en-US-Chirp3-HD-Kore` have separate
+previews and owners. The default is `en-US-Chirp3-HD-Kore`. An unavailable
+saved choice returns `voice_unavailable` and only a configured fallback can
+speak instead.
 
 Credentials come from one place: an explicit `[google_tts]` with both
 `credentials` (an `authorized_user` ADC file) and `project`, or, without that

@@ -2,6 +2,41 @@
 
 use super::*;
 
+/// A pending part refers to existing relay text by key. A new tool
+/// answer moves into the queue with its first part.
+#[derive(Debug, Clone)]
+pub(super) struct Readout {
+    write: ReadoutWrite,
+    part: Part,
+    /// The original delegation's agent, never the call's current contact.
+    /// Tool relays have no delegation. Missing attribution on a result
+    /// must not give it permission to leave the Host.
+    author: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct Part {
+    key: String,
+    next: usize,
+    auto: usize,
+    verbatim: bool,
+    served: bool,
+    stopped: bool,
+    /// Transcript keys are reused. A new tool answer must not displace
+    /// the previous text and its position until this part is written.
+    replacement: Option<Box<Relay>>,
+}
+
+enum Reading {
+    Announce,
+    Continue,
+    Request {
+        start: usize,
+        resumed: bool,
+        verbatim: bool,
+    },
+}
+
 impl Conversation {
     /// The user has spoken in this call and the voice has answered: said once it is so.
     fn opening_done(&mut self) -> bool {
@@ -25,9 +60,12 @@ impl Conversation {
     /// something that waits for the user: then the Host reads what waits, and hands it to
     /// the second half ([`Self::ticked`]).
     pub fn tick(&mut self, wire: &mut dyn Wire, now: Now) -> bool {
+        if self.closing || self.closed {
+            return false;
+        }
         if self.speaking && now.ms - self.last_output > QUIET_AFTER_MS {
             self.speaking = false;
-            wire.phone(json!({ "type": "oracle_v2.quiet" }));
+            self.drain_audio(wire);
         }
         self.flush_cues(wire, now);
         if self.held || !self.opening_done() {
@@ -72,10 +110,13 @@ impl Conversation {
         }
         // A part that is handed over now is something the Host told the voice: a result
         // waits its while after it, as after anything else.
-        self.advance_relay(wire, now);
+        if self.readouts.is_empty() {
+            self.advance_relay(rows, wire, now);
+        }
         // A guard of time, not a turn the voice declared: a result is told when nothing
         // else is going on.
-        if self.pending.is_empty()
+        if !self.readouts.is_empty()
+            || self.pending.is_empty()
             || !self.between_turns(false, now)
             || now.ms - self.last_output < AFTER_OUTPUT_MS
             || now.ms - self.last_append < AFTER_APPEND_MS
@@ -83,34 +124,34 @@ impl Conversation {
             return claim;
         }
         let row = self.pending.remove(0);
-        self.last_append = now.ms;
         let id = row.delegation_id.clone();
-        let Some(next) = self.relay_for(&row) else {
-            // Its names leave no room for a text: nothing of it can be told.
-            self.results_sent.insert(id);
-            self.checkpoint(now);
+        if self.relay_for(&row).is_none() {
+            // Its names leave no room for text. results_seen keeps this row
+            // from looping in this call without recording a fictitious send.
             return claim;
-        };
+        }
         // Whether it is told is decided before its cue. An answer the contact gave once is
         // told once, under whatever delegations it ended.
-        let finding = self.findings.get(&id).cloned().flatten();
-        let previous = finding.as_ref().and_then(|key| self.forwarded.get(key));
+        let finding = self.findings.get(&id).and_then(Option::as_ref);
+        let previous = finding.and_then(|key| self.forwarded.get(key));
         let told_before = previous.is_some_and(|told| python::truthy(told) && *told != json!(id));
         let remaining = self.relays.get(&id).map_or(0, Relay::remaining);
         if told_before || remaining == 0 {
             // Told under another delegation, or read to its end on request.
+            self.last_append = now.ms;
             self.results_sent.insert(id);
+            self.checkpoint(now);
         } else {
             if row.status == Status::Completed {
                 self.cue("result", "", wire, now);
             }
             // An answer read part of the way is gone on with where the reading stopped.
-            self.relay(&id, next, (false, next > 0), wire, now);
-            if let Some(key) = finding {
-                self.forwarded.insert(key, json!(id));
+            self.send_part(&id, Reading::Announce, None, Some(&row), wire, now);
+            // A queued cue or append can still fail. Keep this row first.
+            if !self.readouts.is_empty() {
+                self.pending.insert(0, row);
             }
         }
-        self.checkpoint(now);
         claim
     }
 
@@ -142,9 +183,26 @@ impl Conversation {
             } else {
                 attention::completion_text(row)
             };
-            self.append("thinking", &text, wire);
+            let mut event = self.append_event("thinking", &text);
+            let agent_id = row["agent_id"].as_str().unwrap_or_default().to_owned();
+            let event_id = said(&event["event_id"]);
+            if self.voice_protocol == VoiceProtocol::Gemini
+                && self.strategy == Strategy::DirectContact
+            {
+                // The adapter checks the source again after the claim write.
+                // Gemini itself receives only the content.
+                let source = if kind == "decision" {
+                    "oracle_decision"
+                } else {
+                    "oracle_completion"
+                };
+                event[source] = json!({"agent_id": agent_id, "id": id});
+            }
+            wire.voice(event);
             self.last_told = Some(now.ms);
             return Some(Claim {
+                agent_id,
+                event_id,
                 kind,
                 id,
                 reference_ts: whole(reference),
@@ -176,57 +234,168 @@ impl Conversation {
         Some(next)
     }
 
-    /// Makes a relay the one that is told, and hands over its part `start`.
-    /// `handed`: from the text that is kept, and taken up where an earlier reading stopped.
-    fn relay(
-        &mut self,
-        key: &str,
-        start: usize,
-        handed: (bool, bool),
-        wire: &mut dyn Wire,
-        now: Now,
-    ) {
-        let Some(relay) = self.relays.get_mut(key) else {
-            return;
-        };
-        relay.next = start;
-        relay.auto = 0;
-        relay.held = false;
-        // Read on request: no longer paused, nor silenced.
-        if handed.0 {
-            self.silenced.remove(key);
+    /// A second read in the same function sees the text of the first one.
+    fn reading_relay(&mut self, key: &str) -> Option<&mut Relay> {
+        if let Some(relay) = self
+            .readouts
+            .iter_mut()
+            .rev()
+            .filter(|r| r.part.key == key)
+            .find_map(|r| r.part.replacement.as_deref_mut())
+        {
+            return Some(relay);
         }
-        self.active = Some(key.to_string());
-        self.send_part(key, handed, wire, now);
+        self.relays.get_mut(key)
     }
 
-    /// Hands over the next part of a relay: there is one.
+    /// Prepare one part. A queued write can still be cancelled, including
+    /// while a later action of the same operator plan is running.
     fn send_part(
         &mut self,
         key: &str,
-        (served, resumed): (bool, bool),
+        reading: Reading,
+        mut replacement: Option<Box<Relay>>,
+        result: Option<&Delegation>,
         wire: &mut dyn Wire,
         now: Now,
     ) {
-        let Some(relay) = self.relays.get_mut(key) else {
+        let Some(relay) = replacement
+            .as_deref_mut()
+            .or_else(|| self.reading_relay(key))
+        else {
             return;
         };
-        let index = relay.next;
-        relay.next = index + 1;
-        relay.sent = relay.sent.max(relay.next);
-        relay.auto += 1;
-        relay.sent_at_ms = now.ms;
+        let (index, auto, served, resumed, verbatim) = match reading {
+            Reading::Announce => (relay.next, 1, false, relay.next > 0, relay.verbatim),
+            Reading::Continue => (relay.next, relay.auto + 1, false, false, relay.verbatim),
+            Reading::Request {
+                start,
+                resumed,
+                verbatim,
+            } => (start, 1, true, resumed, verbatim),
+        };
         let handed = Handed {
             served,
             resumed,
-            pause_after: relay.auto >= AUTO_PARTS,
+            pause_after: auto >= AUTO_PARTS,
         };
-        let paused = handed.pause_after && index + 1 < relay.total();
-        let (part, next, last) = (
-            relay.part(index, handed),
-            relay.next,
-            index + 1 == relay.total(),
-        );
+        let previous = std::mem::replace(&mut relay.verbatim, verbatim);
+        let text = relay.part(index, handed);
+        relay.verbatim = previous;
+        let part = Part {
+            key: key.to_owned(),
+            next: index + 1,
+            auto,
+            verbatim,
+            served,
+            stopped: false,
+            replacement,
+        };
+        let event = self.append_event("commentary", &text);
+        if let Some(write) = wire.readout(event) {
+            self.bind_gemini_readout(&write);
+            let author = result
+                .filter(|row| {
+                    row.delegation_id == key
+                        && row.owner_principal == self.principal
+                        && !row.agent_id.is_empty()
+                })
+                .map(|row| row.agent_id.clone());
+            self.readouts.push_back(Readout { write, part, author });
+        } else {
+            self.written_part(part, now);
+        }
+    }
+
+    pub fn next_readout(&self) -> Option<&ReadoutWrite> {
+        self.readouts.front().map(|r| &r.write)
+    }
+
+    /// Check the whole write after any wait for a cue. A function can
+    /// contain parts of several answers and receives a single receipt.
+    /// Leave other work eligible and keep the last *written* cursor.
+    pub fn permit_readout(
+        &mut self,
+        write: &ReadoutWrite,
+        permits: impl Fn(&str) -> bool,
+    ) -> bool {
+        if self.next_readout() != Some(write) {
+            return false;
+        }
+        let mut denied = false;
+        for read in self.readouts.iter().take_while(|r| &r.write == write) {
+            let key = &read.part.key;
+            if self.findings.contains_key(key) && !read.author.as_deref().is_some_and(&permits) {
+                // Do not replay a blocked cue every tick or hold up the
+                // next agent. Nothing here silences a later call.
+                self.pending.retain(|row| row.delegation_id != *key);
+                if let Some(relay) = self.relays.get_mut(key) {
+                    relay.held = true;
+                }
+                denied = true;
+            }
+        }
+        if denied {
+            self.discard_readout(write);
+        }
+        !denied
+    }
+
+    /// One function response can carry several parts. A different write
+    /// (including a neutral close of another function) settles none of them.
+    pub fn readout_written(&mut self, write: &ReadoutWrite, now: Now) {
+        while self.next_readout() == Some(write)
+            && let Some(readout) = self.readouts.pop_front()
+        {
+            self.written_part(readout.part, now);
+        }
+    }
+
+    /// The call task discarded the whole unsent batch after a correction.
+    /// No read position moves and an automatic result remains pending.
+    pub fn discard_pending_readouts(&mut self) {
+        self.readouts.clear();
+    }
+
+    pub fn discard_readout(&mut self, write: &ReadoutWrite) {
+        self.readouts.retain(|r| &r.write != write);
+    }
+
+    pub(super) fn stop_readouts(&mut self, stopped: &BTreeSet<String>) {
+        for readout in &mut self.readouts {
+            readout.part.stopped |= stopped.contains(&readout.part.key);
+        }
+    }
+
+    fn written_part(&mut self, part: Part, now: Now) {
+        let key = part.key.as_str();
+        if let Some(relay) = part.replacement {
+            self.relays.insert(part.key.clone(), *relay);
+        }
+        let Some(relay) = self.relays.get_mut(key) else {
+            return;
+        };
+        let next = part.next;
+        relay.next = next;
+        relay.sent = relay.sent.max(next);
+        relay.auto = part.auto;
+        relay.verbatim = part.verbatim;
+        relay.sent_at_ms = now.ms;
+        let paused = part.auto >= AUTO_PARTS && next < relay.total();
+        let last = next == relay.total();
+        // A stop that came after a requested read still holds its remainder.
+        relay.held = part.stopped && !last;
+        if part.served {
+            if !relay.held {
+                self.silenced.remove(key);
+            }
+        } else if part.auto == 1 {
+            self.pending.retain(|row| row.delegation_id != key);
+            if let Some(Some(finding)) = self.findings.get(key) {
+                self.forwarded.insert(finding.clone(), json!(key));
+            }
+        }
+        self.active = Some(key.to_owned());
         self.last_append = now.ms;
         // Where a conversation that was read out stopped is not kept: it is read anew.
         if !key.starts_with("transcript:") {
@@ -237,7 +406,6 @@ impl Conversation {
                 self.cursors.shift_remove(&oldest);
             }
         }
-        self.append("commentary", &part, wire);
         // An answer paused at the most parts one request brings was paused on purpose: a
         // later call does not go on past it by itself; it is still read when asked for.
         if paused && self.findings.contains_key(key) {
@@ -276,7 +444,7 @@ impl Conversation {
     /// Hands over the next part once the voice has spoken the one before and gone quiet. The
     /// user speaking after a part, an interruption, or the most parts one request brings
     /// stop it until it is asked for again.
-    fn advance_relay(&mut self, wire: &mut dyn Wire, now: Now) {
+    fn advance_relay(&mut self, rows: &[Delegation], wire: &mut dyn Wire, now: Now) {
         let Some(relay) = self.active_relay() else {
             return;
         };
@@ -292,7 +460,8 @@ impl Conversation {
             return;
         }
         let key = relay.key.clone();
-        self.send_part(&key, (false, false), wire, now);
+        let result = rows.iter().find(|row| row.delegation_id == key);
+        self.send_part(&key, Reading::Continue, None, result, wire, now);
     }
 
     /// The relay a request to read again means: the one that is named, the one that is being
@@ -300,11 +469,14 @@ impl Conversation {
     fn latest_relay(&mut self, operation_id: &Value, rows: &[Delegation]) -> Option<String> {
         if python::truthy(operation_id) {
             let id = operation_id.as_str()?;
-            if self.relays.contains_key(id) {
+            if self.relays.contains_key(id) || self.readouts.iter().any(|r| r.part.key == id) {
                 return Some(id.to_string());
             }
             let row = rows.iter().find(|row| row.delegation_id == id)?;
             return self.relay_for(row).map(|_| id.to_string());
+        }
+        if let Some(readout) = self.readouts.back() {
+            return Some(readout.part.key.clone());
         }
         if let Some(active) = &self.active {
             return Some(active.clone());
@@ -346,12 +518,22 @@ impl Conversation {
             self.append("thinking", NOTHING_KEPT, wire);
             return false;
         };
-        let Some(relay) = self.relays.get_mut(&key) else {
+        // Consecutive reads in a single function build on each other
+        // without publishing that position to the router or checkpoint.
+        let pending = self
+            .readouts
+            .iter()
+            .rev()
+            .find(|r| r.part.key == key)
+            .map(|r| (r.part.next, r.part.verbatim));
+        let Some(relay) = self.reading_relay(&key) else {
             return false;
         };
-        if !verbatim.is_null() {
-            relay.verbatim = python::truthy(verbatim);
-        }
+        let verbatim = if verbatim.is_null() {
+            pending.map_or(relay.verbatim, |(_, exact)| exact)
+        } else {
+            python::truthy(verbatim)
+        };
         let named = from_part.as_i64().filter(|part| *part >= 1);
         let start = match named {
             Some(part) => {
@@ -360,15 +542,31 @@ impl Conversation {
                     .min(relay.total())
                     - 1
             }
-            None => relay.next,
+            None => pending.map_or(relay.next, |(next, _)| next),
         };
         if start >= relay.total() {
+            if pending.is_none() {
+                relay.verbatim = verbatim;
+            }
+            let written = std::mem::replace(&mut relay.next, start);
             let status = relay.status();
+            relay.next = written;
             self.append("thinking", &status, wire);
             return true;
         }
         let resumed = start > 0 && from_part.is_null();
-        self.relay(&key, start, (true, resumed), wire, now);
+        self.send_part(
+            &key,
+            Reading::Request {
+                start,
+                resumed,
+                verbatim,
+            },
+            None,
+            rows.iter().find(|row| row.delegation_id == key),
+            wire,
+            now,
+        );
         true
     }
 
@@ -402,7 +600,9 @@ impl Conversation {
                 "delta": python::b64encode(&sound),
             }));
         }
-        if !self.speaking {
+        if !self.pending_drain {
+            // An earlier provider completion can leave routing busy after
+            // audio has drained. This cue then needs its own quiet signal.
             // A phone shows that the voice speaks while it plays sound: the cue's turn ends.
             wire.phone(json!({ "type": "oracle_v2.quiet" }));
         }
@@ -425,11 +625,16 @@ impl Conversation {
 
     /// The call is put through: from here the voice is told nothing new.
     pub fn handoff_hold(&mut self) {
+        self.readouts.clear();
+        self.retire_input();
         self.held = true;
     }
 
     pub fn handoff_resume(&mut self) {
-        self.held = false;
+        if self.held {
+            self.retire_requests();
+            self.held = false;
+        }
     }
 
     /// `note`: the voice is told as well.
@@ -511,8 +716,12 @@ impl Conversation {
             Relay::new(names, &python::dumps(output), "", false)?
         };
         let key = relay.key.clone();
-        self.relays.insert(key.clone(), relay);
-        self.relay(&key, 0, (true, false), wire, now);
+        let reading = Reading::Request {
+            start: 0,
+            resumed: false,
+            verbatim: relay.verbatim,
+        };
+        self.send_part(&key, reading, Some(Box::new(relay)), None, wire, now);
         Ok(())
     }
 }
@@ -532,3 +741,6 @@ fn finding_identity(row: &Delegation) -> Option<String> {
         .all(|part| !part.is_empty())
         .then(|| digest(&python::dumps_ascii(&json!(parts))))
 }
+
+#[cfg(test)]
+mod oracle_readout_receipts;

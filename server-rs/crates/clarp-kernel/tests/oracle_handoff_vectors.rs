@@ -5,7 +5,8 @@
 //! is with a clock, timers, names and calls of that program's own: stories of handoffs,
 //! step by step, and for every step what it was answered or refused with, what the calls
 //! and the apps were told and in which order, which deadlines stand, and what the step
-//! changed of what the Host keeps for each phone. The same must come of the same here.
+//! changed of what the Host keeps for each phone. The one amended expectation below
+//! covers the newer microphone restoration contract.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -16,7 +17,36 @@ use clarp_kernel::python;
 use serde_json::{Value, json};
 
 fn vectors() -> Value {
-    serde_json::from_str(include_str!("fixtures/oracle-handoff-vectors.json")).unwrap()
+    let mut cases: Value =
+        serde_json::from_str(include_str!("fixtures/oracle-handoff-vectors.json")).unwrap();
+    // Contract 252, oracle_handoff_resume_receipt. The old fixture
+    // equated releasing the provider with a working microphone. Preserve
+    // the historical file and assert the new state on all four surfaces.
+    let retention = cases["stories"].as_array_mut().unwrap().iter_mut().find(|story|
+        story["name"] == "what may still be acknowledged late is kept however old, with what it is the way back of"
+    ).unwrap();
+    let steps = &mut retention["steps"];
+    let expired = &steps[3]["kept"]["device_phone"]["records"][0];
+    assert_eq!(expired["reason"], "prepare_timeout");
+    assert_eq!(expired["_oracle_audio"], "paused");
+    assert_eq!(expired["oracle_call"], "unknown");
+    let original = expired["oracle"].clone();
+    let offer = &mut steps[4];
+    let expect_paused = |record: &mut Value| {
+        assert_eq!(record["state"], "offered");
+        assert_eq!(record["generation"], 2);
+        assert_eq!(record["oracle"], original);
+        assert_eq!(record["oracle_call"], "running");
+        record["oracle_call"] = json!("unknown");
+    };
+    expect_paused(&mut offer["answered"]["handoff"]);
+    expect_paused(&mut offer["happened"][1][1]);
+    expect_paused(&mut offer["happened"][2][2]);
+    let saved = &mut offer["kept"]["device_phone"]["records"][0];
+    assert_eq!(saved["oracle"], original);
+    assert!(saved.get("_oracle_audio").is_none());
+    saved["_oracle_audio"] = json!("paused");
+    cases
 }
 
 /// The agents a name is looked up among in the stories, as their generator has them: two

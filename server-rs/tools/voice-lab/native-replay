@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+exec docker run --rm -i --network none -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/lab:ro" -w /lab swift:6.2 ./native "$@"

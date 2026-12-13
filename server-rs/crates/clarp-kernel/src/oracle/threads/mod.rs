@@ -16,13 +16,13 @@
 //! `oracle_result_context.result_payload`, held to them by
 //! `tests/fixtures/oracle-memory-vectors.json`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::conversation::digest;
-use super::delegations::Delegation;
+use super::conversation::{Claim, digest};
+use super::delegations::{Delegation, Status};
 use super::relay;
 use crate::python;
 
@@ -86,8 +86,17 @@ pub struct Thread {
     pub thread_id: String,
     pub owner_principal: String,
     pub contact: String,
+    /// Absent on older rows and for the anonymous internal primary.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    contact_agent_id: String,
     /// The connection that has it; none when no call has.
     pub active_connection: String,
+    /// The first excluded read on managed calls still represented in the talk.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    filtered_from: BTreeMap<String, i64>,
+    /// Kept with the connection's own fragments when they are checkpointed.
+    #[serde(skip)]
+    setup_filter: Option<i64>,
     /// The number the talk had when it was last kept, and what was kept of it.
     pub revision: i64,
     pub state: Value,
@@ -107,6 +116,9 @@ pub struct Begun {
     /// agree on.
     pub arguments_json: String,
     pub result_json: Option<String>,
+    /// A transcript can quote an agent without any delegation or attention claim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transcript_agent_id: Option<String>,
     /// Ended: its tool answered.
     pub completed: bool,
     pub created_at: i64,
@@ -128,6 +140,9 @@ pub struct Told {
     pub owner_principal: String,
     pub source_kind: String,
     pub source_id: String,
+    /// Older receipts cannot establish whose words the voice may have echoed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub agent_id: String,
     pub reference_ts: i64,
     pub stale: bool,
     pub sent_at: i64,
@@ -154,6 +169,15 @@ pub struct Opening<'a> {
     pub fresh: bool,
     /// The name of a thread that is made, where one is.
     pub new_id: &'a str,
+}
+
+/// A phone can echo the last session on reconnect. A saved choice also
+/// identifies the agent selected by the user.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ContactIdentity<'a> {
+    pub agent_id: &'a str,
+    pub session_reused: bool,
+    pub selected: bool,
 }
 
 /// The name of an action: the same whenever this place of this talk is asked for.
@@ -208,6 +232,24 @@ impl Begun {
     fn name(&self) -> String {
         format!("{}:{}:{}", self.thread_id, self.revision, self.action_index)
     }
+
+    /// Recover only the work named by this tool and its original place.
+    fn handed<'a>(&self, owner: &str, book: &'a [Delegation]) -> Option<&'a Delegation> {
+        let replaced = match self.tool.as_str() {
+            "delegate_to_agent" | "investigate_with_oracle" => false,
+            "cancel_agent" => {
+                let args: Value = serde_json::from_str(&self.arguments_json).ok()?;
+                if !python::truthy(&args["request"]) {
+                    return None;
+                }
+                true
+            }
+            _ => return None,
+        };
+        let id = operation_id(owner, &self.call_id, replaced);
+        let work = book.iter().find(|work| work.delegation_id == id)?;
+        (work.owner_principal == owner).then_some(work)
+    }
 }
 
 impl Linked {
@@ -219,6 +261,75 @@ impl Linked {
 impl Told {
     fn name(&self) -> String {
         format!("{}:{}:{}", self.thread_id, self.source_kind, self.source_id)
+    }
+}
+
+/// The one tool still running at takeover. Bind its place to the actual
+/// request, including the unique reference file added after admission.
+/// This is only a lookup key, never a receipt or permission to dispatch.
+#[derive(Serialize, Deserialize)]
+pub struct PendingOperation {
+    call_id: String,
+    request_hash: String,
+}
+
+impl PendingOperation {
+    pub fn launched(tool: &str, call_id: &str, arguments: &Value) -> Option<Self> {
+        if !matches!(
+            tool,
+            "investigate_with_oracle" | "delegate_to_agent" | "cancel_agent"
+        ) {
+            return None;
+        }
+        let request = python::strip(arguments["request"].as_str()?);
+        (!request.is_empty()).then(|| Self {
+            call_id: call_id.to_owned(),
+            request_hash: digest(request),
+        })
+    }
+
+    pub fn remember(self, state: &mut Value) {
+        state["pending_operation"] = json!(self);
+    }
+
+    /// Only a fresh, owner-verified link can extend the previous call's
+    /// work. Leave the time alone so the usual resume window still applies.
+    fn recovered(state: &mut Value, work: &Delegation, replaced: bool, book: &[Delegation]) {
+        let ids = |key: &str| -> BTreeSet<String> {
+            state[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        };
+        let mut current = ids("call_work");
+        if replaced {
+            // As in Conversation::supersede, silence only the stopped
+            // agent's unread results, before adding its replacement.
+            let mut silenced = ids("silenced_results");
+            let sent = ids("results_sent");
+            for row in book {
+                if row.owner_principal == work.owner_principal
+                    && row.session == work.session
+                    && row.delegation_id != work.delegation_id
+                    && matches!(row.status, Status::Completed | Status::Failed)
+                    && current.contains(&row.delegation_id)
+                    && !sent.contains(&row.delegation_id)
+                {
+                    silenced.insert(row.delegation_id.clone());
+                }
+            }
+            if !silenced.is_empty() {
+                state["silenced_results"] = json!(silenced);
+            }
+        }
+        // A failed row can also result from a refusal before admission.
+        if work.status.active() || work.status == Status::Completed {
+            current.insert(work.delegation_id.clone());
+            state["call_work"] = json!(current);
+        }
     }
 }
 
@@ -308,11 +419,30 @@ impl Memory {
     /// none is asked for and no new one is wanted, it is the thread a connection has, else
     /// the one that was last written, else the one that was made last.
     pub fn open(&mut self, opening: &Opening, now_ms: i64) -> Result<String, &'static str> {
+        self.open_for_agent(opening, now_ms, ContactIdentity::default())
+    }
+
+    /// A user contact's session can be reused. Inherit an older, unbound
+    /// thread only when the Host can still identify its original contact.
+    pub fn open_for_agent(
+        &mut self,
+        opening: &Opening,
+        now_ms: i64,
+        contact: ContactIdentity<'_>,
+    ) -> Result<String, &'static str> {
         if opening.owner.is_empty() {
             return Err(NO_OWNER);
         }
         let of_these = |thread: &Thread| {
             thread.owner_principal == opening.owner && thread.contact == opening.contact
+        };
+        let same_contact = |thread: &Thread| {
+            let matches_id = if thread.contact_agent_id.is_empty() {
+                !contact.session_reused
+            } else {
+                thread.contact_agent_id == contact.agent_id
+            };
+            of_these(thread) && matches_id
         };
         let named = opening.thread_id.filter(|thread_id| !thread_id.is_empty());
         let found = match named {
@@ -324,7 +454,7 @@ impl Memory {
                     thread.thread_id == thread_id && thread.owner_principal == opening.owner
                 };
                 let thread = self.threads.iter().find(own).ok_or(NO_THREAD)?;
-                if thread.contact != opening.contact {
+                if !same_contact(thread) {
                     return Err(OTHER_CONTACT);
                 }
                 (!opening.fresh).then(|| thread_id.to_string())
@@ -335,10 +465,16 @@ impl Memory {
                     .threads
                     .iter()
                     .enumerate()
-                    .filter(|(_, thread)| of_these(thread));
+                    .filter(|(_, thread)| same_contact(thread));
                 let last = theirs.max_by_key(|(at, thread)| {
                     (!thread.active_connection.is_empty(), thread.updated_at, *at)
                 });
+                // A cached session on its own cannot move this phone's talk
+                // to a replacement. A new selection or a fresh call can start
+                // an empty thread without inheriting the old conversation.
+                if last.is_none() && !contact.selected && self.threads.iter().any(of_these) {
+                    return Err(OTHER_CONTACT);
+                }
                 last.map(|(_, thread)| thread.thread_id.clone())
             }
         };
@@ -355,7 +491,10 @@ impl Memory {
                     thread_id: opening.new_id.to_string(),
                     owner_principal: opening.owner.to_string(),
                     contact: opening.contact.to_string(),
+                    contact_agent_id: String::new(),
                     active_connection: String::new(),
+                    filtered_from: BTreeMap::new(),
+                    setup_filter: None,
                     revision: 0,
                     state: json!({}),
                     created_at: now_ms,
@@ -366,7 +505,10 @@ impl Memory {
         };
         let chosen = |thread: &&mut Thread| thread.thread_id == thread_id;
         if let Some(thread) = self.threads.iter_mut().find(chosen) {
+            thread.contact_agent_id = contact.agent_id.to_string();
             thread.active_connection = opening.connection.to_string();
+            thread.setup_filter = None;
+            thread.filtered_from.remove(opening.connection);
             thread.updated_at = now_ms;
         }
         self.changed.insert((THREADS, thread_id.clone()));
@@ -390,6 +532,15 @@ impl Memory {
     /// thread a later call has.
     pub fn has(&self, opened: Opened) -> bool {
         self.owned(opened, true).is_ok()
+    }
+
+    fn active_mut(&mut self, opened: Opened) -> Result<&mut Thread, &'static str> {
+        let has = |thread: &&mut Thread| {
+            thread.thread_id == opened.thread_id
+                && thread.owner_principal == opened.owner
+                && thread.active_connection == opened.connection
+        };
+        self.threads.iter_mut().find(has).ok_or(STALE)
     }
 
     /// What was kept of the talk of a thread, with the number it had.
@@ -417,12 +568,8 @@ impl Memory {
         if python::canonical(state).len() > most {
             return Err(TOO_MUCH);
         }
-        let has = |thread: &&mut Thread| {
-            thread.thread_id == opened.thread_id
-                && thread.owner_principal == opened.owner
-                && thread.active_connection == opened.connection
-        };
-        let thread = self.threads.iter_mut().find(has).ok_or(STALE)?;
+        let thread = self.active_mut(opened)?;
+        thread.keep_transcript_filters(state);
         thread.state = state.clone();
         thread.revision = state["revision"].as_i64().unwrap_or(0);
         thread.updated_at = now_ms;
@@ -458,6 +605,7 @@ impl Memory {
                     tool: tool.to_string(),
                     arguments_json: arguments_json.clone(),
                     result_json: None,
+                    transcript_agent_id: None,
                     completed: false,
                     created_at: now_ms,
                     updated_at: now_ms,
@@ -472,34 +620,6 @@ impl Memory {
             return Err(CONFLICT);
         }
         Ok(row)
-    }
-
-    /// The tool of an action answered: the action is ended with its first answer, and the
-    /// work that answer names is the thread's. `owner_of`: whose a delegation is, by its id.
-    pub fn finish(
-        &mut self,
-        opened: Opened,
-        (revision, index): (i64, usize),
-        result: &Value,
-        owner_of: &dyn Fn(&str) -> Option<String>,
-        now_ms: i64,
-    ) -> Result<(), &'static str> {
-        self.owned(opened, true)?;
-        let at = |row: &&mut Begun| {
-            row.thread_id == opened.thread_id
-                && row.revision == revision
-                && row.action_index == index
-        };
-        if let Some(row) = self.begun.iter_mut().find(at).filter(|row| !row.completed) {
-            row.completed = true;
-            row.result_json = Some(python::canonical(result));
-            row.updated_at = now_ms;
-            self.changed.insert((BEGUN, row.name()));
-        }
-        match result["operation_id"].as_str().filter(|id| !id.is_empty()) {
-            Some(operation_id) => self.link(opened, operation_id, owner_of, now_ms),
-            None => Ok(()),
-        }
     }
 
     /// Work is the thread's: where it is its owner's.
@@ -578,13 +698,42 @@ impl Memory {
             let found = book.iter().find(|row| row.delegation_id == operation_id);
             found.map(|row| row.owner_principal.clone())
         };
-        let begun: Vec<Begun> = self
+        let finish = |memory: &mut Self, row: &Begun, work: &Delegation| {
+            let place = (row.revision, row.action_index);
+            let result =
+                json!({ "status": work.status.word(), "operation_id": work.delegation_id });
+            memory.finish(opened, place, &result, &owner_of, now_ms)
+        };
+        let mut begun: Vec<Begun> = self
             .admissions(opened, None)?
             .into_iter()
             .cloned()
             .collect();
+        // Resolve the one outstanding action before unrelated history can
+        // fail to link. A previous write may have kept the receipt itself
+        // but stopped before saving the updated checkpoint.
+        let pending = self
+            .owned(opened, false)?
+            .state
+            .get("pending_operation")
+            .and_then(|value| serde_json::from_value::<PendingOperation>(value.clone()).ok());
+        if let Some(action) = pending {
+            let mut state = self.load(opened)?;
+            if let Some(fields) = state.as_object_mut() {
+                fields.shift_remove("pending_operation");
+            }
+            if let Some(at) = begun.iter().position(|row| row.call_id == action.call_id) {
+                let row = begun.remove(at);
+                if let Some(work) = row.handed(opened.owner, book)
+                    && action.request_hash == digest(&work.request_text)
+                {
+                    finish(self, &row, work)?;
+                    PendingOperation::recovered(&mut state, work, row.tool == "cancel_agent", book);
+                }
+            }
+            self.save(opened, &state, now_ms)?;
+        }
         for row in begun {
-            let place = (row.revision, row.action_index);
             if row.completed {
                 let result = row.result_json.as_deref().unwrap_or("null");
                 let result: Value = serde_json::from_str(result).unwrap_or(Value::Null);
@@ -595,20 +744,8 @@ impl Memory {
                 }
                 continue;
             }
-            let arguments: Value = serde_json::from_str(&row.arguments_json).unwrap_or(Value::Null);
-            let operation_id = match row.tool.as_str() {
-                "delegate_to_agent" | "investigate_with_oracle" => {
-                    operation_id(opened.owner, &row.call_id, false)
-                }
-                "cancel_agent" if python::truthy(&arguments["request"]) => {
-                    operation_id(opened.owner, &row.call_id, true)
-                }
-                _ => continue,
-            };
-            let handed = book.iter().find(|work| work.delegation_id == operation_id);
-            if let Some(work) = handed.filter(|work| work.owner_principal == opened.owner) {
-                let result = json!({ "status": work.status.word(), "operation_id": operation_id });
-                self.finish(opened, place, &result, &owner_of, now_ms)?;
+            if let Some(work) = row.handed(opened.owner, book) {
+                finish(self, &row, work)?;
             }
         }
         Ok(())
@@ -623,6 +760,33 @@ impl Memory {
         (reference_ts, stale): (i64, bool),
         now_ms: i64,
     ) -> Result<bool, &'static str> {
+        self.claim_by(opened, (kind, id), (reference_ts, stale), now_ms, "")
+    }
+
+    /// Record the source agent, never another copy of the quoted words.
+    pub fn claim_attention(
+        &mut self,
+        opened: Opened,
+        claim: &Claim,
+        now_ms: i64,
+    ) -> Result<bool, &'static str> {
+        self.claim_by(
+            opened,
+            (claim.kind, &claim.id),
+            (claim.reference_ts, false),
+            now_ms,
+            &claim.agent_id,
+        )
+    }
+
+    fn claim_by(
+        &mut self,
+        opened: Opened,
+        (kind, id): (&str, &str),
+        (reference_ts, stale): (i64, bool),
+        now_ms: i64,
+        agent_id: &str,
+    ) -> Result<bool, &'static str> {
         let (kind, id) = told_as(kind, id)?;
         self.owned(opened, true)?;
         let there = |row: &Told| {
@@ -636,6 +800,7 @@ impl Memory {
             owner_principal: opened.owner.to_string(),
             source_kind: kind.to_string(),
             source_id: id.to_string(),
+            agent_id: agent_id.to_owned(),
             reference_ts,
             stale,
             sent_at: now_ms,
@@ -679,7 +844,7 @@ impl Memory {
     }
 }
 
-
 mod history;
-pub use history::{Excerpt, age_phrase, history, iso_time, result_payload, zone_named};
+mod transcripts;
 use history::told_as;
+pub use history::{Excerpt, age_phrase, history, iso_time, result_payload, zone_named};
