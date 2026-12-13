@@ -213,7 +213,10 @@ transcript once new audio has arrived.
 
 The managed gateway also fences queued text, audio and explicit end markers
 on a handoff. It ends an open audio stream at the cut and clears the
-resampler history.
+resampler history. When the call stays open, an interrupted or held
+function can still occupy a pending slot on the gateway. After checking
+for cancellations the Host answers those IDs with an empty result. A
+retired ID cannot authorize another request or credit a result as read.
 The Host rechecks the contact's cloud speech setting and the managed lease
 when releasing a result, including after a blocked phone cue.
 

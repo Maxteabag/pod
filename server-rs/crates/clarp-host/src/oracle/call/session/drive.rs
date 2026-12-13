@@ -227,6 +227,27 @@ pub(super) async fn drive(
         if !session.keeps().await {
             break Ending::Left;
         }
+        // Retiring a managed request withdraws its authority, but the
+        // gateway still expects one empty response for each uncancelled
+        // ID. Check its incoming cancellation queue before each write,
+        // including when held with no active routing.
+        if voice.managed()
+            && let Some(id) = voice
+                .machine()
+                .and_then(|g| g.next_abandoned().map(str::to_owned))
+        {
+            if !voice.allowed(app, &call.asked.contact) {
+                return Err(Disconnected::Provider);
+            }
+            PendingInput::retire(&mut batch, &mut voice.socket)?;
+            if !batch.as_ref().is_some_and(PendingInput::has_voice) {
+                readout::readout_caller(line, &mut stopped)?;
+                let deadline = transfer_deadline(voice, batch.as_ref());
+                let hook = Hook::DelegationFinished(id);
+                connected_by(line, &mut stopped, deadline, voice.hook(hook)).await?;
+                continue;
+            }
+        }
         // One routing at a time: the next thing the voice wanted is taken up when the one
         // before is over.
         if deferred.is_none()

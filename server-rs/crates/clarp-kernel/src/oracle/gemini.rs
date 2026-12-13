@@ -6,6 +6,12 @@ use crate::python::truthy;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod managed;
+pub use managed::ManagedFunctions;
+
+#[cfg(test)]
+mod tests;
+
 /// Internal marker queued after the final PCM from this packet. Some sessions
 /// send only turnComplete. An interrupted turn must flush instead of draining.
 pub fn playback_boundary(message: &Value) -> Option<Effect> {
@@ -77,6 +83,9 @@ pub struct Gemini {
     deadline: Option<f64>,
     reconnects: usize,
     calls: BTreeMap<String, Request>,
+    // The gateway reserves a slot until it sees a reply or cancellation.
+    // After a cut it is owed just the ID, never the words.
+    managed_replies: Option<BTreeSet<String>>,
     // Includes cancellations from a replacement handshake, which produces
     // no delegation event of its own.
     cancelled_ids: Vec<String>,
@@ -111,6 +120,7 @@ impl Gemini {
             deadline: None,
             reconnects: 0,
             calls: BTreeMap::new(),
+            managed_replies: None,
             cancelled_ids: Vec::new(),
             clarify_revision: None,
             personal_ids: BTreeSet::new(),
@@ -206,14 +216,33 @@ impl Gemini {
         self.muted |= self.speaking;
         self.clarify_revision = None;
     }
-    /// A handoff closes the input side only. Late finish hooks must not
-    /// fabricate a function result or replay collected context on rollback.
+    /// An interrupt or handoff retires the whole input, including collected
+    /// context. A managed socket stays open and still owes uncancelled IDs.
     pub fn retire_input(&mut self) {
         self.routing = None;
-        self.calls.clear();
+        if let Some(owed) = &mut self.managed_replies {
+            for (id, request) in std::mem::take(&mut self.calls) {
+                if request.state != RequestState::Cancelled {
+                    owed.insert(id);
+                }
+            }
+        } else {
+            self.calls.clear();
+        }
         self.cancelled_ids.clear();
         self.clarify_revision = None;
     }
+
+    /// Some functions never entered routing. Peek one ID at a time so the
+    /// Host can drain ready cancellations before each finish hook. Only a
+    /// finish or a provider cancellation consumes the obligation.
+    pub fn next_abandoned(&self) -> Option<&str> {
+        if self.closed {
+            return None;
+        }
+        self.managed_replies.as_ref()?.first().map(String::as_str)
+    }
+
     /// A cancellation can race a router answer. The caller must check this
     /// again before acting. A receipt for work already launched still stands.
     pub fn request_current(&self, id: &str) -> bool {
@@ -294,13 +323,23 @@ impl Gemini {
         if self.routing.as_deref() == Some(id) {
             self.routing = None;
         }
+        if self
+            .managed_replies
+            .as_mut()
+            .is_some_and(|owed| owed.remove(id))
+        {
+            // Bypass the normal fallback message. An empty result conveys
+            // no admission and gives a discarded readout no delivery credit.
+            return vec![delegation_response(id, "")];
+        }
         let Some(mut request) = self.calls.remove(id) else {
             return vec![];
         };
-        // A personal function owns even the short appends collected before
-        // its first staged read. Revocation cannot turn them into standalone
-        // speech or prefix a neutral response. Keep the gateway fallback.
-        if request.state != RequestState::Live && self.personal_ids.contains(id) {
+        // A withdrawn function cannot turn its appends into standalone
+        // speech or prefix a neutral response. Keep call-wide instructions.
+        if request.state != RequestState::Live
+            && (self.managed_replies.is_some() || self.personal_ids.contains(id))
+        {
             request.parts.retain(|part| part.instruction);
             request.speak = false;
         }
@@ -330,11 +369,7 @@ impl Gemini {
         } else {
             &result
         };
-        vec![response(
-            id,
-            &json!(DELEGATE),
-            json!({"result":result,"scheduling":"WHEN_IDLE"}),
-        )]
+        vec![delegation_response(id, result)]
     }
     pub fn usage(&self, now: f64) -> Value {
         json!({"seconds":round(now-self.opened,1),"tokens":self.tokens,"voice_estimate_usd":round(self.estimate,6),"reconnects":self.reconnects})
@@ -384,6 +419,9 @@ impl Gemini {
     }
 
     fn cancel(&mut self, id: &str) {
+        if let Some(owed) = &mut self.managed_replies {
+            owed.remove(id);
+        }
         if let Some(call) = self.calls.get_mut(id)
             && call.state != RequestState::Cancelled
         {
@@ -500,6 +538,9 @@ impl Gemini {
         let mut effects = vec![];
         if message["setupComplete"].is_object() && !self.began {
             self.began = true;
+            if message["podOracleReady"] == 1 {
+                self.managed_replies = Some(BTreeSet::new());
+            }
             effects.push(Effect::Event(json!({"type":"session.started","session":{"model":self.model,"voice":self.voice,"provider":"gemini"}})));
         }
         let update = &message["sessionResumptionUpdate"];
@@ -578,6 +619,13 @@ impl Gemini {
                 effects.push(Effect::Event(json!({"type":"session.delegation.created","delegation":{"id":id,"request":said(&call["args"]["request"])}})));
             }
         }
+        if let Some(owed) = &mut self.managed_replies {
+            for id in managed::abandoned(message) {
+                if !self.calls.contains_key(id) {
+                    owed.insert(id.to_owned());
+                }
+            }
+        }
         for id in list(&message["toolCallCancellation"]["ids"])
             .iter()
             .filter_map(Value::as_str)
@@ -652,6 +700,13 @@ impl Gemini {
         self.muted = false;
         json!({"type":"oracle_v2.provider_observation","source":{"type":"gemini.resumed","reason":reason,"reconnects":self.reconnects}})
     }
+}
+fn delegation_response(id: &str, result: &str) -> Effect {
+    response(
+        id,
+        &json!(DELEGATE),
+        json!({"result":result,"scheduling":"WHEN_IDLE"}),
+    )
 }
 fn response(id: &str, name: &Value, value: Value) -> Effect {
     Effect::Send(
