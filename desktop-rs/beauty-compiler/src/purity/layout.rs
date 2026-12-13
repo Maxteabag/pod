@@ -101,7 +101,9 @@ fn sidebar_padding(row: &Node, pad: &str) -> bool {
     if pad == "root.action-inset" {
         return elements(row).last().is_some_and(|root| {
             binding(&root, "action-inset").as_deref()
-                == Some("Look.keyboard-focus?Grid.u2+Math.max(Look.border-width,Look.focus-border-width)+Space.tight:Space.normal")
+                == Some("Look.keyboard-focus?Grid.u2+root.frame-air:Design.header-air")
+                && binding(&root, "frame-air").as_deref()
+                    == Some("Math.max(Look.border-width,Look.focus-border-width)+Space.small")
         });
     }
     length(pad).is_some_and(|v| v >= 6.)
@@ -233,26 +235,12 @@ fn reserves_ring(row: &Node, avatar: &Node) -> bool {
             && top.ends_with(",root.avatar-size+2*AvatarArt.ring-clearance)")
             && height.is_some_and(|s| s.contains("root.top-height") && !s.contains("density-pad"));
     }
-    // Compact rows may drop the outset only when neither a Story nor an
-    // attention ring can be painted. Density must stay inside the maximum.
-    let Some(room) = get("ring-room") else {
-        return false;
-    };
-    let active = room
-        .strip_prefix(
-            "root.compact&&!root.has-story&&!root.attention?Math.max(Space.tight,root.edge-room):",
-        )
-        .unwrap_or(&room);
-    let clear = matches!(
-        active,
-        "Math.max(Space.small,AvatarArt.ring-clearance+root.inset-y)"
-            | "Math.max(Space.small,root.inset-y+AvatarArt.ring-clearance)"
-            | "root.inset-y+AvatarArt.ring-clearance"
-            | "AvatarArt.ring-clearance+root.inset-y"
-    ) || (active == "Math.max(Space.small,AvatarArt.ring-outset+root.edge-room)"
-        && get("edge-room").as_deref() == Some("root.inset-y+Design.stroke+Space.pin"));
-    clear
-        && binding(avatar, "ringed").as_deref() == Some("root.has-story||root.attention")
+    // Keep a stable row when the first Story arrives, even for a compact
+    // sidebar that currently has neither a Story nor an attention marker.
+    matches!(
+        get("ring-room").as_deref(),
+        Some("root.inset-y+AvatarArt.ring-clearance" | "AvatarArt.ring-clearance+root.inset-y")
+    ) && binding(avatar, "ringed").as_deref() == Some("root.has-story||root.attention")
         && get("row-pad").is_some_and(|p| has_bound(&p, "Math.max(", "root.ring-room"))
         && has_bound(&top, "Math.max(", "root.avatar-size+2*root.row-pad")
         && height.is_some_and(|s| {
@@ -446,9 +434,11 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
         && get("color").is_some_and(|s| {
             let activity = get("text").as_deref() == Some("root.chat.activity")
                 && s == "root.chat.busy?Palette.muted:Palette.warning";
-            (s.contains("root.chat.busy?")
-                && !s.contains("root.chat.busy?Palette.accent:")
-                && !activity)
+            (get("text").as_deref() == Some("root.chat.name")
+                && s != "root.chat.busy&&!root.cursor?Palette.accent:Palette.chrome-text")
+                || (s.contains("root.chat.busy?")
+                    && !s.contains("root.chat.busy?Palette.accent:")
+                    && !activity)
                 || (s.contains("self.glow") && !s.starts_with("Palette.accent.mix("))
         })
     {
@@ -463,7 +453,12 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     }
     if get("ring-color").is_some_and(|s| {
         (s.contains("story-unseen") || s.contains(".unseen"))
-            && !s.contains("unseen?Palette.accent:")
+            && !matches!(
+                s.as_str(),
+                "root.chat.story-unseen||root.attention?Palette.accent:Palette.border"
+                    | "root.story-unseen?Palette.accent:Palette.border"
+                    | "bubble.unseen?Palette.accent:Palette.border"
+            )
     }) {
         report("E: unseen Story rings use the primary accent");
     }

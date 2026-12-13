@@ -177,7 +177,9 @@ fn sidebar(w: &AppWindow, path: &str) {
     let stroke = w.global::<Design>().get_stroke();
     let header = w.global::<Look>().get_header_height();
     let chat = bounds(w, &format!("chat:{}", app_now().active_id()));
-    for id in ["sidebar-new-chat", "sidebar-filter-toggle"] {
+    let compact = w.get_explorer_compact();
+    let filter = compact.then_some("sidebar-filter-toggle");
+    for id in std::iter::once("sidebar-new-chat").chain(filter) {
         let r = bounds(w, id);
         let gaps = [
             r.1,
@@ -187,6 +189,18 @@ fn sidebar(w: &AppWindow, path: &str) {
         check(
             inside(r, panel) && gaps.iter().all(|&g| g >= 6. - 0.01),
             &format!("A {id} divider clearance {gaps:?} at {r:?}"),
+        );
+    }
+    if !compact {
+        let search = bounds(w, "sidebar-search-box");
+        let gaps = [
+            search.0 - panel.0,
+            search.1 - header,
+            panel.0 + panel.2 - stroke - search.0 - search.2,
+        ];
+        check(
+            inside(search, panel) && gaps.iter().all(|&g| g >= 6. - 0.01),
+            &format!("A search box clears the dividers {gaps:?} at {search:?}"),
         );
     }
     let image = image::open(path).expect("workspace screenshot").to_rgb8();
@@ -229,8 +243,8 @@ fn sidebar(w: &AppWindow, path: &str) {
             painted.iter().all(|&ok| ok),
             &format!("C/E {name} accent on four Story sides {painted:?} at {row:?}"),
         );
-        // Exclude selection marks, badges and the ring itself. Only the
-        // working name or its own visible pip can supply primary ink.
+        // Test the working name and its pip independently, excluding the
+        // adjacent selection markers, badges and Story ring.
         let label = bounds(w, &format!("sidebar-name:{session}"));
         let pip = bounds(w, &format!("sidebar-busy:{session}"));
         let letters = samples(&image, label, s, color);
@@ -240,7 +254,9 @@ fn sidebar(w: &AppWindow, path: &str) {
                 && inside(pip, row)
                 && label.0 >= x + size + 6.
                 && pip.0 >= label.0 + label.2
-                && (letters >= 3 || (dots >= 3 && accent(pip.0 + pip.2 / 2., center(pip)))),
+                && letters >= 3
+                && dots >= 3
+                && accent(pip.0 + pip.2 / 2., center(pip)),
             &format!(
                 "E {name} primary ink samples, name {letters} at {label:?}, pip {dots} at {pip:?}"
             ),
@@ -317,6 +333,7 @@ fn scene(out: &str, theme: &'static str, compact: bool, stages: &mut Vec<Stage>)
             for (key, value) in [
                 ("navrail", "on"),
                 ("interactionmode", "standard"),
+                ("minimalui", "off"),
                 ("explorerwidth", "420"),
                 ("compactexplorer", if compact { "on" } else { "off" }),
                 ("density", "compact"),
