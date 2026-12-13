@@ -143,11 +143,15 @@ export component ListSwitch inherits SelectableRow {
     height: Design.row-height;
     down: touch.pressed;
     hovered: touch.has-hover;
+    border-radius: Design.ruled ? 0px : Look.r-control;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     HorizontalLayout {
         min-width: 0px;
-        padding-left: Space.medium;
-        padding-right: Space.medium;
+        padding-left: Design.ruled && !Look.keyboard-focus ? Space.inset : Space.room;
+        padding-right: Design.ruled && !Look.keyboard-focus ? Space.inset : Space.room;
         spacing: Space.room;
         Text { font-size: ChromeText.body; text: root.glyph; color: Palette.muted; vertical-alignment: center; }
         Text { font-size: ChromeText.body; text: root.label; color: Palette.chrome-text; vertical-alignment: center; min-width: 0px; horizontal-stretch: 1; overflow: elide; }
@@ -162,6 +166,80 @@ export component ListSwitch inherits SelectableRow {
     }
 }
 
+// Only this backing changes shape. The row's clip, hit target and keyboard
+// reveal bounds cover its full allocation, including the space between tiles.
+component ChatSelection inherits SelectableRow {
+    in property <bool> elevated;
+    in property <length> corner-limit;
+    property <bool> active: root.chosen || root.current;
+    property <bool> spot: Design.borderless && Design.ruled && !Look.keyboard-focus && !root.current;
+    property <color> glint: Palette.light ? Palette.sunken : Palette.chrome-text;
+    border-radius: Look.keyboard-focus || Design.ruled ? 0px
+        : Math.min(root.corner-limit, Design.slot ? Design.inner : Design.radius);
+    border-width: Design.borderless || Design.ruled ? 0px
+        : Design.slot || root.active ? Design.stroke : 0px;
+    border-color: root.current ? Palette.focus
+        : Design.slot ? Palette.border.with-alpha(root.chosen ? 0.85 : 0.45)
+        : Design.glass && !Palette.light ? Palette.chrome-text.with-alpha(0.18)
+        : Palette.border.with-alpha(0.52);
+    background: root.down ? (Design.slot ? Palette.sunken : Palette.control)
+        : root.current ? Focus.cursor
+        : Design.slot ? (root.chosen ? Palette.bubble : root.hovered ? Palette.control : Palette.raised).with-alpha(Design.surface-opacity)
+        : root.chosen && !root.spot ? (Design.ruled ? Palette.raised : Palette.control).with-alpha(Design.surface-opacity)
+        : root.hovered ? Palette.hover : Palette.sunken.with-alpha(0);
+    // Leave the shadow inside the clip. Only the selected backing casts it.
+    drop-shadow-blur: root.elevated && root.active ? Grid.optical3 : 0px;
+    drop-shadow-offset-y: root.elevated && root.active ? Grid.pixel : 0px;
+    drop-shadow-color: root.elevated && root.active
+        ? Palette.shadow.with-alpha(Palette.light ? 0.18 : 0.36) : transparent;
+    if Design.ruled && !Design.borderless: Rectangle {
+        y: parent.height - Design.stroke;
+        height: Design.stroke;
+        background: Palette.rule;
+    }
+    // A recessed slot catches light at the bottom. Keep both bevels
+    // outside the portrait and text, even when the button is pressed.
+    if Design.slot && !Design.borderless: Rectangle {
+        x: root.border-radius;
+        y: 0px;
+        width: parent.width - 2 * self.x;
+        height: Design.stroke;
+        background: Palette.shadow.with-alpha(root.active || root.down ? 0.94 : 0.68);
+    }
+    if Design.slot && !Design.borderless: Rectangle {
+        x: root.border-radius;
+        width: parent.width - 2 * self.x;
+        y: parent.height - self.height;
+        height: Grid.pixel;
+        background: root.glint.with-alpha(Palette.light ? 0.70 : 0.26);
+    }
+    // A tapered specular edge follows the glass, clear of both corners.
+    if root.elevated && Design.glass && !Design.borderless: Rectangle {
+        x: root.border-radius;
+        width: parent.width - 2 * self.x;
+        y: 0px;
+        height: Grid.pixel;
+        background: @linear-gradient(90deg, root.glint.with-alpha(0) 0%,
+            root.glint.with-alpha(0.70) 42%, root.glint.with-alpha(0) 100%);
+        opacity: root.active ? 1 : 0;
+        animate opacity { duration: root.quiet ? 0ms : Design.feedback; easing: ease-out; }
+    }
+    // A single point marks a borderless ruled selection. The keyboard
+    // cursor is a longer stroke, distinct from the open conversation.
+    Rectangle {
+        x: root.spot ? Space.pin : 0px;
+        width: root.spot ? Grid.u3 : Grid.optical3;
+        height: root.spot ? self.width : root.current ? parent.height - Space.medium
+            : Math.min(Grid.u12, parent.height - Space.large);
+        y: (parent.height - self.height) / 2;
+        border-radius: root.spot ? self.height / 2 : Design.fine;
+        background: root.current ? Palette.focus : Palette.accent;
+        opacity: root.active && (Design.ruled || Design.slot || Design.borderless || Look.keyboard-focus) ? 1 : 0;
+        animate opacity { duration: root.quiet ? 0ms : Design.feedback; easing: ease-out; }
+        animate height { duration: root.quiet ? 0ms : Design.duration; easing: ease-out; }
+    }
+}
+
 // Only the light around the pip breathes. The centre keeps the full
 // contrast of the workspace accent, including with reduced motion.
 component WorkingPip inherits Rectangle {
@@ -171,7 +249,7 @@ component WorkingPip inherits Rectangle {
     height: self.width;
     accessible-role: image;
     // i18n: chat list, the indicator beside an agent currently doing work
-    accessible-label: @tr("Agent is working");
+    accessible-label: @tr("Working");
     if root.halo: Rectangle {
         x: -Space.pin;
         y: -Space.pin;
@@ -189,12 +267,13 @@ component WorkingPip inherits Rectangle {
     }
 }
 
-export component Row inherits SelectableRow {
+export component Row inherits Rectangle {
     in property <ChatRow> chat;
     // The keyboard cursor is on this row.
     in property <bool> cursor;
     // Compact explorer: the avatar and the name only.
     in property <bool> compact;
+    in property <bool> elevated;
     in property <bool> reduced-motion;
     // Shown and scrolled into view: its process spinner may turn.
     in property <bool> on-screen: true;
@@ -217,19 +296,25 @@ export component Row inherits SelectableRow {
     property <bool> has-story: root.chat.story-unseen || root.chat.story-seen;
     property <bool> attention: Look.show-attention-numbers && root.chat.queue > 0;
     property <length> avatar-size: root.compact ? AvatarArt.compact : AvatarArt.row;
+    property <length> inset-y: Design.ruled || Look.keyboard-focus ? 0px
+        : root.elevated ? Space.tight : Design.slot ? Space.pin : Grid.pixel;
     // Apply density before enforcing clearance. A compact row without an
     // outline keeps its short cadence, including the work counters.
+    property <length> edge-room: root.inset-y + Design.stroke + Space.pin;
     property <length> ring-room: root.compact && !root.has-story && !root.attention
-        ? Space.tight : Math.max(Space.small, AvatarArt.halo + Space.pin + Design.stroke);
+        ? Math.max(Space.tight, root.edge-room) : Math.max(Space.small, AvatarArt.halo + root.edge-room);
     property <length> row-pad: Math.max(root.ring-room, (root.compact ? Design.gap / 2 : Design.gap) + Look.density-pad);
     property <length> top-height: Math.max(root.avatar-size + 2 * root.row-pad,
         (root.compact ? Design.row-height : Grid.u21 + 2 * Design.gap) + 2 * Look.density-pad);
     // Nested helpers can go arbitrarily deep. Stop indenting before the
     // portrait can displace the name or the archive restore action.
-    property <length> side-pad: root.width < Grid.u90 ? Space.normal : Space.room;
+    property <length> column-gap: root.width < Grid.u90 ? Space.normal : Space.room;
+    property <length> side-pad: Look.keyboard-focus ? Space.medium
+        : Design.ruled ? (root.width < Grid.u90 ? Space.gutter : Space.inset)
+        : root.column-gap + (root.elevated ? Space.tight : 0px);
     property <length> indent: Math.min(root.chat.depth * Space.inset,
-        Math.max(0px, root.width - root.avatar-size - 3 * root.side-pad - Grid.u32
-            - (root.chat.archived ? Grid.u15 + root.side-pad : 0px)));
+        Math.max(0px, root.width - root.avatar-size - 2 * root.side-pad - root.column-gap - Grid.u32
+            - (root.chat.archived ? Grid.u15 + root.column-gap : 0px)));
     // Keep the full name readable at narrow widths. Preserve the timestamp
     // on its own line for both active and idle chats.
     property <bool> separate-stamp: !root.compact && root.width < Grid.u150
@@ -240,27 +325,25 @@ export component Row inherits SelectableRow {
     clip: true;
     height: Math.max(root.top-height, text-col.preferred-height);
     opacity: root.chat.archived && !root.chat.busy ? 0.65 : 1;
-    current: root.cursor;
-    chosen: root.chat.selected;
-    hovered: touch.has-hover;
-    down: touch.pressed;
-    quiet: root.reduced-motion || ChatLook.reduced-motion;
-    // Silky left accent indicator for keyboard cursor / active chat (kept in
-    // the tree so cursor movement never rebuilds row items).
-    Rectangle {
-        x: Grid.u1;
-        width: Grid.optical3;
-        height: root.cursor ? Math.max(Grid.u9, root.height - Grid.u8) : root.chat.selected ? Math.max(Grid.u7, root.height - Grid.u12) : Grid.u4;
-        y: (root.height - self.height) / 2;
-        border-radius: Design.fine;
-        background: root.cursor ? Palette.accent : Palette.accent.with-alpha(0.65);
-        opacity: (root.cursor || root.chat.selected) ? 1 : 0;
-        animate opacity { duration: root.reduced-motion ? 0ms : Design.feedback; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        animate height { duration: root.reduced-motion ? 0ms : Design.duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        animate y { duration: root.reduced-motion ? 0ms : Design.duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        animate background { duration: root.reduced-motion ? 0ms : Design.feedback; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    property <bool> quiet: root.reduced-motion || ChatLook.reduced-motion;
+    ChatSelection {
+        x: root.elevated ? Space.tight : 0px;
+        y: root.inset-y;
+        width: Math.max(0px, parent.width - 2 * self.x);
+        height: parent.height - 2 * self.y;
+        // Offset the portrait's curvature by the guaranteed clearance.
+        // Even a square Story in a large-radius theme clears the corners.
+        corner-limit: root.avatar-size / 2 * AvatarArt.corner-ratio + Design.stroke + Space.pin;
+        elevated: root.elevated;
+        current: root.cursor;
+        chosen: root.chat.selected;
+        hovered: touch.has-hover;
+        down: touch.pressed;
+        quiet: root.quiet;
     }
     accessible-role: list-item;
+    accessible-id: "sidebar-row:" + root.chat.session;
+    accessible-action-default => { if (!root.chat.archived) { root.clicked(); } }
     // "Rachel on workstation" when the row names its Host (as on iOS).
     accessible-label: root.chat.host != ""
         // i18n: chat list, accessibility label of a chat row that shows which Host the agent runs on; {0} is the agent's name, {1} the Host machine's name (e.g. "Rachel on workstation")
@@ -280,7 +363,7 @@ export component Row inherits SelectableRow {
         height: root.height;
         padding-left: root.side-pad + root.indent;
         padding-right: root.side-pad;
-        spacing: root.side-pad;
+        spacing: root.column-gap;
         // Stories own the outline when both states apply. The number still
         // gives the chat's place in the attention queue.
         AgentAvatar {
@@ -431,6 +514,7 @@ export component Row inherits SelectableRow {
                     y: (parent.height - self.height) / 2;
                     pulsing: root.on-screen && !root.quiet && ChatLook.window-shown;
                     accessible-id: "sidebar-busy:" + root.chat.session;
+                    accessible-description: root.chat.name;
                 }
             }
             if !root.compact: HorizontalLayout {

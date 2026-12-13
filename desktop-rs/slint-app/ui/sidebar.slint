@@ -173,8 +173,12 @@ export component Sidebar inherits Surface {
     property <length> action-inset: Look.keyboard-focus
         ? Grid.u2 + Math.max(Look.border-width, Look.focus-border-width) + Space.tight : Space.normal;
     property <length> search-height: Math.max(Grid.u17, Look.header-target);
+    property <bool> elevated-rows: !Look.keyboard-focus && !Design.slot && !Design.ruled
+        && (Design.glass || (Design.lifted && !root.compact));
+    // Ruled rows meet the edge. Floating rows reserve part of the common
+    // gutter inside the list for their shadow.
     property <length> list-inset: Design.ruled && !Look.keyboard-focus ? 0px
-        : root.width < Grid.u90 ? Space.tight : Space.normal;
+        : root.elevated-rows ? Space.tight : root.width < Grid.u90 ? Space.small : Space.normal;
     // Four filter targets still fit across the narrowest compact sidebar.
     property <length> scope-pad: (root.width < Grid.u90 ? Space.small
         : Look.keyboard-focus ? Space.inset : Space.normal) - root.list-inset;
@@ -221,11 +225,13 @@ export component Sidebar inherits Surface {
                         width: Grid.u7;
                         height: Grid.u7;
                         x: new-title.visible ? Space.room : (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
+                        y: (parent.height - self.height) / 2 + new-title.y;
                         colorize: Palette.accent;
                     }
                     new-title := SectionHeader {
                         x: Space.room + Grid.u7 + Space.normal;
+                        y: Design.tactile && new-touch.pressed ? Grid.pixel : 0px;
+                        animate y { duration: Design.feedback; easing: ease-out; }
                         height: parent.height;
                         visible: parent.width >= self.x + self.preferred-width + Space.room;
                         // i18n: chat list, prominent button at the top of the sidebar that starts a new conversation
@@ -487,6 +493,7 @@ export component Sidebar inherits Surface {
                 chat: row;
                 cursor: list.has-focus && row.session == root.cursor;
                 compact: root.compact;
+                elevated: root.elevated-rows;
                 reduced-motion: ProfileBridge.reduced-motion;
                 seeking: root.revealing;
                 on-screen: root.visible && self.y + self.height + flick.content-y > 0px && self.y + flick.content-y < flick.visible-height;
