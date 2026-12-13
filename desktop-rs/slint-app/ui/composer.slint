@@ -123,6 +123,7 @@ export component Composer inherits FocusScope {
     callback queue-requested();
 
     out property <bool> editor-focused: editor.has-focus;
+    out property <bool> popup-active: model-menu.is-open || plus-menu.is-open || send-choices.is-open;
     // Where the editor is drawn (in the window) and how tall its text is:
     // the send animation lifts the text out of it.
     out property <length> editor-x: editor.absolute-position.x;

@@ -688,7 +688,7 @@ pub fn choices(app: &App, id: &str) -> Vec<(String, String, String, bool)> {
 // These controls already refresh through Preferences. A forced conversation
 // update would reproject every pane even when all clocks are hidden.
 fn finish_setting(app: &Rc<App>, window: &AppWindow, id: &str) {
-    if !matches!(id, "timestamps" | "timeformat") {
+    if !matches!(id, "timestamps" | "timeformat" | "windowopacity") {
         crate::pump_now(app);
         show(app, window);
     }
