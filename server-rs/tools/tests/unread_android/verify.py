@@ -179,6 +179,11 @@ def paired(stage, ui, host, relay, fcm, bridge):
 
         if stage == "cold":
             return cold_mark(ui, bridge, name, row, reply)
+        if stage == "badge":
+            def read(agent):
+                ui.inject(fcm.wait(token, desktop.mark(agent))[2])
+
+            return launcher_numbers(ui, name, secondary, reply, read)
         first = reply("alpha")
         second = reply("beta")
         ui.labels("two", LANG["en"])
@@ -277,6 +282,81 @@ def paired(stage, ui, host, relay, fcm, bridge):
         emit("android-tail", unread=0, read_through=17)
         require(was_hidden, "a muted row retained its badge")
         require(len(seen) == 1 and len(seen[0]["messages"]) == 2, "duplicate or missed system notification")
+
+
+def launcher_numbers(ui, primary, secondary, reply, read):
+    """Inspect each delivered child number, independently of the Chats tab."""
+    failed = []
+
+    def inspect(step, expected, primary_lines, secondary_lines):
+        # Posting and cancelling in the system notification service are
+        # asynchronous. Record the final mismatch and finish the other orders.
+        deadline = time.monotonic() + 12
+        while True:
+            first, other = ui.delivered(primary), ui.delivered(secondary)
+            rows = first + other
+            require(all("number" in row for row in rows), "debug receiver does not expose notification numbers")
+            numbers = [row["number"] for row in rows]
+            lines = [[line for row in group for line in row["messages"]] for group in (first, other)]
+            actions = all("Mark read" in row["actions"] and "Mark read" in row["wear"] for row in rows)
+            matches = numbers == expected and lines == [primary_lines, secondary_lines] and actions
+            if matches or time.monotonic() >= deadline:
+                break
+            time.sleep(0.25)
+        emit("android-number", step=step, expected=expected, numbers=numbers,
+             lines=[len(group) for group in lines], actions=actions, matched=matches)
+        if not matches:
+            failed.append(step)
+
+    first = reply("alpha")
+    hidden = reply("cedar", secondary)
+    ui.labels("two-before-delivery", ["Maple", "Cedar", "Chats, 2 unread"])
+    ui.save("two-before-delivery")
+    require(not ui.delivered(primary) and not ui.delivered(secondary), "unexpected early alert")
+    # The second phone alert can be delayed or suppressed. The single
+    # visible child must carry both chats, including after an update.
+    ui.inject(first)
+    lines = ["reply alpha"]
+    inspect("snapshot-before-alert", [2], lines, [])
+    second = reply("beta")
+    ui.labels("three-before-update", ["Chats, 2 unread", "2 unread replies"])
+    ui.inject(second)
+    ui.inject(second)
+    lines.append("reply beta")
+    inspect("same-chat-update", [2], lines, [])
+
+    # No foreground composition can help a silent clear renumber the
+    # already-delivered child while the other chat has no banner.
+    def home_visible():
+        state = ui.shell("dumpsys", "activity", "activities")
+        resumed = [line for line in state.splitlines() if "topResumedActivity=ActivityRecord" in line]
+        return resumed and all(APP not in line and "launcher" in line.lower() for line in resumed)
+
+    ui.shell("input", "keyevent", "KEYCODE_HOME")
+    wait("launcher resumed", home_visible)
+    read(secondary)
+    ui.inject(hidden)
+    inspect("background-read", [1], lines, [])
+    ui.shell("am", "start", "-W", "-n", MAIN)
+    ui.labels("one-after-read", ["Chats, 1 unread", "2 unread replies"])
+
+    # A second delivered child must take over its own share of the
+    # number. Updating either notice must keep the other one's actions.
+    next_alert = reply("willow", secondary)
+    ui.labels("two-again", ["Chats, 2 unread"])
+    inspect("second-unread", [2], lines, [])
+    ui.inject(next_alert)
+    inspect("two-alerts", [1, 1], lines, ["reply willow"])
+    read(primary)
+    ui.labels("one-left", ["Chats, 1 unread"], ["2 unread replies"])
+    inspect("other-chat-left", [1], [], ["reply willow"])
+    read(secondary)
+    ui.inject(second)
+    ui.inject(next_alert)
+    ui.labels("cleared", ["Maple", "Cedar"], ["unread"])
+    inspect("late-replays", [], [], [])
+    emit("android-numbers", checks=7, failed=failed)
+    require(not failed, "incorrect notification numbers or lines at " + ", ".join(failed))
 
 
 def exercise(stage, adb, shell, out):
