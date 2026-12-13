@@ -3,6 +3,12 @@
 
 use super::{checkpoints, mpv, platform};
 use std::cell::{Cell, RefCell};
+use std::sync::{Arc, Weak};
+
+mod mask;
+pub(super) use mask::{Probe, probe, remember};
+#[cfg(feature = "e2e")]
+pub(super) use mask::mask_bytes;
 
 pub fn prepare() {
     thread_local! { static STARTED: Cell<bool> = const { Cell::new(false) }; }
@@ -19,6 +25,11 @@ pub fn prepare() {
 }
 
 pub fn release_idle() {
+    POOL.with_borrow_mut(|slot| {
+        if let Some(pool) = slot {
+            pool.mask = None;
+        }
+    });
     mpv::release_idle(&platform::runtime::handle());
 }
 
@@ -29,6 +40,7 @@ struct Pool {
     agent: String,
     base: String,
     api: Option<clarp_net::ApiClient>,
+    mask: Option<mask::Slot>,
 }
 
 impl Drop for Pool {
@@ -45,11 +57,17 @@ thread_local! {
     static POOL: RefCell<Option<Pool>> = const { RefCell::new(None) };
 }
 
-pub(super) fn resident_clip(path: &str, limit: usize) -> Option<Vec<std::sync::Arc<Vec<u8>>>> {
+pub(super) struct Clip {
+    pub chunks: Vec<Arc<Vec<u8>>>,
+    pub source: Option<Weak<std::time::Instant>>,
+}
+
+pub(super) fn resident_clip(path: &str, limit: usize) -> Option<Clip> {
     POOL.with(|slot| {
         let borrowed = slot.borrow();
         let current = borrowed.as_ref()?;
-        mpv::resident_clip(current.api.as_ref()?, &current.base, path, limit)
+        let clip = mpv::resident_clip(current.api.as_ref()?, &current.base, path, limit)?;
+        Some(Clip { chunks: clip.chunks, source: clip.source })
     })
 }
 
@@ -85,6 +103,9 @@ pub(super) fn select(app: &crate::App, session: &str) -> Option<(url::Url, Strin
             && previous.base == endpoint.0.as_str()
             && previous.scope == scope
         {
+            if previous.session != session || previous.agent != *agent {
+                previous.mask = None;
+            }
             previous.session = session.to_owned();
             previous.agent.clone_from(agent);
         } else {
@@ -95,6 +116,7 @@ pub(super) fn select(app: &crate::App, session: &str) -> Option<(url::Url, Strin
                 agent: agent.clone(),
                 base: endpoint.0.as_str().to_owned(),
                 api: None,
+                mask: None,
             });
         }
     });

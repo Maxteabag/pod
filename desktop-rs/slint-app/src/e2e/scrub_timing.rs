@@ -298,7 +298,22 @@ fn report(gesture: Option<Gesture>) {
         } else {
             w[1].1 < w[0].1
         }), "Track admitted the press and every motion in order");
-    if !g.hold {
+    if g.hold {
+        check(
+            t.inputs.first().zip(last_input)
+                .is_some_and(|(first, last)| last.0 - first.0 < 1000.0 / 60.0),
+            "the held burst fit in one preview interval",
+        );
+        check(
+            previews == 2 && t.commands[0].2 == g.from && final_preview.is_some_and(|c| c.2 == g.to),
+            "one leading preview and one for the last held motion",
+        );
+        check(
+            held_delay.is_some()
+                && held.is_some_and(|pts| pts.is_multiple_of(GOP_MS) && pts.abs_diff(g.to) < GOP_MS),
+            "a keyframe within one GOP of the held target reached the screen before release",
+        );
+    } else {
         check(t.dispatch.len() == HZ && end >= 999.0, "120 wall-clock motions over one second");
         check(moves.windows(2).any(|w| if g.to > g.from {
             w[1].1 > w[0].1
