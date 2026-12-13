@@ -216,6 +216,7 @@ export component Block inherits VerticalLayout {
     in property <string> body-family: Palette.body-family;
     in property <string> heading-family: root.body-family;
     in property <int> heading-weight: 700;
+    in property <bool> framed-code: true;
     property <length> heading-size: root.body-size * (root.block.level <= 1 ? Look.heading-scale
         : root.block.level == 2 ? 1 + (Look.heading-scale - 1) * 0.625 : 1 + (Look.heading-scale - 1) * 0.25);
     // A click on a code block's header/Expand, or a wide table's expand icon,
@@ -347,7 +348,7 @@ export component Block inherits VerticalLayout {
     // row: a wrapped quote or code line came out lines short and the next
     // message was drawn over it (Slint 1.18 measures a conditional layout
     // at its preferred width).
-    // A code block: a header row over its code, a hairline between them,
+    // A code block: a header row over its code, an optional hairline,
     // with its language's name ("Code" when the fence names none) and Copy
     // and Expand icons, so nothing lies on the code. The code body is a
     // directly selectable read-only TextInput; Expand or double-clicking
@@ -358,7 +359,7 @@ export component Block inherits VerticalLayout {
         property <string> name: root.block.language != "" ? root.block.language : @tr("Code");
         background: Palette.sunken;
         border-radius: Design.chip;
-        border-width: Grid.pixel;
+        border-width: root.framed-code ? Grid.pixel : 0px;
         border-color: Palette.border;
         clip: true;
         min-width: copy-code.width + expand-code.width + Grid.u8;
@@ -438,7 +439,7 @@ export component Block inherits VerticalLayout {
             label: @tr("Expand");
             clicked => { BlockBridge.open(root.block); }
         }
-        Rectangle { y: code-box.line; height: Grid.pixel; background: Palette.border; }
+        if root.framed-code: Rectangle { y: code-box.line; height: Grid.pixel; background: Palette.border; }
         // Lightweight measurement twin (hidden live, visible during measuring).
         code-text := Text {
             visible: root.measuring;
