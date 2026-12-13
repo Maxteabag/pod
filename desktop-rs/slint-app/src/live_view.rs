@@ -131,6 +131,7 @@ pub(crate) fn row(entry: &Entry, blocks: Vec<crate::MessageBlock>) -> MessageRow
         meta: SharedString::new(),
         pending: false,
         status_due: false,
+        edge_status: SharedString::new(),
         failed: false,
         failure: SharedString::new(),
         stopped: false,

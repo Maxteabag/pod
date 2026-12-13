@@ -17,6 +17,8 @@ The UI uses `host_url` and `session_token` for that Host. Never log the reply.
 Only an operator can supply these environment variables to the Org server.
 
 - `HOST_PROVISIONER_URL` takes the full HTTPS create endpoint.
+- `HOST_WAKE_URL` optionally enables [intent and buffered chat](managed-activity.md#intent-and-buffered-chat).
+- `HOST_MANUAL_WAKE_ON_INGRESS=1` enables ingress wake for enrolled static Hosts.
 - `HOST_DEPROVISIONER_URL` takes the full HTTPS stop endpoint.
 - `HOST_PROVISIONER_TOKEN` holds an independent, high-entropy bearer used only
   between Org and those endpoints. Configure both endpoints for retirement.

@@ -1,4 +1,4 @@
-//! Local integration companion. No disk database, provider credentials,
+//! Local integration companion. No existing database, provider credentials,
 //! public listener or switch weakening production outbound validation.
 use org_core::AppState;
 use serde_json::Value;
@@ -22,6 +22,9 @@ fn verify_fixture() -> Result<(), &'static str> {
             return Err("expected loopback lifecycle hooks");
         }
     }
+    if env::var("HOST_WAKE_URL").is_ok_and(|url| !local_origin(&url)) {
+        return Err("expected loopback wake hook");
+    }
     let raw = env::var("POD_ORG_GATEWAY").map_err(|_| "expected gateway configuration")?;
     let gateway: Value = serde_json::from_str(&raw).map_err(|_| "expected JSON")?;
     if gateway["mock_loopback"] != true {
@@ -37,8 +40,24 @@ async fn main() -> Result<(), &'static str> {
     if bootstrap.len() < 32 {
         return Err("expected a new random fixture credential");
     }
-    let (state, _) = AppState::new_in_memory_with_bootstrap("Example", &bootstrap)
-        .map_err(|_| "in-memory store")?;
+    // Exercise a real SQLite commit only in an isolated lab. Never let an
+    // argument or environment variable identify an existing Org database.
+    let (state, _) = if env::var("POD_TEST_EDGE_DISK").as_deref() == Ok("1") {
+        let network = std::fs::read_dir("/sys/class/net").map_err(|_| "fixture network")?;
+        if !network
+            .into_iter()
+            .all(|e| e.is_ok_and(|i| i.file_name() == "lo"))
+            || std::path::Path::new("/var/run/docker.sock").exists()
+        {
+            return Err("disk exercise requires an isolated container");
+        }
+        let fresh = std::path::Path::new("/opt/edge").join(org_core::random_token_hex(16));
+        std::fs::create_dir(&fresh).map_err(|_| "fresh fixture directory")?;
+        AppState::open(&fresh, Some("Example"), Some(&bootstrap))
+    } else {
+        AppState::new_in_memory_with_bootstrap("Example", &bootstrap)
+    }
+    .map_err(|_| "fixture store")?;
     let state = state.with_test_loopback_outbound();
     let listener = TcpListener::bind("127.0.0.1:0").await.map_err(|_| "bind")?;
     let app = org_server::try_build_app(state.clone()).map_err(|_| "initialize router")?;

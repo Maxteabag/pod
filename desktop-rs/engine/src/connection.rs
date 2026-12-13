@@ -54,6 +54,7 @@ impl Engine {
     /// Leaves a Host out of the saved list. Its device token stays in the
     /// keyring, and the Host in use stays connected.
     pub fn forget_saved_host(&mut self, url: &str) {
+        self.settings.remove(&format!("managedEdge/{}", normalized_base_url(url)));
         clarp_core::hosts::forget(&mut self.settings, url);
         self.changes.push(Change::Hosts);
     }
@@ -397,6 +398,7 @@ impl Engine {
         }
         self.forget_cached_rows(keys);
         self.forget_notification_reads(&server_ids);
+        self.settings.remove(&format!("managedEdge/{}", self.base_url));
     }
 
     pub(crate) fn set_has_stored_credential(&mut self, stored: bool) {

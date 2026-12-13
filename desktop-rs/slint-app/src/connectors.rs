@@ -92,6 +92,9 @@ impl Scope {
                 window
                     .global::<OrgBridge>()
                     .set_connector_rows(ModelRc::new(VecModel::from(rows)));
+                if ORG.with_borrow(|p| p.task.is_none()) {
+                    crate::org_view::refresh_connector_warnings(window);
+                }
             }
         }
     }
@@ -252,13 +255,17 @@ impl Panel {
                 // i18n: Connectors, connect button and current disconnected status.
                 ("connect", tr!("Connect"), tr!("Not connected"))
             };
-            rows.push(row(
+            let mut service = row(
                 "action",
                 &format!("{verb}:{i}"),
                 format!("{} · {status}", item.name),
                 button,
                 details(item),
-            ));
+            );
+            if scope == Scope::Org {
+                service.key = format!("connectors.{}.https", item.id).into();
+            }
+            rows.push(service);
             // i18n: Connectors, policy switch. {} is the connector name.
             let label = tr!("Require approval for writes to {}", item.name);
             let enabled = item.require_approval_for_writes;
@@ -277,6 +284,9 @@ impl Panel {
                 "info"
             };
             let mut policy = row(kind, &format!("policy:{i}"), label, detail, String::new());
+            if scope == Scope::Org {
+                policy.key = format!("connectors.{}.require_approval_for_writes", item.id).into();
+            }
             policy.on = enabled;
             rows.push(policy);
         }
@@ -410,6 +420,12 @@ mod tests {
         for scope in [Scope::Host, Scope::Org] {
             let rows = panel.rows(scope);
             assert_eq!(rows.len(), 3);
+            if scope == Scope::Org {
+                assert_eq!(rows[1].key, "connectors.a.https");
+                assert_eq!(rows[2].key, "connectors.a.require_approval_for_writes");
+            } else {
+                assert!(rows[1].key.is_empty() && rows[2].key.is_empty());
+            }
             assert_eq!(rows[2].kind, "info");
             assert!(rows[1].description.contains("read"));
             assert!(rows[1].description.contains("https://mcp.test/tools"));

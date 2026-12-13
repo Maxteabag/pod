@@ -1,6 +1,6 @@
 // Isolated UX Component Lab — imports the EXACT production Slint components
 // from `../slint-app/ui` via `@clarp-ui` with zero code duplication.
-import { Grid } from "@beauty/tokens.slint";
+import { Grid, Space } from "@beauty/tokens.slint";
 import { Design } from "@clarp-ui/design.slint";
 export { Design }
 import { Palette as WidgetPalette } from "std-widgets.slint";
@@ -176,8 +176,8 @@ export component LabWindow inherits Window {
 
         if root.story == "nav-rail": NavRail {
             x: (parent.width - self.width) / 2;
-            y: Grid.u8;
-            height: parent.height - Grid.u16;
+            y: Space.large;
+            height: parent.height - Space.page;
             surface: "chats";
             attention: 3;
             intentions-attention: 4;
@@ -217,8 +217,8 @@ export component LabWindow inherits Window {
         }
 
         if root.story == "link-block": Block {
-            x: Grid.u10;
-            y: Grid.u10;
+            x: Space.section;
+            y: Space.section;
             width: root.stage-width;
             height: self.preferred-height;
             block: root.link-block;

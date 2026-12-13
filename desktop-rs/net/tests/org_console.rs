@@ -58,8 +58,10 @@ async fn revision_fixture(
                 }
             }
             assert_eq!(auth, ["Bearer test-session"]);
-            if route == "PUT /v1/usage/budgets" {
+            if matches!(route, "PUT /v1/usage/budgets" | "PUT /v1/policies/org") {
                 assert_eq!(conditions, etag.into_iter().collect::<Vec<_>>());
+            } else if route.contains("/v1/org/compliance/") && !route.starts_with("GET ") {
+                assert_eq!(conditions, ["\"v1\""]);
             } else {
                 assert!(conditions.is_empty());
             }
@@ -498,6 +500,178 @@ async fn managed_host_waits_only_for_an_explicit_pending_assignment() {
         assert!(
             error.contains(code) || error.contains(&status.to_string()),
             "{error}"
+        );
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn current_policy_write_is_guarded_and_registry_denial_is_preserved() {
+    use clarp_core::org_client::OrgPolicyInput;
+    let saved = OrgPolicyInput {
+        require_local_stt: true,
+        ..Default::default()
+    };
+    let body = OrgApiBuilder::new("https://org.test", "test")
+        .set_org_policy(&saved)
+        .body
+        .unwrap();
+    let (client, server) = revision_fixture(
+        vec![
+            (
+                "PUT /v1/policies/org",
+                body,
+                412,
+                json!({"error":"stale_revision"}),
+            ),
+            (
+                "GET /v1/managed-hosts",
+                Value::Null,
+                200,
+                json!({"hosts":[{"id":"my-host"}]}),
+            ),
+            ("GET /v1/managed-hosts", Value::Null, 403, json!({})),
+        ],
+        Some("\"team-5\""),
+    )
+    .await;
+    let client = client.for_editor("\"team-5\"");
+    assert!(client.set_org_policy(&saved).await.is_err());
+    assert_eq!(
+        client.console_managed_hosts().await.unwrap()[0].id,
+        "my-host"
+    );
+    assert_eq!(
+        client.console_managed_hosts().await.unwrap_err(),
+        Failure::Denied
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn editor_readback_requires_the_actual_tool_lists_and_honors_access_loss() {
+    let route = "GET /v1/mcp/servers";
+    let (client, server) = fixture(vec![
+        (route, Value::Null, 200, json!({"servers":[{"id":"api.v2","allowed_tools":["publish"],"requires_approval_tools":["publish","archive"]}]})),
+        (route, Value::Null, 200, json!({"servers":[{"id":"api.v2","allowed_tools":[]}]})),
+        (route, Value::Null, 200, json!({"servers":[{"id":"api.v2","allowed_tools":[],"requires_approval_tools":[false]}]})),
+        (route, Value::Null, 403, json!({})),
+    ]).await;
+    let rows = client.compliance_servers().await.unwrap();
+    assert_eq!(rows[0].requires_approval_tools, ["publish", "archive"]);
+    for expected in [Failure::Invalid, Failure::Invalid, Failure::Denied] {
+        assert_eq!(client.compliance_servers().await.unwrap_err(), expected);
+    }
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn compliance_writes_use_the_displayed_revision_and_read_back_without_replaying() {
+    use clarp_net::org_console::ChangeResult;
+    let posture = json!({
+        "org_id":"team", "as_of_ms":1000, "etag":"\"v1\"",
+        "profile":{"frameworks":["gdpr"],"custom_rules":{"one":true}},
+        "diagnostics":[
+            {"setting_key":"policy","status":"warning","control_type":"technical","severity":"medium",
+             "current_value":[1],"required_value":[2],"violated_frameworks":["gdpr"],"clauses":["A"],
+             "remediation_action":{"method":"POST","path":"/v1/org/compliance/remediate","body":{"setting_key":"policy"}}},
+            {"setting_key":"training","status":"attestation_required","control_type":"organizational",
+             "severity":"medium","current_value":null,"required_value":true,"violated_frameworks":[],"clauses":[],"remediation_action":null}
+        ]
+    });
+    let mut latest = posture.clone();
+    latest["etag"] = json!("\"v2\"");
+    latest["as_of_ms"] = json!(2000);
+    let receipt = json!({"ok":true,"org_id":"team","etag":"\"v2\""});
+    latest["profile"]["frameworks"] = json!(["iso_27001"]);
+    let mut reviewed = latest.clone();
+    reviewed["diagnostics"][1]["status"] = json!("compliant");
+    reviewed["diagnostics"][1]["current_value"] =
+        json!({"owner":"Lee","reviewed_at_ms":100,"expires_at_ms":9000});
+    let get = "GET /v1/org/compliance/posture";
+    let (client, server) = fixture(vec![
+        (get,Value::Null,200,posture),
+        ("PUT /v1/org/compliance/frameworks",json!({"frameworks":["iso_27001"]}),200,receipt.clone()),
+        (get,Value::Null,200,latest.clone()),
+        ("POST /v1/org/compliance/attestations",json!({"setting_key":"training","owner":"Lee","reviewed_at_ms":100,"expires_at_ms":9000}),201,receipt.clone()),
+        (get,Value::Null,200,reviewed),
+        ("POST /v1/org/compliance/remediate",json!({"setting_key":"policy"}),200,receipt),
+        (get,Value::Null,200,latest.clone()),
+        ("POST /v1/org/compliance/remediate",json!({"setting_key":"policy"}),412,json!({})),
+        (get,Value::Null,200,latest),
+        (get,Value::Null,403,json!({})),
+    ]).await;
+    let (p, result) = client.compliance("team", None).await.unwrap();
+    assert_eq!(result, ChangeResult::Read);
+    for (write, expected) in [
+        (p.set_frameworks(&["iso_27001"]), ChangeResult::Saved),
+        (p.attest("training", "Lee", 100, 9000), ChangeResult::Saved),
+        (p.remediate("policy"), ChangeResult::Unconfirmed),
+        (p.remediate("policy"), ChangeResult::Conflict),
+    ] {
+        let (fresh, result) = client
+            .compliance("team", Some(write.unwrap()))
+            .await
+            .unwrap();
+        assert_eq!(result, expected);
+        assert_eq!(fresh.as_of_ms, 2000);
+    }
+    assert_eq!(
+        client.compliance("team", None).await.unwrap_err(),
+        Failure::Denied
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn workspace_progress_waits_for_matching_host_response() {
+    let id = "11111111111111111111111111111111";
+    let status = "GET /v1/hosts/me/buffered-sends/11111111111111111111111111111111";
+    let (client, server) = fixture(vec![
+        ("POST /v1/hosts/me/wake-intent", json!({"host_id":"assigned"}), 200, json!({"status":"waking"})),
+        ("POST /v1/hosts/me/buffered-sends", json!({"host_id":"assigned","session":"chat","text":"test","client_msg_id":"stable"}),
+          202, json!({"id":id,"status":"buffered_at_edge"})),
+        (status, Value::Null, 503, json!({})),
+        (status, Value::Null, 200, json!({"id":id,"status":"dispatched"})),
+        (status, Value::Null, 200, json!({"id":id,"status":"delivered","host_response":{"ok":true,"session":"chat","queued":true}})),
+    ]).await;
+    client.wake_intent("assigned").await.unwrap();
+    let mut stages = Vec::new();
+    let receipt = client
+        .buffered_send(
+            "assigned",
+            json!({"session":"chat","text":"test","client_msg_id":"stable"}),
+            |stage| stages.push(stage),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stages, ["buffered_at_edge", "dispatched"]);
+    assert_eq!(receipt["queued"], true);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_revoked_or_unconfirmed_workspace_turn_is_never_delivered() {
+    for result in [
+        json!({"status":"revoked"}),
+        json!({"status":"failed"}),
+        json!({"status":"delivered"}),
+        json!({"status":"delivered","host_response":{"ok":true,"session":"other"}}),
+    ] {
+        let mut response = result;
+        response["id"] = json!("11111111111111111111111111111111");
+        let (client, server) = fixture(vec![(
+            "POST /v1/hosts/me/buffered-sends",
+            json!({"host_id":"assigned","session":"chat"}),
+            200,
+            response,
+        )])
+        .await;
+        assert!(
+            client
+                .buffered_send("assigned", json!({"session":"chat"}), |_| panic!())
+                .await
+                .is_err()
         );
         server.await.unwrap();
     }

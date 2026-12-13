@@ -8,9 +8,17 @@ pub(crate) fn install(conn: &Connection) -> Result<(), ApiError> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS control_generation (
         singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL);
-        INSERT OR IGNORE INTO control_generation VALUES(1,0);",
+        INSERT OR IGNORE INTO control_generation VALUES(1,0);
+        CREATE TABLE IF NOT EXISTS compliance_profile (
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1), profile_json TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS compliance_attestations (
+            setting_key TEXT PRIMARY KEY, clause TEXT NOT NULL, owner TEXT NOT NULL,
+            reviewed_at_ms INTEGER NOT NULL, expires_at_ms INTEGER NOT NULL,
+            recorded_by TEXT NOT NULL, recorded_at_ms INTEGER NOT NULL);",
     )?;
     for table in [
+        "compliance_profile",
+        "compliance_attestations",
         "users",
         "groups",
         "group_members",
@@ -22,15 +30,33 @@ pub(crate) fn install(conn: &Connection) -> Result<(), ApiError> {
         "mcp_servers",
         "raw_model_grants",
     ] {
-        for action in ["INSERT", "UPDATE", "DELETE"] {
-            conn.execute_batch(&format!(
-                "CREATE TRIGGER IF NOT EXISTS control_{table}_{action}
-                AFTER {action} ON {table} BEGIN
-                UPDATE control_generation SET revision=revision+1 WHERE singleton=1; END;"
-            ))?;
-        }
+        track_table(conn, table)?;
+    }
+    // Policy settings are stored alongside unrelated operational metadata.
+    for (action, row) in [("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")] {
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER IF NOT EXISTS control_org_policy_{action}
+             AFTER {action} ON org_meta WHEN {row}.key='org_policy' BEGIN
+             UPDATE control_generation SET revision=revision+1 WHERE singleton=1; END;"
+        ))?;
     }
     Ok(())
+}
+
+fn track_table(conn: &Connection, table: &str) -> Result<(), ApiError> {
+    for action in ["INSERT", "UPDATE", "DELETE"] {
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER IF NOT EXISTS control_{table}_{action}
+            AFTER {action} ON {table} BEGIN
+            UPDATE control_generation SET revision=revision+1 WHERE singleton=1; END;"
+        ))?;
+    }
+    Ok(())
+}
+
+/// The broker creates its schema after the base Org database opens.
+pub(crate) fn track_catalog(conn: &Connection) -> Result<(), ApiError> {
+    track_table(conn, "connector_catalog")
 }
 
 pub fn revision(conn: &Connection) -> Result<(i64, String), ApiError> {

@@ -135,6 +135,8 @@ impl Engine {
     }
 
     fn connect_endpoint(&mut self) {
+        // Background peers reconnect independently. Wake them on actual chat intent.
+        if !self.peer { self.wake_workspace(); }
         self.host_down.started = true;
         self.rooms_unsupported = false;
         let endpoint = match Url::parse(&self.base_url) {
@@ -150,7 +152,7 @@ impl Engine {
         let interrupted_snapshot = self.snapshot_in_flight;
         self.sse.stop();
         self.sse.set_endpoint(endpoint.clone(), &self.token);
-        self.reset_transient_state();
+        self.reset_for_reconnect();
         // The features are read again from /server-info.
         self.server_info_loaded = false;
         self.host_modules = clarp_core::modules::HostModuleManifest::default();
@@ -227,7 +229,15 @@ impl Engine {
         }
     }
 
+    /// A replacement endpoint or pairing invalidates all old receipt watches.
     pub(crate) fn reset_transient_state(&mut self) {
+        for client in self.edge.pending.drain() {
+            self.send_owners.remove(&client);
+        }
+        self.reset_for_reconnect();
+    }
+
+    pub(crate) fn reset_for_reconnect(&mut self) {
         self.reset_transcript_images();
         self.suspend_updates();
         self.suspend_publications();
@@ -239,16 +249,26 @@ impl Engine {
         self.archived_dirty = true;
         self.archived_generation += 1;
         self.release_pending_reads();
-        self.send_in_flight.clear();
+        // Reopening the Host stream does not cancel a separate Org request.
+        // Preserve its slot, pending row and status poll on this same Host.
+        self.send_in_flight.retain(|_, id| self.edge.pending.contains(id));
         for (session, queued) in std::mem::take(&mut self.pending_sends) {
+            if self.send_in_flight.contains_key(&session) {
+                self.pending_sends.insert(session, queued);
+                continue;
+            }
             for pending in queued {
                 self.with_conversation(&session, |c| c.mark_delivery_failed(&pending.client_id));
             }
         }
-        for (client, (session, _)) in std::mem::take(&mut self.deliveries) {
-            self.with_conversation(&session, |c| c.mark_delivery_failed(&client));
+        for (client, (session, counter)) in std::mem::take(&mut self.deliveries) {
+            if self.edge.pending.contains(&client) {
+                self.deliveries.insert(client, (session, counter));
+            } else {
+                self.with_conversation(&session, |c| c.mark_delivery_failed(&client));
+            }
         }
-        self.set_sending(false);
+        self.set_sending(self.has_active_sends());
     }
 
     pub(crate) fn set_connecting(&mut self, value: bool) {

@@ -9,6 +9,7 @@ impl Engine {
     pub fn pump(&mut self) -> Vec<Change> {
         while let Ok(message) = self.receiver.try_recv() {
             match message {
+                Message::Edge(update) => self.edge_update(update),
                 Message::Reply(scope, reply) => {
                     // An earlier item in this very pump can replace the
                     // endpoint. Check each answer before any observer runs.

@@ -1,5 +1,6 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
+import { OrgCompliance, InlineWarning } from "compliance.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
@@ -12,6 +13,8 @@ import { OrgGovBridge } from "enterprise_models.slint";
 
 export component OrgRoutingTab inherits VerticalLayout {
     min-width: 0px;
+    property <string> scope-prefix: OrgGovBridge.routing-scope == "org" ? "routing."
+        : "groups." + OrgGovBridge.routing-group-slug + ".routing.";
     ScrollView {
         vertical-stretch: 1;
         min-width: 0px;
@@ -60,7 +63,7 @@ export component OrgRoutingTab inherits VerticalLayout {
                         // i18n: Organization Model Routing tab button to save routing policy (verb phrase)
                         text: @tr("Save Routing Policy");
                         primary: true;
-                        enabled: OrgBridge.signed-in;
+                        enabled: OrgBridge.signed-in && !OrgBridge.busy && !OrgCompliance.editor-saving && OrgCompliance.protected-tab != "routing";
                         clicked => { OrgGovBridge.save-routing(); }
                     }
                 }
@@ -83,6 +86,7 @@ export component OrgRoutingTab inherits VerticalLayout {
                     }
                 }
 
+                for issue in OrgCompliance.for-keys([root.scope-prefix + "managed_mode", root.scope-prefix + "allow_raw_models", root.scope-prefix + "raw_model_grants"]): InlineWarning { entry: issue; }
                 HorizontalLayout {
                     spacing: Space.normal;
                     Field {
@@ -98,6 +102,7 @@ export component OrgRoutingTab inherits VerticalLayout {
                         placeholder-text: @tr("DLP fallback profile (pod-private)");
                     }
                 }
+                for issue in OrgCompliance.for-keys([root.scope-prefix + "gateway_url", root.scope-prefix + "dlp_fallback_profile", OrgGovBridge.routing-scope == "org" ? "gateway.credential_matches" : ""]): InlineWarning { entry: issue; }
             }
 
             // Abstract Profiles List & Editor
@@ -106,6 +111,7 @@ export component OrgRoutingTab inherits VerticalLayout {
                 title: @tr("Abstract Routing Profiles");
                 // i18n: Organization Model Routing tab card subtitle explaining abstract profiles
                 subtitle: @tr("End users on Managed Hosts choose these profiles instead of raw provider or CLI names.");
+                for issue in OrgCompliance.for-keys([root.scope-prefix + "profiles.default"]): InlineWarning { entry: issue; }
 
                 HorizontalLayout {
                     spacing: Space.normal;

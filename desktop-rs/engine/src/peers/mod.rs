@@ -401,6 +401,7 @@ impl Engine {
         };
         let mut engine = Engine::build(config, self.runtime.clone(), self.wake.clone());
         engine.peer = true;
+        engine.inherit_edge(self);
         engine.share_peer_cache(self, server_id);
         engine
     }

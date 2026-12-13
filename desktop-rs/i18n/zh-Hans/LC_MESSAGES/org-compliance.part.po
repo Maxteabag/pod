@@ -1,0 +1,367 @@
+#. Organization settings, dates are recorded at the start of the given UTC day
+msgid "Review and expiry dates (YYYY-MM-DD, 00:00 UTC)"
+msgstr "审核和到期日期（YYYY-MM-DD，UTC 00:00）"
+
+#. Organization settings, date of last review
+msgid "Reviewed"
+msgstr "审核日期"
+
+#. Organization settings, date the attestation expires
+msgid "Expires"
+msgstr "到期日期"
+
+#. Organization settings, register the review for this control
+msgid "Record attestation"
+msgstr "记录证明"
+
+#. Organization settings, opens a confirmation before remediation
+msgid "Fix"
+msgstr "修复"
+
+#. Organization settings, opens the attestation editor
+msgid "Attest"
+msgstr "提供证明"
+
+#. Organization settings, current value of a control
+msgid "Current: {}"
+msgstr "当前值：{}"
+
+#. Organization settings, expected value of a control
+msgid "Required: {}"
+msgstr "要求值：{}"
+
+#. Organization settings, severity assigned by server
+msgid "Severity: {}"
+msgstr "严重程度：{}"
+
+#. Organization settings, references for the applicable rules
+msgid "Clauses: {}"
+msgstr "条款：{}"
+
+#. Organization settings, discard pending checkbox edits
+msgid "Discard changes"
+msgstr "放弃更改"
+
+#. Organization settings, choose the rules to evaluate
+msgid "Compliance profile"
+msgstr "合规配置"
+
+#. Organization settings, scope of the technical checks
+msgid "These checks assess configured rules. They do not establish legal compliance or certification."
+msgstr "这些检查仅评估已配置的规则，不能证明符合法律要求或已取得认证。"
+
+#. Organization settings, apply selected frameworks without changing custom rules
+msgid "Save frameworks"
+msgstr "保存框架"
+
+#. Organization settings, controls managed by software
+msgid "Technical settings"
+msgstr "技术设置"
+
+#. Organization settings, empty list of technical controls
+msgid "No technical checks reported"
+msgstr "未报告技术检查"
+
+#. Organization settings, controls requiring human review
+msgid "Organizational attestations"
+msgstr "组织证明"
+
+#. Organization settings, empty list of organizational controls
+msgid "No organizational controls reported"
+msgstr "未报告组织控制措施"
+
+#. Organization, admin settings and compliance profile
+msgid "Org Settings"
+msgstr "组织设置"
+
+#. Organization settings, confirm applying the proposed change
+msgid "Remediate"
+msgstr "应用修复"
+
+#. Organization settings, one control meets its configured rule
+msgid "Meets rule"
+msgstr "符合规则"
+
+#. Organization settings, badge for a failing control
+msgid "Rule unmet"
+msgstr "未满足规则"
+
+#. Organization settings, an owner must attest to the control
+msgid "Attestation required"
+msgstr "需要证明"
+
+#. Organization settings, snapshot time, controls needing attention and total
+msgid "Checked {0} · {1} of {2} flagged"
+msgstr "检查时间 {0} · 共 {2} 项，{1} 项需关注"
+
+#. Organization settings, the write succeeded and checks were refreshed
+msgid "Saved and refreshed"
+msgstr "已保存并刷新"
+
+#. Organization settings, the revision changed before the write
+msgid "Settings changed elsewhere. Review the updated checks before trying again."
+msgstr "设置已在别处更改。请查看更新的检查结果后重试。"
+
+#. Organization settings, failed or ambiguous response followed by a successful read
+msgid "Change unconfirmed. Check the refreshed values below."
+msgstr "更改尚未确认。请检查下方刷新后的值。"
+
+#. Organization settings, explicit confirmation with key, existing and required values
+msgid "Change {0} from {1} to {2} for this organization?"
+msgstr "要将此组织的 {0} 从 {1} 更改为 {2} 吗？"
+
+#. Organization settings, a new attestation needs an owner and valid UTC dates
+msgid "Enter an owner, a review date up to today and a future expiry date."
+msgstr "请输入负责人、今天或更早的审核日期以及未来的到期日期。"
+
+#. Organization settings, never automatically repeat an unconfirmed change
+msgid "Could not verify the latest settings. Reload before making another change."
+msgstr "无法验证最新设置。请先重新加载，再进行其他更改。"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Managed model routing"
+msgstr "受管模型路由"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Allow direct model selection"
+msgstr "允许直接选择模型"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Model gateway URL"
+msgstr "模型网关网址"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Direct model access grants"
+msgstr "模型直接访问授权"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Fallback profile for sensitive data"
+msgstr "敏感数据备用配置"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Default routing profiles"
+msgstr "默认路由配置"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Require local speech transcription"
+msgstr "要求本地语音转写"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Data classification"
+msgstr "数据分类"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Reserve budget before use"
+msgstr "使用前预留预算"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Time to revoke access (ms)"
+msgstr "撤销访问权限所需时间（毫秒）"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Log retention (days)"
+msgstr "日志保留天数"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "EU data residency"
+msgstr "欧盟数据驻留"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Mark AI-generated content"
+msgstr "标记 AI 生成的内容"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Immutable deployment digests"
+msgstr "不可变部署摘要"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Audit log integrity"
+msgstr "审计日志完整性"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Exposed gateway credentials"
+msgstr "已暴露的网关凭据"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Pending Host shutdowns"
+msgstr "待完成的 Host 停止操作"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Active organization owners"
+msgstr "活跃的组织所有者"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Invitations from inactive members"
+msgstr "非活跃成员发出的邀请"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Unapproved MCP servers"
+msgstr "未批准的 MCP 服务器"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Members without a hard spending limit"
+msgstr "未设严格支出上限的成员"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "OIDC groups granting ownership"
+msgstr "授予所有权的 OIDC 组"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Active SCIM credential issuer"
+msgstr "活跃的 SCIM 凭据签发者"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "AI literacy"
+msgstr "AI 素养"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "AI disclosure"
+msgstr "AI 使用披露"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Biometric notice applicability"
+msgstr "生物识别告知的适用性"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Data protection impact assessment"
+msgstr "数据保护影响评估"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Subprocessor register"
+msgstr "分包处理者登记册"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Data retention schedule"
+msgstr "数据保留计划"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Statement of Applicability"
+msgstr "适用性声明"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "AI impact assessment"
+msgstr "AI 影响评估"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Quality management review"
+msgstr "质量管理评审"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Environmental aspects"
+msgstr "环境因素"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Access review"
+msgstr "访问权限审核"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "MCP tool approvals · {}"
+msgstr "MCP 工具审批 · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "MCP server HTTPS · {}"
+msgstr "MCP 服务器 HTTPS · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Member budget enforcement · {}"
+msgstr "成员预算执行 · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Group budget enforcement · {}"
+msgstr "组预算执行 · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Member budget coverage · {}"
+msgstr "成员预算覆盖 · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Managed Host HTTPS · {}"
+msgstr "受管 Host HTTPS · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Remaining member access · {}"
+msgstr "成员剩余权限 · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Skill content integrity · {}"
+msgstr "技能内容完整性 · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Front desk ownership · {}"
+msgstr "前台负责人 · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Group data classification · {}"
+msgstr "组数据分类 · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Frameworks: {}"
+msgstr "框架：{}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Next step"
+msgstr "下一步"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Custom rules"
+msgstr "自定义规则"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Informational"
+msgstr "提示"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "No data"
+msgstr "暂无数据"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "No attestation recorded"
+msgstr "尚未记录证明"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Owner: {0} · Reviewed: {1} · Expires: {2}"
+msgstr "负责人：{0} · 审核日期：{1} · 到期日期：{2}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Group {0} · {1}"
+msgstr "组 {0} · {1}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Custom review · {}"
+msgstr "自定义审核 · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Protected identifier"
+msgstr "受保护的标识符"
+
+#. Organization settings, flagged controls and total per framework
+msgid "{0} of {1} flagged"
+msgstr "共 {1} 项，{0} 项需关注"
+
+#. Organization settings, removing a framework deletes recorded reviews
+msgid "Remove these frameworks and delete their recorded reviews?"
+msgstr "移除这些框架并删除其已记录的审核吗？"
+
+#. Organization settings, verification of a setting or shared template
+msgid "Refresh Org Settings to verify the change before saving here."
+msgstr "请刷新组织设置，验证更改后再在此处保存。"
+
+#. Organization settings, verification of a setting or shared template
+msgid "Shared template integrity · {}"
+msgstr "共享模板完整性 · {}"
+
+#. Organization settings, policy and server editors
+msgid "Choose local speech policy"
+msgstr "选择本地语音识别策略"
+
+#. Organization settings, policy and server editors
+msgid "Server ID already in use. Edit the listed server or choose another ID."
+msgstr "此服务器 ID 已被使用。请编辑列表中的服务器或选择其他 ID。"
+
+#. Organization settings, connector policy and endpoint controls
+msgid "Connector write approval · {}"
+msgstr "连接器写入审批 · {}"
+
+#. Organization settings, connector policy and endpoint controls
+msgid "Connector HTTPS · {}"
+msgstr "连接器 HTTPS · {}"

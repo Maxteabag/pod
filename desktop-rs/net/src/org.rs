@@ -37,6 +37,7 @@ pub struct OrgHttpClient {
     http: reqwest::Client,
     stream_http: reqwest::Client,
     pub(crate) api: OrgApiBuilder,
+    editor_etag: Option<String>,
 }
 
 impl OrgHttpClient {
@@ -58,6 +59,7 @@ impl OrgHttpClient {
             http,
             stream_http,
             api: OrgApiBuilder::new(base_url, access_token),
+            editor_etag: None,
         }
     }
 
@@ -65,10 +67,22 @@ impl OrgHttpClient {
         Self::new(config.effective_base_url(), config.access_token.clone())
     }
 
+    /// Scope a single editor's writes to the revision it displayed. Legacy
+    /// servers may not expose a revision. Reads and explicit guards keep
+    /// their own semantics.
+    pub fn for_editor(mut self, etag: &str) -> Self {
+        self.editor_etag = (!etag.is_empty()).then(|| etag.to_owned());
+        self
+    }
+
     pub(crate) async fn send_raw(&self, req: OrgApiRequest) -> Result<(u16, Option<String>, String), String> {
         let method = Method::from_bytes(req.method.as_bytes())
             .map_err(|e| format!("Invalid request method: {e}"))?;
         let mut builder = self.http.request(method, &req.url);
+        if let Some(tag) = &self.editor_etag && req.method != "GET"
+            && !req.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("if-match")) {
+            builder = builder.header("If-Match", tag);
+        }
         // Creation has a 40s server deadline. Keep all other operations on
         // their existing, shorter interactive timeout.
         if req.method == "POST" && req.url.ends_with("/v1/me/host") {

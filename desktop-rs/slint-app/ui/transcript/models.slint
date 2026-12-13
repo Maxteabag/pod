@@ -180,6 +180,7 @@ export struct MessageRow {
     // `status-due` (the grace period passed: SEND_STATUS_GRACE).
     pending: bool,
     status-due: bool,
+    edge-status: string,
     failed: bool,
     // A failed send's one-line reason from the Host ("" when none).
     failure: string,

@@ -34889,7 +34889,7 @@ fn a_terminal_is_carried_through_the_relay_as_it_is_at_the_door() {
     // The shell ends: the socket is closed with the route's code and the connector's
     // word, and is no stream of the session any more.
     terminal.types(&mut session, b"bye\n");
-    terminal.until(&mut session, "leaving");
+    terminal.until(&mut session, "leaving\r\n");
     let (kind, of, payload) = session.frame();
     assert_eq!((kind, of), (relay_rules::WS_CLOSE, 7));
     assert_eq!(
@@ -34925,7 +34925,9 @@ fn a_terminal_is_carried_through_the_relay_as_it_is_at_the_door() {
     let mut terminal = RelayedTerminal::open(&mut session, 8, &full);
     let shell = said_of(&terminal.printed, "pid");
     terminal.types(&mut session, b"child\n");
-    terminal.until(&mut session, " ;");
+    // A PTY read can split the final newline into its own relay frame.
+    // Consume the complete report before the next stream opens.
+    terminal.until(&mut session, " ;\r\n");
     let child = said_of(
         &terminal.printed[terminal.printed.find("child:").unwrap()..],
         "pid",
@@ -34942,7 +34944,7 @@ fn a_terminal_is_carried_through_the_relay_as_it_is_at_the_door() {
     let mut terminal = RelayedTerminal::open(&mut session, 9, &full);
     let shell = said_of(&terminal.printed, "pid");
     terminal.types(&mut session, b"raw\n");
-    terminal.until(&mut session, "hears no more");
+    terminal.until(&mut session, "hears no more\n");
     // Each thing typed is more than a terminal holds for a program that does not read, so
     // the first is stuck half typed. Behind it wait as many as a line holds by their
     // weight (31 of this size): 32 are taken, one at a time as a phone types, and nothing
@@ -44045,7 +44047,12 @@ fn a_call_clip_is_heard_for_its_captured_participant() {
     assert_eq!(last["stt"]["attempts"][0]["language"], "en");
     assert_eq!(last["stt"]["attempts"][0]["reason"], "transcription failed");
     assert!(!last.to_string().contains(PRIVATE));
-    let events = host.get("/voice-events?utterance_id=failed&event=error");
+    // The response can arrive before the fleet has persisted its timeline entry.
+    let failed_events = || host.get("/voice-events?utterance_id=failed&event=error");
+    wait_for("failed call transcription recorded", || {
+        !failed_events()["events"][0].is_null()
+    });
+    let events = failed_events();
     let error = &events["events"][0]["detail"];
     assert_eq!(
         error,

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crate::{AppWindow, OrgBridge, OrgConsole, OrgGovBridge, headless};
+use crate::{AppWindow, OrgBridge, OrgCompliance, OrgConsole, OrgGovBridge, headless};
 use i_slint_core::accessibility::AccessibleStringProperty;
 use i_slint_core::item_tree::ItemRc;
 use i_slint_core::window::WindowInner;
@@ -52,6 +52,23 @@ pub(crate) fn center(w: &AppWindow, id: &str) -> (f32, f32) {
     ((p.x + right) / 2., (p.y + bottom) / 2.)
 }
 
+// A warning can push a previously visible control below the fold. Scroll
+// the actual editor, then let the next frame settle before measuring again.
+fn scroll_to(w: &AppWindow, id: &str) -> bool {
+    let Some(control) = item(w, id) else {
+        return false;
+    };
+    let rect = control.geometry();
+    let bottom = control.map_to_window(rect.origin).y + rect.size.height;
+    let (width, height, _) = headless::size_from_env();
+    let delta = height as f32 - 20. - bottom;
+    if delta < 0. {
+        headless::wheel(width as f32 * 0.65, height as f32 * 0.75, delta - 30.);
+        return false;
+    }
+    true
+}
+
 pub(crate) fn click(w: &AppWindow, id: &str) {
     let (x, y) = center(w, id);
     headless::click(x, y);
@@ -97,6 +114,7 @@ fn verify_busy(c: &OrgConsole<'_>) {
 
 fn cleared(w: &AppWindow) {
     state_cleared(w);
+    assert!(item(w, "org-compliance").is_none());
     assert!(item(w, "org-members").is_none() && item(w, "org-budgets").is_none());
 }
 
@@ -119,10 +137,19 @@ fn state_cleared(w: &AppWindow) {
     assert!(c.get_amount().is_empty() && c.get_total().is_empty() && c.get_question().is_empty());
     b.invoke_select_tab("members".into());
     b.invoke_select_tab("budgets".into());
+    b.invoke_select_tab("compliance".into());
+    let ui = w.global::<OrgCompliance>();
+    assert_eq!(ui.get_frameworks().row_count(), 0);
+    assert_eq!(ui.get_settings().row_count(), 0);
+    assert!(ui.get_custom_counts().is_empty());
+    assert_eq!(ui.get_attestations().row_count(), 0);
+    assert!(ui.get_owner().is_empty() && ui.get_editing().is_empty());
     assert_eq!(b.get_active_tab(), "connect");
 }
 
-const STAGES: [&str; 31] = [
+mod compliance;
+
+const STAGES: [&str; 50] = [
     "signed out, both tabs hidden",
     "owner tabs and role options",
     "503 error and retry",
@@ -153,7 +180,26 @@ const STAGES: [&str; 31] = [
     "old response ignored",
     "role loss clears both tabs",
     "group admin cannot open console",
-    "request denied by server",
+    "load model routing before visiting the dashboard",
+    "open a fix from the routing warning",
+    "cancel inline remediation and open policies",
+    "check policy warning and open MCP server settings",
+    "check server-specific warning and open organization settings",
+    "toggle a framework and save",
+    "inspect violations and cancel remediation",
+    "confirm remediation exactly once",
+    "validate and submit an attestation",
+    "check refreshed attestation",
+    "remediate transcription without changing the group draft",
+    "require approval without losing MCP editor changes",
+    "block colliding server registration and review deletion",
+    "reopen the same organization and load policy",
+    "preserve the stored speech requirement on save",
+    "block a fix while an earlier editor write is pending",
+    "save group routing and switch scopes",
+    "read organization routing before the group save completes",
+    "ignore the old group response and load managed hosts",
+    "request a direct registry refresh after revocation",
 ];
 
 struct Check {
@@ -221,6 +267,27 @@ impl Check {
             self.mark("checked-reload");
             return;
         }
+        if self.stage == 31
+            && self.control.join("waiting-routing").exists()
+            && !self.control.join("second-routing").exists()
+        {
+            assert!(b.get_busy());
+            self.mark("second-routing");
+            b.invoke_select_tab("routing".into());
+            return;
+        }
+        if self.stage == 45
+            && !c.get_loading()
+            && self.control.join("policy-saving").exists()
+            && !self.control.join("release-policy").exists()
+        {
+            let ui = w.global::<OrgCompliance>();
+            assert!(ui.get_editor_saving() && !ui.get_editable());
+            ui.invoke_fix("budgets.user.sky.enforcement".into());
+            assert!(c.get_question().is_empty());
+            self.mark("release-policy");
+            return;
+        }
         if c.get_loading() && self.stage != 23 || b.get_busy() {
             return;
         }
@@ -257,6 +324,9 @@ impl Check {
                 click(&w, "org-retry");
             }
             3 => {
+                if item(&w, "org-warning:members.offboarding_sla_ms").is_none() {
+                    return;
+                }
                 assert!(c.get_error().is_empty());
                 assert_eq!(c.get_people().row_count(), 8);
                 assert!(sky().detail.contains("Blue") && sky().detail.contains("design"));
@@ -416,6 +486,9 @@ impl Check {
                 assert!(sky().active);
                 assert_eq!(c.get_notice(), "Member updated");
                 assert!(c.get_access_notice().is_empty());
+                if !scroll_to(&w, "org-offboard:sky") {
+                    return;
+                }
                 self.shot("filtered");
                 click(&w, "org-offboard:sky");
             }
@@ -462,6 +535,14 @@ impl Check {
                 click(&w, "org-budgets");
             }
             15 => {
+                if item(&w, "org-warning:budgets.user.sky.enforcement").is_none() {
+                    return;
+                }
+                assert!(item(&w, "org-warning:budgets.members_without_hard_reservation").is_some());
+                assert_eq!(
+                    item(&w, "org-warning:budgets.group.g1.enforcement").is_some(),
+                    legacy
+                );
                 assert_eq!(b.get_active_tab(), "budgets");
                 assert!(c.get_access_notice().is_empty());
                 assert_eq!(c.get_usage().row_count(), 4);
@@ -510,7 +591,11 @@ impl Check {
                 center(&w, "budget-target");
                 center(&w, "budget-save");
                 self.shot("budgets");
-                let cap = c.get_caps().row_data(0).unwrap();
+                let cap = c
+                    .get_caps()
+                    .iter()
+                    .find(|cap| cap.setting_key == "budgets.user.sky.enforcement")
+                    .unwrap();
                 assert!(cap.target.contains("Sky") && cap.spend.contains("2.00"));
                 c.invoke_choose_target(cap.index);
                 assert_eq!(c.get_amount(), "10");
@@ -521,14 +606,19 @@ impl Check {
                 c.invoke_save_cap();
             }
             16 => {
-                assert!(c.get_caps().row_data(0).unwrap().spend.contains("3.50"));
+                assert!(
+                    c.get_caps()
+                        .iter()
+                        .any(|cap| cap.setting_key == "budgets.user.sky.enforcement"
+                            && cap.spend.contains("3.50"))
+                );
                 let i = c
                     .get_targets()
                     .iter()
                     .position(|s| s.as_str() == group)
                     .unwrap();
                 c.invoke_choose_target(i as i32);
-                assert!(c.get_amount().is_empty());
+                assert_eq!(c.get_amount(), if legacy { "8" } else { "" });
                 if competing {
                     c.set_amount("12".into());
                     c.invoke_save_cap();
@@ -575,6 +665,10 @@ impl Check {
                     labels.row_data(c.get_target_index() as usize).unwrap(),
                     group
                 );
+                if item(&w, "org-warning:budgets.user.sky.enforcement").is_none() {
+                    return;
+                }
+                assert!(item(&w, "org-warning:budgets.group.g1.enforcement").is_none());
                 assert_eq!(c.get_amount(), "0");
                 assert!(c.get_hard());
                 self.shot("limits");
@@ -651,21 +745,10 @@ impl Check {
                 cleared(&w);
                 join(&b, "owner");
             }
-            30 => {
-                self.mark("deny");
-                if self.control.join("settled").exists() {
-                    // A directory denial wins over a concurrent usage outage.
-                    click(&w, "org-budgets");
-                } else {
-                    click(&w, "org-members");
+            30..=50 => {
+                if !self.check_compliance() {
+                    return;
                 }
-            }
-            31 => {
-                assert!(!b.get_error_message().is_empty());
-                cleared(&w);
-                println!("E2E_PASS");
-                slint::quit_event_loop().unwrap();
-                return;
             }
             _ => unreachable!(),
         }
@@ -694,126 +777,5 @@ pub fn start(out: String) {
     DRIVER.set(Some(timer));
 }
 
-/// Exercise the actual Slint event bindings with an isolated window. The
-/// authenticated requests and callback server are covered in clarp-net.
-#[test]
-fn connectors_settings_and_org_controls_dispatch_the_displayed_row() {
-    // Use a main-thread-sized stack to construct the full generated window.
-    std::thread::Builder::new()
-        .stack_size(8 * 1024 * 1024)
-        .spawn(check_connector_controls)
-        .unwrap()
-        .join()
-        .unwrap();
-}
-
 #[cfg(test)]
-fn check_connector_controls() {
-    use crate::SettingRow;
-    use std::{cell::RefCell, rc::Rc};
-    use slint::{ModelRc, VecModel};
-
-    let (width, height, scale) = headless::size_from_env();
-    headless::install(width, height, scale).unwrap();
-    let w = AppWindow::new().unwrap();
-    let actions = Rc::new(RefCell::new(Vec::new()));
-    let events = actions.clone();
-    w.on_setting_changed(move |id, delta| events.borrow_mut().push((id.to_string(), delta)));
-    let events = actions.clone();
-    let b = w.global::<OrgBridge>();
-    b.on_connector_action(move |id| events.borrow_mut().push((id.to_string(), 0)));
-    let rows = ModelRc::new(VecModel::from(vec![
-        SettingRow {
-            kind: "action".into(),
-            id: "connector:sample:connect:0".into(),
-            label: "Notes".into(),
-            detail: "Connect".into(),
-            ..Default::default()
-        },
-        SettingRow {
-            kind: "toggle".into(),
-            id: "connector:sample:policy:0".into(),
-            label: "Approval".into(),
-            detail: "Off".into(),
-            ..Default::default()
-        },
-    ]));
-    w.set_setting_rows(rows.clone());
-    w.set_settings_scope("host".into());
-    w.set_setting_current(0);
-    w.set_surface("settings".into());
-    w.show().unwrap();
-    w.window().set_size(slint::LogicalSize::new(width as f32, height as f32));
-    headless::set_active(true);
-    w.invoke_focus_settings();
-    headless::press(slint::platform::Key::Return);
-    headless::press(slint::platform::Key::DownArrow);
-    headless::press(slint::platform::Key::Return);
-
-    w.set_surface("organization".into());
-    b.set_signed_in(true);
-    b.set_active_tab("connectors".into());
-    b.set_connector_rows(rows);
-    let args = serde_json::json!({
-        "body": "x".repeat(8192),
-        "destination": {"recipient": "last-field@example.test"},
-    }).to_string();
-    let card = crate::OrgApprovalItem {
-        approval_id: "sample".into(),
-        server_id: "notes".into(),
-        tool_name: "share".into(),
-        status: "pending".into(),
-        requested_by: "member-42".into(),
-        arguments_json: args.clone().into(),
-        ..Default::default()
-    };
-    b.set_approvals(ModelRc::new(VecModel::from(vec![card])));
-    let window = w.as_weak();
-    headless::after_draw(Some(Box::new(move || {
-        let window = window.upgrade().unwrap();
-        let bridge = window.global::<OrgBridge>();
-        if bridge.get_active_tab() == "connectors" {
-            center(&window, "org-connectors");
-            click(&window, "connector:sample:connect:0");
-            click(&window, "connector:sample:policy:0");
-            window.global::<OrgGovBridge>().set_is_governance_admin(true);
-            bridge.set_active_tab("mcp".into());
-            window.window().set_size(slint::LogicalSize::new(760., 640.));
-            headless::full_frame();
-        } else {
-            slint::quit_event_loop().unwrap();
-        }
-    })));
-    slint::run_event_loop().unwrap();
-    headless::after_draw(None);
-    check_approval_layout(&w, &args);
-    assert_eq!(*actions.borrow(), [
-        ("connector:sample:connect:0".into(), 0),
-        ("connector:sample:policy:0".into(), 0),
-        ("connector:sample:connect:0".into(), 0),
-        ("connector:sample:policy:0".into(), 0),
-    ]);
-    w.hide().unwrap();
-}
-
-#[cfg(test)]
-fn check_approval_layout(w: &AppWindow, args: &str) {
-    let requester = item(w, "mcp-requester:sample").unwrap();
-    let payload = item(w, "mcp-arguments:sample").unwrap();
-    let approve = item(w, "mcp-approve:sample").unwrap();
-    let label = |i: &ItemRc| i.accessible_string_property(AccessibleStringProperty::Label).unwrap();
-    assert!(label(&requester).contains("member-42"));
-    assert!(label(&payload).as_str() == args);
-    let bounds = |i: &ItemRc| {
-        let rect = i.geometry();
-        let pos = i.map_to_window(rect.origin);
-        assert!(pos.x >= 0. && rect.size.width > 0. && pos.x + rect.size.width <= 761.);
-        (pos.y, pos.y + rect.size.height)
-    };
-    let (_, requester_end) = bounds(&requester);
-    let (start, end) = bounds(&payload);
-    let (approve_start, _) = bounds(&approve);
-    assert!(requester_end <= start && end <= approve_start);
-    // A single unbroken value must push the button below the first screen.
-    assert!(end - start > 640., "argument height was {}", end - start);
-}
+mod connector_tests;
