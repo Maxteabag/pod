@@ -129,7 +129,7 @@ impl Engine {
             if let Some(active) = self.roster.find(session) {
                 // An older, in-flight snapshot may still list this archived
                 // owner as active. The next one will omit the row entirely.
-                return row.archived && active.agent_id == row.agent_id;
+                return (row.archived || waiting) && active.agent_id == row.agent_id;
             }
             match self.archived_count {
                 Some(count) => !row.archived || count > 0,
@@ -275,9 +275,11 @@ impl Engine {
                     Rejected
                 };
             }
+            let mut earlier_waiting = false;
             for (&other_id, pending) in &mut routes.lookups {
                 if other_id < id && pending.session == session {
-                    if pending.agent == agent {
+                    if pending.agent == agent && !matches!(pending.result, Some(Err(()))) {
+                        earlier_waiting = true;
                         pending.newer_verified = true;
                     } else {
                         pending.result = Some(Err(()));
@@ -285,7 +287,9 @@ impl Engine {
                 }
             }
             let current = Agent::from_json(&row);
-            if current.archived || self.roster.find(session).is_none() {
+            // A matching archive can arrive after both clicks and remove
+            // the active row before the earlier lookup is consumed.
+            if current.archived || earlier_waiting || self.roster.find(session).is_none() {
                 routes.verified.insert(session.to_owned(), current);
                 self.accept_verified_cursor(&row);
             } else {
