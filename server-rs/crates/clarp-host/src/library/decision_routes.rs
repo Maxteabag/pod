@@ -42,14 +42,12 @@ pub(crate) async fn asked_of(
         .artifact;
     if let Some(id) = asked["decision"]["decision_id"].as_str()
         && asked["decision"]["status"] == "pending"
-    {
-        if let Err(why) = app
+        && let Err(why) = app
             .fleet
             .decision_step(&member.record.agent_id, id, Step::Asked)
             .await
-        {
-            app.fleet.unkept(DECISION_OWNER, &why.0);
-        }
+    {
+        app.fleet.unkept(DECISION_OWNER, &why.0);
     }
     push_request(app, &asked).await;
     Ok(asked)
