@@ -286,10 +286,7 @@ impl Session<'_> {
                     if done.left.is_some()
                         || done.receipt.as_ref().and_then(receipt_operation).is_some()
                     {
-                        let _ = returned.send(tools::Done {
-                            receipt: done.receipt.clone(),
-                            left: done.left.clone(),
-                        });
+                        let _ = returned.send(done.clone());
                     }
                     let _ = came.send(Came::Done(done));
                 });
@@ -327,7 +324,8 @@ impl Session<'_> {
                 let found = handed.as_ref().filter(|row| row.delegation_id == operation);
                 found.map(|row| row.owner_principal.clone())
             };
-            memory.finish(opened, place, &receipt, &owner_of, now_ms)
+            let author = done.transcript_agent.as_deref();
+            memory.finish_with_source(opened, place, &receipt, author, &owner_of, now_ms)
         });
         if !matches!(finished.await, Ok(Ok(()))) {
             return None;

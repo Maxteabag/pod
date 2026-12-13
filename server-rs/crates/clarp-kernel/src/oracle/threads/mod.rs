@@ -16,7 +16,7 @@
 //! `oracle_result_context.result_payload`, held to them by
 //! `tests/fixtures/oracle-memory-vectors.json`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -91,6 +91,12 @@ pub struct Thread {
     contact_agent_id: String,
     /// The connection that has it; none when no call has.
     pub active_connection: String,
+    /// The first excluded read on managed calls still represented in the talk.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    filtered_from: BTreeMap<String, i64>,
+    /// Kept with the connection's own fragments when they are checkpointed.
+    #[serde(skip)]
+    setup_filter: Option<i64>,
     /// The number the talk had when it was last kept, and what was kept of it.
     pub revision: i64,
     pub state: Value,
@@ -110,6 +116,9 @@ pub struct Begun {
     /// agree on.
     pub arguments_json: String,
     pub result_json: Option<String>,
+    /// A transcript can quote an agent without any delegation or attention claim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transcript_agent_id: Option<String>,
     /// Ended: its tool answered.
     pub completed: bool,
     pub created_at: i64,
@@ -484,6 +493,8 @@ impl Memory {
                     contact: opening.contact.to_string(),
                     contact_agent_id: String::new(),
                     active_connection: String::new(),
+                    filtered_from: BTreeMap::new(),
+                    setup_filter: None,
                     revision: 0,
                     state: json!({}),
                     created_at: now_ms,
@@ -496,6 +507,8 @@ impl Memory {
         if let Some(thread) = self.threads.iter_mut().find(chosen) {
             thread.contact_agent_id = contact.agent_id.to_string();
             thread.active_connection = opening.connection.to_string();
+            thread.setup_filter = None;
+            thread.filtered_from.remove(opening.connection);
             thread.updated_at = now_ms;
         }
         self.changed.insert((THREADS, thread_id.clone()));
@@ -519,6 +532,15 @@ impl Memory {
     /// thread a later call has.
     pub fn has(&self, opened: Opened) -> bool {
         self.owned(opened, true).is_ok()
+    }
+
+    fn active_mut(&mut self, opened: Opened) -> Result<&mut Thread, &'static str> {
+        let has = |thread: &&mut Thread| {
+            thread.thread_id == opened.thread_id
+                && thread.owner_principal == opened.owner
+                && thread.active_connection == opened.connection
+        };
+        self.threads.iter_mut().find(has).ok_or(STALE)
     }
 
     /// What was kept of the talk of a thread, with the number it had.
@@ -546,12 +568,8 @@ impl Memory {
         if python::canonical(state).len() > most {
             return Err(TOO_MUCH);
         }
-        let has = |thread: &&mut Thread| {
-            thread.thread_id == opened.thread_id
-                && thread.owner_principal == opened.owner
-                && thread.active_connection == opened.connection
-        };
-        let thread = self.threads.iter_mut().find(has).ok_or(STALE)?;
+        let thread = self.active_mut(opened)?;
+        thread.keep_transcript_filters(state);
         thread.state = state.clone();
         thread.revision = state["revision"].as_i64().unwrap_or(0);
         thread.updated_at = now_ms;
@@ -587,6 +605,7 @@ impl Memory {
                     tool: tool.to_string(),
                     arguments_json: arguments_json.clone(),
                     result_json: None,
+                    transcript_agent_id: None,
                     completed: false,
                     created_at: now_ms,
                     updated_at: now_ms,
@@ -601,34 +620,6 @@ impl Memory {
             return Err(CONFLICT);
         }
         Ok(row)
-    }
-
-    /// The tool of an action answered: the action is ended with its first answer, and the
-    /// work that answer names is the thread's. `owner_of`: whose a delegation is, by its id.
-    pub fn finish(
-        &mut self,
-        opened: Opened,
-        (revision, index): (i64, usize),
-        result: &Value,
-        owner_of: &dyn Fn(&str) -> Option<String>,
-        now_ms: i64,
-    ) -> Result<(), &'static str> {
-        self.owned(opened, true)?;
-        let at = |row: &&mut Begun| {
-            row.thread_id == opened.thread_id
-                && row.revision == revision
-                && row.action_index == index
-        };
-        if let Some(row) = self.begun.iter_mut().find(at).filter(|row| !row.completed) {
-            row.completed = true;
-            row.result_json = Some(python::canonical(result));
-            row.updated_at = now_ms;
-            self.changed.insert((BEGUN, row.name()));
-        }
-        match result["operation_id"].as_str().filter(|id| !id.is_empty()) {
-            Some(operation_id) => self.link(opened, operation_id, owner_of, now_ms),
-            None => Ok(()),
-        }
     }
 
     /// Work is the thread's: where it is its owner's.
@@ -853,7 +844,7 @@ impl Memory {
     }
 }
 
-
 mod history;
-pub use history::{Excerpt, age_phrase, history, iso_time, result_payload, zone_named};
+mod transcripts;
 use history::told_as;
+pub use history::{Excerpt, age_phrase, history, iso_time, result_payload, zone_named};

@@ -1,7 +1,7 @@
 //! A managed voice can inherit a personal operator's work for other agents.
 //! Preserve the owner's local book. Authorize only the copy going upstream.
 use super::{App, Directory, Input, Lease};
-use crate::oracle::{delegations, memory::with_memory};
+use crate::oracle::{delegations, memory::with_memory, tools};
 use clarp_kernel::oracle::gemini::Gemini;
 use clarp_kernel::oracle::threads::{Excerpt, Opened};
 use serde_json::Value;
@@ -21,6 +21,16 @@ pub(super) struct CallThread {
     connection: String,
 }
 
+impl CallThread {
+    fn opened(&self) -> Opened<'_> {
+        Opened {
+            thread_id: &self.id,
+            owner: &self.owner,
+            connection: &self.connection,
+        }
+    }
+}
+
 impl Input {
     pub(in crate::oracle) async fn prepare_setup(
         &mut self,
@@ -30,9 +40,9 @@ impl Input {
         mut event: Value,
         now: f64,
     ) -> Option<Value> {
-        let saved = Excerpt::saved_history(&event["session"]["input"])?;
+        let mut saved = Excerpt::saved_history(&event["session"]["input"])?;
         let id = saved["thread_id"].as_str()?;
-        let (thread, contact, work, background) = {
+        let (thread, contact, work, background, reads) = {
             let held = app.oracle.threads.lock().await;
             let memory = held.as_ref()?;
             let row = memory.threads().iter().find(|row| row.thread_id == id)?;
@@ -55,9 +65,16 @@ impl Input {
                 .filter(|receipt| receipt.thread_id == id)
                 .map(|receipt| receipt.agent_id.clone())
                 .collect::<BTreeSet<_>>();
-            (thread, row.contact.clone(), work, background)
+            let reads = memory.transcript_sources(id);
+            (thread, row.contact.clone(), work, background, reads)
         };
         let authors = delegations::result_authors(app, &thread.owner, &work).await;
+        // Never hold the thread desk while waiting for the delegation book.
+        let mut history = if reads.is_empty() {
+            None
+        } else {
+            Some(app.oracle.threads.lock().await)
+        };
         // Read the directory after both desks and the lease check, with
         // no additional await between the projection and the setup write.
         if !lease.current(app) {
@@ -78,6 +95,18 @@ impl Input {
             .collect();
         let all_permitted =
             allowed == work && background.iter().all(|id| permits_result(&directory, id));
+        let withheld = reads.into_iter().filter_map(|(agent, revision)| {
+            let permitted = !agent.is_empty()
+                && directory
+                    .by_id(&agent)
+                    .is_some_and(tools::permits_transcript);
+            (!permitted).then_some(revision)
+        });
+        if let Some(from) = withheld.min() {
+            let memory = history.as_deref_mut()?.as_mut()?;
+            memory.withhold_transcript_quotes(thread.opened(), &mut saved, from)?;
+        }
+        drop(history);
         event["session"]["input"] = Excerpt::permitted_history(saved, &allowed, all_permitted)?;
         self.thread = Some(thread);
         Self::setup(&machine.send(&event, now)).ok()
@@ -102,12 +131,7 @@ impl Input {
         }
         // The tick reserved this item before queuing it. Keep
         // it quiet here without marking it delivered on a later call.
-        let thread = self.thread.as_ref().ok_or(())?;
-        let opened = Opened {
-            thread_id: &thread.id,
-            owner: &thread.owner,
-            connection: &thread.connection,
-        };
+        let opened = self.thread.as_ref().ok_or(())?.opened();
         let id = source["id"].as_str().ok_or(())?;
         with_memory(app, |memory| memory.release(opened, (kind, id)))
             .await

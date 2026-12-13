@@ -29,12 +29,15 @@ const ROUTER_SNIPPET_SIGNS: usize = clarp_oracle::ROUTER_SNIPPET_SIGNS;
 const ROUTER_TAIL_ROWS: usize = clarp_oracle::ROUTER_TAIL_ROWS;
 
 /// What came of a tool.
+#[derive(Clone, Default)]
 pub(super) struct Done {
     /// What it answered; nothing where it refused, or could not do it.
     pub receipt: Option<Value>,
     /// The agent that was told to leave what it was handed: none of that is told as a
     /// result of the call.
     pub left: Option<String>,
+    /// The actual member whose chat was read. Keep this off the voice and live-call wires.
+    pub transcript_agent: Option<String>,
 }
 
 /// An agent of this Host, as the tools of the fleet know one.
@@ -191,13 +194,17 @@ struct Said {
     at_ms: i64,
 }
 
+pub(super) fn permits_transcript(member: &Member) -> bool {
+    member.record.speaks_to_cloud() && !member.record.bound()
+}
+
 /// The newest messages of an agent's own talk, the oldest first: without what a watcher or
 /// the Host's routine began.
 ///
 /// The Oracle's voice is a provider's in the cloud: an agent whose words stay off the cloud
 /// (`cloud_speech` off) is told of with none of them.
 async fn said(member: &Member, most: usize) -> Option<Vec<Said>> {
-    if !member.record.speaks_to_cloud() || member.record.bound() {
+    if !permits_transcript(member) {
         return Some(Vec::new());
     }
     let page = member
@@ -252,19 +259,18 @@ pub(super) async fn execute_for_call(
     wanted: (&str, &Value, &str),
     direct_agent_id: Option<&str>,
 ) -> Done {
-    let mut left = None;
-    let receipt = answered(app, who, wanted, direct_agent_id, &mut left).await;
-    Done { receipt, left }
+    let mut done = Done::default();
+    done.receipt = answered(app, who, wanted, direct_agent_id, &mut done).await;
+    done
 }
 
-/// What a tool answers; `None`: it refused, or could not do it. `left`: the agent a stop
-/// reached, also where the work that was to take the place of what it left was refused.
+/// A refused tool can still have stopped an agent before its replacement failed.
 async fn answered(
     app: &App,
     (principal, contact): (&str, &str),
     wanted: (&str, &Value, &str),
     direct_agent_id: Option<&str>,
-    left: &mut Option<String>,
+    done: &mut Done,
 ) -> Option<Value> {
     if direct_agent_id.is_some() && wanted.0 != "investigate_with_oracle" {
         return None;
@@ -355,10 +361,12 @@ async fn answered(
         }
         Todo::Messages(member) => {
             let rows = said(&member, 2 * rules::MESSAGES_READ).await?;
+            done.transcript_agent = Some(member.record.agent_id.clone());
             Some(rules::messages(&known(&member), &messages(&rows), now_ms))
         }
         Todo::Transcript(member, limit) => {
             let rows = said(&member, 2 * limit).await?;
+            done.transcript_agent = Some(member.record.agent_id.clone());
             let rows = messages(&rows);
             Some(rules::transcript(&known(&member), &rows, limit, now_ms))
         }
@@ -367,7 +375,7 @@ async fn answered(
             delegations::called_off(app, principal, session)
                 .await
                 .ok()?;
-            *left = Some(session.to_string());
+            done.left = Some(session.to_string());
             let Some((operation_id, request)) = follow else {
                 return Some(rules::stopped());
             };
