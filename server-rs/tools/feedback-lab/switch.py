@@ -65,7 +65,8 @@ def measure(home, mode, ui):
                 '/select', '/log', '/live', '/events', '/chat-read', '/viewport')
             if visibility and 'mike' in str(rec):
                 raise RuntimeError('speculation reached the Host', mode, rec['path'])
-        return dict(mode=mode, ms=mark['ns']/1e6, frame=mark['frame'])
+        return dict(mode=mode, ms=mark['ns']/1e6, frame=mark['frame'],
+                    input_ms=mark['input']/1e6, wakes_ms=mark['wakes']/1e6, paint_ms=mark['paint']/1e6)
     finally:
         host.terminate()
         host.wait(timeout=10)

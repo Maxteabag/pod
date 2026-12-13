@@ -138,3 +138,11 @@ acceptance test.
 CLARP_CHECK_PROFILE=release CLARP_LIVE_PAINT_TRACE=1 \
   bash desktop-rs/slint-app/tests/check.sh live /var/tmp/feedback-live
 ```
+
+For production-style comparisons build the Host and shim with `--release`
+on both revisions and pass the resulting directory with `--bin`. Keep debug
+Host timings separate. In the raw marks, `key_ns` covers the Enter handler,
+`wakes_ns` measures logged UI wake work since it returned, and `paint_ns`
+is the software rendering time of the observed frame. The switch check
+uses the same breakdown in milliseconds. These are diagnostic subintervals.
+Use the full input-to-frame value for latency.
