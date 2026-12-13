@@ -260,6 +260,15 @@ impl Check {
             self.mark("checked-reload");
             return;
         }
+        if self.stage == 31
+            && self.control.join("waiting-routing").exists()
+            && !self.control.join("second-routing").exists()
+        {
+            assert!(b.get_busy());
+            self.mark("second-routing");
+            b.invoke_select_tab("routing".into());
+            return;
+        }
         if c.get_loading() && self.stage != 23 || b.get_busy() {
             return;
         }
@@ -563,7 +572,11 @@ impl Check {
                 center(&w, "budget-target");
                 center(&w, "budget-save");
                 self.shot("budgets");
-                let cap = c.get_caps().row_data(0).unwrap();
+                let cap = c
+                    .get_caps()
+                    .iter()
+                    .find(|cap| cap.setting_key == "budgets.user.sky.enforcement")
+                    .unwrap();
                 assert!(cap.target.contains("Sky") && cap.spend.contains("2.00"));
                 c.invoke_choose_target(cap.index);
                 assert_eq!(c.get_amount(), "10");
@@ -574,7 +587,12 @@ impl Check {
                 c.invoke_save_cap();
             }
             16 => {
-                assert!(c.get_caps().row_data(0).unwrap().spend.contains("3.50"));
+                assert!(
+                    c.get_caps()
+                        .iter()
+                        .any(|cap| cap.setting_key == "budgets.user.sky.enforcement"
+                            && cap.spend.contains("3.50"))
+                );
                 let i = c
                     .get_targets()
                     .iter()

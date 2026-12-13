@@ -341,3 +341,11 @@ msgstr "共 {1} 项，{0} 项需关注"
 #. Organization settings, removing a framework deletes recorded reviews
 msgid "Remove these frameworks and delete their recorded reviews?"
 msgstr "移除这些框架并删除其已记录的审核吗？"
+
+#. Organization settings, verification of a setting or shared template
+msgid "Refresh Org Settings to verify the change before saving here."
+msgstr "请刷新组织设置，验证更改后再在此处保存。"
+
+#. Organization settings, verification of a setting or shared template
+msgid "Shared template integrity · {}"
+msgstr "共享模板完整性 · {}"

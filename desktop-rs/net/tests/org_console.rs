@@ -506,6 +506,23 @@ async fn managed_host_waits_only_for_an_explicit_pending_assignment() {
 }
 
 #[tokio::test]
+async fn editor_readback_requires_the_actual_tool_lists_and_honors_access_loss() {
+    let route = "GET /v1/mcp/servers";
+    let (client, server) = fixture(vec![
+        (route, Value::Null, 200, json!({"servers":[{"id":"api.v2","allowed_tools":["publish"],"requires_approval_tools":["publish","archive"]}]})),
+        (route, Value::Null, 200, json!({"servers":[{"id":"api.v2","allowed_tools":[]}]})),
+        (route, Value::Null, 200, json!({"servers":[{"id":"api.v2","allowed_tools":[],"requires_approval_tools":[false]}]})),
+        (route, Value::Null, 403, json!({})),
+    ]).await;
+    let rows = client.compliance_servers().await.unwrap();
+    assert_eq!(rows[0].requires_approval_tools, ["publish", "archive"]);
+    for expected in [Failure::Invalid, Failure::Invalid, Failure::Denied] {
+        assert_eq!(client.compliance_servers().await.unwrap_err(), expected);
+    }
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn compliance_writes_use_the_displayed_revision_and_read_back_without_replaying() {
     use clarp_net::org_console::ChangeResult;
     let posture = json!({

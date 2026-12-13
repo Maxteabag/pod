@@ -8,6 +8,7 @@ impl Check {
         let c = w.global::<OrgConsole>();
         let gov = w.global::<OrgGovBridge>();
         let legacy = self.control.join("legacy").exists();
+        let outage = self.control.join("reload-failure").exists();
         match self.stage {
             30 => b.invoke_select_tab("routing".into()),
             31 => {
@@ -59,6 +60,9 @@ impl Check {
                 self.shot("mcp-warning");
                 gov.invoke_edit_gov_mcp("api.v2".into());
                 assert_eq!(gov.get_mcp_approval_tools(), "search");
+                // A blank allowlist is omitted on PUT, so the server keeps
+                // its list. Retain its new approvals and unrelated edits.
+                gov.set_mcp_allowed_tools("".into());
                 gov.set_mcp_approval_tools("search, archive".into());
                 gov.set_mcp_name("Unsaved name".into());
                 click(&w, "org-compliance");
@@ -110,6 +114,8 @@ impl Check {
                 self.shot("confirm-remediation");
                 click(&w, "org-confirm");
                 assert!(c.get_loading());
+                gov.invoke_save_routing();
+                assert!(!b.get_busy());
                 c.invoke_confirm(true);
             }
             38 => {
@@ -117,6 +123,7 @@ impl Check {
                 let updated = ui.get_settings().row_data(0).unwrap();
                 assert_eq!(c.get_notice(), "Saved and refreshed");
                 assert!(gov.get_routing_managed_mode());
+                self.mark("release-routing");
                 assert_eq!(updated.tone, "good");
                 assert!(!updated.fixable);
                 assert_eq!(
@@ -136,6 +143,9 @@ impl Check {
                 ui.invoke_attest();
             }
             39 => {
+                if legacy && !self.control.join("sent-routing").exists() {
+                    return false;
+                }
                 let ui = w.global::<OrgCompliance>();
                 assert!(ui.get_owner().is_empty());
                 assert_eq!(
@@ -155,16 +165,33 @@ impl Check {
                     return false;
                 }
                 self.shot("attestation");
-                b.set_policy_target("group".into());
+                assert!(gov.get_routing_managed_mode());
+                assert!(!gov.get_routing_gateway_url().contains("old.example.test"));
                 assert!(!b.get_policy_require_local_stt());
                 w.global::<OrgCompliance>()
                     .invoke_fix("policies.require_local_stt".into());
                 assert!(!c.get_question().is_empty());
                 c.invoke_confirm(true);
                 assert!(c.get_loading());
+                assert_eq!(w.global::<OrgCompliance>().get_protected_tab(), "policies");
+                b.invoke_save_policy();
+                assert!(!b.get_busy());
+                b.set_policy_target("group".into());
             }
             41 => {
-                assert_eq!(c.get_notice(), "Saved and refreshed");
+                if outage && !self.control.join("checked-stt-retry").exists() {
+                    assert!(!c.get_error().is_empty());
+                    assert_eq!(w.global::<OrgCompliance>().get_protected_tab(), "policies");
+                    b.invoke_save_policy();
+                    assert!(!b.get_busy());
+                    self.mark("checked-stt-retry");
+                    b.invoke_select_tab("compliance".into());
+                    return false;
+                }
+                if !outage {
+                    assert_eq!(c.get_notice(), "Saved and refreshed");
+                }
+                assert!(w.global::<OrgCompliance>().get_protected_tab().is_empty());
                 assert!(b.get_policy_require_local_stt());
                 assert!(!b.get_group_policy_require_local_stt());
                 w.global::<OrgCompliance>()
@@ -172,6 +199,8 @@ impl Check {
                 assert!(!c.get_question().is_empty());
                 c.invoke_confirm(true);
                 assert!(c.get_loading());
+                gov.invoke_save_gov_mcp();
+                assert!(!b.get_busy());
             }
             42 => {
                 assert_eq!(c.get_notice(), "Saved and refreshed");
@@ -193,8 +222,14 @@ impl Check {
                         .current
                         .contains("Lee")
                 );
-                self.mark(if legacy { "deny-inline" } else { "deny" });
-                if self.control.join("settled").exists() {
+                self.mark(if legacy || outage {
+                    "deny-inline"
+                } else {
+                    "deny"
+                });
+                if outage {
+                    b.invoke_select_tab("managed-hosts".into());
+                } else if self.control.join("settled").exists() {
                     // A directory denial wins over a concurrent usage outage.
                     click(&w, "org-budgets");
                 } else {
@@ -202,12 +237,25 @@ impl Check {
                 }
             }
             43 => {
-                if legacy && c.get_allowed() {
+                if outage && !self.control.join("hosts-visible").exists() {
+                    assert_eq!(b.get_active_tab(), "managed-hosts");
+                    assert_eq!(gov.get_managed_hosts().row_count(), 1);
+                    gov.set_mh_token("test-draft".into());
+                    self.mark("hosts-visible");
+                    return false;
+                }
+                if (legacy || outage) && c.get_allowed() {
                     // The Members read succeeds, then the optional posture
                     // request discovers that the session is no longer valid.
                     return false;
                 }
                 assert!(!b.get_error_message().is_empty());
+                assert!(gov.get_mh_token().is_empty());
+                assert_eq!(gov.get_managed_hosts().row_count(), 0);
+                assert_eq!(gov.get_gov_mcp_servers().row_count(), 0);
+                assert!(gov.get_mcp_edit_id().is_empty());
+                b.invoke_select_tab("managed-hosts".into());
+                assert_eq!(b.get_active_tab(), "connect");
                 cleared(&w);
                 println!("E2E_PASS");
                 slint::quit_event_loop().unwrap();
