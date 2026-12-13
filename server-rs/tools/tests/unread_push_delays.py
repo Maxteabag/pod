@@ -694,6 +694,10 @@ def connector_card(binary, root, owner, relay, signed=False):
                 check(frame["agent_id"], card["agent_id"], "delivery kept the owner")
                 check(int(frame["revision"]), card["decision"]["revision"], "delivery kept the revision")
             emit("connector-reminder", archived=True, recovered=2, direct_buttons=0, context_exposed=False)
+            # Answering prompts the scripted agent for a separate reply. Mute
+            # it now, before either cold lookup. A mute must not block the
+            # dismissal of a question which has already reached both phones.
+            host.request("/agent-mute", {"session": session, "muted": True})
         # Opening the card must be the first access to this book. A transcript
         # fetch or an earlier resolution can otherwise hide a missing route.
         with launch(binary, root, owner, relay) as host:
