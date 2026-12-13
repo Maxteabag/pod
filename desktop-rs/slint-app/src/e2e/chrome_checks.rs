@@ -32,6 +32,9 @@ pub(super) fn workspace_chrome(out: String) {
                 return false;
             }
             run_command(window, "mode-keyboard");
+            control("/__control/agent", &serde_json::json!({
+                "session":"rachel", "set":{"context_tokens":198_000, "context_window":1_000_000}
+            })).unwrap();
             let seed = serde_json::json!({"seed": [
                 {"session":"rachel", "artifact_id":"one", "type":"document", "title":"First"},
                 {"session":"rachel", "artifact_id":"two", "type":"plan", "title":"Second"},
@@ -72,7 +75,7 @@ pub(super) fn workspace_chrome(out: String) {
             true
         })),
         ("hints on", Box::new(move |app, window, _| {
-            if !report().transcript_focused { return false; }
+            if !report().transcript_focused || view().meter.is_empty() { return false; }
             let chat = rect(&element(&format!("chat:{}", app.active_id())));
             let folded = element(&format!("composer-box:{}", app.active_id())).size().height;
             let explorer = element("sidebar-new-chat").absolute_position().y;
@@ -91,6 +94,15 @@ pub(super) fn workspace_chrome(out: String) {
             check(chat.1 < old.1 && top < explorer && chat.3 - old.3 > 2. * folded,
                 &format!("Chat and Explorer move up and the transcript reclaims both labels and the footer: {old:?} → {chat:?}"));
             check(spoken_drawn(&format!("chat-menu:{}", app.active_id())), "the chat menu stays available");
+            let region = |name: &str| {
+                let (x, y, w, h) = rect(&element(&format!("{name}:{}", app.active_id())));
+                beauty_compiler::geometry::Box2(x, y, w, h)
+            };
+            let meter = region("composer-meter");
+            let title = region("pane-name");
+            let actions = region("pane-artifacts");
+            check(meter.beside_title(title, actions, window.window().scale_factor()),
+                &format!("the context meter {meter:?} fits between the name {title:?} and Artifacts {actions:?}"));
             shot(&out, "keyboard-hints-off");
             headless::press_with(&[Key::Shift], ":");
             true

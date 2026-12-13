@@ -32,6 +32,19 @@ impl Box2 {
             && label.is_some_and(|b| b.2 > 0. && b.3 > 0. && self.inset(b) >= -0.51 / scale)
     }
 
+    /// A meter moved out of a folded keyboard composer shares the
+    /// title's line and leaves a visible gap before the header actions.
+    pub fn beside_title(self, title: Self, actions: Self, scale: f32) -> bool {
+        let epsilon = 0.51 / scale;
+        scale.is_finite()
+            && scale > 0.
+            && self.2 > 0.
+            && self.3 > 0.
+            && (self.center_y() - title.center_y()).abs() <= epsilon
+            && self.0 - title.right() >= 8. - epsilon
+            && actions.0 - self.right() >= 8. - epsilon
+    }
+
     fn inset(self, child: Self) -> f32 {
         (child.0 - self.0)
             .min(child.1 - self.1)
@@ -241,6 +254,21 @@ pub fn ink_ratio(pixels: impl Iterator<Item = crate::color::Rgb>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyboard_meter_must_clear_both_neighbours_and_share_the_title_baseline() {
+        let title = Box2(10., 8., 100., 20.);
+        let actions = Box2(300., 4., 90., 28.);
+        assert!(Box2(118., 8., 174., 20.).beside_title(title, actions, 2.));
+        for bad in [
+            Box2(118., 0., 174., 20.),
+            Box2(114., 8., 178., 20.),
+            Box2(118., 8., 176., 20.),
+            Box2(118., 8., 0., 20.),
+        ] {
+            assert!(!bad.beside_title(title, actions, 2.));
+        }
+    }
 
     #[test]
     fn virtual_selection_needs_a_visible_label() {
