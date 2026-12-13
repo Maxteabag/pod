@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-from timing_check import verify
+from timing_check import verify, verify_input
 from transport import apple_wire, returned
 
 
@@ -102,6 +102,38 @@ class CaptureEvidence(unittest.TestCase):
                 f.write(bytes(2))
             with self.assertRaisesRegex(ValueError, "extra wire data"):
                 capture()
+
+    def test_automatic_reply_language_and_mixed_command_limits(self):
+        def check(row, reply):
+            verify_input(
+                row,
+                None,
+                reply,
+                self.info,
+                self.pcm,
+                [(40, 1), (80, -1)],
+                multilingual=True,
+            )
+
+        norwegian = dict(self.row, phrase=0, language="nb")
+        reply = dict(
+            self.trial,
+            phrase=0,
+            language="nb",
+            decodedLanguage="no",
+            recognized="les",
+            reply="Ingen nye meldinger.",
+            boundary="automatic",
+        )
+        check(norwegian, reply)
+        with self.assertRaisesRegex(ValueError, "command score"):
+            check(norwegian, dict(reply, decodedLanguage="en"))
+
+        mixed = dict(self.row, phrase=8, language="mix")
+        heard = dict(reply, phrase=8, language="mix", expected=None, intentMatch=False)
+        check(mixed, heard)
+        with self.assertRaisesRegex(ValueError, "command score"):
+            check(mixed, dict(heard, expected="read", intentMatch=True))
 
     def test_measured_reply_requires_the_original_input_and_clock(self):
         def check(**change):
