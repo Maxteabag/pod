@@ -488,47 +488,24 @@ pub(super) fn sidebar_check(out: String) {
         ("compact popover closed", Box::new(|_, window, _| {
             window.get_overlay().is_empty()
         })),
-        ("compact marks shot", Box::new(move |app, window, elapsed| {
-            // Fonts and the theme settle before each shot.
+        ("compact marks on dark", Box::new(|app, window, _| {
             let theme = app.engine.borrow().reading_theme();
-            if elapsed < Duration::from_millis(600) {
-                return false;
+            THEME_BEFORE.with(|t| *t.borrow_mut() = theme);
+            if window.global::<crate::Palette>().get_light() {
+                app.engine.borrow_mut().set_reading_theme("night");
+                crate::pump();
             }
-            match theme.as_str() {
-                "paper" => {
-                    check(!spinners(true).is_empty(), "the spinner turns in the light theme");
-                    if !std::path::Path::new(&out5).join("sidebar-first-paper.png").is_file() {
-                        return false;
-                    }
-                    transition::record(window, &out5, "sidebar-02b-compact-work-light", &app.active_id());
-                    transition::first(&out5, "night", &app.active_id());
-                    app.engine.borrow_mut().set_reading_theme("night");
-                    crate::pump();
-                    false
-                }
-                "night" if elapsed > Duration::from_millis(1200) => {
-                    if !std::path::Path::new(&out5).join("sidebar-first-night.png").is_file() {
-                        return false;
-                    }
-                    headless::after_draw(None);
-                    transition::record(window, &out5, "sidebar-02c-compact-work-dark", &app.active_id());
-                    check(compact_marks().len() == 2, "the marks stay in the light and the dark theme");
-                    check(!spinners(true).is_empty(), "and the spinner turns in the dark theme too");
-                    let done = serde_json::json!({"session": "mike", "set": {"helper_state": "done"}});
-                    let sent = control("/__control/agent", &done).and_then(|()| control("/__control/jobs", &serde_json::json!({"jobs": [],
-                        "event": {"type": "background-job-updated", "job": {"job_id": "w1", "agent_id": "a1", "status": "completed"}}})));
-                    check(sent.is_ok(), &format!("the helper and the processes finish: {sent:?}"));
-                    true
-                }
-                "night" => false,
-                _ => {
-                    THEME_BEFORE.with(|t| *t.borrow_mut() = theme);
-                    transition::first(&out5, "paper", &app.active_id());
-                    app.engine.borrow_mut().set_reading_theme("paper");
-                    crate::pump();
-                    false
-                }
-            }
+            true
+        })),
+        transition::capture(&out5, "paper", "sidebar-02b-compact-work-light"),
+        transition::capture(&out5, "night", "sidebar-02c-compact-work-dark"),
+        ("work finishes", Box::new(|_, _, _| {
+            check(compact_marks().len() == 2, "the marks stay in the light and the dark theme");
+            let done = serde_json::json!({"session": "mike", "set": {"helper_state": "done"}});
+            let sent = control("/__control/agent", &done).and_then(|()| control("/__control/jobs", &serde_json::json!({"jobs": [],
+                "event": {"type": "background-job-updated", "job": {"job_id": "w1", "agent_id": "a1", "status": "completed"}}})));
+            check(sent.is_ok(), &format!("the helper and the processes finish: {sent:?}"));
+            true
         })),
         ("compact marks gone", Box::new(|app, _, _| {
             if !compact_marks().is_empty() {

@@ -3,7 +3,7 @@
 use crate::e2e::{Rect, check, native_ui_checks::element, rect, shot};
 use slint::ComponentHandle;
 
-pub(super) fn record(window: &crate::AppWindow, out: &str, name: &str, pane: &str) {
+fn record(window: &crate::AppWindow, out: &str, name: &str, pane: &str) {
     shot(out, name);
     let path = format!("{out}/{name}.png");
     let pixels = image::open(path).unwrap().into_rgb8();
@@ -38,17 +38,52 @@ pub(super) fn record(window: &crate::AppWindow, out: &str, name: &str, pane: &st
     }
 }
 
-/// The first actual paint, independent of startup delay or timer latency.
-pub(super) fn first(out: &str, theme: &str, pane: &str) {
-    let file = format!("sidebar-first-{theme}");
+/// Arm the draw hook before changing schemes. Neither an old output file
+/// nor the initial theme can stand in for the first paint in this run.
+pub(super) fn capture(out: &str, theme: &'static str, name: &'static str) -> crate::e2e::Stage {
+    use std::{cell::Cell, rc::Rc, time::Duration};
+    let captured = Rc::new(Cell::new(false));
+    let mut start = None;
     let folder = out.to_owned();
-    let id = pane.to_owned();
-    let captured = std::cell::Cell::new(false);
-    crate::headless::after_draw(Some(Box::new(move || {
-        if !captured.replace(true)
-            && let Some(window) = crate::window()
-        {
-            record(&window, &folder, &file, &id);
-        }
-    })));
+    (
+        name,
+        Box::new(move |app, window, elapsed| {
+            let Some(at) = start else {
+                if elapsed < Duration::from_millis(300) {
+                    return false;
+                }
+                let completed = captured.clone();
+                let first = format!("sidebar-first-{theme}");
+                let path = folder.clone();
+                let id = app.active_id();
+                crate::headless::after_draw(Some(Box::new(move || {
+                    if !completed.get()
+                        && let Some(window) = crate::window()
+                    {
+                        check(
+                            window.global::<crate::Palette>().get_light() == (theme == "paper"),
+                            "the first paint uses the requested colour scheme",
+                        );
+                        record(&window, &path, &first, &id);
+                        completed.set(true);
+                    }
+                })));
+                start = Some(elapsed);
+                app.engine.borrow_mut().set_reading_theme(theme);
+                crate::pump();
+                crate::headless::full_frame();
+                return false;
+            };
+            if !captured.get() || elapsed < at + Duration::from_millis(350) {
+                return false;
+            }
+            crate::headless::after_draw(None);
+            check(
+                !crate::e2e::spinners(true).is_empty(),
+                &format!("the spinner turns in {theme}"),
+            );
+            record(window, &folder, name, &app.active_id());
+            true
+        }),
+    )
 }
