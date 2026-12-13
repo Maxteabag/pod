@@ -2,22 +2,23 @@
 //! keyring is busy. Only its latest operation may supply the next peer.
 
 use clarp_core::settings::normalized_base_url;
+use clarp_net::credentials::Backend;
 
 use crate::{Change, Engine, Message};
 
 pub(super) enum Credential {
-    PeerLookup(u64),
-    PrimaryLookup(u64),
-    Saving { token: String, pending: Vec<u64> },
-    /// Empty after a miss or Forget. Only an explicit lookup or a new
-    /// pairing can make that address available again.
-    Known(String),
+    PeerLookup(u64, Backend),
+    PrimaryLookup(u64, Backend),
+    Saving { token: String, backend: Backend, request: u64, next: Option<(u64, Backend)> },
+    /// Empty after a miss or Forget. Only a successful lookup or save
+    /// confirms storage on a particular backend.
+    Known(String, Option<Backend>),
 }
 
 impl Credential {
     pub(super) fn token(&self) -> Option<&str> {
         match self {
-            Self::Known(token) if !token.is_empty() => Some(token),
+            Self::Known(token, _) if !token.is_empty() => Some(token),
             _ => None,
         }
     }
@@ -27,6 +28,10 @@ impl Engine {
     /// Resolve each saved address once, even with All Hosts off. Switching
     /// primary or toggling the preference does not invalidate other reads.
     pub(crate) fn look_up_pairings(&mut self) {
+        self.look_up_pairings_with(|| std::env::var("CLARP_PEER_TOKEN").unwrap_or_default());
+    }
+
+    pub(super) fn look_up_pairings_with(&mut self, environment_token: impl Fn() -> String) {
         if self.peer {
             return;
         }
@@ -34,16 +39,15 @@ impl Engine {
             if host.url == self.base_url || self.peers.credentials.contains_key(&host.url) {
                 continue;
             }
-            self.peers.next_lookup += 1;
-            let generation = self.peers.next_lookup;
-            self.peers.credentials.insert(host.url.clone(), Credential::PeerLookup(generation));
             if !self.keyring {
                 // With the keyring off, checks supply the saved Hosts' token.
-                let token = std::env::var("CLARP_PEER_TOKEN").unwrap_or_default();
-                self.peer_credential(&host.url, token, generation);
+                self.set_peer_credential(&host.url, &environment_token());
                 continue;
             }
-            let backend = clarp_net::credentials::Backend::from_settings(&self.settings);
+            self.peers.next_lookup += 1;
+            let generation = self.peers.next_lookup;
+            let backend = Backend::from_settings(&self.settings);
+            self.peers.credentials.insert(host.url.clone(), Credential::PeerLookup(generation, backend.clone()));
             let base = host.url.clone();
             self.queue_credential_for(&host.url, async move {
                 let token = backend.lookup(&base).await;
@@ -54,62 +58,91 @@ impl Engine {
 
     pub(crate) fn peer_credential(&mut self, base: &str, token: String, generation: u64) {
         let base = normalized_base_url(base);
-        if matches!(self.peers.credentials.get(&base), Some(Credential::PeerLookup(id)) if *id == generation) {
-            self.set_peer_credential(&base, &token);
+        if let Some(Credential::PeerLookup(id, backend)) = self.peers.credentials.get(&base)
+            && *id == generation
+        {
+            self.apply_peer_credential(&base, &token, Some(backend.clone()));
         }
     }
 
-    pub(crate) fn begin_primary_lookup(&mut self, base: &str, generation: u64) {
+    pub(crate) fn begin_primary_lookup(&mut self, base: &str, generation: u64, backend: Backend) {
         if !self.peer {
-            self.peers.credentials.insert(base.to_owned(), Credential::PrimaryLookup(generation));
+            self.peers.credentials.insert(base.to_owned(), Credential::PrimaryLookup(generation, backend));
         }
     }
 
     pub(crate) fn primary_lookup_pending(&self) -> bool {
-        matches!(self.peers.credentials.get(&self.base_url), Some(Credential::PrimaryLookup(id)) if *id == self.api.media_generation())
+        matches!(self.peers.credentials.get(&self.base_url), Some(Credential::PrimaryLookup(id, _)) if *id == self.api.media_generation())
     }
 
     pub(crate) fn finish_primary_lookup(&mut self, base: &str, generation: u64, token: &str) {
-        if matches!(self.peers.credentials.get(base), Some(Credential::PrimaryLookup(id)) if *id == generation) {
+        if let Some(Credential::PrimaryLookup(id, backend)) = self.peers.credentials.get(base)
+            && *id == generation
+        {
             // Never cache a fallback admin token as a peer credential.
-            self.set_peer_credential(base, token);
+            self.apply_peer_credential(base, token, Some(backend.clone()));
         }
     }
 
-    pub(crate) fn begin_peer_store(&mut self, base: &str, generation: u64, token: &str) {
-        if self.peer {
-            // The primary adopts a verified repair when it swaps the engines.
-            return;
-        }
+    /// Exchange and server-info can request the same write, even across
+    /// reconnects. Only the first request should enter the backend queue.
+    pub(crate) fn store_for_backend(&mut self, token: String, backend: Backend) {
+        let base = &self.base_url;
+        let generation = self.api.media_generation();
         match self.peers.credentials.get_mut(base) {
-            // A redundant save cannot revoke a confirmed pairing on failure.
-            Some(Credential::Known(saved)) if saved.as_str() == token => return,
-            // The exchange and server-info (also after a reconnect) can
-            // save the same device key. Any one success confirms that key.
-            Some(Credential::Saving { token: saving, pending }) if saving.as_str() == token => {
-                pending.push(generation);
+            Some(Credential::Known(saved, Some(store))) if *saved == token && *store == backend => {
+                self.set_has_stored_credential(true);
+                return;
+            }
+            Some(Credential::Saving { token: saving, next, .. }) if *saving == token => {
+                *next = Some((generation, backend));
                 return;
             }
             _ => {}
         }
-        self.peers.credentials.insert(base.to_owned(), Credential::Saving {
-            token: token.to_owned(), pending: vec![generation],
+        self.peers.credentials.insert(base.clone(), Credential::Saving {
+            token: token.clone(), backend: backend.clone(), request: generation, next: None,
+        });
+        self.queue_store_for(base, generation, token, backend);
+    }
+
+    fn queue_store_for(&self, base: &str, generation: u64, token: String, backend: Backend) {
+        let url = base.to_owned();
+        self.queue_credential_for(base, async move {
+            let result = backend.store(&url, &token).await;
+            Message::CredentialStored { base: url, generation, result }
         });
     }
 
-    pub(crate) fn finish_peer_store(&mut self, base: &str, generation: u64, saved: bool) {
-        let Some(Credential::Saving { token, pending }) = self.peers.credentials.get_mut(base) else { return };
-        let Some(index) = pending.iter().position(|&id| id == generation) else { return };
-        pending.swap_remove(index);
-        if saved || pending.is_empty() {
-            let token = if saved { std::mem::take(token) } else { String::new() };
-            self.set_peer_credential(base, &token);
+    pub(crate) fn finish_peer_store(&mut self, base: &str, generation: u64, saved: bool) -> Option<u64> {
+        let Credential::Saving { token, backend, request, next } = self.peers.credentials.get_mut(base)? else { return None };
+        if *request != generation {
+            return None;
         }
+        // A later request can share success only on the same backend.
+        if let Some((latest, store)) = next.take() {
+            *request = latest;
+            if !saved || *backend != store {
+                *backend = store.clone();
+                let token = token.clone();
+                self.queue_store_for(base, latest, token, store);
+                return None;
+            }
+        }
+        let latest = *request;
+        let token = if saved { std::mem::take(token) } else { String::new() };
+        let backend = saved.then(|| backend.clone());
+        self.apply_peer_credential(base, &token, backend);
+        Some(latest)
     }
 
     pub(crate) fn set_peer_credential(&mut self, base: &str, token: &str) {
+        self.apply_peer_credential(base, token, None);
+    }
+
+    fn apply_peer_credential(&mut self, base: &str, token: &str, backend: Option<Backend>) {
         let token = token.trim();
-        self.peers.credentials.insert(base.to_owned(), Credential::Known(token.to_owned()));
+        self.peers.credentials.insert(base.to_owned(), Credential::Known(token.to_owned(), backend));
         if !self.peers.enabled || base == self.base_url {
             return;
         }
