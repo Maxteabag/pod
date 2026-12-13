@@ -502,9 +502,20 @@ pub fn filter(rows: Vec<SettingRow>, query: &str) -> Vec<SettingRow> {
     scored.into_iter().map(|(.., row)| row).collect()
 }
 
+/// The application and isolated Settings windows navigate the same model.
+pub(crate) fn wire_navigation(window: &AppWindow) {
+    use slint::ComponentHandle;
+    let settings_window = window.as_weak();
+    window.on_next_setting(move |at, step| {
+        settings_window.upgrade().map_or(at, |w| {
+            next(&w.get_setting_rows(), at, step)
+        })
+    });
+}
+
 /// Skip every intervening section and help line. Some categories have
 /// more than a screenful of reference text between two controls.
-pub fn next(rows: &impl Model<Data = SettingRow>, from: i32, step: i32) -> i32 {
+fn next(rows: &impl Model<Data = SettingRow>, from: i32, step: i32) -> i32 {
     let direction = step.signum();
     if direction == 0 {
         return from;

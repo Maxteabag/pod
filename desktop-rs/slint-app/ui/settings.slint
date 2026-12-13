@@ -104,26 +104,75 @@ export component Settings inherits Rectangle {
     }
     // The next row that does something, from `index` in `step`s.
     pure callback next(int, int) -> int;
+    // A long key jump can target a row that ListView has not made yet.
+    // First seek by the list's estimated row height. Once it creates the
+    // delegate, use its actual label area, even for expanded release notes.
+    property <int> requested: -1;
+    property <int> placed: -1;
+    property <length> row-top;
+    property <length> title-height;
+    property <int> attempts;
+    function seek-estimate() {
+        let each = list.content-height / Math.max(1, root.rows.length);
+        let top = each * root.requested;
+        let bottom = Math.min(0px, list.visible-height - list.content-height);
+        let start = top + list.content-y;
+        let offset = root.attempts > 2 ? (list.visible-height - each) / 2 - top
+            : start < 0px ? -top
+            : start + each > list.visible-height ? list.visible-height - top - each : list.content-y;
+        list.content-y = Math.clamp(offset, bottom, 0px);
+    }
+    function navigate(index: int) {
+        if (index < 0 || index >= root.rows.length) { return; }
+        root.moved(index);
+        root.attempts = 0;
+        root.placed = -1;
+        root.requested = index;
+        root.seek-estimate();
+    }
+    Timer {
+        interval: 16ms;
+        running: root.requested >= 0 && root.visible;
+        triggered => {
+            root.attempts += 1;
+            if (root.current != root.requested || root.attempts > 120 || !keys.has-focus) {
+                root.requested = -1;
+            } else if (root.placed != root.requested) {
+                root.seek-estimate();
+            } else {
+                let height = Math.min(root.title-height, list.visible-height);
+                let start = root.row-top + list.content-y;
+                if (start < -Grid.optical0_5) {
+                    list.content-y = -root.row-top;
+                } else if (start + height > list.visible-height + Grid.optical0_5) {
+                    list.content-y = list.visible-height - height - root.row-top;
+                } else {
+                    root.requested = -1;
+                }
+            }
+        }
+    }
 
     keys := FocusScope {
         width: parent.width;
         height: parent.height;
         key-pressed(event) => {
             if (event.text == Key.DownArrow || (event.text == Key.Tab && !event.modifiers.shift)) {
-                root.moved(root.next(root.current, 1));
+                root.navigate(root.next(root.current, 1));
                 return accept;
             }
             if (event.text == Key.UpArrow || event.text == Key.Backtab) {
-                root.moved(root.next(root.current, -1));
+                root.navigate(root.next(root.current, -1));
                 return accept;
             }
             if (event.text == Key.PageDown || event.text == Key.PageUp) {
+                root.requested = -1;
                 let distance = list.visible-height * (event.text == Key.PageDown ? -0.9 : 0.9);
                 list.content-y = Math.min(0, Math.max(list.visible-height - list.content-height, list.content-y + distance));
                 return accept;
             }
-            if (event.text == Key.Home) { root.moved(root.next(-1, 1)); return accept; }
-            if (event.text == Key.End) { root.moved(root.next(root.rows.length, -1)); return accept; }
+            if (event.text == Key.Home) { root.navigate(root.next(-1, 1)); return accept; }
+            if (event.text == Key.End) { root.navigate(root.next(root.rows.length, -1)); return accept; }
             if (event.text == Key.Return || event.text == " ") {
                 if (root.actionable(root.current)) { root.activated(root.rows[root.current].id); }
                 return accept;
@@ -436,10 +485,21 @@ export component Settings inherits Rectangle {
                         font-size: ChromeText.key;
                         color: Palette.text;
                     }
-                    // The keyboard landed here: bring it into view.
+                    property <int> request: index == root.requested ? root.attempts : -1;
+                    function report-position() {
+                        if (index == root.requested) {
+                            root.row-top = self.y;
+                            root.title-height = self.header-height;
+                            root.placed = index;
+                        }
+                    }
+                    init => { self.report-position(); }
+                    changed request => { self.report-position(); }
+                    changed y => { self.report-position(); }
+                    // A new search or disclosure can also move the cursor.
                     property <bool> is-current: index == root.current;
                     changed is-current => {
-                        if (self.is-current) {
+                        if (self.is-current && index != root.requested) {
                             list.content-y = Math.min(Math.max(list.content-y, -self.y), list.visible-height - self.y - Math.min(self.height, list.visible-height));
                         }
                     }
