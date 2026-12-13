@@ -1,8 +1,8 @@
 //! `--check agent-availability` (#918, feature `agent_availability`): when
 //! the Host says an agent cannot answer now (`availability` on its snapshot
 //! row, then live in an `agent-roster` event of kind `availability`), the
-//! open chat's header carries one short line under the agent's name, beside
-//! its avatar ("Restarting · ~20 s"); there is no banner, and the name is no
+//! open chat's header shows the status beside the agent's name and avatar
+//! ("Restarting · ~20 s"). There is no banner, and the name is no
 //! longer on the frame's border. Busy shows there only while the running
 //! turn answers other agents ("Answering other agents · 1 ahead of you"):
 //! on the user's own turn the header says "working" and the working
@@ -16,7 +16,7 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use slint::Model;
+use slint::{ComponentHandle, Model};
 
 use super::{Stage, check, control, run_stages, shot, view};
 
@@ -28,22 +28,80 @@ fn activity(window: &crate::AppWindow, session: &str) -> String {
     window.get_chats().iter().find(|c| c.session == session).map(|c| c.activity.to_string()).unwrap_or_default()
 }
 
-/// The drawn element of the open pane with accessible id `prefix<pane id>`
-/// and a size: its accessible label, or None.
-fn drawn(prefix: &str) -> Option<String> {
+fn element(prefix: &str) -> Option<i_slint_backend_testing::ElementHandle> {
     use i_slint_backend_testing::ElementQuery;
     let window = crate::window()?;
     let id = format!("{prefix}{}", view().id);
     ElementQuery::from_root(&window)
         .match_predicate(move |e| e.accessible_id().is_some_and(|a| a == id.as_str()) && e.size().width > 0.0 && e.size().height > 0.0)
         .find_first()
-        .and_then(|e| e.accessible_label())
-        .map(|l| l.to_string())
 }
 
-/// The header's subtitle as drawn under the agent's name ("" when none).
+fn drawn(prefix: &str) -> Option<String> {
+    element(prefix).and_then(|e| e.accessible_label()).map(|l| l.to_string())
+}
+
+/// The inline status retains its original accessibility id and full label.
 fn header_info() -> String {
     drawn("pane-subtitle:").unwrap_or_default()
+}
+
+fn inline_header(window: &crate::AppWindow, accessory: Option<&str>) {
+    let mut ids = vec!["pane-name:", "pane-subtitle:"];
+    ids.extend(accessory);
+    if element("pane-skills:").is_some() {
+        ids.push("pane-skills:");
+    }
+    ids.push("pane-artifacts:");
+    let boxes: Vec<_> = ids.iter().filter_map(|id| element(id).map(|e| super::rect(&e))).collect();
+    let center = |r: &super::Rect| r.1 + r.3 / 2.;
+    let scale = window.window().scale_factor();
+    check(
+        boxes.len() == ids.len() && boxes.windows(2).all(|pair| {
+            let (left, right) = (pair[0], pair[1]);
+            left.0 + left.2 + 3.9 <= right.0 && (center(&left) - center(&right)).abs() * scale <= 1.
+        }),
+        &format!("header controls share one centerline and do not overlap: {ids:?} {boxes:?}"),
+    );
+}
+
+// Exercise the actual pane with fixed labels so that a roster refresh cannot
+// shorten the status just as the policy chip or the meter arrives.
+fn header_sample(out: String, case: &'static str, width: f32, status: &'static str) -> Stage {
+    let mut prepared = false;
+    let accessory = match case {
+        "policy" => Some("header-policy:"),
+        "keyboard" => Some("composer-meter:"),
+        _ => None,
+    };
+    (case, Box::new(move |_, w, elapsed| {
+        if !prepared {
+            if case == "keyboard" {
+                super::run_command(w, "mode-keyboard");
+                w.invoke_setting_changed("shortcut-bar".into(), 0);
+            }
+            let mut pane = view();
+            let Some(chat) = element("chat:") else { return false };
+            let available = w.window().size().to_logical(w.window().scale_factor()).width - chat.absolute_position().x;
+            pane.width = (width / available).min(1.);
+            pane.name = "Neon Fixer".into();
+            pane.initial = "N".into();
+            pane.portrait = Default::default();
+            pane.status = status.into();
+            pane.availability = Default::default();
+            pane.host = Default::default();
+            pane.meter = "context 198K/1M · 20%".into();
+            w.global::<crate::MentionBridge>().set_policy_label(if case == "policy" { "Confidential" } else { "" }.into());
+            w.set_panes(slint::ModelRc::new(slint::VecModel::from(vec![pane])));
+            prepared = true;
+            return false;
+        }
+        if elapsed < Duration::from_millis(450) { return false; }
+        check(header_info() == status, &format!("full {case} accessible status: {:?}", header_info()));
+        inline_header(w, accessory);
+        shot(&out, &format!("header-{case}"));
+        true
+    }))
 }
 
 /// The pane ids drawn now, for a check that found none it looked for.
@@ -118,7 +176,8 @@ fn shows(name: &'static str, header_prefix: &'static str, row_prefix: &'static s
         }
         check(row.starts_with(row_prefix), &format!("{name}: the chat row reads {row_prefix:?}, as before: {row:?}"));
         check(line.starts_with(header_prefix), &format!("{name}: the pane's line reads {header_prefix:?}: {line:?}"));
-        check(header.contains(header_prefix), &format!("{name}: the header shows it under the name: {header:?} (drawn: {:?})", if header.is_empty() { drawn_ids() } else { vec![] }));
+        check(header.contains(header_prefix), &format!("{name}: the header shows it beside the name: {header:?} (drawn: {:?})", if header.is_empty() { drawn_ids() } else { vec![] }));
+        inline_header(window, None);
         check(drawn("pane-name:").as_deref() == Some("Agent profile"), &format!("{name}: the agent's name is drawn beside its avatar: {:?}", drawn("pane-name:")));
         check(drawn("header-profile:").is_none(), "the header has no duplicate profile button");
         check(drawn("pane-info:").is_none(), &format!("{name}: and not on the frame's border: {:?}", drawn("pane-info:")));
@@ -181,12 +240,13 @@ pub fn agent_availability_check(out: String) {
             check(sent.is_ok(), &format!("Rachel works on the user's message: {sent:?}"));
             true
         })),
-        ("own turn working", Box::new(|_, _, elapsed| {
+        ("own turn working", Box::new(|_, window, elapsed| {
             let (pane, header) = (view(), header_info());
             if (!pane.busy || !header.contains("working") || !indicator_drawn()) && elapsed < Duration::from_secs(5) {
                 return false;
             }
             check(pane.availability.is_empty() && header.contains("working"), &format!("the header says working: {header:?} (drawn: {:?})", drawn_ids()));
+            inline_header(window, None);
             check(pane.working && indicator_drawn(), &format!("the working indicator is drawn at the bottom: {} {}", pane.working, indicator_drawn()));
             WORKING.with(|w| w.set(Some(pane.working && indicator_drawn())));
             let sent = rachel_event(availability("busy", "Busy · 1 message ahead of you", None, 1));
@@ -247,7 +307,11 @@ pub fn agent_availability_check(out: String) {
             true
         })),
         host_feature(true),
-        gone("back up", out, "availability-08-back-up"),
+        gone("back up", out.clone(), "availability-08-back-up"),
+        header_sample(out.clone(), "wide", 900., "7 working"),
+        header_sample(out.clone(), "policy", 610., "7 working on a long request with several other agents"),
+        header_sample(out.clone(), "narrow", 312., "7 working on a long request with several other agents"),
+        header_sample(out, "keyboard", 520., "7 working"),
     ];
     run_stages(stages);
 }
