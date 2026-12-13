@@ -22,6 +22,18 @@ TOOLS = ('claude', 'codex', 'agy-acp', 'grok', 'muse', 'opencode')
 METRICS = ('ack', 'host_busy', 'sse', 'activity', 'token', 'answer')
 
 
+def pressure():
+    """System-wide Linux stall counters, including unrelated VM workloads."""
+    totals = {}
+    for name in ('cpu', 'io', 'memory'):
+        path = Path('/proc/pressure') / name
+        if path.is_file():
+            for line in path.read_text().splitlines():
+                kind = line.split()[0]
+                totals[f'{name}_{kind}'] = int(line.split('total=')[-1])
+    return time.monotonic_ns(), totals
+
+
 def until(check, seconds=60):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -137,6 +149,7 @@ class Host:
                         if event.get('client_msg_id') and not event['client_msg_id'].removeprefix('u-').startswith('seed-'):
                             row.setdefault('state_sse', at)
                             row.setdefault('state_trace', event['trace_id'])
+                            row.setdefault('client_id', event['client_msg_id'])
                     if event.get('type') == 'live':
                         for op in event.get('ops', []):
                             if op['op'] == 'status':
@@ -192,6 +205,9 @@ class Host:
         self.start_ns = time.time_ns()
         if getattr(self.args, 'incident', False):
             (self.root / 'bin/incident').touch()
+        self.start_load(heavy)
+
+    def start_load(self, heavy):
         if heavy:
             self.load = [self.create(f'pressure-{i}', 'codex') for i in range(52)]
         for i in range(4 if heavy else 1):
@@ -204,6 +220,12 @@ class Host:
             until(lambda: len(self.bursts) >= 104 and set(self.load) <= self.busy())
         print('ready', len(self.samples), 'samples,', len(self.load), 'busy peers', flush=True)
 
+    def load_count(self, before):
+        burst_count = len(self.bursts) - before
+        if self.load and (not set(self.load) <= self.busy() or burst_count < 52):
+            raise RuntimeError('load did not last through measurement')
+        return burst_count
+
     def measure(self, output):
         env = environment(self.root / 'client')
         env.update(CLARP_BASE_URL='http://' + self.address, CLARP_TOKEN=self.secret,
@@ -215,6 +237,7 @@ class Host:
             captures.mkdir(parents=True)
             env['CLARP_FEEDBACK_CAPTURE'] = str(captures)
         before = len(self.bursts)
+        start, initial = pressure()
         with (self.root / 'ui.log').open('w') as log:
             bus = REPO / 'desktop-rs/tests/private-bus.conf'
             result = subprocess.run(['dbus-run-session', f'--config-file={bus}', '--',
@@ -222,11 +245,13 @@ class Host:
                                     cwd=self.root, stdout=log, stderr=subprocess.STDOUT,
                                     timeout=90 + len(self.samples) * 80)
         log = (self.root / 'ui.log').read_text()
+        end, final = pressure()
+        stalls = {key: round((value - initial[key]) * 100_000 / (end - start), 2)
+                  for key, value in final.items() if key in initial}
+        print('VM pressure during UI run, percent', stalls, flush=True)
         if result.returncode or 'E2E_PASS' not in log or self.failures:
             raise RuntimeError('desktop or observer failed', result.returncode, self.failures)
-        burst_count = len(self.bursts) - before
-        if self.load and (not set(self.load) <= self.busy() or burst_count < 52):
-            raise RuntimeError('load did not last through measurement')
+        burst_count = self.load_count(before)
         for line in log.splitlines():
             if line.startswith('FEEDBACK '):
                 ui = json.loads(line[9:])
@@ -252,6 +277,7 @@ class Host:
             def since_send(*keys):
                 return (max(t[k] for k in keys) - t['send']) / 1e6
             sample.update(phases=self.phases[session], timestamps=t, pressure_events=burst_count, agents=len(self.load),
+                          vm_pressure=stalls,
                           ack=None if t['ack_ns'] is None else t['ack_ns'] / 1e6,
                           host_busy=since_send('busy', 'live'), sse=since_send('state_sse', 'live_sse'),
                           activity=since_send('activity'), token=since_send('token'), answer=since_send('answer_ns'))

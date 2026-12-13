@@ -57,34 +57,51 @@ def exercise(host):
     def idle():
         return host.ask('/lane-settings')['live']['tools']['agy-acp']['idle']
 
+    def verify(condition, context):
+        if not condition:
+            raise RuntimeError(context)
+
     original = send()
-    assert send() == original
+    verify(send() == original, 'same agent lost the first runtime')
     separate = send(other)
-    assert separate != original and idle() == 2
-    assert send(fault='wait') == original
+    verify(separate != original and idle() == 2, 'two agents did not get distinct runtimes')
+    verify(send(fault='wait') == original, 'unexpected replacement before Stop')
     until(lambda: idle() == 1)
     resumed = send()
-    assert resumed != original
-    assert send(other) == separate
-    assert send(fault='fail') == resumed
+    verify(resumed != original, 'Stop did not retire the transport')
+    verify(send(other) == separate, 'Stop also retired another agent')
+    verify(send(fault='fail') == resumed, 'unexpected replacement before error')
     until(lambda: idle() == 1)
     recovered = send()
-    assert recovered != resumed
-    assert send(fault='leave') == recovered
+    verify(recovered != resumed, 'error left the old runtime')
+    verify(send(fault='leave') == recovered, 'unexpected replacement before process exit')
     until(lambda: idle() == 1)
     replacement = send()
-    assert replacement != recovered
+    verify(replacement != recovered, 'provider loss did not retire the runtime')
+    verify(send(fault='freeze') == replacement, 'stand-in was replaced before the freeze')
+    # Saturate a pipe to the provider. The owner must keep reading the
+    # driver's socket, detect the end of the attempt and reap the provider.
+    after = time.time_ns()
+    host.ask('/send', dict(session=first, text='x' * (192 * 1024), client_msg_id=secrets.token_hex(16)))
+    until(lambda: any(at >= after and stage == 'prompt' for at, stage in host.phases[first]))
+    stopped = time.monotonic()
+    host.ask('/stop', dict(session=first))
+    until(lambda: first not in host.busy() and not Path(f'/proc/{replacement}').exists(), 20)
+    print(f'blocked provider gone in {time.monotonic() - stopped:.3f}s', flush=True)
+    previous = replacement
+    replacement = send()
+    verify(replacement != previous, 'a stopped writer was reused')
     # Change only the disposable profile. It must invalidate a kept runtime.
     profile = host.root / 'home/.gemini/antigravity-cli'
     profile.mkdir(parents=True, exist_ok=True)
     (profile / 'settings.json').write_text('{}')
     changed = send()
-    assert changed != replacement
+    verify(changed != replacement, 'provider settings change did not retire the runtime')
     (host.root / 'work/.gemini').mkdir(exist_ok=True)
     (host.root / 'work/.gemini/settings.json').write_text('{}')
     rebound = send()
-    assert rebound != changed
-    assert send() == rebound
+    verify(rebound != changed, 'project settings change did not retire the runtime')
+    verify(send() == rebound, 'a valid repeat failed to reuse the new runtime')
     # Inspection must not reset the inactivity timer.
     start = time.monotonic()
     while idle():
@@ -93,14 +110,14 @@ def exercise(host):
         time.sleep(.2)
     elapsed = time.monotonic() - start
     print(f'idle retirement observed after {elapsed:.3f}s', flush=True)
-    assert elapsed >= 55
-    assert send() != rebound
+    verify(elapsed >= 55, 'premature idle eviction')
+    verify(send() != rebound, 'expired process was reused')
     host.ask('/lane-settings', dict(agy_acp_chat_lane=False))
     send(warm=False)
-    assert idle() == 0
+    verify(idle() == 0, 'a lane survived disable and cold launch')
     if host.failures:
         raise RuntimeError(host.failures)
-    print('PASS reuse, isolation, cancellation, error, loss, profile, project, idle and disable')
+    print('PASS reuse, isolation, cancellation, error, loss, blocked pipe, profile, project, idle and disable')
 
 
 if __name__ == '__main__':

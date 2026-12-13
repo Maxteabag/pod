@@ -115,6 +115,7 @@ pub(super) fn run() {
                 let ack = Cell::new(None);
                 let frame = Cell::new(None);
                 let gaps = Cell::new(0_u64);
+                let running_gaps = Cell::new(0_u64);
                 let first_gap = Cell::new(None);
                 let duplicates = Cell::new(0_u64);
                 let before = headless::frames_drawn();
@@ -154,19 +155,30 @@ pub(super) fn run() {
                             println!(
                                 "FEEDBACK {}",
                                 serde_json::json!({"session": name, "enter_ns": enter,
-                            "ack_ns": ack.get(), "ack_frame": frame.get(), "answer_ns": at,
-                            "duplicate_frames": duplicates.get(), "gap_frames": gaps.get(),
-                            "first_gap_ns": first_gap.get(),
-                            "streaming": !row.live.text.is_empty()})
+                                    "ack_ns": ack.get(), "ack_frame": frame.get(), "answer_ns": at,
+                                    "duplicate_frames": duplicates.get(), "gap_frames": gaps.get(),
+                                    "first_gap_ns": first_gap.get(), "running_gaps": running_gaps.get(),
+                                    "streaming": !row.live.text.is_empty()})
                             );
                             return;
                         }
                     }
-                    if ack.get().is_some() && count == 0 && super::view().busy {
-                        if first_gap.get().is_none() {
-                            first_gap.set(Some(at));
+                    if ack.get().is_some() && count == 0 {
+                        if super::view().busy {
+                            if first_gap.get().is_none() {
+                                first_gap.set(Some(at));
+                            }
+                            gaps.set(gaps.get() + 1);
                         }
-                        gaps.set(gaps.get() + 1);
+                        // An end can precede its roster refresh. Count loss
+                        // during a real running turn separately.
+                        if crate::app().is_some_and(|app| {
+                            let engine = app.engine.borrow();
+                            engine.live_view(&name).and_then(|v| v.turn())
+                                .is_some_and(|turn| turn.get("status").and_then(|s| s.as_str()) == Some("running"))
+                        }) {
+                            running_gaps.set(running_gaps.get() + 1);
+                        }
                     }
                 })));
                 headless::press(Key::Return);
@@ -226,6 +238,7 @@ pub(super) fn switch() {
             let Some((x, y, w, h)) = super::explorer_row("Mike") else {
                 return false;
             };
+            let intent = ns();
             if hover || press {
                 headless::pointer_move(x + w * 0.6, y + h * 0.5);
             }
@@ -235,7 +248,7 @@ pub(super) fn switch() {
                     button: PointerEventButton::Left,
                 });
             }
-            println!("INTENT {}", ns());
+            println!("INTENT {intent}");
             true
         }),
     ));
