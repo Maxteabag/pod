@@ -12,6 +12,8 @@ use serde_json::json;
 
 use crate::{Config, Engine, EngineRuntime, Message};
 
+mod admission;
+
 const A: &str = "https://a.invalid";
 const B: &str = "https://b.invalid";
 const ALPHA: &str = "clarp-server:alpha";
@@ -84,6 +86,12 @@ fn hold_worker(app: &Engine) -> mpsc::Sender<()> {
 fn identify(app: &mut Engine, id: &str) {
     let tag = format!("server-info:{}", app.api.media_generation());
     app.handle_json(&tag, json!({"server_id":id}).as_object().unwrap());
+}
+
+// Detached peer fixtures have no primary pump to admit them.
+fn admit(peer: &mut Engine, id: &str) {
+    identify(peer, id);
+    peer.admit_peer_cache();
 }
 
 fn page(text: &str) -> clarp_core::json::Object {
@@ -163,7 +171,7 @@ fn dispatched_chat_and_roster_of_primary_and_dropped_peer_cannot_reappear() {
     let release = hold_worker(&app);
     let mut peer = app.peer_engine(A, "old", "alpha");
     peer.reconnect();
-    identify(&mut peer, "alpha");
+    admit(&mut peer, "alpha");
     dispatch(&mut peer, "old-peer");
     drop(peer);
     app.connect_to_server(A, "old");
@@ -171,7 +179,7 @@ fn dispatched_chat_and_roster_of_primary_and_dropped_peer_cannot_reappear() {
     dispatch(&mut app, "old-primary");
     let mut other = app.peer_engine(B, "other", "beta");
     other.reconnect();
-    identify(&mut other, "beta");
+    admit(&mut other, "beta");
     dispatch(&mut other, "other");
     app.forget_credential();
     release.send(()).unwrap();
@@ -199,7 +207,7 @@ fn active_alias_rejects_its_old_timer_then_saves_without_reconnecting() {
     clarp_core::hosts::set_identity(&mut app.settings, A, "Alpha", "alpha");
     let mut alias = app.peer_engine(B, "alias", "alpha");
     alias.reconnect();
-    identify(&mut alias, "alpha");
+    admit(&mut alias, "alpha");
     let old = pending(&mut alias, "old");
     app.forget_credential();
     alias.sender.send(old).unwrap();
@@ -386,7 +394,7 @@ fn peer_reads_offline_but_publishes_only_after_confirming_its_id() {
     assert_eq!(cache.load(ALPHA, "chat"), page("offline"));
     assert!(cache.load_roster(ALPHA).is_empty());
 
-    identify(&mut peer, "alpha");
+    admit(&mut peer, "alpha");
     assert!(peer.cache_save_due.contains("chat"));
     let writer = peer.cache_save_token.clone().unwrap();
     peer.cache_save_due("chat", writer);
@@ -405,7 +413,7 @@ fn first_peer_identity_owns_the_early_roster_and_forget_cancels_an_alias_waiting
     let roster = json!({"agents":[{"session":"early"}]});
     peer.apply_snapshot(roster.as_object().unwrap());
     assert!(peer.cache_writer().is_none());
-    identify(&mut peer, "alpha");
+    admit(&mut peer, "alpha");
     drain(&peer);
     dir.assert_empty(B);
     assert_eq!(dir.reopen().load_roster(ALPHA), *roster.as_object().unwrap());
@@ -422,7 +430,7 @@ fn first_peer_identity_owns_the_early_roster_and_forget_cancels_an_alias_waiting
     peer.apply_log("chat", &page("before"), LoadKind::Tail);
     app.server_id = "alpha".into();
     app.forget_credential();
-    identify(&mut peer, "alpha");
+    admit(&mut peer, "alpha");
     drain(&peer);
     assert!(peer.cache_save_due.is_empty() && !peer.roster_saved);
     dir.assert_empty(ALPHA);
@@ -441,9 +449,9 @@ fn replacing_one_peer_retires_its_workers_and_forget_fences_the_new_alias_snapsh
     cache.save(ALPHA, "cold", &page("first only")).unwrap();
     app.set_peer_credential(B, "first");
     let release = hold_worker(&app);
-    let peer = &mut app.peers.list[0].engine;
-    identify(peer, "alpha");
-    dispatch(peer, "retired");
+    identify(&mut app.peers.list[0].engine, "alpha");
+    app.pump();
+    dispatch(&mut app.peers.list[0].engine, "retired");
     app.set_peer_credential(B, "second");
     release.send(()).unwrap();
     drain(&app);
@@ -530,7 +538,7 @@ fn a_changed_peer_also_drains_a_conditional_hit_or_failure_before_retrying() {
         peer.reconnect();
         let old = format!("snapshot:{}", peer.snapshot_generation);
         peer.snapshot_applied = true;
-        identify(&mut peer, "alpha");
+        admit(&mut peer, "alpha");
         if not_modified {
             peer.handle_not_modified(&old);
         } else {
