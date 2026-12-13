@@ -524,7 +524,7 @@ impl Engine {
     /// whole list tells.
     pub(crate) fn roster_rows_failure(&mut self, tag: &str, status: u16) -> bool {
         let Some(suffix) = tag.strip_prefix(TAG) else { return false };
-        let Some((session, read)) = self.roster_rows.take(suffix) else { return true };
+        let Some((_, read)) = self.roster_rows.take(suffix) else { return true };
         if read.superseded && !read.again {
             return true;
         }
