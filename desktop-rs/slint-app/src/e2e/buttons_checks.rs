@@ -363,6 +363,7 @@ pub fn buttons_check(out: String) {
             check(set.is_ok(), "the Host says Claude is near its limit");
             // Show queue off (Settings, Ctrl+K): the line goes.
             crate::queue_strip::set_shown(&app_now(), false);
+            check(view().chip_count == 0, "Hide queue clears the composer before another Host event");
             true
         })),
         ("queue hidden", Box::new(move |_, window, elapsed| {
@@ -399,6 +400,11 @@ pub fn buttons_check(out: String) {
                 return false;
             }
             crate::queue_strip::set_shown(app, true);
+            let shown = view();
+            check(
+                shown.chip_count == 2 && shown.chip_target == "q2",
+                "Show queue immediately restores the loaded messages and their action",
+            );
             true
         })),
         ("steer offered", Box::new(move |_, window, elapsed| {
@@ -462,6 +468,7 @@ pub fn buttons_check(out: String) {
             }
             shot(&out8, "buttons-08-queue-line");
             crate::commands::run(&app_now(), window, "toggle-queue");
+            check(view().chip_count == 0, "Hide queue from the command palette takes effect immediately");
             true
         })),
         ("hidden", Box::new(|app, window, elapsed| {
@@ -472,6 +479,7 @@ pub fn buttons_check(out: String) {
             }
             check(app.engine.borrow().queue_count("rachel") == 3, "the messages still wait");
             crate::commands::run(&app_now(), window, "toggle-queue");
+            check(view().chip_count == 3, "Show queue from the command palette takes effect immediately");
             true
         })),
         ("shown again", Box::new(|app, _, elapsed| {
