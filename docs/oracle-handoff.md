@@ -354,8 +354,10 @@ the failed record carries `inherited_pause: true`. The Host releases its
 hold once. Capture on the phone remains unknown. Only a client that
 still owns the paused capture, the same local intent and the same call
 can restore that capture and acknowledge `rolled_back` on the newest
-generation. This updates the reported call state without starting
-another handoff or releasing the Host twice. A stale generation,
+generation. If another offer replaces it before proof arrives, that offer
+on the same call inherits the unknown capture state. Acknowledging the
+newest failure updates the reported call state without starting another
+handoff or releasing the Host twice. A stale generation,
 ordinary failed offer, local Stop or replaced socket grants no authority.
 
 The Oracle phone socket survives a successful rollback. The Host fences

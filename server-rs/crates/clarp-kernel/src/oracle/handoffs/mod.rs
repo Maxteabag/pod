@@ -518,6 +518,19 @@ impl Work<'_> {
         (agent, oracle): (Agent, Left),
         parent: &str,
     ) -> Record {
+        // Failure may already have released the provider while the phone
+        // still owes proof of capture. Keep that distinct from an active
+        // Host hold. A newer offer cannot manufacture a running microphone.
+        let awaiting_capture = direction == "oracle_to_agent"
+            && self.book.records.last().is_some_and(|previous| {
+                previous.generation == self.book.generation
+                    && previous.outward()
+                    && previous.oracle == oracle
+                    && (previous.inherited_pause()
+                        || (previous.is("cancelled", "superseded")
+                            && previous.oracle_audio.as_deref() == Some("paused")))
+                    && self.call_of(previous).is_some_and(|call| !call.held)
+            });
         self.book.generation += 1;
         let record = Record {
             handoff_id: id.to_string(),
@@ -536,7 +549,7 @@ impl Work<'_> {
             issued_at: self.now,
             deadline: waits_ms("offered").map(|waits| self.now + waits),
             acks: Vec::new(),
-            oracle_audio: None,
+            oracle_audio: awaiting_capture.then(|| "paused".to_string()),
         };
         self.book.records.push(record.clone());
         self.book.retain();
