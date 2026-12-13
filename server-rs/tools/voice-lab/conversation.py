@@ -133,9 +133,9 @@ def turn(binary, row, mic, recognize, synth, stream=None, exchange=None):
                     stream(received[begin : i + FRAME])
             elif on is not None and stream is not None:
                 stream(received[packet])
-            if edge == 2:
+            if edge == 2 or (exchange and exchange.done_due(due)):
                 if exchange:
-                    exchange.end_speech(int(due))
+                    exchange.end_speech(int(due), manual=edge != 2)
                 endpoint = due
                 break
         triggered = clock()

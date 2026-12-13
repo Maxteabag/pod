@@ -701,6 +701,39 @@ endpoint count, exact transcript and command accuracy, max scheduler delay
 and missed render deadlines. The paired renderer clocks overlap. Do not
 sum the two times or credit a generic request for repetition as a success.
 
+### Scripted Done
+
+To measure completion when a speaker explicitly ends a request, use the
+same inputs and the same two players. This comparison scripts a button
+after the labelled end. The actual decoder hears the original speech and
+the microphone packets up to the first boundary. A press can request a
+commit only after speech has started. If the acoustic end is earlier or
+falls on the same packet, keep the automatic result. An early, invalid
+closure still counts against that option.
+
+```sh
+PYTHONPATH=decoder env/bin/python turn_exchange.py natural ./acoustic ./turn_exchange \
+  ./native-speaker "$name" --limit 64 --done-delay-ms 80 220 > button.jsonl
+```
+
+Expect 128 lines in alternating order by case. Pair by seed, phrase, noise
+and SNR and separate by `doneDelayMs`. `boundary` reports the source of the
+actual end. Check the packet count against the earlier of the original end
+and the first 20 ms block reaching the scheduled button time. A paired
+wire digest must agree up to that boundary. `--offset` skips a specified
+number of complete cases in the shuffled order, preserving which delay
+goes first. A cut within the last word and the time a real driver needs
+to reach a button are outside this experiment.
+
+The 700 ms measurement starts at the labelled end of sound, including
+the time to the simulated press. Credit a complete word only when
+`timed` and `intentMatch` are both true and the selected renderer’s
+`throughWordMs` is below 700. Use `accuracy.score` to count how many
+successful turns also preserve every normalized word in the request.
+Report the proportion over all attempts separately from percentiles
+over timed replies. The use of a known end for this button means this
+experiment cannot substantiate faster hands-free speech detection.
+
 ## Continuous drives
 
 A background that keeps the detector open can hide a whole request.

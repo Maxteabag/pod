@@ -34,7 +34,10 @@ def require(condition, reason):
 
 
 class Exchange:
-    def __init__(self, worker):
+    def __init__(self, worker, done_at_ms=None):
+        self.done_at_ms = done_at_ms
+        self.started = False
+        self.boundary = None
         self.worker = worker
         self.mic = hashlib.sha256()
         self.cost = []
@@ -113,12 +116,33 @@ class Exchange:
         require(
             onset["ready"] and not onset["effects"], "unexpected initial onset action"
         )
+        self.started = True
 
-    def end_speech(self, ms):
+    def done_due(self, ms):
+        return self.done_at_ms is not None and ms >= self.done_at_ms
+
+    def end_speech(self, ms, manual=False):
+        if manual:
+            result = self.event("phone", "oracle_v2.input_ended")
+            if not self.started:
+                require(not result["effects"], "Done committed without speech")
+                self.boundary = "no speech"
+                return
+            commit_request = self.only(result, "send", "input_audio_buffer.commit")
+            require(commit_request.get("event_id"), "unidentified manual commit")
+            self.boundary = "Done"
+        else:
+            self.automatic_stop(ms)
+            self.boundary = "automatic"
+        self.confirm()
+
+    def automatic_stop(self, ms):
         stop = self.provider(
             "input_audio_buffer.speech_stopped", item_id="speech", audio_end_ms=ms
         )
         require(stop["ready"] and not stop["effects"], "unexpected speech end action")
+
+    def confirm(self):
         commit = self.provider("input_audio_buffer.committed", item_id="speech")
         request = self.only(commit, "send", "response.create")["response"]
         self.metadata = request["metadata"]
@@ -244,9 +268,15 @@ def control(adapter, voice):
     print("unscored warm-up", json.dumps(warm), file=sys.stderr, flush=True)
 
 
-def main(root, detector, bridge, speaker, model_path, limit):
+def main(root, detector, bridge, speaker, model_path, limit, done_delay_ms, offset):
     data, rows = inputs(root)
-    selected = [r for r in rows if r["language"] == "en"][:limit]
+    selected = [r for r in rows if r["language"] == "en"][offset : offset + limit]
+    require(offset >= 0, "negative offset")
+    if done_delay_ms:
+        require(
+            len(done_delay_ms) == len(set(done_delay_ms)) and min(done_delay_ms) >= 0,
+            "expected distinct nonnegative delays",
+        )
     require(0 < limit == len(selected), "invalid trial count")
     vosk.SetLogLevel(-1)
     model = vosk.Model(str(model_path))
@@ -267,13 +297,25 @@ def main(root, detector, bridge, speaker, model_path, limit):
         require(not words, "recognition on silence")
         voice = ReturnedVoice(worker)
         control(adapter, voice)
-        for row in selected:
-            session = Exchange(adapter)
-            voice.session = session
+        for index, row in enumerate(selected, offset):
             pos = row["offset"] // 8
             mic = data[pos : pos + row["samples"], 0]
-            result = trial(model, pool, detector, row, mic, voice, "stream", session)
-            print(json.dumps({**result, **session.stats()}), flush=True)
+            delays = done_delay_ms or [None]
+            # Alternate the order. The acoustic stem is identical for each
+            # arm. Only the scripted button has the labelled end time.
+            for delay in delays if index % 2 == 0 else reversed(delays):
+                when = None
+                if delay is not None:
+                    when = row["end"] * 1000 / RATE + delay
+                    require(when <= len(mic) * 1000 / RATE, "Done beyond fixture")
+                session = Exchange(adapter, when)
+                voice.session = session
+                result = trial(
+                    model, pool, detector, row, mic, voice, "stream", session
+                )
+                if delay is not None:
+                    result.update(doneDelayMs=delay, boundary=session.boundary)
+                print(json.dumps({**result, **session.stats()}), flush=True)
         for process in (adapter, worker):
             process.stdin.close()
             require(process.wait() == 0, "worker failed")
@@ -287,4 +329,16 @@ if __name__ == "__main__":
     parser.add_argument("speaker")
     parser.add_argument("model_path", type=Path)
     parser.add_argument("--limit", type=int, default=64)
+    parser.add_argument(
+        "--offset",
+        type=int,
+        default=0,
+        help="Skip previously recorded cases in the deterministic shuffled order.",
+    )
+    parser.add_argument(
+        "--done-delay-ms",
+        type=int,
+        nargs="+",
+        help="Script Done after the labelled end unless VAD closes first.",
+    )
     main(**vars(parser.parse_args()))
