@@ -641,3 +641,24 @@ fn calm_standard_defaults_apply_in_standard_mode_and_keep_keyboard_focus_mono() 
     prefs::set_text(&mut settings, "readingtheme", "terminal").unwrap();
     assert_eq!(prefs::theme_of(&settings), "terminal");
 }
+
+#[test]
+fn timestamps_follow_the_stream_only_when_unset() {
+    let mut settings = Settings::in_memory();
+    let stamps = prefs::find("timestamps").unwrap();
+    for (id, expected) in [
+        ("studio-dark", false),
+        ("cyber-terminal", true),
+        ("zen-dark", false),
+        ("swiss-editorial", true),
+        ("teenage-tactile", true),
+    ] {
+        prefs::set_text(&mut settings, "readingtheme", id).unwrap();
+        assert_eq!(prefs::flag(&settings, "timestamps"), expected, "{id}");
+    }
+    prefs::set_text(&mut settings, "timestamps", "off").unwrap();
+    prefs::set_text(&mut settings, "readingtheme", "cyber-terminal").unwrap();
+    assert!(!prefs::flag(&settings, "timestamps"));
+    prefs::reset(&mut settings, stamps, "cyber-terminal");
+    assert!(prefs::flag(&settings, "timestamps"));
+}

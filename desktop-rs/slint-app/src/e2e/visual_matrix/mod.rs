@@ -126,10 +126,10 @@ impl Case {
             );
         }
         let sample = json!({"session":"rachel", "turns":[
-            {"id":"trip-q","role":"user","text":"Can I get from Oslo to the island before lunch on Friday?"},
-            {"id":"trip-a","role":"assistant","text":"## Friday morning\n\nThe **08:20 train** gives you time to pick up breakfast on the quay. Take the footbridge at the north end of the station.\n\n- 09:12 · Arrive at the harbour\n- 09:40 · Ferry to the island"},
-            {"id":"trip-back","role":"user","text":"What if the train runs late?"},
-            {"id":"trip-end","role":"assistant","text":"There’s another sailing at **10:15**. Your ticket is valid on either crossing, so keep the booking reference `F-2048` handy."}
+            {"id":"trip-q","timestamp":"2026-09-29T10:01:00Z","role":"user","text":"Can I get from Oslo to the island before lunch on Friday?"},
+            {"id":"trip-a","timestamp":"2026-09-29T10:02:00Z","role":"assistant","text":"## Friday morning\n\nThe **08:20 train** gives you time to pick up breakfast on the quay. Take the footbridge at the north end of the station.\n\n- 09:12 · Arrive at the harbour\n- 09:40 · Ferry to the island"},
+            {"id":"trip-back","timestamp":"2026-09-29T10:03:00Z","role":"user","text":"What if the train runs late?"},
+            {"id":"trip-end","timestamp":"2026-09-29T10:04:00Z","role":"assistant","text":"There’s another sailing at **10:15**. Your ticket is valid on either crossing, so keep the booking reference `F-2048` handy."}
         ]});
         let loaded = control("/__control/turns", &sample);
         check(
