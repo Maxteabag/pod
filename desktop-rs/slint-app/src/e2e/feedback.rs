@@ -113,6 +113,9 @@ pub(super) fn run() {
                 let name = name.clone();
                 let painted = painted.clone();
                 let ack = Cell::new(None);
+                let input = Rc::new(Cell::new((0_u128, Duration::MAX)));
+                let returned = input.clone();
+                let costs = Cell::new(None);
                 let frame = Cell::new(None);
                 let gaps = Cell::new(0_u64);
                 let running_gaps = Cell::new(0_u64);
@@ -141,6 +144,7 @@ pub(super) fn run() {
                     }
                     if count > 0 && ack.get().is_none() {
                         ack.set(Some(elapsed));
+                        costs.set(Some(crate::perf::feedback_cost(returned.get().1)));
                         frame.set(Some(headless::frames_drawn() - before));
                         if let Some(dir) = &capture {
                             headless::save_frame(&format!("{dir}/{name}.png")).unwrap();
@@ -156,6 +160,8 @@ pub(super) fn run() {
                                 "FEEDBACK {}",
                                 serde_json::json!({"session": name, "enter_ns": enter,
                                     "ack_ns": ack.get(), "ack_frame": frame.get(), "answer_ns": at,
+                                    "key_ns": returned.get().0, "paint_ns": costs.get().map(|c| c.1),
+                                    "wakes_ns": costs.get().map(|c| c.0),
                                     "duplicate_frames": duplicates.get(), "gap_frames": gaps.get(),
                                     "first_gap_ns": first_gap.get(), "running_gaps": running_gaps.get(),
                                     "streaming": !row.live.text.is_empty()})
@@ -182,6 +188,7 @@ pub(super) fn run() {
                     }
                 })));
                 headless::press(Key::Return);
+                input.set((started.elapsed().as_nanos(), crate::perf::now()));
                 true
             }),
         ));
@@ -277,6 +284,8 @@ pub(super) fn switch() {
                 return false;
             };
             let painted = painted.clone();
+            let input = Rc::new(Cell::new((0_u128, Duration::MAX)));
+            let returned = input.clone();
             let before = headless::frames_drawn();
             let started = Instant::now();
             let click = ns();
@@ -293,10 +302,12 @@ pub(super) fn switch() {
                     .rev()
                     .any(|row| row.id.starts_with("cache-sample-") && visible(&window, &row.id))
                 {
+                    let (wakes, paint) = crate::perf::feedback_cost(returned.get().1);
                     println!(
                         "SWITCH {}",
                         serde_json::json!({"click": click,"ns":elapsed,
-                    "frame": headless::frames_drawn()-before})
+                            "input": returned.get().0, "wakes": wakes, "paint": paint,
+                            "frame": headless::frames_drawn()-before})
                     );
                     painted.set(true);
                 }
@@ -311,6 +322,7 @@ pub(super) fn switch() {
             } else {
                 headless::click(x + w * 0.6, y + h * 0.5);
             }
+            input.set((started.elapsed().as_nanos(), crate::perf::now()));
             check(app.active_session() == "mike", "selected the intended row");
             check(
                 app.engine
