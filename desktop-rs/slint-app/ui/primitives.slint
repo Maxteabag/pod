@@ -11,14 +11,13 @@ export component Surface inherits Rectangle {
     in property <bool> opaque;
     // The keyboard frame paints its title on the same solid colour.
     in property <bool> framed;
-    property <color> highlight: Palette.raised.mix(Palette.accent, 0.90);
+    // Keep the specular treatment outside text. The fill itself uses
+    // exactly the verified raised layer and opacity, including in menus.
     background: root.canvas ? Palette.window
-        : root.framed ? Palette.raised
+        : root.framed || root.opaque ? Palette.raised
+        : Design.glass ? Palette.raised.with-alpha(Design.surface-opacity)
         : Design.recessed ? Palette.sunken
-        : Design.glass ? @linear-gradient(160deg,
-            root.highlight.with-alpha(root.opaque ? 1 : 0.94) 0%,
-            Palette.raised.with-alpha(root.opaque ? 1 : 0.74) 100%)
-        : Design.lifted ? Palette.raised : Palette.window;
+        : Design.lifted || Design.borderless ? Palette.raised : Palette.window;
 }
 
 export component Panel inherits Surface {
@@ -26,9 +25,9 @@ export component Panel inherits Surface {
     border-width: Design.stroke;
     border-color: Design.glass ? Palette.chrome-text.with-alpha(0.34)
         : Design.recessed ? Palette.rule : Palette.border;
-    drop-shadow-blur: Look.keyboard-focus ? 0px : Design.blur;
-    drop-shadow-offset-y: Look.keyboard-focus ? 0px : Design.elevation;
-    drop-shadow-color: Design.elevation == 0px || Look.keyboard-focus ? transparent : Palette.light ? Palette.shadow.with-alpha(0.125) : Palette.shadow.with-alpha(0.282);
+    drop-shadow-blur: Look.keyboard-focus || Design.borderless ? 0px : Design.blur;
+    drop-shadow-offset-y: Look.keyboard-focus || Design.borderless ? 0px : Design.elevation;
+    drop-shadow-color: Design.borderless || Design.elevation == 0px || Look.keyboard-focus ? transparent : Palette.light ? Palette.shadow.with-alpha(0.125) : Palette.shadow.with-alpha(0.282);
 }
 
 export component Row inherits Rectangle {
