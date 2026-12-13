@@ -1,0 +1,129 @@
+//! Check the shortest path from text to a painted edge, even if the
+//! intervening wrapper or the current theme has no stroke of its own.
+use super::{Node, binding, elements, length};
+
+fn branch_length(expr: &str, stroke: f32, fold: fn(f32, f32) -> f32) -> Option<f32> {
+    let resolve = |part: &str| match part.rsplit('?').next()? {
+        "Design.input-inset" => Some(stroke.max(1.) + length("Space.medium")?),
+        "Design.stroke" => Some(stroke),
+        other => length(other),
+    };
+    let mut branches = expr.split(':').map(resolve);
+    let first = branches.next()??;
+    branches.try_fold(first, |v, next| Some(fold(v, next?)))
+}
+
+fn clear_of_borders(label: &Node) -> bool {
+    let gap = length("Space.medium").unwrap();
+    [0., 1., 2.].into_iter().all(|stroke| {
+        let mut offset = Some(0.);
+        for item in std::iter::once(label.clone()).chain(elements(label)) {
+            if let Some(edge) = binding(&item, "border-width") {
+                let Some(line) = branch_length(&edge, stroke, f32::max) else {
+                    return false;
+                };
+                if line > 0. && offset.is_none_or(|x| x - line < gap) {
+                    return false;
+                }
+            }
+            if let Some(x) = binding(&item, "x") {
+                offset = offset
+                    .zip(branch_length(&x, stroke, f32::min))
+                    .map(|(current, dx)| current + dx);
+            }
+        }
+        true
+    })
+}
+
+fn composer_editor(editor: &Node) -> bool {
+    // In a narrow split, Attach still exists but moves to another line.
+    // Protect the text against its own well as well as the outer frame.
+    let Some(well) = elements(editor).next() else {
+        return false;
+    };
+    let padded = elements(editor).any(|layout| {
+        ["padding-left", "padding-right"].iter().all(|key| {
+            binding(&layout, key).as_deref() == Some("Design.clearance+root.composer-side-air")
+        })
+    });
+    let centered = elements(editor).any(|slot| {
+        binding(&slot, "cross-axis-self-alignment").as_deref() == Some("center")
+            && binding(&slot, "height").as_deref()
+                == Some("root.stack-actions?root.action-size:editor.height")
+    });
+    padded
+        && centered
+        && binding(editor, "x").as_deref() == Some("editor-well.text-inset")
+        && binding(editor, "width").as_deref()
+            == Some("Math.max(0px,editor-well.width-2*editor-well.text-inset)")
+        && binding(editor, "y").as_deref() == Some("0px")
+        && binding(editor, "center-single-line").as_deref() == Some("!Look.keyboard-focus")
+        && binding(&well, "bare-line").as_deref()
+            == Some("!Look.keyboard-focus&&(!root.active||root.stack-actions)")
+        && binding(&well, "text-inset").as_deref()
+            == Some(
+                "self.bare-line?Math.max(Look.editor-air,Design.input-inset-Design.clearance-root.composer-side-air):Look.editor-air",
+            )
+}
+
+pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
+    let get = |key| binding(element, key);
+    if component == "Design"
+        && get("input-inset").is_some_and(|p| p != "Math.max(self.stroke,Grid.pixel)+Space.medium")
+    {
+        report("H: reserve Space.medium beyond both panel strokes and fixed field hairlines");
+    }
+    if component == "Look"
+        && get("editor-air")
+            .is_some_and(|p| p != "Design.tactile&&!self.keyboard-focus?Design.input-inset:0px")
+    {
+        report("H: the recessed editor needs the full input inset inside its own frame");
+    }
+    match ty {
+        "PlainEditor" if get("placeholder-text").is_some() => {
+            if component == "Composer" {
+                if !composer_editor(element) {
+                    report(
+                        "H: center the editor and keep the input inset when the leading action is absent or stacked",
+                    );
+                }
+            } else if !clear_of_borders(element) {
+                report("H: keep the editor away from its nearest painted edge");
+            }
+        }
+        "Text"
+            if get("text").is_some_and(|s| {
+                s.split(|c: char| !c.is_alphanumeric() && c != '-' && c != '.')
+                    .any(|token| {
+                        token.ends_with(".placeholder-text") || token.ends_with(".placeholder")
+                    })
+            }) =>
+        {
+            let centered = match component {
+                "PlainEditor" => {
+                    get("y").as_deref() == Some("root.line-y(root.height,self.height)")
+                        && get("height").as_deref()
+                            == Some("Math.min(root.height,self.preferred-height)")
+                        && get("x").as_deref() == Some("scroll.x")
+                        && get("width").as_deref() == Some("scroll.width")
+                }
+                _ => match get("y").as_deref() {
+                    None | Some("0px" | "0") => true,
+                    Some("input.y") => {
+                        get("height").as_deref()
+                            == Some("root.leaf.multiline?self.preferred-height:parent.height")
+                    }
+                    _ => false,
+                },
+            };
+            if get("vertical-alignment").as_deref() != Some("center") || !centered {
+                report("H: vertically center the placeholder in its line box");
+            }
+            if !clear_of_borders(element) {
+                report("H: leave at least Space.medium between placeholder and inner border");
+            }
+        }
+        _ => {}
+    }
+}
