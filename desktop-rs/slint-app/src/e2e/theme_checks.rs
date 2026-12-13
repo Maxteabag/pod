@@ -88,6 +88,17 @@ pub fn themes_check(out: String) {
                 app.engine.borrow_mut().set_reading_theme(&id);
                 crate::pump();
                 check(app.engine.borrow().reading_theme() == id, &format!("selected theme {id}"));
+                let theme = clarp_core::reading_theme::effective(&id);
+                let light = theme["light"].as_bool().expect("verified theme polarity");
+                let scheme = if light { slint::language::ColorScheme::Light } else { slint::language::ColorScheme::Dark };
+                let palette = window.global::<crate::Palette>();
+                check(
+                    palette.get_light() == light
+                        && window.global::<crate::WidgetPalette>().get_color_scheme() == scheme
+                        && Some(palette.get_window()) == theme["window"].as_str().and_then(crate::view::color)
+                        && Some(palette.get_accent()) == theme["accent"].as_str().and_then(crate::view::color),
+                    &format!("applied {id} colors and widget scheme"),
+                );
                 app.to_latest();
                 window.set_error(format!("Lost the Host at 10:42 — retrying ({id})").into());
                 applied = Some(elapsed);

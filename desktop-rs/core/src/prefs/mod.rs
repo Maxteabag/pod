@@ -37,6 +37,7 @@ pub use specs::specs;
 
 use crate::reading_theme;
 use crate::settings::Settings;
+use serde_json::Value;
 
 /// English kept in the static registry and marked for the catalog:
 /// `en::tr!("Text")` is the text itself, and `tools/i18n-export` reads it as
@@ -151,7 +152,10 @@ pub fn section(name: &str) -> Vec<&'static Spec> {
 
 /// The reading theme the settings choose (normalized).
 pub fn theme_of(settings: &Settings) -> String {
-    let default = reading_theme::default_theme_id_for_mode(keyboard_focus(settings));
-    reading_theme::normalized_theme_id(&settings.string(THEME_KEY, default))
+    settings.get(THEME_KEY)
+        .and_then(Value::as_str)
+        .filter(|id| reading_theme::is_available(id))
+        .unwrap_or_else(|| reading_theme::default_theme_id_for_mode(keyboard_focus(settings)))
+        .to_owned()
 }
 

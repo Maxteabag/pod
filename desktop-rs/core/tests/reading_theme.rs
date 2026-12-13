@@ -85,10 +85,10 @@ fn ids_are_unique_and_unknown_falls_back_to_default() {
 }
 
 #[test]
-fn options_mirror_themes() {
+fn options_mirror_available_themes() {
     let options = options();
-    assert_eq!(options.len(), themes().len());
-    for (option, t) in options.iter().zip(themes()) {
+    assert_eq!(options.len(), available().count());
+    for (option, t) in options.iter().zip(available()) {
         assert_eq!(option["id"], t["id"]);
         assert!(!option["label"].as_str().unwrap().is_empty());
         assert!(!option["detail"].as_str().unwrap().is_empty());
