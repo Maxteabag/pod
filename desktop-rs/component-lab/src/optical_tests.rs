@@ -69,7 +69,8 @@ fn card() -> RgbaImage {
 #[test]
 fn stacked_card_requires_each_piece_in_its_own_row() {
     let image = card();
-    assert!(passes("kit-card", &image));
+    let report = analyze_and_annotate("kit-card", "calibration", 2., &image).0;
+    assert!(report.symmetric, "{report:?}");
     for (name, rect) in [
         ("title", [40, 42, 120, 58]),
         ("key", [188, 38, 220, 62]),
@@ -82,6 +83,16 @@ fn stacked_card_requires_each_piece_in_its_own_row() {
         paint(&mut broken, rect, 40);
         assert!(!passes("kit-card", &broken), "missing {name}");
     }
+}
+
+#[test]
+fn the_card_inset_is_independent_of_its_width() {
+    let mut image = card();
+    // Extend the same surface on both sides. The outer margins still
+    // match, but the divider ends no longer meet the design inset.
+    paint(&mut image, [0, 10, 10, 170], 40);
+    paint(&mut image, [250, 10, 260, 170], 40);
+    assert!(!passes("kit-card", &image));
 }
 
 #[test]
