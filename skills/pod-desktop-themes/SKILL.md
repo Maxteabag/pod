@@ -1,20 +1,31 @@
 ---
 name: pod-desktop-themes
-description: Author a theme document for the Rust desktop Theme Studio and check its colors, geometry, type and motion.
+description: Author and install local Rust desktop themes or edit a Theme Studio document. Check colors, geometry, type and motion.
 ---
 
 # Pod desktop themes
 
-Only the Rust desktop builds with **Theme Studio** can import a theme.
-Check Settings → Appearance or Ctrl+K for that action. It requires no Host
-contract or server setting. Older desktops and other clients do not load
-these documents. If Studio is unavailable, offer a built-in reading theme.
+The Rust desktop supports local themes without a Host contract or server
+setting. Check the installed desktop version's `desktop-rs/docs/theme-engine.md`
+for folder support. Older builds with **Theme Studio** can still import one
+document. Other clients do not load these files.
+
+To add presets without replacing the Studio slot, put a UTF-8 `.json` file
+in the desktop app config directory's `themes/` folder. On Linux the default
+is `~/.config/MaxTeaBag/ClarpSlint/themes/` under the usual XDG config root.
+Use one complete object or an array. Give light and dark variants distinct
+ids and labels, with `light` set to true or false. The desktop reads files
+in filename order and arrays in source order. The first valid id wins.
+Bundled ids and `custom` are reserved. After restarting the desktop, check
+Settings → Appearance → Theme or Ctrl+K for each entry. Diagnostics go to
+the desktop log. Settings exports include ids and personal overrides.
+Copy the preset files separately when moving to another machine.
 
 Start from one complete object in `desktop-rs/core/src/personalities.json`
 in a matching desktop checkout, or from a copy opened in Studio. Preserve
 the field names, change the identity, then design the surfaces, typography
 and grammar together. Use the schema and limits in
-`desktop-rs/docs/theme-engine.md`. A document contains exactly one object,
+`desktop-rs/docs/theme-engine.md`. Theme Studio takes exactly one object
 in JSON or TOML. Supply opaque sRGB hex or [lightness, chroma, hue] in OKLCH.
 Only the scrim accepts alpha. The outer radius equals inner radius plus inset.
 Passive counts derive neutral colors from sunken, raised and mutedText.
