@@ -1013,6 +1013,7 @@ version = "0.1.0"
 dependencies = [
  "beauty-compiler",
  "clarp-core",
+ "i-slint-core",
  "image",
  "serde",
  "serde_json",
