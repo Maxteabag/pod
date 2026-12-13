@@ -3,7 +3,7 @@
 use super::super::calls::{Voice, dial, dial_at};
 use super::{
     elevenlabs,
-    managed::{self, Input, Lease},
+    managed::{Input, Lease},
     realtime,
 };
 use crate::edge::App;
@@ -251,11 +251,11 @@ impl Upstream {
         let (key, choice) = match plan {
             Dial::Personal { key, choice } => (key, choice),
             Dial::Managed(lease) => {
-                let socket = lease.connect(app).await?;
+                let (socket, model) = lease.connect(app).await?;
                 return Some(Self {
                     socket,
                     protocol: Protocol::Gemini(Box::new(Second {
-                        machine: Gemini::new(managed::MODEL.into(), "managed".into(), 0.),
+                        machine: Gemini::new(model, "managed".into(), 0.),
                         opened: Instant::now(),
                         microphone: Microphone::AwaitingPcm,
                         destination: Destination::Managed(lease, Box::default()),

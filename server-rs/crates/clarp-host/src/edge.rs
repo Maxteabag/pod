@@ -738,6 +738,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("oauth_connectors", 248),
     ("oracle_handoff_resume_receipt", 249),
     ("oracle_gemini_playback_drain", 249),
+    ("oracle_managed_model_receipt", 249),
     ("tts_google_chirp_locales", 249),
     ("oracle_openai_realtime", 249),
     ("teams", 1),

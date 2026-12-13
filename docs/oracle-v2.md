@@ -34,6 +34,16 @@ input/output quiet gate reduces timing pressure but is not a proven complete
 solution. Provider/controlled-audio tests are separate from microphone,
 Bluetooth, vehicle and physical playback verification.
 
+## Managed Gemini model reporting
+
+With `oracle_managed_model_receipt` (contract 249), the managed picker
+identifies the `gemini` family. The gateway selects the model for each
+connection. After successful setup, `session.started.session.model`
+reports the configured ID from the authenticated gateway upgrade.
+An older gateway or an ambiguous label leaves the value at `gemini`.
+A missing model label cannot cause another dial or switch the account.
+Personal Gemini calls still use the owner’s selected model.
+
 ## Personal OpenAI Realtime
 
 On a Host with `oracle_openai_realtime` (contract 249), setting
