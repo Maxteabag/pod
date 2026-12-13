@@ -74,13 +74,13 @@ impl Engine {
         }
         let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
         let session = event.get("session").and_then(Value::as_str).unwrap_or("");
-        if matches!(kind, "user-notification" | "chat-unread")
+        if matches!(kind, "user-notification" | "chat-unread" | "agent-focus" | clarp_core::notify_events::CHAT_READ)
             && (kind == "user-notification" || self.notification_events_offered())
             && self.defer_notification(session, event)
         {
             return;
         }
-        if matches!(kind, "agent-activity" | "agent-state" | "queue-updated" | "agent-focus" | "user-notification" | "chat-unread")
+        if matches!(kind, "agent-activity" | "agent-state" | "queue-updated" | "agent-focus" | "user-notification" | "chat-unread" | clarp_core::notify_events::CHAT_READ)
             && !self.accepts_row_event(session, event)
         {
             return;

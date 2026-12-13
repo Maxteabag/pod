@@ -487,7 +487,8 @@ impl Engine {
     pub(super) fn defer_notification(&mut self, session: &str, event: &Object) -> bool {
         let Some(id) = event.get("agent_id").and_then(Value::as_str).filter(|id| !id.is_empty()) else { return false };
         if session.is_empty() || session.starts_with("pair:")
-            || !self.roster.find(session).is_some_and(|a| !a.agent_id.is_empty() && a.agent_id != id)
+            || !self.roster.find(session).or_else(|| self.archived.find(session))
+                .is_some_and(|a| !a.agent_id.is_empty() && a.agent_id != id)
         {
             return false;
         }
@@ -497,9 +498,28 @@ impl Engine {
     }
 
     pub(super) fn settle_notification_owners(&mut self, generation: u64) {
-        for (previous, mut event) in std::mem::take(&mut self.notifications.awaiting_owner) {
+        let mut queued = std::mem::take(&mut self.notifications.awaiting_owner);
+        // The same reader may have answered on another device before
+        // this desktop discovered the new owner. Apply those reads first.
+        let is_read = |event: &Object| matches!(event.get("type").and_then(Value::as_str),
+            Some("agent-focus" | notify_events::CHAT_READ));
+        queued.sort_by_key(|(_, event)| !is_read(event));
+        let mut read_decisions = std::collections::HashSet::new();
+        for (previous, mut event) in queued {
             let session = json::string(&event, "session");
             if self.roster.find(&session).is_some_and(|a| a.agent_id == json::string(&event, "agent_id")) {
+                if is_read(&event) {
+                    if let Some(decision) = event.get("decision_id").and_then(Value::as_str).filter(|s| !s.is_empty())
+                        && self.notification_host_matches(&event)
+                    {
+                        read_decisions.insert((session.clone(), decision.to_owned()));
+                    }
+                    self.chat_read_event(&session, &event);
+                    continue;
+                }
+                if event.contains_key("decision_id") && read_decisions.contains(&(session.clone(), json::string(&event, "decision_id"))) {
+                    continue;
+                }
                 // The owner may have become restricted since the alert.
                 // Retain its badge without replaying prior popup text.
                 if self.roster_rows.withheld.contains(&session) {
