@@ -37,6 +37,7 @@ measurement period. These include competing jobs.
 python3 -B server-rs/tools/feedback-lab/smoke.py
 python3 -B server-rs/tools/feedback-lab/contention.py
 python3 -B server-rs/tools/feedback-lab/run.py /var/tmp/feedback.jsonl --rounds 20
+python3 -B server-rs/tools/feedback-lab/run.py /var/tmp/when-ready.jsonl --rounds 20 --show-when-ready
 python3 -B server-rs/tools/feedback-lab/run.py /var/tmp/feedback.jsonl --summary
 python3 -B server-rs/tools/feedback-lab/run.py /var/tmp/gap.jsonl --incident --load idle --capture /var/tmp/gap-frames
 python3 -B server-rs/tools/feedback-lab/repeat.py --pairs
@@ -104,6 +105,9 @@ observed before the answer. It must never be reported as zero latency.
   Slint frame with a running fold in the window. The observer checks the
   actual row's accessibility ID and bounds after paint. There is no display
   scan-out, physical key latency or iOS rendering in this measurement.
+  `ack_cpu_ns` records CPU time used by the UI thread over the same interval.
+  Its difference from wall time includes off-CPU waits. It cannot by itself
+  distinguish scheduling delays from waiting for another thread or disk.
 - **host_busy** starts at entry to the decoded POST /send handler and ends
   after both the Host state publication and the running live turn broadcast.
   This excludes HTTP parsing and authentication. The wire says thinking on
@@ -117,10 +121,21 @@ observed before the answer. It must never be reported as zero latency.
   text. The streaming field says whether that text came from a live row. A
   client or backend that waits for final text can have a longer interval.
 
+The desktop defaults to streaming. Set `--show-when-ready` on both builds
+to exercise the optional preference separately. A live row can contain
+an entire answer. The `first_word_only` flag distinguishes seeing just the
+first word of this fixture from seeing both words in the first frame.
+The ACP stand-in sends the second word 120 ms later. The `indicators`
+array holds every observed change of key, title or clock on the visible
+indicator, with monotonic nanoseconds since Enter. Compare this with
+`phases` on the SSE stream. Several startup events can fit in one frame.
+
 The incident case adds 2.322 s of ACP startup and a further 36.556 s of
 silence before the first scripted tool. This models the recorded gap, without
 using any private message, skill or live provider. Capture saves the first
-observed indicator frame per sample. Run capture separately because writing
+observed indicator frame per sample. For long turns it also saves the first
+frame after five seconds as `*-pause.png` and records its time in `pause_ns`.
+Run capture separately because writing
 a PNG can delay later events. The JSON includes the first frame number after
 Enter, duplicate working frames, and frames with no fold while the pane is
 busy after the first ack and before a visible answer. The roster can remain

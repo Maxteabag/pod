@@ -230,6 +230,7 @@ class Host:
         env = environment(self.root / 'client')
         env.update(CLARP_BASE_URL='http://' + self.address, CLARP_TOKEN=self.secret,
                    CLARP_FEEDBACK_SESSIONS=','.join(self.samples), CLARP_LANGUAGE='en',
+                   CLARP_FEEDBACK_SHOW_WHEN_READY='1' if self.args.show_when_ready else '0',
                    CLARP_SETTINGS=str(self.root / 'settings'), CLARP_KEYRING='off',
                    CLARP_AUDIO_OUTPUT='null', CLARP_TEST_FOREGROUND='1', CLARP_HEADLESS_SIZE='1000x720@1')
         if self.args.capture:
@@ -270,6 +271,10 @@ class Host:
                 self.seen[session]['pid'] = int(pid)
         for session, sample in self.samples.items():
             t = self.seen[session]
+            if t['show_when_ready'] != self.args.show_when_ready:
+                raise RuntimeError('unexpected answer display setting', session)
+            if t['ack_ns'] != next((r['elapsed_ns'] for r in t['indicators']), None):
+                raise RuntimeError('wrong first indicator frame', session)
             if sample['backend'] == 'agy-acp' and not (t['boot'] < t['resume'] < t['activity']):
                 raise RuntimeError('ACP resume not observed', session)
             if t['state_trace'] != t['live_trace'] or min(t['state_sse'], t['live_sse']) < t['send']:
@@ -340,6 +345,8 @@ if __name__ == '__main__':
     parser.add_argument('--modes', nargs='+', choices=['group', 'box'], default=['group', 'box'])
     parser.add_argument('--load', choices=['idle', 'heavy', 'both'], default='both')
     parser.add_argument('--summary', action='store_true')
+    parser.add_argument('--show-when-ready', action='store_true',
+                        help='enable the optional wait-for-answer preference on both views')
     parser.add_argument('--capture', type=Path, help='new directory of first working frames for a separate visual pass')
     parser.add_argument('--incident', action='store_true', help='simulate the long gap before the first ACP tool')
     args = parser.parse_args()

@@ -3,7 +3,7 @@
 use super::{Stage, check, headless, rows, run_with_timeout};
 use i_slint_backend_testing::ElementQuery;
 use slint::{ComponentHandle, Model, platform::Key};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -32,6 +32,32 @@ fn visible(window: &crate::AppWindow, id: &str) -> bool {
         .is_some()
 }
 
+/// A change observed on a painted row. Keep this separate from SSE status:
+/// a fast intermediate step may have come and gone within a single frame.
+#[derive(serde::Serialize)]
+struct Indicator {
+    elapsed_ns: u128,
+    key: String,
+    title: String,
+    timer: String,
+}
+
+fn observe(changes: &mut Vec<Indicator>, elapsed_ns: u128, live: &crate::LiveRow) {
+    if changes.last().is_some_and(|last| {
+        last.key == live.key.as_str()
+            && last.title == live.title.as_str()
+            && last.timer == live.meta.as_str()
+    }) {
+        return;
+    }
+    changes.push(Indicator {
+        elapsed_ns,
+        key: live.key.to_string(),
+        title: live.title.to_string(),
+        timer: live.meta.to_string(),
+    });
+}
+
 pub(super) fn run() {
     let url = std::env::var("CLARP_BASE_URL").unwrap();
     assert!(
@@ -40,6 +66,7 @@ pub(super) fn run() {
             .is_some()
     );
     let mut stages: Vec<Stage> = Vec::new();
+    let show_when_ready = std::env::var("CLARP_FEEDBACK_SHOW_WHEN_READY").as_deref() == Ok("1");
     headless::pace(headless::Pacing {
         partial: true,
         hz: 0,
@@ -59,7 +86,7 @@ pub(super) fn run() {
                 {
                     return false;
                 }
-                engine.set_show_when_ready(true);
+                engine.set_show_when_ready(show_when_ready);
                 engine.select(&selected);
                 engine.set_chat_view(
                     &selected,
@@ -94,6 +121,7 @@ pub(super) fn run() {
                 let conversation = tagged && engine.chat_view_conversation(&chat);
                 if !tagged
                     || conversation != chat.contains("-box-")
+                    || engine.show_when_ready() != show_when_ready
                     || engine.roster().find(&chat).is_none_or(|a| a.busy)
                 {
                     return false;
@@ -121,8 +149,12 @@ pub(super) fn run() {
                 let running_gaps = Cell::new(0_u64);
                 let first_gap = Cell::new(None);
                 let duplicates = Cell::new(0_u64);
+                let indicators = RefCell::new(Vec::new());
                 let before = headless::frames_drawn();
                 let capture = std::env::var("CLARP_FEEDBACK_CAPTURE").ok();
+                let during_pause = Cell::new(None);
+                let cpu_start = crate::perf::thread_cpu();
+                let ack_cpu = Cell::new(None);
                 let started = Instant::now();
                 let enter = ns();
                 headless::after_draw(Some(Box::new(move || {
@@ -131,6 +163,7 @@ pub(super) fn run() {
                     }
                     let elapsed = started.elapsed().as_nanos();
                     let at = ns();
+                    let cpu = crate::perf::thread_cpu().saturating_sub(cpu_start);
                     let Some(window) = crate::window() else {
                         return;
                     };
@@ -138,17 +171,30 @@ pub(super) fn run() {
                     let folds = drawn.iter().filter(|r| {
                         r.live.status == "running" && r.live.key.starts_with("live:fold:")
                     });
-                    let count = folds.filter(|r| visible(&window, &r.id)).count();
+                    let mut shown = folds.filter(|r| visible(&window, &r.id));
+                    let first = shown.next();
+                    if let Some(row) = first {
+                        observe(&mut indicators.borrow_mut(), elapsed, &row.live);
+                    }
+                    let count = usize::from(first.is_some()) + shown.count();
                     if count > 1 {
                         duplicates.set(duplicates.get() + 1);
                     }
                     if count > 0 && ack.get().is_none() {
                         ack.set(Some(elapsed));
+                        ack_cpu.set(Some(cpu.as_nanos()));
                         costs.set(Some(crate::perf::feedback_cost(returned.get().1)));
                         frame.set(Some(headless::frames_drawn() - before));
                         if let Some(dir) = &capture {
                             headless::save_frame(&format!("{dir}/{name}.png")).unwrap();
                         }
+                    }
+                    if let Some(dir) = &capture
+                        && elapsed >= Duration::from_secs(5).as_nanos()
+                        && during_pause.get().is_none()
+                    {
+                        during_pause.set(Some(elapsed));
+                        headless::save_frame(&format!("{dir}/{name}-pause.png")).unwrap();
                     }
                     for row in drawn {
                         if (row.live.text.contains("Labanswer")
@@ -160,10 +206,16 @@ pub(super) fn run() {
                                 "FEEDBACK {}",
                                 serde_json::json!({"session": name, "enter_ns": enter,
                                     "ack_ns": ack.get(), "ack_frame": frame.get(), "answer_ns": at,
+                                    "ack_cpu_ns": ack_cpu.get(),
                                     "key_ns": returned.get().0, "paint_ns": costs.get().map(|c| c.1),
                                     "wakes_ns": costs.get().map(|c| c.0),
                                     "duplicate_frames": duplicates.get(), "gap_frames": gaps.get(),
                                     "first_gap_ns": first_gap.get(), "running_gaps": running_gaps.get(),
+                                    "indicators": indicators.borrow().as_slice(),
+                                    "pause_ns": during_pause.get(),
+                                    "show_when_ready": show_when_ready,
+                                    "first_word_only": !row.live.text.contains("ready")
+                                        && !row.blocks.iter().any(|b| b.text.contains("ready")),
                                     "streaming": !row.live.text.is_empty()})
                             );
                             return;
