@@ -37,6 +37,7 @@ fn defective_layouts_fail_even_if_documented_in_comments() {
             r#"Text { text: Look.keyboard-focus ? "Keep · Enter" : "Keep"; }"#,
             "inline hints",
         ),
+        ("MediaPlayer { floating: true; }", "player opacity"),
         (
             "PreviewPanel { opacity: root.window-opacity; }",
             "preview opacity",
