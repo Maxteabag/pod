@@ -385,8 +385,14 @@ pub(super) fn run(out: String) {
                 return false;
             }
             let b = bridge(window);
-            check(b.get_fullscreen() && !b.get_playing() && (b.get_duration() - 12.0).abs() < 0.01,
-                "the paused 12 s clip and controls fill the window");
+            check(b.get_fullscreen() && !b.get_playing(), "the paused clip and controls fill the window");
+            // The muxed video has 300 frames at 25 Hz. Some decoders also
+            // count the 1,024-sample AAC priming packet in the track length.
+            // Keep the picture checks on the original video timestamps.
+            let duration = b.get_duration();
+            let primed = 12.0 + 1024.0 / 48_000.0;
+            check((duration - 12.0).abs() < 0.001 || (duration - primed).abs() < 0.001,
+                &format!("12 s video with at most one AAC priming packet ({duration} s)"));
             begin(surface, 0);
             b.invoke_toggle();
             true
