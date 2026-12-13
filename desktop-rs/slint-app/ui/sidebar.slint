@@ -423,43 +423,61 @@ export component Sidebar inherits Surface {
                     ScopePill { icon: @image-url("icons/clock.svg"); label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; clicked => { root.choose-scope("snoozed"); } }
                 }
             }
-            if !root.showing-archive && !root.showing-pairs: VerticalLayout {
-                spacing: Space.pin;
-                ChromeLabel {
-                    text: decisions.hover-words != "" ? decisions.hover-words
-                        : watch.hover-words != "" ? watch.hover-words
-                        : copy-brief.hover-words != "" ? copy-brief.hover-words
-                        : popup-mode.hover-words != "" ? popup-mode.hover-words : root.brief-line;
-                    // A hover hint should not move the roster.
-                    height: Math.max(Grid.u9, ChromeText.note * Design.ui-leading)
-                        * (root.width < Grid.u110 ? 3 : Look.unit > Grid.pixel ? 2 : 1);
-                    wrap: word-wrap;
-                    min-width: 0px;
-                    color: Palette.muted;
-                    font-size: ChromeText.note;
-                    horizontal-alignment: center;
-                    accessible-id: "front-desk-summary";
-                    accessible-role: text;
-                    accessible-label: self.text;
-                    overflow: clip;
-                }
+            // At large interface scales a three-line header can leave
+            // room for just one chat. Keep every action in one line on
+            // short windows, with its pointer hint above the controls.
+            if !root.showing-archive && !root.showing-pairs: brief := Rectangle {
+                property <bool> short: root.height < Grid.u290;
+                property <length> line-height: Math.max(Grid.u9, ChromeText.note * Design.ui-leading)
+                    * (root.width < Grid.u110 ? 3 : Look.unit > Grid.pixel ? 2 : 1);
+                property <length> control-height: self.short ? Grid.u16 : Design.target;
+                property <string> hint: decisions.hover-words != "" ? decisions.hover-words
+                    : watch.hover-words != "" ? watch.hover-words
+                    : copy-brief.hover-words != "" ? copy-brief.hover-words : popup-mode.hover-words;
+                min-width: 0px;
+                height: self.short ? self.control-height : self.line-height + 2 * (self.control-height + Space.pin);
                 HorizontalLayout {
-                    height: Design.target;
+                    y: brief.short ? 0px : brief.line-height + Space.pin;
+                    width: brief.short ? parent.width - popup-mode.width - Space.pin : parent.width;
+                    height: brief.control-height;
                     spacing: Space.pin;
                     // i18n: opens pending requests for decisions
-                    decisions := ScopePill { show-icon-count: true; icon: @image-url("icons/decision.svg"); label: @tr("Decisions"); count: root.brief-decisions; accessible-id: "front-desk-decisions"; clicked => { root.brief-decisions-open(); } }
+                    decisions := ScopePill { height: parent.height; show-icon-count: true; icon: @image-url("icons/decision.svg"); label: @tr("Decisions"); count: root.brief-decisions; accessible-id: "front-desk-decisions"; clicked => { root.brief-decisions-open(); } }
                     // i18n: shows workers that stalled or have quota warnings
-                    watch := ScopePill { show-icon-count: true; icon: @image-url("icons/watch.svg"); label: @tr("Watch"); count: root.brief-watch; on: root.scope == "watch"; accessible-id: "front-desk-watch"; clicked => { root.choose-scope(root.scope == "watch" ? "all" : "watch"); } }
+                    watch := ScopePill { height: parent.height; show-icon-count: true; icon: @image-url("icons/watch.svg"); label: @tr("Watch"); count: root.brief-watch; on: root.scope == "watch"; accessible-id: "front-desk-watch"; clicked => { root.choose-scope(root.scope == "watch" ? "all" : "watch"); } }
                     // i18n: copy a front desk summary to the clipboard
-                    copy-brief := ScopePill { icon: @image-url("icons/copy.svg"); label: root.brief-copied ? @tr("Copied") : @tr("Copy brief"); accessible-id: "front-desk-copy"; clicked => { root.brief-copy(); } }
+                    copy-brief := ScopePill { height: parent.height; icon: @image-url("icons/copy.svg"); label: root.brief-copied ? @tr("Copied") : @tr("Copy brief"); accessible-id: "front-desk-copy"; accessible-description: root.brief-line; clicked => { root.brief-copy(); } }
                 }
                 popup-mode := ScopePill {
+                    width: brief.short ? Math.min(Design.target, parent.width / 4) : parent.width;
+                    height: brief.control-height;
+                    x: parent.width - self.width;
+                    y: parent.height - self.height;
                     icon: root.brief-quiet ? @image-url("icons/rail-muted.svg") : @image-url("icons/rail-sound.svg");
                     // i18n: local preference for desktop notifications
                     label: root.brief-quiet ? @tr("Popups · Decisions only") : @tr("Popups · Follow settings");
                     on: root.brief-quiet;
                     accessible-id: "front-desk-focus";
                     clicked => { root.brief-quiet-toggle(); }
+                }
+                Rectangle {
+                    y: brief.short ? -self.height - Space.pin : 0px;
+                    width: parent.width;
+                    height: brief.line-height;
+                    visible: !brief.short || brief.hint != "";
+                    background: brief.short ? Palette.raised : transparent;
+                    ChromeLabel {
+                        text: brief.hint == "" ? root.brief-line : brief.hint;
+                        wrap: word-wrap;
+                        color: Palette.muted;
+                        font-size: ChromeText.note;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        accessible-id: "front-desk-summary";
+                        accessible-role: text;
+                        accessible-label: self.text;
+                        overflow: clip;
+                    }
                 }
             }
             if root.scope == "unread" || root.scope == "done": HorizontalLayout {
