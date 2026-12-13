@@ -133,7 +133,21 @@ def check_reminders(host, relay, target, reminders, session, second):
         check([(r[3], r[4]) for r in calls], [(200, 200), (200, 503), (200, 200)], "provider flow")
         require(calls[-1][0] - calls[1][0] >= 899.9, "provider retry too early")
         withdraw(host, where, card)
-        emit("provider-backoff", refusals=1, accepted=2, elapsed_s=round(elapsed, 2))
+        # Withdrawal queues two independent clears. Let the relay write
+        # both responses before the fixture kills its last Host.
+        def dismissal(entry):
+            body = entry[1]["payload"]
+            return body.get("decision_id") == card and body.get("kind") == "read"
+
+        for destination in (target, rotated):
+            relay.answered.wait(
+                lambda entry: entry[0] == destination and dismissal(entry),
+                "response to the withdrawn question's silent clear",
+            )
+        clears = [entry for entry in relay.accepted.events if dismissal(entry)]
+        check(len(clears), 2, "one accepted dismissal per phone")
+        require({destination for destination, _ in clears} == {target, rotated}, "stale dismissal address")
+        emit("provider-backoff", refusals=1, accepted=2, answered_clears=2, elapsed_s=round(elapsed, 2))
 
 
 def queued_decisions(binary, root, owner, relay, baseline):
