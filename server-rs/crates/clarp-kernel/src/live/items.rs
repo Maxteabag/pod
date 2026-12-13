@@ -12,18 +12,17 @@ impl Hub {
     /// What a backend saw, made into items. `turn_id` is the turn that it saw it of: what a
     /// turn that is over still says is left out, never given to the turn after it.
     pub fn show(&mut self, glimpse: &Glimpse, turn_id: Option<&str>, now: i64) -> Vec<Value> {
-        if self.open(turn_id) && !matches!(glimpse, Glimpse::Startup(_)) {
+        if self.startup.is_some() && !matches!(glimpse, Glimpse::Startup(_)) && self.open(turn_id) {
             self.startup = None;
         }
         match glimpse {
             Glimpse::Startup(stage) => {
                 let mut out = Vec::new();
-                if self.open(turn_id) && self.show_startup {
-                    // A late milestone must never replace real work.
-                    if self.startup.is_some() && self.startup != Some(stage) {
-                        self.startup = Some(stage);
-                        self.emit(Vec::new(), (true, ""), now, &mut out);
-                    }
+                // Only the startup begun by this turn can advance. A late
+                // milestone must never replace real work.
+                if self.startup.is_some_and(|prior| prior != *stage) && self.open(turn_id) {
+                    self.startup = Some(stage);
+                    self.emit(Vec::new(), (true, ""), now, &mut out);
                 }
                 out
             }
