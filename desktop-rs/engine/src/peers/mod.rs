@@ -15,7 +15,7 @@
 //! Off (the default), no peer exists and the engine behaves exactly as
 //! before. A Host without a device token is never read.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Duration;
 
 use clarp_core::all_hosts;
@@ -26,6 +26,11 @@ use serde_json::Value;
 use crate::{Change, Config, Engine, Message};
 
 mod artifacts;
+#[cfg(test)]
+mod credential_tests;
+mod credentials;
+#[cfg(test)]
+mod forget_cache;
 #[cfg(test)]
 mod form_tests;
 mod merge;
@@ -54,13 +59,12 @@ pub(crate) struct Peer {
 pub(crate) struct Peers {
     pub(crate) enabled: bool,
     pub(crate) list: Vec<Peer>,
-    /// Saved Hosts whose device token was looked up (or is being looked up).
-    looked_up: HashSet<String>,
-    /// Saved Hosts the keyring holds a device token for: paired.
-    tokens: HashMap<String, String>,
+    /// One current result or outstanding credential operation per address.
+    credentials: HashMap<String, credentials::Credential>,
+    next_lookup: u64,
     /// Whether rows show their Host badge, as last applied.
     badges: bool,
-    /// Bumped whenever the peers are dropped: older lookups are ignored.
+    /// Bumped whenever the peers are dropped: older retry timers are ignored.
     generation: u64,
     retry_scheduled: bool,
     /// Every Host's agents, while at least one peer is listed.
@@ -257,48 +261,6 @@ impl Engine {
         }
     }
 
-    /// Looks up the device token of every saved Host not looked up yet,
-    /// whether or not the option is on: a Host counts as paired exactly when
-    /// the keyring holds one for it (the Host badges count pairings).
-    pub(crate) fn look_up_pairings(&mut self) {
-        if self.peer {
-            return;
-        }
-        let generation = self.peers.generation;
-        for host in clarp_core::hosts::list(&self.settings) {
-            if host.url == self.base_url || !self.peers.looked_up.insert(host.url.clone()) {
-                continue;
-            }
-            if !self.keyring {
-                // Checks and tests: no keyring, so CLARP_PEER_TOKEN (when
-                // set) stands for every saved Host's device token.
-                let token = std::env::var("CLARP_PEER_TOKEN").unwrap_or_default();
-                self.peer_credential(&host.url, token, generation);
-                continue;
-            }
-            let backend = clarp_net::credentials::Backend::from_settings(&self.settings);
-            let (sender, wake, base) = (self.sender.clone(), self.wake.clone(), host.url.clone());
-            self.runtime.spawn(async move {
-                let token = backend.lookup(&base).await;
-                if sender.send(Message::PeerCredential { base, token, generation }).is_ok() {
-                    wake();
-                }
-            });
-        }
-    }
-
-    pub(crate) fn peer_credential(&mut self, base: &str, token: String, _generation: u64) {
-        let base = normalized_base_url(base);
-        let token = token.trim().to_owned();
-        if token.is_empty() {
-            self.peers.tokens.remove(&base);
-        } else {
-            self.peers.tokens.insert(base, token);
-        }
-        self.create_peers();
-        self.apply_badges();
-    }
-
     /// "Show the Host on each chat" (on unless set off).
     pub fn host_badges_setting(&self) -> bool {
         self.settings.boolean(all_hosts::BADGES_SETTING, true)
@@ -390,7 +352,7 @@ impl Engine {
         }
         let paired: Vec<(String, String)> = clarp_core::hosts::list(&self.settings)
             .into_iter()
-            .filter_map(|h| self.peers.tokens.get(&h.url).map(|t| (h.url.clone(), t.clone())))
+            .filter_map(|h| self.peers.credentials.get(&h.url)?.token().map(|t| (h.url, t.to_owned())))
             .collect();
         for (base, token) in paired {
             self.start_peer(&base, &token);
@@ -434,10 +396,12 @@ impl Engine {
             settings,
             workspace_store: None,
             keyring: false,
-            transcript_cache: self.transcript_cache.as_ref().map(|c| c.root().to_path_buf()),
+            transcript_cache: None,
             form_events: None,
         };
         let mut engine = Engine::build(config, self.runtime.clone(), self.wake.clone());
+        // Forget must also reach writes dispatched by a since-dropped peer.
+        engine.transcript_cache.clone_from(&self.transcript_cache);
         engine.peer = true;
         if !server_id.is_empty() {
             engine.cache_key = format!("clarp-server:{server_id}");
@@ -502,11 +466,9 @@ impl Engine {
                 clarp_core::hosts::forget(&mut self.settings, &peer.url);
                 clarp_core::hosts::remember(&mut self.settings, &new_url, &peer.label);
                 clarp_core::hosts::set_identity(&mut self.settings, &new_url, &peer.label, &accepted.server_id);
-                self.peers.tokens.remove(&peer.url);
-                self.peers.looked_up.remove(&peer.url);
-                self.peers.looked_up.insert(new_url.clone());
+                self.peers.credentials.remove(&peer.url);
             }
-            self.peers.tokens.insert(new_url.clone(), accepted.token.clone());
+            self.peers.credentials.insert(new_url.clone(), credentials::Credential::Known(accepted.token.clone()));
             // Persist the credential only after the replacement identified itself.
             accepted.keyring = self.keyring;
             accepted.keep_working_token();

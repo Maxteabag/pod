@@ -13,7 +13,7 @@ use clarp_core::tr;
 // i18n-screen: pairing
 
 #[cfg(test)]
-mod forget_order;
+pub(crate) mod forget_order;
 
 #[derive(PartialEq, Eq)]
 pub(super) enum Removal {
@@ -37,8 +37,7 @@ impl Engine {
     }
 
     pub fn has_stored_credential(&self) -> bool {
-        // Show Forget again without telling the outage watcher that this
-        // disconnected endpoint has a usable credential.
+        // A failed removal offers Forget again on that same connection.
         self.has_stored_credential
             || self.credential_removals.get(&self.base_url) == Some(&Removal::Failed(self.api.media_generation()))
     }
@@ -66,6 +65,7 @@ impl Engine {
         // for a while. Retire canvas callbacks before clearing the identity.
         self.suspend_native();
         self.api.retire_media();
+        self.set_avatar_scope(None, false);
         self.reset_transcript_images();
         self.token.clear();
         self.sse.stop();
@@ -88,7 +88,6 @@ impl Engine {
         self.reset_render_specs();
         self.reset_narrator();
         self.reset_live();
-        self.avatars.change_host();
         self.base_url = normalized.clone();
         self.cache_key = normalized.clone();
         self.notifications = Default::default();
@@ -101,7 +100,7 @@ impl Engine {
         self.rooms.clear();
         self.conversations.clear();
         self.conversation_lru.clear();
-        self.cache_saved_version.clear();
+        self.reset_cache_saves();
         if !self.selected.is_empty() {
             self.selected.clear();
             self.changes.push(Change::Selection);
@@ -163,6 +162,10 @@ impl Engine {
             self.retire_endpoint();
             self.reset_artifact_summary();
             self.avatars.abandon_requests();
+        } else if self.primary_lookup_pending() {
+            // A second blank Connect can supersede the first before either
+            // installs an endpoint. Its reply needs a distinct generation.
+            self.api.retire_media();
         }
         let generation = self.api.media_generation();
         let base = self.base_url.clone();
@@ -170,6 +173,8 @@ impl Engine {
             self.credential_looked_up(&base, String::new());
             return;
         }
+        self.suspend_primary_probe();
+        self.begin_primary_lookup(&base, generation);
         let backend = clarp_net::credentials::Backend::from_settings(&self.settings);
         self.queue_credential(async move {
             let token = backend.lookup(&base).await;
@@ -249,14 +254,19 @@ impl Engine {
         }
     }
 
+    fn queue_credential(&mut self, job: impl Future<Output = Message> + Send + 'static) {
+        self.queue_credential_for(&self.base_url, job);
+    }
+
     /// Capture the predecessor on the UI thread, before the runtime can
     /// reorder workers. Await the entire backend call, including any blocking
     /// work, even when its reply is stale. Other addresses run independently.
-    fn queue_credential(&mut self, job: impl Future<Output = Message> + Send + 'static) {
+    pub(crate) fn queue_credential_for(&self, base: &str, job: impl Future<Output = Message> + Send + 'static) {
+        let base = normalized_base_url(base);
         let (sender, wake) = (self.sender.clone(), self.wake.clone());
         let mut tails = self.runtime.credential_tasks.lock().expect("credential tasks");
         tails.retain(|_, task| !task.is_finished());
-        let previous = tails.remove(&self.base_url);
+        let previous = tails.remove(&base);
         let task = self.runtime.spawn(async move {
             if let Some(previous) = previous {
                 let _ = previous.await;
@@ -265,7 +275,7 @@ impl Engine {
                 wake();
             }
         });
-        tails.insert(self.base_url.clone(), task);
+        tails.insert(base, task);
     }
 
     // Pairing and managed connects install the new endpoint first so the
@@ -277,6 +287,7 @@ impl Engine {
             return;
         }
         let generation = self.api.media_generation();
+        self.begin_peer_store(&base, generation, &token);
         let backend = clarp_net::credentials::Backend::from_settings(&self.settings);
         self.queue_credential(async move {
             let result = backend.store(&base, &token).await;
@@ -285,12 +296,16 @@ impl Engine {
     }
 
     pub(crate) fn credential_stored(&mut self, base: &str, generation: u64, result: Result<(), String>) {
+        // A switch changes the connection showing the result, but the save
+        // still belongs to the address that may now be read as a peer.
+        self.finish_peer_store(base, generation, result.is_ok());
         if base != self.base_url || generation != self.api.media_generation() {
             return;
         }
         match result {
             Err(message) => {
-                eprintln!("Engine: storing the device token failed: {message}");
+                // A configured storage command can echo its input on stderr.
+                eprintln!("Engine: storing the device token failed");
                 if !message.is_empty() {
                     self.set_error(&message);
                 }
@@ -305,8 +320,9 @@ impl Engine {
         let server_id = self.server_id.clone();
         self.retire_endpoint();
         self.clear_host_artifacts();
-        self.avatars.change_host();
         self.api.clear_conditional_etags();
+        self.abandon_snapshot();
+        self.snapshot_last = None;
         self.snapshot_applied = false;
         self.set_connecting(false);
         self.set_connection_state("offline");
@@ -320,7 +336,7 @@ impl Engine {
         let generation = self.api.media_generation();
         self.credential_removals.insert(base.clone(), Removal::Pending(generation));
         // The primary may have been a peer earlier in this window.
-        self.peer_credential(&base, String::new(), 0);
+        self.set_peer_credential(&base, "");
         let backend = clarp_net::credentials::Backend::from_settings(&self.settings);
         self.queue_credential(async move {
             let result = backend.remove(&base).await;
@@ -367,8 +383,7 @@ impl Engine {
                 cache.forget_host(&format!("clarp-server:{id}"));
             }
         }
-        self.cache_save_due.clear();
-        self.cache_saved_version.clear();
+        self.reset_cache_saves();
         self.forget_notification_reads(&server_ids);
     }
 
@@ -376,9 +391,6 @@ impl Engine {
         if self.has_stored_credential != stored {
             self.has_stored_credential = stored;
             self.changes.push(Change::Connection);
-        }
-        if stored && self.credential_removals.contains_key(&self.base_url) {
-            self.peer_credential(&self.base_url.clone(), self.token.clone(), 0);
         }
     }
 }

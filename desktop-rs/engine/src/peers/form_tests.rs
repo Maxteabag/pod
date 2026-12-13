@@ -71,7 +71,7 @@ fn requests(engine: &Engine) -> Vec<String> {
         .receiver
         .try_iter()
         .filter_map(|message| match message {
-            Message::Reply(ApiReply::Failed { tag, status: 0, .. }) => Some(tag),
+            Message::Reply(_, ApiReply::Failed { tag, status: 0, .. }) => Some(tag),
             _ => None,
         })
         .collect()
@@ -508,15 +508,15 @@ fn queued_identity_cannot_revive_a_forgotten_or_replaced_endpoint() {
         app.api.set_endpoint(app.base_url.parse().unwrap(), &app.token);
         let generation = app.api.media_generation();
         let retry = app.outage.retry;
-        let send = |reply| app.sender.send(Message::Reply(reply)).unwrap();
+        let send = |reply| app.sender.send(Message::Reply(app.api.reply_scope(), reply)).unwrap();
         let info = json!({"server_id":"primary","capabilities":{"features":["html_form_events"]}});
         for tag in [format!("server-info:{generation}"), "server-info".into()] {
-            send(ApiReply::Json { tag, object: info.as_object().unwrap().clone() });
+            send(ApiReply::Json { tag, object: Arc::new(info.as_object().unwrap().clone()) });
         }
         send(ApiReply::Failed { tag: format!("server-info:{generation}"), message: "old outage".into(), status: 502 });
         send(ApiReply::Json {
             tag: format!("pairing:{generation}"),
-            object: json!({"device":{"token":"stale"}}).as_object().unwrap().clone(),
+            object: Arc::new(json!({"device":{"token":"stale"}}).as_object().unwrap().clone()),
         });
         app.sender.send(Message::Credential {
             base: app.base_url.clone(), token: "stale".into(), generation,
@@ -556,7 +556,7 @@ fn current_server_info_retry_identifies_only_its_own_connection() {
     let retry = requests(&app).pop().unwrap();
     assert_eq!(retry, tag);
     let info = json!({"server_id":"second","name":"Second","capabilities":{"features":["html_form_events"]}});
-    app.handle_reply(ApiReply::Json { tag: retry, object: info.as_object().unwrap().clone() });
+    app.handle_reply(ApiReply::Json { tag: retry, object: Arc::new(info.as_object().unwrap().clone()) });
     assert_eq!(app.server_id(), "second");
     assert!(app.server_info_loaded && app.form_events_supported);
     assert_eq!(app.outage.server_info_attempt, 0);
@@ -577,9 +577,13 @@ fn verified_scope_survives_reinstallation_but_only_after_identification() {
     assert!(app.verified_artifact_scope().is_none());
     identify(&mut app, "primary");
     assert_eq!(app.verified_artifact_scope(), Some(scope.as_str()));
+    let revision = app.avatar_revision();
+    app.changes.clear();
     app.reset_artifact_summary();
     identify(&mut app, "replacement");
     assert_ne!(app.verified_artifact_scope(), Some(scope.as_str()));
+    assert_eq!(app.avatar_revision(), revision + 1);
+    assert!(app.changes.contains(&Change::Avatars));
 }
 
 #[test]
