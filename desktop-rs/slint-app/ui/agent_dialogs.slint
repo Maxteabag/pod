@@ -105,7 +105,7 @@ export component RenameAgentDialog inherits Modal {
                     // i18n: Rename contact dialog, primary button text while the rename is being saved (in progress)
                     ? @tr("Renaming…")
                     // i18n: Rename contact dialog, primary button (verb: rename the contact); "Enter" is the keyboard key that does the same, keep it as the key's name
-                    : Look.keyboard-focus ? @tr("Rename · Enter") : @tr("Rename");
+                    : Look.keyboard-focus && Look.keyboard-hints ? @tr("Rename · Enter") : @tr("Rename");
                 primary: true;
                 enabled: !AgentDialogs.submitting && AgentDialogs.connected && AgentDialogs.rename-name != "";
                 clicked => { AgentDialogs.rename-submit(); }
