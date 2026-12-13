@@ -473,6 +473,8 @@ export component AppWindow inherits Window {
                             height: parent.height;
                             panes: root.panes;
                             pane-press: root.pane-press;
+                            chats-active: self.visible && !root.switcher-open && root.overlay == ""
+                                && !PlaybackBridge.fullscreen && !(ArtifactPanelBridge.open && ArtifactPanelBridge.fullscreen);
                             splits: root.splits;
                             workspaces: root.workspaces;
                             save-warning: root.save-warning;
