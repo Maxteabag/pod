@@ -119,6 +119,7 @@ fn features(app: &App) -> impl Iterator<Item = &'static (&'static str, u64)> {
             && (*feature != "backend_auth" || crate::logins::sign_in::keeps(app))
             && (!matches!(*feature, "push_fcm" | "live_activity_fcm") || fcm)
             && (*feature != "managed_skills" || skills)
+            && (*feature != "oauth_connectors" || crate::oauth_connectors::offered(app))
             && (*feature != "org_front_desk" || app.org.front_desk_available())
             && (*feature != "org_skill_content" || !app.org.still_verified(None))
             && (!matches!(*feature, "message_search" | "search_positions") || search)
@@ -734,6 +735,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("org_front_desk", 246),
     ("org_skill_content", 246),
     ("pod_ui_v1", 247),
+    ("oauth_connectors", 248),
     ("list_delta", 249),
     ("mobile_events", 249),
     ("oracle_pcm16", 249),

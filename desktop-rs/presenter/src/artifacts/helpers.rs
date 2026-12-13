@@ -126,6 +126,7 @@ pub fn card_label(kind: &str) -> String {
         "research" => tr!("RESEARCH"),
         // i18n: artifact card kind label, small capitals: a form to fill in (noun)
         "native_ui" => tr!("NATIVE"),
+        // i18n: Native artifact view. Uppercase form badge.
         "render_spec" | "html_form" => tr!("FORM"),
         // i18n: artifact card kind label, small capitals: a report (noun)
         "report" => tr!("REPORT"),

@@ -175,7 +175,11 @@ pub(crate) fn decision_notice(
     let persona = or(text(&artifact["agent_name"]), "Clarp".to_string());
     // How it is answered, where it may be answered from a notification; empty where what it
     // asks is withheld.
-    let response_type = if bound.is_some() {
+    // A banner cannot show the full arguments. Open the card before
+    // offering an action and never put private arguments in a push.
+    let connector = artifact["payload"]["oauth_connector"].is_string();
+    let options = if connector { Vec::new() } else { options };
+    let response_type = if bound.is_some() || connector {
         String::new()
     } else {
         text(&decision["response_type"])
@@ -432,8 +436,29 @@ pub(crate) async fn decide(
         } => on_behalf_session.clone(),
         _ => None,
     };
-    let (owner, _) = decision_holder(app, &decision_id, reader.as_ref()).await?;
+    let (owner, view) = decision_holder(app, &decision_id, reader.as_ref()).await?;
     let member = &owner;
+    // Connector decisions take effect immediately, like other Host actions.
+    // Resolve by exact ID even after newer cards push this one off the first page.
+    let connector = view
+        .books
+        .artifacts
+        .of_decision(&decision_id)
+        .is_some_and(|card| card.payload.contains_key("oauth_connector"));
+    if connector {
+        if matches!(want, Want::Undo { .. }) {
+            return Err(refused(StatusCode::CONFLICT, "too_late"));
+        }
+        if let Want::Resolve { hold_ms, .. } = &mut want {
+            if !principal.is_some_and(|p| p.connector_owner(app)) || turn.is_some() {
+                return Err(refused(
+                    StatusCode::FORBIDDEN,
+                    "connector approval requires the user",
+                ));
+            }
+            *hold_ms = 0;
+        }
+    }
     // The message the answer becomes is spoken only where something on this Host could speak
     // the agent, as a send is (issue 802).
     if let Want::Resolve {

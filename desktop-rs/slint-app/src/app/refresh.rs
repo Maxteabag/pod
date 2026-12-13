@@ -371,6 +371,9 @@ impl App {
         }
         whole.lap("switcher");
         self.voice(changes);
+        if changes.iter().any(|c| matches!(c, Change::Endpoint)) {
+            crate::connectors::reset_host();
+        }
         if self.engine.borrow().selected_chat_unread() {
             super::events::check_visible_read();
         }
