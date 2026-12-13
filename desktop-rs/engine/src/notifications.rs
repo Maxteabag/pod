@@ -302,7 +302,7 @@ impl Engine {
                 // names the card's status line there).
                 let pushed = self.question(decision_id).map(|q| q.notification.artifact_id).filter(|a| !a.is_empty());
                 let artifact = self.decision_artifact(decision_id).or(pushed).unwrap_or_default();
-                self.send_decision(&artifact, decision_id, "resolve", body, revision);
+                self.send_local_decision(&artifact, decision_id, "resolve", body, revision);
                 self.notifications.answers.insert(decision_id.to_owned(), (words, None));
                 true
             }

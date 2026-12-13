@@ -225,6 +225,7 @@ impl Engine {
             return;
         }
         self.roster_rows.withheld.insert(session.to_owned());
+        self.transcript_scope.withhold_preview(session);
         if let Some(cache) = &self.transcript_cache {
             // A paired Host can be primary (URL key) or a peer (stable
             // server key). Retire this chat under both, and no other chat.

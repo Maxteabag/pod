@@ -11,63 +11,77 @@
 
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-fn wants(columns: &[i32], char: f32, pad: f32) -> Vec<f32> {
-    columns.iter().map(|c| (*c).max(1) as f32 * char + pad).collect()
+fn width(chars: i32, char: f32, pad: f32) -> f32 {
+    chars.max(1) as f32 * char + pad
 }
 
-/// The last column shown when the scrolled part starts at `first`: as many
-/// whole columns as fit beside the first one, and always `first` itself.
-pub fn last(columns: &[i32], first: i32, room: f32, char: f32, pad: f32) -> i32 {
-    let count = columns.len();
-    if count < 2 {
-        return count as i32 - 1;
-    }
-    let want = wants(columns, char, pad);
-    let first = (first.max(1) as usize).min(count - 1);
-    let mut used = want[0] + want[first];
+// The first column is pinned. Add the requested column even if both
+// columns will have to shrink, then admit only whole columns.
+fn span(columns: &[i32], first: usize, room: f32, char: f32, pad: f32) -> (usize, f32) {
+    let mut used = width(columns[0], char, pad) + width(columns[first], char, pad);
     let mut last = first;
-    while last + 1 < count && used + want[last + 1] <= room {
+    for &chars in &columns[first + 1..] {
+        let next = used + width(chars, char, pad);
+        if next > room {
+            break;
+        }
+        used = next;
         last += 1;
-        used += want[last];
     }
-    last as i32
+    (last, used)
 }
 
-/// The furthest `first` can go: the first one at which the last column
-/// shows. 1 when the whole table fits.
+/// The last visible column, including the first scrolled column.
+pub fn last(columns: &[i32], first: i32, room: f32, char: f32, pad: f32) -> i32 {
+    if columns.len() < 2 {
+        return columns.len() as i32 - 1;
+    }
+    let first = (first.max(1) as usize).min(columns.len() - 1);
+    span(columns, first, room, char, pad).0 as i32
+}
+
+/// The earliest start that still shows the last column. Removing columns
+/// cannot make the remaining suffix wider. Measure each trial in display
+/// order to preserve rounding at the exact right edge.
 pub fn end(columns: &[i32], room: f32, char: f32, pad: f32) -> i32 {
-    let count = columns.len() as i32;
-    (1..count).find(|first| last(columns, *first, room, char, pad) == count - 1).unwrap_or(1).max(1)
+    let mut high = columns.len().saturating_sub(1);
+    if high <= 1 || span(columns, 1, room, char, pad).0 == high {
+        return 1;
+    }
+    let mut low = 2;
+    while low < high {
+        let mid = low + (high - low) / 2;
+        if span(columns, mid, room, char, pad).0 == columns.len() - 1 {
+            high = mid;
+        } else {
+            low = mid + 1;
+        }
+    }
+    high as i32
 }
 
-/// Each column's width with the scrolled part starting at `first`; a
-/// column out of view is 0. Those shown fill `room` exactly, the room left
-/// shared by what each wants; too narrow for even two, they shrink alike.
+/// Share spare room proportionally between visible columns. Leave all
+/// offscreen columns at zero without measuring their text a second time.
 pub fn widths(columns: &[i32], first: i32, room: f32, char: f32, pad: f32) -> Vec<f32> {
     let count = columns.len();
     let room = room.max(0.0);
-    if count == 0 {
-        return Vec::new();
+    if count < 2 {
+        return vec![room; count];
     }
-    if count == 1 {
-        return vec![room];
-    }
-    let want = wants(columns, char, pad);
     let first = (first.max(1) as usize).min(count - 1);
-    let last = last(columns, first as i32, room, char, pad) as usize;
-    let shown = |k: usize| k == 0 || (first..=last).contains(&k);
-    let used: f32 = (0..count).filter(|k| shown(*k)).map(|k| want[k]).sum();
-    (0..count)
-        .map(|k| {
-            if !shown(k) || used <= 0.0 {
-                0.0
-            } else if used <= room {
-                want[k] + (room - used) * want[k] / used
+    let (last, used) = span(columns, first, room, char, pad);
+    let mut result = vec![0.0; count];
+    if used > 0.0 {
+        for k in std::iter::once(0).chain(first..=last) {
+            let want = width(columns[k], char, pad);
+            result[k] = if used <= room {
+                want + (room - used) * want / used
             } else {
-                want[k] * room / used
-            }
-        })
-        .collect()
+                want * room / used
+            };
+        }
+    }
+    result
 }
 
 fn ints(model: &ModelRc<i32>) -> Vec<i32> {
@@ -84,6 +98,22 @@ pub fn wire(window: &crate::AppWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_complete_suffix_matches_forward_fitting_at_rounding_boundaries() {
+        let columns: Vec<i32> = (0..137).map(|i| 3 + i % 29).collect();
+        let width = |n: i32| n as f32 * 8.06 + 12.0;
+        for first in 1..columns.len() {
+            let threshold = columns[first..].iter().fold(width(columns[0]), |n, &c| n + width(c));
+            for room in [threshold.next_down(), threshold, threshold.next_up()] {
+                let last_column = columns.len() as i32 - 1;
+                let expected = (1..=last_column)
+                    .find(|&start| last(&columns, start, room, 8.06, 12.0) == last_column)
+                    .unwrap();
+                assert_eq!(end(&columns, room, 8.06, 12.0), expected);
+            }
+        }
+    }
 
     // Nine columns wanting 100 px each (10 characters at 10 px).
     fn nine() -> Vec<i32> {

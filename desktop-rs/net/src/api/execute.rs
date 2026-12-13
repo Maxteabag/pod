@@ -1,3 +1,4 @@
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use clarp_core::endpoint::error_message;
@@ -7,30 +8,89 @@ use serde_json::Value;
 use url::Url;
 
 use super::{
-    ApiClient, ApiReply, Body, JSON_ACCEPT, JsonMode, auth_headers_with_value, http_status_text,
-    queue_chip_error, request_error,
+    ApiClient, ApiReply, Body, CachedJson, EtagCache, JSON_ACCEPT, JsonMode, JsonRead, auth_headers_with_value,
+    http_status_text, queue_chip_error, request_error, traffic_route,
 };
 
+impl<V: Clone> EtagCache<CachedJson<V>> {
+    fn begin(&mut self, key: &str) -> JsonRead {
+        self.clock += 1;
+        JsonRead { issued: self.clock, validator: self.etag(key) }
+    }
+
+    // A 304 can only validate the exact entry named in If-None-Match.
+    // A miss starts a new, unconditional read under the same cache lock.
+    fn replay_or_retry(&mut self, key: &str, read: &mut JsonRead, returned: Option<&HeaderValue>) -> Option<V> {
+        self.clock += 1;
+        if let Some(sent) = read.validator.as_ref()
+            && returned.is_none_or(|etag| etag == sent)
+            && let Some(entry) = self.entries.get_mut(key)
+            && entry.etag == sent
+        {
+            entry.last_used = self.clock;
+            entry.value.issued = entry.value.issued.max(read.issued);
+            return Some(entry.value.body.clone());
+        }
+        *read = JsonRead { issued: self.clock, validator: None };
+        None
+    }
+
+    fn store_json(&mut self, key: &str, issued: u64, etag: Option<HeaderValue>, body: V, size: usize) {
+        // Independent reads of one URL can finish in reverse order. A
+        // slower 200 must neither replace nor evict a newer validated entry.
+        if self.entries.get(key).is_some_and(|entry| entry.value.issued > issued) {
+            return;
+        }
+        if let Some(etag) = etag {
+            self.insert(key.to_owned(), etag, CachedJson { issued, body }, size);
+        } else {
+            self.remove(key);
+        }
+    }
+}
+
 impl ApiClient {
+    // Called with the endpoint read lock held, before spawning the worker.
+    pub(super) fn begin_json_read(&self, key: &str, tag_only: bool) -> JsonRead {
+        if tag_only {
+            self.conditional_etags.lock().expect("etag lock").begin(key)
+        } else {
+            self.json_etag.lock().expect("etag lock").begin(key)
+        }
+    }
+
+    // Test the generation inside the cache lock. With the reverse order,
+    // retirement could clear the cache between the test and a late insert.
+    fn current_cache<'a, V>(
+        &self, generation: u64, cache: &'a Mutex<EtagCache<V>>,
+    ) -> Option<MutexGuard<'a, EtagCache<V>>> {
+        let cache = cache.lock().expect("etag lock");
+        (self.media_generation() == generation).then_some(cache)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn execute_get_json(
         &self,
         tag: &str,
         url: Url,
         auth: Option<HeaderValue>,
-        cache_key: &str,
-        mut cached_etag: Option<HeaderValue>,
-        route: Option<&'static str>,
+        generation: u64,
+        mut read: JsonRead,
         timeout: Option<Duration>,
         mode: JsonMode,
     ) -> ApiReply {
+        let tag_only = mode == JsonMode::TagOnly;
+        let cache_key = url.as_str();
+        let route = traffic_route(&url);
         let mut retried_miss = false;
         loop {
             let mut headers = auth_headers_with_value(auth.as_ref(), JSON_ACCEPT);
-            if let Some(etag) = cached_etag.take() {
+            if let Some(etag) = read.validator.clone() {
                 headers.insert(IF_NONE_MATCH, etag);
             }
-            let mut request = self.api.get(url.clone()).headers(headers);
+            // A form's capture policy must come from the recorded origin.
+            let client = if tag.starts_with("form-events-config:") { &self.media } else { &self.api };
+            let mut request = client.get(url.clone()).headers(headers);
             if let Some(timeout) = timeout {
                 request = request.timeout(timeout);
             }
@@ -48,14 +108,19 @@ impl ApiClient {
             let etag = response.headers().get(ETAG).cloned();
             if status == StatusCode::NOT_MODIFIED && mode != JsonMode::Fresh {
                 self.record_traffic(route, 0);
-                if mode == JsonMode::TagOnly {
-                    let _ = self.conditional_etags.lock().expect("etag lock").hit(cache_key, etag);
-                    return ApiReply::NotModified { tag: tag.to_owned() };
+                let hit = if tag_only {
+                    self.current_cache(generation, &self.conditional_etags)
+                        .and_then(|mut cache| cache.replay_or_retry(cache_key, &mut read, etag.as_ref()))
+                        .map(|()| ApiReply::NotModified { tag: tag.to_owned() })
+                } else {
+                    self.current_cache(generation, &self.json_etag)
+                        .and_then(|mut cache| cache.replay_or_retry(cache_key, &mut read, etag.as_ref()))
+                        .map(|object| ApiReply::Json { tag: tag.to_owned(), object })
+                };
+                if let Some(reply) = hit {
+                    return reply;
                 }
-                if let Some(object) = self.json_etag.lock().expect("etag lock").hit(cache_key, etag) {
-                    return ApiReply::Json { tag: tag.to_owned(), object };
-                }
-                if !retried_miss {
+                if !retried_miss && self.media_generation() == generation {
                     retried_miss = true;
                     continue;
                 }
@@ -84,23 +149,16 @@ impl ApiClient {
                 },
                 Ok(body) => match serde_json::from_slice::<Value>(&body) {
                     Ok(Value::Object(object)) => {
-                        if let Some(etag) = etag.filter(|_| mode != JsonMode::Fresh) {
-                            if mode == JsonMode::TagOnly {
-                                let size = etag.as_bytes().len();
-                                self.conditional_etags.lock().expect("etag lock").insert(
-                                    cache_key.to_owned(),
-                                    etag,
-                                    (),
-                                    size,
-                                );
-                            } else {
-                                self.json_etag.lock().expect("etag lock").insert(
-                                    cache_key.to_owned(),
-                                    etag,
-                                    object.clone(),
-                                    body.len(),
-                                );
+                        let object = Arc::new(object);
+                        if tag_only {
+                            if let Some(mut cache) = self.current_cache(generation, &self.conditional_etags) {
+                                let size = etag.as_ref().map_or(0, |tag| tag.as_bytes().len());
+                                cache.store_json(cache_key, read.issued, etag, (), size);
                             }
+                        } else if mode != JsonMode::Fresh
+                            && let Some(mut cache) = self.current_cache(generation, &self.json_etag)
+                        {
+                            cache.store_json(cache_key, read.issued, etag, object.clone(), body.len());
                         }
                         ApiReply::Json { tag: tag.to_owned(), object }
                     }
@@ -128,7 +186,11 @@ impl ApiClient {
         body: Body,
         timeout: Option<Duration>,
     ) -> ApiReply {
-        let mut request = self.api.request(method, url).headers(auth_headers_with_value(auth.as_ref(), JSON_ACCEPT));
+        // Submissions and journal batches belong only to their original Host.
+        let form = tag.starts_with("form-events:")
+            || (url.path().contains("/artifacts/") && url.path().ends_with("/submit"));
+        let client = if form { &self.media } else { &self.api };
+        let mut request = client.request(method, url).headers(auth_headers_with_value(auth.as_ref(), JSON_ACCEPT));
         request = match body {
             Body::None => request,
             Body::Json(value) => request
@@ -169,7 +231,7 @@ impl ApiClient {
                         status: status.as_u16(),
                     },
                     Ok(body) => match serde_json::from_slice::<Value>(&body) {
-                        Ok(Value::Object(object)) => ApiReply::Json { tag: tag.to_owned(), object },
+                        Ok(Value::Object(object)) => ApiReply::Json { tag: tag.to_owned(), object: Arc::new(object) },
                         Ok(_) => ApiReply::Failed {
                             tag: tag.to_owned(),
                             message: "Invalid JSON response: not an object".into(),

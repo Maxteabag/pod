@@ -104,6 +104,16 @@ impl VideoCheckpointStore {
     /// Updates or clears the checkpoint for `key` in memory. Returns `true` if
     /// the stored state changed. Call [`persist`](Self::persist) to flush to disk.
     pub fn record(&mut self, key: &str, position: f64, duration: f64, now_ms: i64) -> bool {
+        self.record_position(key, position, duration, now_ms, false)
+    }
+
+    /// A deliberate fine adjustment can be smaller than the normal playback
+    /// sampling interval. Never round it back to the preceding checkpoint.
+    pub fn record_seek(&mut self, key: &str, position: f64, duration: f64, now_ms: i64) -> bool {
+        self.record_position(key, position, duration, now_ms, true)
+    }
+
+    fn record_position(&mut self, key: &str, position: f64, duration: f64, now_ms: i64, exact: bool) -> bool {
         let key = key.trim();
         if key.is_empty() || !position.is_finite() || position < 0.0 {
             return false;
@@ -114,7 +124,7 @@ impl VideoCheckpointStore {
             return self.entries.remove(key).is_some();
         }
         if let Some(existing) = self.entries.get(key)
-            && (existing.position - candidate.position).abs() < 0.25
+            && (existing.position == candidate.position || (!exact && (existing.position - candidate.position).abs() < 0.25))
             && (existing.duration - candidate.duration).abs() < 0.25
         {
             return false;
@@ -176,6 +186,22 @@ impl VideoCheckpointStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_seek_overrides_a_nearby_sample_without_disabling_clock_coalescing() {
+        let mut store = VideoCheckpointStore::in_memory();
+        let key = "media:clip";
+        assert!(store.record(key, 10.17, 12.0, 1));
+        assert!(!store.record(key, 10.4, 12.0, 2));
+        assert!(store.record_seek(key, 10.4, 12.0, 3));
+        assert!(!store.record_seek(key, 10.4, 12.0, 4));
+        assert!(!store.record(key, 10.17, 12.0, 5));
+        assert_eq!(store.resume_position(key), Some(10.4));
+        assert!(store.record_seek(key, 10.39, 12.0, 6));
+        assert_eq!(store.resume_position(key), Some(10.39));
+        assert!(store.record_seek(key, 0.0, 12.0, 7));
+        assert_eq!(store.resume_position(key), None);
+    }
 
     #[test]
     fn records_resumes_and_clears_near_start_or_end() {

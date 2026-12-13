@@ -20,9 +20,11 @@ mod profile_checks;
 mod scroll_checks;
 // ---- artifacts in the chat
 mod artifact_checks;
+mod inline_photos;
 mod native_ui_checks;
 mod native_ui_peer_checks;
 mod native_lifecycle;
+mod native_ui_timing;
 // ---- artifacts from the keyboard alone
 mod artifact_key_checks;
 // ---- the error banner
@@ -69,6 +71,19 @@ mod font_checks;
 mod avatar_checks;
 // ---- the in-app player (a synthetic clip, libmpv)
 mod playback_checks;
+mod reader_timing;
+mod media_timing;
+mod pdf_navigation;
+mod source_navigation;
+pub(crate) mod web_timing;
+mod reader_checks;
+mod card_playback;
+mod playback_floating;
+pub(crate) mod playback_timing;
+pub(crate) mod audio_timing;
+pub(crate) mod scrub_timing;
+#[cfg(target_os = "linux")]
+mod hd_timing;
 // ---- message search and @-mentions
 mod search_checks;
 // ---- every preference (Ctrl+K, Settings, :set, the settings file)
@@ -653,6 +668,7 @@ pub fn start_check(name: &str, out: String) {
         "native-ui" => native_ui_checks::run(out),
         "native-ui-peers" => native_ui_peer_checks::run(out),
         "native-ui-live" => native_lifecycle::run(out),
+        "native-ui-timings" => native_ui_timing::run(out),
         "artifacts" => {
             row_overlap_checks::watch();
             artifact_checks::artifacts_check(out)
@@ -666,6 +682,7 @@ pub fn start_check(name: &str, out: String) {
         "form-log" => artifact_checks::form_log_check(out),
         "artifact-open" => artifact_checks::artifact_open_check(out),
         "artifact-summary" => artifact_checks::artifact_summary_check(out),
+        "inline-photos" => inline_photos::run(out),
         "artifact-keys" => artifact_key_checks::artifact_keys_check(out),
         "banner" => banner_checks::banner_check(out),
         "composer-buttons" => buttons_checks::buttons_check(out),
@@ -680,8 +697,21 @@ pub fn start_check(name: &str, out: String) {
         "fonts" => font_checks::fonts_check(out),
         "avatars" => avatar_checks::avatars_check(out),
         "host-down" => host_down_checks::host_down_check(out),
+        "reader-timings" => reader_timing::run(out),
+        "media-timings" => media_timing::run(out),
+        "pdf-navigation" => pdf_navigation::run(out),
+        "source-navigation" => source_navigation::run(out),
+        "web-timings" => web_timing::run(),
         "playback" => playback_checks::playback_check(out, false),
-        "playback-audio" => playback_checks::playback_check(out, true),
+        "card-playback" => card_playback::run(out),
+        "playback-floating" => playback_floating::run(out),
+        "reader-navigation" => reader_checks::run(out),
+        "playback-timings" => playback_timing::run(),
+        "audio-timings" => audio_timing::run(out),
+        "scrub-timings" => scrub_timing::run(out),
+        #[cfg(target_os = "linux")]
+        "hd-timings" => hd_timing::run(out),
+        "playback-audio" | "playback-fallback" => playback_checks::playback_check(out, true),
         "link-hints" => link_hint_checks::link_hints_check(out),
         "live" => {
             row_overlap_checks::watch();

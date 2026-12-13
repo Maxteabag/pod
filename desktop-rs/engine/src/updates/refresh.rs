@@ -26,8 +26,9 @@ impl Engine {
 
     pub(super) fn request_library(&mut self) {
         self.updates.error.clear();
+        let ready = self.artifact_identity_ready();
         let state = self.updates.feed(Feed::Artifacts);
-        if state.pending {
+        if !ready || state.pending {
             state.owed = state.owed.max(Owed::User);
             return;
         }
@@ -60,16 +61,21 @@ impl Engine {
     /// Reads one artifact (`GET /artifacts/<id>`) into the list: an event
     /// named it, or (with a summary list) its content is needed to open it.
     pub fn fetch_artifact(&mut self, artifact_id: &str) {
-        on_peer!(self.owner_mut(artifact_id), |engine, _local| engine.fetch_artifact(artifact_id));
+        on_peer!(self.artifact_peer_mut(artifact_id), |engine, _local| engine.fetch_local_artifact(artifact_id));
         self.fetch_local_artifact(artifact_id);
+    }
+
+    fn has_native_row(&self, id: &str) -> bool {
+        self.updates.artifacts.iter().any(|a| a["artifact_id"] == id && a["type"] == "native_ui")
     }
 
     /// An event and its trailing read belong to the connection that received it.
     pub(crate) fn fetch_local_artifact(&mut self, artifact_id: &str) {
         let checking_discard = self.updates.discards.get(artifact_id).is_some_and(|d| d.tag.is_none());
-        if artifact_id.is_empty()
+        if artifact_id.is_empty() || !self.artifact_identity_ready()
             || (!checking_discard && !self.needs_artifacts_and_attention_feed()
-                && !self.holds_publication_artifact(artifact_id))
+                && !self.watches_media(artifact_id) && !self.holds_publication_artifact(artifact_id)
+                && !self.has_native_row(artifact_id))
         {
             return;
         }
@@ -82,7 +88,7 @@ impl Engine {
             read.again = true;
             return;
         }
-        let tag = format!("artifact-item:{}:{artifact_id}", uuid::Uuid::new_v4().simple());
+        let tag = self.updates.next_artifact_tag("artifact-item", artifact_id);
         let path = update_feeds::artifact_item_path(artifact_id, !self.updates.plain_artifacts);
         self.api.get_with_timeout(&tag, &path, UPDATES_TIMEOUT);
         self.updates.items_pending.insert(artifact_id.to_owned(), ItemRead { tag, again: false });
@@ -92,8 +98,11 @@ impl Engine {
     /// per interval with one trailing reload.
     pub(crate) fn request_list(&mut self, feed: Feed, user: bool) {
         if matches!(feed, Feed::Attention | Feed::Artifacts) && !self.needs_artifacts_and_attention_feed() {
+            // An automatic poll must not cancel a queued manual library refresh.
             let state = self.updates.feed(feed);
-            state.owed = Owed::Nothing;
+            if feed != Feed::Artifacts || state.owed != Owed::User {
+                state.owed = Owed::Nothing;
+            }
             return;
         }
         let interval = self.updates.interval(feed);
@@ -117,12 +126,17 @@ impl Engine {
 
     pub(crate) fn start_list(&mut self, feed: Feed, now: Instant) {
         let interval = self.updates.interval(feed);
+        if !self.artifact_identity_ready() {
+            return;
+        }
+        let epoch = self.updates.host_epoch;
         let state = self.updates.feed(feed);
+        let resumed = !state.pending && state.owed != Owed::Nothing;
         state.pending = true;
         state.owed = Owed::Nothing;
         state.generation += 1;
         state.throttle.get_or_insert_with(|| Throttle::new(interval)).started(now);
-        let tag = format!("updates:{}:{}", feed.name(), state.generation);
+        let tag = format!("updates:{}:{}:{epoch}", feed.name(), state.generation);
         let path = match feed {
             Feed::Attention => "/attention".to_owned(),
             Feed::Jobs => "/background-jobs".to_owned(),
@@ -134,9 +148,9 @@ impl Engine {
         };
         self.changes.push(Change::Updates);
         if feed == Feed::Artifacts {
-            // A discarded reply may have populated the HTTP cache before
-            // this engine saw its body. A 304 cannot recover that body.
-            if std::mem::take(&mut self.updates.reload_library) {
+            // A retired reply can have populated the validator without
+            // its rows ever reaching this engine.
+            if resumed {
                 self.api.clear_conditional_etag(&path);
             }
             self.api.get_if_modified_with_timeout(&tag, &path, UPDATES_TIMEOUT);

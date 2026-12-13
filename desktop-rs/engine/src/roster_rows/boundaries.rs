@@ -182,13 +182,13 @@ fn a_page_started_before_a_row_change_cannot_retire_or_overwrite_the_newer_read(
 #[test]
 fn queued_http_and_stream_messages_expire_with_the_old_endpoint() {
     let mut e = delayed();
-    let old = e.api.generation();
+    let old = e.api.media_generation();
     e.sender
         .send(crate::Message::Reply(
-            old,
+            e.api.reply_scope(),
             clarp_net::ApiReply::Json {
-                tag: "server-info".into(),
-                object: event(json!({"server_id":"previous","name":"Previous Host"})),
+                tag: format!("server-info:{old}"),
+                object: event(json!({"server_id":"previous","name":"Previous Host"})).into(),
             },
         ))
         .unwrap();
@@ -332,7 +332,9 @@ fn changed_visibility_protects_both_cache_keys_and_a_cancelled_timer_stays_cance
         e.cache_saved_version.clear();
         e.roster
             .patch_row("p", &event(json!({"latest_state":"idle"})));
-        e.cache_save_due("p");
+        let token = std::sync::Arc::new(cache.writer(&e.cache_key));
+        e.cache_save_token = Some(token.clone());
+        e.cache_save_due("p", token);
         assert!(!e.cache_saved_version.contains_key("p"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -383,7 +385,7 @@ fn a_reconnect_keeps_queued_alerts_only_for_the_same_credentials() {
         let mut e = delayed();
         let base = url::Url::parse(&e.base_url).unwrap();
         e.api.set_endpoint(base.clone(), "old");
-        let generation = e.api.generation();
+        let generation = e.api.media_generation();
         let scope = e.api.scope();
         e.sender
             .send(crate::Message::Sse(
@@ -396,7 +398,7 @@ fn a_reconnect_keeps_queued_alerts_only_for_the_same_credentials() {
             ))
             .unwrap();
         e.api.set_endpoint(base, if same { "old" } else { "new" });
-        assert_ne!(generation, e.api.generation());
+        assert_ne!(generation, e.api.media_generation());
         assert_eq!(scope == e.api.scope(), same);
         e.pump();
         assert_eq!(e.roster.find("p").unwrap().unread, same);

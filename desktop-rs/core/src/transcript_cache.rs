@@ -5,9 +5,10 @@
 //! so writes are an atomic replace, not a synced save.
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -16,7 +17,7 @@ use crate::conversation::CacheData;
 use crate::json::Object;
 use crate::protocol::Message;
 
-static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 // Register on the caller's thread, before queuing the write. A permission
 // change or a newer save can then retire an older worker even if that
@@ -29,16 +30,21 @@ struct Pending {
 }
 
 impl Pending {
-    fn new(path: PathBuf, host: &str) -> Self {
-        let id = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        PENDING.lock().expect("cache writes").insert(path.clone(), (host.to_owned(), id));
+    fn new(path: PathBuf, writer: &CacheWriter) -> Self {
+        let id = WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let mut pending = PENDING.lock().expect("cache writes");
+        if !writer.is_retired() {
+            pending.insert(path.clone(), (writer.base_url.clone(), id));
+        }
         Self { path, id }
     }
 
-    fn publish(&self, temporary: &Path) -> std::io::Result<()> {
+    fn publish(&self, temporary: &Path, committed: impl FnOnce()) -> std::io::Result<()> {
         let pending = PENDING.lock().expect("cache writes");
         if pending.get(&self.path).is_some_and(|(_, id)| *id == self.id) {
-            std::fs::rename(temporary, &self.path)
+            std::fs::rename(temporary, &self.path)?;
+            committed();
+            Ok(())
         } else {
             std::fs::remove_file(temporary)
         }
@@ -64,22 +70,54 @@ impl Drop for Pending {
     }
 }
 
-fn next_temp_suffix(kind: &str) -> String {
-    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    format!("{kind}.tmp.{}.{seq}", std::process::id())
-}
-
 pub const MAX_CACHE_BYTES: u64 = 8 * 1024 * 1024;
 pub const SAVE_DELAY_MS: u64 = 250;
 
 #[derive(Debug, Clone)]
 pub struct TranscriptCache {
     root: PathBuf,
+    writers: Arc<Mutex<HashMap<String, Weak<Staging>>>>,
+}
+
+/// Capture when a connection opens, before dispatching any deferred work.
+/// Saves through a retired writer are discarded.
+#[derive(Debug)]
+pub struct CacheWriter {
+    cache: TranscriptCache,
+    base_url: String,
+    staging: Arc<Staging>,
+    retired: AtomicBool,
+}
+
+/// Overlapping writes for this key share one temporary name so Forget
+/// can revoke even a rename about to run.
+#[derive(Debug)]
+struct Staging {
+    temporary: PathBuf,
+    retired: AtomicBool,
+    writing: Mutex<()>,
 }
 
 impl TranscriptCache {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self { root: root.into(), writers: Default::default() }
+    }
+
+    /// Acquire on the same thread that calls `forget_host`, then move the
+    /// writer to workers. Clones of the cache share retirement by key.
+    pub fn writer(&self, base_url: &str) -> CacheWriter {
+        let mut writers = self.writers.lock().expect("cache writers");
+        let entry = writers.entry(base_url.to_owned()).or_default();
+        let staging = entry.upgrade().unwrap_or_else(|| {
+            let staging = Arc::new(Staging {
+                temporary: self.root.join(format!("transcript.tmp.{}", uuid::Uuid::new_v4())),
+                retired: AtomicBool::new(false),
+                writing: Mutex::new(()),
+            });
+            *entry = Arc::downgrade(&staging);
+            staging
+        });
+        CacheWriter { cache: self.clone(), base_url: base_url.to_owned(), staging, retired: AtomicBool::new(false) }
     }
 
     pub fn root(&self) -> &Path {
@@ -146,8 +184,7 @@ impl TranscriptCache {
         if base_url.is_empty() || session.is_empty() || snapshot.is_empty() {
             return Err("nothing to cache".into());
         }
-        let write = Pending::new(self.path_for(base_url, session), base_url);
-        std::fs::create_dir_all(&self.root).map_err(|e| format!("{}: {e}", self.root.display()))?;
+        let writer = self.writer(base_url);
         let mut bytes = Vec::with_capacity(256);
         bytes.extend_from_slice(br#"{"schema":1,"base_url":"#);
         serde_json::to_writer(&mut bytes, base_url).map_err(|e| e.to_string())?;
@@ -159,26 +196,67 @@ impl TranscriptCache {
         if bytes.len() as u64 > MAX_CACHE_BYTES {
             return Err("transcript too large to cache".into());
         }
-        self.write_atomic(&write, "json", &bytes)
+        let path = self.path_for(base_url, session);
+        writer.write_atomic(&path, &bytes)
     }
 
     /// Streams durable [`CacheData`] directly into JSON bytes without
     /// constructing an intermediate `serde_json::Value` tree per message.
     pub fn save_cache_data(&self, base_url: &str, session: &str, data: &CacheData) -> Result<(), String> {
-        let write = Pending::new(self.path_for(base_url, session), base_url);
-        self.write_chat(&write, base_url, session, data)
+        self.writer(base_url).save_cache_data(session, data)
     }
 
     pub fn prepare_chat_save(self, host: String, session: String, data: CacheData) -> impl FnOnce() -> Result<(), String> {
-        let write = Pending::new(self.path_for(&host, &session), &host);
-        move || self.write_chat(&write, &host, &session, &data)
+        Arc::new(self.writer(&host)).prepare_chat_save(session, data, || {})
     }
 
-    fn write_chat(&self, write: &Pending, base_url: &str, session: &str, data: &CacheData) -> Result<(), String> {
+    pub fn prepare_roster_save(self, host: String, snapshot: Object) -> impl FnOnce() -> Result<(), String> {
+        Arc::new(self.writer(&host)).prepare_roster_save(snapshot, || {})
+    }
+}
+
+impl CacheWriter {
+    /// Stop this connection's queued saves without erasing offline copies
+    /// or revoking another connection. A rename already committing holds
+    /// the shared staging lock, so it cannot overwrite the next writer.
+    pub fn retire(&self) {
+        self.retired.store(true, Ordering::Release);
+    }
+
+    pub fn is_retired(&self) -> bool {
+        self.retired.load(Ordering::Acquire) || self.staging.retired.load(Ordering::Acquire)
+    }
+
+    pub fn save_cache_data(&self, session: &str, data: &CacheData) -> Result<(), String> {
+        self.save_cache_data_with_commit(session, data, || {})
+    }
+
+    /// Publish file ownership only for an actual rename. An abandoned writer
+    /// also returns success, but leaves the previous owner's file untouched.
+    /// The callback runs before the next writer can replace the same file.
+    pub fn save_cache_data_with_commit(
+        &self, session: &str, data: &CacheData, committed: impl FnOnce(),
+    ) -> Result<(), String> {
+        let pending = Pending::new(self.cache.path_for(&self.base_url, session), self);
+        self.write_chat(&pending, session, data, committed)
+    }
+
+    /// Reserve the path before leaving the engine thread, while this chat is still visible.
+    pub fn prepare_chat_save(
+        self: Arc<Self>, session: String, data: CacheData, committed: impl FnOnce(),
+    ) -> impl FnOnce() -> Result<(), String> {
+        let pending = Pending::new(self.cache.path_for(&self.base_url, &session), &self);
+        move || self.write_chat(&pending, &session, &data, committed)
+    }
+
+    fn write_chat(&self, pending: &Pending, session: &str, data: &CacheData, committed: impl FnOnce()) -> Result<(), String> {
+        if self.is_retired() {
+            return Ok(());
+        }
+        let base_url = self.base_url.as_str();
         if base_url.is_empty() || session.is_empty() {
             return Err("nothing to cache".into());
         }
-        std::fs::create_dir_all(&self.root).map_err(|e| format!("{}: {e}", self.root.display()))?;
         let mut bytes = Vec::with_capacity(data.turns.len().saturating_mul(256) + 256);
         bytes.extend_from_slice(br#"{"schema":1,"base_url":"#);
         serde_json::to_writer(&mut bytes, base_url).map_err(|e| e.to_string())?;
@@ -209,34 +287,80 @@ impl TranscriptCache {
         if bytes.len() as u64 > MAX_CACHE_BYTES {
             return Err("transcript too large to cache".into());
         }
-        self.write_atomic(write, "json", &bytes)
+        self.write_committed(pending, &bytes, committed)
     }
 
-    fn write_atomic(&self, write: &Pending, kind: &str, bytes: &[u8]) -> Result<(), String> {
+    fn write_atomic(&self, path: &Path, bytes: &[u8]) -> Result<(), String> {
+        self.write_committed(&Pending::new(path.to_owned(), self), bytes, || {})
+    }
+
+    fn write_committed(&self, pending: &Pending, bytes: &[u8], committed: impl FnOnce()) -> Result<(), String> {
+        self.write_with(&pending.path, bytes, |from, _| pending.publish(from, committed))
+    }
+
+    fn write_with(&self, path: &Path, bytes: &[u8], rename: impl FnOnce(&Path, &Path) -> std::io::Result<()>) -> Result<(), String> {
         #[cfg(unix)]
-        use std::os::unix::fs::PermissionsExt;
-        let path = &write.path;
-        let temporary = path.with_extension(next_temp_suffix(kind));
-        let written = std::fs::write(&temporary, bytes);
+        use std::os::unix::fs::OpenOptionsExt;
+        // Forget never takes this lock. Serialization stays outside it.
+        let _writing = self.staging.writing.lock().expect("cache staging");
+        if self.is_retired() {
+            return Ok(());
+        }
+        let root = self.cache.root();
+        std::fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
+        let temporary = &self.staging.temporary;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
         #[cfg(unix)]
-        let written = written.and_then(|()| std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)));
-        let written = written.and_then(|()| write.publish(&temporary));
+        options.mode(0o600);
+        // Only clean up a file we actually created.
+        let mut file = options.open(temporary).map_err(|e| format!("{}: {e}", temporary.display()))?;
+        let written = file.write_all(bytes);
+        drop(file);
+        if self.is_retired() {
+            return self.staging.discard_temporary();
+        }
+        let written = written.and_then(|()| rename(temporary, path));
         if let Err(error) = written {
-            if let Err(cleanup) = std::fs::remove_file(&temporary)
-                && cleanup.kind() != std::io::ErrorKind::NotFound
-            {
+            if let Err(cleanup) = self.staging.discard_temporary() {
                 return Err(format!("{}: {error}; and {cleanup}", path.display()));
+            }
+            if self.is_retired() && error.kind() == std::io::ErrorKind::NotFound {
+                return Ok(());
             }
             return Err(format!("{}: {error}", path.display()));
         }
         Ok(())
     }
+}
 
+impl Staging {
+    fn discard_temporary(&self) -> Result<(), String> {
+        if let Err(error) = std::fs::remove_file(&self.temporary)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(format!("{}: {error}", self.temporary.display()));
+        }
+        Ok(())
+    }
+}
+
+impl TranscriptCache {
     /// Removes everything cached for `base_url`: every chat and its agent
     /// list. Forgetting a Host's sign-in leaves none of its words on disk.
     pub fn forget_host(&self, base_url: &str) {
         PENDING.lock().expect("cache writes")
             .retain(|path, (host, _)| host.as_str() != base_url || path.parent() != Some(self.root.as_path()));
+        // Unlink the source before listing destinations. If rename won, the
+        // scan sees its result. Otherwise the retired worker cannot publish,
+        // even if it had passed its last check. A new writer has a new name.
+        let staging = self.writers.lock().expect("cache writers").remove(base_url);
+        if let Some(staging) = staging.and_then(|s| s.upgrade()) {
+            staging.retired.store(true, Ordering::Release);
+            if let Err(error) = staging.discard_temporary() {
+                eprintln!("TranscriptCache: could not discard {error}");
+            }
+        }
         let sessions = self.all(base_url).unwrap_or_else(|error| {
             eprintln!("TranscriptCache: could not list {base_url}: {error}");
             Vec::new()
@@ -283,20 +407,37 @@ impl TranscriptCache {
     }
 
     pub fn save_roster(&self, base_url: &str, snapshot: &Object) -> Result<(), String> {
-        let write = Pending::new(self.roster_path_for(base_url), base_url);
-        self.write_roster(&write, base_url, snapshot)
+        self.writer(base_url).save_roster(snapshot)
+    }
+}
+
+impl CacheWriter {
+    pub fn save_roster(&self, snapshot: &Object) -> Result<(), String> {
+        self.save_roster_with_commit(snapshot, || {})
     }
 
-    pub fn prepare_roster_save(self, host: String, snapshot: Object) -> impl FnOnce() -> Result<(), String> {
-        let write = Pending::new(self.roster_path_for(&host), &host);
-        move || self.write_roster(&write, &host, &snapshot)
+    /// Keep the roster and its message previews bound to the sign-in that
+    /// actually replaced the file, including when a queued writer retires.
+    pub fn save_roster_with_commit(&self, snapshot: &Object, committed: impl FnOnce()) -> Result<(), String> {
+        let pending = Pending::new(self.cache.roster_path_for(&self.base_url), self);
+        self.write_roster(&pending, snapshot, committed)
     }
 
-    fn write_roster(&self, write: &Pending, base_url: &str, snapshot: &Object) -> Result<(), String> {
+    pub fn prepare_roster_save(
+        self: Arc<Self>, snapshot: Object, committed: impl FnOnce(),
+    ) -> impl FnOnce() -> Result<(), String> {
+        let pending = Pending::new(self.cache.roster_path_for(&self.base_url), &self);
+        move || self.write_roster(&pending, &snapshot, committed)
+    }
+
+    fn write_roster(&self, pending: &Pending, snapshot: &Object, committed: impl FnOnce()) -> Result<(), String> {
+        if self.is_retired() {
+            return Ok(());
+        }
+        let base_url = self.base_url.as_str();
         if base_url.is_empty() || snapshot.is_empty() {
             return Err("nothing to cache".into());
         }
-        std::fs::create_dir_all(&self.root).map_err(|e| format!("{}: {e}", self.root.display()))?;
         let mut bytes = Vec::with_capacity(256);
         bytes.extend_from_slice(br#"{"schema":1,"base_url":"#);
         serde_json::to_writer(&mut bytes, base_url).map_err(|e| e.to_string())?;
@@ -306,7 +447,7 @@ impl TranscriptCache {
         if bytes.len() as u64 > MAX_CACHE_BYTES {
             return Err("roster snapshot too large to cache".into());
         }
-        self.write_atomic(write, "roster", &bytes)
+        self.write_committed(pending, &bytes, committed)
     }
 }
 
@@ -360,6 +501,103 @@ mod tests {
     use super::*;
     use crate::conversation::{Conversation, LoadKind};
     use serde_json::json;
+
+    #[test]
+    fn retiring_one_writer_preserves_the_file_and_other_writers() {
+        let dir = std::env::temp_dir().join(format!("clarp-rotate-{}", uuid::Uuid::new_v4()));
+        let cache = TranscriptCache::new(&dir);
+        let key = "clarp-server:alpha";
+        let old = cache.writer(key);
+        let other = cache.writer(key);
+        let saved = json!({"agents": [{"session": "saved"}]});
+        let current = json!({"agents": [{"session": "current"}]});
+        let mut commits = 0;
+        old.save_roster_with_commit(saved.as_object().unwrap(), || commits += 1).unwrap();
+        assert_eq!(commits, 1);
+        assert!(old.save_roster_with_commit(&Object::new(), || commits += 1).is_err());
+        old.retire();
+        old.save_roster_with_commit(current.as_object().unwrap(), || commits += 1).unwrap();
+        assert_eq!(commits, 1);
+        assert_eq!(cache.load_roster(key), *saved.as_object().unwrap());
+        other.save_roster(current.as_object().unwrap()).unwrap();
+        old.save_roster(saved.as_object().unwrap()).unwrap();
+        assert_eq!(cache.load_roster(key), *current.as_object().unwrap());
+        cache.forget_host(key);
+        assert!(other.is_retired());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn staging_is_private_and_never_opens_an_existing_name() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let dir = std::env::temp_dir().join(format!("clarp-private-{}", uuid::Uuid::new_v4()));
+        let cache = TranscriptCache::new(&dir);
+        let writer = cache.writer("alpha");
+        let path = cache.path_for("alpha", "chat");
+        writer.write_with(&path, b"first", |from, to| {
+            assert_eq!(std::fs::metadata(from)?.permissions().mode() & 0o777, 0o600);
+            std::fs::rename(from, to)
+        }).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        let temporary = &writer.staging.temporary;
+        symlink(&path, temporary).unwrap();
+        assert!(writer.write_atomic(&path, b"second").is_err());
+        assert_eq!(std::fs::read_link(temporary).unwrap(), path);
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn forget_revokes_a_staged_rename_without_losing_the_replacement() {
+        let dir = std::env::temp_dir().join(format!("clarp-staged-{}", uuid::Uuid::new_v4()));
+        let cache = TranscriptCache::new(&dir);
+        let key = "clarp-server:alpha";
+        let old = cache.writer(key);
+        let chat = |text: &str| json!({"turns": [{"text": text}]}).as_object().unwrap().clone();
+        let stale = json!({"agents": [{"session": "old"}]});
+        let fresh = json!({"agents": [{"session": "fresh"}]});
+        cache.save(key, "chat", &chat("old")).unwrap();
+        old.save_roster(stale.as_object().unwrap()).unwrap();
+        let path = cache.path_for(key, "chat");
+        let bytes = std::fs::read(&path).unwrap();
+        // Stop after the last retirement check, with the staging lock held.
+        old.write_with(&path, &bytes, |from, to| {
+            assert!(from.exists());
+            cache.forget_host(key);
+            assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+            cache.save(key, "chat", &chat("fresh")).unwrap();
+            cache.save_roster(key, fresh.as_object().unwrap()).unwrap();
+            std::fs::rename(from, to)
+        }).unwrap();
+        old.save_roster(stale.as_object().unwrap()).unwrap();
+        let reopened = TranscriptCache::new(&dir);
+        assert_eq!(reopened.load(key, "chat"), chat("fresh"));
+        assert_eq!(reopened.load_roster(key), *fresh.as_object().unwrap());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_late_roster_save_cannot_claim_a_newer_or_withheld_file() {
+        let dir = std::env::temp_dir().join(format!("clarp-reserve-{}", uuid::Uuid::new_v4()));
+        let cache = TranscriptCache::new(&dir);
+        let key = "host";
+        let writer = Arc::new(cache.writer(key));
+        let old = json!({"agents": [{"session": "old"}]}).as_object().unwrap().clone();
+        let new = json!({"agents": [{"session": "new"}]}).as_object().unwrap().clone();
+        let late = writer.clone().prepare_roster_save(old.clone(), || panic!("superseded owner"));
+        writer.save_roster(&new).unwrap();
+        late().unwrap();
+        assert_eq!(cache.load_roster(key), new);
+        let hidden = writer.prepare_roster_save(old, || panic!("removed owner"));
+        cache.remove_roster(key);
+        hidden().unwrap();
+        assert!(cache.load_roster(key).is_empty());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn save_cache_data_matches_cache_snapshot_structurally() {

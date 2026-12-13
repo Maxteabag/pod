@@ -9,11 +9,7 @@ use clarp_core::{
 use clarp_net::connectors::{Client, Connector, Failure, List};
 use clarp_presenter::settings_layout::SettingScope;
 use slint::{ComponentHandle, ModelRc, VecModel};
-use std::{
-    cell::RefCell,
-    process::{Command, Stdio},
-    sync::Arc,
-};
+use std::{cell::RefCell, sync::Arc};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
@@ -56,17 +52,12 @@ enum Action {
 // The ordinary link opener can copy links to the clipboard or log errors
 // containing the whole URL. Sign-in links must go only to the system browser.
 async fn browser(address: &str) -> Result<(), Failure> {
-    let mut command = Command::new(crate::platform::OPENER);
-    command
-        .arg(address)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    let target = address.to_owned();
     let (tx, rx) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
         .name("connector-browser".into())
         .spawn(move || {
-            let _ = tx.send(command.status().is_ok_and(|status| status.success()));
+            let _ = tx.send(crate::platform::opener::open_browser_silent(&target));
         })
         .map_err(|_| Failure::Browser)?;
     if rx.await.unwrap_or(false) {

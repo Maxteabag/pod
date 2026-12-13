@@ -312,6 +312,13 @@ impl Engine {
         let kept = self.kept_watched();
         let loaded: Vec<&String> = self.conversations.keys().collect();
         for session in rewatch_order(&loaded, &self.live.opened, &kept) {
+            // Another sign-in can expose the same chat and head revision.
+            // The retained rows still need a fresh full page for this owner.
+            if kept.contains(&session) && !self.log_in_flight.contains(&session)
+                && self.conversations.get(&session).is_some_and(|c| c.needs_fresh_log())
+            {
+                self.request_tail(&session, true);
+            }
             self.live_watch(&session, false);
         }
     }

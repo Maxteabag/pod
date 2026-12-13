@@ -1,0 +1,200 @@
+use super::*;
+
+/// Toggles the right-hand Artifacts panel from the NavRail button.
+pub fn toggle(app: &App, window: &AppWindow) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if bridge.get_open() {
+        close(app, window);
+    } else {
+        let session = app.active_session();
+        show_list(app, window, &session);
+    }
+}
+
+/// Opens the chat's Artifacts list in the right-hand side panel (or toggles it
+/// closed if already open showing the list for the same session).
+pub fn open_list(app: &App, window: &AppWindow, session: &str) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let same = LIST_SESSION.with(|s| s.borrow().as_str() == session);
+    if bridge.get_open() && bridge.get_mode() == "list" && same {
+        close(app, window);
+        return;
+    }
+    show_list(app, window, session);
+}
+
+pub(in crate::artifact_panel) fn show_list(app: &App, window: &AppWindow, session: &str) {
+    begin_direct_view(app);
+    LIST_SESSION.with_borrow_mut(|s| *s = session.to_owned());
+    CURRENT_ID.with(|c| c.borrow_mut().clear());
+    CURRENT_IS_HTML.with(|h| h.set(false));
+    CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
+    let name = if session.is_empty() {
+        String::new()
+    } else {
+        app.engine.borrow().chat_name(session)
+    };
+    let prior_index = window.global::<ArtifactPanelBridge>().get_current_index();
+    let bridge = window.global::<ArtifactPanelBridge>();
+    super::super::reader::reset(&bridge);
+    bridge.set_aux_tab("canvas".into());
+    bridge.set_mode("list".into());
+    bridge.set_tab("preview".into());
+    bridge.set_editing(false);
+    bridge.set_editable(false);
+    bridge.set_dirty(false);
+    bridge.set_edit_text(SharedString::new());
+    clear_canvas_versions(&bridge);
+    bridge.set_kind("ARTIFACTS".into());
+    // i18n: artifact side panel title when listing a chat's artifacts
+    bridge.set_title(clarp_core::tr!("Artifacts").into());
+    bridge.set_subtitle(name.into());
+    bridge.set_has_source(false);
+    bridge.set_source_text(SharedString::new());
+    bridge.set_copy_text(SharedString::new());
+    bridge.set_browser(false);
+    bridge.set_can_open_external(false);
+    bridge.set_read_only(false);
+    bridge.set_toolbar_expanded(false);
+    bridge.set_revise_open(false);
+    bridge.set_network_access_info(SharedString::new());
+    bridge.set_links(0);
+    bridge.set_can_save_artifact(false);
+    bridge.set_saved_artifact(false);
+    bridge.set_fullscreen(false);
+    clear_pdf_bridge(&bridge);
+    sync_chat_artifacts(app, window);
+    sync_aux_tabs(app, window);
+    let total = bridge.get_total_count();
+    if total > 0 {
+        let initial = if prior_index >= 0 { prior_index.clamp(0, total - 1) } else { 0 };
+        bridge.set_selected_index(initial);
+    }
+    mark_panel_open(app, window);
+    window.invoke_focus_artifact_panel();
+    sync_webview(app, window);
+}
+
+/// Marks the artifact panel open and ensures a first-class Artifact pane exists
+/// in the workspace split tree (by default split directly to the right of the
+/// pane from which the artifact was opened).
+pub(in crate::artifact_panel) fn mark_panel_open(app: &App, window: &AppWindow) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if bridge.get_mode() != "native_ui" && app.engine.borrow().native_canvas().is_some() {
+        app.engine.borrow_mut().close_native_canvas();
+        crate::native_ui::clear(window);
+    }
+    let file = matches!(bridge.get_mode().as_str(), "pdf" | "image");
+    if !bridge.get_open() || !file {
+        super::super::pdf::cancel_open();
+    }
+    if bridge.get_aux_tab() == "canvas" {
+        if file {
+            // A file can replace a still-hydrating report in the same overlay.
+            app.engine.borrow_mut().set_artifact_in_view(None);
+        }
+        let engine = app.engine.borrow();
+        let id = CURRENT_ID.with(|c| c.borrow().clone());
+        if file || bridge.get_mode() == "native_ui" {
+            // Files and native canvases have no text history. Capture the
+            // Audio Overview recipient before opening a split pumps.
+            let key = action_row(&engine, &id).and_then(|row| {
+                Owner::resolve(&engine, &id, &row)?.key(&id, &row)
+            });
+            CURRENT_CANVAS_KEY.with(|k| *k.borrow_mut() = key);
+        } else if id.is_empty() && CURRENT_MESSAGE.with(|m| m.borrow().is_none())
+            && bridge.get_mode() != "list"
+        {
+            propose_chat(&engine, engine.selected_session());
+        }
+    }
+    bridge.set_open(true);
+    if window.get_surface() == "chats" {
+        let (opener, had) = {
+            let engine = app.engine.borrow();
+            let active = engine.panes().active_pane_id().to_owned();
+            let opener = if engine.panes().active_is_artifact() { String::new() } else { active };
+            (opener, engine.panes().find_artifact_pane().is_some())
+        };
+        app.engine.borrow_mut().with_panes(|p| {
+            p.open_artifact_pane(&opener);
+        });
+        if !had {
+            let changes = app.engine.borrow_mut().pump();
+            if !changes.is_empty() {
+                app.refresh_panes(window, &changes);
+            }
+        }
+    }
+}
+
+pub(in crate::artifact_panel) fn find_artifact(app: &App, id: &str) -> Option<Value> {
+    app.engine.borrow().artifact_by_id(id)
+}
+
+pub(in crate::artifact_panel) fn open_list_item(app: &App, window: &AppWindow, id: &str) {
+    let session = LIST_SESSION.with_borrow(Clone::clone);
+    if !session.is_empty() && LIST_IDS.with_borrow(|ids| ids.iter().any(|listed| listed == id))
+        && LIST_PAIRING.with_borrow(|p| *p == app.engine.borrow().media_pairing_for(&session))
+    {
+        open_item(app, window, id, &session, None);
+    }
+}
+
+enum Item {
+    Native,
+    Report,
+    Pdf,
+    Image,
+    Summary(Value),
+}
+
+/// Only an inline summary needs an owned payload to choose the route.
+/// A publisher selected by a list or a message never falls back to the
+/// currently focused chat, even if another Host reuses its artifact ID.
+pub(in crate::artifact_panel) fn open_item(app: &App, window: &AppWindow, id: &str, session: &str, kind: Option<&str>) {
+    crate::artifacts_view::cancel_pending_open(app);
+    let route = {
+        let engine = app.engine.borrow();
+        let row = scoped_row(&engine, id, session);
+        row.filter(|r| kind.is_none_or(|k| r["type"] == k)).and_then(|row| {
+            if row["type"] == "native_ui" {
+                return Some(Item::Native);
+            }
+            let has_detail = clarp_presenter::artifacts::has_artifact_detail(&row);
+            match panel_route_for_artifact(&row, has_detail) {
+                PanelRoute::Report => Some(Item::Report),
+                // File previews and direct summaries still use bare-ID APIs.
+                _ if !crate::artifacts_view::can_use_id(&engine, id, &row) => None,
+                PanelRoute::Pdf => Some(Item::Pdf),
+                PanelRoute::ImageFile => Some(Item::Image),
+                PanelRoute::Summary => Some(Item::Summary(row.into_owned())),
+            }
+        })
+    };
+    match route {
+        Some(Item::Native) => super::super::open_native(app, window, id, session),
+        Some(Item::Report) => crate::updates_view::open_report(app, window, id, session),
+        Some(Item::Pdf) => open_pdf(app, window, id),
+        Some(Item::Image) => open_image_file(app, window, id),
+        Some(Item::Summary(row)) => show_inline_summary(app, window, &row),
+        None => unavailable(app),
+    }
+}
+
+pub(in crate::artifact_panel) fn step_item(app: &App, window: &AppWindow, delta: i32) {
+    let ids = LIST_IDS.with(|l| l.borrow().clone());
+    if ids.is_empty() {
+        return;
+    }
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let cur = bridge.get_current_index();
+    let next = if cur < 0 {
+        0
+    } else {
+        (cur + delta).rem_euclid(ids.len() as i32)
+    };
+    if let Some(id) = ids.get(next as usize) {
+        open_list_item(app, window, id);
+    }
+}

@@ -88,7 +88,7 @@ pub(super) fn button(label: &'static str) -> Stage {
     )
 }
 
-fn block(bands: ModelRc<DashBand>, kind: &str) -> Option<DashBlockView> {
+pub(super) fn block(bands: ModelRc<DashBand>, kind: &str) -> Option<DashBlockView> {
     for band in bands.iter() {
         for lane in band.lanes.iter() {
             if let Some(b) = lane.blocks.iter().find(|b| b.kind == kind) {

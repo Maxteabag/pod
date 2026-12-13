@@ -8,7 +8,7 @@ use clarp_ports::blobs::Blobs;
 
 use super::cache::{CachedAssetMeta, MEDIA_DELETE_EPOCH, MediaReadCache, media_cache};
 use super::probe::{mp4_duration_from_reader, parse_ffprobe_duration_ms, wav_duration_ms};
-use super::serve::{StreamRequest, serve_media_meta, stream_blob};
+use super::serve::{AssetHeaders, StreamRequest, serve_media_meta, stream_blob};
 use crate::hub::Hub;
 use std::sync::atomic::AtomicUsize;
 
@@ -17,6 +17,19 @@ use clarp_ports::kv::StoreError;
 use clarp_store_mem::MemBlobs;
 
 use super::*;
+
+mod promotion;
+mod window_checks;
+
+impl MediaReadCache {
+    fn get_slice(&mut self, hub: &Arc<Hub>, blob: &str, first: u64, length: u64) -> Option<Bytes> {
+        let total = self.get_head_tail(hub, blob)?.total;
+        match self.get_range(hub, blob, total, first, length, || false)? {
+            cache::CachedRange::Slab(bytes) => Some(bytes),
+            cache::CachedRange::Window(_) => panic!("unexpected seek replay"),
+        }
+    }
+}
 
 struct CountingBlobs {
     inner: Arc<dyn Blobs>,
@@ -228,8 +241,7 @@ fn media_read_cache_invalidates_immediately_on_delete_and_tombstone() {
     let make_meta = |blob: &str| CachedAssetMeta {
         hub: Arc::downgrade(&hub),
         blob: blob.to_owned(),
-        mime_type: "video/mp4".to_owned(),
-        sha256: "aa".repeat(32),
+        response: AssetHeaders::new("video/mp4", "aa".repeat(32), 1024),
         total: 1024,
         blobs: blobs.clone(),
         tombstones: tombstones.clone(),
@@ -303,8 +315,7 @@ async fn head_and_304_do_zero_reads_and_cached_ranges_hit_ram() {
     let meta = CachedAssetMeta {
         hub: Arc::downgrade(&hub),
         blob: blob_name,
-        mime_type: "video/mp4".to_owned(),
-        sha256: sha256.clone(),
+        response: AssetHeaders::new("video/mp4", sha256.clone(), total as u64),
         total: total as u64,
         blobs,
         tombstones: tombstones.clone(),
@@ -600,8 +611,7 @@ async fn media_lab_benchmark() {
             let meta = CachedAssetMeta {
                 hub: Arc::downgrade(hub),
                 blob: "lab.mp4".to_owned(),
-                mime_type: "video/mp4".to_owned(),
-                sha256: "aa".repeat(32),
+                response: AssetHeaders::new("video/mp4", "aa".repeat(32), total),
                 total,
                 blobs: blobs.clone(),
                 generation: tombstones.generation(),

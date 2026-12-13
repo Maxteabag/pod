@@ -1,3 +1,4 @@
+import { IconButton } from "kit/buttons.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { MetricCard } from "dashboards/cards.slint";
@@ -20,6 +21,7 @@ export {
 
 export component ArtifactCard inherits Rectangle {
     in property <ArtifactItem> artifact;
+    in property <string> pane-id;
     // A copy measured off screen (the transcript's): it reports nothing and
     // takes no keyboard.
     in property <bool> measuring;
@@ -48,9 +50,15 @@ export component ArtifactCard inherits Rectangle {
     accessible-label: root.artifact.label + " " + root.artifact.title;
     accessible-description: root.artifact.action;
     touch := TouchArea {
-        enabled: root.artifact.action != "";
+        enabled: !root.measuring && root.artifact.action != "";
         mouse-cursor: self.enabled ? pointer : default;
-        clicked => { ArtifactBridge.open(root.artifact.id); }
+        clicked => {
+            if (root.artifact.player-key != "") {
+                ArtifactBridge.media-action(root.pane-id, root.artifact.id, root.artifact.player-key, "open");
+            } else {
+                ArtifactBridge.open(root.artifact.id);
+            }
+        }
     }
     VerticalLayout {
         padding-left: Space.room;
@@ -113,6 +121,22 @@ export component ArtifactCard inherits Rectangle {
                     color: root.artifact.badge-failed ? Palette.danger : Palette.muted;
                     font-size: ChatText.note;
                 }
+            }
+            if root.measuring && root.artifact.player-key != "": Rectangle {
+                width: Grid.u14 * ChatText.scale;
+                height: Grid.u14 * ChatText.scale;
+            }
+            if !root.measuring && root.artifact.player-key != "": IconButton {
+                size: Grid.u14 * ChatText.scale;
+                icon-size: Grid.u9 * ChatText.scale;
+                icon: @image-url("icons/float-player.svg");
+                tint: root.tint;
+                align-tip-end: true;
+                accessible-id: "card-player-" + root.artifact.id;
+                accessible-description: root.artifact.title;
+                // i18n: chat audio and video card button
+                tip: @tr("Open in floating player");
+                clicked => { ArtifactBridge.media-action(root.pane-id, root.artifact.id, root.artifact.player-key, "expand"); }
             }
             if !root.measuring && root.artifact.kind != "decision" && root.artifact.kind != "question": trash-btn := Rectangle {
                 property <bool> bright: touch.has-hover || delete-area.has-hover || root.artifact.selected;
@@ -241,7 +265,7 @@ export component ArtifactCard inherits Rectangle {
         if root.artifact.kind != "decision" && root.artifact.kind != "question" && (root.artifact.hints.length > 0 || root.artifact.status-text != "" || root.artifact.kind == "html_form" || root.artifact.spec-state != ""): HorizontalLayout {
             min-height: Grid.u9 * ChatText.scale;
             spacing: Space.room;
-            if root.artifact.hints.length > 0: HintRow { artifact: root.artifact; }
+            if root.artifact.hints.length > 0: HintRow { artifact: root.artifact; pane-id: root.pane-id; measuring: root.measuring; }
             Text {
                 text: root.artifact.status-text;
                 color: root.artifact.status-tone == "danger" ? Palette.danger : root.artifact.status-tone == "success" ? Palette.success : Palette.muted;

@@ -13,18 +13,31 @@ use crate::{
 impl Engine {
     // ---- replies -----------------------------------------------------------
 
+    // Delivery checks the generation before enqueue. Check again here,
+    // before even the lifecycle observer sees a previous Host's identity.
+    fn current_connection_tag<'a>(&self, tag: &'a str) -> Option<&'a str> {
+        let (kind, generation) = tag.split_once(':').unwrap_or((tag, ""));
+        if matches!(kind, "server-info" | "pairing") {
+            return (generation.parse::<u64>().ok() == Some(self.api.media_generation())).then_some(kind);
+        }
+        Some(tag)
+    }
+
     pub(crate) fn handle_reply(&mut self, reply: ApiReply) {
         match reply {
             ApiReply::Json { tag, object } => self.handle_json(&tag, &object),
             ApiReply::NotModified { tag } => self.handle_not_modified(&tag),
             ApiReply::PortraitSocketUnavailable { tag, .. } => self.portrait_socket_unavailable(tag),
             ApiReply::Failed { tag, message, status } => self.handle_failure(&tag, &message, status),
+            ApiReply::Bytes { tag, bytes, .. } if tag.starts_with("transcript-image:") => {
+                self.transcript_image_bytes(&tag, bytes);
+            }
             ApiReply::Bytes { tag, bytes, content_type } => self.panels_bytes(&tag, &bytes, &content_type),
         }
     }
 
     pub(crate) fn handle_not_modified(&mut self, tag: &str) {
-        if self.panels_not_modified(tag) {
+        if self.retired_cache_reply(tag) || self.panels_not_modified(tag) {
             return;
         }
         if let Some(generation) = tag.strip_prefix("snapshot:") {
@@ -59,6 +72,10 @@ impl Engine {
         let Some(tag) = self.current_reply_tag(tag) else {
             return;
         };
+        let Some(tag) = self.current_connection_tag(tag) else { return };
+        if self.retired_cache_reply(tag) {
+            return;
+        }
         // An answer from a popup the Host holds: the popup offers Undo.
         self.notification_answer_json(tag, object);
         if self.history_reply(tag, Some(object)) || self.branch_reply(tag, Some(object)) || self.form_events_json(tag, object) {
@@ -105,6 +122,7 @@ impl Engine {
         }
         if tag == "server-info" {
             if self.repair_identity.as_deref().is_some_and(|expected| !clarp_net::probe::same_host(object, expected)) {
+                self.reject_peer_cache();
                 self.set_connecting(false);
                 self.set_connection_state("offline");
                 // i18n: connection dialog, error when an edited address answers as a different paired Host
@@ -122,8 +140,11 @@ impl Engine {
             self.changes.push(Change::ServerInfo);
             // A Host that answered is kept for switching back to it.
             let before = clarp_core::hosts::list(&self.settings);
+            let previous_id = before.iter().find(|host| host.url == self.base_url).map_or("", |host| host.server_id.as_str());
+            let id = json::string(object, "server_id");
+            let cache_identity_changed = self.identify_transcript_cache(previous_id, id.trim());
             clarp_core::hosts::remember(&mut self.settings, &self.base_url, &self.server_name);
-            clarp_core::hosts::set_identity(&mut self.settings, &self.base_url, "", &json::string(object, "server_id"));
+            clarp_core::hosts::set_identity(&mut self.settings, &self.base_url, "", &id);
             if clarp_core::hosts::list(&self.settings) != before {
                 self.changes.push(Change::Hosts);
             }
@@ -139,8 +160,8 @@ impl Engine {
             let without_archived = features_have(SNAPSHOT_WITHOUT_ARCHIVED_FEATURE);
             let stall_offered = clarp_core::stall::offered_by(object);
             let availability_offered = clarp_core::availability::offered_by(object);
+            let snapshot_path_changed = without_archived != self.snapshot_without_archived;
             let snapshot_features_changed = (features_have("chat_read_cursor") && !self.has_chat_cursors())
-                || without_archived != self.snapshot_without_archived
                 || (stall_offered && !self.stall_feature_offered)
                 || (availability_offered && !self.availability_feature_offered);
             let enabled_active_only = without_archived && !self.snapshot_without_archived;
@@ -157,12 +178,11 @@ impl Engine {
                 self.archived_dirty = true;
                 self.archived_next_cursor = None;
             }
-            if snapshot_features_changed {
+            if snapshot_path_changed || ((snapshot_features_changed || cache_identity_changed) && !self.retiring_snapshot()) {
                 self.api.clear_conditional_etag(SNAPSHOT_PATH);
                 self.api.clear_conditional_etag(SNAPSHOT_ACTIVE_ONLY_PATH);
-                // Discard any pre-feature-detection snapshot still in flight so
-                // an older full snapshot cannot race ahead and populate archived
-                // rows after `snapshot_without_archived` turns on.
+                // An earlier snapshot cannot populate a replacement Host's
+                // cache or restore archives after active-only snapshots turn on.
                 self.snapshot_in_flight = false;
                 self.snapshot_generation += 1;
                 self.snapshot_last = None;
@@ -268,11 +288,14 @@ impl Engine {
         let Some(tag) = self.current_reply_tag(tag) else {
             return;
         };
-        let detail = if status > 0 {
-            format!("{message} (HTTP {status})")
-        } else {
-            message.to_owned()
-        };
+        let Some(tag) = self.current_connection_tag(tag) else { return };
+        if tag == "server-info" {
+            self.reject_peer_cache();
+        }
+        if self.retired_cache_reply(tag) {
+            return;
+        }
+        let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
         eprintln!("Engine: {tag} failed: {detail}");
         self.stop_failure(tag);
         if self.history_reply(tag, None) || self.branch_reply(tag, None) || self.turn_retry_failure(tag, message, status) || self.form_events_failure(tag, message, status) || self.host_status_failed(tag, &detail) || self.loaded_skills_failure(tag, &detail, status) || self.narrator_failure(tag, status) || self.live_failure(tag, &detail, status) || self.lanes_failure(tag, message, status) || self.coordination_failure(tag, &detail) || self.transit_failure(tag, message, status) || self.chat_view_failure(tag) || self.send_while_working_failure(tag, message) || self.roster_rows_failure(tag, status) || self.host_search_failure(tag, message, status) || self.chat_find_failure(tag, message, status) {
@@ -351,6 +374,9 @@ impl Engine {
         // No HTTP status: the Host was unreachable. Reconnecting answers it.
         self.error_is_transport = status == 0;
         if tag == "server-info" || tag == "pairing" {
+            if matches!(status, 401 | 403) {
+                self.set_avatar_scope(None, false);
+            }
             self.set_connecting(false);
             self.set_connection_state(if status == 401 { "unauthorized" } else { "offline" });
         } else if tag.starts_with("log-") {
@@ -435,7 +461,7 @@ mod history_tests {
         let page = json!({"latest_revision":1, "conversation_id":"row", "turns":[]});
         ApiReply::Json {
             tag,
-            object: page.as_object().unwrap().clone(),
+            object: page.as_object().unwrap().clone().into(),
         }
     }
 

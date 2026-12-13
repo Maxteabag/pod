@@ -5,7 +5,7 @@
 //! software renderer draws each picture into memory, which the window shows
 //! as an image. mpv never sees the Host's address or credential: it reads
 //! `clarp-media://<n>`, a stream this module serves from the Host with the
-//! app's own client (`ApiClient::media_range`).
+//! app's own client (`ApiClient::media_range_at`).
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -17,6 +17,9 @@ use clarp_net::ApiClient;
 const FORMAT_FLAG: c_int = 3;
 const FORMAT_DOUBLE: c_int = 5;
 const EVENT_SHUTDOWN: c_int = 1;
+const EVENT_SET_PROPERTY_REPLY: c_int = 4;
+const EVENT_COMMAND_REPLY: c_int = 5;
+const EVENT_PLAYBACK_RESTART: c_int = 21;
 const EVENT_END_FILE: c_int = 7;
 const EVENT_FILE_LOADED: c_int = 8;
 const EVENT_PROPERTY_CHANGE: c_int = 22;
@@ -34,8 +37,8 @@ pub(super) const ERROR_GENERIC: c_int = -20;
 
 /// The protocol mpv reads the Host's media through.
 const PROTOCOL: &str = "clarp-media";
-/// Aligned byte-range slab size (512 KiB, matching Host slab streaming).
-pub(super) const CHUNK: u64 = 512 << 10;
+/// Aligned byte-range slab size (512 KiB).
+pub(crate) const CHUNK: u64 = 512 << 10;
 /// Bounded RAM budget for cached media slabs across active and recent streams (16 MiB).
 pub(super) const SLAB_CACHE_MAX_BYTES: usize = 16 << 20;
 /// Maximum file lengths remembered alongside cached media slabs.
@@ -217,12 +220,20 @@ fn error_text(lib: &Lib, code: c_int) -> String {
 pub struct State {
     pub loaded: bool,
     pub paused: bool,
+    pub pause_observed: bool,
     pub buffering: bool,
     pub ended: bool,
     pub position: f64,
     pub duration: f64,
     pub volume: f64,
     pub muted: bool,
+    pub seeking: bool,
+    pub pause_reply: u64,
+    pub pause_rejected: bool,
+    pub seek_reply: u64,
+    pub seek_rejected: bool,
+    pub restarted_seek: u64,
+    pub speed: f64,
     pub failed: Option<String>,
 }
 
@@ -234,11 +245,16 @@ pub enum Update {
 }
 
 
+mod backing;
+mod prepare;
+pub(crate) use prepare::{prewarm, release_idle};
+mod cache;
+pub(crate) use cache::{CacheBusy, resident_clip, retire_media};
 mod stream;
 #[cfg(test)]
 mod tests;
 
-use stream::{Source, sources, stream_open};
+use stream::{Interrupt, Source, sources, stream_open};
 
 /// Raw pointers handed between threads; mpv's client and render APIs are
 /// thread-safe within the rules this module keeps (one waiter for events,
@@ -274,9 +290,10 @@ unsafe extern "C" fn render_wanted(data: *mut c_void) {
 pub struct Player {
     mpv: Ptr,
     stopping: Arc<AtomicBool>,
-    /// Held while the handle may still be used from here after `stopping`
-    /// is set; the event thread takes it before destroying mpv.
-    alive: Arc<Mutex<()>>,
+    closing: Arc<Interrupt>,
+    /// Guards calls on the handle and owns the renderer until teardown.
+    /// The opener can still join it if the event thread cannot start.
+    alive: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
     wake: Arc<Wake>,
     width: Arc<AtomicU32>,
     height: Arc<AtomicU32>,
@@ -297,91 +314,32 @@ impl Player {
         deliver: impl Fn(Update) + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let lib = lib()?;
+        let empty = prepare::acquire(lib, autoplay, start_at)?;
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let source = NEXT.fetch_add(1, Ordering::SeqCst);
-        let cache_scope = format!("{base_url}\0{path}");
-        sources().lock().expect("sources").insert(source, Source { api, cache_scope, path: path.to_owned(), runtime });
-        // SAFETY: mpv_create has no preconditions; null means out of memory.
-        let mpv = unsafe { (lib.create)() };
-        if mpv.is_null() {
-            sources().lock().expect("sources").remove(&source);
+        let protocol = CString::new(PROTOCOL).expect("protocol");
+        let registration = std::ptr::without_provenance_mut(source as usize);
+        // SAFETY: the empty decoder is initialized and owns its context.
+        // No stream can be requested before the load command below.
+        let code = unsafe { (lib.stream_cb_add_ro)(empty.handle(), protocol.as_ptr(), registration, stream_open) };
+        if code < 0 {
             // i18n: video player error: the player did not start
-                return Err(clarp_core::tr!("Couldn't start the video player"));
+            return Err(format!("{}: {}", clarp_core::tr!("Couldn't start the video player"), error_text(lib, code)));
         }
-        let set = |name: &str, value: &str| {
-            let (n, v) = (CString::new(name).expect("option"), CString::new(value).expect("value"));
-            // SAFETY: a fresh, not yet initialized handle and C strings.
-            unsafe { (lib.set_option_string)(mpv, n.as_ptr(), v.as_ptr()) }
-        };
-        // Nothing of the user's mpv setup, no window, keys, scripts or
-        // terminal output: this mpv is a decoder inside the app.
-        for (name, value) in [
-            ("config", "no"),
-            ("terminal", "no"),
-            ("msg-level", "all=no"),
-            ("vo", "libmpv"),
-            ("hwdec", "no"),
-            ("input-default-bindings", "no"),
-            ("input-vo-keyboard", "no"),
-            ("osc", "no"),
-            ("load-scripts", "no"),
-            ("ytdl", "no"),
-            ("keep-open", "yes"),
-            ("idle", "yes"),
-            ("audio-client-name", "Pod"),
-            // An audio file's cover is shown by the app, not drawn as video.
-            ("audio-display", "no"),
-            ("pause", if autoplay { "no" } else { "yes" }),
-        ] {
-            set(name, value);
-        }
-        if let Some(secs) = start_at.filter(|s| s.is_finite() && *s > 0.0) {
-            set("start", &format!("{secs:.3}"));
-        }
-        // Checks: no sound device (CLARP_AUDIO_OUTPUT=null), or the sound
-        // written to a file to measure.
-        #[cfg(any(debug_assertions, feature = "e2e"))]
-        let test_video_sound_file = std::env::var_os("CLARP_TEST_VIDEO_SOUND_FILE");
-        #[cfg(not(any(debug_assertions, feature = "e2e")))]
-        let test_video_sound_file: Option<std::ffi::OsString> = None;
-        if let Some(file) = test_video_sound_file {
-            set("ao", "pcm");
-            set("ao-pcm-file", &file.to_string_lossy());
-        } else if std::env::var("CLARP_AUDIO_OUTPUT").is_ok_and(|o| o == "null") {
-            set("ao", "null");
-        }
-        let fail = |what: &str, code: c_int| {
-            // SAFETY: the handle is ours and used by nothing else yet.
+        let closing = Arc::new(Interrupt::default());
+        let media = Arc::new(Source::new(api, runtime, base_url, path, closing.clone(), autoplay));
+        sources().lock().expect("sources").insert(source, media.clone());
+        let (mpv, render) = empty.transfer();
+        let destroy = || {
+            // SAFETY: only called after releasing the render context.
             unsafe { (lib.terminate_destroy)(mpv) };
             sources().lock().expect("sources").remove(&source);
+        };
+        let fail = |what: &str, code: c_int| {
+            destroy();
             format!("{what}: {}", error_text(lib, code))
         };
-        // SAFETY: the handle is configured and not yet initialized.
-        let code = unsafe { (lib.initialize)(mpv) };
-        if code < 0 {
-            // i18n: video player error: the player did not start
-            return Err(fail(&clarp_core::tr!("Couldn't start the video player"), code));
-        }
-        let protocol = CString::new(PROTOCOL).expect("protocol");
-        // SAFETY: an initialized handle; stream_open has the required signature.
-        let code = unsafe { (lib.stream_cb_add_ro)(mpv, protocol.as_ptr(), std::ptr::null_mut(), stream_open) };
-        if code < 0 {
-            // i18n: video player error: the player did not start
-            return Err(fail(&clarp_core::tr!("Couldn't start the video player"), code));
-        }
-        let mut api_type = *b"sw\0";
-        let mut params = [
-            RenderParam { kind: RENDER_PARAM_API_TYPE, data: api_type.as_mut_ptr().cast() },
-            RenderParam { kind: RENDER_PARAM_INVALID, data: std::ptr::null_mut() },
-        ];
-        let mut render = std::ptr::null_mut();
-        // SAFETY: an initialized handle and a terminated parameter list.
-        let code = unsafe { (lib.render_create)(&mut render, mpv, params.as_mut_ptr()) };
-        if code < 0 {
-            // i18n: video player error: the video drawing did not start
-            return Err(fail(&clarp_core::tr!("Couldn't start the video renderer"), code));
-        }
-        for (id, name, format) in [(1, "pause", FORMAT_FLAG), (2, "time-pos", FORMAT_DOUBLE), (3, "duration", FORMAT_DOUBLE), (4, "paused-for-cache", FORMAT_FLAG), (5, "volume", FORMAT_DOUBLE), (6, "mute", FORMAT_FLAG), (7, "eof-reached", FORMAT_FLAG), (8, "seeking", FORMAT_FLAG)] {
+        for (id, name, format) in [(1, "pause", FORMAT_FLAG), (2, "time-pos", FORMAT_DOUBLE), (3, "duration", FORMAT_DOUBLE), (4, "paused-for-cache", FORMAT_FLAG), (5, "volume", FORMAT_DOUBLE), (6, "mute", FORMAT_FLAG), (7, "eof-reached", FORMAT_FLAG), (8, "seeking", FORMAT_FLAG), (9, "speed", FORMAT_DOUBLE)] {
             let n = CString::new(name).expect("property");
             // SAFETY: an initialized handle.
             unsafe { (lib.observe_property)(mpv, id, n.as_ptr(), format) };
@@ -389,6 +347,7 @@ impl Player {
         let player = Self {
             mpv: Ptr(mpv),
             stopping: Arc::default(),
+            closing: closing.clone(),
             alive: Arc::default(),
             wake: Arc::default(),
             width: Arc::new(AtomicU32::new(640)),
@@ -406,32 +365,28 @@ impl Player {
         let renderer = match renderer {
             Ok(thread) => thread,
             Err(error) => {
+                // Player::drop must not send "stop" to the handle fail frees.
+                player.stopping.store(true, Ordering::SeqCst);
                 // SAFETY: nothing else uses the context or handle yet.
                 unsafe { (lib.render_free)(render) };
                 // i18n: video player error: the video drawing did not start; {} is the technical reason
                 return Err(fail(&clarp_core::tr!("Couldn't start the video renderer ({})", error), ERROR_GENERIC));
             }
         };
+        *player.alive.lock().expect("player") = Some(renderer);
         {
             let (stopping, alive, wake, mpv) = (player.stopping.clone(), player.alive.clone(), player.wake.clone(), player.mpv);
             let spawned = std::thread::Builder::new().name("clarp-video-events".into()).spawn(move || {
-                event_loop(lib, mpv, &stopping, &*deliver);
-                // From here the window's calls leave mpv alone (they check
-                // `stopping` holding `alive`), also when mpv ended by itself.
-                {
-                    let _alive = alive.lock();
-                    stopping.store(true, Ordering::SeqCst);
-                }
-                // Tear down: the renderer first (it frees the context), then mpv.
-                wake.ring();
-                let _ = renderer.join();
+                event_loop(lib, mpv, &stopping, &media, &*deliver);
+                closing.stop();
+                stop_renderer(&stopping, &alive, &wake);
                 // SAFETY: no thread uses the handle any more.
                 unsafe { (lib.terminate_destroy)(mpv.0) };
                 sources().lock().expect("sources").remove(&source);
             });
             if spawned.is_err() {
-                player.stopping.store(true, Ordering::SeqCst);
-                player.wake.ring();
+                stop_renderer(&player.stopping, &player.alive, &player.wake);
+                destroy();
                 // i18n: video player error: the player did not start
                 return Err(clarp_core::tr!("Couldn't start the video player"));
             }
@@ -443,28 +398,37 @@ impl Player {
     }
 
     fn command(&self, args: &[&CStr]) {
-        let Ok(lib) = lib() else { return };
+        self.command_ticket(0, args);
+    }
+
+    fn command_ticket(&self, ticket: u64, args: &[&CStr]) -> bool {
+        let Ok(lib) = lib() else { return false };
         let _alive = self.alive.lock();
         if self.stopping.load(Ordering::SeqCst) {
-            return;
+            return false;
         }
         let mut argv: Vec<*const c_char> = args.iter().map(|a| a.as_ptr()).collect();
         argv.push(std::ptr::null());
-        // SAFETY: a live handle (the player isn't dropped) and a NULL-ended
-        // argv, which mpv copies before returning.
-        unsafe { (lib.command_async)(self.mpv.0, 0, argv.as_mut_ptr()) };
+        // SAFETY: a live handle and a NULL-terminated argument list
+        // copied by mpv before the asynchronous call returns.
+        let queued = unsafe { (lib.command_async)(self.mpv.0, ticket, argv.as_mut_ptr()) >= 0 };
+        #[cfg(feature = "e2e")]
+        if queued && let [command, target, mode] = args && *command == c"seek" {
+            crate::e2e::scrub_timing::seek(ticket, target, mode);
+        }
+        queued
     }
 
-    fn set_flag(&self, name: &str, value: bool) {
-        let Ok(lib) = lib() else { return };
+    fn set_flag(&self, name: &str, value: bool, ticket: u64) -> bool {
+        let Ok(lib) = lib() else { return false };
         let _alive = self.alive.lock();
         if self.stopping.load(Ordering::SeqCst) {
-            return;
+            return false;
         }
         let n = CString::new(name).expect("property");
         let mut flag: c_int = value.into();
         // SAFETY: a live handle; FLAG takes an int, copied before returning.
-        unsafe { (lib.set_property_async)(self.mpv.0, 0, n.as_ptr(), FORMAT_FLAG, (&raw mut flag).cast()) };
+        unsafe { (lib.set_property_async)(self.mpv.0, ticket, n.as_ptr(), FORMAT_FLAG, (&raw mut flag).cast()) >= 0 }
     }
 
     fn set_double(&self, name: &str, value: f64) {
@@ -480,14 +444,31 @@ impl Player {
     }
 
     pub fn set_paused(&self, paused: bool) {
-        self.set_flag("pause", paused);
+        self.set_flag("pause", paused, 0);
+    }
+
+    pub(crate) fn pause_for_preview(&self, ticket: u64) -> bool {
+        self.set_flag("pause", true, ticket)
     }
 
     /// Moves to `seconds` from the start, exactly.
     pub fn seek_to(&self, seconds: f64) {
-        let to = CString::new(format!("{:.3}", seconds.max(0.0))).expect("seconds");
-        let (seek, absolute) = (CString::new("seek").expect("seek"), CString::new("absolute+exact").expect("flags"));
-        self.command(&[seek.as_c_str(), to.as_c_str(), absolute.as_c_str()]);
+        self.commit_seek(seconds, 0);
+    }
+
+    pub fn commit_seek(&self, seconds: f64, ticket: u64) -> bool {
+        let Ok(to) = CString::new(format!("{:.3}", seconds.max(0.0))) else { return false };
+        self.command_ticket(ticket, &[c"seek", to.as_c_str(), c"absolute+exact"])
+    }
+
+    /// A scrubbing preview can use the nearest keyframe. Release still uses seek_to.
+    pub fn preview_at(&self, seconds: f64) {
+        let Ok(to) = CString::new(format!("{:.3}", seconds.max(0.0))) else { return };
+        self.command(&[c"seek", to.as_c_str(), c"absolute+keyframes"]);
+    }
+
+    pub fn set_speed(&self, rate: f64) {
+        self.set_double("speed", rate);
     }
 
     pub fn set_volume(&self, volume: f64) {
@@ -495,7 +476,7 @@ impl Player {
     }
 
     pub fn set_muted(&self, muted: bool) {
-        self.set_flag("mute", muted);
+        self.set_flag("mute", muted, 0);
     }
 
     /// The surface's size in physical pixels: pictures are drawn to fit it.
@@ -509,8 +490,23 @@ impl Player {
     }
 }
 
+/// Fence all window calls under the handle lock. Join outside that
+/// lock so a normal close never waits for the render context to free.
+fn stop_renderer(stopping: &AtomicBool, alive: &Mutex<Option<std::thread::JoinHandle<()>>>, wake: &Wake) {
+    let renderer = {
+        let mut guard = alive.lock().expect("player");
+        stopping.store(true, Ordering::SeqCst);
+        guard.take()
+    };
+    wake.ring();
+    if let Some(renderer) = renderer {
+        let _ = renderer.join();
+    }
+}
+
 impl Drop for Player {
     fn drop(&mut self) {
+        self.closing.stop();
         // The sound stops now, whatever teardown takes; nothing here waits
         // for mpv (the event thread tears it down).
         let stop = CString::new("stop").expect("stop");
@@ -589,8 +585,19 @@ fn render_loop(lib: &'static Lib, render: Ptr, wake: &Wake, stopping: &AtomicBoo
     unsafe { (lib.render_free)(render.0) };
 }
 
-fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, deliver: &(dyn Fn(Update) + Send + Sync)) {
-    let mut state = State { paused: true, volume: 100.0, ..State::default() };
+impl State {
+    // Only preview pauses carry nonzero property tickets. Command replies
+    // and property observations have their own userdata namespaces.
+    fn pause_result(&mut self, event: &RawEvent) {
+        if event.reply_userdata > self.pause_reply {
+            self.pause_reply = event.reply_userdata;
+            self.pause_rejected = event.error < 0;
+        }
+    }
+}
+
+fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, media: &Source, deliver: &(dyn Fn(Update) + Send + Sync)) {
+    let mut state = State { paused: true, volume: 100.0, speed: 1.0, ..State::default() };
     let mut sent = state.clone();
     let mut last_sent = Instant::now() - Duration::from_secs(1);
     while !stopping.load(Ordering::SeqCst) {
@@ -598,6 +605,14 @@ fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, deliver: &(dyn
         let event = unsafe { &*(lib.wait_event)(mpv.0, 0.25) };
         match event.event_id {
             EVENT_SHUTDOWN => break,
+            EVENT_SET_PROPERTY_REPLY => state.pause_result(event),
+            EVENT_COMMAND_REPLY if event.reply_userdata > state.seek_reply => {
+                state.seek_reply = event.reply_userdata;
+                state.seek_rejected = event.error < 0;
+            }
+            EVENT_PLAYBACK_RESTART if !state.seek_rejected => {
+                state.restarted_seek = state.seek_reply;
+            }
             EVENT_FILE_LOADED => {
                 state.loaded = true;
                 state.failed = None;
@@ -607,8 +622,7 @@ fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, deliver: &(dyn
                 let end = unsafe { &*event.data.cast::<RawEndFile>() };
                 if end.reason == END_FILE_ERROR {
                     eprintln!("clarp-slint video: playback failed: {}", error_text(lib, end.error));
-                    // i18n: video player error: the video could not be played
-                    state.failed = Some(clarp_core::tr!("Couldn't play this video"));
+                    media.fail();
                 }
             }
             EVENT_PROPERTY_CHANGE if !event.data.is_null() => {
@@ -619,21 +633,39 @@ fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, deliver: &(dyn
                 // SAFETY: as above.
                 let double = || (property.format == FORMAT_DOUBLE && !property.data.is_null()).then(|| unsafe { *property.data.cast::<f64>() });
                 match event.reply_userdata {
-                    1 => state.paused = flag().unwrap_or(state.paused),
+                    1 => if let Some(paused) = flag() {
+                        state.paused = paused;
+                        state.pause_observed = true;
+                    },
                     2 => state.position = double().unwrap_or(state.position),
                     3 => state.duration = double().unwrap_or(state.duration),
                     4 => state.buffering = flag().unwrap_or(false),
                     5 => state.volume = double().unwrap_or(state.volume),
                     6 => state.muted = flag().unwrap_or(state.muted),
                     7 => state.ended = flag().unwrap_or(false),
+                    8 => state.seeking = flag().unwrap_or(false),
+                    9 => state.speed = double().unwrap_or(state.speed),
                     _ => {}
+                }
+                if matches!(event.reply_userdata, 1 | 8) {
+                    media.set_playing(!state.paused && !state.seeking);
                 }
             }
             _ => {}
         }
+        // A demuxer can turn a failed read into EOF. Do not signal a
+        // successful finish (which would also clear the resume position).
+        if media.failed() {
+            state.ended = false;
+            state.buffering = false;
+            // i18n: video player error: the video could not be played
+            state.failed = Some(clarp_core::tr!("Couldn't play this video"));
+            deliver(Update::State(state));
+            break;
+        }
         // Position alone goes out ten times a second; anything else at once.
         let only_moved = State { position: sent.position, ..state.clone() } == sent;
-        if state != sent && (!only_moved || last_sent.elapsed() >= Duration::from_millis(100)) {
+        if state != sent && (!only_moved || state.paused || last_sent.elapsed() >= Duration::from_millis(100)) {
             deliver(Update::State(state.clone()));
             sent = state.clone();
             last_sent = Instant::now();

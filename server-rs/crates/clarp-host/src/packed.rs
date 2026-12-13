@@ -32,9 +32,9 @@ use flate2::{Compression, write::GzEncoder};
 use std::collections::VecDeque;
 use std::io::Write;
 use std::net::SocketAddr;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use crate::tagged::ExactDigest;
+use crate::tagged::{ExactDigest, body_exact_digest};
 
 /// Smaller than this, the gzip header and the time cost more than they save.
 pub const SMALLEST: u64 = 1024;
@@ -115,12 +115,20 @@ where
     tokio::task::spawn_blocking(job).await.ok()
 }
 
-fn body_digest(plain: &[u8]) -> ExactDigest {
-    use sha2::{Digest as _, Sha256};
-    let finalized = Sha256::digest(plain);
-    let mut raw = [0u8; 16];
-    raw.copy_from_slice(&finalized[..16]);
-    ExactDigest(raw)
+/// Shared only by responses backed by the same immutable body. A plain
+/// reader needs no compression key. The first packing worker computes it
+/// and subsequent requests can use the packed cache before polling the body.
+#[derive(Default, Clone)]
+pub(crate) struct DeferredDigest(Arc<OnceLock<ExactDigest>>);
+
+impl DeferredDigest {
+    fn ready(&self) -> Option<ExactDigest> {
+        self.0.get().copied()
+    }
+
+    fn resolve(&self, plain: &[u8]) -> ExactDigest {
+        *self.0.get_or_init(|| body_exact_digest(plain))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -377,7 +385,12 @@ pub async fn layer(request: Request, next: Next) -> Response {
         .size_hint()
         .exact()
         .and_then(|n| usize::try_from(n).ok());
-    let digest = parts.extensions.get::<ExactDigest>().copied();
+    let deferred = parts.extensions.remove::<DeferredDigest>();
+    let digest = parts
+        .extensions
+        .get::<ExactDigest>()
+        .copied()
+        .or_else(|| deferred.as_ref().and_then(DeferredDigest::ready));
     if let (Some(digest), Some(plain_len)) = (digest, plain_len)
         && let Some(packed) = cached_packed(digest, encoding)
     {
@@ -398,8 +411,9 @@ pub async fn layer(request: Request, next: Next) -> Response {
     // buffers stay in one glibc arena instead of inflating Tokio's blocking pool.
     let packing = plain.clone();
     let packed = run_heavy(move || {
-        let key =
-            digest.or_else(|| (packing.len() >= HASH_FOR_CACHE_MIN).then(|| body_digest(&packing)));
+        let key = digest
+            .or_else(|| deferred.as_ref().map(|slot| slot.resolve(&packing)))
+            .or_else(|| (packing.len() >= HASH_FOR_CACHE_MIN).then(|| body_exact_digest(&packing)));
         if let Some(key) = key
             && let Some(hit) = cached_packed(key, encoding)
         {

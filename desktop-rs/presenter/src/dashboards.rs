@@ -326,6 +326,14 @@ pub fn is_valid_bridge_token(header: Option<&str>, expected: &str) -> bool {
 
 /// Injects the `window.clarpDashboard` JS bridge script into a served HTML page.
 pub fn inject_bridge_script(html: &str, token: &str) -> String {
+    let (offset, script) = dashboard_bridge(html, token);
+    let (before, after) = html.split_at(offset);
+    [before, &script, after].concat()
+}
+
+/// The bridge goes just after the first head tag, or before a fragment.
+/// Keep the script separate so the loopback server can send borrowed slices.
+pub fn dashboard_bridge(html: &str, token: &str) -> (usize, String) {
     let script = format!(
         // ui-text: allow (injected dashboard JS bridge script, not drawn UI text)
         r#"<script>
@@ -354,15 +362,23 @@ pub fn inject_bridge_script(html: &str, token: &str) -> String {
 }})();
 </script>"#
     );
-    if let Some(pos) = html.to_ascii_lowercase().find("<head>") {
-        let mut out = String::with_capacity(html.len() + script.len());
-        out.push_str(&html[..pos + 6]);
-        out.push_str(&script);
-        out.push_str(&html[pos + 6..]);
-        out
-    } else {
-        format!("{script}{html}")
+    // A dashboard can carry megabytes of inline data after the header.
+    // Find the first exact head tag without copying or lowercasing the body.
+    let bytes = html.as_bytes();
+    let mut position = None;
+    for (n, (at, _)) in html.match_indices('<').enumerate() {
+        if bytes[at..].get(..6).is_some_and(|s| s.eq_ignore_ascii_case(b"<head>")) {
+            position = Some(at);
+            break;
+        }
+        // A fragment may contain thousands of tags without a header.
+        // Keep the bulk search for those and for unusually late headers.
+        if n == 7 {
+            position = html[at..].to_ascii_lowercase().find("<head>").map(|i| at + i);
+            break;
+        }
     }
+    (position.map_or(0, |pos| pos + 6), script)
 }
 
 #[cfg(test)]
