@@ -1,5 +1,6 @@
 // Isolated UX Component Lab — imports the EXACT production Slint components
 // from `../slint-app/ui` via `@clarp-ui` with zero code duplication.
+import { Grid } from "@beauty/tokens.slint";
 import { Design } from "@clarp-ui/design.slint";
 export { Design }
 import { Palette as WidgetPalette } from "std-widgets.slint";
@@ -25,7 +26,7 @@ export { RailItem, QuickSummonBridge, QuickSummonTarget, DashMetricTile, Intenti
 
 export component LabWindow inherits Window {
     in property <string> story: "working-pill";
-    in property <length> stage-width: 640px;
+    in property <length> stage-width: Grid.u320;
     in property <LiveRow> live-row;
     in property <ToolRow> tool-row;
     in property <ErrorCard> error-card;
@@ -158,7 +159,7 @@ export component LabWindow inherits Window {
         if root.story == "kit-card": Card {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 320px;
+            width: Grid.u160;
             height: self.preferred-height;
             title: "WORKSPACE";
             key: "1";
@@ -168,15 +169,15 @@ export component LabWindow inherits Window {
                 text: "Pure-props card surface";
                 color: Palette.text;
                 font-family: Palette.body-family;
-                font-size: 13 * Look.unit;
+                font-size: ChromeText.label;
                 vertical-alignment: center;
             }
         }
 
         if root.story == "nav-rail": NavRail {
             x: (parent.width - self.width) / 2;
-            y: 16px;
-            height: parent.height - 32px;
+            y: Grid.u8;
+            height: parent.height - Grid.u16;
             surface: "chats";
             attention: 3;
             intentions-attention: 4;
@@ -197,14 +198,14 @@ export component LabWindow inherits Window {
         if root.story == "dashboard-metric-card": MetricCard {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 240px;
+            width: Grid.u120;
             tile: root.metric-tile;
         }
 
         if root.story == "intention-card": IntentionCard {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 560px;
+            width: Grid.u280;
             item: root.intention-item;
         }
 
@@ -216,8 +217,8 @@ export component LabWindow inherits Window {
         }
 
         if root.story == "link-block": Block {
-            x: 20px;
-            y: 20px;
+            x: Grid.u10;
+            y: Grid.u10;
             width: root.stage-width;
             height: self.preferred-height;
             block: root.link-block;
