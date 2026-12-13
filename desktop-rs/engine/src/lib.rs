@@ -33,7 +33,7 @@ pub mod lanes;
 mod form_events;
 pub use form_events::{FormEventStore, FormEvents};
 mod voice;
-pub use voice::MediaPairing;
+pub use voice::{DictationAgent, MediaPairing};
 mod narrator;
 mod outage;
 mod host_status;
@@ -372,6 +372,7 @@ impl CachedPresentation {
 pub(crate) struct PendingSend {
     pub(crate) client_id: String,
     pub(crate) body: Value,
+    pub(crate) dictation: Option<voice::DictationRecipient>,
 }
 
 pub struct Engine {
