@@ -519,7 +519,7 @@ fn await_whole(app: &App, window: &AppWindow, id: &str, session: &str, then: The
                 }))
             });
         }
-        // i18n: artifacts gallery footer while it loads
+        // i18n: Native artifact view. Progress status when opening an item.
         set_status(&mut app.engine.borrow_mut(), session, id, &tr!("Loading…"), false);
     }
     true
@@ -568,7 +568,7 @@ pub fn settle_hydration(app: &App) {
         Hydration::Failed(why) => {
             AWAITING.with(|a| a.borrow_mut().take());
             pending.release(app, false);
-            // i18n: artifact card status: its full content did not load; {} is why
+            // i18n: Native artifact view. Load error. {} gives the reason.
             set_status(&mut app.engine.borrow_mut(), &pending.session, &pending.id, &tr!("Not loaded: {}", why), true);
         }
         Hydration::Gone | Hydration::Unknown => cancel_pending_open(app),

@@ -137,7 +137,11 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
     let persona = or(text(&artifact["agent_name"]), "Clarp".to_string());
     // How it is answered, where it may be answered from a notification; empty where what it
     // asks is withheld.
-    let response_type = if bound.is_some() {
+    // A banner cannot show the full arguments. Open the card before
+    // offering an action and never put private arguments in a push.
+    let connector = artifact["payload"]["oauth_connector"].is_string();
+    let options = if connector { Vec::new() } else { options };
+    let response_type = if bound.is_some() || connector {
         String::new()
     } else {
         text(&decision["response_type"])
@@ -396,6 +400,21 @@ pub(crate) async fn decide(
     let Some(member) = fleet.asker(&decision_id) else {
         return Err(refused(StatusCode::CONFLICT, "decision not found"));
     };
+    // Connector decisions take effect immediately, like other Host actions.
+    // Resolve by exact ID even after newer cards push this one off the first page.
+    let connector = member.agent.view().books.artifacts.of_decision(&decision_id)
+        .is_some_and(|card| card.payload.contains_key("oauth_connector"));
+    if connector {
+        if matches!(want, Want::Undo { .. }) {
+            return Err(refused(StatusCode::CONFLICT, "too_late"));
+        }
+        if let Want::Resolve { hold_ms, .. } = &mut want {
+            if !principal.is_some_and(|p| p.connector_owner(app)) || turn.is_some() {
+                return Err(refused(StatusCode::FORBIDDEN, "connector approval requires the user"));
+            }
+            *hold_ms = 0;
+        }
+    }
     // Authorize the same holder and decision id that the actor will use. A second
     // lookup could apply privacy to a different request or find no holder at all.
     if is_agent_token {

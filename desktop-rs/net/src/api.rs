@@ -19,6 +19,7 @@ use clarp_core::tr;
 
 // i18n-screen: errors
 
+pub mod connectors;
 mod execute;
 mod media_range;
 mod portrait_pressure;

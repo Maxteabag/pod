@@ -1,0 +1,25 @@
+msgctxt "host_down.status.retry_in.seconds"
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] "{n} सेकंड में"
+msgstr[1] "{n} सेकंड में"
+
+msgid "{n} dashboard"
+msgid_plural "{n} dashboards"
+msgstr[0] "{n} डैशबोर्ड"
+msgstr[1] "{n} डैशबोर्ड"
+
+msgid "{n} evidence"
+msgid_plural "{n} evidence"
+msgstr[0] "{n} प्रमाण"
+msgstr[1] "{n} प्रमाण"
+
+msgid "{n} prompt"
+msgid_plural "{n} prompts"
+msgstr[0] "{n} संदेश"
+msgstr[1] "{n} संदेश"
+
+msgid "{n} tracked"
+msgid_plural "{n} tracked"
+msgstr[0] "{n} अनुरोध पर नज़र है"
+msgstr[1] "{n} अनुरोधों पर नज़र है"

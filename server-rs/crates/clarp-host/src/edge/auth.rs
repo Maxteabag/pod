@@ -42,6 +42,22 @@ pub enum Principal {
 }
 
 impl Principal {
+    pub(crate) fn connector_owner(&self, app: &App) -> bool {
+        match self {
+            Self::Administrator => true,
+            Self::Device {
+                device_id,
+                scope: Scope::Full,
+            } => app
+                .fleet
+                .directory()
+                .devices
+                .values()
+                .any(|d| d.device_id == *device_id && !d.agent_issued),
+            _ => false,
+        }
+    }
+
     /// An agent's token is never a user's request, even when no turn was named.
     pub(crate) fn is_agent_request(&self, headers: &HeaderMap) -> bool {
         *self == Self::Tools || crate::coordination::from_an_agent(headers)
@@ -149,6 +165,15 @@ pub(super) fn of_the_oracle(request: &Request, path: &str) -> bool {
 
 /// Whether this caller is kept from this request by its device scope.
 pub(super) fn out_of_scope(principal: &Principal, method: &Method, path: &str) -> bool {
+    if path == "/connectors" || path.starts_with("/connectors/") {
+        return matches!(
+            principal,
+            Principal::Device {
+                scope: Scope::Limited,
+                ..
+            }
+        );
+    }
     // An agent's own tools are asked for from this machine, with the token a turn was given
     // or the administrator's. No device asks for them.
     if path.starts_with("/tools/") {
