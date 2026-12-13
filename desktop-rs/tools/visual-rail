@@ -1,0 +1,48 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+# Run from desktop-rs on Linux with the E2E application and rail_ink prebuilt.
+# The private X server, private bus and loopback Host never touch the desktop.
+if [[ "${1:-}" != --isolated ]]; then
+    out=$(realpath -m "${1:?visual-rail OUTPUT}")
+    mkdir "$out"
+    timeout 90 env -u WAYLAND_DISPLAY xvfb-run -a -s '-screen 0 2720x1700x24 -nolisten tcp' \
+        dbus-run-session --config-file=tests/private-bus.conf -- "$0" --isolated "$out"
+    exec target/debug/examples/rail_ink "$out"
+fi
+out=$2
+binary=target/${CLARP_CHECK_PROFILE:-debug}/clarp-slint
+work=$(mktemp -d)
+host=; app=
+trap 'if test -n "$app"; then kill "$app" 2>/dev/null || :; wait "$app" || :; fi; if test -n "$host"; then kill "$host" 2>/dev/null || :; wait "$host" || :; fi; rm -r "$work"' EXIT
+mkdir -p "$work"/{home,run,c,k,d,s}
+sha256sum "$binary" |tee "$out/renderer.sha"
+python3 -c 'import json; print(next(t["success"] for t in json.load(open("core/src/personalities.json")) if t["id"]=="teenage-tactile"))' > "$out/story-color"
+python3 tests/fake_host.py --port-file "$work/port" --log "$work/host.log" < /dev/null >"$out/host.log" 2>&1 &
+host=$!
+for _ in $(seq 200);do if test -s "$work/port";then break;fi; sleep 0.1;done
+test -s "$work/port"
+export HOME="$work/home" XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/c" XDG_CACHE_HOME="$work/k" XDG_DATA_HOME="$work/d" XDG_STATE_HOME="$work/s" CLARP_SETTINGS="$work/prefs.json"
+export CLARP_BASE_URL="http://127.0.0.1:$(cat "$work/port")" CLARP_TOKEN=probe-token CLARP_AUDIO_OUTPUT=null CLARP_KEYRING=off CLARP_VISUAL_DENSE=1 CLARP_TEST_FOREGROUND=1 CLARP_LANGUAGE=en WINIT_X11_SCALE_FACTOR=2 SLINT_SCALE_FACTOR=2
+echo '{"ui/interactionMode":"standard","appearance/navRail":true,"appearance/readingTheme":"teenage-tactile","appearance/uiScale":1,"layout/explorerWidth":340,"appearance/avatarSize":"large","layout/density":"compact","explorer/compact":true}' >"$CLARP_SETTINGS"
+"$binary" > "$out/app.log" 2>&1 < /dev/null &
+app=$!
+for _ in $(seq 300);do
+ if ! kill -0 "$app";then tail -12 "$out/app.log"; exit 2; fi
+ win=$(xdotool search --onlyvisible --pid "$app" --name 'Pod' |head -1 || true)
+ if test -n "$win";then break;fi
+ sleep 0.1
+done
+if test -z "$win"; then tail -12 "$out/app.log"; exit 2;fi
+xdotool windowmove "$win" 0 0 windowsize "$win" 2720 1700 windowfocus "$win"
+sleep 2
+xdotool getwindowgeometry "$win" |tee "$out/window"
+shot() {
+ xdotool mousemove --sync --window "$win" "$2" "$3"
+ sleep 2
+ ffmpeg -nostdin -v error -f x11grab -video_size 2720x1700 -draw_mouse 0 -i "$DISPLAY" -frames:v 1 -threads 1 "$out/$1.png"
+}
+shot off 1032 615
+shot new 56 46
+shot grid 56 328
+echo "isolated window checked"

@@ -26,6 +26,10 @@ fn all_dense_controls_follow_the_shared_layout_contract() {
 fn defective_layouts_fail_even_if_documented_in_comments() {
     for (source, fault) in [
         (
+            r#"ScopePill { accessible-id: "scope-needs-you"; }"#,
+            "triage labels",
+        ),
+        (
             r#"ListSwitch { accessible-id: "list-rooms"; label: @tr("Agent conversations"); }"#,
             "compact rooms",
         ),
