@@ -109,6 +109,7 @@ export component ScopePill inherits Button {
         spacing: Space.pin;
         Image {
             source: root.icon;
+            y: (parent.height - self.height) / 2;
             width: Grid.u7; height: Grid.u7;
             colorize: root.on ? Palette.accent-text : touch.has-hover ? Palette.chrome-text : Palette.muted;
         }

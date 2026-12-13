@@ -662,7 +662,8 @@ export component AppWindow inherits Window {
             TouchArea { clicked => { root.close-history(); } }
             SavedConversations {
                 width: Math.min(Grid.u240, Math.max(Grid.pixel, parent.width - Grid.u16));
-                height: Math.min(Grid.u230, Math.max(Grid.pixel, parent.height - Grid.u16));
+                height: Math.min(self.confirming ? Grid.u125 + ChromeText.label * 5 : Grid.u230,
+                    Math.max(Grid.pixel, parent.height - Grid.u16));
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 pane: root.history-pane;
