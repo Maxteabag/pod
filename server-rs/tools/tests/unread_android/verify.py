@@ -310,6 +310,14 @@ def visit_lifetime(ui, host, desk, bridge, session, reply, *, cover):
     ui.labels("old-visit-retired", ["Conversation unavailable", "Return to Chats"])
     check(desk.row(session)["chat_cursor"], {"latest": 1, "read_through": 0}, "before any user choice")
     if cover:
+        # The temporary heads-up banner covers the chooser's Cancel
+        # button while the accessibility tree still reports it as visible.
+        # Stow the banner in the shade without selecting or dismissing it.
+        ui.shell("cmd", "statusbar", "expand-notifications")
+        ui.labels("stow-banner", ["reply new-oak"])
+        ui.shell("cmd", "statusbar", "collapse")
+        ui.labels("before-share", ["Conversation unavailable", "Return to Chats"])
+        check(len(ui.delivered(session)), 1, "stowing the banner removed it")
         ui.shell("am", "start", "-W", "-a", "android.intent.action.SEND", "-t", "text/plain",
                  "--es", "android.intent.extra.TEXT", "Temporary", "-n", MAIN)
         ui.labels("incoming-share", ["Share to a chat", "Cancel sharing", "Temporary", "Oak"])
@@ -320,7 +328,13 @@ def visit_lifetime(ui, host, desk, bridge, session, reply, *, cover):
             labels = [s for s, _, _ in ui.read()]
             return labels if "Return to Chats" in labels or "Open Oak profile" in labels else None
 
-        restored = wait("previous visit after cancelling sharing", behind_cover)
+        try:
+            restored = wait("previous visit after cancelling sharing", behind_cover)
+        except AssertionError:
+            ui.save("failed-cover")
+            emit("android-cover-failure", elements=len(ui.last), reads=len(bridge.reads),
+                 share_still_visible=any(s == "Cancel sharing" for s, _, _ in ui.last))
+            raise
         ui.save("after-cover")
         emit("android-cover", inherited="Open Oak profile" in restored, reads=len(bridge.reads))
         require("Return to Chats" in restored and "Open Oak profile" not in restored,
