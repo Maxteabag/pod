@@ -67,6 +67,12 @@ desktop. When the entire HTTP connection changes, the old receipt must be
 ignored. If the new snapshot is still unread, only a fresh display check may
 submit the guarded position again.
 
+The empty-delta test checks both active and archived chats. It holds one
+transcript response, selects the same cached chat again, and arms a second
+hold before releasing the first. The old response cannot authorize a read
+for the new visit. The final empty response must wake the visible chat even
+when there is no active roster row to update.
+
 The `notification_reconnect` tests also hold one Mark Read lookup while Mute
 finishes on a second popup for the same agent. They run with a chat already
 archived and with a remote archive after both clicks. Each case must keep the
