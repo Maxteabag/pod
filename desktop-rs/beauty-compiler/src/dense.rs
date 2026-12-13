@@ -93,9 +93,12 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                         child.kind() == K::ConditionalElement
                             && expression(&child).contains("root.unread")
                     })
-                    && !node.ancestors().take_while(|n| n != &parent).any(|n| {
-                        n.kind() == K::ConditionalElement && expression(&n).contains("root.unread")
-                    })
+                    && !std::iter::successors(node.parent(), |n| n.parent())
+                        .take_while(|n| n.kind() != K::Element)
+                        .any(|n| {
+                            n.kind() == K::ConditionalElement
+                                && expression(&n).contains("root.unread")
+                        })
                 {
                     reject(
                         problems,
