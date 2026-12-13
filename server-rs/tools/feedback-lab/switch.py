@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 
 from run import REPO, environment, until
 
@@ -39,13 +40,22 @@ def measure(home, mode, ui):
         with log.open('w') as fd:
             app = subprocess.Popen(args, env=env, cwd=home, stdout=fd, stderr=subprocess.STDOUT)
         try:
+            cutoff = 'INTENT ' if mode == 'press' else 'READY '
             def prepared():
                 if app.poll() is not None:
                     raise RuntimeError(log.read_text()[-1100:])
-                return '\nREADY ' in '\n' + log.read_text()
+                return '\n' + cutoff in '\n' + log.read_text()
             until(prepared, 35)
+            start = int(next(line[7:] for line in log.read_text().splitlines() if line.startswith('INTENT ')))
+            if mode == 'press':
+                # Prove the down event got the file before the 150 ms hover
+                # timer could have done it, even though we release later.
+                time.sleep(max(0, (start + 90_000_000 - time.time_ns()) / 1e9))
             if mode != 'cold':
                 snapshot.unlink()
+            removed = (time.time_ns() - start) / 1e6
+            if mode == 'press' and removed >= 150:
+                raise RuntimeError('fixture missed the pre-hover cutoff', removed)
             ready.touch()
             result = app.wait(timeout=30)
         finally:
@@ -55,7 +65,6 @@ def measure(home, mode, ui):
         data = log.read_text()
         if result or 'E2E_PASS' not in data:
             raise RuntimeError(mode, data[-1400:])
-        start = int(next(line[7:] for line in data.splitlines() if line.startswith('INTENT ')))
         mark = json.loads(next(line[7:] for line in data.splitlines() if line.startswith('SWITCH ')))
         for line in logfile.read_text().splitlines():
             rec = json.loads(line)
@@ -66,6 +75,7 @@ def measure(home, mode, ui):
             if visibility and 'mike' in str(rec):
                 raise RuntimeError('speculation reached the Host', mode, rec['path'])
         return dict(mode=mode, ms=mark['ns']/1e6, frame=mark['frame'],
+                    removed_ms=removed if mode != 'cold' else None,
                     input_ms=mark['input']/1e6, wakes_ms=mark['wakes']/1e6, paint_ms=mark['paint']/1e6)
     finally:
         host.terminate()

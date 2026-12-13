@@ -66,8 +66,10 @@ The switch check uses the desktop's local Host fixture with an 800-row disk
 cache. It times pointer-up to a painted cached row. A new client runs each
 sample. The warm cases move the pointer to the sidebar row or press on it
 and give the worker 350 ms, including the hover timer. Before release, the
-runner removes the test snapshot. A hit then proves the local copy supplied
-the rows. The check also examines the fixture's HTTP log during intent.
+runner removes the test snapshot. For a press it removes the file after
+about 90 ms and fails if the hover timer could have fired first. A hit then
+proves the local copy supplied the rows. The check also examines the
+fixture's HTTP log during intent.
 The engine's separate ignored `prefetch` tests isolate selection and decoding
 cost, without painting. Run from the source root with the same release
 profile and `--test-threads=1`.

@@ -19,7 +19,7 @@ use crate::{
     teams_view, triage, updates_view, view, voice_view,
 };
 
-use super::events::{pump_now, with_window};
+use super::events::{defer_wake_one_tick, pump_now, with_window};
 
 /// Wires every window callback, Slint global bridge, and feature view onto `window`.
 pub(crate) fn wire_window(state: &Rc<App>, window: &AppWindow) {
@@ -105,6 +105,9 @@ fn wire_sidebar(window: &AppWindow) {
             }
             app.engine.borrow_mut().select(&session);
             pump_now(&app);
+            if app.engine.borrow().conversation(&session).is_some_and(|chat| !chat.is_empty()) {
+                defer_wake_one_tick();
+            }
         }
     });
     window.on_story_opened(|session| {
@@ -193,7 +196,7 @@ fn wire_workspace_and_composer(window: &AppWindow) {
         });
         if preview && let Some(window) = crate::window() {
             app.refresh_panes(&window, &[Change::Conversation(session.clone()), Change::Live(session)]);
-            slint::Timer::single_shot(std::time::Duration::ZERO, crate::pump);
+            defer_wake_one_tick();
         } else {
             pump_now(&app);
         }
