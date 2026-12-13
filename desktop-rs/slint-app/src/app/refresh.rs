@@ -457,6 +457,9 @@ impl App {
             publications_view::refresh(self, &window, changes);
         }
         whole.lap("profile");
+        if changes.iter().any(|c| matches!(c, Change::Updates | Change::Endpoint | Change::ServerInfo)) {
+            crate::native_ui::show(self, &window);
+        }
         if plan.artifacts_panel {
             artifacts_view::wake_tracking();
             artifact_panel::sync_chat_artifacts_if_open(self, &window);

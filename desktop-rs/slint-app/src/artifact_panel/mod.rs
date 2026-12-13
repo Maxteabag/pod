@@ -1,9 +1,8 @@
 //! Right-hand slide-in Artifacts side panel (`artifact_panel.slint`).
 //!
 //! Opens reports, documents, plans, research, HTML forms/reports, inline PDFs,
-//! images, code blocks, tables, long messages, and the active chat's artifacts
-//! list docked alongside the live chat workspace so the user can keep talking
-//! to the agent while reading.
+//! images, native canvases, code blocks, tables, long messages, and the
+//! publishing chat's artifacts alongside the live workspace.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -103,6 +102,7 @@ thread_local! {
     static LIST_IDS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// Session whose artifacts list is currently loaded in the panel.
     static LIST_SESSION: RefCell<String> = const { RefCell::new(String::new()) };
+    static LIST_PAIRING: RefCell<Option<clarp_engine::MediaPairing>> = const { RefCell::new(None) };
     /// Fingerprint of the last synced chat-artifacts list so streaming
     /// `Change::Conversation` ticks skip rebuilding `PanelArtifactItem`s and
     /// re-parsing RFC3339 timestamps when nothing in the list changed.
@@ -154,7 +154,7 @@ pub fn bind(window: &AppWindow) {
     });
     bridge.on_select_item(|id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            open_artifact_item(&app, &window, &id);
+            open_list_item(&app, &window, &id);
         }
     });
     bridge.on_step_item(|delta| {
@@ -164,7 +164,7 @@ pub fn bind(window: &AppWindow) {
     });
     bridge.on_show_list(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            let session = app.active_session();
+            let session = LIST_SESSION.with_borrow(Clone::clone);
             show_list(&app, &window, &session);
         }
     });
@@ -196,6 +196,7 @@ pub fn bind(window: &AppWindow) {
     });
     bridge.on_tab_changed(|_| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            crate::artifacts_view::cancel_pending_open(&app);
             sync_webview(&app, &window);
         }
     });
@@ -259,6 +260,10 @@ pub fn bind(window: &AppWindow) {
     });
     bridge.on_aux_tab_changed(|tab| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            crate::artifacts_view::cancel_pending_open(&app);
+            if tab != "canvas" && window.global::<ArtifactPanelBridge>().get_mode() == "native_ui" {
+                window.global::<crate::NativeBridge>().set_keyboard(false);
+            }
             if tab == "jobs" {
                 app.engine.borrow_mut().load_background_jobs();
             }
@@ -308,8 +313,8 @@ pub fn bind(window: &AppWindow) {
     });
     bridge.on_open_file_diff(|artifact_id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            window.global::<ArtifactPanelBridge>().set_aux_tab("canvas".into());
-            open_artifact_item(&app, &window, artifact_id.as_str());
+            let session = app.active_session();
+            viewer::open_item(&app, &window, &artifact_id, &session, Some("code_change"));
         }
     });
     bridge.on_open_aux_job(|job_id| {
@@ -369,6 +374,67 @@ pub(super) fn clear_pdf_bridge(bridge: &ArtifactPanelBridge<'_>) {
     if bridge.get_pdf_truncated() {
         bridge.set_pdf_truncated(false);
     }
+}
+
+#[cfg(feature = "e2e")]
+pub(crate) fn open_artifact(app: &App, window: &AppWindow, id: &str) {
+    let session = app.engine.borrow().artifact_row(id)
+        .map(|row| row["session"].as_str().unwrap_or_default().to_owned())
+        .unwrap_or_else(|| app.active_session());
+    viewer::open_item(app, window, id, &session, None);
+}
+
+pub(crate) fn open_artifact_row(app: &App, window: &AppWindow, id: &str, row: serde_json::Value) {
+    if row["artifact_id"] != id {
+        crate::artifacts_view::unavailable(app);
+        return;
+    }
+    let session = row["session"].as_str().unwrap_or_default();
+    viewer::open_item(app, window, id, session, row["type"].as_str());
+}
+
+/// Replace the report and its child page before opening the overlay. The
+/// overlay itself synchronizes the webview and must not remount an old form.
+pub(crate) fn open_native(app: &App, window: &AppWindow, id: &str, session: &str) {
+    let selected = {
+        let engine = app.engine.borrow();
+        // A sessionless row cannot select a Host on a merged connection.
+        if matches!(id, "" | "." | "..") || (session.is_empty() && !engine.peer_hosts().is_empty()) {
+            None
+        } else {
+            crate::artifacts_view::scoped_row(&engine, id, session)
+                .filter(|row| row["type"] == "native_ui")
+                .zip(engine.artifact_host_scope(session))
+                .map(|(row, scope)| (row.into_owned(), scope))
+        }
+    };
+    let Some((row, scope)) = selected else {
+        crate::artifacts_view::unavailable(app);
+        return;
+    };
+    let opened = {
+        let mut engine = app.engine.borrow_mut();
+        engine.open_native_canvas(&row);
+        engine.native_canvas().is_some_and(|canvas| {
+            canvas.id == id && canvas.session == session && canvas.scope == scope
+        })
+    };
+    if !opened {
+        app.engine.borrow_mut().close_native_canvas();
+        crate::native_ui::show(app, window);
+        crate::artifacts_view::unavailable(app);
+        return;
+    }
+    crate::updates_view::clear_current_report();
+    panel_webview::teardown();
+    crate::native_ui::clear(window);
+    crate::commands::open_overlay(app, window, "report");
+    let title = row["title"].as_str().unwrap_or_default();
+    show_sourced_report(
+        app, window, ReportSource::Native(id), title, "", "NATIVE",
+        false, false, 0, slint::ModelRc::default(), "",
+    );
+    crate::native_ui::show(app, window);
 }
 
 /// Reconciles the lazy embedded `wry` WebView with the side panel's state,
@@ -502,6 +568,7 @@ fn save_current_message_as_artifact(app: &Rc<App>, window: &AppWindow) {
 /// nav-rail artifact badge count current without allocating `PanelArtifactItem`
 /// rows or instantiating hidden list widgets on every conversation update.
 pub fn sync_chat_artifacts_if_open(app: &App, window: &AppWindow) {
+    crate::artifacts_view::cancel_hidden_open(app, window);
     let bridge = window.global::<ArtifactPanelBridge>();
     if bridge.get_open() {
         sync_chat_artifacts(app, window);
@@ -521,24 +588,39 @@ pub fn sync_chat_artifacts_if_open(app: &App, window: &AppWindow) {
     crate::model_sync::clear_model_rc(&bridge.get_items(), |m| bridge.set_items(m));
 }
 
-/// Refreshes the side panel's chat-artifacts list and switcher counts for the
-/// active session.
+/// Keep the switcher on the publishing chat when a list opens a canvas
+/// without changing the active chat.
 pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
-    let session = app.active_session();
-    let current = CURRENT_ID.with(|c| c.borrow().clone());
     let bridge = window.global::<ArtifactPanelBridge>();
+    let current = CURRENT_ID.with_borrow(Clone::clone);
+    let session = match bridge.get_mode().as_str() {
+        "native_ui" => app.engine.borrow().native_canvas().map(|c| c.session.clone()).unwrap_or_default(),
+        "list" if bridge.get_open() || bridge.get_aux_tab() == "canvas" => LIST_SESSION.with_borrow(Clone::clone),
+        "report" | "pdf" | "image" if !current.is_empty() => {
+            crate::updates_view::current_report_session(&current).or_else(|| {
+                let engine = app.engine.borrow();
+                let row = engine.artifact_row(&current)?;
+                row["session"].as_str().map(str::to_owned)
+            }).unwrap_or_default()
+        }
+        "report" => CURRENT_MESSAGE.with_borrow(|m| m.as_ref().map(|ctx| ctx.session.clone()))
+            .unwrap_or_else(|| app.active_session()),
+        _ => app.active_session(),
+    };
     let cached_len = LIST_IDS.with(|l| l.borrow().len());
-    let (fp, projected) = {
+    let (fp, pairing, projected) = {
         let engine = app.engine.borrow();
+        let pairing = engine.media_pairing_for(&session);
         // Filter the merged list once, even on a miss in a sparse session.
         let artifacts: Vec<_> = session_artifacts(engine.update_artifacts(), &session).collect();
         let fp = list_fingerprint(&session, &current, artifacts.iter().copied());
         if LIST_FINGERPRINT.with(|last| *last.borrow() == fp)
+            && LIST_PAIRING.with_borrow(|listed| *listed == pairing)
             && bridge.get_items().row_count() == cached_len
         {
             return;
         }
-        (fp, clarp_presenter::artifact_panel::project_panel_artifacts(artifacts, &current))
+        (fp, pairing, clarp_presenter::artifact_panel::project_panel_artifacts(artifacts, &current))
     };
     let items: Vec<PanelArtifactItem> = projected
         .items
@@ -556,6 +638,7 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     let current_index = projected.current_index;
     LIST_IDS.with(|l| *l.borrow_mut() = projected.ids);
     LIST_SESSION.with(|s| *s.borrow_mut() = session);
+    LIST_PAIRING.with_borrow_mut(|p| *p = pairing);
     LIST_FINGERPRINT.with(|last| *last.borrow_mut() = fp);
     crate::model_sync::sync_model_rc(&bridge.get_items(), items, |m| bridge.set_items(m));
     if bridge.get_total_count() != total {
@@ -605,6 +688,9 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
     }
     if chord == "Ctrl+F" && reader::show(&bridge) { return true; }
     let mode = bridge.get_mode();
+    if mode == "native_ui" && crate::native_ui::canvas_key(window, chord) {
+        return true;
+    }
     let total = LIST_IDS.with(|l| l.borrow().len()) as i32;
     if mode == "list" {
         let cur = bridge.get_selected_index();
@@ -630,7 +716,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
                 let idx = cur.clamp(0, total - 1) as usize;
                 let id = LIST_IDS.with(|l| l.borrow().get(idx).cloned());
                 if let Some(id) = id {
-                    open_artifact_item(app, window, &id);
+                    open_list_item(app, window, &id);
                     return true;
                 }
             }
@@ -664,7 +750,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
             }
         }
         "Backspace" if total > 0 => {
-            let session = app.active_session();
+            let session = LIST_SESSION.with_borrow(Clone::clone);
             show_list(app, window, &session);
             return true;
         }
@@ -690,8 +776,8 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
 
 pub use viewer::{close, on_overlay_closed, open_list, open_message, show_block, show_report, toggle};
 pub(crate) use viewer::{
-    can_refresh_report, open_artifact_item as open_artifact, report_is_current, report_owner_current,
+    can_refresh_report, report_is_current, report_owner_current,
     show_sourced_report, ReportSource,
 };
 pub(crate) use external::open_panel_browser;
-use viewer::{find_artifact, mark_panel_open, open_artifact_item, show_list, step_item};
+use viewer::{find_artifact, mark_panel_open, open_list_item, show_list, step_item};

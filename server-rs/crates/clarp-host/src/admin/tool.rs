@@ -443,7 +443,7 @@ pub(super) fn is_write_tool(name: &str, argv: &[String]) -> bool {
             }
         }
         "pod-agent-artifacts" | "clarp-agent-artifacts" => {
-            !matches!(first, "list" | "get" | "show" | "revisions" | "wait")
+            !matches!(first, "list" | "list-types" | "get" | "show" | "revisions" | "wait")
         }
         "pod-story" | "clarp-story" => !matches!(first, "list" | "get" | "show"),
         _ => false,

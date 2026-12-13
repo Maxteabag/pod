@@ -353,9 +353,9 @@ pub(super) fn run(out: String) {
             let library = window.global::<crate::ArtifactsLibraryBridge>();
             let Some(row) = library.get_items().iter().find(|r| r.id == "card-audio") else { return false };
             check(row.can_open && !row.player_key.is_empty(), "completed recording is playable in the library");
-            library.invoke_open_artifact(row.id.clone(), "stale".into());
+            library.invoke_open_artifact(row.id.clone(), row.session.clone(), "stale".into());
             check(!playback::active(), "a stale library callback did not start playback");
-            library.invoke_open_artifact(row.id, row.player_key);
+            library.invoke_open_artifact(row.id, row.session, row.player_key);
             true
         })),
         ("library started primary output", Box::new(|_, _, _| {

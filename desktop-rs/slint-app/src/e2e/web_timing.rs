@@ -125,7 +125,7 @@ fn visit(stages: &mut Vec<Stage>, id: &'static str, round: usize, prepared: bool
                     opening: 0.0,
                 })
             });
-            updates_view::open_report(app, window, id);
+            updates_view::open_report(app, window, id, "rachel");
             CLOCK.with(|cell| {
                 cell.borrow_mut().as_mut().unwrap().opening =
                     started.elapsed().as_secs_f64() * 1000.0

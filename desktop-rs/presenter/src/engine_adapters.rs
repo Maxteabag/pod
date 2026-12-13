@@ -166,6 +166,10 @@ impl UpdatesDataPort for Engine {
         Engine::update_action_pending(self, kind, id)
     }
 
+    fn library_discard_pending(&self, session: &str, id: &str) -> bool {
+        Engine::library_discard_pending(self, session, id)
+    }
+
     fn background_job_progress(&self, job: &Object) -> f64 {
         Engine::background_job_progress(self, job)
     }
@@ -510,8 +514,12 @@ impl PublicationsDataPort for Engine {
         Engine::publications(self, session)
     }
 
-    fn artifact_status(&self, artifact_id: &str) -> &str {
-        Engine::artifact_status(self, artifact_id)
+    fn library_artifact_status(&self, session: &str, id: &str) -> &str {
+        Engine::library_artifact_status(self, session, id)
+    }
+
+    fn library_discard_pending(&self, session: &str, id: &str) -> bool {
+        Engine::library_discard_pending(self, session, id)
     }
 
     fn publication_image(&self, session: &str, asset_id: &str) -> Option<&str> {

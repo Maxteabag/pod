@@ -237,7 +237,7 @@ pub(super) fn materialize_external_file(
 
 /// Pure dispatch decision for `open_external`.
 pub(crate) fn resolve_external_open_action(input: &ExternalOpenInput<'_>) -> ExternalOpenAction {
-    if input.mode == "list" {
+    if matches!(input.mode, "list" | "native_ui") || input.artifact_type == Some("native_ui") {
         return ExternalOpenAction::None;
     }
     if matches!(input.mode, "pdf" | "image") {
@@ -277,7 +277,7 @@ pub(super) fn unavailable(window: &AppWindow) {
 }
 
 fn open_host_page(app: &App, window: &AppWindow, id: &str) -> bool {
-    let opened = crate::artifacts_view::open_in_browser(app, id);
+    let opened = crate::artifacts_view::open_report_in_browser(app, id);
     if !opened {
         unavailable(window);
     }
@@ -288,6 +288,9 @@ fn open_host_page(app: &App, window: &AppWindow, id: &str) -> bool {
 /// dispatch an unrelated selected card while inspecting a local snapshot.
 pub(crate) fn open_panel_browser(app: &App, window: &AppWindow) -> bool {
     let bridge = window.global::<ArtifactPanelBridge>();
+    if bridge.get_mode() == "native_ui" {
+        return false;
+    }
     let id = CURRENT_ID.with(|c| c.borrow().clone());
     if !super::can_refresh_report(window, &id)
         || host_action(app, &id, &bridge) != ReportOpen::Page
@@ -454,6 +457,9 @@ pub fn open_external(app: &App, window: &AppWindow) {
         return;
     }
     let mode = bridge.get_mode();
+    if matches!(mode.as_str(), "list" | "native_ui") {
+        return;
+    }
     if matches!(mode.as_str(), "pdf" | "image") {
         super::pdf::validate(app, &bridge);
         if !bridge.get_can_open_external() {
@@ -494,7 +500,7 @@ pub fn open_external(app: &App, window: &AppWindow) {
     } else {
         let engine = app.engine.borrow();
         let artifact = (!artifact_id.is_empty())
-            .then(|| engine.artifact_row(&artifact_id))
+            .then(|| crate::artifacts_view::panel_row(&engine, &artifact_id))
             .flatten();
         let field = |key: &str| artifact.as_ref()?.get(key).and_then(Value::as_str);
         let action = resolve_external_open_action(&ExternalOpenInput {

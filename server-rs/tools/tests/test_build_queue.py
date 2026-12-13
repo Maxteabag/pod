@@ -71,6 +71,7 @@ def lane(root, name, stamp, target=True, built=True, good=True):
     (copy / 'contract/schemas/server-info.json').write_text('{}')
     (copy / 'scripts').mkdir()
     (copy / 'scripts/clarp-media-publish.py').write_text('')
+    (copy / 'scripts/pod-ctl').write_text('')
     for crate in ('clarp-host', 'clarp-kernel', 'clarp-shim'):
         (copy / 'server-rs/crates' / crate).mkdir(parents=True)
         (copy / 'server-rs/crates' / crate / 'Cargo.toml').write_text('')

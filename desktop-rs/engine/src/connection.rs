@@ -62,6 +62,9 @@ impl Engine {
     /// Stop using the old bearer even while a keyring operation is pending.
     /// The API generation also invalidates already queued identity replies.
     fn retire_endpoint(&mut self) {
+        // A credential lookup may leave this engine without an endpoint
+        // for a while. Retire canvas callbacks before clearing the identity.
+        self.suspend_native();
         self.api.retire_media();
         self.reset_transcript_images();
         self.token.clear();

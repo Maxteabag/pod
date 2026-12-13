@@ -4,6 +4,7 @@ use clarp_engine::Engine;
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
+use crate::artifacts_view::{panel_row, row_owner, scoped_row, unavailable};
 use crate::panel_webview::{self, PreviewBounds};
 use crate::{App, AppWindow, ArtifactPanelBridge, MessageBlock, TableRow};
 use super::canvas::{CanvasKey, clear_canvas_versions, init_canvas_content};
@@ -11,7 +12,7 @@ use super::citations::sync_aux_tabs;
 use super::pdf::{open_image_file, open_pdf, show_inline_summary};
 use super::{
     CURRENT_CANVAS_KEY,
-    CURRENT_ID, CURRENT_IS_HTML, CURRENT_MESSAGE, LIST_FINGERPRINT, LIST_IDS, LIST_SESSION,
+    CURRENT_ID, CURRENT_IS_HTML, CURRENT_MESSAGE, LIST_FINGERPRINT, LIST_IDS, LIST_PAIRING, LIST_SESSION,
     MessageContext, PANEL_BOUNDS, PINNED_SOURCES, PanelRoute, clear_pdf_bridge, is_pdf_artifact,
     panel_route_for_artifact, schedule_bounds_settle, session_artifacts, sync_chat_artifacts, sync_webview,
 };
@@ -21,6 +22,7 @@ use super::{
 pub(crate) enum ReportSource<'a> {
     Host(&'a str),
     Direct(&'a str),
+    Native(&'a str),
     Message(MessageContext),
 }
 
@@ -34,7 +36,7 @@ pub(super) struct Owner<'a> {
 
 impl<'a> Owner<'a> {
     fn resolve(engine: &'a Engine, id: &str, row: &Value) -> Option<Self> {
-        Some(Self::from_engine(engine, engine.form_owner(id)?, row))
+        Some(Self::from_engine(engine, row_owner(engine, id, row)?, row))
     }
 
     pub fn from_engine(engine: &'a Engine, owner: &'a Engine, row: &Value) -> Self {
@@ -64,8 +66,9 @@ impl<'a> Owner<'a> {
         {
             return None;
         }
+        let publisher = row["agent_id"].as_str().unwrap_or_default();
         Some(CanvasKey::scoped(
-            &["artifact", self.server, &self.origin, session, self.agent, id],
+            &["artifact", self.server, &self.origin, session, self.agent, publisher, id],
             self.pairing.clone(),
         ))
     }
@@ -104,7 +107,9 @@ pub(super) fn artifact_recipient(
     row: &Value,
 ) -> Option<String> {
     let session = row["session"].as_str()?;
+    let agent = clarp_core::all_hosts::split(owner.agent).map_or(owner.agent, |(_, local)| local);
     if !chat_session(session)
+        || row["agent_id"].as_str().is_some_and(|id| !id.is_empty() && id != agent)
         || owner.key(id, row).as_ref() != Some(key)
         || key.pairing.as_ref()? != &engine.media_pairing_for(session)?
     {
@@ -125,11 +130,19 @@ pub(super) enum Recipient {
     Proposed(String, CanvasKey),
 }
 
+fn action_row<'a>(engine: &'a Engine, id: &str) -> Option<std::borrow::Cow<'a, Value>> {
+    if let Some(canvas) = engine.native_canvas().filter(|c| c.id == id) {
+        if engine.artifact_host_scope(&canvas.session)? != canvas.scope { return None; }
+        return scoped_row(engine, id, &canvas.session).filter(|row| row["type"] == "native_ui");
+    }
+    panel_row(engine, id)
+}
+
 pub(super) fn recipient(engine: &Engine) -> Option<Recipient> {
     let key = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone())?;
     let id = CURRENT_ID.with(|c| c.borrow().clone());
     if !id.is_empty() {
-        let row = engine.artifact_row(&id)?;
+        let row = action_row(engine, &id)?;
         let owner = Owner::resolve(engine, &id, &row)?;
         return artifact_recipient(engine, &key, &owner, &id, &row).map(Recipient::Source);
     }
@@ -214,7 +227,15 @@ impl HostReport {
     }
 
     fn marker(row: &Value) -> String {
-        serde_json::to_string(&[&row["type"], &row["version"], &row["revision"]]).unwrap()
+        // A grant or a file destination can change without a body edit.
+        let base = (&row["type"], &row["version"], &row["revision"]);
+        match row["type"].as_str() {
+            Some("html_form") => serde_json::to_string(&(base, &row["read_only"], &row["answer_schema"], &row["connect_origins"])),
+            Some("file" | "video") => serde_json::to_string(&(base, &row["url"], &row["file_name"], &row["mime_type"], &row["updated_at"])),
+            Some("directory") => serde_json::to_string(&(base, &row["root"], &row["relative_path"])),
+            Some("workflow_run") => serde_json::to_string(&(base, &row["run_url"])),
+            _ => serde_json::to_string(&base),
+        }.unwrap()
     }
 
     pub fn matches(&self, key: &CanvasKey, row: &Value) -> bool {
@@ -225,7 +246,7 @@ impl HostReport {
 
     fn current(&self, app: &App, id: &str) -> bool {
         let engine = app.engine.borrow();
-        let Some(row) = engine.artifact_row(id) else {
+        let Some(row) = panel_row(&engine, id) else {
             return false;
         };
         Owner::resolve(&engine, id, &row)
@@ -256,7 +277,7 @@ pub(crate) fn can_refresh_report(window: &AppWindow, id: &str) -> bool {
 /// A removed or reassigned row cannot replace a mounted report.
 pub(crate) fn report_owner_current(app: &App, id: &str) -> bool {
     let engine = app.engine.borrow();
-    let Some(row) = engine.artifact_row(id) else { return false; };
+    let Some(row) = panel_row(&engine, id) else { return false; };
     let Some(owner) = Owner::resolve(&engine, id, &row) else { return false; };
     let Some(key) = owner.key(id, &row) else { return false; };
     HOST_REPORT.with(|slot| slot.borrow().as_ref().is_some_and(|r| r.key == key))
@@ -331,11 +352,9 @@ pub(super) fn report_copy_marker(
     key: &CanvasKey,
     verify_live: bool,
 ) -> Option<String> {
-    let owner = engine.form_owner(id)?;
-    let row = engine.artifact_row(id)?;
-    if owner.connection_state() == "unauthorized"
-        || !row["deleted_at"].is_null()
-        || engine.artifact_hydration(id) == clarp_engine::Hydration::Gone
+    let row = panel_row(engine, id)?;
+    let owner = row_owner(engine, id, &row)?;
+    if owner.artifact_hydration(id) == clarp_engine::Hydration::Gone
         || Owner::from_engine(engine, owner, &row)
             .key(id, &row)
             .as_ref()
@@ -420,6 +439,7 @@ pub fn open_list(app: &App, window: &AppWindow, session: &str) {
 
 pub(super) fn show_list(app: &App, window: &AppWindow, session: &str) {
     begin_direct_view(app);
+    LIST_SESSION.with_borrow_mut(|s| *s = session.to_owned());
     CURRENT_ID.with(|c| c.borrow_mut().clear());
     CURRENT_IS_HTML.with(|h| h.set(false));
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
@@ -474,16 +494,25 @@ pub(super) fn show_list(app: &App, window: &AppWindow, session: &str) {
 /// pane from which the artifact was opened).
 pub(super) fn mark_panel_open(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
-    if !bridge.get_open() || !matches!(bridge.get_mode().as_str(), "pdf" | "image") {
+    if bridge.get_mode() != "native_ui" && app.engine.borrow().native_canvas().is_some() {
+        app.engine.borrow_mut().close_native_canvas();
+        crate::native_ui::clear(window);
+    }
+    let file = matches!(bridge.get_mode().as_str(), "pdf" | "image");
+    if !bridge.get_open() || !file {
         super::pdf::cancel_open();
     }
     if bridge.get_aux_tab() == "canvas" {
+        if file {
+            // A file can replace a still-hydrating report in the same overlay.
+            app.engine.borrow_mut().set_artifact_in_view(None);
+        }
         let engine = app.engine.borrow();
         let id = CURRENT_ID.with(|c| c.borrow().clone());
-        if matches!(bridge.get_mode().as_str(), "pdf" | "image") {
-            // Inline files have no canvas history, but Audio Overview
-            // still needs the original owner before opening a split pumps.
-            let key = engine.artifact_row(&id).and_then(|row| {
+        if file || bridge.get_mode() == "native_ui" {
+            // Files and native canvases have no text history. Capture the
+            // Audio Overview recipient before opening a split pumps.
+            let key = action_row(&engine, &id).and_then(|row| {
                 Owner::resolve(&engine, &id, &row)?.key(&id, &row)
             });
             CURRENT_CANVAS_KEY.with(|k| *k.borrow_mut() = key);
@@ -517,25 +546,53 @@ pub(super) fn find_artifact(app: &App, id: &str) -> Option<Value> {
     app.engine.borrow().artifact_by_id(id)
 }
 
-pub(crate) fn open_artifact_item(app: &App, window: &AppWindow, id: &str) {
+pub(super) fn open_list_item(app: &App, window: &AppWindow, id: &str) {
+    let session = LIST_SESSION.with_borrow(Clone::clone);
+    if !session.is_empty() && LIST_IDS.with_borrow(|ids| ids.iter().any(|listed| listed == id))
+        && LIST_PAIRING.with_borrow(|p| *p == app.engine.borrow().media_pairing_for(&session))
+    {
+        open_item(app, window, id, &session, None);
+    }
+}
+
+enum Item {
+    Native,
+    Report,
+    Pdf,
+    Image,
+    Summary(Value),
+}
+
+/// Only an inline summary needs an owned payload to choose the route.
+/// A publisher selected by a list or a message never falls back to the
+/// currently focused chat, even if another Host reuses its artifact ID.
+pub(super) fn open_item(app: &App, window: &AppWindow, id: &str, session: &str, kind: Option<&str>) {
+    crate::artifacts_view::cancel_pending_open(app);
     let route = {
         let engine = app.engine.borrow();
-        engine.artifact_row(id).map(|artifact| {
-            let has_detail = clarp_presenter::artifacts::has_artifact_detail(&artifact);
-            panel_route_for_artifact(&artifact, has_detail)
+        let row = scoped_row(&engine, id, session);
+        row.filter(|r| kind.is_none_or(|k| r["type"] == k)).and_then(|row| {
+            if row["type"] == "native_ui" {
+                return Some(Item::Native);
+            }
+            let has_detail = clarp_presenter::artifacts::has_artifact_detail(&row);
+            match panel_route_for_artifact(&row, has_detail) {
+                PanelRoute::Report => Some(Item::Report),
+                // File previews and direct summaries still use bare-ID APIs.
+                _ if !crate::artifacts_view::can_use_id(&engine, id, &row) => None,
+                PanelRoute::Pdf => Some(Item::Pdf),
+                PanelRoute::ImageFile => Some(Item::Image),
+                PanelRoute::Summary => Some(Item::Summary(row.into_owned())),
+            }
         })
     };
-    let Some(route) = route else {
-        crate::artifacts_view::unavailable(app);
-        return;
-    };
     match route {
-        PanelRoute::Pdf => open_pdf(app, window, id),
-        PanelRoute::ImageFile => open_image_file(app, window, id),
-        PanelRoute::Report => crate::updates_view::open_report(app, window, id),
-        PanelRoute::Summary => {
-            if let Some(row) = find_artifact(app, id) { show_inline_summary(app, window, &row); }
-        }
+        Some(Item::Native) => super::open_native(app, window, id, session),
+        Some(Item::Report) => crate::updates_view::open_report(app, window, id, session),
+        Some(Item::Pdf) => open_pdf(app, window, id),
+        Some(Item::Image) => open_image_file(app, window, id),
+        Some(Item::Summary(row)) => show_inline_summary(app, window, &row),
+        None => unavailable(app),
     }
 }
 
@@ -552,7 +609,7 @@ pub(super) fn step_item(app: &App, window: &AppWindow, delta: i32) {
         (cur + delta).rem_euclid(ids.len() as i32)
     };
     if let Some(id) = ids.get(next as usize) {
-        open_artifact_item(app, window, id);
+        open_list_item(app, window, id);
     }
 }
 
@@ -601,17 +658,18 @@ pub(crate) fn show_sourced_report(
     blocks: ModelRc<MessageBlock>,
     raw_source: &str,
 ) {
-    if matches!(source_kind, ReportSource::Host("")) {
+    if matches!(source_kind, ReportSource::Host("") | ReportSource::Native("")) {
         return;
     }
     let follows_updates = matches!(source_kind, ReportSource::Host(_));
+    let native = matches!(source_kind, ReportSource::Native(_));
     if follows_updates {
         clear_binding();
     } else {
         begin_direct_view(app);
     }
     let (artifact_id, message) = match source_kind {
-        ReportSource::Host(id) | ReportSource::Direct(id) => (id, None),
+        ReportSource::Host(id) | ReportSource::Direct(id) | ReportSource::Native(id) => (id, None),
         ReportSource::Message(ctx) => ("", Some(ctx)),
     };
     CURRENT_ID.with(|c| *c.borrow_mut() = artifact_id.to_owned());
@@ -619,9 +677,9 @@ pub(crate) fn show_sourced_report(
     let source = SharedString::from(raw_source);
     let mut network_access_info = String::new();
     let mut binding = None;
-    if !artifact_id.is_empty() {
+    if !native && !artifact_id.is_empty() {
         let engine = app.engine.borrow();
-        if let Some(row) = engine.artifact_row(artifact_id)
+        if let Some(row) = panel_row(&engine, artifact_id)
             && let Some(owner) = Owner::resolve(&engine, artifact_id, &row)
         {
             network_access_info =
@@ -655,7 +713,7 @@ pub(crate) fn show_sourced_report(
     let bridge = window.global::<ArtifactPanelBridge>();
     super::reader::reset(&bridge);
     bridge.set_aux_tab("canvas".into());
-    bridge.set_mode("report".into());
+    bridge.set_mode(if native { "native_ui" } else { "report" }.into());
     bridge.set_tab("preview".into());
     bridge.set_kind(badge.into());
     // i18n: Artifact viewer, default title for a report without its own heading
@@ -667,9 +725,9 @@ pub(crate) fn show_sourced_report(
     let bound = follows_updates && binding.is_some();
     bridge.set_browser(bound && browser);
     bridge.set_can_open_external(
-        binding.is_some() || (artifact_id.is_empty() && !raw_source.is_empty()),
+        !native && (binding.is_some() || (artifact_id.is_empty() && !raw_source.is_empty())),
     );
-    bridge.set_read_only(html || binding.as_ref().is_some_and(|host| host.read_only));
+    bridge.set_read_only(native || html || binding.as_ref().is_some_and(|host| host.read_only));
     bridge.set_toolbar_expanded(false);
     bridge.set_revise_open(false);
     bridge.set_network_access_info(network_access_info.into());
@@ -781,13 +839,13 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
                 a.get("message_id").and_then(Value::as_str) == Some(message_id)
                     && (is_pdf_artifact(a)
                         || a.as_object().is_some_and(clarp_core::text::artifact_is_viewable_report)
-                        || matches!(a.get("type").and_then(Value::as_str), Some("plan" | "code_change" | "data" | "release" | "html_form")))
+                        || matches!(a.get("type").and_then(Value::as_str), Some("native_ui" | "plan" | "code_change" | "data" | "release" | "html_form")))
             })
             .and_then(|art| art.get("artifact_id").and_then(Value::as_str))
             .map(str::to_owned)
     };
     if let Some(id) = attached {
-        open_artifact_item(app, window, &id);
+        open_item(app, window, &id, &session, None);
         return;
     }
     let Some(raw) = crate::select_text::message_text(app, pane_id, message_id) else {
@@ -826,6 +884,13 @@ fn reset_closed_panel(window: &AppWindow) {
     super::reader::reset(&bridge);
     if bridge.get_open() {
         bridge.set_open(false);
+    }
+    if bridge.get_mode() == "native_ui" {
+        if let Some(app) = crate::app() {
+            app.engine.borrow_mut().close_native_canvas();
+        }
+        crate::native_ui::clear(window);
+        bridge.set_mode("list".into());
     }
     if bridge.get_fullscreen() {
         bridge.set_fullscreen(false);
@@ -883,6 +948,9 @@ fn reset_closed_panel(window: &AppWindow) {
     CURRENT_IS_HTML.with(|h| h.set(false));
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     PINNED_SOURCES.with(|s| *s.borrow_mut() = None);
+    LIST_PAIRING.with_borrow_mut(Option::take);
+    LIST_IDS.with_borrow_mut(Vec::clear);
+    LIST_SESSION.with_borrow_mut(String::clear);
     LIST_FINGERPRINT.with(|fp| fp.borrow_mut().clear());
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_focused(false);
@@ -926,8 +994,4 @@ pub fn on_overlay_closed(window: &AppWindow, closed: &str) {
         }
     }
 }
-
-// =============================================================================
-// Living Canvas: Inline Editing, Revision History, Unified Diff, Steering, Export
-// =============================================================================
 

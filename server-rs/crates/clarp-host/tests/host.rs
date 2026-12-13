@@ -181,6 +181,8 @@ mod modules_manifest;
 mod move_janitors;
 #[path = "host/muse_chat_lane.rs"]
 mod muse_chat_lane;
+#[path = "host/native_artifacts.rs"]
+mod native_artifacts;
 #[path = "host/native_agent_goal.rs"]
 mod native_agent_goal;
 #[path = "host/native_goal_folder.rs"]

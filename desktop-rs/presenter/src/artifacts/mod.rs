@@ -37,6 +37,7 @@ pub struct ArtifactHintVm {
 /// Pure Rust view-model for one inline Artifact card.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ArtifactCardVm {
+    pub native_metrics: Vec<crate::dashboards::DashMetricTileVm>,
     pub id: String,
     pub label: String,
     pub kind: String,

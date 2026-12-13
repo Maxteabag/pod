@@ -11,10 +11,35 @@ use crate::{Change, Engine, SPEECH_HEARD};
 
 impl Engine {
 
-    pub(crate) fn handle_sse(&mut self, signal: SseSignal) {
+    pub(crate) fn handle_sse(&mut self, mut signal: SseSignal) {
+        // Unlike an ordinary edit, a native discard is authoritative at
+        // the current revision. Remove it even if the user closes the
+        // canvas before a pending detail read returns.
+        if let SseSignal::Event(event) = &signal
+            && matches!(event.get("type").and_then(Value::as_str), Some("artifact_updated" | "artifact-updated"))
+            && event.get("artifact_type").and_then(Value::as_str) == Some("native_ui")
+            && event.get("deleted_at").and_then(Value::as_i64).is_some()
+            && let Some(id) = event.get("artifact_id").and_then(Value::as_str).filter(|s| !s.is_empty())
+        {
+            self.patch_artifact(id, None);
+            return;
+        }
+        if let SseSignal::Event(event) = &mut signal
+            && event.get("type").and_then(Value::as_str) == Some("artifact_updated")
+        {
+            event.insert("type".into(), Value::String("artifact-updated".into()));
+        }
         if let SseSignal::Event(event) = &signal {
             let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
             if !self.features.is_sse_event_allowed(kind) {
+                // The core library's open canvas follows its own Host even
+                // when the optional Updates feed is off.
+                let id = event.get("artifact_id").and_then(Value::as_str).unwrap_or("");
+                if kind == "artifact-updated" {
+                    self.native_updated(id);
+                } else if kind == "artifact-deleted" && self.native_canvas.as_ref().is_some_and(|c| c.id == id) {
+                    self.patch_artifact(id, None);
+                }
                 return;
             }
         }

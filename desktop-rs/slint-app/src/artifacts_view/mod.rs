@@ -1,6 +1,7 @@
 //! Artifact cards in the chat: thin Slint bridge bindings over
 //! [`clarp_presenter::artifacts`].
 
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use clarp_core::tr;
@@ -13,6 +14,7 @@ use slint::{ComponentHandle, Model};
 pub(crate) use clarp_presenter::artifacts::{badge, card_label, host_path, is_report};
 pub use clarp_presenter::artifacts::{clock_now, countdown};
 
+use crate::form_server::FormContext;
 use crate::{App, AppWindow, ArtifactBridge, ArtifactItem, ArtifactOption, CardHint};
 
 // i18n-screen: artifacts
@@ -35,7 +37,7 @@ pub use browser::{
     cancel_pending_open, html_report, open, open_in_browser, open_in_browser_here, rich_html, serve_html_url,
     settle_hydration,
 };
-pub(crate) use browser::unavailable;
+pub(crate) use browser::{cancel_hidden_open, open_report_in_browser, open_row, unavailable};
 pub use downloads::settle_downloads;
 pub(crate) use downloads::{open_artifact_externally, settle_files};
 pub use navigation::{
@@ -72,6 +74,17 @@ pub fn artifact_item(artifact: &Value) -> ArtifactItem {
     let first_row: Vec<slint::SharedString> =
         vm.first_row.into_iter().map(slint::SharedString::from).collect();
     let mut item = ArtifactItem {
+        native_metrics: if vm.native_metrics.is_empty() {
+            slint::ModelRc::default()
+        } else {
+            let metrics: Vec<_> = vm.native_metrics.into_iter().map(|m| crate::DashMetricTile {
+                label: m.label.into(),
+                value: m.value.into(),
+                delta: m.delta.into(),
+                tone: m.tone.into(),
+            }).collect();
+            slint::ModelRc::new(slint::VecModel::from(metrics))
+        },
         id: vm.id.into(),
         label: vm.label.into(),
         kind: vm.kind.into(),
@@ -262,7 +275,10 @@ pub fn card_with_overrides(
 ) -> ArtifactItem {
     let mut item = artifact_item(artifact);
     item.selected = !state.cursor.is_empty() && item.id == state.cursor;
-    item.status_text = engine.artifact_status(&item.id).into();
+    item.status_text = match artifact["session"].as_str().filter(|s| !s.is_empty()) {
+        Some(session) => engine.library_artifact_status(session, &item.id),
+        None => engine.artifact_status(&item.id),
+    }.into();
     item.status_tone = engine.artifact_status_tone(&item.id).name().into();
     if matches!(item.kind.as_str(), "audio" | "video") && !item.action.is_empty() {
         item.player_key = engine.media_card_key(artifact).unwrap_or_default().into();
@@ -373,6 +389,7 @@ pub fn update_cards(model: &slint::VecModel<ArtifactItem>, cards: Vec<ArtifactIt
         if let Some(old) = model.row_data(index) {
             crate::model_sync::reuse_nested_model_rc(&old.hints, &mut card.hints);
             crate::model_sync::reuse_nested_model_rc(&old.options, &mut card.options);
+            crate::model_sync::reuse_nested_model_rc(&old.native_metrics, &mut card.native_metrics);
             crate::model_sync::reuse_nested_model_rc(&old.head, &mut card.head);
             crate::model_sync::reuse_nested_model_rc(&old.first_row, &mut card.first_row);
             if old != card {
@@ -409,6 +426,36 @@ pub fn card_item(app: &App, id: &str) -> Option<ArtifactItem> {
         .iter()
         .flat_map(|row| row.artifacts.iter().collect::<Vec<_>>())
         .find(|a| a.id == id)
+}
+
+/// Pointer callbacks on ordinary cards carry only the ID. In a split
+/// workspace a click can come from a pane other than the focused one.
+fn open_split_card(app: &App, window: &AppWindow, id: &str, browser_only: bool) -> bool {
+    if app.pane_state.borrow().len() < 2 || !app.engine.borrow().all_hosts() {
+        return false;
+    }
+    let (first, ambiguous) = {
+        let panes = app.pane_state.borrow();
+        let mut cards = panes.iter().filter(|pane| pane.is_shown()).filter_map(|pane| {
+            let card = pane.card_models().find_map(|model| model.iter().find(|card| card.id == id))?;
+            Some((pane.session.clone(), card.kind))
+        });
+        let first = cards.next();
+        let ambiguous = cards.any(|card| Some(&card) != first.as_ref());
+        (first, ambiguous)
+    };
+    let Some((session, kind)) = first else { return false };
+    let target = Some((session.as_str(), kind.as_str()));
+    cancel_pending_open(app);
+    if ambiguous {
+        unavailable(app);
+    } else if browser_only {
+        *app.artifact_cursor.borrow_mut() = id.to_owned();
+        browser::open_browser_for(app, id, target);
+    } else {
+        browser::open_card(app, window, id, target);
+    }
+    true
 }
 
 pub fn send(app: &App, id: &str) {
@@ -488,30 +535,149 @@ fn pump() {
     }
 }
 
-fn artifact(app: &App, id: &str) -> Option<Value> {
-    let found = app.engine.borrow().artifact_by_id(id);
-    if found.is_none() {
-        eprintln!("clarp-slint: no artifact {id}");
+/// Read the issuing engine's current row. An ID collision needs an explicit
+/// publishing session, including for a publication outside Updates.
+pub(crate) fn scoped_row<'a>(engine: &'a Engine, id: &str, session: &str) -> Option<Cow<'a, Value>> {
+    if id.is_empty() {
+        return None;
     }
-    found
+    if session.is_empty() {
+        // A bare ID can identify a sessionless peer file only while unique.
+        return engine.artifact_row(id).filter(|row| {
+            row["session"].as_str().unwrap_or_default().is_empty() && row["deleted_at"].is_null()
+        });
+    }
+    let (row, state, _) = engine.selected_report_row(session, id)?;
+    if state == clarp_engine::Hydration::Gone || !row["deleted_at"].is_null() {
+        return None;
+    }
+    let local = clarp_core::all_hosts::split(session).map_or(session, |(_, local)| local);
+    if row["session"].as_str().is_some_and(|s| !s.is_empty() && s != local) {
+        return None;
+    }
+    if row["session"] == session {
+        return Some(Cow::Borrowed(row));
+    }
+    // A peer's qualified projection can lag a detail response until the
+    // next merge. Borrow a matching projection, including large HTML bytes.
+    if let Some(merged) = engine.library_artifact(id, session)
+        && same_payload(row, merged)
+    {
+        return Some(Cow::Borrowed(merged));
+    }
+    let mut qualified = row.clone();
+    qualified["session"] = session.into();
+    Some(Cow::Owned(qualified))
+}
+
+fn same_payload(local: &Value, merged: &Value) -> bool {
+    let (Some(a), Some(b)) = (local.as_object(), merged.as_object()) else { return false };
+    let routing = |key: &str| matches!(key, "session" | "host");
+    a.iter().all(|(k, v)| routing(k) || b.get(k) == Some(v))
+        && b.keys().all(|k| routing(k) || a.contains_key(k))
+}
+
+/// Before handing a scoped selection to a bare-ID API, check exactly what
+/// that API will resolve. Directory access is checked against the owner
+/// both before resolving the path and at the file-manager handoff.
+pub(crate) fn can_use_id(engine: &Engine, id: &str, row: &Value) -> bool {
+    let Some(current) = engine.artifact_row(id) else { return false };
+    if !std::ptr::eq(current.as_ref(), row)
+        && (current["session"] != row["session"] || !same_payload(&current, row))
+    {
+        return false;
+    }
+    row_owner(engine, id, row).is_some()
+}
+
+/// The active chat can change as the artifact pane takes focus. Resolve a
+/// mounted report against its target, never against whichever pane has focus.
+pub(crate) fn panel_row<'a>(engine: &'a Engine, id: &str) -> Option<Cow<'a, Value>> {
+    match crate::updates_view::current_report_session(id) {
+        Some(session) => scoped_row(engine, id, &session),
+        None => engine.artifact_row(id),
+    }
+}
+
+/// A unique ID also covers sessionless files. For a colliding report require
+/// the paired Host and the qualified chat to agree before enabling actions.
+pub(crate) fn row_owner<'a>(engine: &'a Engine, id: &str, row: &Value) -> Option<&'a Engine> {
+    if row["artifact_id"] != id || !row["deleted_at"].is_null() {
+        return None;
+    }
+    let session = row["session"].as_str().unwrap_or_default();
+    let owner = engine.form_owner(id).or_else(|| engine.media_owner(session))?;
+    if owner.connection_state() == "unauthorized"
+        || (!session.is_empty() && engine.media_pairing_for(session) != owner.media_pairing_for(""))
+    {
+        return None;
+    }
+    Some(owner)
+}
+
+/// A read-only page needs no journal or submit route. With a colliding ID
+/// it can still have an isolated loopback URL. Never install a form bridge
+/// unless the engine's submit and journal APIs agree about the owner.
+pub(crate) fn page_context(engine: &Engine, id: &str, row: &Value) -> Option<FormContext> {
+    let owner = row_owner(engine, id, row)?;
+    if let Some(context) = FormContext::for_artifact(engine, id, row) {
+        if context.interactive && !can_use_id(engine, id, row) {
+            return None;
+        }
+        return Some(context);
+    }
+    let mut context = FormContext::from_row(row, owner.form_event_origin(), false);
+    context.pairing = owner.media_pairing_for("");
+    (!context.interactive).then_some(context)
+}
+
+fn artifact(app: &App, id: &str) -> Option<Value> {
+    let row = if crate::updates_view::current_report() == id {
+        crate::updates_view::current_report_row(app, id)?
+    } else {
+        app.engine.borrow().artifact_by_id(id)?
+    };
+    if !can_use_id(&app.engine.borrow(), id, &row) {
+        unavailable(app);
+        return None;
+    }
+    Some(row)
 }
 
 pub fn plan_steps_markdown(app: &App, artifact_id: &str) -> String {
-    let Some(artifact) = artifact(app, artifact_id) else {
+    let session = app.active_session();
+    let engine = app.engine.borrow();
+    let Some(artifact) = engine.artifact_row(artifact_id)
+        .or_else(|| scoped_row(&engine, artifact_id, &session)) else {
         return String::new();
     };
     presenter::plan_steps_markdown(&artifact)
 }
 
+/// Compose the reader from a single selected row. The fallback report
+/// sanitizes links with this row's Host, even when another Host owns its ID too.
+pub(crate) fn report_detail(
+    row: &Value, id: &str, hydration: clarp_engine::Hydration, origin: &str,
+) -> Option<clarp_core::json::Object> {
+    if row["artifact_id"] != id || hydration == clarp_engine::Hydration::Gone {
+        return None;
+    }
+    let report = || clarp_core::text::report_for_artifact(std::slice::from_ref(row), id, origin);
+    if !presenter::has_artifact_detail(row) {
+        return report();
+    }
+    // Only research renders the raw report as part of a detail projection.
+    let body = (row["type"] == "research").then(report).flatten();
+    presenter::project_artifact_detail(row, id, hydration, body, opens_in_browser)
+}
+
+#[cfg(feature = "e2e")]
 pub fn detail(app: &App, id: &str) -> Option<clarp_core::json::Object> {
     let engine = app.engine.borrow();
-    let artifact = engine.artifact_row(id)?;
-    if !presenter::has_artifact_detail(&artifact) { return None; }
-    let hydration = engine.artifact_hydration(id);
-    // Only research renders its report as part of the detail projection.
-    let report = (artifact.get("type").and_then(Value::as_str) == Some("research"))
-        .then(|| engine.report_for_artifact(id)).flatten();
-    presenter::project_artifact_detail(&artifact, id, hydration, report, opens_in_browser)
+    let artifact = panel_row(&engine, id)?;
+    let session = artifact["session"].as_str().unwrap_or_default();
+    let (row, hydration, origin) = engine.selected_report_row(session, id)?;
+    report_detail(row, id, hydration, origin)
 }
 
 pub fn bind(window: &AppWindow) {
@@ -526,7 +692,14 @@ pub fn bind(window: &AppWindow) {
     bridge.on_link_clicked(|url| crate::open_link(&url));
     bridge.on_hint(|id, action| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            hint_clicked(&app, &window, &id, &action);
+            if matches!(action.as_str(), "open" | "browser")
+                && open_split_card(&app, &window, &id, action == "browser")
+            {
+                app.refresh(&[Change::Updates]);
+                crate::commands::show_hints(&app, &window);
+            } else {
+                hint_clicked(&app, &window, &id, &action);
+            }
         }
     });
     bridge.on_image_visible(pictures::image_visible);
@@ -578,7 +751,9 @@ pub fn bind(window: &AppWindow) {
         }
     });
     bridge.on_open(|id| {
-        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window())
+            && !open_split_card(&app, &window, &id, false)
+        {
             open(&app, &window, &id);
         }
     });

@@ -20,13 +20,6 @@ impl Engine {
         (epoch.parse::<u64>().ok() == Some(self.updates.host_epoch)).then_some(tag)
     }
 
-    // Deletion can retire an item and a later event request that same id
-    // again within one connection. Only the current request may finish it.
-    fn current_item<'a>(&self, rest: &'a str) -> Option<&'a str> {
-        let (request, id) = rest.split_once(':')?;
-        (*self.updates.items_pending.get(id)? == request.parse::<u64>().ok()?).then_some(id)
-    }
-
     pub(crate) fn updates_json(&mut self, tag: &str, object: &Object) -> bool {
         let Some(tag) = self.current_artifact_tag(tag) else { return true };
         if let Some(n) = tag.strip_prefix("media-check:") {
@@ -52,14 +45,18 @@ impl Engine {
             if stale {
                 self.request_list(feed, false);
             }
-        } else if let Some(rest) = tag.strip_prefix("artifact-item:") {
-            let Some(artifact_id) = self.current_item(rest) else { return true };
-            self.question_card_read(artifact_id, object);
+        } else if tag.starts_with("artifact-item:") {
+            let Some((artifact_id, again)) = self.updates.take_item(tag) else { return true };
             let mut item = object.get("artifact").cloned().unwrap_or(Value::Null);
             if !self.updates.plain_artifacts {
                 update_feeds::flatten(&mut item);
             }
-            if item.is_object() {
+            if item["artifact_id"] == artifact_id {
+                if !item["deleted_at"].is_null() {
+                    self.remove_deleted_artifact(artifact_id);
+                    return true;
+                }
+                self.question_card_read(artifact_id, object);
                 let item = self.summarize_item(item);
                 self.patch_artifact(artifact_id, Some(item));
             } else {
@@ -67,7 +64,9 @@ impl Engine {
                 eprintln!("Updates: artifact {artifact_id} came without an artifact; reloading the list");
                 self.request_list(Feed::Artifacts, false);
             }
-            self.finish_item(artifact_id);
+            if again {
+                self.fetch_local_artifact(artifact_id);
+            }
         } else if let Some(job_id) = tag.strip_prefix("job-detail:") {
             self.updates.put_job_detail(job_id.to_owned(), Ok(object.clone()));
             self.changes.push(Change::Processes);
@@ -87,11 +86,9 @@ impl Engine {
             self.updates.remove_artifact_status(artifact);
             self.changes.push(Change::Updates);
             self.load_updates();
-        } else if let Some(artifact_id) = tag.strip_prefix("artifact-discard:") {
-            self.updates.pending_actions.remove(&format!("artifact-discard:{artifact_id}"));
-            self.updates.remove_artifact_status(artifact_id);
+        } else if tag.starts_with("artifact-discard:") {
+            let Some(artifact_id) = self.updates.take_discard(tag) else { return true };
             self.remove_deleted_artifact(artifact_id);
-            self.changes.push(Change::Updates);
             self.load_updates();
         } else if let Some(rest) = tag.strip_prefix("form-submit:") {
             let mut parts = rest.splitn(3, '|');
@@ -191,22 +188,24 @@ impl Engine {
             }
             self.updates.error = detail.to_owned();
             self.finish_list(feed);
-        } else if let Some(rest) = tag.strip_prefix("artifact-item:") {
-            let Some(artifact_id) = self.current_item(rest) else { return true };
-            let artifact_id = artifact_id.to_owned();
+        } else if tag.starts_with("artifact-item:") {
+            let Some((artifact_id, mut again)) = self.updates.take_item(tag) else { return true };
             if status == 404 {
-                self.remove_deleted_artifact(&artifact_id);
+                self.remove_deleted_artifact(artifact_id);
+                return true;
             } else if unsupported && !self.updates.plain_artifacts {
                 eprintln!("Updates: the Host refused representation={} for an artifact; asking in full", update_feeds::FLAT_REPRESENTATION);
                 self.updates.plain_artifacts = true;
-                self.updates.items_owed.insert(artifact_id.clone());
+                again = true;
             } else {
                 // The list catches up instead, within its interval.
-                self.observe_media_item(&artifact_id, None);
+                self.observe_media_item(artifact_id, None);
                 eprintln!("Updates: artifact {artifact_id} not read ({detail}); reloading the list");
                 self.request_list(Feed::Artifacts, false);
             }
-            self.finish_item(&artifact_id);
+            if again {
+                self.fetch_local_artifact(artifact_id);
+            }
         } else if let Some(job_id) = tag.strip_prefix("job-detail:") {
             self.updates.put_job_detail(job_id.to_owned(), Err(detail.to_owned()));
             self.changes.push(Change::Processes);
@@ -225,12 +224,17 @@ impl Engine {
             // i18n: card status: the answer or decision was not sent; {} is the reason
             self.updates.put_artifact_status(artifact.to_owned(), (tr!("Not sent: {}", detail), StatusTone::Danger));
             self.changes.push(Change::Updates);
-        } else if let Some(artifact_id) = tag.strip_prefix("artifact-discard:") {
-            self.updates.pending_actions.remove(&format!("artifact-discard:{artifact_id}"));
+        } else if tag.starts_with("artifact-discard:") {
+            let Some(artifact_id) = self.updates.take_discard(tag) else { return true };
             // i18n: card status: the artifact could not be deleted; {} is the reason
             self.updates.put_artifact_status(artifact_id.to_owned(), (tr!("Not deleted: {}", detail), StatusTone::Danger));
             self.updates.error = detail.to_owned();
             self.changes.push(Change::Updates);
+            if status == 409 {
+                // Refresh the timestamp before the next confirmation.
+                // The original confirmation never retries the write.
+                self.fetch_local_artifact(artifact_id);
+            }
         } else if let Some(rest) = tag.strip_prefix("form-submit:") {
             let artifact = rest.split('|').next().unwrap_or_default();
             // i18n: card status: the form's answers were not sent; {} is the reason
@@ -251,6 +255,7 @@ impl Engine {
         match signal {
             SseSignal::Connected(true) => {
                 // It may be a newer Host: ask for flat artifacts again.
+                self.native_updated("");
                 self.updates.plain_artifacts = false;
                 self.after(FIRST_UPDATES_DELAY, Message::UpdatesDue);
             }
@@ -270,19 +275,27 @@ impl Engine {
                         self.request_list(Feed::Attention, false);
                     }
                 }
-                // The Host names the artifact: read it alone. Before the
-                // first list there is nothing to patch; that list has it.
+                // A canvas refresh also supplies the row for this Host.
+                // Otherwise read just the named item whenever it is in use.
                 "artifact-created" | "artifact-updated" => {
                     let id = event.get("artifact_id").and_then(Value::as_str).unwrap_or("");
+                    if self.native_updated(id) {
+                        return;
+                    }
+                    if event.get("artifact_type").and_then(Value::as_str) == Some("native_ui")
+                        && self.holds_publication_artifact(id)
+                    {
+                        self.fetch_local_artifact(id);
+                        return;
+                    }
                     if !self.needs_artifacts_and_attention_feed() && !self.watches_media(id) {
                         return;
                     }
                     match id {
                         "" => self.request_list(Feed::Artifacts, false),
-                        // Before the first list only an open question or
-                        // mounted publication needs a directed refresh.
+                        // A native detail can populate Updates before its first list.
                         id if self.updates.feeds[Feed::Artifacts as usize].generation == 0 => {
-                            if self.question_popup_on(id) || self.watches_media(id) {
+                            if self.question_popup_on(id) || self.watches_media(id) || self.has_native_row(id) {
                                 self.fetch_local_artifact(id);
                             }
                         }
@@ -291,9 +304,6 @@ impl Engine {
                 }
                 "artifact-deleted" => {
                     let id = event.get("artifact_id").and_then(Value::as_str).unwrap_or("");
-                    if !self.needs_artifacts_and_attention_feed() && !self.watches_media(id) {
-                        return;
-                    }
                     match id {
                         "" => self.request_list(Feed::Artifacts, false),
                         id => self.remove_deleted_artifact(id),
@@ -409,6 +419,7 @@ impl Engine {
         match owed {
             Owed::Nothing => {}
             Owed::Event => self.request_list(feed, false),
+            Owed::User if feed == Feed::Artifacts => self.request_library(),
             Owed::User => self.request_list(feed, true),
         }
     }
@@ -437,6 +448,9 @@ impl Engine {
             }
             stale |= update_feeds::patch_artifact(&mut list, &id, item, cap).needs_reload();
         }
+        for item in &mut list {
+            self.reconcile_native_item(item);
+        }
         if self.updates.artifacts != list {
             self.updates.artifacts = list;
             self.updates.data_version += 1;
@@ -449,16 +463,31 @@ impl Engine {
     /// A named deletion is authoritative across both lists on this Host.
     /// Patching also records a removal over any older Updates list in flight.
     pub(crate) fn remove_deleted_artifact(&mut self, id: &str) {
-        self.updates.items_pending.remove(id);
-        self.updates.items_owed.remove(id);
-        self.retire_deleted_body(id);
-        self.remove_publication_artifact(id);
         self.patch_artifact(id, None);
-        self.changes.push(Change::Updates);
     }
 
     /// One artifact as the Host has it now (`None`: gone) into the list.
-    fn patch_artifact(&mut self, artifact_id: &str, item: Option<Value>) {
+    pub(crate) fn patch_artifact(&mut self, artifact_id: &str, item: Option<Value>) {
+        let mut item = item.filter(|row| row["deleted_at"].is_null());
+        if let Some(item) = &mut item {
+            if self.updates.discards.get(artifact_id).is_some_and(|d| d.tag.is_none()) {
+                self.updates.discards.remove(artifact_id);
+            }
+            self.reconcile_native_item(item);
+        } else {
+            // SSE, canvas reads, item reads, hydration and discard receipts
+            // all retire the same state, even for a publication-only row.
+            self.updates.items_pending.remove(artifact_id);
+            self.updates.items_owed.remove(artifact_id);
+            self.retire_deleted_body(artifact_id);
+            self.updates.discards.remove(artifact_id);
+            self.updates.remove_artifact_status(artifact_id);
+            self.remove_publication_artifact(artifact_id);
+            if self.native_canvas.as_ref().is_some_and(|c| c.id == artifact_id) {
+                self.native_canvas = None;
+            }
+            self.changes.push(Change::Updates);
+        }
         self.observe_media_item(artifact_id, item.as_ref());
         if self.updates.feeds[Feed::Artifacts as usize].pending {
             self.updates.item_overrides.insert(artifact_id.to_owned(), item.clone());
@@ -474,13 +503,6 @@ impl Engine {
         // up; only a reload says which.
         if patch.needs_reload() {
             self.request_list(Feed::Artifacts, false);
-        }
-    }
-
-    fn finish_item(&mut self, artifact_id: &str) {
-        self.updates.items_pending.remove(artifact_id);
-        if self.updates.items_owed.remove(artifact_id) {
-            self.fetch_local_artifact(artifact_id);
         }
     }
 

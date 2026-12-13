@@ -885,8 +885,8 @@ pub(super) fn artifact_summary_check(out: String) {
             check(reads_since() == (0, 0), &format!("nothing is read before it is opened: {:?}", reads_since()));
             // Updates' Open, twice quickly.
             let updates = window.global::<crate::UpdatesBridge>();
-            updates.invoke_open_report("big-report".into());
-            updates.invoke_open_report("big-report".into());
+            updates.invoke_open_report("big-report".into(), "art-summary".into());
+            updates.invoke_open_report("big-report".into(), "art-summary".into());
             true
         })),
         ("report shows", Box::new(|_, window, elapsed| {

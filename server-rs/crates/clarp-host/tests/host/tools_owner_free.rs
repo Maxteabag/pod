@@ -38,6 +38,133 @@ fn as_tools(
 }
 
 #[test]
+fn native_ui_tools_edit_the_makers_instance_and_reuse_the_type_in_another_turn() {
+    let place = Place::new("native-tools");
+    let admin = "native-tools-owner";
+    let host = place.start_with_token(admin);
+    let tools = clarp_host::tool_token(admin);
+    let author = host.new_agent("Author");
+    let reader = host.new_agent("Reader");
+    for (agent, id) in [(&author, "author-1"), (&reader, "reader-1")] {
+        host.send(agent, "hello", id);
+        wait_for("a signed scripted turn", || host.state(agent) == "done");
+    }
+    let maker = first_turn_token(&place, &agent_id(&host, &author));
+    let other = first_turn_token(&place, &agent_id(&host, &reader));
+    let invoke = |identity: Option<&str>, args: &[&str]| {
+        let mut argv = vec!["pod-agent-artifacts"];
+        argv.extend_from_slice(args);
+        argv.push("--json");
+        as_tools(&host, &place.root, &tools, identity, &argv)
+    };
+    let run = |turn: &str, args: &[&str]| {
+        let (code, answer, error) = invoke(Some(turn), args);
+        assert_eq!(code, 0, "{answer} {error}");
+        serde_json::from_str::<Value>(&answer).unwrap()
+    };
+    let layout = r#"{"blocks":[{"type":"card","body":"{{reading}}"}],"data":{"reading":"First"}}"#;
+    let create = ["create-ui", &author, "Reading", layout];
+    assert_ne!(invoke(Some(&other), &create).0, 0);
+    assert_ne!(invoke(None, &create).0, 0);
+    let made = run(&maker, &create);
+    let id = made["artifact"]["artifact_id"].as_str().unwrap();
+    let patch = [
+        "update-ui",
+        id,
+        r#"{"reading":"Second"}"#,
+        "--expected-revision",
+        "1",
+    ];
+    assert_ne!(invoke(Some(&other), &patch).0, 0);
+    assert_eq!(run(&maker, &patch)["artifact"]["payload"]["revision"], 2);
+    let promote = [
+        "promote-type",
+        id,
+        "signed-example",
+        "--expected-revision",
+        "2",
+    ];
+    assert_ne!(invoke(Some(&other), &promote).0, 0);
+    let saved = run(&maker, &promote);
+    let share = ["share-type", "signed-example", "--validate-only"];
+    assert_ne!(invoke(None, &share).0, 0);
+    assert_eq!(
+        run(&maker, &share)["portable_digest"],
+        saved["portable_digest"]
+    );
+    let second = run(
+        &other,
+        &[
+            "create-ui",
+            &reader,
+            "Another",
+            "--type",
+            "signed-example",
+            "--data",
+            r#"{"reading":"Third"}"#,
+        ],
+    );
+    assert_ne!(second["artifact"]["artifact_id"], id);
+    assert_eq!(
+        second["artifact"]["payload"]["spec"]["blocks"][0]["body"],
+        "Third"
+    );
+    assert_eq!(
+        host.get(&format!("/artifacts/{id}"))["artifact"]["payload"]["data"]["reading"],
+        "Second"
+    );
+}
+
+#[test]
+fn native_ui_registry_changes_require_a_publishing_identity_on_both_routes() {
+    let place = Place::new("native-registry-turn");
+    let owner = "registry-owner";
+    let host = place.start_with_token(owner);
+    let tools = clarp_host::tool_token(owner);
+    let session = host.new_agent("Publisher");
+    host.send(&session, "hello", "publisher-1");
+    wait_for("the publisher's first scripted turn", || {
+        host.state(&session) == "done"
+    });
+    let turn = first_turn_token(&place, &agent_id(&host, &session));
+    let write = |method, path, body: &Value| {
+        fetch(
+            &host,
+            &tools,
+            method,
+            path,
+            &[
+                ("X-Clarp-Turn", &turn),
+                ("Content-Type", "application/json"),
+            ],
+            body.to_string().as_bytes(),
+        )
+        .status
+    };
+    let spec = json!({"type_id":"desktop-lab","name":"Desktop lab","desktop_only":true,
+        "desktop":{"blocks":[{"type":"card","body":"Latest"}]}, "command":"printf '{}'"});
+    let collection = "/artifact-types";
+    let path = "/artifact-types/desktop-lab";
+    for (method, target) in [("POST", collection), ("PUT", collection), ("PUT", path)] {
+        assert_eq!(host.ask_as(&tools, method, target, Some(&spec)).0, 403);
+    }
+    assert_eq!(write("POST", collection, &spec), 201);
+    assert_eq!(write("PUT", path, &spec), 200);
+    assert_eq!(write("PUT", collection, &spec), 200);
+    let row = host.get(path);
+    assert_eq!(row["spec"]["desktop_only"], true);
+    assert_eq!(row["spec"]["spec"]["blocks"][0]["body"], "Latest");
+    assert_eq!(row["has_command"], true);
+    assert!(row["spec"].get("command").is_none());
+    for target in [path, "/artifact-types?type_id=desktop-lab"] {
+        assert_eq!(host.ask_as(&tools, "DELETE", target, None).0, 403);
+    }
+    assert_eq!(host.get(path)["spec"], row["spec"]);
+    assert_eq!(write("DELETE", path, &json!({})), 200);
+    assert_eq!(host.ask("GET", path, None).0, 404);
+}
+
+#[test]
 fn an_agents_tools_read_the_fleet_through_bound_privacy() {
     let place = Place::new("tools-read-fleet");
     let codex = place.root.join("codex");

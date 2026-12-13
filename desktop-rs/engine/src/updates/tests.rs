@@ -49,8 +49,8 @@ fn artifact_reconnect_releases_pending_writes_and_only_refreshes_the_list() {
     let info = json!({"server_id":"primary"});
     let info = info.as_object().unwrap();
     engine.artifact_summary_server_info(info);
-    let old = engine.updates.artifact_tag("artifact-discard:report:7");
     engine.discard_artifact("report:7", 3);
+    let old = engine.updates.discards["report:7"].tag.clone().unwrap();
     assert!(engine.update_action_pending("artifact-discard", "report:7"));
     engine.post_html_form("survey", json!(1), json!({"answer":1}));
     engine.updates.pending_actions.insert("decision:vote".into());
@@ -65,7 +65,7 @@ fn artifact_reconnect_releases_pending_writes_and_only_refreshes_the_list() {
     assert_eq!(engine.updates.artifact_status_order.len(), 1);
     assert!(engine.update_action_pending("decision", "vote"));
     engine.discard_artifact("report:7", 3);
-    assert!(!engine.updates.pending_actions.contains("artifact-discard:report:7"));
+    assert!(engine.updates.discards["report:7"].tag.is_none());
     engine.artifact_summary_server_info(info);
     assert!(engine.updates.feed(Feed::Artifacts).pending);
     assert!(!engine.update_action_pending("artifact-discard", "report:7"));
@@ -73,7 +73,7 @@ fn artifact_reconnect_releases_pending_writes_and_only_refreshes_the_list() {
     // Only another explicit confirmation can issue the write. Neither
     // success nor failure queued on the old connection can settle it.
     engine.discard_artifact("report:7", 4);
-    let new = engine.updates.artifact_tag("artifact-discard:report:7");
+    let new = engine.updates.discards["report:7"].tag.clone().unwrap();
     assert_ne!(new, old);
     assert!(engine.updates_failure(&old, "stale", 409));
     assert!(engine.updates_json(&old, &Object::new()));
@@ -89,13 +89,14 @@ fn artifact_reconnect_releases_pending_writes_and_only_refreshes_the_list() {
 #[test]
 fn an_evicted_discard_progress_message_cannot_leave_a_stuck_action() {
     let mut updates = Updates::default();
-    updates.pending_actions.insert("artifact-discard:old".into());
+    updates.discards.insert("old".into(), Discard { scope: "owner".into(), tag: Some("sent".into()) });
     updates.pending_artifact_status("old", "deleting".into());
     for i in 0..MAX_STATUS_ENTRIES {
         updates.put_artifact_status(i.to_string(), ("done".into(), StatusTone::Success));
     }
     assert!(!updates.artifact_status.contains_key("old"));
     assert!(updates.retire_reads());
+    assert!(updates.discards["old"].tag.is_none());
     assert!(updates.pending_actions.is_empty());
     assert_eq!(updates.artifact_status_order.len(), MAX_STATUS_ENTRIES);
     assert_eq!(updates.feed(Feed::Artifacts).owed, Owed::User);
