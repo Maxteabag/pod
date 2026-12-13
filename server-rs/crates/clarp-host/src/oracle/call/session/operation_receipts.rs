@@ -10,7 +10,7 @@ use clarp_protocol::requests::CreateAgentRequest;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::{WebSocketStream, accept_async};
 
-async fn voice(app: &mut App) -> (Upstream, WebSocketStream<TcpStream>) {
+pub(super) async fn voice(app: &mut App) -> (Upstream, WebSocketStream<TcpStream>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("ws://{}", listener.local_addr().unwrap());
     std::sync::Arc::make_mut(&mut app.config).live_endpoint = endpoint;

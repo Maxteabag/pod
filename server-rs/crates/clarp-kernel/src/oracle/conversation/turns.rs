@@ -60,6 +60,9 @@ impl Conversation {
     /// something that waits for the user: then the Host reads what waits, and hands it to
     /// the second half ([`Self::ticked`]).
     pub fn tick(&mut self, wire: &mut dyn Wire, now: Now) -> bool {
+        if self.closing || self.closed {
+            return false;
+        }
         if self.speaking && now.ms - self.last_output > QUIET_AFTER_MS {
             self.speaking = false;
             self.drain_audio(wire);

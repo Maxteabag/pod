@@ -229,7 +229,7 @@ impl Conversation {
     /// A Gemini function needs unconsumed speech when it arrives. More
     /// fragments can follow, but a new turn cannot revive an old function.
     pub fn route_current(&self, id: &str) -> bool {
-        if self.held || self.closed {
+        if self.held || self.closing || self.closed {
             return false;
         }
         let Some(seen) = self.pending_revision(id) else {
