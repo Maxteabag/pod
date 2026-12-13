@@ -640,6 +640,74 @@ def covered_refusal(binary, root, owner, relay):
         relay.check_unique()
 
 
+def connector_card(binary, root, owner, relay):
+    """A synthetic connector card is open-only even after an archived restart."""
+    from unread_push_loopback import launch
+    from unread_push_fcm import Fcm
+
+    sample = "fixture-only-argument"
+
+    def open_only(data):
+        require(sample not in json.dumps(data), "the notification included the card context")
+        require(not data.get("options") and not data.get("response_type"), "notification offered a direct answer")
+        require(not data.get("chat_cursor"), "a question advanced the reply cursor")
+        require(not data.get("category") and not data.get("aps", {}).get("category"),
+                "question registered a direct answer category")
+
+    with Fcm(relay) as fcm:
+        with launch(binary, root, owner, relay) as host, contextlib.closing(Stream(host)) as stream:
+            pairings = [host.pair(n) for n in ("Desktop", "Phone", "Android")]
+            desktop, phone, android = [Client(host.port, k) for k in pairings]
+            target = grant(relay, "a" * 64, 1)
+            phone.register("a" * 64, target)
+            token = "android-disposable-approval"
+            fcm.register(android, token)
+            session = host.request("/agents", {"name": "Clover", "backend": "scripted"})["session"]
+            require(presence(desktop, 1, True), "desk did not become active")
+            card = host.request("/decisions", {
+                "session": session, "title": "Connector approval", "question": "Review the synthetic action?",
+                "context": json.dumps({"name": sample}), "yes_label": "Allow once", "no_label": "Deny",
+                "payload": {"oauth_connector": "lab-only", "tool": "fixture"},
+                "response_type": "approval", "priority_reason": "The fixture is waiting", "blocks_progress": True,
+            }, expected=(201,))["artifact"]
+            decision = card["decision"]["decision_id"]
+            event = stream.wait(lambda e: e["type"] == "user-notification" and e.get("decision_id") == decision,
+                                "connector approval on the desk")
+            open_only(event)
+            wait_for_timer(root, relay, decision, escalated=True)
+            host.request("/agent-archive", {"session": session, "archived": True})
+        # Accelerate only this isolated fixture, with both Host processes stopped.
+        check(set_due(root, {decision: 1}), 2, "pending phone reminders")
+        with launch(binary, root, owner, relay) as host:
+            apple = relay.accepted_for(target, "decision_id", decision)
+            data = fcm.wait(token, apple)[2]
+            for frame in (apple, data):
+                open_only(frame)
+                check(frame["decision_id"], decision, "delivery kept the original question")
+                check(frame["agent_id"], card["agent_id"], "delivery kept the owner")
+                check(int(frame["revision"]), card["decision"]["revision"], "delivery kept the revision")
+            emit("connector-reminder", archived=True, recovered=2, direct_buttons=0, context_exposed=False)
+        # Resolve before reading a roster or its artifacts on this new Host.
+        # This synthetic decision has no external action behind it.
+        with launch(binary, root, owner, relay) as host:
+            phone = Client(host.port, pairings[1])
+            request = "/decisions/" + decision
+            reply = phone.request(request + "/resolve", {
+                "choice": "rejected", "expected_revision": apple["revision"], "undo_ms": 5000,
+            })
+            check(reply["changed"], True, "the archived approval was not answered")
+            resolved = reply["artifact"]["decision"]
+            check(resolved["status"], "rejected", "resolution must not wait for Undo")
+            phone.request(request + "/undo", {"expected_revision": resolved["revision"]}, expected=(409,))
+            require(phone.row(session).get("archived_at") is not None, "answer restored the chat")
+            require(not phone.row(session).get("chat_cursor"), "answer changed the chat unread position")
+            check(sum(item["pushType"] == "alert" and item["payload"].get("decision_id") == decision
+                      for _, item in relay.accepted.events), 1, "duplicate Apple question")
+            check(sum(row[2].get("decision_id") == decision and row[2].get("kind") != "read"
+                      for row in fcm.calls.events), 1, "duplicate Android question")
+            emit("connector-resolution", immediate=True, undo_refused=True, restored=False)
+
+
 def cold_card(binary, root, owner, relay):
     """A delivered notification remains actionable without opening the archived agent."""
     from unread_push_loopback import launch

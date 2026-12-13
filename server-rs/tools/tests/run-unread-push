@@ -49,7 +49,7 @@ fi
 # No command-line override may introduce a network endpoint or a real credential.
 while (( $# )); do
     case "$1" in
-        --race) [[ $2 =~ ^(archive|archive-click|claims|epochs|helpers|handoff|portrait|choices|grouping|android-clear|deleted-clear|replaced-read|pairing|actions|covered|exchange|cold-card|card-clear|generations|atomic-read|clear-restart)$ ]]; args+=("$1" "$2"); shift 2 ;;
+        --race) [[ $2 =~ ^(archive|archive-click|claims|epochs|helpers|handoff|portrait|choices|grouping|android-clear|deleted-clear|replaced-read|pairing|actions|covered|exchange|cold-card|connector-card|card-clear|generations|atomic-read|clear-restart)$ ]]; args+=("$1" "$2"); shift 2 ;;
         --seed|--rounds|--soak-until) [[ $2 =~ ^[[:digit:]]+$ ]]; args+=("$1" "$2"); shift 2 ;;
         --baseline|--reminders|--provider-backoff|--fcm|--mixed-push|--queue-restart|--multi-host) args+=("$1"); shift ;;
         *) echo "Unexpected argument" >&2; exit 2 ;;

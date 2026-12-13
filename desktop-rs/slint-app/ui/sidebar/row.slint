@@ -451,7 +451,6 @@ export component Row inherits SelectableRow {
                     clicked => { root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
                 }
                 if root.compact && root.chat.unread: UnreadDot {
-                    accessible-id: "chat-unread-dot:" + root.chat.session;
                     y: (parent.height - self.height) / 2;
                 }
                 // Compact has no preview line: a snoozed row's "z" sits here.
@@ -576,7 +575,6 @@ export component Row inherits SelectableRow {
                     font-size: ChromeText.note;
                 }
                 if root.chat.unread: UnreadDot {
-                    accessible-id: "chat-unread-dot:" + root.chat.session;
                     y: (parent.height - self.height) / 2;
                 }
             }
