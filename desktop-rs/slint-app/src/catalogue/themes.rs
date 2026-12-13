@@ -152,25 +152,24 @@ mod tests {
 
     #[test]
     fn picker_preserves_catalogue_order_and_sample_identity() {
-        let options: Vec<_> = reading_theme::themes()
-            .iter()
-            .map(choice)
+        let options: Vec<_> = choices_for_mode(false)
+            .into_iter()
             .map(|c| (c.value, c.label, c.description, false))
             .collect();
         let rows = crate::switcher::picker("reading-theme", &options, "");
-        assert_eq!(rows.len(), reading_theme::themes().len());
-        for (theme, row) in reading_theme::themes().iter().zip(rows) {
+        assert_eq!(rows.len(), reading_theme::available().count());
+        for (theme, row) in reading_theme::available().zip(rows) {
             let id = row
                 .target
                 .strip_prefix("settingpick:reading-theme:")
                 .unwrap();
-            assert_eq!(id, string(theme, "id"));
+            assert_eq!(id, string(&theme, "id"));
             let preview = sample(id);
             assert!(preview.present && !preview.tagline.is_empty());
             assert!(row.label.contains(preview.family.as_str()));
             assert_eq!(
                 preview.accent,
-                crate::view::color(&string(theme, "accent")).unwrap()
+                crate::view::color(&string(&theme, "accent")).unwrap()
             );
         }
     }
