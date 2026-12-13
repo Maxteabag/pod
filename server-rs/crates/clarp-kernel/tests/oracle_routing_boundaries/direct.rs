@@ -30,6 +30,7 @@ fn delivered(
     let Step::Write(file) = quiet(call, out, route, ms) else {
         panic!("expected a direct handoff");
     };
+    assert!(!call.has_unrouted_gemini_input());
     assert_eq!(file["handoff_binding"]["delegation_id"], route.ident());
     let Step::Do {
         name,
@@ -97,24 +98,29 @@ fn delivered(
     assert_eq!(call.routing(), 0);
 }
 
+fn personal_packets() -> impl FnMut(&mut Conversation, &mut Output, i64, Value) {
+    let mut provider = Gemini::new("model".into(), "voice".into(), 0.);
+    provider.send(&json!({"type":"session.start"}), 0.);
+    move |call: &mut Conversation, out: &mut Output, ms: i64, message| {
+        let effects = provider
+            .personal_message(message, ms as f64 / 1000., true, || format!("event-{ms}"))
+            .unwrap();
+        for effect in effects {
+            let Effect::Event(event) = effect else {
+                panic!("unexpected effect")
+            };
+            call.voice(&event, out, now(ms));
+        }
+        provider.withdraw_cancelled(call, now(ms));
+    }
+}
+
 #[test]
 fn gemini_direct_ack_cannot_split_a_pending_negation() {
     for ack in [None, Some("Okay"), Some("Ja, jeg hører deg.")] {
         let mut call = gemini(Strategy::DirectContact);
         let mut out = Output::default();
-        let mut provider = Gemini::new("model".into(), "voice".into(), 0.);
-        provider.send(&json!({"type":"session.start"}), 0.);
-        let mut packet = |call: &mut Conversation, out: &mut Output, ms: i64, message| {
-            let effects = provider
-                .personal_message(message, ms as f64 / 1000., true, || format!("event-{ms}"))
-                .unwrap();
-            for effect in effects {
-                let Effect::Event(event) = effect else {
-                    panic!("unexpected effect")
-                };
-                call.voice(&event, out, now(ms));
-            }
-        };
+        let mut packet = personal_packets();
         packet(&mut call, &mut out, 0, json!({"setupComplete":{}}));
         microphone(&mut call, &mut out, 1);
         packet(
@@ -262,7 +268,7 @@ fn an_ambiguous_direct_split_asks_once_and_cannot_be_retried_by_a_queued_functio
 
 #[test]
 fn withdrawing_a_direct_request_at_the_ack_does_not_authorize_a_stranded_suffix() {
-    for case in ["fresh", "early", "late", "partial"] {
+    for case in ["fresh", "early", "late", "partial", "later audio"] {
         let mut call = gemini(Strategy::DirectContact);
         let mut out = Output::default();
         words(&mut call, &mut out, 1, "Do not ");
@@ -274,6 +280,9 @@ fn withdrawing_a_direct_request_at_the_ack_does_not_authorize_a_stranded_suffix(
         reply(&mut call, &mut out, 1200, "Okay");
         if case == "early" {
             call.withdraw_gemini_request("x", now(1300));
+        }
+        if case == "later audio" {
+            microphone(&mut call, &mut out, 1400);
         }
         if case != "fresh" {
             words(&mut call, &mut out, 2100, "archive the report");
@@ -294,4 +303,172 @@ fn withdrawing_a_direct_request_at_the_ack_does_not_authorize_a_stranded_suffix(
         let mut next = start(&mut call, &mut out, "next", 3120);
         delivered(&mut call, &mut out, &mut next, 4110, "Only check status.");
     }
+}
+
+fn clarify_delayed_suffix(
+    call: &mut Conversation,
+    out: &mut Output,
+    mut packet: impl FnMut(&mut Conversation, &mut Output, i64, Value),
+) {
+    packet(
+        call,
+        out,
+        2100,
+        json!({
+            "serverContent":{"inputTranscription":{"text":"archive the report"}},
+            "toolCall":{"functionCalls":[{"id":"y","name":"delegate_to_agent",
+                "args":{"request":"archive the report"}}]}
+        }),
+    );
+    assert_eq!(call.revision(), 2);
+    assert!(call.has_unrouted_gemini_input());
+    let mut route = begin_queued(call, out, "y", 2101);
+    assert_eq!(quiet(call, out, &mut route, 3100), Step::Over);
+    assert_eq!(call.routed_revision(), 2);
+    assert!(!call.has_unrouted_gemini_input());
+    request(call, out, "retry", 3101);
+    assert_eq!(call.next_wanted().as_deref(), Some("retry"));
+    let mut retry = call.route("retry");
+    assert_eq!(
+        call.route_step(&mut retry, Fed::Begin, &[], out, now(3101)),
+        Step::Over
+    );
+    assert!(call.begun().is_empty());
+    assert_eq!(call.routing(), 0);
+    let questions: Vec<_> = out
+        .voice
+        .iter()
+        .filter(|e| e["type"] == "session.commentary.append")
+        .collect();
+    assert_eq!(questions.len(), 1);
+    assert_eq!(
+        questions[0]["content"],
+        "The request may be incomplete. Ask the user to repeat the full request. Do not repeat work already handed off."
+    );
+
+    microphone(call, out, 3200);
+    words(call, out, 3210, "Do not archive the report");
+    let mut repeated = start(call, out, "repeated", 3211);
+    delivered(call, out, &mut repeated, 4210, "Do not archive the report");
+}
+
+#[test]
+fn gemini_playback_flush_and_withdrawal_cannot_release_a_delayed_suffix() {
+    let flush = json!({"serverContent":{"interrupted":true}});
+    let cancel = json!({"toolCallCancellation":{"ids":["x"]}});
+    for frames in [
+        vec![flush.clone(), cancel.clone()],
+        vec![cancel, flush],
+        vec![json!({
+            "serverContent":{"interrupted":true},
+            "toolCallCancellation":{"ids":["x"]}
+        })],
+    ] {
+        let mut call = gemini(Strategy::DirectContact);
+        let mut out = Output::default();
+        let mut packet = personal_packets();
+        packet(&mut call, &mut out, 0, json!({"setupComplete":{}}));
+        microphone(&mut call, &mut out, 1);
+        packet(
+            &mut call,
+            &mut out,
+            2,
+            json!({
+                "serverContent":{"inputTranscription":{"text":"Do not "}},
+                "toolCall":{"functionCalls":[{"id":"x","name":"delegate_to_agent",
+                    "args":{"request":"archive the report"}}]}
+            }),
+        );
+        let mut old = begin_queued(&mut call, &mut out, "x", 3);
+        microphone(&mut call, &mut out, 950);
+        reply(&mut call, &mut out, 1200, "Okay");
+        for (ms, frame) in (1300..).zip(frames) {
+            packet(&mut call, &mut out, ms, frame);
+        }
+        assert!(
+            out.phone
+                .iter()
+                .any(|e| e["type"] == "oracle_v2.playback_flush")
+        );
+        assert_eq!(call.routed_revision(), 1);
+        assert_eq!(quiet(&mut call, &mut out, &mut old, 1400), Step::Over);
+        assert_eq!(call.routing(), 0);
+        assert!(!call.has_unrouted_gemini_input());
+        clarify_delayed_suffix(&mut call, &mut out, packet);
+    }
+}
+
+#[test]
+fn gemini_first_function_after_an_ack_cannot_claim_only_the_suffix() {
+    for (prefix, continued) in [(2, false), (2, true), (1000, false)] {
+        let mut call = gemini(Strategy::DirectContact);
+        let mut out = Output::default();
+        let mut packet = personal_packets();
+        packet(&mut call, &mut out, 0, json!({"setupComplete":{}}));
+        microphone(&mut call, &mut out, 1);
+        if prefix < 950 {
+            words(&mut call, &mut out, prefix, "Do not ");
+            assert!(call.has_unrouted_gemini_input());
+        }
+        microphone(&mut call, &mut out, 950);
+        if prefix > 950 {
+            words(&mut call, &mut out, prefix, "Do not ");
+        }
+        reply(&mut call, &mut out, 1200, "Okay");
+        assert_eq!(call.routing(), 0);
+        assert!(call.has_unrouted_gemini_input());
+        if continued {
+            microphone(&mut call, &mut out, 1300);
+        }
+        clarify_delayed_suffix(&mut call, &mut out, packet);
+    }
+}
+
+#[test]
+fn fresh_speech_after_an_answer_starts_an_independent_direct_request() {
+    for stale in [false, true] {
+        let mut call = gemini(Strategy::DirectContact);
+        let mut out = Output::default();
+        let old = stale.then(|| {
+            words(&mut call, &mut out, 1, "Check the notes.");
+            let route = start(&mut call, &mut out, "x", 2);
+            call.withdraw_gemini_request("x", now(3));
+            route
+        });
+        microphone(&mut call, &mut out, 10);
+        words(&mut call, &mut out, 20, "What day is it?");
+        reply(&mut call, &mut out, 300, "Monday.");
+        microphone(&mut call, &mut out, 1300);
+        reply(&mut call, &mut out, 1310, " Good morning.");
+        words(&mut call, &mut out, 1400, "Only check status.");
+        request(&mut call, &mut out, "y", 1401);
+        if let Some(mut old) = old {
+            assert_eq!(quiet(&mut call, &mut out, &mut old, 2400), Step::Over);
+        }
+        let mut route = begin_queued(&mut call, &mut out, "y", 2401);
+        delivered(&mut call, &mut out, &mut route, 2402, "Only check status.");
+        assert!(!call.has_unrouted_gemini_input());
+    }
+}
+
+#[test]
+fn gemini_first_function_between_ack_and_tail_keeps_the_full_request() {
+    let mut call = gemini(Strategy::DirectContact);
+    let mut out = Output::default();
+    microphone(&mut call, &mut out, 1);
+    words(&mut call, &mut out, 2, "Do not ");
+    microphone(&mut call, &mut out, 950);
+    reply(&mut call, &mut out, 1200, "Okay");
+    assert_eq!(call.routing(), 0);
+    assert!(call.has_unrouted_gemini_input());
+    let mut route = start(&mut call, &mut out, "y", 1300);
+    // Model the Host retaining the microphone wait before the first function.
+    words(&mut call, &mut out, 2100, "archive the report");
+    delivered(
+        &mut call,
+        &mut out,
+        &mut route,
+        3100,
+        "Do not archive the report",
+    );
 }
