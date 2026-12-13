@@ -95,6 +95,7 @@ export component Settings inherits Rectangle {
     out property <bool> search-focused: search.has-focus;
     // A row with a description: its label and key, and the description.
     property <length> row-height: Grid.u27;
+    property <bool> show-keys: Look.keyboard-focus && Look.keyboard-hints;
     background: Palette.window;
 
     function actionable(index: int) -> bool {
@@ -178,7 +179,7 @@ export component Settings inherits Rectangle {
                         letter-spacing: Look.keyboard-focus ? Grid.optical1_2 : 0px;
                         vertical-alignment: center;
                     }
-                    if Look.keyboard-focus: Text {
+                    if root.show-keys: Text {
                         accessible-id: "settings-key-legend";
                         text: search.has-focus
                             // i18n: Settings page, key help beside the title while the search field has focus; ↓, Enter and Esc are key names left as is; "results" means go to the results, "clear" empties the search (verb)
@@ -191,7 +192,7 @@ export component Settings inherits Rectangle {
                         overflow: elide;
                         horizontal-stretch: 1;
                     }
-                    if !Look.keyboard-focus: Rectangle { horizontal-stretch: 1; }
+                    if !root.show-keys: Rectangle { horizontal-stretch: 1; }
                     IconButton {
                         y: (parent.height - self.height) / 2;
                         size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
@@ -254,7 +255,7 @@ export component Settings inherits Rectangle {
                             client-seg := HorizontalLayout {
                                 spacing: Space.small;
                                 alignment: center;
-                                if Look.keyboard-focus: Text {
+                                if root.show-keys: Text {
                                     text: "1";
                                     color: client-tab.selected ? Palette.accent : Palette.faint;
                                     font-size: ChromeText.caption;
@@ -297,7 +298,7 @@ export component Settings inherits Rectangle {
                             host-seg := HorizontalLayout {
                                 spacing: Space.small;
                                 alignment: center;
-                                if Look.keyboard-focus: Text {
+                                if root.show-keys: Text {
                                     text: "2";
                                     color: host-tab.selected ? Palette.accent : Palette.faint;
                                     font-size: ChromeText.caption;
@@ -359,7 +360,7 @@ export component Settings inherits Rectangle {
                 clearable: true;
                 font-size: ChromeText.label;
                 // i18n: Settings page, placeholder of the search field; / is the key that focuses it; "hide, theme, voice" are example words to search for, translate them as the setting names are translated
-                placeholder-text: Look.keyboard-focus
+                placeholder-text: root.show-keys
                     // i18n: Settings, search hint with the keyboard shortcut and examples of settings
                     ? @tr("Search settings (/): hide, theme, voice…")
                     // i18n: Settings, shorter hint in the settings search field

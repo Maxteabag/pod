@@ -67,7 +67,7 @@ export component ShortcutBar inherits Rectangle {
             overflow: elide;
         }
         // Preserve the connection status and let long or customized shortcut rows scroll.
-        if root.vim-line == "": hint-strip := Flickable {
+        if root.vim-line == "" && (!Look.keyboard-focus || Look.keyboard-hints): hint-strip := Flickable {
             horizontal-stretch: 1;
             min-width: 0px;
             content-width: Math.max(self.width, hint-row.preferred-width);

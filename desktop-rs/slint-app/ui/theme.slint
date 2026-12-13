@@ -232,7 +232,6 @@ export global Look {
     // Settings → Interaction mode: true for Keyboard focus (modal Esc/Insert,
     // inline key hints, monospace chrome), false for Standard desktop mode.
     in property <bool> keyboard-focus: false;
-    // Shared with the shortcut bar. Hiding hints leaves keyboard focus and bindings intact.
     in property <bool> keyboard-hints: true;
     // At accessibility scales above 150%, grow the unified header as needed.
     out property <length> header-target: Math.max(Design.target,

@@ -1,0 +1,5 @@
+msgid "Show keyboard mode hints"
+msgstr "कीबोर्ड मोड में संकेत दिखाएँ"
+
+msgid "Show the shortcut bar and key labels in Keyboard mode. Shortcuts still work when hidden."
+msgstr "कीबोर्ड मोड में शॉर्टकट बार और कुंजियों के नाम दिखाएँ। छिपाने पर भी शॉर्टकट काम करते हैं।"

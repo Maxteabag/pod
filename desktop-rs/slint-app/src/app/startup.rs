@@ -209,7 +209,8 @@ pub(crate) fn run() {
     window.set_minimal_ui(settings.boolean("appearance/minimalUi", false));
     window.set_nav_rail_visible(clarp_core::prefs::nav_rail_visible(&settings));
     window.set_explorer_compact(settings.boolean("explorer/compact", false));
-    window.global::<Look>().set_keyboard_hints(clarp_core::prefs::flag(&settings, "shortcutbar"));
+    window.set_standard_shortcuts_visible(clarp_core::prefs::flag(&settings, "shortcutbar"));
+    window.global::<Look>().set_keyboard_hints(clarp_core::prefs::flag(&settings, "keyboardhints"));
     let ui_scale = if headless {
         scale
     } else {

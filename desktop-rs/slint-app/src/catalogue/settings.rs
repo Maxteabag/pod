@@ -385,6 +385,14 @@ fn appearance() -> Vec<Setting> {
             },
         )
         .default("on"),
+        Setting::toggle(
+            entry::SHORTCUT_BAR,
+            "APPEARANCE",
+            |app| clarp_core::prefs::flag(app.engine.borrow().settings(), "shortcutbar"),
+            |app, window, on| crate::look::set_pref(app, window, "shortcutbar", if on { "on" } else { "off" }),
+        )
+        .reset_preference()
+        .when(|app| !crate::commands::vim_on(app)),
         Setting::stored_toggle(
             entry::MINIMAL_UI,
             "APPEARANCE",

@@ -1,0 +1,5 @@
+msgid "Show keyboard mode hints"
+msgstr "Mostrar atajos en modo de teclado"
+
+msgid "Show the shortcut bar and key labels in Keyboard mode. Shortcuts still work when hidden."
+msgstr "Muestra la barra de atajos y las etiquetas de las teclas en modo de teclado. Los atajos siguen funcionando aunque se oculten."

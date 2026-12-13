@@ -276,7 +276,8 @@ pub fn apply(app: &App, window: &AppWindow) {
         window.set_explorer_compact(next_compact);
         app.compact_width_initialized.set(false);
     }
-    set_if!(look.get_keyboard_hints(), |v| look.set_keyboard_hints(v), flag("shortcutbar"));
+    set_if!(window.get_standard_shortcuts_visible(), |v| window.set_standard_shortcuts_visible(v), flag("shortcutbar"));
+    set_if!(look.get_keyboard_hints(), |v| look.set_keyboard_hints(v), flag("keyboardhints"));
     {
         let mut kept = app.prefs.borrow_mut();
         kept.timestamps = flag("timestamps");
