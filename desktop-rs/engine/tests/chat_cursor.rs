@@ -500,7 +500,8 @@ fn a_renewed_host_probe_cannot_duplicate_a_visible_read_in_flight() {
     assert_eq!(
         reads.len(),
         1,
-        "the same target was sent again during its own request: {reads:?}"
+        "unexpected read requests while renewing: {:?}",
+        reads.iter().map(|entry| &entry["body"]).collect::<Vec<_>>()
     );
     assert_eq!(
         reads[0]["body"],
@@ -605,7 +606,8 @@ fn an_empty_delta_wakes_the_displayed_tail_in_active_and_archived_chats() {
         assert_eq!(
             reads.len(),
             1,
-            "archived={archived} checks={checks} reads={reads:?}"
+            "archived={archived} checks={checks} read targets={:?}",
+            reads.iter().map(|entry| &entry["body"]).collect::<Vec<_>>()
         );
         assert_eq!(
             reads[0]["body"],
