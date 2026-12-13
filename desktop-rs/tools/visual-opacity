@@ -141,6 +141,13 @@ def exercise_settings(path, out, proof, log):
         time.sleep(.55)
 
     def shot(name):
+        # A delayed input may still be in the compositor queue. Observe
+        # the requested state before comparing the thumb to that state.
+        expected_level = {"step": 99, "applied": 93, "after-pick": 94,
+                          "after-escape": 93, "drag-end": 100, "track-click": 93,
+                          "reset": 100}.get(name)
+        if expected_level is not None:
+            await_value(lambda: settings().get(KEY, 100) == expected_level, timeout=8)
         time.sleep(.85)
         frame = capture(out, name)
         value = settings().get(KEY, 100)
