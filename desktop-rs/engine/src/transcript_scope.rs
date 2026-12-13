@@ -143,6 +143,7 @@ impl ReusedKey {
 impl Engine {
     pub(crate) fn retire_cache_work(&mut self) {
         self.prefetch.clear();
+        self.drop_feedback();
         if let Some(writer) = self.cache_save_token.take() {
             writer.retire();
         }
