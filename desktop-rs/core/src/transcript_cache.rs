@@ -214,15 +214,19 @@ impl CacheWriter {
             return Err("transcript too large to cache".into());
         }
         let path = self.cache.path_for(base_url, session);
-        self.write_with(&path, &bytes, |from, to| {
+        self.write_committed(&path, &bytes, committed)
+    }
+
+    fn write_atomic(&self, path: &Path, bytes: &[u8]) -> Result<(), String> {
+        self.write_committed(path, bytes, || {})
+    }
+
+    fn write_committed(&self, path: &Path, bytes: &[u8], committed: impl FnOnce()) -> Result<(), String> {
+        self.write_with(path, bytes, |from, to| {
             std::fs::rename(from, to)?;
             committed();
             Ok(())
         })
-    }
-
-    fn write_atomic(&self, path: &Path, bytes: &[u8]) -> Result<(), String> {
-        self.write_with(path, bytes, |from, to| std::fs::rename(from, to))
     }
 
     fn write_with(&self, path: &Path, bytes: &[u8], rename: impl FnOnce(&Path, &Path) -> std::io::Result<()>) -> Result<(), String> {
@@ -344,6 +348,12 @@ impl TranscriptCache {
 
 impl CacheWriter {
     pub fn save_roster(&self, snapshot: &Object) -> Result<(), String> {
+        self.save_roster_with_commit(snapshot, || {})
+    }
+
+    /// Keep the roster and its message previews bound to the sign-in that
+    /// actually replaced the file, including when a queued writer retires.
+    pub fn save_roster_with_commit(&self, snapshot: &Object, committed: impl FnOnce()) -> Result<(), String> {
         if self.is_retired() {
             return Ok(());
         }
@@ -361,7 +371,7 @@ impl CacheWriter {
             return Err("roster snapshot too large to cache".into());
         }
         let path = self.cache.roster_path_for(base_url);
-        self.write_atomic(&path, &bytes)
+        self.write_committed(&path, &bytes, committed)
     }
 }
 
@@ -425,9 +435,13 @@ mod tests {
         let other = cache.writer(key);
         let saved = json!({"agents": [{"session": "saved"}]});
         let current = json!({"agents": [{"session": "current"}]});
-        old.save_roster(saved.as_object().unwrap()).unwrap();
+        let mut commits = 0;
+        old.save_roster_with_commit(saved.as_object().unwrap(), || commits += 1).unwrap();
+        assert_eq!(commits, 1);
+        assert!(old.save_roster_with_commit(&Object::new(), || commits += 1).is_err());
         old.retire();
-        old.save_roster(current.as_object().unwrap()).unwrap();
+        old.save_roster_with_commit(current.as_object().unwrap(), || commits += 1).unwrap();
+        assert_eq!(commits, 1);
         assert_eq!(cache.load_roster(key), *saved.as_object().unwrap());
         other.save_roster(current.as_object().unwrap()).unwrap();
         old.save_roster(saved.as_object().unwrap()).unwrap();
