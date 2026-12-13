@@ -461,7 +461,9 @@ fn run_stages(mut stages: Vec<Stage>) {
         };
         let elapsed = since.get().elapsed();
         if elapsed > Duration::from_secs(15) {
-            check(false, &format!("timed out: {name} (active pane {:?}, report {:?}, panes {:?})", app.active_id(), app.active_report(), app.pane_drafts()));
+            let actual = crate::platform::keyboard::focus_described(window.window());
+            check(false, &format!("timed out: {name} (surface {:?}, focus {actual}, frame {}, active pane {:?}, report {:?}, panes {:?})",
+                window.get_surface(), headless::frames_drawn(), app.active_id(), app.active_report(), app.pane_drafts()));
             TIMER.with(|t| t.borrow_mut().take());
             finish();
             return;

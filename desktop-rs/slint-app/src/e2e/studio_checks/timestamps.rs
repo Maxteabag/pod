@@ -398,7 +398,12 @@ pub(super) fn round_trip(out: String) -> Vec<Stage> {
                     Shortcut => {
                         crate::commands::run(&crate::e2e::app_now(), w, "setting:timestampsVisible");
                     }
-                    Format => crate::settings_view::open_searched(app, w, "time format", &["timeformat"]),
+                    Format => {
+                        // A queued return to the chat must not take keys from
+                        // a Settings page opened in the same event loop turn.
+                        app.focus_composer();
+                        crate::settings_view::open_searched(app, w, "time format", &["timeformat"]);
+                    }
                     Toggle | Delete | Section => {
                         crate::settings_view::open_searched(app, w, "timestamps", &["timestamps"]);
                     }

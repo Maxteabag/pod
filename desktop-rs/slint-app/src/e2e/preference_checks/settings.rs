@@ -131,10 +131,12 @@ pub(in crate::e2e) fn settings_check(out: String) {
                 || !report().composer_focused {
                 return false;
             }
+            app.focus_composer();
             headless::press_with(&[Key::Control], ",");
             true
         })),
-        ("open", Box::new(move |app, w, _| {
+        ("open", Box::new(move |app, w, elapsed| {
+            if elapsed < Duration::from_millis(300) { return false; }
             if w.get_surface() != "settings" || !w.get_settings_focused() || app.engine.borrow().host_status_loading() {
                 return false;
             }
