@@ -13,8 +13,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use axum::http::StatusCode;
 use axum::Router;
+use axum::http::StatusCode;
 use clarp_actor::TurnFate;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::oracle::delegations::{
@@ -25,7 +25,7 @@ use clarp_protocol::requests::SendRequest;
 use serde_json::Value;
 
 use crate::agent::Unavailable;
-use crate::edge::{self, ApiError, App};
+use crate::edge::{self, ApiError, App, OracleDestination as Destination};
 
 /// What this desk keeps, declared once (`kept.rs`). Listed whole at the first question, not at
 /// the start (a delegation is kept for ever): judged when read, as the delegation it reads.
@@ -173,7 +173,7 @@ pub(crate) async fn handed(
     owner: &str,
     work: (&str, &str, &str),
 ) -> Result<Value, ApiError> {
-    handed_with(app, owner, work, false).await
+    handed_with(app, owner, work, Destination::Public).await
 }
 
 /// Same as [`handed`], also permitting dispatch to the anonymous internal Oracle primary agent.
@@ -181,22 +181,30 @@ pub(super) async fn handed_internal(
     app: &App,
     owner: &str,
     work: (&str, &str, &str),
+    direct_agent_id: Option<&str>,
 ) -> Result<Value, ApiError> {
-    handed_with(app, owner, work, true).await
+    let destination = direct_agent_id.map_or(Destination::Tool, Destination::Direct);
+    handed_with(app, owner, work, destination).await
 }
 
 async fn handed_with(
     app: &App,
     owner: &str,
     (id, session, request): (&str, &str, &str),
-    allow_internal: bool,
+    destination: Destination<'_>,
 ) -> Result<Value, ApiError> {
     let stripped = python::strip(session);
-    let member = app.anyone(stripped).or_else(|| {
-        allow_internal
-            .then(|| app.oracle_internal_named(stripped))
-            .flatten()
-    });
+    let selected = |id: &str| {
+        super::tools::pinned_contact(app, stripped, id)
+            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "unknown agent"))
+    };
+    let member = match destination {
+        Destination::Direct(id) => Some(selected(id)?),
+        Destination::Public => app.anyone(stripped),
+        Destination::Tool => app
+            .anyone(stripped)
+            .or_else(|| app.oracle_internal_named(stripped)),
+    };
     if let Some(member) = &member {
         member.agent.require_here()?;
     }
@@ -210,6 +218,11 @@ async fn handed_with(
         _ => false,
     };
     with_book(app, async |book| {
+        // The fate lookup and the book lock can both wait across a roster
+        // change. Refuse before recording even an accepted delegation.
+        if let Destination::Direct(id) = destination {
+            selected(id)?;
+        }
         let asked = Asked {
             delegation_id: id,
             session,
@@ -235,11 +248,7 @@ async fn handed_with(
             origin: Some("oracle".to_string()),
             ..SendRequest::default()
         };
-        let sent = match if allow_internal {
-            edge::send_oracle_message(app, turn).await
-        } else {
-            edge::send_message(app, turn).await
-        } {
+        let sent = match edge::send_oracle_message(app, turn, destination).await {
             Ok(sent) => sent,
             Err(refused) => {
                 // A turn that cannot be admitted: the delegation failed, in the words of that.
@@ -302,7 +311,9 @@ pub(super) async fn cancel_by_id_for_app(
     id: &str,
 ) -> Result<Option<Value>, ApiError> {
     with_book(app, async |book| {
-        let found = book.cancel(id, owner).map_err(|refused| refusal(&refused))?;
+        let found = book
+            .cancel(id, owner)
+            .map_err(|refused| refusal(&refused))?;
         Ok(found.map(Delegation::told))
     })
     .await
