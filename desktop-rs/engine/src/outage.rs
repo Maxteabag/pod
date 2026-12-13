@@ -405,6 +405,16 @@ impl Engine {
         (*expected == number).then_some(original)
     }
 
+    /// A stream can reopen while a prior page is still in flight. Even
+    /// a refusal of that page must leave the new stream's read queued.
+    pub(crate) fn catch_up_needs_newer_log(&self, session: &str, number: u64) -> bool {
+        self.outage.catch_up.as_ref().is_some_and(|round| {
+            round.generation == self.outage.generation
+                && number <= round.log_after
+                && round.logs.contains(session)
+        })
+    }
+
     /// A `/log` answer for `session` was applied and nothing more is queued
     /// for it.
     pub(crate) fn catch_up_log(&mut self, session: &str, answered: Option<(u64, bool)>) {
