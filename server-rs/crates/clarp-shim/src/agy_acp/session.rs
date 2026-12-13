@@ -10,6 +10,7 @@ impl Handler for Record {
         }
         if update && self.prompting && self.first_update_ms.is_none() {
             self.first_update_ms = Some(ms(self.launched));
+            phase("first_update", self.launched)?;
         }
         // Antigravity is at work on the prompt whose message waits to be read: the read comes
         // before what it does with it. Only work counts: agy also says, on its own, which
@@ -215,7 +216,7 @@ impl Turn {
 }
 
 impl Agent {
-    pub(super) fn end(&mut self, client: &mut Client<ChildStdin>) {
+    pub(super) fn end(&mut self, client: &mut Client<impl Write>) {
         client.close();
         if self.leaves_within(LEAVE_WAIT) {
             return;
@@ -230,7 +231,7 @@ impl Agent {
     }
 
     /// Whether agy is gone within `wait`. A thread waits for it, so that no clock is polled.
-    fn leaves_within(&mut self, wait: Duration) -> bool {
+    pub(super) fn leaves_within(&mut self, wait: Duration) -> bool {
         let pid = self.child.id();
         let (gone, told) = mpsc::channel();
         std::thread::spawn(move || {

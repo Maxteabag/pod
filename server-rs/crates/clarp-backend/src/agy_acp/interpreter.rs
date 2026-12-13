@@ -260,7 +260,20 @@ impl AcpInterpreter {
 
     fn on_driver(&mut self, what: &str, line: &Value, out: &mut Vec<Signal>) {
         match what {
-            "initialized" => self.moved(Activity::Thinking, out),
+            "phase" => {
+                let stage = match text_of(&line["stage"]) {
+                    "initializing" => "initializing",
+                    "resuming" => "resuming",
+                    "opening" => "opening",
+                    "reusing" => "reusing",
+                    "prompt" => "prompt",
+                    _ => return,
+                };
+                out.push(Signal::Glimpse(Glimpse::Startup(stage)));
+            }
+            // The handshake describes a connection. Only backend work
+            // (a reasoning chunk, tool or answer) can end startup.
+            "initialized" => {}
             "bound" => {
                 let primary = text_of(&line["uuid"]);
                 if !primary.is_empty() {

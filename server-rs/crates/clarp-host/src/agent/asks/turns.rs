@@ -181,6 +181,7 @@ impl Worker {
                     if receipt.moved.is_some() {
                         self.end_claude_lane();
                         self.end_muse_lane();
+                        self.end_acp_lane();
                     }
                     self.setup
                         .hub
@@ -206,6 +207,7 @@ impl Worker {
                     // 833) leaves too: the move's own end may have run before that start.
                     self.end_claude_lane();
                     self.end_muse_lane();
+                    self.end_acp_lane();
                     let _ = answer.send(false);
                 } else if actor.is_leader_tick()
                     && !self

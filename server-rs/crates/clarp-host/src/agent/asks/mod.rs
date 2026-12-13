@@ -217,6 +217,7 @@ impl Worker {
             // next turn starts on the new login (review of #774). The actor is told as before.
             Ask::LoginChanged => {
                 self.end_claude_lane();
+                self.end_acp_lane();
                 ControlFlow::Continue(Ask::LoginChanged)
             }
             Ask::MuseTake => {

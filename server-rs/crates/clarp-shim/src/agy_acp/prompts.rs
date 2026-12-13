@@ -116,6 +116,7 @@ pub(super) fn converse(
         method::SESSION_PROMPT,
         json!({"sessionId": session, "prompt": first}),
     )?;
+    super::phase("prompt", turn.record.launched)?;
     turn.record.prompting = true;
     let mut prompts = Prompts {
         session,

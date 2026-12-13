@@ -520,6 +520,16 @@ fn main() -> ExitCode {
             }
         };
     }
+    if argv.peek().is_some_and(|word| word == "agy-lane") {
+        argv.next();
+        return match agy_acp::lane::run(argv) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("clarp-shim: ACP lane: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if argv.peek().is_some_and(|word| word == "claude-lane") {
         argv.next();
         return match claude_lane_runtime::from_args(argv) {

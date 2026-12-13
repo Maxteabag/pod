@@ -158,6 +158,8 @@ pub struct ToolStart<'a> {
 /// own tool's output becomes these, and the hub makes the items of them.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Glimpse {
+    /// A driver milestone, distinct from model output and durable chat rows.
+    Startup(&'static str),
     /// A message of the agent, as it stands now. `row` is the row of the conversation the
     /// text is written into, said when the message is first seen.
     Message {
@@ -253,6 +255,8 @@ pub struct Hub {
     account_wait: Option<String>,
     /// What the tool says while it asks a provider again that would not answer.
     provider_retry: Option<String>,
+    show_startup: bool,
+    startup: Option<&'static str>,
     /// The messages only grow into answers ([`Hub::growing`]): a message is not an answer
     /// (`commentary`) until the turn decides it is one, and is then `final` for good. Else,
     /// as the recorded streams of the live layer have it, a message is `final` from its
