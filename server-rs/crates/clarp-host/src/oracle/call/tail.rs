@@ -13,6 +13,7 @@ const LIMIT: Duration = Duration::from_secs(20);
 struct Unheard {
     opened: Instant,
     last: Instant,
+    covered: bool,
 }
 
 /// The decoder calls this on the call task with borrowed PCM. Resampling
@@ -44,6 +45,14 @@ impl Default for SpeechTail {
 impl SpeechTail {
     pub(super) fn resolved(&mut self) {
         self.heard = None;
+    }
+
+    // A delta accounts for audio already seen. Speech can continue
+    // without another Start while the same utterance is still open.
+    pub(super) fn transcribed(&mut self) {
+        if let Some(tail) = &mut self.heard {
+            tail.covered = true;
+        }
     }
 
     pub(super) fn observe(&mut self, bytes: &[u8], audible: bool, pending: bool, now: Instant) {
@@ -83,20 +92,23 @@ impl SpeechTail {
             let prior = self.heard.get_or_insert(Unheard {
                 opened: now,
                 last: now,
+                covered: false,
             });
             prior.last = now;
+            prior.covered = false;
         }
     }
 
     /// Allow a full silence interval to send audioStreamEnd, then one
     /// more for trailing words. A stalled transport cannot keep renewing it.
     pub(super) fn waiting(&self, now: Instant) -> bool {
-        self.heard
-            .is_some_and(|tail| now < (tail.last + QUIET + QUIET).min(tail.opened + LIMIT))
+        self.heard.is_some_and(|tail| {
+            !tail.covered && now < (tail.last + QUIET + QUIET).min(tail.opened + LIMIT)
+        })
     }
 
     pub(super) fn unresolved(&self) -> bool {
-        self.heard.is_some()
+        self.heard.is_some_and(|tail| !tail.covered)
     }
 }
 
@@ -145,6 +157,42 @@ mod tests {
             guard.resolved();
             assert!(!guard.unresolved());
         }
+    }
+
+    #[test]
+    fn a_partial_delta_cannot_certify_the_rest_of_an_open_vowel() {
+        let frame: Vec<u8> = (0..480)
+            .flat_map(|i| {
+                let angle = std::f64::consts::TAU * 650. * f64::from(i) / 24_000.;
+                #[allow(clippy::cast_possible_truncation)]
+                let sample = (angle.sin() * 5000.) as i16;
+                sample.to_le_bytes()
+            })
+            .collect();
+        let mut guard = SpeechTail::default();
+        let begin = Instant::now();
+        for i in 0..3 {
+            guard.observe(&frame, true, true, begin + Duration::from_millis(20 * i));
+        }
+        assert!(guard.unresolved());
+        guard.transcribed();
+        assert!(!guard.unresolved());
+        for i in 3..23 {
+            guard.observe(&frame, true, true, begin + Duration::from_millis(20 * i));
+        }
+        assert!(guard.waiting(begin + QUIET + QUIET));
+        assert!(!guard.waiting(begin + QUIET + QUIET + Duration::from_millis(440)));
+        assert!(guard.unresolved());
+        guard.transcribed();
+        for i in 23..53 {
+            guard.observe(
+                &[0; 960],
+                false,
+                true,
+                begin + Duration::from_millis(20 * i),
+            );
+        }
+        assert!(!guard.unresolved());
     }
 
     #[test]
