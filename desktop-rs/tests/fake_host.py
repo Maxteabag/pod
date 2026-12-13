@@ -1394,9 +1394,28 @@ def native_spec(revision):
                         {"type": "code", "body": "node_status(2)"}]}]}]}]}
 
 
-def native_item(session, revision):
-    bound = native_spec(revision)
-    payload = {"schema": "pod_ui_v1", "revision": revision, "has_command": True,
+def native_timing_spec(revision):
+    """A long canvas with one visible action on the table tab. Its receipt is static."""
+    stations = [{"title": f"Station {i:03}", "subtitle": f"Sector {i % 7}", "value": f"{i} ms"}
+                for i in range(240)]
+    events = [{"title": f"Reading {i:03}", "subtitle": f"10:{i:02} UTC", "tone": "good"}
+              for i in range(60)]
+    rows = [[f"{'West' if i % 2 else 'East'} {i:03}", 240 - i + 100 * (revision - 1)]
+            for i in range(240)]
+    return {"header": {"title": "Station monitor"}, "blocks": [
+        {"type": "tabs", "id": "view", "items": [
+            {"id": "list", "title": "Stations", "blocks": [{"type": "list", "items": stations}]},
+            {"id": "events", "title": "Timeline", "blocks": [{"type": "timeline", "items": events}]},
+            {"id": "grid", "title": "Table", "blocks": [
+                {"type": "buttons", "items": [{"label": "Probe node", "style": "primary",
+                    "action": {"type": "action", "id": "probe", "payload": {"node": 2}}}]},
+                {"type": "table", "id": "nodes", "headers": ["Station", "Load"], "dense": True,
+                 "sortable": True, "filterable": True, "rows": rows}]}]}]}
+
+
+def native_item(session, revision, *, timings=False):
+    bound = native_timing_spec(revision) if timings else native_spec(revision)
+    payload = {"schema": "pod_ui_v1", "revision": revision, "has_command": not timings,
                "has_action_command": True, "desktop_layout": bound,
                "spec": {"blocks": [{"body": "Mobile only"}]},
                "definition": {"spec": {"blocks": [{"body": "Unbound {{secret}}"}]}}}
@@ -1419,6 +1438,8 @@ def artifact_fixtures(kind, session, now_ms):
     if kind == "native_ui":
         native_ui["enabled"] = True
         return [native_item(s, 1)]
+    if kind == "native-ui-timings":
+        return [native_item(s, 1, timings=True)]
     if kind == "countdown":
         return [
             {"artifact_id": "cd-launch", "type": "countdown", "status": "active", "session": s,
@@ -3077,7 +3098,7 @@ class Handler(BaseHTTPRequestHandler):
             with state_lock:
                 native_ui["org_connected"] = body.get("org_connected", True)
                 found = next(a for a in artifacts if a["artifact_id"] == "native-health")
-                found.update(native_item(found["session"], body["revision"]))
+                found.update(native_item(found["session"], body["revision"], timings=body.get("timings", False)))
                 if "title" in body:
                     found["title"] = body["title"]
                 if "type_id" in body:
