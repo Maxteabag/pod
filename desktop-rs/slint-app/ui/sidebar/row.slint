@@ -339,10 +339,12 @@ export component Row inherits SelectableRow {
     layout := HorizontalLayout {
         min-width: 0px;
         height: root.height;
-        // Deep helper chains must still leave room for the avatar and fold button.
-        padding-left: Math.min(root.tight-row ? Space.small + Math.min(root.chat.depth, 2) * Space.tight
+        // Keep the full Story ring inside the border even on compact themes.
+        // Clamp helper indentation before it can crowd the avatar or fold button.
+        padding-left: Math.max(AvatarArt.ring-clearance, Math.min(
+            root.tight-row ? Space.small + Math.min(root.chat.depth, 2) * Space.tight
                 : Space.room + Math.min(root.chat.depth, 4) * Space.gutter,
-            Math.max(0px, root.width - root.avatar-size - 3 * self.spacing
+            root.width - root.avatar-size - 3 * self.spacing
                 - (!root.tight-row && root.chat.fold-count > 0 ? Grid.u12 : 0px)));
         padding-right: root.tight-row ? Space.tight : Space.room;
         spacing: root.tight-row ? Space.tight : Space.room;
