@@ -103,7 +103,7 @@ pub(super) enum Ask {
         agent_id: String,
         id: String,
         step: decision_index::Step,
-        answer: Option<Answer<()>>,
+        answer: Answer<()>,
     },
     DecisionAgents {
         lookup: decision_index::Lookup,
