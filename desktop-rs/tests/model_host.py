@@ -28,5 +28,8 @@ class ModelHandler(host.Handler):
 
 
 if __name__ == "__main__":
+    # Dense renders exercise real portrait sampling. Leave the solid
+    # calibration patch in the base Host for exact clipping measurements.
+    host.AVATAR_PNG = (host.AVATAR_DIR / "rachel.png").read_bytes()
     host.Handler = ModelHandler
     host.main()
