@@ -882,7 +882,7 @@ fn local_interrupt_retires_only_the_discarded_gemini_drain() {
         .call
         .phone(r#"{"type":"oracle_v2.interrupt"}"#, &mut played.told, now);
     played.voice(&done);
-    assert_eq!(played.told.phone, [audio.clone()]);
+    assert_eq!(played.told.phone.as_slice(), std::slice::from_ref(&audio));
     played.voice(&audio);
     played.voice(&done);
     assert_eq!(

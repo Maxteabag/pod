@@ -537,7 +537,7 @@ fn a_read_that_beats_the_replacement_roster_survives_an_old_snapshot_and_restart
     let mut d = Driver::with_transcript_cache(&host.base, &cache);
     d.connect();
     assert!(!d.engine.roster().find("mike").unwrap().unread);
-    assert!(popups(&mut d, &host, &[replay.clone()]).is_empty());
+    assert!(popups(&mut d, &host, std::slice::from_ref(&replay)).is_empty());
     replay["notification_id"] = json!("new-second");
     replay["event_seq"] = json!(4);
     replay["chat_cursor"] = json!({"latest":2,"read_through":1});

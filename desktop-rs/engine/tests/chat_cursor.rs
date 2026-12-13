@@ -171,7 +171,7 @@ fn a_cursor_supersedes_old_badges_and_mute_hides_without_reading() {
     });
     let mut old = alert(1, 0, "legacy");
     old.as_object_mut().unwrap().remove("chat_cursor");
-    deliver(&mut d, &host, &[old.clone()]);
+    deliver(&mut d, &host, std::slice::from_ref(&old));
     assert!(unread(&d));
     deliver(&mut d, &host, &[receipt(2), old]);
     assert!(
@@ -379,7 +379,7 @@ fn a_saved_popup_does_not_repeat_before_the_next_roster_and_a_new_position_still
     {
         let mut d = Driver::with_transcript_cache(&host.base, &cache);
         d.connect();
-        deliver(&mut d, &host, &[first.clone()]);
+        deliver(&mut d, &host, std::slice::from_ref(&first));
         assert_eq!(
             popups(&d),
             0,

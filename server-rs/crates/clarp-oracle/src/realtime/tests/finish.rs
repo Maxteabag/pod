@@ -606,7 +606,7 @@ fn an_ambiguous_end_can_retry_the_same_question_but_never_after_a_hold() {
             assert!(retry.is_empty());
             s.receive(&cleared("second"), 230);
         } else {
-            assert_eq!(retry, [prompt.clone()]);
+            assert_eq!(retry.as_slice(), std::slice::from_ref(prompt));
             s.receive(&response("retry"), 240);
             s.receive(&audio("retry"), 300);
             assert_eq!(
