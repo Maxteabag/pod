@@ -468,7 +468,7 @@ impl Engine {
                 clarp_core::hosts::set_identity(&mut self.settings, &new_url, &peer.label, &accepted.server_id);
                 self.peers.credentials.remove(&peer.url);
             }
-            self.peers.credentials.insert(new_url.clone(), credentials::Credential::Known(accepted.token.clone()));
+            self.peers.credentials.insert(new_url.clone(), credentials::Credential::Known(accepted.token.clone(), None));
             // Persist the credential only after the replacement identified itself.
             accepted.keyring = self.keyring;
             accepted.keep_working_token();

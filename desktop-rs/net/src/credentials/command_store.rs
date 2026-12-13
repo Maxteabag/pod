@@ -30,23 +30,26 @@ fn expand_template(template: &str, server_url: &str, host: &str) -> Result<Strin
     let mut expanded = template.to_owned();
     if expanded.contains("{url}") {
         if !safe_placeholder_value(server_url) {
-            return Err(format!("Host URL {server_url:?} has characters that cannot be substituted into {{url}}; use $CLARP_SERVER_URL instead"));
+            return Err("Host URL has characters that cannot be substituted into {url}; use $CLARP_SERVER_URL instead".into());
         }
         expanded = expanded.replace("{url}", server_url);
     }
     if expanded.contains("{host}") {
         if !safe_placeholder_value(host) {
-            return Err(format!("Host name {host:?} has characters that cannot be substituted into {{host}}; use $CLARP_SERVER_HOST instead"));
+            return Err("Host name has characters that cannot be substituted into {host}; use $CLARP_SERVER_HOST instead".into());
         }
         expanded = expanded.replace("{host}", host);
     }
     Ok(expanded)
 }
 
-fn failure(output: &Output) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let stderr = stderr.trim();
-    if stderr.is_empty() { format!("credential command exited with {}", output.status) } else { format!("credential command failed: {stderr}") }
+// Commands can echo their input on either stream. Errors reach logs and the UI.
+fn checked_output(operation: &str, output: Output) -> Result<Vec<u8>, String> {
+    if output.status.success() {
+        Ok(output.stdout)
+    } else {
+        Err(format!("credential {operation} command exited with {}", output.status))
+    }
 }
 
 fn run_shell(template: &str, server_url: &str, stdin_input: Option<&str>) -> Result<Output, String> {
@@ -71,7 +74,7 @@ fn run_shell(template: &str, server_url: &str, stdin_input: Option<&str>) -> Res
         .env("CLARP_SERVER_HOST", &host)
         .stdin(if stdin_input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::null());
 
     let mut child = command.spawn().map_err(|error| format!("cannot start credential command: {error}"))?;
     if let Some(input) = stdin_input {
@@ -111,18 +114,14 @@ pub async fn lookup(template: String, server_url: &str) -> String {
     }
     let server = server_url.to_owned();
     match blocking(move || {
-        let output = run_shell(&template, &server, None)?;
-        if output.status.success() {
-            Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
-        } else {
-            Err(failure(&output))
-        }
+        let stdout = checked_output("lookup", run_shell(&template, &server, None)?)?;
+        Ok(String::from_utf8_lossy(&stdout).trim().to_owned())
     })
     .await
     {
         Ok(token) => token,
         Err(error) => {
-            eprintln!("credentials: command lookup for {server_url} failed: {error}");
+            eprintln!("credentials: command lookup failed: {error}");
             String::new()
         }
     }
@@ -136,8 +135,7 @@ pub async fn store(template: Option<String>, server_url: &str, token: &str) -> R
     let server = server_url.to_owned();
     let token = token.to_owned();
     blocking(move || {
-        let output = run_shell(&template, &server, Some(&token))?;
-        if output.status.success() { Ok(()) } else { Err(failure(&output)) }
+        checked_output("store", run_shell(&template, &server, Some(&token))?).map(drop)
     })
     .await
 }
@@ -149,8 +147,7 @@ pub async fn remove(template: Option<String>, server_url: &str) -> Result<(), St
     };
     let server = server_url.to_owned();
     blocking(move || {
-        let output = run_shell(&template, &server, None)?;
-        if output.status.success() { Ok(()) } else { Err(failure(&output)) }
+        checked_output("remove", run_shell(&template, &server, None)?).map(drop)
     })
     .await
 }
@@ -158,6 +155,24 @@ pub async fn remove(template: Option<String>, server_url: &str) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::{expand_template, host_of};
+
+    #[test]
+    fn command_errors_exclude_both_streams_and_template_inputs() {
+        #[cfg(unix)]
+        use std::os::unix::process::ExitStatusExt;
+        #[cfg(windows)]
+        use std::os::windows::process::ExitStatusExt;
+        use std::process::{ExitStatus, Output};
+
+        for operation in ["lookup", "store", "remove"] {
+            let status = ExitStatus::from_raw(if cfg!(unix) { 23 << 8 } else { 23 });
+            let output = Output { status, stdout: b"cld_stdout".to_vec(), stderr: b"echo cld_stdin".to_vec() };
+            assert_eq!(super::checked_output(operation, output).unwrap_err(), format!("credential {operation} command exited with {status}"));
+        }
+        for field in ["{url}", "{host}"] {
+            assert!(!expand_template(field, "https://a.invalid/?cld_url", "cld_host!").unwrap_err().contains("cld_"));
+        }
+    }
 
     #[test]
     fn host_and_placeholders_expand_safely() {
