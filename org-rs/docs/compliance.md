@@ -27,9 +27,15 @@ scripts/pod-ctl compliance status --json
 ```
 
 The selection command replaces the list. An empty quoted argument clears
-it. Omitted custom rules stay in place. To manage both, use a
+it. Removing a framework deletes its recorded reviews, including expired
+ones. Use `pod-ctl compliance frameworks set gdpr --dry-run` to preview
+the selection and `reviews_to_remove`. To require the same revision, pass
+`--etag "$quoted_etag"` when saving. Desktop and iOS ask for confirmation
+when a removal would delete recorded reviews. Omitted custom rules stay in place.
+To manage both, use a
 `pod.apply/1` manifest with `pod-ctl apply -f profile.json --dry-run`.
-Review the target and changes, then apply without `--dry-run`. A profile
+Review the target and changes, including any `reviews_to_remove` for deleted
+or redefined gates, then apply without `--dry-run`. A profile
 may coexist with the other manifest resources. Use an explicit empty
 `custom_rules` object to remove all custom rules. Files with a `.yaml` or
 `.yml` extension require PyYAML. Use ordinary JSON-compatible values,
@@ -83,8 +89,8 @@ refer to the same clause.
 - `iso_42001` links governance of AI use, operational integrity and event
   logs to A.9.2, A.6.2.6 and A.6.2.8 and requests an impact assessment
   review under 6.1.4.
-- `iso_9001` and `iso_14001` include integrity checks for published skill
-  content as a narrow example of document control under 7.5.3. They request
+- `iso_9001` and `iso_14001` include integrity checks for published skills
+  and templates as a narrow example of document control under 7.5.3. They request
   a quality management review (9.3) and an environmental aspects review
   (6.1.2), respectively.
 - `soc2` checks access, monitoring and change controls mapped to CC6,
@@ -96,7 +102,10 @@ outstanding access after offboarding, pending Host stops, invitation
 issuers, routing defaults and group overrides, raw-model exceptions,
 classification and effective local transcription, Host transport,
 MCP tool approvals, budgets, accepted desk ownership and enabled shared
-skills. Personal skills, subscription choices and draft text stay private. The credential scan compares
+skills. Shared artifact templates are compared with the last audited
+publication digest. A missing digest or broken audit chain leaves the
+template unverified. Personal skills, individual artifact instances,
+subscription choices and draft text stay private. The credential scan compares
 current gateway credentials to member-visible configuration. It cannot
 detect arbitrary historical exposure. Only applicable checks produce rows.
 A routing label cannot establish actual residency. A matching skill hash

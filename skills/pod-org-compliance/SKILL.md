@@ -18,7 +18,9 @@ server. On older clients use the CLI. An older Org server's
    selected frameworks, observation time and each control's evidence.
 2. For an authorized selection use
    `pod-ctl compliance frameworks set eu_ai_act,gdpr,iso_27001,iso_42001`.
-   This replaces the framework list and keeps the custom rules. For an
+   This replaces the framework list and keeps the custom rules. Disabling
+   a framework deletes its recorded reviews. Preview with `--dry-run`,
+   inspect `reviews_to_remove` and pass the preview's quoted `--etag` on save. For an
    organization manifest preview `pod-ctl apply -f desired.json --dry-run`
    before applying. See `org-rs/docs/compliance.md` for the JSON/YAML schema.
 3. Save and inspect `pod-ctl compliance apply-fixes --dry-run > preview.json`.
