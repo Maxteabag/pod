@@ -160,6 +160,7 @@ class Host:
                                 if op['turn'].get('status') == 'running':
                                     row.setdefault('live_sse', at)
                                     row.setdefault('live_trace', op['turn']['turn_id'])
+                                    row.setdefault('live_audience', op['turn'].get('audience'))
                                 elif op['turn'].get('turn_id') == row.get('live_trace'):
                                     row.setdefault('end_sse', at)
                 if not self.closing:
@@ -275,6 +276,11 @@ class Host:
                 raise RuntimeError('unexpected answer display setting', session)
             if t['ack_ns'] != next((r['elapsed_ns'] for r in t['indicators']), None):
                 raise RuntimeError('wrong first indicator frame', session)
+            if self.args.incident and any(stage == 'prompt' for _, stage in self.phases[session]):
+                # The long wait lasts many frames. It must be visible on the
+                # user's turn, including in a chat with hidden coordination.
+                if not any(r['title'].startswith('Waiting for response') for r in t['indicators']):
+                    raise RuntimeError('missing visible prompt step', session, t.get('live_audience'))
             if sample['backend'] == 'agy-acp' and not (t['boot'] < t['resume'] < t['activity']):
                 raise RuntimeError('ACP resume not observed', session)
             if t['state_trace'] != t['live_trace'] or min(t['state_sse'], t['live_sse']) < t['send']:
