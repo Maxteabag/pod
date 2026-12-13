@@ -5,8 +5,12 @@
 # License SHA-256 140d37233e7f3ce7313798befa9600893bcceaf41a55fa0fa5ad52f7f657a268
 # https://raw.githubusercontent.com/erikdkennedy/figtree/032dfa7fe219ef3a02890d6d3add84eacc9aebfe/fonts/ttf/Figtree-Regular.ttf
 448d74e778cc9774db27bd86cf451bba982b2e4dc348f610390eb6e3439cf6ca  Figtree-Regular.ttf
+# https://raw.githubusercontent.com/erikdkennedy/figtree/032dfa7fe219ef3a02890d6d3add84eacc9aebfe/fonts/ttf/Figtree-Medium.ttf
+358a4de79ae6c3fd7c6a54fcd778c1101ba376af75b8463e715df6988387bc19  Figtree-Medium.ttf
 # https://raw.githubusercontent.com/erikdkennedy/figtree/032dfa7fe219ef3a02890d6d3add84eacc9aebfe/fonts/ttf/Figtree-SemiBold.ttf
 35fc4508d627f8402a7d5ae91d842d1adb36846eea902c0a849642afecd0ac74  Figtree-SemiBold.ttf
+# https://raw.githubusercontent.com/erikdkennedy/figtree/032dfa7fe219ef3a02890d6d3add84eacc9aebfe/fonts/ttf/Figtree-Bold.ttf
+71a35e2bd92a05427e2dc9897bab41f8a865800e148238007735b5934508198a  Figtree-Bold.ttf
 
 # Space Grotesk 2.000
 # License https://raw.githubusercontent.com/floriankarsten/space-grotesk/03507d024a01282884232081fc6011c09ff4e849/OFL.txt
@@ -14,8 +18,12 @@
 # Static faces from https://fonts.google.com/download/list?family=Space+Grotesk
 # https://fonts.gstatic.com/s/spacegrotesk/v22/V8mQoQDjQSkFtoMM3T6r8E7mF71Q-gOoraIAEj7oUUsjNsFjTDJK.ttf
 637578d47b0e70e02b3eb5056847dd9add17bd683234d28f5d11a6cf66ff2725  SpaceGrotesk-Regular.ttf
+# https://fonts.gstatic.com/s/spacegrotesk/v22/V8mQoQDjQSkFtoMM3T6r8E7mF71Q-gOoraIAEj7aUUsjNsFjTDJK.ttf
+d8135bce6603398f3d0cdb478a018d7fa869b0168d037a9408cad23e030bfa7a  SpaceGrotesk-Medium.ttf
 # https://fonts.gstatic.com/s/spacegrotesk/v22/V8mQoQDjQSkFtoMM3T6r8E7mF71Q-gOoraIAEj42VksjNsFjTDJK.ttf
 279a5d22b8ab377f41706af566610667db3941b069b50187b98af09ca3b08f91  SpaceGrotesk-SemiBold.ttf
+# https://fonts.gstatic.com/s/spacegrotesk/v22/V8mQoQDjQSkFtoMM3T6r8E7mF71Q-gOoraIAEj4PVksjNsFjTDJK.ttf
+8fb63865c6afd083723dc1775548306b7751f20397bebcb79646032c598c81b9  SpaceGrotesk-Bold.ttf
 
 # Instrument Serif 1.000
 # License https://raw.githubusercontent.com/Instrument/instrument-serif/65c0ef225f386a3c7e87570a4aa9cc0262c2fd81/OFL.txt
@@ -28,3 +36,5 @@
 # License SHA-256 91c25c350d3cac39da2736d74f7ba37ef648f5237a4e330a240615bc8d8c4360
 # https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-mono/fonts/complete/ttf/IBMPlexMono-Regular.ttf
 7c6fbddca4b700be918f5f6183d9bd4464fa427fe435f0b480d77fe2bb8c5a43  IBMPlexMono-Regular.ttf
+# https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-mono/fonts/complete/ttf/IBMPlexMono-SemiBold.ttf
+f04d7c488ddf7d1fa99f2574efc3406ea4cbe17bb1af3a1ab960f84d0c96a172  IBMPlexMono-SemiBold.ttf
