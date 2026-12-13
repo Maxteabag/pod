@@ -199,6 +199,8 @@ impl Access {
                 });
             }
             Self::Denied | Self::Unavailable if choice["selected"] == "gemini" => {
+                // A lapsed subscription does not select the personal model.
+                choice["gemini"] = json!({"model": MODEL, "voice": "managed"});
                 choice["provider"] = json!("gemini");
                 choice["fallback_reason"] = json!("Managed Gemini Live unavailable");
             }
