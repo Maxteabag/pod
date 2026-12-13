@@ -56,7 +56,13 @@ fn font_lines() -> Result<String, String> {
 }
 
 fn list_fonts() -> Result<Fonts, String> {
-    let text = font_lines()?;
+    // The embedded faces are available before OS discovery and remain
+    // selectable on hosts without a font enumerator.
+    let mut text = font_lines().unwrap_or_else(|error| {
+        eprintln!("clarp-slint: {error}");
+        String::new()
+    });
+    text.push_str("\nFigtree\t0\nInstrument Serif\t0\nSpace Grotesk\t0\nIBM Plex Mono\t100\n");
     let names = text
         .lines()
         .flat_map(|line| line.split('\t').next().unwrap_or_default().split(',').map(|f| f.trim().to_owned()).collect::<Vec<_>>())
@@ -120,12 +126,11 @@ fn installed(family: &str) -> bool {
 
 /// Whether `family` is a monospace family (unknown until the list loads).
 fn monospace(family: &str) -> bool {
-    family == "monospace" || FONTS.with(|fonts| fonts.borrow().as_ref().is_some_and(|f| f.list.iter().any(|l| l.monospace && l.name == family)))
+    matches!(family, "monospace" | "IBM Plex Mono") || FONTS.with(|fonts| fonts.borrow().as_ref().is_some_and(|f| f.list.iter().any(|l| l.monospace && l.name == family)))
 }
 
 pub(crate) fn mono_family() -> &'static str {
-    ["JetBrains Mono", "Fira Code", "DejaVu Sans Mono", "Menlo", "Liberation Mono"]
-        .into_iter().find(|f| installed(f)).unwrap_or("monospace")
+    "IBM Plex Mono"
 }
 
 /// Resolve the interface family separately from the user's reading override.
@@ -138,11 +143,7 @@ pub(crate) fn chrome_family(theme_id: &str, keyboard_focus: bool) -> String {
     if grammar.chrome == Chrome::Serif {
         return theme_font(&clarp_core::reading_theme::effective(theme_id));
     }
-    ["Inter", "Noto Sans", "Liberation Sans", "sans-serif"]
-        .into_iter()
-        .find(|f| *f == "sans-serif" || installed(f))
-        .unwrap_or("sans-serif")
-        .to_owned()
+    "Figtree".to_owned()
 }
 
 /// The theme's first installed family (its first choice until the font

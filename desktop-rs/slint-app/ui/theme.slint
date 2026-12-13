@@ -1,3 +1,15 @@
+import "../../assets/fonts/Figtree-Bold.ttf";
+import "../../assets/fonts/Figtree-Medium.ttf";
+import "../../assets/fonts/Figtree-Regular.ttf";
+import "../../assets/fonts/Figtree-SemiBold.ttf";
+import "../../assets/fonts/IBMPlexMono-Regular.ttf";
+import "../../assets/fonts/IBMPlexMono-SemiBold.ttf";
+import "../../assets/fonts/InstrumentSerif-Regular.ttf";
+import "../../assets/fonts/SpaceGrotesk-Bold.ttf";
+import "../../assets/fonts/SpaceGrotesk-Medium.ttf";
+import "../../assets/fonts/SpaceGrotesk-Regular.ttf";
+import "../../assets/fonts/SpaceGrotesk-SemiBold.ttf";
+
 import { Design } from "design.slint";
 import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { ChatLook } from "design.slint";
@@ -42,13 +54,14 @@ export global Palette {
     in property <color> shimmer-muted-low: Defaults.muted-text;
     in property <color> shimmer-muted-high: Defaults.text;
     in property <length> body-size: Grid.optical15;
-    in property <string> body-family: "JetBrains Mono";
+    in property <string> body-family: "Figtree";
     // Interface labels, sidebar, headers and controls: proportional sans-serif
-    // in Standard mode, JetBrains Mono in Keyboard focus mode or terminal themes.
-    in property <string> chrome-family: "Inter";
+    // in Standard mode, IBM Plex Mono in Keyboard focus mode or terminal themes.
+    in property <string> chrome-family: "Figtree";
+    in property <string> display-family: "Figtree";
     // Code blocks and tool output: the reader's own font when it is
-    // monospace, else JetBrains Mono.
-    in property <string> code-family: "JetBrains Mono";
+    // monospace, else IBM Plex Mono.
+    in property <string> code-family: "IBM Plex Mono";
 }
 
 // The one clock of what animates while something works, advanced from Rust

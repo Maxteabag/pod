@@ -62,9 +62,13 @@ pub(crate) fn run() {
         std::process::exit(2);
     }
     #[cfg(windows)]
-    if args.iter().any(|arg| matches!(arg.as_str(), "--help" | "-h" | "--version" | "-v" | "--pair")) {
+    if args.iter().any(|arg| matches!(arg.as_str(), "--help" | "-h" | "--font-licenses" | "--version" | "-v" | "--pair")) {
         // SAFETY: attach only to the invoking terminal for CLI output.
         unsafe { use windows_sys::Win32::System::Console::*; AttachConsole(ATTACH_PARENT_PROCESS); }
+    }
+    if args.as_slice() == ["--font-licenses"] {
+        print!("{}", include_str!("../../../THIRD_PARTY_LICENSES"));
+        return;
     }
     for line in clarp_core::dirs::move_out_of_the_server_folder() {
         eprintln!("clarp-slint: {line}");

@@ -17,6 +17,7 @@ fn main() {
     // alone, as Rust's `tr!` is, from desktop-rs/i18n/<lang>/LC_MESSAGES/clarp-slint.po.
     let config = slint_build::CompilerConfiguration::new()
         .with_style("fluent".into())
+        .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles)
         .with_library_paths(std::collections::HashMap::from([("beauty".into(), tokens)]))
         .with_debug_info(debug)
         .with_bundled_translations(fragments::catalogs())
