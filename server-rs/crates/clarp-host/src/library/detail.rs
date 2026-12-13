@@ -8,6 +8,46 @@ use axum::body::Bytes;
 const MAX_ENTRIES: usize = 32;
 const MAX_BYTES: usize = 8 << 20;
 const MIN_TEXT: usize = 16 << 10;
+// Small cards are cheap to render inline. The additional synchronization
+// consistently pays for itself on lists and tables of this size.
+const MIN_NATIVE_ITEMS: usize = 128;
+
+fn large_native_layout(layout: &Value) -> bool {
+    let sections = layout
+        .get("sections")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    for group in std::iter::once(layout).chain(sections) {
+        let Some(blocks) = group.get("blocks").and_then(Value::as_array) else {
+            continue;
+        };
+        for block in blocks {
+            let rows = match block.get("type").and_then(Value::as_str) {
+                Some("table") => block.get("rows"),
+                Some("list") => block.get("items"),
+                Some("tabs" | "columns" | "split") => {
+                    if block
+                        .get("items")
+                        .and_then(Value::as_array)
+                        .is_some_and(|panes| panes.iter().any(large_native_layout))
+                    {
+                        return true;
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            if rows
+                .and_then(Value::as_array)
+                .is_some_and(|v| v.len() >= MIN_NATIVE_ITEMS)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Format {
@@ -180,6 +220,11 @@ impl Source {
     pub(super) fn large_static_body(&self) -> bool {
         let art = &self.artifact;
         match art.kind.as_str() {
+            // The Host binds a native layout on the write path. An edit
+            // installs a new Arc, even with the same ID and timestamp.
+            clarp_artifacts::native_ui::KIND => ["spec", "desktop_layout"]
+                .iter()
+                .any(|key| art.payload.get(*key).is_some_and(large_native_layout)),
             "html_form" => art
                 .page
                 .as_ref()
@@ -589,6 +634,91 @@ mod tests {
         cache.remember(&artifact, "oversize", Format::Flat, encoded(MAX_BYTES + 1));
         assert_eq!(cache.kept.len(), 1);
         assert!(cache.hit(&artifact, "one", Format::Html).is_some());
+    }
+
+    #[test]
+    fn native_layout_admission_follows_bound_rows_and_keeps_small_cards_inline() {
+        let short = vec![json!([1]); MIN_NATIVE_ITEMS - 1];
+        let long = vec![json!({"title":"Row"}); MIN_NATIVE_ITEMS];
+        let cards = vec![json!({"type":"card","body":"Small"}); MIN_NATIVE_ITEMS];
+        assert!(!large_native_layout(&json!({"blocks":cards})));
+        assert!(!large_native_layout(
+            &json!({"blocks":[{"type":"table","rows":short}]})
+        ));
+        assert!(!large_native_layout(
+            &json!({"blocks":[{"type":"table","rows":"{{records}}"}]})
+        ));
+        assert!(large_native_layout(
+            &json!({"blocks":[{"type":"list","items":long}]})
+        ));
+        assert!(large_native_layout(&json!({"sections":[{"blocks":[
+            {"type":"split","items":[{"blocks":[{"type":"table","rows":vec![json!([1]); MIN_NATIVE_ITEMS]}]}]}
+        ]}]})));
+    }
+
+    #[test]
+    fn native_detail_reuses_only_the_bound_revision_and_redacted_representation() {
+        let snapshot = |revision: u64, body: &str| {
+            let items = vec![json!({"title":"Wide"}); MIN_NATIVE_ITEMS];
+            let row = json!({
+                "artifact_id":"live", "agent_id":"one", "session":"maker", "type":"native_ui",
+                "title":"Live", "summary":"", "status":"ready", "reference_id":"",
+                "created_at":1, "updated_at":2,
+                "payload":{"schema":"pod_ui_v1", "revision":revision,
+                    "definition":{"command":"hidden-hook","action_command":"hidden-action"},
+                    "spec":{"blocks":[{"type":"card","body":body}]},
+                    "desktop_layout":{"blocks":[{"type":"list","items":items}]},
+                    "data":{"label":body}}
+            });
+            Source {
+                artifact: Arc::new(serde_json::from_value(row).unwrap()),
+                persona: "Maker".into(),
+                books: Arc::default(),
+            }
+        };
+        let mut cache = DetailCache::default();
+        let first = snapshot(1, "Before");
+        let next = snapshot(2, "After");
+        for source in [&first, &next] {
+            assert!(source.large_static_body());
+            for format in [Format::Full, Format::Flat] {
+                assert!(
+                    cache
+                        .hit(&source.artifact, &source.persona, format)
+                        .is_none()
+                );
+                let encoded = source.encode(format, None, 17, true).unwrap();
+                let text = std::str::from_utf8(&encoded.body).unwrap();
+                assert!(!text.contains("hidden-"));
+                let mut expected = source.row(18);
+                if format == Format::Flat {
+                    expected = pages::represented(expected, "flat-v1");
+                    assert!(expected.get("payload").is_none());
+                    assert!(expected.get("desktop_layout").is_some());
+                }
+                assert_eq!(
+                    encoded.body.as_ref(),
+                    serde_json::to_vec(&json!({"artifact":expected})).unwrap()
+                );
+                cache.remember(&source.artifact, &source.persona, format, encoded.clone());
+                let hit = cache
+                    .hit(&source.artifact, &source.persona, format)
+                    .unwrap();
+                assert_eq!(hit.body.as_ptr(), encoded.body.as_ptr());
+                assert!(cache.hit(&source.artifact, "Other", format).is_none());
+            }
+        }
+        let current = cache
+            .hit(&next.artifact, &next.persona, Format::Flat)
+            .unwrap();
+        let response: Value = serde_json::from_slice(&current.body).unwrap();
+        assert_eq!(response["artifact"]["revision"], 2);
+        assert_eq!(response["artifact"]["spec"]["blocks"][0]["body"], "After");
+        assert!(
+            cache
+                .hit(&next.artifact, &next.persona, Format::Html)
+                .is_none()
+        );
     }
 
     #[test]
