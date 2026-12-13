@@ -392,6 +392,7 @@ export component PaneFrame inherits Rectangle {
         height: Grid.u7;
         background: root.surface;
         title := Text {
+            accessible-id: "pane-key-legend";
             x: Grid.u2;
             height: parent.height;
             text: "[" + root.key + "] " + root.label;

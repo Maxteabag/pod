@@ -99,6 +99,7 @@ mod codeblock_checks;
 mod all_hosts_checks;
 // ---- vim mode: the keyboard without Ctrl
 mod vim_checks;
+mod keyboard_hints;
 // ---- a send as it is drawn: the grace period and the send animation
 mod send_checks;
 // ---- an agent's background processes by keyboard: list, output, stop
@@ -571,8 +572,8 @@ fn explorer_row(name: &str) -> Option<Rect> {
 /// details the Host left out), a reader scrolling up stops following while
 /// rows arrive, and End resumes it. Needs the fake Host.
 pub fn start_check(name: &str, out: String) {
-    // The vim check drives its own keymap. Other checks use classic bindings.
-    if name != "vim" && let Some(app) = crate::app() {
+    // The Vim and keyboard hints checks drive their own keymaps. Other checks use classic bindings.
+    if !matches!(name, "vim" | "keyboard-hints") && let Some(app) = crate::app() {
         // Row overlap measures Keyboard focus chrome alongside font and
         // interface scaling. The theme probes use Standard mode. Leave an
         // already Standard window alone so restart observes the startup theme.
@@ -672,6 +673,7 @@ pub fn start_check(name: &str, out: String) {
         "chrome" => chrome_layout_checks::start(out),
         "refocus" => refocus_checks::refocus_check(out),
         "vim" => vim_checks::vim_check(out),
+        "keyboard-hints" => keyboard_hints::run(out),
         "layout-warning" => banner_checks::layout_warning_check(out),
         "themes" => theme_checks::themes_check(out),
         "visual-matrix" => visual_matrix::start(out),

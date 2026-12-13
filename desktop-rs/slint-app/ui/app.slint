@@ -614,8 +614,8 @@ export component AppWindow inherits Window {
             }
         }
         footer := ShortcutBar {
-            // A typed Vim command or search is input, even with hints off.
-            visible: root.shortcuts-visible || root.vim-line != "";
+            accessible-id: "shortcut-footer";
+            visible: root.shortcuts-visible;
             y: parent.height - self.height;
             width: parent.width;
             mode: root.keyboard-mode;
