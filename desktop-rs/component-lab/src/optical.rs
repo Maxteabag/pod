@@ -166,7 +166,12 @@ impl<F: Fn(u32, u32) -> bool> Measure<F> {
         let body = self.bounds(body).ok_or("missing card body")?;
         if line.height() as f32 > 2. * self.scale
             || !(line.l..=line.r).all(|x| (self.ink)(x, line.cy().round() as u32))
-            || (line.width() as f32) < self.frame.width() as f32 * 0.8
+            // The card uses Space.large on both sides, even when narrow.
+            // A percentage of the overall width would reject a correct
+            // compact card and accept too much inset on a wide one.
+            || [line.l.abs_diff(self.frame.l), line.r.abs_diff(self.frame.r)]
+                .into_iter()
+                .any(|px| (px as f32 / self.scale - 16.).abs() > 1.25)
         {
             return Err("expected one continuous inset rule");
         }
