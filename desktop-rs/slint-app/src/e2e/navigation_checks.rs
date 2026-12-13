@@ -1,6 +1,7 @@
 use super::*;
 
 mod compact;
+mod transition;
 
 /// `--check lifecycle --out DIR`: Relaunch (profile or overview) opens the
 /// Start dialog replacing the agent; it relaunches fresh, and forks a past
@@ -487,7 +488,7 @@ pub(super) fn sidebar_check(out: String) {
         ("compact popover closed", Box::new(|_, window, _| {
             window.get_overlay().is_empty()
         })),
-        ("compact marks shot", Box::new(move |app, _, elapsed| {
+        ("compact marks shot", Box::new(move |app, window, elapsed| {
             // Fonts and the theme settle before each shot.
             let theme = app.engine.borrow().reading_theme();
             if elapsed < Duration::from_millis(600) {
@@ -496,13 +497,13 @@ pub(super) fn sidebar_check(out: String) {
             match theme.as_str() {
                 "paper" => {
                     check(!spinners(true).is_empty(), "the spinner turns in the light theme");
-                    shot(&out5, "sidebar-02b-compact-work-light");
+                    transition::record(window, &out5, "sidebar-02b-compact-work-light", &app.active_id());
                     app.engine.borrow_mut().set_reading_theme("night");
                     crate::pump();
                     false
                 }
                 "night" if elapsed > Duration::from_millis(1200) => {
-                    shot(&out5, "sidebar-02c-compact-work-dark");
+                    transition::record(window, &out5, "sidebar-02c-compact-work-dark", &app.active_id());
                     check(compact_marks().len() == 2, "the marks stay in the light and the dark theme");
                     check(!spinners(true).is_empty(), "and the spinner turns in the dark theme too");
                     let done = serde_json::json!({"session": "mike", "set": {"helper_state": "done"}});
