@@ -68,7 +68,11 @@ pub(super) fn codeblocks_check(out: String) {
     let (s1, s2, s3, s4, s5, s6) = (since.clone(), since.clone(), since.clone(), since.clone(), since.clone(), since);
     let mut stages: Vec<Stage> = vec![
         ("live", Box::new(move |app, _, _| {
-            if app.engine.borrow().connection_state() != "live" {
+            // Replacing the history before the initial request returns can
+            // race the original snapshot against the new set of turns.
+            let ready = app.engine.borrow().conversation("rachel")
+                .is_some_and(|c| !c.loading() && !c.rows().is_empty());
+            if !ready || app.engine.borrow().connection_state() != "live" {
                 return false;
             }
             app.engine.borrow_mut().set_reading_theme(&theme);
