@@ -24,13 +24,21 @@ from turn_exchange import REPLY_PACKET, Capture, CapturedExchange, require
 # Balance the position of every arm and all predecessor pairs. The
 # optional experiment crosses three microphone cadences with two
 # delivery speeds while keeping only the automatic endpoint.
-def order(rows, tap_sweep):
+def order(rows, tap_sweep, provider_sweep):
     if tap_sweep:
         arms = [(tap, None, period) for tap in (40, 20, 10) for period in (40, 0)]
         pattern = (0, 1, 5, 2, 4, 3)
     else:
         arms = [(40, delay, period) for delay in (None, 80) for period in (40, 0)]
         pattern = (0, 1, 3, 2)
+    if provider_sweep:
+        arms = [
+            (40, None, period, model)
+            for model in ("gpt-realtime-2.1", "gemini-4-live")
+            for period in (40, 0)
+        ]
+    else:
+        arms = [(*item, "gpt-realtime-2.1") for item in arms]
     return [
         (i, row, *arms[(i + k) % len(arms)])
         for i, row in enumerate(rows)
@@ -52,9 +60,16 @@ def send(peer, kind, value=None):
 
 
 class Paired(CapturedExchange):
+    def __init__(self, worker, info, pcm, profile):
+        self.profile = profile
+        super().__init__(worker, info, pcm)
+
     def setup(self):
         tick = time.monotonic_ns()
-        require(send(self.worker, "open") == "open", "personal voice did not open")
+        require(
+            send(self.worker, "open", self.profile) == "open",
+            "personal voice did not open",
+        )
         self.open_ms = ms(time.monotonic_ns() - tick)
         self.commit_ms = None
         self.transcript_ms = None
@@ -245,10 +260,11 @@ def run(
     limit,
     rate,
     tap_sweep,
+    provider_sweep,
 ):
     data, shuffled = inputs(source)
     rows = [r for r in shuffled if r["language"] == "en"]
-    schedule = order(rows, tap_sweep)
+    schedule = order(rows, tap_sweep, provider_sweep)
     if limit is None:
         limit = len(schedule) - offset
     require(
@@ -266,7 +282,9 @@ def run(
             t: Capture(source, f, rate, [], tap_ms=t) for t, f in folders.items()
         }
     else:
-        microphones = {40: Capture(source, capture, rate, [80])}
+        microphones = {
+            40: Capture(source, capture, rate, [] if provider_sweep else [80])
+        }
     vosk.SetLogLevel(-1)
     model = vosk.Model(str(model_path))
     with (
@@ -290,13 +308,15 @@ def run(
         require(not words, "warmup speech during silence")
         synth.words = []
         synth.speak("en", "Ready.", 165, 48)
-        for attempt, (i, item, tap, delay, period) in enumerate(
+        for attempt, (i, item, tap, delay, period, profile) in enumerate(
             schedule[offset : offset + limit], offset
         ):
             print(
                 f"measuring {attempt} of {len(schedule)}", file=sys.stderr, flush=True
             )
-            session = Paired(peer, *microphones[tap].packets[item["offset"], delay])
+            session = Paired(
+                peer, *microphones[tap].packets[item["offset"], delay], profile=profile
+            )
             synth.session, synth.pace = session, period
             pos = item["offset"] // 8
             x = data[pos : pos + item["samples"], 0]
@@ -308,6 +328,7 @@ def run(
                 attempt=attempt,
                 periodMs=period,
                 tapMs=tap,
+                model=profile,
                 doneDelayMs=delay,
             )
             print(
@@ -334,6 +355,12 @@ if __name__ == "__main__":
         p.add_argument(name, type=str if name == "image" else Path)
     p.add_argument("--offset", type=int, default=0)
     p.add_argument("--limit", type=int)
-    p.add_argument("--tap-sweep", action="store_true")
+    study = p.add_mutually_exclusive_group()
+    study.add_argument("--tap-sweep", action="store_true")
+    study.add_argument(
+        "--provider-sweep",
+        action="store_true",
+        help="Compare the two personal paths with identical local test peers.",
+    )
     p.add_argument("--rate", type=int, choices=[48000], default=48000)
     run(**vars(p.parse_args()))

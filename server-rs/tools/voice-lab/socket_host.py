@@ -14,12 +14,14 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import unquote
 
 from audio_central_loopback import OWNER, Host
 from oracle_live_loopback import Socket, accept, dial
 
 MODEL = "gpt-realtime-2.1"
 SECRET = "only-for-this-local-test"
+GEMINI = "gemini-4-live"
 BIN = Path("/opt/bin/clarp-host")
 
 
@@ -28,17 +30,23 @@ def require(test, failure):
         raise ValueError(failure)
 
 
-def connect_listener(listener):
+def connect_listener(listener, gemini):
     stream, peer = listener.accept()
     require(peer[0] == "127.0.0.1", "unrecognized fixture peer")
     stream.settimeout(20)
     stream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     reader = stream.makefile("rb")
     first = reader.readline().decode("ascii").split()
-    require(
-        first[:2] == ["GET", "/v1/realtime?model=" + MODEL],
-        "unexpected Realtime endpoint",
-    )
+    if gemini:
+        require(
+            first[0] == "GET" and unquote(first[1]) == "/live?key=" + SECRET,
+            "unexpected Gemini endpoint",
+        )
+    else:
+        require(
+            first[:2] == ["GET", "/v1/realtime?model=" + MODEL],
+            "unexpected Realtime endpoint",
+        )
     headers = {}
     for _ in range(64):
         s = reader.readline()
@@ -49,7 +57,7 @@ def connect_listener(listener):
     else:
         raise ValueError("bad fixture upgrade")
     require(
-        headers.get("authorization") == "Bearer " + SECRET
+        (gemini or headers.get("authorization") == "Bearer " + SECRET)
         and headers.get("upgrade", "").lower() == "websocket",
         "missing local credentials or upgrade",
     )
@@ -76,7 +84,7 @@ def wait_for(peer, kind, *, allow=()):
 
 
 @contextlib.contextmanager
-def host_fixture(port):
+def host_fixture(port, gemini):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         config = root / "speech.toml"
@@ -93,6 +101,10 @@ def host_fixture(port):
             "OPENAI_API_KEY": SECRET,
             "CLARP_HEARTBEATS_DISABLED": "1",
         }
+        if gemini:
+            config.write_text('[oracle]\nvoice_provider="gemini"\n')
+            child_env["CLARP_GEMINI_LIVE_ENDPOINT"] = "ws://" + loop + "/live"
+            child_env["GEMINI_API_KEY"] = SECRET
         args = [
             BIN,
             "--listen",
@@ -143,8 +155,8 @@ def host_fixture(port):
                 status = h.request("/oracle/status")["v2"]
                 require(
                     status["available"]
-                    and status["voice_provider"] == "openai"
-                    and status["model"] == MODEL,
+                    and status["voice_provider"] == ("gemini" if gemini else "openai")
+                    and status["model"] == (GEMINI if gemini else MODEL),
                     "status did not select the configured Realtime path",
                 )
                 yield (
@@ -169,53 +181,67 @@ def host_fixture(port):
 
 
 @contextlib.contextmanager
-def session():
+def session(gemini):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.settimeout(20)
         listener.listen(1)
         with (
-            host_fixture(listener.getsockname()[1]) as (host, fixture),
+            host_fixture(listener.getsockname()[1], gemini) as (host, fixture),
             ThreadPoolExecutor(max_workers=1) as pool,
         ):
-            future = pool.submit(connect_listener, listener)
+            future = pool.submit(connect_listener, listener, gemini)
             with dial(host, fixture, ready=False) as phone:
                 phone.stream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 voice = future.result(timeout=25)
                 try:
-                    voice.send(
-                        {
-                            "type": "session.created",
-                            "session": {
-                                "id": "local-test",
-                                "model": MODEL,
-                                "type": "realtime",
-                            },
-                        }
-                    )
-                    setup = wait_for(voice, "session.update")["session"]
-                    for key in ("input", "output"):
+                    if gemini:
+                        setup = voice.read()
                         require(
-                            setup["audio"][key]["format"]
-                            == {"type": "audio/pcm", "rate": 24000},
-                            "wrong format",
+                            setup is not None
+                            and setup["setup"]["model"] == "models/" + GEMINI,
+                            "missing Gemini model confirmation",
                         )
-                    require(
-                        setup["audio"]["input"]["turn_detection"]["create_response"]
-                        is False,
-                        "provider creates unsolicited responses",
-                    )
-                    voice.send(
-                        {
-                            "type": "session.updated",
-                            "session": {**setup, "id": "local-test", "model": MODEL},
-                        }
-                    )
+                        voice.send({"setupComplete": {}})
+                    else:
+                        voice.send(
+                            {
+                                "type": "session.created",
+                                "session": {
+                                    "id": "local-test",
+                                    "model": MODEL,
+                                    "type": "realtime",
+                                },
+                            }
+                        )
+                        setup = wait_for(voice, "session.update")["session"]
+                        for key in ("input", "output"):
+                            require(
+                                setup["audio"][key]["format"]
+                                == {"type": "audio/pcm", "rate": 24000},
+                                "wrong format",
+                            )
+                        require(
+                            setup["audio"]["input"]["turn_detection"]["create_response"]
+                            is False,
+                            "provider creates unsolicited responses",
+                        )
+                        voice.send(
+                            {
+                                "type": "session.updated",
+                                "session": {
+                                    **setup,
+                                    "id": "local-test",
+                                    "model": MODEL,
+                                },
+                            }
+                        )
                     details = wait_for(
                         phone, "session.started", allow=("oracle_v2.usage",)
                     )["session"]
                     require(
-                        details["model"] == MODEL and details["provider"] == "openai",
+                        details["model"] == (GEMINI if gemini else MODEL)
+                        and details["provider"] == ("gemini" if gemini else "openai"),
                         "no setup proof on device",
                     )
                     context = wait_for(
@@ -380,6 +406,106 @@ class Turn:
         raise ValueError("unknown test instruction")
 
 
+class GeminiTurn(Turn):
+    """Local Gemini peer. Only the simulated peer chooses its automatic end."""
+
+    def __init__(self, phone, provider):
+        super().__init__(phone, provider)
+        self.ended = False
+
+    def content(self, **fields):
+        self.provider.send({"serverContent": fields})
+
+    def perform(self, kind, data):
+        if kind == "input":
+            expected = delta(data)
+            self.device.send({"type": "session.input_audio.append", "audio": data})
+            event = self.provider.read()
+            require(
+                event is not None and "realtimeInput" in event, "missing Gemini input"
+            )
+            audio = event["realtimeInput"]["audio"]
+            require(
+                audio["mimeType"] == "audio/pcm;rate=24000"
+                and delta(audio["data"]) == expected,
+                "Gemini input was changed",
+            )
+            self.inbound += 1
+            return audio["data"]
+        if kind == "speech":
+            require(not self.started, "repeated automatic attack")
+            self.started = True
+            return True
+        if kind == "automatic":
+            require(not self.ended and self.started, "unmatched automatic end")
+            self.ended = True
+            return "automatic"
+        if kind == "transcript":
+            require(self.ended and not self.text and data, "unbound transcript")
+            self.content(inputTranscription={"text": data})
+            transcript = wait_for(
+                self.device, "session.input_transcript.delta", allow=EXTRA
+            )
+            require(transcript["delta"] == data, "caller words differ")
+            self.text = True
+            return True
+        if kind == "packet":
+            require(self.text and not self.finished, "audio out of order")
+            raw = delta(data)
+            pcm = {"data": data, "mimeType": "audio/pcm;rate=24000"}
+            self.content(modelTurn={"parts": [{"inlineData": pcm}]})
+            if not self.outbound and raw == bytes(1920):
+                return None
+            received = wait_for(self.device, "session.output_audio.delta", allow=EXTRA)
+            require(delta(received["delta"]) == raw, "phone received different PCM")
+            self.outbound += 1
+            return received["delta"]
+        if kind in ("complete", "turn"):
+            require(
+                self.text and not self.finished and self.outbound,
+                "unmatched provider completion",
+            )
+            self.content(
+                outputTranscription={"text": data},
+                **{
+                    (
+                        "generationComplete" if kind == "complete" else "turnComplete"
+                    ): True
+                },
+            )
+            heard = wait_for(
+                self.device, "session.output_transcript.delta", allow=EXTRA
+            )
+            require(heard["delta"] == data, "output words differ")
+            wait_for(self.device, "oracle_v2.quiet", allow=EXTRA)
+            if kind == "complete":
+                self.content(turnComplete=True)
+            self.finished = True
+            return True
+        if kind == "cut":
+            require(
+                self.outbound and not self.finished, "missing audio before interruption"
+            )
+            self.content(interrupted=True, turnComplete=True)
+            wait_for(self.device, "oracle_v2.playback_flush", allow=EXTRA)
+            wait_for(self.device, "oracle_v2.quiet", allow=EXTRA)
+            self.finished = True
+            return True
+        if kind == "idle":
+            require(
+                self.inbound and not self.started,
+                "idle control needs pure microphone input",
+            )
+            event = self.provider.read()
+            require(
+                event == {"realtimeInput": {"audioStreamEnd": True}},
+                "microphone idle did not end",
+            )
+            return True
+        require(kind == "close", "unrecognized Gemini instruction")
+        return super().perform(kind, data)
+
+
 def reply(value):
     print(json.dumps(value, separators=(",", ":")), flush=True)
 
@@ -393,9 +519,11 @@ def main():
     )
     reply("ready")
     for row in sys.stdin:
-        require(json.loads(row) == ["open", None], "expected open")
-        with session() as peers:
-            actor = Turn(*peers)
+        op, model = json.loads(row)
+        require(op == "open" and model in [None, MODEL, GEMINI], "expected open")
+        gemini = model == GEMINI
+        with session(gemini) as peers:
+            actor = (GeminiTurn if gemini else Turn)(*peers)
             reply("open")
             for instruction in sys.stdin:
                 kind, payload = json.loads(instruction)

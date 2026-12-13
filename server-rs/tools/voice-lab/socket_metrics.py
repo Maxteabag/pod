@@ -87,6 +87,15 @@ def check_clock(record):
         >= (render["throughBlock"] - render["firstBlock"]) * 10000000,
         "unphysical catch-up during a word",
     )
+    require(
+        len(stamps) == (record["replyFrames"] + 959) // 960,
+        "packet count does not cover the reply",
+    )
+    require(
+        0 <= render["first"] <= render["last"] < record["replyFrames"],
+        "word outside the reply",
+    )
+
     for index, timer, value, block in [
         ("first", "firstNs", "firstMs", "firstBlock"),
         ("last", "throughNs", "throughWordMs", "throughBlock"),
@@ -115,6 +124,40 @@ def check_clock(record):
         require(
             abs(record[field] - (offset + nanos / 1e6)) < 0.001, "unverified phone time"
         )
+
+    # The Swift clock returns only after pulling the entire reply. Check
+    # the tail even when the first word would fit in a much shorter trace.
+    # A partial pull or an empty quantum can only make completion later.
+    quantum = 10_000_000
+    frames = record["replyFrames"]
+
+    def remaining(sample):
+        return (frames - 1 - sample) // 240
+
+    finish = record["returnedNs"]
+    require(
+        finish >= stamps[5][1] + remaining(0) * quantum
+        and all(
+            finish >= received + remaining(i * 960) * quantum
+            for i, (_, received) in enumerate(stamps)
+        ),
+        "reply drained before the remaining packets could play",
+    )
+    blocks = (frames + 239) // 240
+    for marker, time, block in [
+        ("first", "firstNs", "firstBlock"),
+        ("last", "throughNs", "throughBlock"),
+    ]:
+        later = remaining(render[marker])
+        require(
+            finish >= render[time] + later * quantum,
+            "reply drained too soon after a word marker",
+        )
+        blocks = max(blocks, render[block] + 1 + later)
+    require(
+        finish >= render["beganNs"] + (blocks + render["lateQuanta"]) * quantum,
+        "elapsed playback omits render stalls",
+    )
 
 
 def q(array):
@@ -192,7 +235,7 @@ def compare_modes(a, b):
     }
 
 
-def analyze(source, capture, detector, results, limit, tap_sweep):
+def analyze(source, capture, detector, results, limit, tap_sweep, provider_sweep):
     from transport import digest
 
     # Reconstruct the treatment order independently of the trial runner.
@@ -217,6 +260,16 @@ def analyze(source, capture, detector, results, limit, tap_sweep):
         offsets = [0, 1, 3, 2]
         folders = {40: capture}
         delays = [80]
+    if provider_sweep:
+        settings = [
+            (40, None, 40, "gpt-realtime-2.1"),
+            (40, None, 0, "gpt-realtime-2.1"),
+            (40, None, 40, "gemini-4-live"),
+            (40, None, 0, "gemini-4-live"),
+        ]
+        delays = []
+    else:
+        settings = [(*item, "gpt-realtime-2.1") for item in settings]
     groups = {}
     order = []
     for tap, folder in folders.items():
@@ -252,7 +305,7 @@ def analyze(source, capture, detector, results, limit, tap_sweep):
     )
     arms = {k: [] for k in settings}
     for pos, ((i, row, arm), trial) in enumerate(zip(schedule, trials, strict=True)):
-        tap, delay, spacing = arm
+        tap, delay, spacing, model = arm
         require(
             (
                 trial["index"],
@@ -260,6 +313,7 @@ def analyze(source, capture, detector, results, limit, tap_sweep):
                 trial.get("tapMs", 40),
                 trial["doneDelayMs"],
                 trial["periodMs"],
+                trial.get("model", None if provider_sweep else "gpt-realtime-2.1"),
             )
             == (i, pos, *arm),
             "wrong crossover order",
@@ -270,18 +324,20 @@ def analyze(source, capture, detector, results, limit, tap_sweep):
             check_clock(trial)
         arms[arm].append(trial)
     summary = {}
-    for (tap, delay, spacing), rows in arms.items():
+    for (tap, delay, spacing, model), rows in arms.items():
         label = str(tap) if tap_sweep else str(delay or "auto")
+        if provider_sweep:
+            label = model
         summary[label + "-" + str(spacing)] = metrics(rows)
         if tap_sweep:
             summary[label + "-" + str(spacing)]["microphonePackets"] = sum(
                 x["microphonePackets"] for x in rows
             )
     comparisons = {}
-    for tap, delay, spacing in settings:
+    for tap, delay, spacing, model in settings:
         if spacing == 0:
             continue
-        paced, fast = arms[tap, delay, 40], arms[tap, delay, 0]
+        paced, fast = arms[tap, delay, 40, model], arms[tap, delay, 0, model]
         require(
             all(
                 a["microphoneSha"] == b["microphoneSha"]
@@ -293,10 +349,24 @@ def analyze(source, capture, detector, results, limit, tap_sweep):
         if tap_sweep and tap != 40:
             for pace in (40, 0):
                 comparisons[f"{tap}-{pace}"] = compare_modes(
-                    arms[40, None, pace], arms[tap, None, pace]
+                    arms[40, None, pace, model], arms[tap, None, pace, model]
                 )
+        elif provider_sweep:
+            comparisons[model] = compare_modes(paced, fast)
         elif not tap_sweep:
             comparisons[str(delay)] = compare_modes(paced, fast)
+    if provider_sweep:
+        for interval in (40, 0):
+            gpt = arms[40, None, interval, "gpt-realtime-2.1"]
+            gemini = arms[40, None, interval, "gemini-4-live"]
+            require(
+                all(
+                    x["microphoneSha"] == y["microphoneSha"]
+                    for x, y in zip(gpt, gemini, strict=True)
+                ),
+                "profile input changed",
+            )
+            comparisons[f"protocol-{interval}"] = compare_modes(gpt, gemini)
     return {"arms": summary, "paired": comparisons}
 
 
@@ -307,5 +377,11 @@ if __name__ == "__main__":
     p.add_argument("detector", type=Path)
     p.add_argument("results", type=Path, nargs="+")
     p.add_argument("--limit", type=int)
-    p.add_argument("--tap-sweep", action="store_true")
+    study = p.add_mutually_exclusive_group()
+    study.add_argument("--tap-sweep", action="store_true")
+    study.add_argument(
+        "--provider-sweep",
+        action="store_true",
+        help="Compare the two personal paths with identical local test peers.",
+    )
     print(json.dumps(analyze(**vars(p.parse_args())), allow_nan=False))

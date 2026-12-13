@@ -1149,6 +1149,32 @@ two output cadences. It rotates the six positions and their preceding
 treatments every six inputs. A real audio engine may deliver different
 buffer sizes than requested. Label results as nominal input tap timing.
 
+### Exercise the two personal voice protocols
+
+The control command opens a fresh test Host for each of five directed
+checks. They cover Gemini generation and turn completion, a mid-reply
+interruption, idle microphone input and the OpenAI opt-in. The same
+local peers run the four-arm timing comparison. Run these on the
+isolated VM with the binaries, helper files and image prepared above.
+
+```sh
+env/bin/python socket_controls.py bin/clarp-host peers "$image"
+env/bin/python socket_trial.py natural captures ./acoustic "$PWD/socket-worker" \
+  bin/clarp-host peers "$image" "$PWD/socket-clock" "$name" --provider-sweep > profiles.jsonl
+env/bin/python socket_metrics.py natural captures ./acoustic profiles.jsonl --provider-sweep
+```
+
+The Host must confirm `gemini-4-live` or `gpt-realtime-2.1` on the phone
+and configure the corresponding local peer. Both receive identical
+40 ms microphone packets. For this comparison only automatic endpoints
+are used, with both reply cadences. The Gemini peer supplies the
+transcript and audio after its local end decision. The OpenAI peer also
+checks the Host's item binding. These procedures measure the local
+protocol handling and scheduling. They give no estimate of relative
+model speed. Use one study flag at a time.
+
+### Resume and check a paired measurement
+
 The coordinator's `--offset` and `--limit` count individual trials, including
 their position in the playback order. For a resume, verify that completed
 JSON lines have consecutive `attempt` values beginning at zero. Start the
@@ -1161,6 +1187,10 @@ worker.
 The scorer independently checks delivery on the original tap schedule,
 every acoustic input boundary, the exact decoder input digest, response
 eligibility, command class, first-word markers and the 240 ms pre-roll.
+It also checks that elapsed time covers every remaining 10 ms pull after
+each packet receipt, both word markers and all reported late quanta.
+For example, a trace cannot finish 280 ms of playback just 80 ms after
+rendering its first sample, even if every word marker is plausible.
 An initial full packet of digital silence can be omitted by the Host.
 Such a packet still costs time at the original send cadence. The test
 checks all subsequent samples after conversion, after the two sockets

@@ -44,7 +44,7 @@ class RenderLedger(unittest.TestCase):
             "firstDeliveryMs": 443,
             "lastDeliveryMs": 683,
             "quietNs": 244_000_000,
-            "returnedNs": 282_000_000,
+            "returnedNs": 500_000_000,
         }
 
     def test_complete_word_needs_the_recorded_samples(self):
@@ -63,6 +63,39 @@ class RenderLedger(unittest.TestCase):
         for update in invalid:
             with self.subTest(update=update), self.assertRaises(ValueError):
                 check_clock(self.row | update)
+
+    def test_full_reply_must_fit_after_the_measured_word(self):
+        # 6,720 frames take 28 pulls. The first audible sample is still
+        # in the first 240 frames, so at least 27 further pulls must fit.
+        with self.assertRaisesRegex(ValueError, "reply drained"):
+            check_clock(self.row | {"returnedNs": 282_000_000})
+        with self.assertRaisesRegex(ValueError, "after a word marker"):
+            check_clock(self.row | {"returnedNs": 479_999_999})
+        with self.assertRaisesRegex(ValueError, "omits render stalls"):
+            check_clock(self.row | {"returnedNs": 480_000_000})
+        check_clock(self.row | {"returnedNs": 480_100_000})
+
+    def test_last_packet_alone_needs_four_pulls(self):
+        row = copy.deepcopy(self.row)
+        row["packetNs"][-1] = [470_000_000, 471_000_000]
+        row["lastDeliveryMs"] = 912
+        row["quietNs"] = 472_000_000
+        row["render"]["completedNs"] = 473_000_000
+        with self.assertRaisesRegex(ValueError, "remaining packets"):
+            check_clock(row)
+        check_clock(row | {"returnedNs": 501_000_000})
+
+    def test_packet_count_and_word_markers_bound_the_reply(self):
+        row = copy.deepcopy(self.row)
+        row.update(replyFrames=5760, providerFrames=5760)
+        row["render"]["framesPlayed"] = 5760
+        with self.assertRaisesRegex(ValueError, "packet count"):
+            check_clock(row)
+        row = copy.deepcopy(self.row)
+        row.update(wordFrames=[-1, 1100], providerWordFrames=[-1, 1100])
+        row["render"]["first"] = -1
+        with self.assertRaises(ValueError):
+            check_clock(row)
 
     def test_silent_lead_does_not_advance_the_output_clock(self):
         row = copy.deepcopy(self.row)
