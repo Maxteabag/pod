@@ -1,10 +1,12 @@
 //! Conversation selection, log pagination, eviction, caching, sending, and stopping.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clarp_core::conversation::{Conversation, LoadKind, Op as ConversationOp, Signal as ConversationSignal};
 use clarp_core::json::{self, Object};
+use clarp_core::transcript_cache::CacheWriter;
 use serde_json::{Value, json};
 
 use crate::{
@@ -80,10 +82,35 @@ impl Engine {
         }
     }
 
+    pub(crate) fn reset_cache_saves(&mut self) {
+        self.cache_save_token = None;
+        self.cache_save_due.clear();
+        self.cache_saved_at.clear();
+        self.cache_saved_version.clear();
+        self.roster_saved = false;
+    }
+
+    pub(crate) fn enable_cache_saves(&mut self) {
+        if let Some(cache) = &self.transcript_cache {
+            self.cache_save_token.get_or_insert_with(|| Arc::new(cache.writer(&self.cache_key)));
+        }
+    }
+
+    pub(crate) fn cache_writer(&mut self) -> Option<Arc<CacheWriter>> {
+        // Forget at a different address can retire a shared server-id key.
+        // An alias still connected may save its next update with a new token.
+        if self.cache_save_token.as_ref()?.is_retired() {
+            self.reset_cache_saves();
+            self.enable_cache_saves();
+        }
+        self.cache_save_token.clone()
+    }
+
     /// A chat's rows changed from the Host: cache them a moment later, at
     /// most once per cooldown. Skips scheduling when nothing durable changed.
     pub(crate) fn schedule_cache_save(&mut self, session: &str) {
-        if self.transcript_cache.is_none() || session.is_empty() || !self.coordination_cacheable(session) {
+        let Some(token) = self.cache_writer() else { return };
+        if session.is_empty() || !self.coordination_cacheable(session) {
             return;
         }
         let Some(conversation) = self.conversations.get(session) else { return };
@@ -95,21 +122,25 @@ impl Engine {
         }
         let delay = Duration::from_millis(clarp_core::transcript_cache::SAVE_DELAY_MS);
         let cooling = self.cache_saved_at.get(session).map_or(Duration::ZERO, |at| TRANSCRIPT_SAVE_COOLDOWN.saturating_sub(at.elapsed()));
-        self.after(delay.max(cooling), Message::CacheSaveDue(session.to_owned()));
+        self.after(delay.max(cooling), Message::CacheSaveDue { session: session.to_owned(), token });
     }
 
     /// Writes a chat's durable rows off the UI thread; not while its agent
     /// is busy (the reply is still changing), then once it settles.
-    pub(crate) fn cache_save_due(&mut self, session: &str) {
+    pub(crate) fn cache_save_due(&mut self, session: &str, token: Arc<CacheWriter>) {
+        // Forget may already have been followed by a new timer for this chat.
+        if self.cache_writer().is_none_or(|current| !Arc::ptr_eq(&current, &token)) || !self.cache_save_due.contains(session) {
+            return;
+        }
         if self.roster.find(session).is_some_and(|a| a.busy) || self.log_in_flight.contains(session) {
-            self.after(TRANSCRIPT_SAVE_BUSY_RETRY, Message::CacheSaveDue(session.to_owned()));
+            self.after(TRANSCRIPT_SAVE_BUSY_RETRY, Message::CacheSaveDue { session: session.to_owned(), token });
             return;
         }
         self.cache_save_due.remove(session);
         if !self.coordination_cacheable(session) {
             return;
         }
-        let (Some(cache), Some(conversation)) = (self.transcript_cache.clone(), self.conversations.get(session)) else { return };
+        let Some(conversation) = self.conversations.get(session) else { return };
         if conversation.latest_revision() <= 0 {
             return;
         }
@@ -120,9 +151,9 @@ impl Engine {
         let data = conversation.cache_data();
         self.cache_saved_version.insert(session.to_owned(), version);
         self.cache_saved_at.insert(session.to_owned(), Instant::now());
-        let (base, session) = (self.cache_key.clone(), session.to_owned());
+        let session = session.to_owned();
         self.runtime.spawn_blocking(move || {
-            if let Err(error) = cache.save_cache_data(&base, &session, &data) {
+            if let Err(error) = token.save_cache_data(&session, &data) {
                 eprintln!("clarp-engine: transcript cache: {error}");
             }
         });

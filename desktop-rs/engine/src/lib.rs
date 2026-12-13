@@ -84,6 +84,7 @@ use clarp_core::features::DesktopFeatureRegistry;
 use clarp_core::json::Object;
 use clarp_core::roster::Roster;
 use clarp_core::settings::{Settings, normalized_base_url};
+use clarp_core::transcript_cache::CacheWriter;
 use clarp_net::{ApiClient, ApiReply, ReplyScope, SseClient, SseSignal};
 use serde_json::Value;
 
@@ -210,7 +211,7 @@ enum Message {
     Reply(ReplyScope, ApiReply),
     Sse(SseSignal),
     Credential { base: String, token: String, generation: u64 },
-    SnapshotDue,
+    SnapshotDue(u64),
     PortraitRetry(String),
     /// The back-off after a failed snapshot is over (its token).
     SnapshotRetryDue(u64),
@@ -231,7 +232,7 @@ enum Message {
     /// Portraits rounded and written (or not) off the UI thread.
     PortraitsCached(Vec<avatars::Cached>),
     /// A chat's transcript is due to be cached.
-    CacheSaveDue(String),
+    CacheSaveDue { session: String, token: Arc<CacheWriter> },
     /// Every cached chat, read for message search off the UI thread.
     SearchCache(Result<Vec<(String, Vec<clarp_core::protocol::Message>)>, String>),
     /// A form's queued events are due to be sent.
@@ -464,6 +465,8 @@ pub struct Engine {
     /// One agent's change patched or read alone (issue 841).
     roster_rows: roster_rows::RosterRows,
     transcript_cache: Option<clarp_core::transcript_cache::TranscriptCache>,
+    /// A timer belongs to one sign-in, including its ordinary reconnects.
+    cache_save_token: Option<Arc<CacheWriter>>,
     /// Chats with a cache write scheduled, when each was last written, and the
     /// durable conversation version last queued for persistence.
     cache_save_due: HashSet<String>,
@@ -700,6 +703,7 @@ impl Engine {
             chat_view: chat_view::ChatView::default(),
             roster_rows: roster_rows::RosterRows::default(),
             transcript_cache: config.transcript_cache.clone().map(clarp_core::transcript_cache::TranscriptCache::new),
+            cache_save_token: None,
             cache_save_due: HashSet::new(),
             cache_saved_at: HashMap::new(),
             cache_saved_version: HashMap::new(),

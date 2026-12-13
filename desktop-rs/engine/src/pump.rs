@@ -33,7 +33,10 @@ impl Engine {
                         self.load_agent_conversations();
                     }
                 }
-                Message::SnapshotDue => {
+                Message::SnapshotDue(generation) => {
+                    if generation != self.api.media_generation() {
+                        continue;
+                    }
                     self.snapshot_scheduled = false;
                     if self.connection_state != "pairing" {
                         if (!self.connected && self.outage_active())
@@ -58,7 +61,7 @@ impl Engine {
                 Message::IntentionsDue => self.intentions_due(),
                 Message::PortraitRetry(tag) => self.retry_portrait(&tag),
                 Message::PortraitsCached(cached) => cached.into_iter().for_each(|c| self.portrait_cached(c)),
-                Message::CacheSaveDue(session) => self.cache_save_due(&session),
+                Message::CacheSaveDue { session, token } => self.cache_save_due(&session, token),
                 Message::SearchCache(chats) => self.search_cache_read(chats),
                 Message::FormEventsDue { key, token } => self.form_events_due(&key, token),
                 Message::PeerCredential { base, token, generation } => {
