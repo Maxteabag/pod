@@ -43,7 +43,7 @@ export component MessageByline inherits Rectangle {
         y: 0px;
         width: root.title-width;
         height: root.line;
-        background: Palette.control.with-alpha(Design.surface-opacity);
+        background: Palette.control.transparentize(1 - Design.surface-opacity);
         border-radius: Design.chip;
         border-width: Design.borderless ? 0px : Grid.pixel;
         border-color: Palette.rule;

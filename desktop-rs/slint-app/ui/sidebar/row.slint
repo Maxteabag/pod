@@ -190,6 +190,7 @@ export component ListSwitch inherits SelectableRow {
 // reveal bounds cover its full allocation, including the space between tiles.
 component ChatSelection inherits SelectableRow {
     in property <bool> elevated;
+    in property <bool> working;
     in property <length> corner-limit;
     property <bool> active: root.chosen || root.current;
     property <bool> spot: Design.borderless && Design.ruled && !Look.keyboard-focus && !root.current;
@@ -204,8 +205,8 @@ component ChatSelection inherits SelectableRow {
         : Palette.border.with-alpha(0.52);
     background: root.down ? (Design.slot ? Palette.sunken : Palette.control)
         : root.current ? Focus.cursor
-        : Design.slot ? (root.chosen ? Palette.bubble : root.hovered ? Palette.control : Palette.raised).with-alpha(Design.surface-opacity)
-        : root.chosen && !root.spot ? (Design.ruled ? Palette.raised : Palette.control).with-alpha(Design.surface-opacity)
+        : Design.slot ? (root.chosen ? Palette.bubble : root.hovered ? Palette.control : Palette.raised).transparentize(1 - Design.surface-opacity)
+        : root.chosen && (!root.spot || root.working) ? (Design.ruled ? Palette.raised : Palette.control).transparentize(1 - Design.surface-opacity)
         : root.hovered ? Palette.hover : Palette.sunken.with-alpha(0);
     // Leave the shadow inside the clip. Only the selected backing casts it.
     drop-shadow-blur: root.elevated && root.active ? Grid.optical3 : 0px;
@@ -254,7 +255,7 @@ component ChatSelection inherits SelectableRow {
         y: (parent.height - self.height) / 2;
         border-radius: root.spot ? self.height / 2 : Design.fine;
         background: root.current ? Palette.focus : Palette.accent;
-        opacity: root.active && (Design.ruled || Design.slot || Design.borderless || Look.keyboard-focus) ? 1 : 0;
+        opacity: root.active && !(root.spot && root.working) && (Design.ruled || Design.slot || Design.borderless || Look.keyboard-focus) ? 1 : 0;
         animate opacity { duration: root.quiet ? 0ms : Design.feedback; easing: ease-out; }
         animate height { duration: root.quiet ? 0ms : Design.duration; easing: ease-out; }
     }
@@ -294,6 +295,7 @@ export component Row inherits Rectangle {
     // Compact explorer: the avatar and the name only.
     in property <bool> compact;
     in property <bool> elevated;
+    in property <bool> working;
     in property <bool> reduced-motion;
     // Shown and scrolled into view: its process spinner may turn.
     in property <bool> on-screen: true;
@@ -357,6 +359,7 @@ export component Row inherits Rectangle {
         // Even a square Story in a large-radius theme clears the corners.
         corner-limit: root.avatar-size / 2 * AvatarArt.corner-ratio + Design.stroke + Space.pin;
         elevated: root.elevated;
+        working: root.chat.busy;
         current: root.cursor;
         chosen: root.chat.selected;
         hovered: touch.has-hover;

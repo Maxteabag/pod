@@ -182,7 +182,7 @@ export component TranscriptRow inherits HorizontalLayout {
             accessible-id: root.measuring ? "" : "work-box:" + root.message.id;
             // i18n: chat, accessibility label of the box around a turn's work (tool calls, steps) shown under its reply (noun)
             accessible-label: @tr("Work");
-            background: Palette.raised.with-alpha(Design.borderless ? Design.surface-opacity : 0.35);
+            background: Palette.raised.transparentize(Design.borderless ? 1 - Design.surface-opacity : 0.65);
             if !Design.borderless: Rectangle { x: 0; y: 0; width: Grid.pixel; height: parent.height; background: Palette.border; }
             if !Design.borderless: Rectangle { x: parent.width - Grid.pixel; y: 0; width: Grid.pixel; height: parent.height; background: Palette.border; }
             if !Design.borderless && band.is-top: Rectangle { x: 0; y: 0; width: parent.width; height: Grid.pixel; background: Palette.border; }
