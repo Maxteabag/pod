@@ -55,32 +55,27 @@ fn has(id: &str) -> bool {
     ids().iter().any(|i| i == id)
 }
 
-/// Presses the drawn element whose accessible id is `id`, as a screen
-/// reader or a click would; false when it is not drawn.
-fn press(id: &str) -> bool {
-    use i_slint_backend_testing::ElementQuery;
-    let Some(window) = crate::window() else { return false };
-    let id = id.to_owned();
-    ElementQuery::from_root(&window)
-        .match_predicate(move |e| e.accessible_id().is_some_and(|a| a == id.as_str()) && e.size().width > 0.0 && e.size().height > 0.0)
-        .find_first()
-        .map(|e| e.invoke_accessible_default_action())
-        .is_some()
-}
-
-/// Where the drawn element with accessible id `id` is: (x, y, width,
-/// height) in the window; None when it is not drawn.
-fn frame(id: &str) -> Option<(f32, f32, f32, f32)> {
+fn element(id: &str) -> Option<i_slint_backend_testing::ElementHandle> {
     use i_slint_backend_testing::ElementQuery;
     let window = crate::window()?;
     let id = id.to_owned();
     ElementQuery::from_root(&window)
         .match_predicate(move |e| e.accessible_id().is_some_and(|a| a == id.as_str()) && e.size().width > 0.0 && e.size().height > 0.0)
         .find_first()
-        .map(|e| {
-            let (p, s) = (e.absolute_position(), e.size());
-            (p.x, p.y, s.width, s.height)
-        })
+}
+
+/// Invoke the same action as a screen reader on a drawn element.
+fn press(id: &str) -> bool {
+    element(id).map(|e| e.invoke_accessible_default_action()).is_some()
+}
+
+/// Where the drawn element with accessible id `id` is: (x, y, width,
+/// height) in the window; None when it is not drawn.
+fn frame(id: &str) -> Option<(f32, f32, f32, f32)> {
+    element(id).map(|e| {
+        let (p, s) = (e.absolute_position(), e.size());
+        (p.x, p.y, s.width, s.height)
+    })
 }
 
 /// #727: the rows `ids` are drawn as one bordered box, in that order: the

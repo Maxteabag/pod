@@ -70,6 +70,10 @@ msgstr "Copie créée avec un historique abrégé. La discussion d’origine est
 msgid "Fork from here"
 msgstr "Dupliquer à partir d’ici"
 
+#. whether choosing the action keeps the same agent
+msgid "Fork from here · new agent"
+msgstr "Dupliquer à partir d’ici · nouvel agent"
+
 #. a fork still holds its copy after the source was removed or changed
 msgid "Fork · Source unavailable"
 msgstr "Copie · Source indisponible"
@@ -99,16 +103,16 @@ msgid "Loading conversations…"
 msgstr "Chargement des conversations…"
 
 #. difference between two views of the same chat
-msgid "Messages and tool activity"
-msgstr "Messages et outils"
+msgid "Same chat · messages and tool activity"
+msgstr "Même discussion · messages et outils"
 
 #. history picker, number of messages followed by an excerpt
 msgid "Messages {0} · {1}"
 msgstr "Messages {0} · {1}"
 
 #. what is copied and what is shared
-msgid "New chat · recent text · same folder"
-msgstr "Nouvelle discussion · texte récent · même dossier"
+msgid "New agent · recent text · same folder"
+msgstr "Nouvel agent · texte récent · même dossier"
 
 #. cycle through related chats
 msgid "Next related chat"
@@ -123,8 +127,8 @@ msgid "No stalls or quota warnings"
 msgstr "Aucun blocage ni alerte de quota"
 
 #. explains why forking will not start any work
-msgid "Open an independent chat beside this one, with recent text through the selected or latest message. Files stay shared."
-msgstr "Ouvre à côté une discussion indépendante avec le texte récent jusqu’au message choisi ou au dernier message. Les fichiers restent partagés."
+msgid "Create an agent with recent text through the selected or latest message. It waits for you and shares this folder."
+msgstr "Crée un agent avec le texte récent jusqu’au message choisi ou au dernier message. Il attend vos instructions et partage ce dossier."
 
 #. local preference for desktop notifications
 msgid "Popups · Decisions only"
@@ -143,12 +147,16 @@ msgid "Quota reached"
 msgstr "Quota atteint"
 
 #. difference between two views of the same chat
-msgid "Replies and progress"
-msgstr "Réponses et progression"
+msgid "Same chat · replies and progress"
+msgstr "Même discussion · réponses et progression"
 
 #. conversations of the same agent, separate from switching detail
 msgid "Saved chats"
 msgstr "Discussions enregistrées"
+
+#. whether choosing the action keeps the same agent
+msgid "Saved chats · same agent"
+msgstr "Discussions enregistrées · même agent"
 
 #. Settings > Chats > Chat view, 1-line description of Session mode
 msgid "Session shows tools and agent messages in this chat. Automatic forks are off."

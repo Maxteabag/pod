@@ -88,7 +88,7 @@ export component BranchStrip inherits Rectangle {
             // i18n: a fork still holds its copy after the source was removed or changed
             text: root.pane.branch-detached ? @tr("Fork · Source unavailable") : root.narrow || !root.pane.view-switch ? ""
                 // i18n: difference between two views of the same chat
-                : root.pane.replies-only ? @tr("Replies and progress") : @tr("Messages and tool activity");
+                : root.pane.replies-only ? @tr("Same chat · replies and progress") : @tr("Same chat · messages and tool activity");
             color: Palette.muted;
             font-size: ChromeText.note;
             vertical-alignment: center;
@@ -102,7 +102,8 @@ export component BranchStrip inherits Rectangle {
             label: @tr("Saved chats");
             caption: root.narrow || root.lineage ? "" : self.label;
             accessible-id: "saved-chats:" + root.pane.id;
-            tip: self.label;
+            // i18n: the history button switches conversations within one agent
+            tip: @tr("Saved chats · same agent");
             tip-below: true;
             clicked => { ChatMenu.open-history(root.pane.id); }
         }
@@ -144,7 +145,11 @@ export component BranchStrip inherits Rectangle {
             enabled: root.pane.branch-ready && root.pane.messages.length > 0;
             accessible-id: "fork-chat:" + root.pane.id;
             // i18n: what is copied and what is shared
-            tip: root.pane.fork-pending ? @tr("Forking…") : @tr("New chat · recent text · same folder");
+            tip: root.pane.fork-pending ? @tr("Forking…")
+                // i18n: compact fork button creates a different agent
+                : self.caption == "" ? @tr("Fork from here · new agent")
+                // i18n: what is copied and what is shared
+                : @tr("New agent · recent text · same folder");
             tip-below: true;
             clicked => { ChatMenu.fork-from(root.pane.id, "", ""); }
         }
