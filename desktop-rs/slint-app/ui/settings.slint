@@ -10,7 +10,7 @@ import { IconButton } from "kit/buttons.slint";
 // that steps through values, an action, or read-only information.
 export struct SettingRow {
     // "section", "disclosure", "toggle", "choice", "number", "color", "text",
-    // "action" or "info".
+    // "action", "changelog" or "info".
     kind: string,
     sample: ThemeSample,
     id: string,
@@ -118,6 +118,11 @@ export component Settings inherits Rectangle {
             }
             if (event.text == Key.UpArrow || event.text == Key.Backtab) {
                 root.moved(root.next(root.current, -1));
+                return accept;
+            }
+            if (event.text == Key.PageDown || event.text == Key.PageUp) {
+                let distance = list.visible-height * (event.text == Key.PageDown ? -0.9 : 0.9);
+                list.content-y = Math.min(0, Math.max(list.visible-height - list.content-height, list.content-y + distance));
                 return accept;
             }
             if (event.text == Key.Home) { root.moved(root.next(-1, 1)); return accept; }
@@ -416,12 +421,27 @@ export component Settings inherits Rectangle {
                 vertical-stretch: 1;
                 for row[index] in root.rows: Rectangle {
                     // A setting with a description takes a second line.
-                    height: (row.kind == "section" ? Grid.u21 : row.description != "" ? Grid.u29 : Grid.u20) + 2 * Look.density-pad;
+                    property <length> header-height: (row.kind == "section" ? Grid.u21 : row.kind != "changelog" && row.description != "" ? Grid.u29 : Grid.u20) + 2 * Look.density-pad;
+                    property <bool> reading-notes: row.kind == "changelog" && row.on;
+                    height: self.header-height + (self.reading-notes ? notes.preferred-height + Space.medium : 0);
+                    changed reading-notes => {
+                        if (self.reading-notes && self.is-current) { list.content-y = -self.y; }
+                    }
+                    notes := Text {
+                        visible: parent.reading-notes;
+                        x: Space.medium;
+                        y: parent.header-height;
+                        width: parent.width - 2 * Space.medium;
+                        text: self.visible ? row.description : "";
+                        wrap: word-wrap;
+                        font-size: ChromeText.key;
+                        color: Palette.text;
+                    }
                     // The keyboard landed here: bring it into view.
                     property <bool> is-current: index == root.current;
                     changed is-current => {
                         if (self.is-current) {
-                            list.content-y = Math.min(Math.max(list.content-y, -self.y), list.visible-height - self.y - self.height);
+                            list.content-y = Math.min(Math.max(list.content-y, -self.y), list.visible-height - self.y - Math.min(self.height, list.visible-height));
                         }
                     }
                     border-radius: Look.r-control;
@@ -459,6 +479,8 @@ export component Settings inherits Rectangle {
                         }
                     }
                     if row.kind != "section": HorizontalLayout {
+                        y: 0;
+                        height: parent.header-height;
                         padding-left: Space.medium;
                         padding-right: Space.medium;
                         spacing: Space.gutter;
@@ -498,7 +520,7 @@ export component Settings inherits Rectangle {
                                     vertical-alignment: center;
                                 }
                             }
-                            if row.description != "": Text {
+                            if row.description != "" && row.kind != "changelog": Text {
                                 text: row.warning != "" ? "⚠ " + row.warning : row.sample.tagline != "" ? row.sample.tagline : row.description;
                                 color: row.warning != "" ? Palette.warning : Palette.muted;
                                 font-size: ChromeText.detail;
@@ -608,7 +630,7 @@ export component Settings inherits Rectangle {
                             vertical-alignment: center;
                             overflow: elide;
                         }
-                        if row.kind == "disclosure": HorizontalLayout {
+                        if row.kind == "disclosure" || row.kind == "changelog": HorizontalLayout {
                             spacing: Space.normal;
                             if row.detail != "": Text {
                                 text: row.detail;
