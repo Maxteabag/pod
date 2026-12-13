@@ -27,6 +27,8 @@ use crate::{Change, Config, Engine, Message};
 
 mod artifacts;
 #[cfg(test)]
+mod forget_cache;
+#[cfg(test)]
 mod form_tests;
 mod merge;
 
@@ -434,10 +436,12 @@ impl Engine {
             settings,
             workspace_store: None,
             keyring: false,
-            transcript_cache: self.transcript_cache.as_ref().map(|c| c.root().to_path_buf()),
+            transcript_cache: None,
             form_events: None,
         };
         let mut engine = Engine::build(config, self.runtime.clone(), self.wake.clone());
+        // Forget must also reach writes dispatched by a since-dropped peer.
+        engine.transcript_cache.clone_from(&self.transcript_cache);
         engine.peer = true;
         if !server_id.is_empty() {
             engine.cache_key = format!("clarp-server:{server_id}");
