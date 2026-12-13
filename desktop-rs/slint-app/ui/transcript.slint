@@ -493,6 +493,7 @@ export component Transcript inherits FocusScope {
     function disarm() {
         root.reply-id = "";
         root.reply-drawn = false;
+        root.reply-align-ticks = 0;
     }
     // The reader stopped the turn (Stop, Ctrl+.): their own act, so it
     // never stops following. The partial answer settling into the chat
@@ -550,9 +551,33 @@ export component Transcript inherits FocusScope {
     }
     function stop-at-reply() {
         let y = root.reply-y;
-        root.disarm();
         root.follow = false;
+        // An empty row filling in place can make the list revise the
+        // heights above it again after this move. Retain the exact row
+        // for the same settling period as a keyboard row jump.
+        root.reply-align-ticks = 20;
+        root.reply-drawn = false;
         root.move-to(Math.max(list.visible-height - list.content-height, Math.min(0px, list.content-y - y)), "follow-stop");
+    }
+    property <int> reply-align-ticks;
+    Timer {
+        interval: 16ms;
+        running: root.reply-align-ticks > 0;
+        triggered => {
+            if (root.follow || root.dragging || root.settling || root.goal-ticks > 0
+                || root.reply-index >= root.rows.length || root.rows[root.reply-index].id != root.reply-id) {
+                root.disarm();
+                return;
+            }
+            // Only correct a newly measured, clipped first line. Never
+            // advance the reader or reuse the offset from a previous move.
+            if (root.reply-drawn && root.reply-y < -Grid.optical0_5 && root.long-reply()) {
+                root.reply-drawn = false;
+                root.move-to(Math.min(0px, list.content-y - root.reply-y), "follow-stop");
+            }
+            root.reply-align-ticks -= 1;
+            if (root.reply-align-ticks == 0) { root.disarm(); }
+        }
     }
     changed list-height => {
         if (root.follow) {
