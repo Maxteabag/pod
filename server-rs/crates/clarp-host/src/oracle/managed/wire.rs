@@ -244,7 +244,11 @@ impl Input {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clarp_kernel::oracle::conversation::{
+        Begin, Conversation, Hook, Ids, Now, Strategy, Thread, Wire,
+    };
     use clarp_kernel::oracle::gemini::Gemini;
+    use clarp_kernel::oracle::routing::{Fed, Route, Step};
 
     #[test]
     fn oracle_profile_limits_utf8_and_forwards_only_instructions() {
@@ -314,13 +318,20 @@ mod tests {
         voice
     }
 
+    fn batch(ids: &[&str]) -> Value {
+        let calls: Vec<_> = ids
+            .iter()
+            .map(|id| {
+                json!({"id":id,"name":"delegate_to_agent","args":{"request":"private request"}})
+            })
+            .collect();
+        json!({"toolCall":{"functionCalls":calls}})
+    }
+
     fn request(id: &str) -> Value {
-        json!({
-            "serverContent":{"inputTranscription":{"text":"private transcript"}},
-            "toolCall":{"functionCalls":[{
-                "id":id, "name":"delegate_to_agent", "args":{"request":"private request"}
-            }]}
-        })
+        let mut frame = batch(&[id]);
+        frame["serverContent"] = json!({"inputTranscription":{"text":"private transcript"}});
+        frame
     }
 
     fn empty_reply(voice: &mut Gemini, id: &str) {
@@ -400,20 +411,31 @@ mod tests {
             assert!(voice.message(&replay, 4., String::new).is_empty());
             assert!(!voice.request_current(id) && voice.finished(id).is_empty());
         }
-        // A mixed replay cannot smuggle the old transcript into a fresh
-        // request. The typed input was already recorded on its own.
-        let mut mixed = request("fresh");
-        let Value::Array(calls) = &mut mixed["toolCall"]["functionCalls"] else {
-            panic!("missing functions");
-        };
-        calls[0]["args"]["request"] = json!("fresh");
-        calls.push(request("held")["toolCall"]["functionCalls"][0].clone());
+        // The callback has an ID for withdrawal, never permission to act
+        // on the typed input while a possible correction is missing.
+        let mut mixed = correction("fresh", "held");
+        mixed["toolCall"]["functionCalls"][0]["args"]["request"] = json!("fresh");
+        mixed["serverContent"]["outputTranscription"] = json!({"text":"playing"});
+        mixed["usageMetadata"] = json!({"thoughtsTokenCount":1});
         assert!(input.prepare_reply(&mut mixed).is_ok());
         assert!(!mixed.to_string().contains("private"));
+        assert!(mixed["serverContent"].get("inputTranscription").is_none());
         let effects = voice.message(&mixed, 5., String::new);
-        assert!(matches!(effects.as_slice(), [Effect::Event(e)]
-            if e["type"] == "session.delegation.created" && e["delegation"]["id"] == "fresh"));
+        let [Effect::Event(usage), Effect::Event(playback), Effect::Event(e)] = effects.as_slice()
+        else {
+            panic!("expected usage, playback and one callback");
+        };
+        assert_eq!(usage["type"], "session.usage.updated");
+        assert_eq!(playback["type"], "session.output_transcript.delta");
+        assert_eq!(playback["delta"], "playing");
+        assert_eq!(e["type"], "session.delegation.created");
+        assert_eq!(e["delegation"], json!({"id":"fresh","request":""}));
+        assert!(!voice.request_current("fresh"));
         assert!(voice.next_abandoned().is_none());
+        let mut cancel = json!({"toolCallCancellation":{"ids":["fresh"]}});
+        assert!(input.prepare_reply(&mut cancel).is_ok());
+        assert!(voice.message(&cancel, 6., String::new).is_empty());
+        assert!(voice.finished("fresh").is_empty());
     }
 
     #[test]
@@ -447,5 +469,250 @@ mod tests {
             }
             assert!(voice.next_abandoned().is_none() && voice.finished("active").is_empty());
         }
+    }
+
+    struct Direct {
+        input: Input,
+        voice: Gemini,
+        replies: Vec<Value>,
+    }
+
+    impl Wire for Direct {
+        fn phone(&mut self, _: Value) {}
+
+        fn voice(&mut self, event: Value) {
+            assert!(self.voice.send(&event, 0.).is_empty());
+        }
+
+        fn hook(&mut self, hook: Hook) {
+            match hook {
+                Hook::DelegationRouting(id) => {
+                    assert!(self.voice.request_current(&id));
+                    self.voice.routing(&id);
+                }
+                Hook::DelegationFinished(id) => {
+                    for effect in self.voice.finished(&id) {
+                        let Effect::Send(frame) = effect else {
+                            panic!("unexpected function effect");
+                        };
+                        self.replies
+                            .push(frame["toolResponse"]["functionResponses"][0].clone());
+                    }
+                }
+                Hook::LocalInterrupt => panic!("unexpected interrupt"),
+            }
+        }
+    }
+
+    fn at(ms: i64) -> Now {
+        Now { ms, wall_ms: ms }
+    }
+
+    impl Direct {
+        fn open() -> (Self, Conversation) {
+            let mut talk = Conversation::begin(
+                Begin {
+                    provider_session: "call",
+                    principal: "phone",
+                    strategy: Strategy::DirectContact,
+                    contact: "agent",
+                    direct_prefix: "direct",
+                    thread: Thread {
+                        thread_id: "thread",
+                        saved: &Value::Null,
+                        work: &[],
+                        contexts: &[],
+                        told: &[],
+                    },
+                    ids: Ids::new("test"),
+                },
+                0,
+            );
+            talk.use_gemini();
+            talk.without_earcons();
+            let link = Self {
+                input: Input::default(),
+                voice: gateway(),
+                replies: Vec::new(),
+            };
+            (link, talk)
+        }
+
+        fn packet(&mut self, talk: &mut Conversation, mut frame: Value, ms: i64) {
+            assert!(self.input.prepare_reply(&mut frame).is_ok());
+            let mut n = 0;
+            let events = self.voice.message(&frame, ms as f64 / 1_000., || {
+                n += 1;
+                format!("{ms}-{n}")
+            });
+            for effect in events {
+                let Effect::Event(event) = effect else {
+                    panic!("unexpected write before the finish hook");
+                };
+                talk.voice(&event, self, at(ms));
+            }
+            if talk.routing() != 0 {
+                self.voice.withdraw_cancelled(talk, at(ms));
+            }
+        }
+
+        fn begin(&mut self, talk: &mut Conversation, id: &str, ms: i64, expected: Step) -> Route {
+            assert_eq!(talk.next_wanted().as_deref(), Some(id));
+            let mut route = talk.route(id);
+            assert_eq!(
+                talk.route_step(&mut route, Fed::Begin, &[], self, at(ms)),
+                expected
+            );
+            route
+        }
+
+        fn handoff(&mut self, talk: &mut Conversation, id: &str, words: &str) {
+            let now = at(talk.quiet_at());
+            let mut route = self.begin(talk, id, now.ms, Step::Wait);
+            let operation = format!("accepted-{id}");
+            let receipt = clarp_kernel::oracle::tools::handed("accepted", &operation, "agent");
+            let mut feed = |fed: Fed<'_>| talk.route_step(&mut route, fed, &[], self, now);
+            assert!(matches!(feed(QUIET), Step::Write(_)));
+            let Step::Do { arguments, .. } = feed(Fed::Written("path")) else {
+                panic!("expected a direct handoff");
+            };
+            let request = arguments["request"].as_str().unwrap_or_default();
+            assert_eq!(
+                request
+                    .split_once("Current user message, verbatim:\n")
+                    .and_then(|(_, text)| text.split_once("\n\n<oracle-reference-data>"))
+                    .map(|(text, _)| text),
+                Some(words)
+            );
+            assert_eq!(feed(Fed::Receipt(&receipt)), Step::Over);
+            assert_eq!(talk.begun().len(), 1);
+            assert!(matches!(self.replies.as_slice(), [reply] if reply["id"] == id
+                && reply["response"]["result"].as_str()
+                    .is_some_and(|s| s.contains(operation.as_str()))));
+            self.replies.clear();
+        }
+
+        fn close_unbound(&mut self, talk: &mut Conversation, id: &str, ms: i64) {
+            assert!(!self.voice.request_current(id) && !talk.route_current(id));
+            self.begin(talk, id, ms, Step::Over);
+            assert_eq!(
+                self.replies,
+                [json!({"id":id,"name":"delegate_to_agent",
+                    "response":{"result":"","scheduling":"WHEN_IDLE"}})]
+            );
+            self.replies.clear();
+            assert!(self.voice.finished(id).is_empty() && talk.begun().is_empty());
+        }
+    }
+
+    const QUIET: Fed<'static> = Fed::Quiet {
+        roster: &Value::Null,
+        contact_there: true,
+    };
+
+    fn correction(first: &str, second: &str) -> Value {
+        let mut frame = batch(&[first, second]);
+        frame["serverContent"] = json!({"inputTranscription":{"text":"Actually, leave it alone."}});
+        frame
+    }
+
+    #[test]
+    fn a_mixed_correction_cannot_dispatch_earlier_speech() {
+        for mixed in [
+            correction("x", "y"),
+            correction("y", "x"),
+            batch(&["x", "y"]),
+        ] {
+            let (mut link, mut talk) = Direct::open();
+            link.packet(&mut talk, request("x"), 1);
+            link.handoff(&mut talk, "x", "private transcript");
+            let prefix = json!({"serverContent":{
+                "inputTranscription":{"text":"Archive the report."}
+            }});
+            link.packet(&mut talk, prefix, 2_000);
+            assert!(talk.revision() > talk.routed_revision());
+            link.packet(&mut talk, mixed, 2_100);
+            assert_eq!(talk.revision(), 2);
+            assert_eq!(talk.routed_revision(), 2);
+            empty_reply(&mut link.voice, "x");
+            link.close_unbound(&mut talk, "y", 3_101);
+            assert!(talk.wanted().is_empty());
+
+            // Neither replaying Y nor offering a third ID can recover the prefix.
+            link.packet(&mut talk, request("y"), 3_200);
+            empty_reply(&mut link.voice, "y");
+            link.packet(&mut talk, batch(&["z"]), 3_300);
+            assert!(!talk.route_current("z"));
+            link.begin(&mut talk, "z", 3_301, Step::Over);
+            assert!(talk.begun().is_empty());
+            link.replies.clear();
+
+            let words = json!({"serverContent":{"inputTranscription":{"text":"Check the notes."}}});
+            link.packet(&mut talk, words, 3_400);
+            link.packet(&mut talk, batch(&["fresh"]), 3_500);
+            link.handoff(&mut talk, "fresh", "Check the notes.");
+        }
+    }
+
+    #[test]
+    fn a_mixed_correction_retires_a_waiting_route_but_keeps_a_launched_receipt() {
+        for launched in [false, true] {
+            let (mut link, mut talk) = Direct::open();
+            let cancel = json!({"toolCallCancellation":{"ids":["cancelled"]}});
+            link.packet(&mut talk, cancel, 0);
+            link.packet(&mut talk, request("waiting"), 1);
+            let mut route = link.begin(&mut talk, "waiting", 1, Step::Wait);
+            if launched {
+                let mut feed = |fed| talk.route_step(&mut route, fed, &[], &mut link, at(1_001));
+                assert!(matches!(feed(QUIET), Step::Write(_)));
+                assert!(matches!(feed(Fed::Written("file")), Step::Do { .. }));
+                assert_eq!(talk.begun().len(), 1);
+            }
+            link.packet(&mut talk, correction("cancelled", "new"), 1_003);
+            assert!(!link.voice.request_current("waiting") && !talk.route_current("waiting"));
+            assert!(!link.voice.request_current("new") && !talk.route_current("new"));
+            assert!(link.voice.next_abandoned().is_none());
+            let receipt = clarp_kernel::oracle::tools::handed("accepted", "kept", "agent");
+            let callback = if launched {
+                Fed::Receipt(&receipt)
+            } else {
+                QUIET
+            };
+            assert_eq!(
+                talk.route_step(&mut route, callback, &[], &mut link, at(2_100)),
+                Step::Over
+            );
+            assert_eq!(talk.owned().contains("kept"), launched);
+            assert!(talk.begun().is_empty());
+            assert!(matches!(link.replies.as_slice(), [r]
+                if r["id"] == "waiting" && r["response"]["result"] == ""));
+            link.replies.clear();
+            link.close_unbound(&mut talk, "new", 2_101);
+        }
+    }
+
+    #[test]
+    fn sixteen_cancelled_reissues_cannot_repeat_work_or_take_fresh_words() {
+        let (mut link, mut talk) = Direct::open();
+        let labels: Vec<_> = (0..16).map(|n| n.to_string()).collect();
+        let ids: Vec<_> = labels.iter().map(String::as_str).collect();
+        let mut packet = batch(&ids);
+        packet["serverContent"] = json!({"inputTranscription":{"text":"First request."}});
+        link.packet(&mut talk, packet.clone(), 1);
+        assert_eq!(talk.routing(), 16);
+        link.handoff(&mut talk, "0", "First request.");
+        let cancel = json!({"toolCallCancellation":{"ids":ids}});
+        link.packet(&mut talk, cancel, 1_100);
+        for id in &ids[1..] {
+            link.begin(&mut talk, id, 1_101, Step::Over);
+        }
+        let words = json!({"serverContent":{"inputTranscription":{"text":"Fresh request."}}});
+        link.packet(&mut talk, words, 2_000);
+        link.packet(&mut talk, packet, 2_100);
+        assert!(link.replies.is_empty() && link.voice.next_abandoned().is_none());
+        assert!(talk.wanted().is_empty() && talk.begun().is_empty());
+        assert!(ids.iter().all(|id| !link.voice.request_current(id)));
+        link.packet(&mut talk, batch(&["fresh"]), 2_200);
+        link.handoff(&mut talk, "fresh", "Fresh request.");
     }
 }
