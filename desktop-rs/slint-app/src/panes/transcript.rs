@@ -120,9 +120,10 @@ impl App {
         } else {
             Default::default()
         };
-        let (meter, warn) = crate::queue_strip::meter(engine, session);
+        let (meter, warn, level) = crate::queue_strip::meter(engine, session);
         view.meter = meter.into();
         view.meter_warn = warn;
+        view.meter_level = level;
     }
 
     /// The open chat's working indicator for a stalled turn (#249), "" when
