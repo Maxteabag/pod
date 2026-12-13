@@ -15,7 +15,7 @@ pub fn inspect(source: &str) -> Result<(), String> {
         return Err(diag.to_string_vec().join("\n"));
     }
     let mut problems = vec![];
-    layout::inspect(&root, source, &mut problems);
+    crate::dense::inspect(&root, &mut problems);
     for node in root.descendants() {
         for item in node.children_with_tokens() {
             let Some(token) = item.as_token() else {

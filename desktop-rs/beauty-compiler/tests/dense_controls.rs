@@ -1,0 +1,41 @@
+#![cfg(feature = "slint-audit")]
+use beauty_compiler::purity::inspect;
+use std::{fs, path::Path};
+
+#[test]
+fn all_dense_controls_follow_the_shared_layout_contract() {
+    fn scan(dir: &Path, faults: &mut Vec<String>) {
+        for file in fs::read_dir(dir).unwrap() {
+            let path = file.unwrap().path();
+            if path.is_dir() {
+                scan(&path, faults);
+            } else if path.extension().is_some_and(|ext| ext == "slint")
+                && let Err(e) = inspect(&fs::read_to_string(&path).unwrap())
+            {
+                faults.push(format!("{} · {e}", path.display()));
+            }
+        }
+    }
+    let mut faults = vec![];
+    scan(Path::new("../slint-app/ui"), &mut faults);
+    faults.sort();
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[test]
+fn defective_layouts_fail_even_if_documented_in_comments() {
+    for (source, fault) in [
+        ("if t.has-hover: Rectangle { width: tip.preferred-width; }", "tooltip layer"),
+        ("for m in MentionBridge.model-labels: Text { text: m; }", "model picker"),
+        ("Rectangle { Text { accessible-id: \"composer-meter:\" + root.id; } }", "meter baseline"),
+        ("Text { color: root.chat.busy ? Palette.success : Palette.text; }", "busy hue"),
+        ("ComposerSurface { VerticalLayout { padding: Math.max(Design.stroke, Design.inset); } }", "action clearance"),
+        ("AgentAvatar { accessible-id: \"sidebar-avatar:\" + root.id; y: 0px; }", "Story ring"),
+        ("HorizontalLayout { Rectangle { accessible-id: \"sidebar-search-box\"; } }", "search clearance"),
+        ("property <length> header-height: self.header-target + Space.tight;", "header clearance"),
+        ("property <length> card-width: Look.measure + Grid.u16;", "column alignment"),
+    ] {
+        let fixture = format!("component Test inherits Rectangle {{ /* Design.clearance */ {source} }}");
+        assert!(inspect(&fixture).is_err_and(|e| e.contains(fault)), "{source}");
+    }
+}

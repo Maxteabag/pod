@@ -1,5 +1,7 @@
 //! One validation path for bundled catalogs, live previews and saved imports.
 pub mod color;
+#[cfg(feature = "slint-audit")]
+mod dense;
 pub mod generate;
 pub mod grammar;
 pub mod paint;
