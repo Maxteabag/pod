@@ -75,6 +75,7 @@ fi
 if [ "$name" = hd-timings ]; then
     host=""
     # Stage one independently verified clip, identical across paired builds.
+    # Run tests/hd_fixture.py on the worker. It also checks existing files.
     [[ ${CLARP_HD_CLIP:-} = /* && ${CLARP_CHECK_PROFILE:-} = release ]] || {
         echo "FAIL hd-timings needs CLARP_HD_CLIP=/absolute/clip.mp4 and CLARP_CHECK_PROFILE=release" >&2
         exit 1
