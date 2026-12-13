@@ -18,7 +18,14 @@ export component PaneHeader inherits Rectangle {
     property <bool> show-skills-pill: !Look.keyboard-focus && self.width >= Grid.u190;
     property <bool> menu-in-header: !Look.keyboard-focus || !Look.keyboard-hints;
     property <length> menu-width: root.menu-in-header ? Grid.u21 : Grid.u4;
-    property <length> actions-width: self.menu-width + header-artifacts.width + (self.show-skills-pill ? header-skills.width + Grid.u3 : 0px) + Grid.u6;
+    // Reserve the actual action bounds, including translated labels and counts.
+    // The policy chip and the keyboard meter are mutually exclusive.
+    property <length> actions-start: self.show-skills-pill ? header-skills.x : header-artifacts.x;
+    property <length> text-room: Math.max(0px, self.actions-start - Space.normal - header-name.x);
+    property <length> accessory: Math.max(header-policy.width, header-meter.width);
+    property <length> identity-room: Math.max(0px, self.text-room - (self.accessory > 0px ? self.accessory + Space.normal : 0px));
+    property <bool> show-info: self.header-info != "" && self.identity-room >= Grid.u40;
+    property <length> info-gap: self.show-info ? Space.large : 0px;
     if !Look.keyboard-focus: TipButton {
       x: Grid.u4;
       y: (parent.height - self.height) / 2;
@@ -38,7 +45,7 @@ export component PaneHeader inherits Rectangle {
       property <bool> lit: !Look.keyboard-focus && (profile-area.has-hover || name-touch.has-hover);
       x: Look.keyboard-focus ? Grid.u3 : Grid.u22;
       y: (parent.height - self.height) / 2;
-      width: Look.keyboard-focus ? 0px : Math.min(header-name.preferred-width + Grid.u20, Math.max(Grid.u16, parent.width - self.x - root.actions-width));
+      width: Look.keyboard-focus ? 0px : Math.min(root.actions-start, header-name.x + header-name.width + Space.tight) - self.x;
       height: Grid.u16;
       border-radius: self.lit ? Look.r-control : 0px;
       background: (profile-area.pressed || name-touch.pressed) ? Palette.control : self.lit ? Palette.hover : transparent;
@@ -61,10 +68,11 @@ export component PaneHeader inherits Rectangle {
     }
     header-name := Text {
       x: header-avatar.x + header-avatar.width + Grid.u4;
-      // Center the name and optional subtitle together at any header height.
-      y: (parent.height - self.height - (root.header-info != "" ? Grid.u7 + Grid.pixel : 0px)) / 2;
-      height: Look.keyboard-focus ? Grid.u8 : Grid.u9;
-      width: Math.min(self.preferred-width, Math.max(0px, parent.width - self.x - root.actions-width));
+      y: (parent.height - self.height) / 2;
+      height: Math.min(parent.height, Math.max(Grid.u9, self.preferred-height));
+      // Keep some of the status readable even when the name itself elides.
+      width: Math.min(self.preferred-width, root.identity-room - (root.show-info
+          ? Math.min(root.identity-room * 0.4, Grid.u35, header-status.preferred-width + root.info-gap) : 0px));
       text: root.pane.name;
       color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
       animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -79,11 +87,40 @@ export component PaneHeader inherits Rectangle {
       accessible-action-default => { ProfileBridge.open-for-pane(root.pane.id); }
       name-touch := TouchArea { mouse-cursor: pointer; clicked => { ProfileBridge.open-for-pane(root.pane.id); } }
     }
-    // Without the Insert hint, keep the context meter beside the agent name.
-    if Look.keyboard-focus && !Look.keyboard-hints && root.pane.meter != "": Text {
-      x: header-name.x + header-name.width + Space.normal;
-      y: header-name.y;
-      width: Math.max(0px, header-artifacts.x - self.x - Space.normal);
+    if root.show-info: Text {
+      x: header-name.x + header-name.width;
+      y: (parent.height - self.height) / 2;
+      width: root.info-gap;
+      height: header-name.height;
+      text: "·";
+      color: Palette.muted;
+      font-size: ChromeText.label;
+      horizontal-alignment: center;
+      vertical-alignment: center;
+      accessible-role: none;
+    }
+    header-status := Text {
+      visible: root.show-info;
+      x: header-name.x + header-name.width + root.info-gap;
+      y: (parent.height - self.height) / 2;
+      height: header-name.height;
+      width: root.show-info ? Math.min(self.preferred-width, Math.max(0px,
+          root.identity-room - header-name.width - root.info-gap)) : 0px;
+      text: root.header-info;
+      color: root.pane.availability != "" ? Palette.warning : Palette.muted;
+      font-size: ChromeText.caption;
+      vertical-alignment: center;
+      overflow: elide;
+      accessible-role: text;
+      accessible-id: "pane-subtitle:" + root.pane.id;
+      accessible-label: root.header-info;
+    }
+    // Without the Insert hint, the meter follows the inline status.
+    header-meter := Text {
+      visible: Look.keyboard-focus && !Look.keyboard-hints && root.pane.meter != "";
+      x: header-status.x + header-status.width + Space.normal;
+      y: (parent.height - self.height) / 2;
+      width: self.visible ? Math.min(self.preferred-width, root.text-room / 2) : 0px;
       height: header-name.height;
       text: root.pane.meter;
       color: root.pane.meter-warn ? Palette.warning : Palette.faint;
@@ -91,16 +128,18 @@ export component PaneHeader inherits Rectangle {
       vertical-alignment: center;
       overflow: elide;
       accessible-role: text;
-      accessible-id: "composer-meter:" + root.pane.id;
+      accessible-id: self.visible ? "composer-meter:" + root.pane.id : "";
       accessible-label: root.pane.meter;
     }
     // Quiet Org Policy indicator chip in the chat header (only when a
     // restrictive org policy such as confidential_local is active).
-    if !Look.keyboard-focus && MentionBridge.policy-label != "" && root.width >= Grid.u280: Rectangle {
-      x: header-name.x + header-name.width + Grid.u4;
-      y: header-name.y + (header-name.height - self.height) / 2;
-      width: Math.min(hdr-pol-row.preferred-width, Math.max(0px, parent.width - self.x - root.actions-width));
+    header-policy := Rectangle {
+      visible: !Look.keyboard-focus && MentionBridge.policy-label != "" && root.width >= Grid.u280;
+      x: header-status.x + header-status.width + Space.normal;
+      y: (parent.height - self.height) / 2;
+      width: self.visible ? Math.min(hdr-pol-row.preferred-width, root.text-room * 0.4) : 0px;
       height: Grid.u10;
+      clip: true;
       border-radius: Design.card;
       background: Palette.control;
       border-width: Grid.pixel;
@@ -114,27 +153,13 @@ export component PaneHeader inherits Rectangle {
         padding-right: Space.normal;
         spacing: Space.tight;
         Text { text: "🔒"; font-size: ChromeText.micro; vertical-alignment: center; }
-        Text { text: MentionBridge.policy-label; color: Palette.muted; font-size: ChromeText.caption; vertical-alignment: center; overflow: elide; }
+        Text { min-width: 0px; text: MentionBridge.policy-label; color: Palette.muted; font-size: ChromeText.caption; vertical-alignment: center; overflow: elide; }
       }
       hdr-pol-touch := TooltipArea {
           tip: MentionBridge.policy-tooltip;
           below: true;
           start: true;
       }
-    }
-    if root.header-info != "": Text {
-      x: header-name.x;
-      y: header-name.y + header-name.height + Grid.pixel;
-      height: Grid.u7;
-      width: Math.max(0px, parent.width - self.x - root.actions-width);
-      text: root.header-info;
-      color: root.pane.availability != "" ? Palette.warning : Palette.muted;
-      font-size: ChromeText.caption;
-      vertical-alignment: center;
-      overflow: elide;
-      accessible-role: text;
-      accessible-id: "pane-subtitle:" + root.pane.id;
-      accessible-label: root.header-info;
     }
     header-skills := Rectangle {
       visible: root.show-skills-pill;
