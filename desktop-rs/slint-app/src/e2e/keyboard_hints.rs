@@ -23,6 +23,7 @@ struct Probe {
     chat: Option<Rect>,
     composer: Option<Rect>,
     legends: Vec<String>,
+    settings_legend: Option<Rect>,
     footer_text: Vec<String>,
 }
 
@@ -41,6 +42,7 @@ impl Probe {
         let in_footer = in_footer || id == "shortcut-footer";
         match id.as_str() {
             "shortcut-footer" => self.footer = Some(bounds(&item)),
+            "settings-key-legend" => self.settings_legend = Some(bounds(&item)),
             id if id.strip_prefix("chat:") == Some(pane) => self.chat = Some(bounds(&item)),
             id if id.strip_prefix("composer-box:") == Some(pane) => self.composer = Some(bounds(&item)),
             _ => {}
@@ -137,6 +139,10 @@ fn settings_toggle(out: Rc<String>, before: bool) -> Vec<Stage> {
             let row = w.get_setting_rows().row_data(w.get_setting_current() as usize);
             let found = row.is_some_and(|r| r.id == "keyboardhints" && r.kind == "toggle" && r.on == before);
             check(found, "Enter finds the Keyboard toggle with its current value");
+            let mut probe = Probe::default();
+            probe.visit(ItemRc::new_root(WindowInner::from_pub(w.window()).component()), &app_now().active_id(), false);
+            check(probe.settings_legend.is_some() == before && probe.footer.is_some() == before,
+                  "Settings key help and footer follow the same toggle");
             shot(&out, if before { "03-settings-on" } else { "07-settings-off" });
             if !found {
                 return true;
@@ -190,7 +196,14 @@ pub fn run(out: String) {
             check(crate::commands::run(&app_now(), w, "mode-standard"), "switch to Standard");
         }));
         stages.push(scene("10-standard-kept", false, true, |_| toggle_bar()));
-        stages.push(scene("11-standard-off", false, false, |_| {}));
+        stages.push(scene("11-standard-off", false, false, |w| {
+            check(crate::commands::run(&app_now(), w, "mode-keyboard"), "return to Keyboard");
+        }));
+        stages.push(scene("12-minimal-kept", true, false, |_| toggle_bar()));
+        stages.push(scene("13-keyboard-on", true, true, |w| {
+            check(crate::commands::run(&app_now(), w, "mode-standard"), "return to Standard");
+        }));
+        stages.push(scene("14-standard-still-off", false, false, |_| {}));
     } else {
         stages.push(scene("01-standard", false, false, |_| toggle_bar()));
         stages.push(scene("02-standard-bar", false, true, |w| {
