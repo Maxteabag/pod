@@ -335,8 +335,9 @@ D-Bus and FFmpeg installed. This uses a private headless output with
 XWayland disabled. Both tests check the same five regions plus a reference
 patch outside the window. They measure transparency independently of blur.
 
-In Settings → Keyboard, turn off **Show keyboard mode hints** for more
-chat space. The option defaults to on. It controls the persistent bottom
-strip and inline key labels in Keyboard focus mode. Standard mode keeps
-its own Shortcut bar setting. Ctrl+Shift+K toggles the current mode’s
-setting. Typed commands and error messages still appear while needed.
+In Settings → Keyboard, turn off **Show keyboard hints** for more chat
+space. The shortcut bar and the Chat, Insert and Explorer labels disappear.
+An empty, unfocused composer also gives up its row. Press i to start typing.
+Ctrl+Shift+K changes the same preference. An explicit choice carries between
+modes. Delete restores the defaults, on in Keyboard mode and off in Standard.
+Commands and error messages still appear while needed.

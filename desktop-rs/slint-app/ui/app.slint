@@ -148,8 +148,7 @@ export component AppWindow inherits Window {
     in property <string> save-warning-keep-key;
     in property <bool> workspace-bar;
     in-out property <bool> sidebar-visible: true;
-    in property <bool> standard-shortcuts-visible;
-    out property <bool> shortcuts-visible: Look.keyboard-focus ? Look.keyboard-hints : root.standard-shortcuts-visible;
+    out property <bool> shortcuts-visible: Look.keyboard-hints;
     in property <string> keyboard-mode;
 
     // ---- vim & shortcut bar state
@@ -385,13 +384,13 @@ export component AppWindow inherits Window {
                 x: 0;
                 y: 0;
                 width: parent.width;
-                height: parent.height - (footer.visible ? footer.height : 0px);
+                height: parent.height - footer.height;
                 if root.nav-rail-visible: NavRail {
                     surface: root.surface;
                     attention: root.attention;
                     intentions-attention: root.intentions-attention;
                     artifacts-open: ArtifactPanelBridge.open;
-                    artifacts-count: ArtifactPanelBridge.total-count;
+                    artifacts-count: ArtifactsLibraryBridge.total-count;
                     muted: root.muted;
                     keyboard-focus: Look.keyboard-focus;
                     server-initial: root.server-initial;
@@ -643,7 +642,7 @@ export component AppWindow inherits Window {
             }
             if root.vim-which.length > 0: VimWhichKey {
                 x: parent.width - self.width - Grid.u8;
-                y: parent.height - (footer.visible ? footer.height : 0px) - self.height - Grid.u5;
+                y: parent.height - footer.height - self.height - Grid.u5;
                 pending: root.vim-pending;
                 items: root.vim-which;
             }
@@ -653,7 +652,7 @@ export component AppWindow inherits Window {
                 width: parent.width;
                 height: parent.height;
                 overlay: root.overlay;
-                footer-inset: footer.visible ? footer.height : 0px;
+                footer-inset: footer.height;
                 overlay-closed => { root.overlay-closed(); }
                 link-clicked(url) => { root.link-clicked(url); }
             }

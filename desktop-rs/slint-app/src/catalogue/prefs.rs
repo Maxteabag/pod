@@ -17,7 +17,7 @@ fn section_of(spec: &prefs::Spec) -> (&'static str, &'static str) {
     if spec.key.starts_with("credentials/") {
         return ("ALL SETTINGS", "settings");
     }
-    if matches!(spec.name, "scrollspeed" | "keyboardhints") {
+    if spec.name == "scrollspeed" {
         return ("KEYBOARD", "keyboard");
     }
     if spec.name == "windowopacity" {

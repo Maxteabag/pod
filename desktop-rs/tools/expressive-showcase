@@ -192,9 +192,9 @@ def window_controls(args, binary):
         gain = right["chat"][3] - left["chat"][3]
         require(gain > 0 and left["legends"] and not right["legends"] and not right["footerText"], "hint visibility or space")
         controls.append(dict(name="More room for the conversation",
-            detail=f"Settings → Keyboard → Show keyboard mode hints. Hiding the strip returned "
+            detail=f"Settings → Keyboard → Show keyboard hints. Hiding hints returned "
                    f"{gain:g} logical pixels to this chat. Keyboard commands still work, and the "
-                   "setting survives restart. Standard mode keeps a separate preference.",
+                   "setting survives restart. Ctrl+Shift+K restores the hints.",
             beforeName="With shortcut labels", afterName="Hints hidden",
             before=embed(args.hints/"03-keyboard.png", 960, args.quality),
             after=embed(args.hints/"04-minimal.png", 960, args.quality)))

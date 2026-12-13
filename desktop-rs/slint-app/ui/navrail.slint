@@ -62,6 +62,7 @@ component RailButton inherits Rectangle {
     }
     accessible-role: button;
     accessible-label: root.tip;
+    accessible-value: root.badge > 0 ? "" + root.badge : "";
     accessible-action-default => { touch.dismiss(); root.clicked(); }
     touch := TooltipArea {
         tip: root.tip;
