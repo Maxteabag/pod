@@ -466,7 +466,7 @@ fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
         "guarded_session_switch",
         "session_history_origins",
     ] {
-        assert_eq!(capabilities["contract"]["features"][feature], 247);
+        assert_eq!(capabilities["contract"]["features"][feature], 249);
     }
     let made = host.post("/agents", json!({"name":"Atlas","backend":"claude"}));
     let parent = made["session"].as_str().unwrap();

@@ -181,6 +181,8 @@ mod modules_manifest;
 mod move_janitors;
 #[path = "host/muse_chat_lane.rs"]
 mod muse_chat_lane;
+#[path = "host/native_artifacts.rs"]
+mod native_artifacts;
 #[path = "host/native_agent_goal.rs"]
 mod native_agent_goal;
 #[path = "host/native_goal_folder.rs"]
@@ -27619,7 +27621,7 @@ fn a_turn_of_codex_is_counted_by_what_its_thread_grew_by() {
     // thread's first turn says 87,566 in and 36 out, and the next turn of the same thread
     // 131,412 and 57 (the two recorded turns of codex-cli 0.167.1).
     let script = r#"#!/usr/bin/env python3
-import json, sys
+import json, os, pathlib, sys
 if sys.argv[1:2] != ["exec"]:
     sys.exit(0)
 sys.stdin.read()
@@ -27632,10 +27634,20 @@ say(type="thread.started", thread_id=thread)
 say(type="turn.started")
 say(type="item.completed", item={"id": "item_0", "type": "agent_message", "text": "counted"})
 usage = {"input_tokens": 131412, "output_tokens": 57} if resumed else {"input_tokens": 87566, "output_tokens": 36}
+if resumed:
+    rollout = pathlib.Path(os.environ["CODEX_HOME"]) / "sessions" / f"rollout-2030-03-17T17-46-40-{thread}.jsonl"
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    count = {"type": "token_count", "info": {"total_token_usage": usage,
+             "last_token_usage": {"input_tokens": 43846, "output_tokens": 21, "total_tokens": 43867}}}
+    rollout.write_text(json.dumps({"type": "event_msg", "payload": count}) + "\n")
 say(type="turn.completed", usage=usage)
 "#;
     program(&codex, script);
-    let world = [("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())];
+    let own = place.root.join("codex-home");
+    let world = [
+        ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+        ("CODEX_HOME", own.to_str().unwrap()),
+    ];
     let host = place.start_in("", &[], &world);
     let counted = || -> Value {
         let told = host.get("/backend-usage");
@@ -27655,6 +27667,20 @@ say(type="turn.completed", usage=usage)
         (&json!(87_566), &json!(36)),
         "{one}"
     );
+    // Without a rollout the thread total tells us nothing about context.
+    let context = |host: &Host| {
+        let snapshot = host.get("/agents/snapshot");
+        let row = snapshot["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["session"] == agent)
+            .unwrap();
+        let live = host.get(&format!("/live?session={agent}"));
+        assert_eq!(row["context_tokens"], live["context_tokens"]);
+        row["context_tokens"].clone()
+    };
+    assert_eq!(context(&host), Value::Null);
     // The next turn continues the thread, and Codex says the thread's count again: the turn
     // is counted by what the count grew by, not by the count.
     host.send(&agent, "two", "u-2");
@@ -27665,6 +27691,10 @@ say(type="turn.completed", usage=usage)
         (&json!(131_412), &json!(57)),
         "the two turns together are what the thread has taken: {two}"
     );
+    assert_eq!(context(&host), 43_867);
+    host.kill();
+    let restarted = place.start_in("", &[], &world);
+    assert_eq!(context(&restarted), 43_867);
 }
 
 #[test]

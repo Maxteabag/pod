@@ -112,6 +112,8 @@ async fn scim_cannot_disable_the_only_owner() {
     assert_eq!(me["display_name"], "owner");
 }
 
+#[path = "member_api/artifact_types.rs"]
+mod artifact_types;
 #[path = "member_api/concurrency.rs"]
 mod concurrency;
 #[path = "member_api/invitations.rs"]

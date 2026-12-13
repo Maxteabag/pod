@@ -687,6 +687,7 @@ fn wire_feature_views(state: &Rc<App>, window: &AppWindow) {
     publications_view::wire(window);
     intentions_view::wire(window);
     dashboards_view::wire(window);
+    crate::native_ui::wire(window);
     org_view::wire(window);
     chat_menu::wire(window);
     triage::wire(window);

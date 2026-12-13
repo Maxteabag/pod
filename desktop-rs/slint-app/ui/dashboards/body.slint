@@ -1,0 +1,397 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { DashBand, DashBlockView, NativeBridge, DashboardsBridge } from "models.slint";
+import { DashToneBadge, MetricCard } from "cards.slint";
+import { NativeButton, NativeFilter, NativeTable } from "controls.slint";
+
+component NativeBlock inherits VerticalLayout {
+    in property <DashBlockView> block;
+    in property <bool> artifact;
+    property <bool> busy: root.artifact ? NativeBridge.busy : DashboardsBridge.action-running;
+    function action(index: int) {
+        if (root.artifact) { NativeBridge.run-action(index); } else { DashboardsBridge.run-action(index); }
+    }
+    spacing: Design.gap;
+    alignment: start;
+    if root.block.kind == "section-header" || root.block.kind == "header": VerticalLayout {
+        spacing: Space.tight;
+        HorizontalLayout {
+            spacing: Design.gap;
+            Text {
+                text: root.block.title;
+                font-size: root.block.kind == "header" ? ChromeText.headline : ChromeText.detail;
+                font-weight: Design.weight;
+                color: root.block.kind == "header" ? Palette.text : Palette.muted;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+            if root.block.body != "": DashToneBadge { label: root.block.body; tone: root.block.tone; }
+        }
+        if root.block.subtitle != "": Text {
+            text: root.block.subtitle;
+            font-size: ChromeText.detail;
+            color: Palette.muted;
+            wrap: word-wrap;
+        }
+    }
+    if root.block.kind == "metrics": HorizontalLayout {
+        spacing: Design.gap;
+        for item in root.block.metrics: MetricCard { tile: item; }
+    }
+    // Progress bars card
+    if root.block.kind == "progress": Rectangle {
+        background: Palette.raised;
+        border-width: Design.stroke;
+        border-color: Palette.rule;
+        border-radius: Look.r-card;
+        VerticalLayout {
+            padding: Math.max(Space.normal, Design.inset + Design.gap);
+            spacing: Space.medium;
+            for p in root.block.progress: VerticalLayout {
+                spacing: Space.tight;
+                HorizontalLayout {
+                    spacing: Design.gap;
+                    Text {
+                        text: p.label;
+                        color: Palette.text;
+                        font-size: ChromeText.label;
+                        font-weight: Design.weight;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    if p.detail != "": Text {
+                        text: p.detail;
+                        color: Palette.muted;
+                        font-size: ChromeText.detail;
+                    }
+                    Text {
+                        text: p.percent-label;
+                        color: Palette.chrome-text;
+                        font-size: ChromeText.detail;
+                        font-weight: Design.weight;
+                    }
+                }
+                Rectangle {
+                    height: Grid.u4;
+                    border-radius: Grid.u2;
+                    background: Palette.sunken;
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: parent.width * Math.clamp(p.ratio, 0, 1);
+                        height: parent.height;
+                        border-radius: Grid.u2;
+                        background: p.tone == "good" ? Palette.success
+                            : p.tone == "warn" ? Palette.warning
+                            : p.tone == "bad" ? Palette.danger
+                            : Palette.accent;
+                    }
+                }
+            }
+        }
+    }
+
+    // Bar chart card
+    if root.block.kind == "chart" && root.block.plot == "": Rectangle {
+        background: Palette.raised;
+        border-width: Design.stroke;
+        border-color: Palette.rule;
+        border-radius: Look.r-card;
+        VerticalLayout {
+            padding: Math.max(Space.normal, Design.inset + Design.gap);
+            spacing: Space.room;
+            if root.block.title != "": Text {
+                text: root.block.title;
+                color: Palette.text;
+                font-size: ChromeText.key;
+                font-weight: Design.weight;
+            }
+            for bar in root.block.bars: HorizontalLayout {
+                spacing: Space.room;
+                Text {
+                    text: bar.label;
+                    color: Palette.muted;
+                    font-size: ChromeText.detail;
+                    width: 32%;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: Grid.u6;
+                    y: Grid.optical3;
+                    border-radius: Grid.u2;
+                    background: Palette.sunken;
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: parent.width * Math.abs(bar.ratio);
+                        height: parent.height;
+                        border-radius: Grid.u2;
+                        background: bar.tone == "good" ? Palette.success
+                            : bar.tone == "warn" ? Palette.warning
+                            : bar.tone == "bad" ? Palette.danger
+                            : Palette.accent;
+                    }
+                }
+                Text {
+                    text: bar.value-label;
+                    color: Palette.text;
+                    font-family: Palette.code-family;
+                    font-size: ChromeText.small;
+                    font-weight: Design.weight;
+                    width: Grid.u32;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // Key/value & List rows card
+    if root.block.kind == "list" || root.block.kind == "timeline": Rectangle {
+        background: Palette.raised;
+        border-width: Design.stroke;
+        border-color: Palette.rule;
+        border-radius: Look.r-card;
+        VerticalLayout {
+            padding: Space.small;
+            spacing: Space.pin;
+            for row in root.block.rows: Rectangle {
+                min-height: Math.max(Grid.u22, Design.row-height);
+                border-radius: Look.r-control;
+                background: r-touch.has-hover && row.action-index >= 0 ? Palette.hover : transparent;
+                r-touch := TouchArea {
+                    enabled: row.action-index >= 0 && !root.busy;
+                    mouse-cursor: row.action-index >= 0 ? pointer : default;
+                    clicked => { root.action(row.action-index); }
+                }
+                HorizontalLayout {
+                    padding-left: Space.room;
+                    padding-right: Space.room;
+                    padding-top: Design.gap;
+                    padding-bottom: Design.gap;
+                    spacing: Space.room;
+                    if root.block.kind == "timeline": Rectangle {
+                        width: Grid.u6;
+                        Rectangle { x: Grid.optical5; width: Grid.u1; background: Palette.rule; }
+                        Rectangle { y: Grid.optical5; width: Grid.u6; height: Grid.u6; border-radius: Grid.u3;
+                            background: row.tone == "bad" ? Palette.danger : row.tone == "good" ? Palette.success : Palette.accent; }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: Space.pin;
+                        Text {
+                            text: row.title;
+                            color: Palette.text;
+                            font-size: ChromeText.label;
+                            font-weight: Design.weight;
+                            wrap: word-wrap;
+                        }
+                        if row.subtitle != "": Text {
+                            text: row.subtitle;
+                            color: Palette.muted;
+                            font-size: ChromeText.small;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if row.value != "": Text {
+                        text: row.value;
+                        color: Palette.chrome-text;
+                        font-family: Palette.code-family;
+                        font-size: ChromeText.detail;
+                        vertical-alignment: center;
+                    }
+                    if row.action-index >= 0: NativeButton {
+                        text: "↗";
+                        accessible-label: row.title;
+                        enabled: !root.busy;
+                        clicked => { root.action(row.action-index); }
+                    }
+                    if row.badge != "": DashToneBadge {
+                        y: Grid.optical3;
+                        label: row.badge;
+                        tone: row.tone;
+                    }
+                }
+            }
+        }
+    }
+
+    // Card / markdown / text block
+    if root.block.kind == "card": Rectangle {
+        background: Palette.raised;
+        border-width: Design.stroke;
+        border-color: root.block.tone == "good" ? Palette.success.with-alpha(0.4)
+            : root.block.tone == "warn" ? Palette.warning.with-alpha(0.4)
+            : root.block.tone == "bad" ? Palette.danger.with-alpha(0.4)
+            : root.block.tone == "accent" ? Palette.accent.with-alpha(0.4)
+            : Palette.rule;
+        border-radius: Look.r-card;
+        VerticalLayout {
+            padding: Math.max(Space.normal, Design.inset + Design.gap);
+            spacing: Space.small;
+            if root.block.title != "": Text {
+                text: root.block.title;
+                color: Palette.text;
+                font-size: ChromeText.control;
+                font-weight: Design.weight;
+                wrap: word-wrap;
+            }
+            if root.block.body != "": Text {
+                text: root.block.body;
+                color: Palette.chrome-text;
+                font-size: ChromeText.label;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if root.block.kind == "chart" && root.block.plot != "": Rectangle {
+        background: Palette.raised;
+        border-radius: Look.r-card;
+        border-color: Palette.rule;
+        border-width: Design.stroke;
+        VerticalLayout {
+            padding: Space.medium;
+            spacing: Design.gap;
+            HorizontalLayout {
+                Text {
+                    text: root.block.title;
+                    color: Palette.text;
+                    font-size: ChromeText.control;
+                    font-weight: Design.weight;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.block.bars[root.block.bars.length - 1].value-label;
+                    color: Palette.accent;
+                    font-family: Palette.code-family;
+                    font-weight: Design.weight;
+                }
+            }
+            Rectangle {
+                height: root.block.style == "sparkline" ? Grid.u21 : Grid.u60;
+                if root.block.style == "line": Rectangle { height: Design.stroke; y: parent.height / 2; background: Palette.rule; }
+                Path {
+                    width: parent.width;
+                    height: parent.height;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: 1000;
+                    viewbox-height: 200;
+                    fit: fill;
+                    commands: root.block.plot;
+                    stroke: Palette.accent;
+                    stroke-width: Math.max(Space.pin, Design.stroke);
+                    fill: transparent;
+                }
+                if root.block.style == "line": Rectangle {
+                    for point[i] in root.block.bars: Rectangle {
+                        x: i / Math.max(1, root.block.bars.length - 1) * parent.width - Grid.optical3;
+                        y: (0.95 - point.ratio * 0.9) * parent.height - Grid.optical3;
+                        width: Grid.u3; height: Grid.u3; border-radius: Grid.optical3;
+                        background: point.tone == "bad" ? Palette.danger : Palette.accent;
+                        accessible-role: text;
+                        accessible-label: point.label + " " + point.value-label;
+                    }
+                }
+            }
+            if root.block.style == "line": HorizontalLayout {
+                Text { text: root.block.bars[0].label; color: Palette.muted; overflow: elide; font-size: ChromeText.note; }
+                Text { text: root.block.bars[root.block.bars.length - 1].label; horizontal-alignment: right; color: Palette.muted; overflow: elide; font-size: ChromeText.note; }
+            }
+        }
+    }
+    if root.block.kind == "pills": HorizontalLayout {
+        spacing: Space.small;
+        alignment: start;
+        for pill in root.block.pills: DashToneBadge { label: pill.label; tone: pill.tone; }
+    }
+    if root.block.kind == "actions": HorizontalLayout {
+        spacing: Space.small;
+        alignment: start;
+        for btn in root.block.actions: NativeButton {
+            text: btn.label;
+            primary: btn.style == "primary";
+            danger: btn.style == "destructive";
+            enabled: !root.busy && btn.action-index >= 0;
+            clicked => { root.action(btn.action-index); }
+        }
+    }
+    if root.block.kind == "tabs": HorizontalLayout {
+        spacing: Space.tight;
+        alignment: start;
+        for item in root.block.choices: NativeButton {
+            text: item.label;
+            primary: root.block.active == item.key;
+            clicked => { NativeBridge.choose(root.artifact, root.block.key, item.key); }
+        }
+    }
+    if root.block.kind == "collapsible": NativeButton {
+        // i18n: Native artifact canvas. Expandable details heading.
+        text: (root.block.active == "true" ? "▾   " : "▸   ") + (root.block.title == "" ? @tr("Details") : root.block.title);
+        clicked => { NativeBridge.expand(root.artifact, root.block.key, root.block.active != "true"); }
+    }
+    if root.block.kind == "filter": NativeFilter { artifact: root.artifact; block: root.block; }
+    if root.block.kind == "table": NativeTable { artifact: root.artifact; block: root.block; }
+    if root.block.kind == "markdown": StyledText {
+        text: root.block.markdown;
+        default-color: Palette.text;
+        default-font-size: ChromeText.control;
+        default-font-family: Palette.body-family;
+        link-color: Palette.link;
+        link-clicked(url) => { NativeBridge.link(url); }
+    }
+    if root.block.kind == "code" || root.block.kind == "diff": Rectangle {
+        background: Palette.sunken;
+        border-radius: Look.r-control;
+        VerticalLayout {
+            padding: Space.room;
+            for line in root.block.lines: Text {
+                text: line == "" ? " " : line;
+                color: root.block.kind == "diff" && line.starts-with("+") ? Palette.success
+                     : root.block.kind == "diff" && line.starts-with("-") ? Palette.danger
+                     : root.block.kind == "diff" && line.starts-with("@@") ? Palette.accent : Palette.text;
+                font-family: Palette.code-family;
+                font-size: ChromeText.detail;
+                wrap: char-wrap;
+            }
+        }
+    }
+    if root.block.kind == "divider": Rectangle { height: Design.stroke; background: Palette.rule; }
+}
+
+export component NativeBody inherits VerticalLayout {
+    in property <[DashBand]> bands;
+    in property <bool> artifact;
+    in property <length> available-width;
+    property <int> capacity: Math.max(1, Math.floor((root.available-width + Space.medium) / (Grid.u130 + Space.medium)));
+    spacing: Space.medium;
+    alignment: start;
+    for band[band-index] in root.bands: VerticalLayout {
+        spacing: Space.medium;
+        alignment: start;
+        for row-number in Math.ceil(band.lanes.length / root.capacity): HorizontalLayout {
+            spacing: Space.medium;
+            for lane-number in Math.min(root.capacity, band.lanes.length - row-number * root.capacity): VerticalLayout {
+                property <int> lane-index: row-number * root.capacity + lane-number;
+                accessible-role: groupbox;
+                accessible-id: "native-lane:" + band-index + ":" + self.lane-index;
+                // i18n: Native artifact canvas. Unnamed table column header. {} is the column number.
+                accessible-label: band.lanes.length > 1 ? @tr("Column {}", self.lane-index + 1) : "";
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                alignment: start;
+                spacing: Space.room;
+                for item in band.lanes[row-number * root.capacity + lane-number].blocks: NativeBlock {
+                    block: item;
+                    artifact: root.artifact;
+                }
+            }
+        }
+    }
+}

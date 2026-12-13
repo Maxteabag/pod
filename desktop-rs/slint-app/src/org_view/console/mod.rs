@@ -76,6 +76,7 @@ fn hide_receipt(b: &OrgBridge<'_>) {
 pub(super) fn reset(w: &AppWindow) {
     EPOCH.set(epoch().wrapping_add(1));
     super::managed_host::cancel_provision(w);
+    crate::connectors::reset_org(w);
     if let Some(task) = DATA.replace(Data::default()).task {
         task.abort();
     }
@@ -103,7 +104,7 @@ pub(super) fn reset(w: &AppWindow) {
     c.set_invite_roles(Default::default());
     clear_invite(&b, &c);
     hide_receipt(&b);
-    if is_tab(&b.get_active_tab()) {
+    if is_tab(&b.get_active_tab()) || b.get_active_tab() == "connectors" {
         b.set_active_tab("connect".into());
     }
 }

@@ -183,7 +183,7 @@ async fn answered(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         "pod-goal" | "pod-agent-tasks" | "clarp-goal" | "clarp-agent-tasks" => {
             goal(app, call).await
         }
-        "pod-agent-artifacts" | "clarp-agent-artifacts" => artifact_tool::run(app, call).await,
+        "pod-agent-artifacts" | "clarp-agent-artifacts" => artifact_tool::run(app, call, owner_token).await,
         "pod-admin" | "clarp-admin" => match admin_tool::stop_resume_help(&call.argv) {
             Some(answer) => answer,
             None => admin_tool::run(app, call, owner_token).await,

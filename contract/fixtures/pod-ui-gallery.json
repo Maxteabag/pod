@@ -1,0 +1,75 @@
+{
+  "schema": "pod_ui_v1",
+  "type_id": "lab-brief",
+  "name": "Lab brief",
+  "spec": {
+    "header": {"title": "Lab brief", "subtitle": "Synthetic shift handover", "badge": "Example", "badge_tone": "accent"},
+    "blocks": [
+      {"type": "kpi", "columns": 2, "items": [
+        {"label": "Ready", "value": 18, "delta": "+1", "tone": "good"},
+        {"label": "Queued", "value": "2", "tone": "warn"}
+      ]},
+      {"type": "progress", "items": [{"label": "Pool", "value": 18, "max": 24, "detail": "6 workers occupied"}]},
+      {"type": "pills", "items": [{"label": "Oslo", "tone": "accent"}, {"label": "Online", "tone": "good"}]}
+    ],
+    "sections": [
+      {
+        "title": "Readings",
+        "blocks": [
+          {"type": "tabs", "id": "reading", "items": [
+            {"id": "now", "title": "Now", "blocks": [
+              {"type": "chart", "title": "Workers", "style": "bar", "items": [
+                {"label": "Ready", "value": 18, "tone": "good"}, {"label": "Busy", "value": 6}
+              ]},
+              {"type": "chart", "style": "sparkline", "items": [
+                {"label": "Morning", "value": 15}, {"label": "Lunch", "value": 12}, {"label": "Now", "value": 18}
+              ]}
+            ]},
+            {"id": "past", "title": "History", "blocks": [
+              {"type": "chart", "style": "line", "items": [{"label": "09", "value": 8}, {"label": "10", "value": 12}]},
+              {"type": "timeline", "items": [{"title": "Check finished", "subtitle": "10:05 UTC", "tone": "good"}]}
+            ]}
+          ]},
+          {"type": "filter_bar", "id": "region", "placeholder": "Find a region"},
+          {"type": "table", "id": "workers", "headers": ["Region", "Ready"], "rows": [["Oslo", 12], ["Bergen", 6]], "sortable": true, "filterable": true},
+          {"type": "list", "items": [
+            {"title": "Oslo", "subtitle": "View the shift", "action": {"type": "open_chat", "session": "lab"}},
+            {"title": "Bergen", "action": {"type": "send_agent", "session": "lab", "text": "Review the Bergen queue."}}
+          ]}
+        ]
+      },
+      {
+        "title": "Notes",
+        "blocks": [
+          {"type": "header", "title": "Handover", "badge": "10:15 UTC", "badge_tone": "muted"},
+          {"type": "card", "title": "Next check", "body": "Review the waiting runs."},
+          {"type": "kv", "items": [{"label": "Region", "value": "North"}]},
+          {"type": "collapsible", "id": "context", "title": "Configuration", "expanded": false, "blocks": [
+            {"type": "code", "language": "toml", "body": "workers = 24"},
+            {"type": "diff", "body": "-queue = 3\n+queue = 2"},
+            {"type": "markdown", "body": "**Two** runs are waiting."}
+          ]},
+          {"type": "divider"},
+          {"type": "actions", "items": [
+            {"label": "Refresh", "action": {"type": "refresh"}},
+            {"label": "Guide", "action": {"type": "open_url", "url": "https://example.test/guide"}},
+            {"label": "Check", "action": {"type": "action", "id": "check", "payload": {"zone": 2}}}
+          ]}
+        ]
+      }
+    ]
+  },
+  "desktop_layout": {
+    "header": {"title": "Lab brief", "badge": "Desktop"},
+    "blocks": [
+      {"type": "columns", "items": [
+        {"title": "Capacity", "blocks": [{"type": "metrics", "items": [{"label": "Ready", "value": 18}]}]},
+        {"title": "Queue", "blocks": [{"type": "card", "body": "Two runs are waiting."}]}
+      ]},
+      {"type": "split", "items": [
+        {"blocks": [{"type": "table", "headers": ["Worker", "State"], "rows": [["Oslo 01", "Ready"]], "dense": true, "filterable": true, "sortable": true}]},
+        {"blocks": [{"type": "timeline", "items": [{"title": "Check finished", "subtitle": "10:05 UTC"}]}]}
+      ]}
+    ]
+  }
+}

@@ -14,15 +14,11 @@ use std::time::Duration;
 
 use clarp_core::dashboards::NativeDashboardAction;
 use clarp_engine::Change;
-use clarp_presenter::dashboards::{self as presenter, DashBlockVm};
+use clarp_presenter::dashboards as presenter;
 use serde_json::{Value, json};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::ComponentHandle;
 
-use crate::{
-    App, AppWindow, DashActionButton, DashBlockView, DashChartBar, DashListRow, DashMetricTile,
-    DashPillItem, DashProgressRow, DashTableRow, DashboardListItem, DashboardsBridge, model_sync,
-    pump_now,
-};
+use crate::{App, AppWindow, DashboardListItem, DashboardsBridge, model_sync, native_ui, pump_now};
 
 thread_local! {
     /// Interactive actions indexed by `action_index` from the active native dashboard.
@@ -31,134 +27,6 @@ thread_local! {
     static CONFIRM_DELETE: Cell<bool> = const { Cell::new(false) };
     /// Active auto-refresh timer (when `refresh_interval_sec >= 5`).
     static AUTO_REFRESH: RefCell<Option<(String, u64, slint::Timer)>> = const { RefCell::new(None) };
-}
-
-fn to_slint_blocks(blocks: Vec<DashBlockVm>) -> Vec<DashBlockView> {
-    blocks
-        .into_iter()
-        .map(|b| DashBlockView {
-            kind: b.kind.into(),
-            title: b.title.into(),
-            subtitle: b.subtitle.into(),
-            body: b.body.into(),
-            tone: b.tone.into(),
-            columns: b.columns,
-            metrics: if b.metrics.is_empty() {
-                ModelRc::default()
-            } else {
-                ModelRc::new(VecModel::from(
-                    b.metrics
-                        .into_iter()
-                        .map(|m| DashMetricTile {
-                            label: m.label.into(),
-                            value: m.value.into(),
-                            delta: m.delta.into(),
-                            tone: m.tone.into(),
-                        })
-                        .collect::<Vec<_>>(),
-                ))
-            },
-            progress: if b.progress.is_empty() {
-                ModelRc::default()
-            } else {
-                ModelRc::new(VecModel::from(
-                    b.progress
-                        .into_iter()
-                        .map(|p| DashProgressRow {
-                            label: p.label.into(),
-                            detail: p.detail.into(),
-                            ratio: p.ratio,
-                            percent_label: p.percent_label.into(),
-                            tone: p.tone.into(),
-                        })
-                        .collect::<Vec<_>>(),
-                ))
-            },
-            bars: if b.bars.is_empty() {
-                ModelRc::default()
-            } else {
-                ModelRc::new(VecModel::from(
-                    b.bars
-                        .into_iter()
-                        .map(|c| DashChartBar {
-                            label: c.label.into(),
-                            value_label: c.value_label.into(),
-                            ratio: c.ratio,
-                            tone: c.tone.into(),
-                        })
-                        .collect::<Vec<_>>(),
-                ))
-            },
-            rows: if b.rows.is_empty() {
-                ModelRc::default()
-            } else {
-                ModelRc::new(VecModel::from(
-                    b.rows
-                        .into_iter()
-                        .map(|r| DashListRow {
-                            title: r.title.into(),
-                            subtitle: r.subtitle.into(),
-                            value: r.value.into(),
-                            badge: r.badge.into(),
-                            tone: r.tone.into(),
-                            action_index: r.action_index,
-                        })
-                        .collect::<Vec<_>>(),
-                ))
-            },
-            pills: if b.pills.is_empty() {
-                ModelRc::default()
-            } else {
-                ModelRc::new(VecModel::from(
-                    b.pills
-                        .into_iter()
-                        .map(|p| DashPillItem {
-                            label: p.label.into(),
-                            tone: p.tone.into(),
-                        })
-                        .collect::<Vec<_>>(),
-                ))
-            },
-            actions: if b.actions.is_empty() {
-                ModelRc::default()
-            } else {
-                ModelRc::new(VecModel::from(
-                    b.actions
-                        .into_iter()
-                        .map(|a| DashActionButton {
-                            label: a.label.into(),
-                            style: a.style.into(),
-                            action_index: a.action_index,
-                        })
-                        .collect::<Vec<_>>(),
-                ))
-            },
-            table_headers: if b.table_headers.is_empty() {
-                ModelRc::default()
-            } else {
-                ModelRc::new(VecModel::from(
-                    b.table_headers
-                        .into_iter()
-                        .map(SharedString::from)
-                        .collect::<Vec<_>>(),
-                ))
-            },
-            table_rows: if b.table_rows.is_empty() {
-                ModelRc::default()
-            } else {
-                ModelRc::new(VecModel::from(
-                    b.table_rows
-                        .into_iter()
-                        .map(|r| DashTableRow {
-                            cells: ModelRc::new(VecModel::from(
-                                r.into_iter().map(SharedString::from).collect::<Vec<_>>(),
-                            )),
-                        })
-                        .collect::<Vec<_>>(),
-                ))
-            },
-        })
-        .collect()
 }
 
 fn dispatch_native_action(app: &Rc<App>, window: &AppWindow, action: &NativeDashboardAction) {
@@ -351,7 +219,7 @@ pub fn show(app: &App, window: &AppWindow) {
     }
     let vm = {
         let engine = app.engine.borrow();
-        presenter::project_surface(&*engine, CONFIRM_DELETE.with(Cell::get))
+        native_ui::project_dashboard(&engine, CONFIRM_DELETE.with(Cell::get))
     };
     let bridge = window.global::<DashboardsBridge>();
     let list_rows: Vec<DashboardListItem> = vm
@@ -397,9 +265,7 @@ pub fn show(app: &App, window: &AppWindow) {
     if vm.blocks.is_empty() {
         model_sync::clear_model_rc(&bridge.get_blocks(), |m| bridge.set_blocks(m));
     } else {
-        model_sync::sync_model_rc(&bridge.get_blocks(), to_slint_blocks(vm.blocks), |m| {
-            bridge.set_blocks(m)
-        });
+        native_ui::sync_bands(&bridge.get_blocks(), vm.blocks, |m| bridge.set_blocks(m));
     }
     sync_auto_refresh(window, &vm.auto_refresh_id, vm.auto_refresh_sec);
 }

@@ -17,7 +17,8 @@ use crate::python::canonical;
 
 /// The kinds of artifact that are shown. A run of a workflow is not among them: its result
 /// is nothing a user acts on from here. Requests and plans have lists of their own.
-pub const TYPES: [&str; 12] = [
+pub const TYPES: [&str; 13] = [
+    "native_ui",
     "countdown",
     "document",
     "research",

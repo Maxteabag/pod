@@ -98,6 +98,8 @@ pub struct Publication {
     pub file_name: String,
     /// Milliseconds since the epoch.
     pub created_at: i64,
+    /// The artifact's discard precondition, independent of the media date.
+    pub updated_at: i64,
     /// The agent's session as this engine's Host knows it.
     pub session: String,
     pub artifact_id: String,
@@ -191,6 +193,8 @@ pub(crate) struct Publications {
     requests: HashMap<String, (String, u64)>,
     /// tag -> (session, asset id)
     images: HashMap<String, (String, String)>,
+    /// Only books with reads interrupted by an endpoint change.
+    resume: HashSet<String>,
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -281,6 +285,7 @@ fn from_media(row: &Value) -> Option<Publication> {
         mime_type: mime.to_owned(),
         file_name: name.to_owned(),
         created_at: number(row, "created_at"),
+        updated_at: 0,
         session: text(row, "session").to_owned(),
         artifact_id: String::new(),
         asset_id: id.to_owned(),
@@ -310,6 +315,7 @@ fn from_artifact(row: &Value) -> Option<Publication> {
         mime_type: mime.to_owned(),
         file_name: file_name.to_owned(),
         created_at: number(row, "created_at"),
+        updated_at: number(row, "updated_at"),
         session: text(row, "session").to_owned(),
         artifact_id: id.to_owned(),
         media_url: if asset.is_empty() { String::new() } else { media_url_of(row, &asset) },
@@ -414,6 +420,23 @@ impl Engine {
         self.media_source(asset_id)
     }
 
+    /// One agent's book can reach much further back than the Updates list.
+    /// Its rows use local session names even when the panel belongs to a peer.
+    pub(crate) fn publication_row(&self, id: &str, session: &str) -> Option<&Value> {
+        let (owner, local) = match self.peer_ref(session) {
+            Some(peer) => peer?,
+            None => (self, session),
+        };
+        owner.publications.books.get(local)?.artifacts.rows.iter()
+            .find(|row| text(row, "artifact_id") == id)
+    }
+
+    pub fn publication_artifact(&self, id: &str, session: &str) -> Option<Value> {
+        let mut row = self.publication_row(id, session)?.clone();
+        row["session"] = Value::from(session);
+        Some(row)
+    }
+
     /// Any listed agent's publication artifact by its id (for viewers that
     /// know only the id); peers' rows name their qualified session.
     pub fn held_publication_artifact(&self, artifact_id: &str) -> Option<Value> {
@@ -429,6 +452,16 @@ impl Engine {
         !artifact_id.is_empty() && self.publications.books.values().any(|book| book.artifacts.rows.iter().any(|row| text(row, "artifact_id") == artifact_id))
     }
 
+    /// The list can stay mounted behind the live reader. Its next discard
+    /// must confirm the revision just displayed, including after an action.
+    pub(crate) fn update_native_publication(&mut self, id: &str, detail: &Value) {
+        let Some(book) = self.publications.books.get_mut(text(detail, "session")) else { return };
+        if book.update_native(id, detail) {
+            book.rebuild();
+            self.changes.push(Change::Publications);
+        }
+    }
+
     /// Drops a deleted artifact immediately from every open publications book.
     pub(crate) fn remove_publication_artifact(&mut self, artifact_id: &str) {
         if artifact_id.is_empty() {
@@ -436,6 +469,10 @@ impl Engine {
         }
         let mut changed = false;
         for book in self.publications.books.values_mut() {
+            // A page requested before the removal can still contain it.
+            if book.artifacts.pending.is_some() {
+                book.artifacts.seen.insert(artifact_id.to_owned());
+            }
             let before = book.artifacts.rows.len();
             book.artifacts.rows.retain(|row| text(row, "artifact_id") != artifact_id);
             if book.artifacts.rows.len() != before {
@@ -449,6 +486,26 @@ impl Engine {
     }
 
     // ---- commands --------------------------------------------------------
+
+    pub(crate) fn suspend_publications(&mut self) {
+        let p = &mut self.publications;
+        p.resume.extend(p.requests.drain().map(|(_, (session, _))| session));
+        p.resume.extend(p.images.drain().map(|(_, (session, _))| session));
+        for session in &p.resume {
+            if let Some(book) = p.books.get_mut(session) {
+                book.media.pending = None;
+                book.artifacts.pending = None;
+            }
+        }
+    }
+
+    pub(crate) fn resume_publications(&mut self) {
+        for session in std::mem::take(&mut self.publications.resume) {
+            self.request_publications(&session);
+            self.fetch_publication_images(&session);
+            self.changes.push(Change::Publications);
+        }
+    }
 
     /// Reads the agent's newest publications again, from the top, as the
     /// agent the roster has under `session` now.
@@ -603,6 +660,18 @@ impl Engine {
         let Some((session, media)) = self.page_book(tag) else { return true };
         if let Some(book) = self.publications.books.get_mut(&session) {
             book.apply(media, object);
+            if !media {
+                // A page in flight may arrive after a newer detail reply.
+                let mut changed = false;
+                for item in self.updates.artifacts() {
+                    if text(item, "session") == session && text(item, "type") == "native_ui" {
+                        changed |= book.update_native(text(item, "artifact_id"), item);
+                    }
+                }
+                if changed {
+                    book.rebuild();
+                }
+            }
         }
         self.changes.push(Change::Publications);
         self.fetch_publication_images(&session);

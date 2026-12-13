@@ -7,6 +7,7 @@ export global UpdatesBridge {
     in property <[AttentionView]> attention;
     in property <[JobView]> jobs;
     in property <[ArtifactView]> artifacts;
+    in-out property <int> selected-artifact: -1;
     in property <bool> loading;
     in property <string> error;
 
@@ -14,8 +15,8 @@ export global UpdatesBridge {
     callback resolve-decision(string, string, int);
     callback cancel-job(string);
     callback job-output(string);
-    callback open-report(string);
+    callback open-report(string, string);
     callback open-chat(string);
-    callback delete-artifact(string);
+    callback delete-artifact(string, string);
     callback cancel-delete-artifact();
 }

@@ -4,6 +4,7 @@ use super::super::*;
 
 pub(in crate::library) async fn create_artifact(
     State(app): State<App>,
+    Extension(principal): Extension<Principal>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
     body: axum::body::Bytes,
@@ -14,7 +15,15 @@ pub(in crate::library) async fn create_artifact(
     let turn = headers
         .get(crate::turn_identity::HEADER)
         .and_then(|value| value.to_str().ok());
-    let (status, answer) = posted(&app, &body, validate_only, capable, turn).await?;
+    let (status, answer) = posted(
+        &app,
+        &body,
+        validate_only,
+        capable,
+        turn,
+        principal == Principal::Tools,
+    )
+    .await?;
     Ok((status, Json(answer)).into_response())
 }
 
@@ -27,6 +36,7 @@ pub(crate) async fn posted(
     validate_only: bool,
     capable: render_spec::Access,
     turn: Option<&str>,
+    tools: bool,
 ) -> Result<(StatusCode, Value), ApiError> {
     // A render spec is read as the Python Host reads it: the rules see what that reader
     // sees (a key twice, a number's spelling).
@@ -35,7 +45,10 @@ pub(crate) async fn posted(
     {
         return render_spec::publish(app, &data, validate_only, capable, turn).await;
     }
-    let artifact = made(app, &object(body)?, validate_only, capable, turn).await?;
+    let artifact = made(app, &object(body)?, validate_only, capable, turn, tools).await?;
+    if validate_only && artifact["valid"] == true {
+        return Ok((StatusCode::OK, artifact));
+    }
     Ok((StatusCode::CREATED, json!({ "artifact": artifact })))
 }
 
@@ -46,7 +59,7 @@ pub(crate) async fn create(
     data: &Map<String, Value>,
     turn: Option<&str>,
 ) -> Result<Value, ApiError> {
-    made(app, data, false, render_spec::Access::default(), turn).await
+    made(app, data, false, render_spec::Access::default(), turn, true).await
 }
 
 /// Internal publication to the claimed checker. Public artifact POSTs cannot select a Janitor.
@@ -91,6 +104,7 @@ pub(in crate::library) async fn made(
     validate_only: bool,
     capable: render_spec::Access,
     turn: Option<&str>,
+    tools: bool,
 ) -> Result<Value, ApiError> {
     if let J::Object(fields) = J::of(&Value::Object(data.clone()))
         && render_spec::is_spec(&fields)
@@ -98,7 +112,10 @@ pub(in crate::library) async fn made(
         let (_, answer) = render_spec::publish(app, &fields, validate_only, capable, turn).await?;
         return Ok(answer.get("artifact").cloned().unwrap_or(answer));
     }
-    let kind = said(data, "type", "");
+    let mut kind = said(data, "type", "");
+    if matches!(kind.trim().to_ascii_lowercase().as_str(),"native_ui" | "fleeting") {
+        kind = clarp_artifacts::native_ui::KIND.to_owned();
+    }
     if matches!(
         kind.trim().to_lowercase().as_str(),
         "decision" | "question" | "plan"
@@ -117,11 +134,14 @@ pub(in crate::library) async fn made(
         validate_only,
         source_trace_id: String::new(),
     };
-    let fleet = Fleet::of(app);
     let session = said(data, "session", "");
     let Some(member) = app.member(session.trim()) else {
         return Err(conflict(artifacts::create_of_nobody(&new)));
     };
+    if new.kind == clarp_artifacts::native_ui::KIND {
+        native_ui::check_maker(app, &member.record.session, turn, tools).await?;
+        new.payload = Some(native_ui::resolve(app, new.payload.take()).await?);
+    }
     new.source_trace_id =
         crate::turn_identity::publishing_trace(app, turn, &member.record.agent_id).await?;
     // Auto-probe duration_ms for audio/video/video-story artifacts referencing /media/<asset_id>
@@ -170,6 +190,8 @@ pub(in crate::library) async fn made(
         }
     }
     let id = new.artifact_id.trim();
+    let claim = claims::reserve(app, id, &member.record.agent_id)?;
+    let fleet = Fleet::of(app);
     let elsewhere = |has: &dyn Fn(&ArtifactBook) -> bool| {
         !id.is_empty()
             && fleet.0.iter().any(|(other, view)| {
@@ -180,12 +202,18 @@ pub(in crate::library) async fn made(
         elsewhere(&|book| book.any(id).is_some()),
         elsewhere(&|book| book.get(id).is_some()),
     );
+    if new.kind == clarp_artifacts::native_ui::KIND && new.validate_only {
+        return native_ui::preview(app, &member, new, taken_elsewhere);
+    }
     let want = Want::Create {
         new,
         taken_elsewhere,
         live_elsewhere,
     };
-    let made = ask_agent(&member, want).await?.artifact;
+    let made = claims::publish(member, want, claim)
+        .await?
+        .map_err(conflict)?
+        .artifact;
     Ok(shown(app, made, "", capable).await)
 }
 
@@ -193,6 +221,7 @@ pub(in crate::library) async fn made(
 /// `/pin`.
 pub(in crate::library) async fn post_artifact(
     State(app): State<App>,
+    validate_only: bool,
     Path(rest): Path<String>,
     Extension(principal): Extension<Principal>,
     headers: HeaderMap,
@@ -210,6 +239,11 @@ pub(in crate::library) async fn post_artifact(
                 return Err(crate::bound_privacy::words_refused(&member.record.persona));
             }
         }
+    }
+    if let Some((id, op @ ("promote-type" | "refresh" | "action"))) = path.split_once('/') {
+        return native_ui::operation(&app, id, op, &body, &principal, &headers, validate_only)
+            .await
+            .map(Json);
     }
     if let Some(id) = path.strip_suffix("/events") {
         events::full(&principal)?;
@@ -450,6 +484,12 @@ pub(in crate::library) async fn changed_as(
             missing()
         });
     };
+    if action == "update"
+        && member.agent.view().books.artifacts.get(&artifact_id)
+            .is_some_and(|a| a.kind == clarp_artifacts::native_ui::KIND)
+    {
+        return Err(refused(StatusCode::CONFLICT, "use PUT or PATCH to update native UI data"));
+    }
     let done = ask_agent(member, want).await?;
     let artifact = shown(app, done.artifact, "", capable).await;
     Ok(if action == "update" {

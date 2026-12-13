@@ -165,6 +165,7 @@ pub fn reads_about(tool: &str, verb: &str) -> bool {
         "pod-agent-artifacts" | "clarp-agent-artifacts" => matches!(
             verb,
             "list" | "wait" | "form-events" | "report-history" | "attention"
+                | "create-ui" | "update-ui" | "promote-type"
         ),
         "pod-story" | "clarp-story" => matches!(verb, "list" | "delete"),
         _ => false,

@@ -24,8 +24,10 @@ Keep `managed_mode` true and `allow_raw_models` explicitly false in organization
 
 ## Administration
 
+- [MCP connector catalogs, individual consent and write approvals](../docs/connectors.md)
 - [Declarative administration, compliance evidence and usage value](docs/pod-ctl.md)
 - [Members, invitations and Host assignments](member-api.md)
+- [Shared native artifact types](docs/artifact-types.md)
 - [Automatic provisioning, retirement and reserved identities](docs/host-lifecycle.md)
 - [Host credentials, wake and active work](docs/managed-activity.md)
 - [Metered chat, transcription and speech](docs/http-gateway.md)

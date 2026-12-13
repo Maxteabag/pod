@@ -74,6 +74,9 @@ impl UpdatesDataPort for FakeUpdatesPort {
     fn update_action_pending(&self, kind: &str, id: &str) -> bool {
         self.pending_keys.iter().any(|(k, i)| k == kind && i == id)
     }
+    fn library_discard_pending(&self, session: &str, id: &str) -> bool {
+        self.pending_keys.iter().any(|(s, i)| s == session && i == id)
+    }
     fn background_job_progress(&self, job: &Object) -> f64 {
         job.get("progress").and_then(Value::as_f64).unwrap_or(-1.0)
     }
@@ -121,7 +124,7 @@ fn updates_presenter_filters_ci_runs_and_projects_armed_delete() {
         .collect();
     assert_eq!(listed, vec!["doc-1", "dec-art"]);
 
-    let vm = UpdatesPresenter.project((&port, Some("doc-1")));
+    let vm = UpdatesPresenter.project((&port, Some(("doc-1", ""))));
     assert_eq!(vm.attention_count, 1);
     assert!(vm.attention[0].pending);
     assert_eq!(vm.attention[0].meta, "Ada  ·  host-a");
@@ -131,6 +134,26 @@ fn updates_presenter_filters_ci_runs_and_projects_armed_delete() {
     assert!(vm.artifacts[0].can_delete && vm.artifacts[0].confirm_delete);
     assert!(vm.artifacts[0].readable);
     assert!(!vm.artifacts[1].can_delete, "decisions cannot be deleted from Updates");
+}
+
+#[test]
+fn native_ui_updates_confirmation_and_pending_state_belong_to_one_host() {
+    let mut port = FakeUpdatesPort {
+        attention: vec![],
+        jobs: vec![],
+        artifacts: ["lab", "@remote/lab"].map(|session| {
+            json!({"artifact_id":"shared", "type":"native_ui", "session":session})
+        }).into(),
+        pending_keys: vec![],
+    };
+    let armed = Some(("shared", "@remote/lab"));
+    let vm = UpdatesPresenter.project((&port, armed));
+    assert!(vm.artifacts.iter().all(|row| row.readable && row.can_delete));
+    assert!(!vm.artifacts[0].confirm_delete && vm.artifacts[1].confirm_delete);
+    port.pending_keys.push(("@remote/lab".into(), "shared".into()));
+    let vm = UpdatesPresenter.project((&port, armed));
+    assert!(!vm.artifacts[0].deleting && vm.artifacts[1].deleting);
+    assert!(!vm.artifacts.iter().any(|row| row.confirm_delete));
 }
 
 #[test]

@@ -176,6 +176,7 @@ struct Stream {
     filed: BTreeMap<String, String>,
     tools: BTreeMap<String, ToolCall>,
     tokens: Option<(u64, u64)>,
+    last_input: Option<u64>,
     cost: Option<f64>,
     message_providers: BTreeMap<String, Option<String>>,
     message_charges: BTreeMap<String, Charges>,

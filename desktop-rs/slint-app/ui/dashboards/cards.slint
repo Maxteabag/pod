@@ -1,3 +1,4 @@
+import { Design } from "../design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
 import { DashMetricTile } from "models.slint";
@@ -17,13 +18,13 @@ export component DashToneBadge inherits Rectangle {
     width: txt.preferred-width + Grid.u8;
     border-radius: Look.r-chip;
     background: root.tint.with-alpha(0.16);
-    border-width: Grid.pixel;
+    border-width: Design.stroke;
     border-color: root.tint.with-alpha(0.32);
     txt := Text {
         text: root.label;
         color: root.tint;
         font-size: ChromeText.note;
-        font-weight: 600;
+        font-weight: Design.weight;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -38,13 +39,14 @@ export component MetricCard inherits Rectangle {
         : root.tile.tone == "accent" ? Palette.accent
         : Palette.muted;
     horizontal-stretch: 1;
-    min-width: Grid.u70;
+    min-width: 0px;
+    preferred-width: 0px;
     background: Palette.raised;
-    border-width: Grid.pixel;
+    border-width: Design.stroke;
     border-color: Palette.rule;
     border-radius: Look.r-card;
     VerticalLayout {
-        padding: Space.gutter;
+        padding: Space.room;
         spacing: Space.small;
         Text {
             text: root.tile.label;
@@ -56,7 +58,7 @@ export component MetricCard inherits Rectangle {
         Text {
             text: root.tile.value;
             color: Palette.text;
-            font-size: 22 * Look.unit;
+            font-size: ChromeText.title;
             font-weight: 700;
             overflow: elide;
         }
@@ -64,7 +66,7 @@ export component MetricCard inherits Rectangle {
             text: root.tile.delta;
             color: root.tint;
             font-size: ChromeText.small;
-            font-weight: 600;
+            font-weight: Design.weight;
             overflow: elide;
         }
     }

@@ -244,7 +244,7 @@ fn big_report_stages(_out: &str) -> Vec<Stage> {
         })),
         launched("click", cells[1].clone(), "Agentretten"),
         ("from Updates", Box::new(|_, window, _| {
-            window.global::<crate::UpdatesBridge>().invoke_open_report("big-report".into());
+            window.global::<crate::UpdatesBridge>().invoke_open_report("big-report".into(), "art-big".into());
             true
         })),
         ("Updates previews", Box::new(|_, window, elapsed| {

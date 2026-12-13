@@ -24,6 +24,10 @@ on:
     branches: [main]
     paths:
       - "server-rs/**"
+      - "org-rs/crates/pod-oauth/**"
+      - "org-rs/Cargo.toml"
+      - "contract/pod-ui-v1/**"
+      - "scripts/pod-ctl"
       - "skills/**"
       - ".github/workflows/host-release.yml"
   workflow_dispatch:
@@ -148,11 +152,13 @@ jobs:
           tar -czf assets/clarp-skills.tar.gz skills
           tar -czf assets/clarp-host-tools.tar.gz \
             server-rs/tools/install-host \
+            server-rs/tools/pod-connectors \
             server-rs/tools/soak \
             server-rs/tools/whisper-worker.py \
             server-rs/tools/transcription-download.py \
             server-rs/tools/voice-metrics.py \
             scripts/clarp-media-publish.py \
+            scripts/pod-ctl \
             static/avatars \
             static/janitor-avatars
           (cd assets && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS)
