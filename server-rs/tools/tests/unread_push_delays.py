@@ -646,6 +646,8 @@ def connector_card(binary, root, owner, relay, signed=False):
     from unread_push_fcm import Fcm
 
     sample = "fixture-only-argument"
+    question = "Allow lab-only to run fixture once?"
+    title = "Connector approval"
 
     def open_only(data):
         require(sample not in json.dumps(data), "the notification included the card context")
@@ -665,15 +667,17 @@ def connector_card(binary, root, owner, relay, signed=False):
             session = host.request("/agents", {"name": "Clover", "backend": "scripted"})["session"]
             require(presence(desktop, 1, True), "desk did not become active")
             card = host.request("/decisions", {
-                "session": session, "title": "Connector approval", "question": "Review the synthetic action?",
+                "session": session, "title": title, "question": question,
                 "context": json.dumps({"name": sample}), "yes_label": "Allow once", "no_label": "Deny",
                 "payload": {"oauth_connector": "lab-only", "tool": "fixture"},
+                "expires_at": int(time.time() * 1000) + 900_000,
                 "response_type": "approval", "priority_reason": "The fixture is waiting", "blocks_progress": True,
             }, expected=(201,))["artifact"]
             decision = card["decision"]["decision_id"]
             event = stream.wait(lambda e: e["type"] == "user-notification" and e.get("decision_id") == decision,
                                 "connector approval on the desk")
             open_only(event)
+            check((event["title"], event["preview"]), (title, question), "desktop heading and question")
             wait_for_timer(root, relay, decision, escalated=True)
             host.request("/agent-archive", {"session": session, "archived": True})
         # Accelerate only this isolated fixture, with both Host processes stopped.
@@ -681,12 +685,28 @@ def connector_card(binary, root, owner, relay, signed=False):
         with launch(binary, root, owner, relay) as host:
             apple = relay.accepted_for(target, "decision_id", decision)
             data = fcm.wait(token, apple)[2]
+            for text in (apple["aps"]["alert"], data):
+                check((text["subtitle"], text["body"]), (title, question), "restored question")
             for frame in (apple, data):
                 open_only(frame)
                 check(frame["decision_id"], decision, "delivery kept the original question")
+                check(frame["artifact_id"], card["artifact_id"], "Open targets the original card")
                 check(frame["agent_id"], card["agent_id"], "delivery kept the owner")
                 check(int(frame["revision"]), card["decision"]["revision"], "delivery kept the revision")
             emit("connector-reminder", archived=True, recovered=2, direct_buttons=0, context_exposed=False)
+        # Opening the card must be the first access to this book. A transcript
+        # fetch or an earlier resolution can otherwise hide a missing route.
+        with launch(binary, root, owner, relay) as host:
+            phone = Client(host.port, pairings[1])
+            details = phone.request("/artifacts/" + apple["artifact_id"], expected=(200, 404))
+            opened = details.get("artifact")
+            emit("connector-open", cold=True, opened=bool(opened))
+            if opened:
+                check(opened["agent_id"], card["agent_id"], "archived card owner")
+                check(opened["artifact_id"], apple["artifact_id"], "archived card identity")
+                for field in ("decision_id", "revision", "question", "context", "yes_label", "no_label"):
+                    check(opened["decision"][field], card["decision"][field], "full card " + field)
+                require(phone.row(session).get("archived_at") is not None, "Open restored the archived chat")
         # Resolve before reading a roster or its artifacts on this new Host.
         # This synthetic decision has no external action behind it.
         with launch(binary, root, owner, relay) as host:
@@ -717,6 +737,7 @@ def connector_card(binary, root, owner, relay, signed=False):
             check(sum(row[2].get("decision_id") == decision and row[2].get("kind") != "read"
                       for row in fcm.calls.events), 1, "duplicate Android question")
             emit("connector-resolution", immediate=True, undo_refused=True, restored=False, targeted_clears=2)
+            require(opened, "cold Open could not retrieve the question promised by the alert")
 
 
 def cold_card(binary, root, owner, relay):
