@@ -256,6 +256,11 @@ pub(super) fn round_trip(out: String) -> Stage {
             }
             let (action, theme, stored, visible, h24) = cases[step];
             let when = format!("step {step} {action:?} {theme} override {stored:?} h24={h24}");
+            let evening = match (visible, h24) {
+                (false, _) => "",
+                (true, true) => "18:10",
+                (true, false) => "6:10 PM",
+            };
             if w.get_surface() == "settings" {
                 if !w.get_settings_focused() {
                     return false;
@@ -266,12 +271,29 @@ pub(super) fn round_trip(out: String) -> Stage {
                     check(false, &format!("{when} did not focus {id}"));
                     return true;
                 }
+                let before = crate::view::sync_stats();
                 match action {
                     Toggle => headless::press(" "),
                     Delete => headless::press(Key::Delete),
                     Section => headless::press_with(&[Key::Shift], Key::Delete),
                     Format => headless::press(Key::Return),
                     _ => unreachable!(),
+                }
+                // Closing Settings forces a Conversation update. It must not
+                // mask a missing Preferences update or stale presentation key.
+                let after = crate::view::sync_stats();
+                let unchanged = cases[step - 1].3 == visible && (!visible || cases[step - 1].4 == h24);
+                check(
+                    crate::e2e::rows(w).last().is_some_and(|r| normalized(&r.stamp) == evening)
+                        && before.1 == after.1
+                        && (!unchanged || before == after),
+                    &format!("{when} projects before leaving Settings, row counts {before:?} → {after:?}"),
+                );
+                if id == "timestamps" {
+                    check(
+                        w.get_setting_rows().iter().any(|r| r.id == id && r.on == visible),
+                        &format!("{when} shows the effective toggle in Settings"),
+                    );
                 }
                 crate::commands::run(&crate::e2e::app_now(), w, "chats");
                 frame = headless::frames_drawn();
@@ -316,13 +338,7 @@ pub(super) fn round_trip(out: String) -> Stage {
                             && row.blocks == old.blocks
                             && row.stamp.is_empty() != visible
                     })
-                    && rows.last().is_some_and(|r| {
-                        normalized(&r.stamp) == match (visible, h24) {
-                            (false, _) => "",
-                            (true, true) => "18:10",
-                            (true, false) => "6:10 PM",
-                        }
-                    }),
+                    && rows.last().is_some_and(|r| normalized(&r.stamp) == evening),
                 &format!("{when} updates clocks in place, including the off-screen evening message"),
             );
             check_clocks(app, w, visible, h24, &when);
