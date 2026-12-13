@@ -1,5 +1,5 @@
 mod enrollment;
-mod hooks;
+pub(crate) mod hooks;
 mod provision;
 mod reservation;
 pub(crate) mod retire;
@@ -442,8 +442,12 @@ fn assignment(
         }),
     )?;
 
+    let edge = match_type == "user"
+        && mode == "managed"
+        && crate::activity::edge::advertised(conn, state, &principal.user_id, &host.id)?;
     Ok(Json(json!({
         "host_id": host.id,
+        "intent_buffered_wake": edge,
         "host_url": url,
         "host_mode": mode,
         "host_name": host.name,

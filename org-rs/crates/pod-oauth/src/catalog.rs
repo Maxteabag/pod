@@ -143,7 +143,22 @@ fn remove(db: &Connection, actor: &str, id: &str) -> Result<()> {
     Ok(())
 }
 fn save(db: &Connection, principal: &Identity, c: &Config) -> Result<()> {
-    let actor = principal.user.as_str();
+    save_config(db, &principal.user, principal.agent.is_some(), c)
+}
+
+/// Tighten one existing catalog entry inside an authenticated Org writer
+/// transaction. The normal catalog save records the change, rotates the
+/// revision and leaves existing member grants intact.
+pub fn require_write_approval(db: &Connection, actor: &str, id: &str) -> Result<()> {
+    let (mut item, _) = load(db, id)?;
+    if item.id != id || db.is_autocommit() {
+        return Err(Error::Invalid);
+    }
+    item.require_approval_for_writes = true;
+    save_config(db, actor, false, &item)
+}
+
+fn save_config(db: &Connection, actor: &str, from_agent: bool, c: &Config) -> Result<()> {
     c.expected_issuer(db)?;
     match load(db, &c.id) {
         Ok((old, _)) => {
@@ -157,7 +172,7 @@ fn save(db: &Connection, principal: &Identity, c: &Config) -> Result<()> {
                     || c.read_only_tools
                         .iter()
                         .any(|t| !old.read_only_tools.contains(t)));
-            if principal.agent.is_some()
+            if from_agent
                 && weaker
                 && db.query_row(
                     "SELECT EXISTS(SELECT 1 FROM connector_grants WHERE id=?)",

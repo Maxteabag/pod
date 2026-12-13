@@ -9,6 +9,7 @@ impl Engine {
     pub fn pump(&mut self) -> Vec<Change> {
         while let Ok(message) = self.receiver.try_recv() {
             match message {
+                Message::Edge(update) => self.edge_update(update),
                 Message::Reply(generation, reply) if generation == self.api.generation() => self.handle_reply(reply),
                 Message::Sse(generation, scope, signal) if scope == self.api.scope()
                     && (generation == self.api.generation() || matches!(signal, clarp_net::SseSignal::Event(_))) =>

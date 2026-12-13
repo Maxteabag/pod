@@ -1,4 +1,5 @@
 import { Space, Grid } from "@beauty/tokens.slint";
+import { OrgCompliance, InlineWarning } from "compliance.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { SelectBox } from "../agent_controls.slint";
@@ -83,6 +84,7 @@ component BudgetRow inherits VerticalLayout {
     callback edit(int);
     spacing: Space.tight;
     ConsoleText { text: root.cap.target; font-weight: 600; }
+    for issue in OrgCompliance.for-keys([root.cap.setting-key]): InlineWarning { entry: issue; }
     HorizontalLayout {
         spacing: Space.small;
         ConsoleText { text: root.cap.spend; horizontal-stretch: 1; }
@@ -141,6 +143,7 @@ export component BudgetsTab inherits VerticalLayout {
             OrgCard {
                 // i18n: Usage and budgets, list of per-member and group spending caps
                 title: @tr("Current limits");
+                for issue in OrgCompliance.for-keys(["budgets.atomic", "budgets.members_without_hard_reservation"]): InlineWarning { entry: issue; }
                 if OrgConsole.caps.length == 0 && !OrgConsole.loading && OrgConsole.error == "": ConsoleText {
                     // i18n: Usage and budgets, no caps have been configured
                     text: @tr("No budgets set");

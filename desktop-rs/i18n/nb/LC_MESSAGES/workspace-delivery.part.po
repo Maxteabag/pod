@@ -1,0 +1,23 @@
+#. Chat delivery. Waiting for the workspace to start.
+msgid "Waking workspace…"
+msgstr "Starter arbeidsområdet…"
+
+#. Chat delivery. The organization saved a message before Host delivery.
+msgid "Queued at edge"
+msgstr "Lagt i kø på kantserveren"
+
+#. Chat delivery. The workspace has yet to confirm the send.
+msgid "Waiting for workspace confirmation…"
+msgstr "Venter på bekreftelse fra arbeidsområdet…"
+
+#. Chat delivery. Host accepted the buffered chat turn.
+msgid "Delivered to agent"
+msgstr "Levert til agenten"
+
+#. Chat delivery. The workspace has not confirmed message delivery.
+msgid "Delivery unconfirmed"
+msgstr "Levering er ikke bekreftet"
+
+#. Chat delivery. The workspace accepted this turn into its queue.
+msgid "Queued on workspace"
+msgstr "Lagt i kø i arbeidsområdet"

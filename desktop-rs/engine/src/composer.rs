@@ -55,6 +55,8 @@ impl Engine {
             self.last_draft_key = Some((self.base_url.clone(), session.to_owned(), key));
         }
         let key = self.last_draft_key.as_ref().map(|(_, _, k)| k.as_str()).unwrap_or_default();
+        let started = !text.is_empty() && self.pending_drafts.get(key).map(String::as_str)
+            .or_else(|| self.settings.get(key).and_then(Value::as_str)).is_none_or(str::is_empty);
         let unchanged = match self.pending_drafts.get(key) {
             Some(current) => current == text,
             None => self.settings.get(key).and_then(Value::as_str).unwrap_or("") == text,
@@ -67,6 +69,9 @@ impl Engine {
             slot.push_str(text);
         } else {
             self.pending_drafts.insert(key.to_owned(), text.to_owned());
+        }
+        if started {
+            self.wake_chat(session);
         }
         self.draft_flush_deadline = Some(std::time::Instant::now() + DRAFT_FLUSH_DELAY);
         if !self.draft_flush_scheduled {

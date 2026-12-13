@@ -19,6 +19,7 @@ use axum::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use catalog::{load, valid_id, Config};
+pub use catalog::{require_write_approval, Config as ConnectorConfig};
 use oauth::{Grant, Pending};
 use ring::{
     digest::SHA256,

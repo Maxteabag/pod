@@ -20,6 +20,59 @@ impl OrgHttpClient {
         Ok(org_client::parse_org_discovery(&obj))
     }
 
+    pub async fn wake_intent(&self, host: &str) -> Result<(), String> {
+        self.send_object(self.api.wake_intent(host)).await.map(|_| ())
+    }
+
+    /// Only a matching Host receipt may enter the normal send-success path.
+    pub async fn buffered_send(
+        &self,
+        host: &str,
+        body: serde_json::Value,
+        mut progress: impl FnMut(&'static str),
+    ) -> Result<clarp_core::json::Object, String> {
+        let session = body["session"].clone();
+        let (_, _, mut reply) = self.send_object(self.api.buffer_send(host, body)).await?;
+        let id = clarp_core::json::string(&reply, "id");
+        if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("Invalid edge receipt".into());
+        }
+        let mut previous = "";
+        loop {
+            if reply.get("id").and_then(|v| v.as_str()) != Some(id.as_str()) {
+                return Err("Mismatched edge receipt".into());
+            }
+            let stage = match reply.get("status").and_then(|v| v.as_str()) {
+                Some("delivered") => {
+                    return reply.remove("host_response")
+                        .filter(|v| v["ok"] == true && v["session"] == session)
+                        .and_then(|v| v.as_object().cloned())
+                        .ok_or_else(|| "Missing Host confirmation".into());
+                }
+                Some("buffered_at_edge") => "buffered_at_edge",
+                Some("dispatched") => "dispatched",
+                Some("revoked") => return Err("Workspace access revoked".into()),
+                Some("failed") => return Err("Workspace delivery failed".into()),
+                _ => return Err("Unknown edge receipt".into()),
+            };
+            if previous != stage {
+                progress(stage);
+                previous = stage;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            // A lost poll cannot undo edge acceptance. Retry only the read,
+            // bounded by the engine's end-to-end delivery deadline.
+            reply = loop {
+                match self.send_raw(self.api.buffered_status(&id)).await {
+                    Err(_) | Ok((408 | 429 | 500..=599, _, _)) => {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                    }
+                    Ok((code, etag, body)) => break Self::decode_object(code, etag, body)?.2,
+                }
+            };
+        }
+    }
+
     pub async fn provision_my_host(&self) -> Result<ProvisionedManagedHost, String> {
         // Only this explicit server receipt allows a replay. Keep the same
         // member and origin, and let cancellation drop the in-flight retry.
