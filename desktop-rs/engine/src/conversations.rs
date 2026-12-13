@@ -431,13 +431,13 @@ impl Engine {
 
     pub fn send_to(&mut self, session: &str, text: &str, queue_if_busy: bool) {
         on_peer!(self.peer_mut(session), |engine, local| engine.send_to(local, text, queue_if_busy));
-        self.send_with_voice(session, text, queue_if_busy, "", "", false);
+        self.send_with_voice(session, text, queue_if_busy, None);
     }
 
     /// A send, carrying the dictation it came from (trace and
     /// transcription ids, hands-free) when there was one.
-    pub(crate) fn send_with_voice(&mut self, session: &str, text: &str, queue_if_busy: bool, trace: &str, transcription: &str, hands_free: bool) {
-        on_peer!(self.peer_mut(session), |engine, local| engine.send_with_voice(local, text, queue_if_busy, trace, transcription, hands_free));
+    pub(crate) fn send_with_voice(&mut self, session: &str, text: &str, queue_if_busy: bool, voice: Option<crate::voice::Dictation<'_>>) {
+        on_peer!(self.peer_mut(session), |engine, local| engine.send_with_voice(local, text, queue_if_busy, voice));
         let trimmed = text.trim();
         if trimmed.is_empty() || session.is_empty() {
             return;
@@ -446,21 +446,20 @@ impl Engine {
         self.mutate_roster(|r| r.record_outgoing_activity(session));
         let client_id = uuid::Uuid::new_v4().to_string();
         self.with_conversation(session, |c| c.add_optimistic(&client_id, trimmed));
-        self.post_send(session, &client_id, trimmed, queue_if_busy, trace, transcription, hands_free);
+        self.post_send(session, &client_id, trimmed, queue_if_busy, voice);
     }
 
     /// Sends a failed message again under its own id (CLIENT-SEND-500).
     pub(crate) fn resend_failed(&mut self, session: &str, message_id: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.resend_failed(local, message_id));
         let Some((client_id, text)) = self.with_conversation(session, |c| c.resend_failed(message_id)).flatten() else { return };
-        self.post_send(session, &client_id, &text, false, "", "", false);
+        self.post_send(session, &client_id, &text, false, None);
     }
 
     /// POST /send for a row already shown, and wait for its answer.
     /// Serialized per session so rapid back-to-back sends reach the Host and
     /// confirm in exact FIFO send order.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn post_send(&mut self, session: &str, client_id: &str, text: &str, queue_if_busy: bool, trace: &str, transcription: &str, hands_free: bool) {
+    fn post_send(&mut self, session: &str, client_id: &str, text: &str, queue_if_busy: bool, voice: Option<crate::voice::Dictation<'_>>) {
         let trimmed = text;
         let client_id = client_id.to_owned();
         self.set_sending(true);
@@ -468,14 +467,16 @@ impl Engine {
             // "client" tells the Host the desktop sent it, so the reply is
             // not pushed to the phone.
             "session": session, "text": trimmed, "client_msg_id": client_id, "client": "desktop",
-            "synthesize_audio": !self.muted, "hands_free": hands_free, "queue_if_busy": queue_if_busy,
+            "synthesize_audio": !self.muted, "hands_free": voice.as_ref().is_some_and(|v| v.hands_free), "queue_if_busy": queue_if_busy,
         });
-        if !trace.is_empty() {
-            body["trace_id"] = json!(trace);
-        }
         self.send_while_working_field(&mut body);
-        if !transcription.is_empty() {
-            body["transcription_id"] = json!(transcription);
+        if let Some(v) = &voice {
+            if !v.trace.is_empty() {
+                body["trace_id"] = json!(v.trace);
+            }
+            if !v.transcription.is_empty() {
+                body["transcription_id"] = json!(v.transcription);
+            }
         }
         // Your own words stop the voice that was speaking.
         self.changes.push(Change::Silence);
@@ -483,7 +484,7 @@ impl Engine {
             self.pending_sends
                 .entry(session.to_owned())
                 .or_default()
-                .push_back(PendingSend { client_id, body });
+                .push_back(PendingSend { client_id, body, dictation: voice.map(|v| v.recipient) });
             return;
         }
         self.dispatch_send(session, client_id, body);
@@ -511,12 +512,21 @@ impl Engine {
             return;
         }
         self.send_in_flight.remove(session);
-        let next = self.pending_sends.get_mut(session).and_then(|q| q.pop_front());
+        while let Some(next) = self.pending_sends.get_mut(session).and_then(|q| q.pop_front()) {
+            // A preceding send may have held this recording through a
+            // reassignment. Fail only that row and keep draining this FIFO.
+            if next.dictation.as_ref().is_some_and(|recipient| self.dictation_recipient(session).as_ref() != Some(recipient)) {
+                self.with_conversation(session, |c| c.mark_delivery_failed(&next.client_id));
+                continue;
+            }
+            self.dispatch_send(session, next.client_id, next.body);
+            break;
+        }
         if self.pending_sends.get(session).is_some_and(|q| q.is_empty()) {
             self.pending_sends.remove(session);
-        }
-        if let Some(next) = next {
-            self.dispatch_send(session, next.client_id, next.body);
+            if !self.has_active_sends() {
+                self.set_sending(false);
+            }
         }
     }
 
