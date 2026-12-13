@@ -35,6 +35,11 @@ fn engine(runtime: Arc<EngineRuntime>, base: &str) -> Engine {
     app
 }
 
+/// The runtime stays parked. Tests deliver only the outcomes they choose.
+pub(crate) fn idle_engine(base: &str) -> Engine {
+    engine(runtime(), base)
+}
+
 fn task(app: &Engine, base: &str) -> tokio::task::Id {
     app.runtime.credential_tasks.lock().unwrap()[base].id()
 }
@@ -151,7 +156,7 @@ fn switching_hosts_blocks_only_the_pending_address_and_its_stale_peer_lookup() {
     let mut app = engine(runtime(), A);
     clarp_core::hosts::remember(&mut app.settings, A, "Alpha");
     app.set_all_hosts(true);
-    app.peer_credential(A, "old".into(), 0);
+    app.set_peer_credential(A, "old");
     let old = app.api.media_generation();
     app.forget_credential();
     let removal = app.api.media_generation();
@@ -226,6 +231,15 @@ fn storage_orders_old_save_removal_replacement_and_lookup_per_address() {
         release.send(()).unwrap();
         Message::Credential { base: B.into(), token: "beta".into(), generation: 1 }
     });
+    // B can also be looking up A as a peer. Only A's tail should move.
+    let (a, b) = (task(&primary, A), task(&other, B));
+    let record = log.clone();
+    other.queue_credential_for(ALIAS, async move {
+        let token = record.lock().unwrap().last().unwrap().to_string();
+        Message::PeerCredential { base: A.into(), token, generation: 5 }
+    });
+    assert_ne!(task(&primary, A), a);
+    assert_eq!(task(&other, B), b);
     let last = rt.credential_tasks.lock().unwrap().remove(A).unwrap();
     rt.block_on(async {
         // Only a deadlock guard. The oneshot determines the execution order.
@@ -238,4 +252,9 @@ fn storage_orders_old_save_removal_replacement_and_lookup_per_address() {
         Message::CredentialStored { generation: 3, .. },
         Message::Credential { token, .. }
     ] if token == "replacement"));
+    let replies: Vec<_> = other.receiver.try_iter().collect();
+    assert!(matches!(replies.as_slice(), [
+        Message::Credential { base, .. },
+        Message::PeerCredential { token, .. }
+    ] if base == B && token == "replacement"));
 }
