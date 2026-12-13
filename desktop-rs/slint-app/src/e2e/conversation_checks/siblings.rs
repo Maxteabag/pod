@@ -113,9 +113,25 @@ pub fn sibling_check(out: String) {
         (
             "source remembers the child",
             Box::new(move |app, _, elapsed| {
-                if view().session != SESSION || elapsed < Duration::from_millis(250) {
+                // Returning to a pane can trigger a log read. Its marker and
+                // focus notifications settle independently of selection.
+                if view().session != SESSION
+                    || elapsed < Duration::from_millis(250)
+                    || app.engine.borrow().log_waiting(SESSION)
+                    || app.marked_row() != "r3"
+                    || !app.active_report().composer_focused
+                {
                     return false;
                 }
+                check(
+                    app.panes
+                        .iter()
+                        .filter(|p| p.active)
+                        .map(|p| p.session.to_string())
+                        .eq([SESSION])
+                        && app.engine.borrow().selected_session() == SESSION,
+                    "the exact returned source owns both selection and keyboard focus",
+                );
                 check(
                     rendered_matches_layout(app),
                     "the immediate return keeps the other fork",

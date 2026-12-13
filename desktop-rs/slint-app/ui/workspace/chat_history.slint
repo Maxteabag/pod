@@ -23,7 +23,7 @@ component ConversationItem inherits Button {
         font-size: ChromeText.detail;
         vertical-alignment: center;
         overflow: elide;
-        color: Palette.chrome-text;
+        color: root.primary ? Palette.accent-text : Palette.chrome-text;
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
@@ -33,7 +33,7 @@ export component SavedConversations inherits Panel {
     // Changing the pane or refreshing the list disarms confirmation.
     property <int> cursor;
     property <int> press: ChatMenu.history-press;
-    property <bool> confirming;
+    out property <bool> confirming;
     property <bool> ready: root.pane.history-ready;
     changed ready => { root.cursor = 0; root.confirming = false; }
     changed press => {
@@ -158,7 +158,7 @@ export component SavedConversations inherits Panel {
                 // i18n: confirm switching to another conversation with this agent
                 title: @tr("Switch conversation");
                 id: "history-confirm";
-                tinted: true;
+                primary: true;
                 clicked => { ChatMenu.switch-history(root.pane.id, root.choice); }
             }
             ConversationItem {

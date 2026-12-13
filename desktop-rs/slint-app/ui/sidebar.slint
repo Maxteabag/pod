@@ -430,7 +430,10 @@ export component Sidebar inherits Surface {
                         : watch.hover-words != "" ? watch.hover-words
                         : copy-brief.hover-words != "" ? copy-brief.hover-words
                         : popup-mode.hover-words != "" ? popup-mode.hover-words : root.brief-line;
-                    height: Math.max(Grid.u9, ChromeText.note * Design.ui-leading);
+                    // A hover hint should not move the roster.
+                    height: Math.max(Grid.u9, ChromeText.note * Design.ui-leading)
+                        * (root.width < Grid.u110 ? 3 : Look.unit > Grid.pixel ? 2 : 1);
+                    wrap: word-wrap;
                     min-width: 0px;
                     color: Palette.muted;
                     font-size: ChromeText.note;
@@ -438,7 +441,7 @@ export component Sidebar inherits Surface {
                     accessible-id: "front-desk-summary";
                     accessible-role: text;
                     accessible-label: self.text;
-                    overflow: elide;
+                    overflow: clip;
                 }
                 HorizontalLayout {
                     height: Design.target;
