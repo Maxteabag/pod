@@ -115,6 +115,14 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
             }
             K::Element => {
                 let id = binding(&node, "accessible-id");
+                if element(&node) == "TextButton"
+                    && binding(&node, "height") == "self.preferred-height"
+                {
+                    reject(
+                        problems,
+                        "button target · let the button reserve its hit area instead of shrinking to the text line",
+                    );
+                }
                 if element(&node) == "ErrorBanner"
                     && !binding(&node, "height")
                         .starts_with("workspace-view.visible ? workspace-view.banner-height : ")

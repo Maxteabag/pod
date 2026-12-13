@@ -18,6 +18,7 @@ fn all_dense_controls_follow_the_shared_layout_contract() {
     }
     let mut faults = vec![];
     scan(Path::new("../slint-app/ui"), &mut faults);
+    scan(Path::new("../component-lab/ui"), &mut faults);
     faults.sort();
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
@@ -25,6 +26,10 @@ fn all_dense_controls_follow_the_shared_layout_contract() {
 #[test]
 fn defective_layouts_fail_even_if_documented_in_comments() {
     for (source, fault) in [
+        (
+            "TextButton { width: self.preferred-width; height: self.preferred-height; }",
+            "button target",
+        ),
         ("ErrorBanner { }", "error banner"),
         (
             "ErrorBanner { height: Grid.u18; /* workspace-view.banner-height */ }",
