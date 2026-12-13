@@ -40,6 +40,9 @@ pub(crate) struct Avatars {
 struct Download {
     url: String,
     sessions: HashSet<String>,
+    /// A new subscriber joined while an attempt was waiting for a socket.
+    /// It should get one attempt even if the original deadline just passed.
+    late: bool,
 }
 
 #[derive(Default)]
@@ -53,9 +56,11 @@ struct Requests {
 
 impl Requests {
     fn join(&mut self, session: &str, url: &str) -> bool {
-        let Some(download) = self.by_url.get(url).and_then(|tag| self.by_tag.get_mut(tag)) else { return false };
+        let Some(tag) = self.by_url.get(url) else { return false };
+        let Some(download) = self.by_tag.get_mut(tag) else { return false };
         if !download.sessions.contains(session) {
             download.sessions.insert(session.to_owned());
+            download.late |= self.pressure.contains_key(tag);
         }
         true
     }
@@ -63,7 +68,7 @@ impl Requests {
     fn insert(&mut self, tag: String, session: String, url: String) {
         debug_assert!(!self.by_url.contains_key(&url));
         self.by_url.insert(url.clone(), tag.clone());
-        self.by_tag.insert(tag, Download { url, sessions: HashSet::from([session]) });
+        self.by_tag.insert(tag, Download { url, sessions: HashSet::from([session]), late: false });
     }
 
     fn remove(&mut self, tag: &str) -> Option<Download> {
@@ -114,7 +119,7 @@ impl Avatars {
     }
 
     fn failed(&mut self, tag: &str) {
-        let Some(Download { url, sessions }) = self.requests.remove(tag) else { return };
+        let Some(Download { url, sessions, .. }) = self.requests.remove(tag) else { return };
         for session in sessions {
             if self.urls.get(&session) == Some(&url) {
                 self.failures.insert(session, url.clone());
@@ -123,7 +128,7 @@ impl Avatars {
     }
 
     fn ready(&mut self, tag: &str, source: String) -> bool {
-        let Some(Download { url, mut sessions }) = self.requests.remove(tag) else { return false };
+        let Some(Download { url, mut sessions, .. }) = self.requests.remove(tag) else { return false };
         // Another worker may have retried a URL that failed earlier.
         // Recover the other rows too, unless they now use another image.
         self.failures.retain(|session, failed| {
@@ -308,7 +313,7 @@ impl Engine {
 
     pub(crate) fn retry_portrait(&mut self, tag: &str) {
         let requests = &self.avatars.requests;
-        let Some(Download { sessions, url }) = requests.by_tag.get(tag) else { return };
+        let Some(Download { sessions, url, late }) = requests.by_tag.get(tag) else { return };
         let Some(started) = requests.pressure.get(tag) else { return };
         let current = self.avatars.downloads_enabled && sessions.iter().any(|session| {
             !self.avatars.sources.contains_key(session) && self.roster.find(session).is_some_and(|agent| {
@@ -322,10 +327,13 @@ impl Engine {
             if self.avatars.ready(tag, source) {
                 self.changes.push(Change::Avatars);
             }
-        } else if started.elapsed() >= clarp_net::MEDIA_READ_TIMEOUT {
+        } else if !*late && started.elapsed() >= clarp_net::MEDIA_READ_TIMEOUT {
             self.avatars.requests.remove(tag);
         } else {
             self.api.get_bytes(tag, url);
+            if let Some(download) = self.avatars.requests.by_tag.get_mut(tag) {
+                download.late = false;
+            }
         }
     }
 
@@ -395,7 +403,7 @@ mod tests {
         assert!(!requests.pressure.contains_key("avatar:1"));
         assert_eq!(requests.remove("avatar:1"), None);
         assert_eq!(requests.by_url["/a?v=2"], "avatar:3");
-        assert_eq!(requests.remove("avatar:3"), Some(Download { url: "/a?v=2".into(), sessions: HashSet::from(["same".into()]) }));
+        assert_eq!(requests.remove("avatar:3"), Some(Download { url: "/a?v=2".into(), sessions: HashSet::from(["same".into()]), late: false }));
         assert!(requests.by_url.is_empty() && requests.by_tag.is_empty() && requests.pressure.is_empty());
     }
 
@@ -495,6 +503,15 @@ mod tests {
         engine.portrait_socket_unavailable("avatar:expired".into());
         assert!(engine.avatars.failures.is_empty());
         assert!(engine.avatars.requests.pressure.is_empty());
+
+        register(&mut engine, "avatar:late", url);
+        assert!(engine.avatars.requests.join("new-reader", url));
+        engine.retry_portrait("avatar:late");
+        assert!(engine.avatars.requests.by_tag.contains_key("avatar:late"), "one attempt for the new subscriber");
+        assert!(engine.avatars.requests.join("new-reader", url));
+        assert!(!engine.avatars.requests.by_tag["avatar:late"].late, "redraws do not extend the deadline");
+        engine.portrait_socket_unavailable("avatar:late".into());
+        assert!(engine.avatars.requests.by_tag.is_empty(), "pressure still ends the retry burst");
 
         register(&mut engine, "avatar:3", url);
         let path = clarp_core::media::portrait_cache_path(&root, &format!("{}{url}", engine.base_url));
