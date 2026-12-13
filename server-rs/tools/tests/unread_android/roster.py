@@ -53,6 +53,8 @@ class RosterForward(Forward):
         if self.command == "GET" and target == "/agents/snapshot" and status == 200:
             if "include_archived" not in parse_qs(urlsplit(self.path).query):
                 self.server.full_lists += 1
+        if self.command == "GET" and target == "/agents/archived" and status == 200:
+            self.server.archive_pages += 1
 
     def intercept(self, target, response):
         if self.command != "GET":
@@ -61,7 +63,7 @@ class RosterForward(Forward):
             self.server.snapshots += 1
         elif target == "/agents/spruce":
             self.server.spruce_reads += 1
-        hold = self.server.hold
+        hold = self.server.holds.get(target)
         if hold:
             hold.capture(target, self.path, response.status)
         if target != "/events" or response.status != 200:
@@ -92,7 +94,9 @@ class RosterBridge(Bridge):
     def __init__(self, host):
         super().__init__(host)
         self.lock = threading.Lock()
-        self.sink = self.hold = None
+        self.sink = None
+        self.holds = {}
+        self.archive_pages = 0
         self.snapshots = 0
         self.full_lists = self.spruce_reads = 0
         self.controlled = self.previews = False
@@ -107,13 +111,13 @@ class RosterBridge(Bridge):
 
     @contextlib.contextmanager
     def delay(self, path, session=None):
-        require(self.hold is None, "only one held response at a time")
-        self.hold = barrier = Hold(path, session)
+        require(path not in self.holds, "only one held response per endpoint")
+        self.holds[path] = barrier = Hold(path, session)
         try:
             yield barrier
         finally:
             barrier.release.set()
-            self.hold = None
+            del self.holds[path]
 
 
 def races(ui, host, relay, bridge, desk, live):
@@ -262,6 +266,77 @@ def races(ui, host, relay, bridge, desk, live):
     assert_cursor(current, 1, 1)
     require(not bridge.reads, "a read was sent for the already read archive")
     emit("roster-archive", verified=True, visible=True, restored=False, automatic_reads=0)
+
+    # The same handoff with an unread position must yield exactly one
+    # conditional read when the reply actually enters the viewport.
+    ui.shell("input", "keyevent", "KEYCODE_BACK")
+    ui.labels("active-again", ["Cedar", "Willow New"], ["Back to Chats", "Spruce"])
+    birch = create("birch", "Birch")
+    reply("birch", "birch-unread")
+    bridge.roster()
+    ui.labels("unread-before-archive", ["Birch", "Chats, 1 unread", "Tools"])
+    pages = bridge.archive_pages
+    with bridge.delay("/agents/archived") as page:
+        ui.tap("Tools")
+        ui.labels("tools", ["Archived chats"])
+        ui.tap("Archived chats")
+        page.expect(200)
+        ui.labels("old-archive", ["Archived", "Name, session or backend"])
+        ui.shell("input", "keyevent", "KEYCODE_BACK")
+        ui.labels("active-birch", ["Birch", "Cedar", "Chats, 1 unread"])
+        with bridge.delay("/log", "birch") as incoming:
+            ui.tap("Birch")
+            incoming.expect(200)
+            before = bridge.full_lists
+            host.request("/agent-archive", {"session": "birch", "archived": True})
+            bridge.send({"type": "agent-roster", "kind": "archive-changed", "session": "birch",
+                         "agent_id": birch["agent_id"]})
+            wait("complete list verifying Birch", lambda: bridge.full_lists > before)
+            ui.labels("unread-archive-loading", ["Back to Chats", "Open Birch profile"],
+                      ["Conversation unavailable", "reply birch-unread"])
+            require(not bridge.reads, "archiving alone read an unseen reply")
+            assert_cursor(desk.row("birch"), 1, 0)
+        ui.labels("unread-archive-displayed", ["Back to Chats", "reply birch-unread"])
+        # A subsequent Host read is an ordering barrier independent of
+        # whether this app was able to create the displayed read.
+        try:
+            wait("guarded mobile read of the archived reply", lambda: bool(bridge.reads), timeout=12)
+        finally:
+            emit("archive-tail", reads=len(bridge.reads), visible=True,
+                 through=desk.row("birch")["chat_cursor"]["read_through"])
+        require([r[1:] for r in bridge.reads] == [("birch", 1, birch["agent_id"])],
+                "the archived read must name only the displayed owner and revision")
+        wait("receipt of archived read", lambda: desk.row("birch")["chat_cursor"]["read_through"] == 1)
+        require(desk.row("birch").get("archived_at") is not None, "read restored the chat")
+    wait("an older page was followed by a fresh archive read", lambda: bridge.archive_pages >= pages+2)
+    ui.labels("archive-page-behind", ["Back to Chats", "Open Birch profile", "reply birch-unread"],
+              ["Conversation unavailable"])
+    ui.save("after-earlier-page")
+    emit("archive-page", stale=1, refreshed=bridge.archive_pages-pages-1, visible=True)
+
+    # Delete and archive a replacement at the same name before the next
+    # active snapshot. Its archive count alone cannot identify the old owner.
+    old_count = sum(row.get("archived_at") is not None for row in desk.request("/agents/snapshot")["agents"])
+    host.request("/agents/birch", method="DELETE")
+    next_owner = create("birch", "New Birch")
+    require(next_owner["agent_id"] != birch["agent_id"], "same name must have a new owner")
+    reply("birch", "another-owner")
+    host.request("/agent-archive", {"session": "birch", "archived": True})
+    new_count = sum(row.get("archived_at") is not None for row in desk.request("/agents/snapshot")["agents"])
+    check(new_count, old_count, "constant archive size")
+    before = bridge.full_lists
+    bridge.send({"type": "agent-roster", "kind": "deleted", "session": "birch", "agent_id": birch["agent_id"]})
+    bridge.send({"type": "agent-roster", "kind": "created", "session": "birch",
+                 "agent_id": next_owner["agent_id"]})
+    bridge.send({"type": "agent-roster", "kind": "archive-changed", "session": "birch",
+                 "agent_id": next_owner["agent_id"]})
+    wait("owner check despite an unchanged archive count", lambda: bridge.full_lists > before)
+    ui.labels("retire-old-archive", ["Conversation unavailable", "Return to Chats"],
+              ["reply another-owner", "reply birch-unread", "Open Birch profile"])
+    ui.save("archive-replacement")
+    assert_cursor(desk.row("birch"), 1, 0)
+    check(len(bridge.reads), 1, "a previous visit cannot consume the replacement")
+    emit("archive-replacement", unchanged_total=new_count, new_unread=1, extra_reads=0)
 
 
 def exercise(stage, adb, shell, out):
