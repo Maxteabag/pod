@@ -72,7 +72,7 @@ impl Own {
     }
 }
 
-fn write_whole(path: &Path, token: &str) -> io::Result<()> {
+pub(super) fn write_whole(path: &Path, token: &str) -> io::Result<()> {
     let partial = path.with_extension(format!("{}.part", std::process::id()));
     // A file left by a lane of the same pid before a crash is not written through.
     match fs::remove_file(&partial) {

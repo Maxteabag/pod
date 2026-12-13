@@ -467,6 +467,7 @@ impl Engine {
     }
 
     pub(crate) fn live_stream_dropped(&mut self) {
+        self.drop_feedback();
         self.live.dropped = true;
     }
 
@@ -499,6 +500,7 @@ impl Engine {
             if !self.live.heard.contains(session) {
                 self.live.heard.insert(session.to_owned());
             }
+            self.feedback_live(session);
             if !matches!(self.changes.last(), Some(Change::Live(last)) if last.as_str() == session) {
                 self.changes.push(Change::Live(session.to_owned()));
             }
@@ -537,6 +539,7 @@ impl Engine {
             if heard && !self.live.heard.contains(session) {
                 self.live.heard.insert(session.to_owned());
             }
+            self.feedback_live(session);
             self.changes.push(Change::Live(session.to_owned()));
             if effects.contains(&FETCH_LIVE) {
                 self.get_live(session);

@@ -456,3 +456,143 @@ fn an_agent_on_antigravity_over_acp_is_made_with_a_model_and_an_effort() {
         assert_eq!(row["backend"], "agy-acp");
     }
 }
+
+#[test]
+fn send_feedback_precedes_cold_acp_initialization_and_a_queue_does_not_restart_it() {
+    let place = Place::new("feedback-acp");
+    let agy = place.root.join("agy");
+    // Hold the real ACP driver at its first request, before the stand-in
+    // can emit initialized, a thought, or any tool activity.
+    let held = FAKE.replace(
+        "if method == \"initialize\":",
+        "if method == \"initialize\":\n            touch('initializing')\n            wait_file('release')",
+    );
+    program(&agy, &held);
+    let host = place.start_in(
+        "",
+        &[],
+        &[
+            ("HOME", place.root.to_str().unwrap()),
+            ("CLARP_AGY_PROGRAM", agy.to_str().unwrap()),
+        ],
+    );
+    let made = host.post("/agents", json!({"name": "Cold", "backend": "agy-acp"}));
+    let session = made["session"].as_str().unwrap();
+    let heard = host.listen_at(&format!("/events?live={session}"));
+    wait_for("listening", || {
+        heard
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| e["type"] == "agent-roster")
+    });
+    let first = host.send(session, "first", "first");
+    assert_eq!(first["queued"], false);
+    wait_for("the blocked handshake", || {
+        place.root.join("initializing").exists()
+    });
+    wait_for("both start signals before the backend responds", || {
+        let events = heard.lock().unwrap();
+        events.iter().any(|e| {
+            e["session"] == session && e["type"] == "agent-state" && e["kind"] == "thinking"
+        }) && events.iter().any(|e| {
+            e["session"] == session
+                && e["type"] == "live"
+                && e["ops"].as_array().is_some_and(|ops| {
+                    ops.iter().any(|op| {
+                        op["op"] == "turn"
+                            && op["turn"]["status"] == "running"
+                            && op["turn"]["turn_id"] == first["trace_id"]
+                    })
+                })
+        })
+    });
+    let live = || host.get(&format!("/live?session={session}"))["turn"].clone();
+    let running = live();
+    assert_eq!(running["turn_id"], first["trace_id"]);
+    let queued = host.post(
+        "/send",
+        json!({
+            "session": session, "text": "next", "client_msg_id": "next", "queue_if_busy": true
+        }),
+    );
+    assert_eq!(queued["queued"], true);
+    assert_eq!(live(), running);
+    std::fs::write(place.root.join("release"), "").unwrap();
+    wait_for("both answers", || {
+        host.conversation(session)
+            .iter()
+            .filter(|(role, _)| role == "assistant")
+            .count()
+            == 2
+    });
+}
+
+#[test]
+fn acp_lane_reuses_one_initialized_process_and_retires_on_stop_and_disable() {
+    let place = Place::new("agy-lane");
+    let agy = place.root.join("agy");
+    // The third prompt waits on the actual session/cancel RPC.
+    program(
+        &agy,
+        &FAKE.replace(
+            "if scenario == \"cancel\":",
+            "if scenario == \"cancel\" or 'stop-this-turn' in words:",
+        ),
+    );
+    let config = place.root.join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    let file = config.join("config.toml");
+    std::fs::write(
+        &file,
+        "agy_acp_chat_lane = true\nlane_limits = \"fixed\"\ncodex_lane_idle_minutes = 1\n",
+    )
+    .unwrap();
+    let host = place.start_in(
+        "",
+        &["--config", config.to_str().unwrap()],
+        &[
+            ("HOME", place.root.to_str().unwrap()),
+            ("CLARP_AGY_PROGRAM", agy.to_str().unwrap()),
+        ],
+    );
+    let made = host.post("/agents", json!({"name": "Keep", "backend": "agy-acp"}));
+    let session = made["session"].as_str().unwrap();
+    let answer = |n: usize| {
+        host.send(session, "hello", &format!("message-{n}"));
+        wait_for("one more prompt and its answer", || {
+            asked(&place, "session/prompt").len() == n && host.state(session) == "done"
+        });
+    };
+    answer(1);
+    answer(2);
+    assert_eq!(asked(&place, "initialize").len(), 1);
+    assert_eq!(asked(&place, "session/new").len(), 1);
+    assert!(asked(&place, "session/resume").is_empty());
+    assert_eq!(
+        host.get("/lane-settings")["live"]["tools"]["agy-acp"]["idle"],
+        1
+    );
+
+    host.send(session, "stop-this-turn", "message-3");
+    wait_for("the cancellable prompt", || {
+        asked(&place, "session/prompt").len() == 3
+    });
+    host.post("/stop", json!({"session":session}));
+    wait_for("the stopped ACP process to leave", || {
+        idle(&host, session)
+            && !asked(&place, "session/cancel").is_empty()
+            && host.get("/lane-settings")["live"]["tools"]["agy-acp"]["idle"] == 0
+    });
+    answer(4);
+    assert_eq!(asked(&place, "initialize").len(), 2);
+    assert_eq!(asked(&place, "session/resume").len(), 1);
+    std::fs::write(file, "agy_acp_chat_lane = false\n").unwrap();
+    answer(5);
+    assert_eq!(asked(&place, "initialize").len(), 3);
+    assert_eq!(asked(&place, "session/resume").len(), 2);
+    assert_eq!(
+        host.get("/lane-settings")["live"]["tools"]["agy-acp"]["idle"],
+        0
+    );
+}

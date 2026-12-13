@@ -74,7 +74,7 @@ fn in_bytes(budget: u64) -> Room {
 #[test]
 fn the_lane_settings_are_off_fifteen_minutes_eight_lanes_and_2200_mb_unless_the_owner_says() {
     let default = Settings {
-        chat: [false, false, false, false],
+        chat: [false; Tool::ALL.len()],
         idle_ms: 15 * 60_000,
         idle_configured: false,
         most: 8,
@@ -90,6 +90,9 @@ fn the_lane_settings_are_off_fifteen_minutes_eight_lanes_and_2200_mb_unless_the_
     // Unconfigured Codex lanes evict after 3 minutes; other tools keep 15 minutes.
     assert_eq!(default.idle_ms_for(Tool::Codex), 3 * 60_000);
     assert_eq!(default.idle_ms_for(Tool::Claude), 15 * 60_000);
+    assert_eq!(default.idle_ms_for(Tool::Agy), 120_000);
+    assert!(!default.chat(Tool::Agy));
+    assert!(of("agy_acp_chat_lane = true").chat(Tool::Agy));
     assert!(!default.chat(Tool::Codex));
     assert!(!default.chat(Tool::Claude));
     assert!(!default.chat(Tool::Muse));
@@ -100,7 +103,7 @@ fn the_lane_settings_are_off_fifteen_minutes_eight_lanes_and_2200_mb_unless_the_
     assert_eq!(
         set,
         Settings {
-            chat: [true, false, false, false],
+            chat: [true, false, false, false, false],
             idle_ms: 120_000,
             idle_configured: true,
             most: 3,

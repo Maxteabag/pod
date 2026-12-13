@@ -60,6 +60,19 @@ pub fn stats() -> Stats {
     STATS.with(|s| s.borrow().clone())
 }
 
+/// Time spent in UI wakes after an input callback returned, and in the
+/// most recent paint. Avoid copying a long run's entire history per sample.
+#[cfg(feature = "e2e")]
+pub(crate) fn feedback_cost(since: Duration) -> (u128, u128) {
+    STATS.with(|s| {
+        let stats = s.borrow();
+        let wakes = stats.wakes.iter().rev().take_while(|event| event.at >= since)
+            .map(|event| event.took.as_nanos()).sum();
+        let paint = stats.frames.last().map_or(0, |event| event.took.as_nanos());
+        (wakes, paint)
+    })
+}
+
 // Only the headless checks read the event history. In a long-lived window,
 // even a short label per wake would grow for the life of the process.
 fn record(

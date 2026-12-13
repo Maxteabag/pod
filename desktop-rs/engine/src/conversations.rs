@@ -79,9 +79,17 @@ impl Engine {
             return;
         }
         let empty = self.conversations.get(session).is_none_or(|c| c.is_empty() && c.latest_revision() == 0);
-        if empty && !self.roster_rows.withheld.contains(session) && self.cache_readable(session) && let Some(cache) = &self.transcript_cache {
-            let snapshot = cache.load(&self.cache_key, session);
-            if !snapshot.is_empty() && self.restore_cached_log(session, &snapshot) {
+        if empty && !self.roster_rows.withheld.contains(session) && self.cache_readable(session) && let Some(cache) = self.transcript_cache.clone() {
+            let restored = if let Some(page) = self.take_prefetched(session) {
+                self.restore_local_rows(session, |chat| {
+                    *chat = *page;
+                    true
+                })
+            } else {
+                let snapshot = cache.load(&self.cache_key, session);
+                !snapshot.is_empty() && self.restore_cached_log(session, &snapshot)
+            };
+            if restored {
                 self.order_check.insert(session.to_owned());
             }
         }
@@ -190,7 +198,7 @@ impl Engine {
         protected.extend(self.cache_save_due.iter().cloned());
         self.protect_cache_timers(&mut protected);
         protected.extend(self.deliveries.values().map(|(s, _)| s.clone()));
-        protected.extend(self.send_owners.values().map(|(s, _)| s.clone()));
+        protected.extend(self.send_owners.values().map(|owner| owner.session.clone()));
         protected.extend(self.send_in_flight.keys().cloned());
         protected.extend(self.pending_sends.keys().cloned());
         protected.extend(self.tool_detail_requests.values().map(|(s, _)| s.clone()));
@@ -203,7 +211,9 @@ impl Engine {
     }
 
     pub(crate) fn evict_conversation(&mut self, session: &str) {
+        self.prefetch.forget(session);
         self.search_before_evict(session);
+        self.feedback.remove(session);
         self.conversations.remove(session);
         self.presentation_cache.remove(session);
         self.order_check.remove(session);
@@ -540,18 +550,25 @@ impl Engine {
         self.dispatch_send(session, client_id, body);
     }
 
-    fn dispatch_send(&mut self, session: &str, client_id: String, body: Value) {
+    fn dispatch_send(&mut self, session: &str, client_id: String, mut body: Value) {
         self.set_sending(true);
         self.send_in_flight.insert(session.to_owned(), client_id.clone());
-        self.send_owners.entry(client_id.clone()).or_insert_with(|| (session.to_owned(), 0)).1 += 1;
         self.delivery_counter += 1;
         let token = self.delivery_counter;
+        let owner = self.send_owners.entry(client_id.clone()).or_insert_with(|| crate::SendOwner {
+            session: session.to_owned(), unanswered: 0, latest: token,
+        });
+        owner.unanswered += 1;
+        owner.latest = token;
         self.deliveries.insert(client_id.clone(), (session.to_owned(), token));
         if body["hands_free"] != true && self.should_buffer(session, &client_id) {
+            // The workspace has its own wake and delivery progress. It
+            // does not have a running agent until the Host says so.
             self.send_via_edge(session, client_id, body, token);
         } else {
-            self.api.post_json(&format!("send:{client_id}"), "/send", body, None);
-            self.after(DELIVERY_TIMEOUT, Message::DeliveryDue { client_id, token });
+            self.begin_feedback(session, &client_id, token, &mut body);
+            self.api.post_json(&format!("send:{token}:{client_id}"), "/send", body, None);
+            self.after(DELIVERY_TIMEOUT, Message::DeliveryDue { session: session.to_owned(), client_id, token });
         }
     }
 
@@ -584,7 +601,8 @@ impl Engine {
         }
     }
 
-    pub(crate) fn delivery_timed_out(&mut self, client_id: &str, token: u64) {
+    pub(crate) fn delivery_timed_out(&mut self, session: &str, client_id: &str, token: u64) {
+        self.feedback_expired(session, client_id, token);
         let Some((session, _)) = self.deliveries.get(client_id).filter(|(_, t)| *t == token).cloned() else { return };
         self.deliveries.remove(client_id);
         self.with_conversation(&session, |c| c.mark_delivery_failed(client_id));
@@ -596,10 +614,10 @@ impl Engine {
 
     /// One /send for `client_id` was answered: the chat it belongs to.
     pub(crate) fn send_answered(&mut self, client_id: &str) -> Option<String> {
-        let (session, unanswered) = self.send_owners.get_mut(client_id)?;
-        let session = session.clone();
-        *unanswered -= 1;
-        if *unanswered == 0 {
+        let owner = self.send_owners.get_mut(client_id)?;
+        let session = owner.session.clone();
+        owner.unanswered -= 1;
+        if owner.unanswered == 0 {
             self.send_owners.remove(client_id);
         }
         Some(session)
@@ -620,6 +638,7 @@ impl Engine {
     pub fn stop_session(&mut self, session: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.stop_session(local));
         if !session.is_empty() {
+            self.stop_preview(session);
             self.stop_requested(session);
             self.api.post_json(&format!("stop:{session}"), "/stop", json!({"session": session}), None);
         }

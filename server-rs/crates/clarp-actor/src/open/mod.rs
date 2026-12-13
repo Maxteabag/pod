@@ -578,7 +578,9 @@ impl Actor {
     ) -> Self {
         // Those who watch a turn are shown its answers only once they are decided: what was
         // shown as an answer never turns into narration (issue 771).
-        let shown = Hub::new(&profile.epoch, &profile.agent_id, &profile.session).growing();
+        let shown = Hub::new(&profile.epoch, &profile.agent_id, &profile.session)
+            .growing()
+            .with_startup(backend.id() == "agy-acp");
         Self {
             launch_defaults,
             teams,

@@ -139,7 +139,7 @@ impl App {
         view.busy = agent.is_some_and(|a| a.busy);
         view.working = crate::cells_view::working(engine, session);
         let (status, busy, key) = crate::live_view::status(engine, session);
-        if engine.live_active(session) {
+        if engine.live_active(session) || engine.send_feedback(session).is_some() {
             // The status line, or the working row's shimmer, stands in for
             // the typing dots.
             view.working = false;

@@ -167,6 +167,17 @@ thread_local! {
 /// asking for them until `since_mark`).
 pub(super) fn mark() {
     quiet(true);
+    // Attribute extra work in a failed frame budget to the actual dirty
+    // region. The diagnostic does not cap the renderer's frame rate.
+    if std::env::var_os("CLARP_LIVE_PAINT_TRACE").is_some() {
+        headless::pace(headless::Pacing { partial: true, hz: 0 });
+        headless::after_draw(Some(Box::new(|| {
+            if let Some(window) = crate::window() {
+                let motion = window.global::<crate::Motion>();
+                eprintln!("paint at={} spin={} glow={}", crate::perf::now().as_millis(), motion.get_spin(), motion.get_glow());
+            }
+        })));
+    }
     MARK.with(|m| m.set((crate::perf::stats().frames.len(), cpu_time(), Some(std::time::Instant::now()))));
 }
 
@@ -176,8 +187,17 @@ pub(super) fn since_mark() -> (f64, f64, Duration) {
     let (frames, cpu, at) = MARK.with(std::cell::Cell::get);
     let elapsed = at.map(|a| a.elapsed()).unwrap_or_default();
     let seconds = elapsed.as_secs_f64().max(0.001);
-    let drawn = (crate::perf::stats().frames.len() - frames) as f64;
-    (drawn / seconds, (cpu_time() - cpu).as_secs_f64() * 100.0 / seconds, elapsed)
+    let stats = crate::perf::stats();
+    let drawn = (stats.frames.len() - frames) as f64;
+    let percent = (cpu_time() - cpu).as_secs_f64() * 100.0 / seconds;
+    if std::env::var_os("CLARP_LIVE_PAINT_TRACE").is_some() {
+        headless::after_draw(None);
+        headless::pace(headless::Pacing::default());
+        for (event, rects) in stats.frames[frames..].iter().zip(&stats.frame_rects[frames..]) {
+            eprintln!("repaint at={} rects={rects:?}", event.at.as_millis());
+        }
+    }
+    (drawn / seconds, percent, elapsed)
 }
 
 pub fn live_check(out: String) {

@@ -10,6 +10,11 @@ use crate::{
     Change, Engine, SNAPSHOT_ACTIVE_ONLY_PATH, SNAPSHOT_PATH, SNAPSHOT_WITHOUT_ARCHIVED_FEATURE,
 };
 
+fn sent(tag: &str) -> Option<(u64, &str)> {
+    let (attempt, client) = tag.strip_prefix("send:")?.split_once(':')?;
+    Some((attempt.parse().ok()?, client))
+}
+
 impl Engine {
     // ---- replies -----------------------------------------------------------
 
@@ -271,10 +276,13 @@ impl Engine {
             self.apply_log(session, object, LoadKind::Delta);
         } else if let Some(session) = tag.strip_prefix("log-older:") {
             self.apply_log(session, object, LoadKind::Older);
-        } else if let Some(client_id) = tag.strip_prefix("send:") {
+        } else if let Some((_, client_id)) = sent(tag) {
             // The 2xx is what makes this send delivered (CLIENT-SEND-500), in
             // the chat that sent it, even after its timer marked it failed.
-            if let Some(session) = self.send_answered(client_id) {
+            if let Some(owner) = self.send_owners.remove(client_id) {
+                // The first receipt settles all retries of the same id.
+                let session = owner.session;
+                self.feedback_answer(&session, client_id, object);
                 self.send_while_working_send_answer(&session, object);
                 self.with_conversation(&session, |c| c.confirm_delivery(client_id));
                 self.request_delta(&session);
@@ -293,6 +301,15 @@ impl Engine {
             self.reject_peer_cache();
         }
         if self.retired_cache_reply(tag) {
+            return;
+        }
+        // A retry uses the same idempotency key. An earlier failure must
+        // not end the retry's POST slot, its indicator or its delivery timer.
+        // A 2xx from either POST still proves delivery of the same message.
+        if let Some((attempt, client)) = sent(tag)
+            && self.send_owners.get(client).is_none_or(|owner| owner.latest != attempt)
+        {
+            self.send_answered(client);
             return;
         }
         let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
@@ -409,11 +426,12 @@ impl Engine {
             // The Host answered (with a refusal): a catch-up round has
             // nothing more to read for this chat.
             self.catch_up_log(&session, answered);
-        } else if let Some(client_id) = tag.strip_prefix("send:") {
+        } else if let Some((_, client_id)) = sent(tag) {
             // The chat that sent it, also after its timer marked it failed.
             let owner = self.send_answered(client_id);
             let timed = self.deliveries.remove(client_id).map(|(session, _)| session);
             if let Some(session) = timed.or(owner) {
+                self.end_preview(&session, client_id);
                 // The Host answered with a reason (e.g. 413 'too long for this
                 // agent'): the bubble says it, so Resend is not pressed blindly.
                 let reason = if status > 0 { message } else { "" };

@@ -383,12 +383,27 @@ export component LiveItem inherits Rectangle {
     property <bool> calm-accordion: root.is-accordion && !Look.keyboard-focus;
     border-radius: root.calm-accordion ? Design.control * ChatText.scale : root.selected || self.boxed ? Design.chip : 0px;
     border-width: root.selected ? Grid.pixel : root.calm-accordion ? Grid.pixel : 0px;
-    border-color: root.selected ? Palette.accent
+    // A timer tick replaces LiveRow, including its elapsed text. Drive
+    // transitions only on actual colour changes so that the clock cannot
+    // restart a whole-card animation every second.
+    property <color> outline-target: root.selected ? Palette.accent
         : root.calm-accordion ? (root.interrupted ? Palette.warning.with-alpha(0.24) : (root.running || root.live.expanded ? Palette.accent.with-alpha(0.28) : Palette.rule))
         : Palette.accent;
-    background: root.calm-accordion
+    property <color> surface-target: root.calm-accordion
         ? (root.interrupted ? Palette.warning.with-alpha(0.05) : (root.running || root.live.expanded ? Palette.accent.with-alpha(0.055) : Palette.raised.with-alpha(0.55)))
         : self.boxed ? Palette.raised : transparent;
+    // Bind the initial colours before the first paint. Direct assignment
+    // to an animated background would fade in a newly sent Working row.
+    property <color> surface;
+    property <color> outline;
+    init => {
+        root.surface = root.surface-target;
+        root.outline = root.outline-target;
+    }
+    changed surface-target => { root.surface = root.surface-target; }
+    changed outline-target => { root.outline = root.outline-target; }
+    background: root.surface;
+    border-color: root.outline;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: list-item;
