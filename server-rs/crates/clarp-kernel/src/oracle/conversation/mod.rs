@@ -19,18 +19,20 @@
 //! The Python Host's `oracle_live_stable.Conversation`, held to it by
 //! `tests/fixtures/oracle-conversation-vectors.json`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use super::delegations::{Delegation, Status};
+use super::gemini::Gemini;
 use super::relay::{self, APPEND_CHARS, AUTO_PARTS, Handed, Relay, Said};
 use super::{attention, earcons, phone, said, voice};
 use crate::python;
 
-/// How long the voice must have been silent before the phone is told its reply is over.
+pub(super) mod operator;
+mod realtime;
 mod types;
 pub use types::*;
 pub(in crate::oracle) use types::{
@@ -39,10 +41,33 @@ pub(in crate::oracle) use types::{
     VoiceProtocol,
 };
 
+/// An output transcript can arrive while the last microphone samples
+/// of a direct request still have no words. This evidence is call-local.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct DirectReply {
+    pub(super) revision: i64,
+    pub(super) routed_revision: i64,
+    pub(super) audio: DirectAudio,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DirectAudio {
+    /// The microphone was heard only before the last transcript.
+    BeforeTranscript,
+    /// Sound after the prefix and before the first reply delta.
+    Pending,
+    /// Playback stopped or the user continued across the reply.
+    Uncertain,
+    /// Fresh sound before the next words, or no microphone evidence.
+    Separate,
+}
+
 /// The conversation of one call.
 #[derive(Debug, Clone)]
 pub struct Conversation {
     pub(super) voice_protocol: VoiceProtocol,
+    realtime_input: Option<realtime::Utterance>,
+    seen_items: BTreeSet<String>,
     usage: super::usage::LiveUsage,
     pub(super) provider_session: String,
     pub(super) principal: String,
@@ -53,6 +78,9 @@ pub struct Conversation {
     pub(super) direct_prefix: String,
     ids: Ids,
     pub(super) fragments: Vec<Fragment>,
+    /// Retained prefix from before opening or resuming. Older fragments can
+    /// lack a revision, so a revision check alone cannot isolate them.
+    pub(super) history_len: usize,
     pub(super) revision: i64,
     pub(super) routed_revision: i64,
     pub(super) resume_revision: i64,
@@ -62,6 +90,9 @@ pub struct Conversation {
     pub(super) last_transcript: i64,
     last_append: i64,
     speaking: bool,
+    // The player can drain the last short buffer before the routing silence
+    // timer expires. Only forwarded PCM incurs a new drain obligation.
+    pending_drain: bool,
     user_spoke_at: Option<i64>,
     opening_answered: bool,
     pub(super) narration: String,
@@ -84,9 +115,25 @@ pub struct Conversation {
     findings: BTreeMap<String, Option<String>>,
     cursors: Map<String, Value>,
     active: Option<String>,
+    /// Proposals on this socket only. Checkpoints and the router see the
+    /// last written positions even while a function waits for another tool.
+    readouts: VecDeque<turns::Readout>,
     wanted: Vec<String>,
-    seen: BTreeSet<String>,
-    pub(super) routing: usize,
+    /// Revision at the first sighting of a function, including functions
+    /// queued behind another route. A finished ID stays reserved with no
+    /// revision, so a duplicate callback cannot take another route's place.
+    seen_at: BTreeMap<String, Option<realtime::RequestPoint>>,
+    /// Absolute fragment position, so evicting history never retargets
+    /// a cancellation to a newer fragment at the same array index.
+    evicted_fragments: usize,
+    /// A direct request cannot be recovered from the remaining suffix.
+    pub(super) evicted_user_revision: i64,
+    pub(super) direct_reply: Option<DirectReply>,
+    /// Where the latest microphone burst began if earlier audio was
+    /// covered. Cancellation may share a packet with the new words.
+    direct_onset: Option<i64>,
+    withdrawn: Option<realtime::Withdrawal>,
+    routing: usize,
     pub(super) admitted: BTreeSet<i64>,
     pub(super) admissions: Vec<Admission>,
     /// What waits for the user that the voice was told of, or is not to be told of: each
@@ -94,7 +141,12 @@ pub struct Conversation {
     told: BTreeSet<String>,
     last_looked: Option<i64>,
     last_told: Option<i64>,
-    pub(super) held: bool,
+    held: bool,
+    /// The next request needs speech after this boundary.
+    retired_revision: Option<i64>,
+    // The phone has asked to end the call. The provider may still
+    // owe a final usage or session.closed event on the open socket.
+    closing: bool,
     closed: bool,
     /// The wall's time of the last moment the talk was to be kept, until it was taken.
     dirty: Option<i64>,
@@ -141,6 +193,7 @@ impl Conversation {
             direct_prefix: begin.direct_prefix.to_string(),
             ids: begin.ids,
             fragments: Vec::new(),
+            history_len: 0,
             revision: 0,
             routed_revision: 0,
             resume_revision: 0,
@@ -150,6 +203,7 @@ impl Conversation {
             last_transcript: NEVER,
             last_append: NEVER,
             speaking: false,
+            pending_drain: false,
             user_spoke_at: None,
             opening_answered: false,
             narration: "on".to_string(),
@@ -157,6 +211,8 @@ impl Conversation {
             progress_interval: 0,
             cues: Vec::new(),
             voice_protocol: VoiceProtocol::GptLive,
+            realtime_input: None,
+            seen_items: BTreeSet::new(),
             usage: super::usage::LiveUsage::new(super::usage::Billing::Api),
             owned: BTreeSet::new(),
             background: BTreeSet::new(),
@@ -169,8 +225,14 @@ impl Conversation {
             findings: BTreeMap::new(),
             cursors: Map::new(),
             active: None,
+            readouts: VecDeque::new(),
             wanted: Vec::new(),
-            seen: BTreeSet::new(),
+            seen_at: BTreeMap::new(),
+            evicted_fragments: 0,
+            evicted_user_revision: 0,
+            direct_reply: None,
+            direct_onset: None,
+            withdrawn: None,
             routing: 0,
             admitted: BTreeSet::new(),
             admissions: Vec::new(),
@@ -178,6 +240,8 @@ impl Conversation {
             last_looked: None,
             last_told: None,
             held: false,
+            retired_revision: None,
+            closing: false,
             closed: false,
             dirty: None,
         };
@@ -210,6 +274,11 @@ impl Conversation {
         call.resume_revision = call.revision;
         let routed = saved["routed_revision"].as_i64();
         call.routed_revision = routed.unwrap_or(call.resume_revision);
+        // A checkpoint tied to a connection can outlive a switch of voice
+        // providers. Only its results can resume, never its pending commands.
+        if saved["provider_session"].is_string() {
+            call.keep_as_history();
+        }
         call.results_sent = texts("results_sent");
         // What a stop silenced, where a Host that keeps it kept it: none where one did not.
         call.silenced = texts("silenced_results");
@@ -249,9 +318,21 @@ impl Conversation {
         self.earcons
     }
 
+    fn keep_as_history(&mut self) {
+        self.routed_revision = self.routed_revision.max(self.resume_revision);
+        self.retire_requests();
+    }
+
     pub fn use_gemini(&mut self) {
         self.voice_protocol = VoiceProtocol::Gemini;
         self.usage = super::usage::LiveUsage::new(super::usage::Billing::Gemini);
+        // Gemini cannot bind a function to words from an earlier call,
+        // including legacy snapshots with no connection tag.
+        self.keep_as_history();
+    }
+
+    pub fn use_openai_realtime(&mut self) {
+        self.voice_protocol = VoiceProtocol::OpenAIRealtime;
     }
 
     pub fn use_elevenlabs(&mut self) {
@@ -299,6 +380,14 @@ impl Conversation {
     /// A delegation is this call's own.
     pub fn owns(&mut self, delegation_id: &str) {
         self.owned.insert(delegation_id.to_string());
+    }
+
+    /// Record a link verified by the Host before a replacement can preempt
+    /// receipt delivery. A successor uses `call_work` to resume announcements.
+    pub fn owns_and_checkpoint(&mut self, id: &str, now: Now) {
+        if !id.is_empty() && self.owned.insert(id.to_owned()) {
+            self.checkpoint(now);
+        }
     }
 
     pub fn results_seen(&self) -> &BTreeSet<String> {
@@ -362,6 +451,14 @@ impl Conversation {
         let forwarded: Map<String, Value> =
             self.forwarded.clone().into_iter().skip(older).collect();
         let silenced = of_work(&self.silenced);
+        // Only this socket can bind a Realtime request to its input item.
+        // On any successor (including another provider), keep those words
+        // as history. The active socket still needs its live routing boundary.
+        let boundary = if self.openai_realtime() {
+            self.revision
+        } else {
+            self.routed_revision
+        };
         let mut kept = json!({
             "revision": self.revision,
             "fragments": self.fragments,
@@ -371,7 +468,7 @@ impl Conversation {
             "relay_cursors": self.cursors,
             "narration": self.narration,
             "earcons": self.earcons,
-            "routed_revision": self.routed_revision,
+            "routed_revision": boundary,
             "call_active_ms": wall_ms,
             "call_work": work,
         });
@@ -386,6 +483,19 @@ impl Conversation {
         std::mem::take(&mut self.admissions)
     }
 
+    /// A later microphone attack still has no words. Retire this
+    /// proposal and all overlapping requests without enqueuing work.
+    /// A receipt for something already done is still recorded normally.
+    pub fn missing_gemini_tail(&mut self, id: &str, wire: &mut dyn Wire, now: Now) {
+        if self.voice_protocol != VoiceProtocol::Gemini || !self.route_current(id) {
+            return;
+        }
+        self.retire_input();
+        self.discard_pending_readouts();
+        self.checkpoint(now);
+        self.append("commentary", "The end of the request may be missing. Ask the user to repeat the full request. Do not repeat work already handed off.", wire);
+    }
+
     /// The talk is to be kept as it is now.
     pub(super) fn checkpoint(&mut self, now: Now) {
         self.dirty = Some(now.wall_ms);
@@ -394,12 +504,18 @@ impl Conversation {
     /// The call ends: when, is kept with its thread, so that a call that begins soon after
     /// goes on as this one.
     pub fn ends(&mut self, now: Now) {
+        self.readouts.clear();
+        self.retire_input();
         self.checkpoint(now);
     }
 
     /// Tells the voice something of the Host's own. A text too long for one piece is cut,
     /// and says so: long texts are relayed in parts, and this is only the last guard.
     pub fn append(&mut self, kind: &str, content: &str, wire: &mut dyn Wire) {
+        wire.voice(self.append_event(kind, content));
+    }
+
+    fn append_event(&mut self, kind: &str, content: &str) -> Value {
         let content = if content.chars().count() > APPEND_CHARS {
             let note = voice::cut_note();
             let room = APPEND_CHARS.saturating_sub(note.chars().count());
@@ -407,16 +523,30 @@ impl Conversation {
         } else {
             content.to_string()
         };
-        wire.voice(json!({
+        json!({
             "type": format!("session.{kind}.append"),
             "delegation_id": null,
             "event_id": self.ids.next(),
             "content": content,
-        }));
+        })
     }
 
     /// What a phone sent.
     pub fn phone(&mut self, raw: &str, wire: &mut dyn Wire, now: Now) -> Phoned {
+        self.phone_observing(raw, wire, now, |_, _| {})
+    }
+
+    /// Inspect already decoded, admitted microphone samples without
+    /// changing the packet that is sent to the voice.
+    pub fn phone_observing(
+        &mut self,
+        raw: &str,
+        wire: &mut dyn Wire,
+        now: Now,
+        observe: impl FnOnce(&[u8], bool),
+    ) -> Phoned {
+        // Preserve command parsing and the provider close handshake.
+        // Closing retires authority to act, even before session.closed.
         let Some(event) = phone::event(raw) else {
             wire.phone(json!({ "type": "oracle_v2.notice", "message": UNSUPPORTED }));
             return Phoned::Unsupported;
@@ -451,19 +581,47 @@ impl Conversation {
                 }));
                 Phoned::Taken
             }
+            "session.input_audio.append" if self.held => Phoned::Taken,
+            "oracle_v2.input_ended" => {
+                // A controller's explicit Done applies only to confirmed
+                // Realtime calls. A route loss or mute cannot commit speech.
+                if !self.held && self.voice_protocol == VoiceProtocol::OpenAIRealtime {
+                    wire.voice(event);
+                }
+                Phoned::Taken
+            }
             "oracle_v2.interrupt" => {
-                if self.voice_protocol.adapted() {
+                self.readouts.clear();
+                self.retire_input();
+                if matches!(
+                    self.voice_protocol,
+                    VoiceProtocol::Gemini | VoiceProtocol::OpenAIRealtime
+                ) {
+                    // The phone already discarded the interrupted tail.
+                    self.pending_drain = false;
+                }
+                if self.openai_realtime() && event.get("interrupt_id").is_some() {
+                    wire.voice(event);
+                } else if self.voice_protocol.adapted() {
                     wire.hook(Hook::LocalInterrupt);
                 }
                 if let Some(relay) = self.active_mut() {
                     relay.held = true;
                 }
-                if !self.held && self.voice_protocol != VoiceProtocol::ElevenLabs {
+                if !self.held
+                    && matches!(
+                        self.voice_protocol,
+                        VoiceProtocol::GptLive | VoiceProtocol::Gemini
+                    )
+                {
                     self.append("instructions", STOP_SPEAKING, wire);
                 }
                 Phoned::Taken
             }
             "session.close" => {
+                self.closing = true;
+                self.readouts.clear();
+                self.retire_input();
                 // The voice gets a plain close, whatever handoff the phone named.
                 wire.voice(json!({ "type": "session.close" }));
                 Phoned::Close {
@@ -472,8 +630,27 @@ impl Conversation {
             }
             _ => {
                 let sound = python::b64decode(event["audio"].as_str().unwrap_or(""));
-                if sound.is_some_and(|sound| audible(&sound)) {
-                    self.last_input = now.ms;
+                if let Some(sound) = sound {
+                    let loud = audible(&sound);
+                    if loud {
+                        self.direct_microphone_onset(now);
+                        self.last_input = now.ms;
+                        if let Some(reply) = &mut self.direct_reply {
+                            // More sound cannot resolve an outstanding tail or
+                            // retroactively separate words across the reply.
+                            let pending = reply.revision > self.routed_revision
+                                && matches!(
+                                    reply.audio,
+                                    DirectAudio::Pending | DirectAudio::Uncertain
+                                );
+                            reply.audio = if reply.revision != self.revision || pending {
+                                DirectAudio::Uncertain
+                            } else {
+                                DirectAudio::Separate
+                            };
+                        }
+                    }
+                    observe(&sound, loud);
                 }
                 wire.voice(event);
                 Phoned::Taken
@@ -484,6 +661,12 @@ impl Conversation {
     fn active_mut(&mut self) -> Option<&mut Relay> {
         let key = self.active.as_ref()?;
         self.relays.get_mut(key)
+    }
+
+    fn drain_audio(&mut self, wire: &mut dyn Wire) {
+        if std::mem::take(&mut self.pending_drain) {
+            wire.phone(json!({ "type": "oracle_v2.quiet" }));
+        }
     }
 
     /// What the voice sent.
@@ -497,18 +680,42 @@ impl Conversation {
             wire.phone(frame);
         }
         match event["type"].as_str().unwrap_or("") {
+            "oracle_v2.realtime_input" if self.openai_realtime() => {
+                self.realtime_changed(event["item_id"].as_str());
+            }
+            "session.input_transcript.delta" if self.openai_realtime() => {
+                self.realtime_words(event, wire, now);
+            }
             "session.output_audio.delta" => {
                 let sound = python::b64decode(event["delta"].as_str().unwrap_or(""));
                 if sound.is_some_and(|sound| audible(&sound)) {
                     self.last_output = now.ms;
                     self.speaking = true;
+                    self.pending_drain = true;
                     wire.phone(event.clone());
-                } else if self.speaking && now.ms - self.last_output < HANGOVER_MS {
+                } else if self.pending_drain && now.ms - self.last_output < HANGOVER_MS {
                     // Silence right after its words is part of how the voice speaks.
                     wire.phone(event.clone());
                 }
             }
+            "oracle_v2.gemini_audio_complete" if self.voice_protocol == VoiceProtocol::Gemini => {
+                self.drain_audio(wire);
+            }
+            "oracle_v2.interrupt_ack" if self.openai_realtime() => wire.phone(event.clone()),
+            "oracle_v2.realtime_audio_complete"
+                if self.voice_protocol == VoiceProtocol::OpenAIRealtime =>
+            {
+                self.drain_audio(wire);
+            }
             "session.output_audio.interrupted" => {
+                // A playback flush supplies no new microphone evidence.
+                if let Some(reply) = &mut self.direct_reply
+                    && reply.audio == DirectAudio::Pending
+                {
+                    reply.audio = DirectAudio::Uncertain;
+                }
+                self.readouts.clear();
+                self.pending_drain = false;
                 // The voice stopped for the user: what the phone still holds of its reply
                 // is no longer the answer.
                 self.speaking = false;
@@ -518,17 +725,23 @@ impl Conversation {
                 wire.phone(json!({ "type": "oracle_v2.playback_flush" }));
                 wire.phone(json!({ "type": "oracle_v2.quiet" }));
             }
+            Gemini::MANAGED_INPUT_START
+                if self.voice_protocol == VoiceProtocol::Gemini
+                    && self.strategy == Strategy::DirectContact
+                    && !self.closing
+                    && !self.closed =>
+            {
+                self.transcribed(true, event, wire, now);
+            }
             kind @ ("session.input_transcript.delta" | "session.output_transcript.delta") => {
                 self.transcribed(kind == "session.input_transcript.delta", event, wire, now);
             }
-            "session.delegation.created" => {
-                let ident = event["delegation"]["id"].as_str().unwrap_or("");
-                if !ident.is_empty() && self.seen.insert(ident.to_string()) {
-                    self.routing += 1;
-                    self.wanted.push(ident.to_string());
-                }
+            "session.delegation.created" if !self.closing && !self.closed => {
+                self.requested(event, wire);
             }
             "session.closed" => {
+                self.readouts.clear();
+                self.retire_input();
                 self.closed = true;
                 wire.phone(event.clone());
             }
@@ -560,12 +773,64 @@ impl Conversation {
             name if python::truthy(name) => said(name),
             _ => digest(&python::canonical(event)),
         };
-        if !self.seen_sources.insert(source) {
+        if !self.seen_sources.insert(source) || (of_user && self.held) {
             return;
         }
         let role = if of_user { "user" } else { "assistant" };
         let text = said(&event["delta"]);
+        let new_input = event["type"] == Gemini::MANAGED_INPUT_START;
+        let direct = self.voice_protocol == VoiceProtocol::Gemini
+            && self.strategy == Strategy::DirectContact;
+        if direct
+            && !of_user
+            && self.has_unrouted_gemini_input()
+            && !python::strip(&text).is_empty()
+        {
+            // Only the first output delta counts. Further output cannot
+            // make speech received after the reply part of the old request.
+            self.direct_reply.get_or_insert(DirectReply {
+                revision: self.revision,
+                routed_revision: self.routed_revision,
+                audio: if self.last_input > self.last_transcript {
+                    DirectAudio::Pending
+                } else if self.last_input != NEVER {
+                    // Both bursts can precede even the first transcript.
+                    DirectAudio::BeforeTranscript
+                } else {
+                    DirectAudio::Separate
+                },
+            });
+        }
         if of_user && !python::strip(&text).is_empty() {
+            // Keep prior words as history. A typed turn and speech resumed
+            // after it each need their own fragment and a fresh function.
+            if new_input {
+                self.retire_input();
+            }
+            if let Some(previous) = self.retired_revision {
+                self.routed_revision = self.routed_revision.max(previous);
+            }
+            // Until admission, deltas can still complete the same sentence.
+            // Once admitted, even a close correction needs its own fragment.
+            // Withdrawal already advanced the boundary and may still need a repeat.
+            if self.voice_protocol == VoiceProtocol::Gemini
+                && self.admitted.contains(&self.revision)
+                && !self.withdrawn_direct_prefix()
+            {
+                self.retire_input();
+            }
+            if direct {
+                // Withdrawal can consume the prefix before or after the
+                // suffix arrives. A still-open function spanning fresh
+                // sound also needs its boundary if it is withdrawn later.
+                self.direct_reply = self.direct_reply.filter(|reply| {
+                    if self.revision <= self.routed_revision {
+                        reply.revision == self.revision && reply.audio != DirectAudio::Separate
+                    } else {
+                        self.routing > 0 || reply.audio != DirectAudio::Separate
+                    }
+                });
+            }
             self.revision += 1;
             self.last_transcript = now.ms;
             self.user_spoke_at.get_or_insert(now.ms);
@@ -574,8 +839,12 @@ impl Conversation {
         let session = self.provider_session.as_str();
         // Words go on where the same side last spoke on this connection, while those words
         // were not routed yet, soon enough after them, and not without end.
+        let realtime = self.openai_realtime();
+        let has_live_fragment = self.fragments.len() > self.history_len;
         let goes_on = self.fragments.last_mut().filter(|last| {
-            last.role == role
+            has_live_fragment
+                && !(of_user && realtime)
+                && last.role == role
                 && last.provider_session.as_deref() == Some(session)
                 && last.revision.is_none_or(|revision| revision > routed)
                 && whole(&event["start_ms"]) - last.end_ms < FRAGMENT_GAP_MS
@@ -596,9 +865,23 @@ impl Conversation {
             });
         }
         let over = self.fragments.len().saturating_sub(FRAGMENTS_KEPT);
-        self.fragments.drain(..over);
+        self.evicted_fragments += over;
+        for row in self.fragments.drain(..over).skip(self.history_len) {
+            if direct
+                && row.of_user()
+                && row.says_something()
+                && let Some(revision) = row.revision
+            {
+                self.evicted_user_revision = revision;
+            }
+        }
+        self.history_len = self.history_len.saturating_sub(over);
         self.checkpoint(now);
-        wire.phone(event.clone());
+        let mut transcript = event.clone();
+        if new_input {
+            transcript["type"] = json!("session.input_transcript.delta");
+        }
+        wire.phone(transcript);
     }
 
     /// What an agent was told to leave is not told as a result, in this call or a later one of
@@ -615,6 +898,7 @@ impl Conversation {
             .filter(|id| !self.results_sent.contains(id) && !self.background.contains(id))
             .collect();
         self.silenced.extend(stopped.iter().cloned());
+        self.stop_readouts(&stopped);
         self.results_seen.extend(stopped.iter().cloned());
         self.pending.retain(|row| row.session != session);
         let active = self.active.as_ref().filter(|key| stopped.contains(*key));

@@ -199,6 +199,13 @@ fn disabled_oracle_goals_and_janitors_are_never_registered_and_withhold_their_fe
     for key in ["oracle", "goals", "janitors"] {
         assert!(!registry.has(key), "{key}");
     }
+    for key in [
+        "oracle_gemini_playback_drain",
+        "oracle_openai_realtime",
+        "oracle_handoff_resume_receipt",
+    ] {
+        assert!(!registry.advertises(key), "{key}");
+    }
     for capability in oracle::CAPABILITIES.iter().chain(janitors::CAPABILITIES) {
         assert!(!registry.advertises(capability), "{capability}");
     }

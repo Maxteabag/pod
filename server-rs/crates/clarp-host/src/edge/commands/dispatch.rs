@@ -10,7 +10,16 @@ pub(in crate::edge) async fn send_as(
     made: &crate::coordination::Made,
     recipient: Option<&mut String>,
 ) -> Result<SendResponse, ApiError> {
-    send_as_with(app, request, own, binding, made, recipient, false).await
+    send_as_with(
+        app,
+        request,
+        own,
+        binding,
+        made,
+        recipient,
+        OracleDestination::Public,
+    )
+    .await
 }
 
 pub(in crate::edge) async fn send_as_with(
@@ -20,7 +29,7 @@ pub(in crate::edge) async fn send_as_with(
     binding: Option<(&str, &str, u64)>,
     made: &crate::coordination::Made,
     recipient: Option<&mut String>,
-    allow_oracle_internal: bool,
+    destination: OracleDestination<'_>,
 ) -> Result<SendResponse, ApiError> {
     // What the Python Host refuses a send with, in its order and its words (plain text).
     let text = python::strip(&request.text).to_string();
@@ -56,7 +65,7 @@ pub(in crate::edge) async fn send_as_with(
     let forced = request.force_session == Some(true) || request.hands_free != Some(true);
     let (member, text, chosen) = if forced {
         let found = app.member(asked).or_else(|| {
-            allow_oracle_internal
+            matches!(destination, OracleDestination::Tool)
                 .then(|| app.oracle_internal_named(asked))
                 .flatten()
         });
@@ -108,6 +117,19 @@ pub(in crate::edge) async fn send_as_with(
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "notification_target_changed",
+        ));
+    }
+    // Check the same member handle that will own the send. Another
+    // thread can reassign a session between two directory snapshots.
+    if let OracleDestination::Direct(id) = destination
+        && (member.record.agent_id != id
+            || member.record.session != asked
+            || member.record.archived_at_ms.is_some()
+            || member.record.is_janitor)
+    {
+        return Err(ApiError::plain(
+            StatusCode::NOT_FOUND,
+            "unknown forced agent",
         ));
     }
     if let Some(recipient) = recipient {

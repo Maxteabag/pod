@@ -96,7 +96,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 .when_read()];
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 251;
+pub const HOST_CONTRACT: u64 = 252;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -743,6 +743,10 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("conversation_branches", 251),
     ("guarded_session_switch", 251),
     ("session_history_origins", 251),
+    ("oracle_handoff_resume_receipt", 252),
+    ("oracle_gemini_playback_drain", 252),
+    ("tts_google_chirp_locales", 252),
+    ("oracle_openai_realtime", 252),
     ("teams", 1),
 ];
 

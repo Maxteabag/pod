@@ -2,18 +2,56 @@
 
 use axum::http::StatusCode;
 use clarp_kernel::oracle::{
-    self, CONTACT_KEY, ELEVEN_MODEL_KEY, PRIMARY_BACKEND_KEY, PRIMARY_EFFORT_KEY,
-    PRIMARY_MODEL_KEY, VOICE_KEY,
+    self, CONTACT_AGENT_KEY, CONTACT_KEY, ELEVEN_MODEL_KEY, PRIMARY_BACKEND_KEY,
+    PRIMARY_EFFORT_KEY, PRIMARY_MODEL_KEY, VOICE_KEY,
 };
+use clarp_kernel::python;
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value};
 
 use super::{
-    agents, effective_primary, eleven_realtime_enabled, ensure_internal_primary, keep, managed,
-    primary_config, primary_payload, voice_plan, voice_told,
+    agents, effective_primary, eleven_realtime_enabled, ensure_internal_primary, keep_contact,
+    managed, primary_config, primary_payload, tools, voice_plan, voice_told,
 };
 use crate::edge::{ApiError, App};
+use crate::fleet::{Directory, Member};
 use crate::owner::OwnerFile;
+
+/// A session alone cannot identify the contact of an older choice or thread
+/// once a different agent has held that session.
+pub(super) fn session_reused(directory: &Directory, session: &str) -> bool {
+    directory.gone.values().any(|(_, old)| old == session)
+}
+
+fn saved_id(directory: &Directory) -> Option<&str> {
+    directory
+        .setting(CONTACT_AGENT_KEY)
+        .filter(|id| !id.is_empty())
+}
+
+/// Resolve the choice from one roster snapshot. A stale choice is distinct
+/// from the absence of a choice, which selects the internal primary.
+pub(super) fn saved_contact(directory: &Directory) -> Result<Option<&Member>, &str> {
+    let kept = python::strip(directory.setting(CONTACT_KEY).unwrap_or_default());
+    if kept.is_empty() {
+        return Ok(None);
+    }
+    let member = if let Some(id) = saved_id(directory) {
+        tools::live_contact(directory, kept).filter(|member| member.record.agent_id == id)
+    } else {
+        // Legacy settings can be aliases. Never promote a deleted session
+        // to a new agent's session or persona, even on the first read.
+        let (legacy, _) = oracle::contact(kept, &agents(directory));
+        if legacy.session.is_empty()
+            || session_reused(directory, kept)
+            || (legacy.session != kept && session_reused(directory, &legacy.session))
+        {
+            return Err(kept);
+        }
+        tools::live_contact(directory, &legacy.session)
+    };
+    Ok(Some(member.ok_or(kept)?.as_ref()))
+}
 
 /// Narrow port backing `/oracle/status`, `/oracle/contact`, `/oracle/primary`,
 /// and `/oracle/voice-provider`.
@@ -62,15 +100,29 @@ impl OracleControlPort for App {
         Box::pin(async move {
             let _turn = self.oracle.turn.lock().await;
             let directory = self.fleet.directory();
-            let kept = directory.setting(CONTACT_KEY).unwrap_or("");
-            let (told, let_go) = oracle::contact(kept, &agents(&directory));
-            if let_go {
-                keep(self, CONTACT_KEY, String::new()).await?;
-                let gone = &told.stale;
-                eprintln!(
-                    "clarp-host: the Oracle's contact is no agent any more oracleContactStale cleared={gone:?}"
-                );
-            }
+            let told = match saved_contact(&directory) {
+                Ok(None) => oracle::Contact::default(),
+                Ok(Some(member)) => {
+                    if saved_id(&directory).is_none() {
+                        keep_contact(self, Some(member)).await?;
+                    }
+                    oracle::Contact {
+                        session: member.record.session.clone(),
+                        persona: member.record.persona.clone(),
+                        ..Default::default()
+                    }
+                }
+                Err(gone) => {
+                    keep_contact(self, None).await?;
+                    eprintln!(
+                        "clarp-host: the Oracle's contact is no agent any more oracleContactStale cleared={gone:?}"
+                    );
+                    oracle::Contact {
+                        stale: gone.to_string(),
+                        ..Default::default()
+                    }
+                }
+            };
             Ok(told.told())
         })
     }
@@ -81,7 +133,14 @@ impl OracleControlPort for App {
             let directory = self.fleet.directory();
             let chosen = oracle::choose_contact(&named, &agents(&directory));
             let (told, kept) = chosen.map_err(|why| ApiError::new(StatusCode::CONFLICT, why))?;
-            keep(self, CONTACT_KEY, kept.unwrap_or_default()).await?;
+            let member = if let Some(session) = kept {
+                let live = tools::live_contact(&directory, &session);
+                let missing = || ApiError::new(StatusCode::CONFLICT, oracle::NO_SUCH_CONTACT);
+                Some(live.ok_or_else(missing)?.as_ref())
+            } else {
+                None
+            };
+            keep_contact(self, member).await?;
             let session = Some(told.session.as_str()).filter(|session| !session.is_empty());
             let session = session.unwrap_or("-");
             eprintln!(

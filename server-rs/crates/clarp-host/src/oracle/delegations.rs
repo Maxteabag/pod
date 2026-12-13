@@ -13,8 +13,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use axum::http::StatusCode;
 use axum::Router;
+use axum::http::StatusCode;
 use clarp_actor::TurnFate;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::oracle::delegations::{
@@ -25,7 +25,7 @@ use clarp_protocol::requests::SendRequest;
 use serde_json::Value;
 
 use crate::agent::Unavailable;
-use crate::edge::{self, ApiError, App};
+use crate::edge::{self, ApiError, App, OracleDestination as Destination};
 
 /// What this desk keeps, declared once (`kept.rs`). Listed whole at the first question, not at
 /// the start (a delegation is kept for ever): judged when read, as the delegation it reads.
@@ -173,7 +173,7 @@ pub(crate) async fn handed(
     owner: &str,
     work: (&str, &str, &str),
 ) -> Result<Value, ApiError> {
-    handed_with(app, owner, work, false).await
+    handed_with(app, owner, work, Destination::Public).await
 }
 
 /// Same as [`handed`], also permitting dispatch to the anonymous internal Oracle primary agent.
@@ -181,22 +181,40 @@ pub(super) async fn handed_internal(
     app: &App,
     owner: &str,
     work: (&str, &str, &str),
+    direct_agent_id: Option<&str>,
 ) -> Result<Value, ApiError> {
-    handed_with(app, owner, work, true).await
+    let destination = direct_agent_id.map_or(Destination::Tool, Destination::Direct);
+    handed_with(app, owner, work, destination).await
+}
+
+#[cfg(test)]
+std::thread_local! {
+    // The current-thread call fixture can suspend its own next handoff
+    // after actor acceptance, while the worker still holds the book.
+    pub(super) static BEFORE_OPERATION_WRITE: std::cell::Cell<Option<(
+        tokio::sync::oneshot::Sender<()>,
+        tokio::sync::oneshot::Receiver<()>,
+    )>> = const { std::cell::Cell::new(None) };
 }
 
 async fn handed_with(
     app: &App,
     owner: &str,
     (id, session, request): (&str, &str, &str),
-    allow_internal: bool,
+    destination: Destination<'_>,
 ) -> Result<Value, ApiError> {
     let stripped = python::strip(session);
-    let member = app.anyone(stripped).or_else(|| {
-        allow_internal
-            .then(|| app.oracle_internal_named(stripped))
-            .flatten()
-    });
+    let selected = |id: &str| {
+        super::tools::pinned_contact(app, stripped, id)
+            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "unknown agent"))
+    };
+    let member = match destination {
+        Destination::Direct(id) => Some(selected(id)?),
+        Destination::Public => app.anyone(stripped),
+        Destination::Tool => app
+            .anyone(stripped)
+            .or_else(|| app.oracle_internal_named(stripped)),
+    };
     if let Some(member) = &member {
         member.agent.require_here()?;
     }
@@ -210,6 +228,11 @@ async fn handed_with(
         _ => false,
     };
     with_book(app, async |book| {
+        // The fate lookup and the book lock can both wait across a roster
+        // change. Refuse before recording even an accepted delegation.
+        if let Destination::Direct(id) = destination {
+            selected(id)?;
+        }
         let asked = Asked {
             delegation_id: id,
             session,
@@ -235,11 +258,7 @@ async fn handed_with(
             origin: Some("oracle".to_string()),
             ..SendRequest::default()
         };
-        let sent = match if allow_internal {
-            edge::send_oracle_message(app, turn).await
-        } else {
-            edge::send_message(app, turn).await
-        } {
+        let sent = match edge::send_oracle_message(app, turn, destination).await {
             Ok(sent) => sent,
             Err(refused) => {
                 // A turn that cannot be admitted: the delegation failed, in the words of that.
@@ -263,6 +282,11 @@ async fn handed_with(
             waits,
             app.clock.now_ms(),
         );
+        #[cfg(test)]
+        if let Some((accepted, resume)) = BEFORE_OPERATION_WRITE.take() {
+            let _ = accepted.send(());
+            let _ = resume.await;
+        }
         Ok(row.map_or(Value::Null, Delegation::told))
     })
     .await
@@ -302,7 +326,9 @@ pub(super) async fn cancel_by_id_for_app(
     id: &str,
 ) -> Result<Option<Value>, ApiError> {
     with_book(app, async |book| {
-        let found = book.cancel(id, owner).map_err(|refused| refusal(&refused))?;
+        let found = book
+            .cancel(id, owner)
+            .map_err(|refused| refusal(&refused))?;
         Ok(found.map(Delegation::told))
     })
     .await
@@ -368,6 +394,39 @@ pub(crate) async fn rows_of(
     .await
 }
 
+/// A returned stop or handoff has already refreshed and written its rows.
+/// Only the immutable owner and the stopped agent's terminal rows matter
+/// here. Never wait for a later worker holding the book during takeover.
+pub(super) async fn receipt_rows(
+    app: &App,
+    owner: &str,
+    ids: &BTreeSet<&str>,
+) -> Result<Vec<Delegation>, Unavailable> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    if let Ok(held) = app.oracle.delegations.try_lock()
+        && let Some(book) = held.as_ref()
+    {
+        let relevant = book
+            .rows()
+            .iter()
+            .filter(|row| row.owner_principal == owner && ids.contains(row.delegation_id.as_str()));
+        return Ok(relevant.cloned().collect());
+    }
+    let mut rows = Vec::new();
+    for &id in ids {
+        if let Some(bytes) = app.fleet.kept_book(KEPT, id.to_owned()).await?
+            && let Ok(row) = serde_json::from_slice::<Delegation>(&bytes)
+            && row.delegation_id == id
+            && row.owner_principal == owner
+        {
+            rows.push(row);
+        }
+    }
+    Ok(rows)
+}
+
 pub(crate) async fn acknowledge_live(app: &App, id: &str, owner: &str) -> Result<bool, ApiError> {
     with_book(app, async |book| {
         Ok(book.acknowledge(id, owner, app.clock.now_ms()))
@@ -378,6 +437,27 @@ pub(crate) async fn acknowledge_live(app: &App, id: &str, owner: &str) -> Result
 /// Every delegation of the book, as it has them now.
 pub(super) async fn all(app: &App) -> Result<Vec<Delegation>, ApiError> {
     with_book(app, async |book| Ok(book.rows().to_vec())).await
+}
+
+/// A queued setup only needs the immutable identities of this thread's
+/// work. Do not collect turns again or copy their answers into a new book.
+pub(super) async fn result_authors(
+    app: &App,
+    owner: &str,
+    ids: &BTreeSet<String>,
+) -> HashMap<String, String> {
+    if ids.is_empty() {
+        return HashMap::new();
+    }
+    let held = app.oracle.delegations.lock().await;
+    let Some(book) = held.as_ref() else {
+        return HashMap::new();
+    };
+    book.rows()
+        .iter()
+        .filter(|row| row.owner_principal == owner && ids.contains(&row.delegation_id))
+        .map(|row| (row.delegation_id.clone(), row.agent_id.clone()))
+        .collect()
 }
 
 pub(super) fn routes() -> Router<App> {

@@ -32,6 +32,8 @@ pub mod voice;
 
 /// Under what the contact is kept, and how long a name of one may be.
 pub const CONTACT_KEY: &str = "oracle.contact_session";
+/// Written together with the session. Older choices have only the session.
+pub const CONTACT_AGENT_KEY: &str = "oracle.contact_agent_id";
 pub const CONTACT_LONGEST: usize = 160;
 /// Anonymous system-owned internal Oracle primary agent session name.
 pub const INTERNAL_PRIMARY_SESSION: &str = "oracle-internal";
@@ -159,7 +161,13 @@ pub fn contact(kept: &str, agents: &[Agent]) -> (Contact, bool) {
     if stored.is_empty() {
         return (Contact::default(), false);
     }
-    match resolve(stored, agents) {
+    // A saved canonical session still names its owner when another agent takes
+    // that display name. Only older, non-session choices need alias resolution.
+    let found = match agents.iter().find(|agent| agent.session == stored) {
+        Some(agent) => (!agent.archived && !agent.janitor).then_some(agent),
+        None => resolve(stored, agents),
+    };
+    match found {
         Some(agent) => (Contact::of(agent), false),
         None => {
             let gone = Contact {

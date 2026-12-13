@@ -168,8 +168,8 @@ impl Fleet {
                             && !other.record.is_oracle_internal
                     })
                     .find(|other| {
-                        clarp_kernel::said::resolve_voice(Some(&other.record.voice_id), &provider)
-                            .as_deref()
+                        let stored = clarp_kernel::voices::assignment_map(&other.record.voice_id);
+                        clarp_kernel::said::resolve_voice(Some(&stored), &provider).as_deref()
                             == Some(voice.as_str())
                     });
                 if let Some(other) = occupied {
@@ -178,8 +178,8 @@ impl Fleet {
                         session: other.record.session.clone(),
                     }));
                 }
-                record.voice_id =
-                    clarp_kernel::said::merge_voice(Some(&record.voice_id), &provider, &voice);
+                let stored = clarp_kernel::voices::assignment_map(&record.voice_id);
+                record.voice_id = clarp_kernel::said::merge_voice(Some(&stored), &provider, &voice);
             }
 
             Amend::Narration(level) => record.narration = level,

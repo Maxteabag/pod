@@ -12,7 +12,7 @@ pub(super) fn requested(headers: &HeaderMap) -> bool {
     values.next().is_some_and(|v| v == "pcm16-v1") && values.next().is_none()
 }
 
-fn valid(bytes: &[u8]) -> bool {
+pub(super) fn valid(bytes: &[u8]) -> bool {
     !bytes.is_empty() && bytes.len() <= MAX && bytes.len().is_multiple_of(2)
 }
 

@@ -1,17 +1,18 @@
 # Oracle v2 beta
 
-The native client offers **Oracle** and **Oracle v2** under Car Mode Settings →
-Oracle version. Oracle remains the default. Existing clients and the original
-Realtime/WebRTC endpoints are unchanged.
+The Rust Host advertises the personal Oracle call in the `v2` object of
+`/oracle/status`. The classic top-level call is unavailable on this Host,
+even though its model and voice names are present. Check `v2.available`
+and connect to `/oracle/v2` with full-device authentication. Existing
+apps can use the same socket and 24 kHz mono PCM16 frames.
 
-Oracle v2 requires an updated HTTPS Host and its existing OpenAI API key. The
-additive `v2` object in `/oracle/status` advertises availability, model and voice.
-`/oracle/v2` is a full-device-authenticated WebSocket endpoint. It runs the
-Host's configured GPT-Live model (`[openai] live_model`: `gpt-live-1.1` by
-default, or `gpt-live-1`; the one `v2.model` advertises), Marin and the
-Host-owned Luna router. Client commands are limited to
-bounded PCM16 audio, interruption and close; the client cannot change prompts,
-models, tools or inject arbitrary results.
+Personal Oracle calls require an OpenAI key on the Host. With the OpenAI
+provider, the default is the Host's configured GPT-Live model
+(`[openai] live_model`, normally `gpt-live-1.1` or explicitly `gpt-live-1`)
+and Marin. The owner can opt in to a separate Realtime protocol below.
+The Host owns the router. A phone can send bounded audio, interruption,
+preferences and close. It cannot change the model, tools or instructions through
+the call socket or submit arbitrary tool results.
 
 The Host groups actual input/output transcript fragments into readable context,
 checks for newer user speech before applying a backend answer, and dispatches
@@ -21,18 +22,97 @@ not already admitted agent work. Explicit cancellation uses the existing agent
 stop path. Keys remain on the Host.
 
 The new native audio path uses the existing audio capture/playback adapter.
-`oracle_v2.quiet` describes a local silent-output interval; it is not a provider
-turn boundary, completed task, or proof that a person heard a result. The native
-client waits for its playback queue to drain before changing its speaking state.
+`oracle_v2.quiet` asks the client to drain buffered playback. The native
+client waits for its queue to drain before changing its speaking state.
+The hint cannot establish that a task finished or anyone heard the reply.
 No durable delivery acknowledgement is manufactured from that event.
 
 This is an explicit comparison beta. Lab runs found ambiguous identifiers,
 unwanted narration and a remaining window in which a correction can arrive
 before backend delegation and an older finding can be announced. The conservative
 input/output quiet gate reduces timing pressure but is not a proven complete
-solution. Keep the original Oracle available while collecting native-device
-feedback. Provider/controlled-audio tests are separate from microphone,
+solution. Provider/controlled-audio tests are separate from microphone,
 Bluetooth, vehicle and physical playback verification.
+
+## Personal OpenAI Realtime
+
+On a Host with `oracle_openai_realtime` (contract 252), setting
+`openai_model = "gpt-realtime-2.1"` in `[oracle]` opts the personal OpenAI
+provider into the [Realtime API](https://developers.openai.com/api/docs/guides/realtime-conversations)
+for the next Oracle v2 call. API fees apply when connected. Leave that field
+absent for GPT-Live. This setting does not change the Live model for agent
+calls, enable the classic endpoint or override a managed provider.
+
+The Host dials the Realtime WebSocket using its key. A full setup exchange
+with confirmed model and voice precedes `session.started`. The personal
+adapter speaks 24 kHz PCM, uses semantic voice activity detection and sends
+the existing relay events to the phone. A refused setup cannot start a second
+call on another model. A person speaking over the reply can interrupt it.
+The phone clears pending output and the adapter discards the cancelled tail.
+For this opt-in connection the Host asks [GPT-Transcribe](https://developers.openai.com/api/docs/guides/realtime-transcription)
+to transcribe committed audio. A configured language hint is sent as
+a one-element [languages list](https://developers.openai.com/api/docs/guides/speech-to-text).
+Automatic language detection leaves the list unset. The provider may
+return more than one language code with the transcript. Routing matches
+the committed item ID, independent of language and transcript arrival order.
+
+The current phone contract does not report a sample-accurate played
+duration. An interrupt cannot reconstruct exactly what the listener heard.
+
+A tap-to-talk client may send `{"type":"oracle_v2.input_ended"}` on an
+explicit Done press on that socket. The Host consumes this hint for personal
+OpenAI Realtime only. It requires a provider speech start, at least 100 ms of
+pending PCM and no observed speech stop before asking for a commit. This
+lets a speaker close the microphone immediately after the last word.
+An ordinary mute, a route change and a gap in packet delivery do not signal
+Done. The Host still waits for the provider's committed item and final
+transcript before considering any handoff. A press cannot inject an item ID,
+instruction or tool. Older phones rely on the provider detecting silence.
+
+An accepted user transcript and its routing request must belong to the same
+committed speech item. Another onset or a hold retires the previous item
+before the new transcript arrives. An old result may remain in history but
+cannot issue more work. If a transcript fails or an earlier clause is
+missing, both operator and direct calls ask the speaker to restate the
+whole request. The repeat question runs without tools. A completed
+response must have supplied audible PCM to the relay. A silent completed or incomplete question
+gets one tool-free retry before the adapter reports failure. An audible
+fragment of a question cannot settle the request. This check cannot
+establish that the listener heard the question. A new utterance cannot
+undo work that was already handed off.
+A new socket retains earlier Realtime words as history only. The function
+output distinguishes admission of a request from completion of that work.
+
+Handoff discards the pending microphone input. A rollback waits for all
+outstanding buffer clears and a fresh microphone onset. If an earlier Done
+is still unresolved, a reassigned item ID could belong to either turn.
+Only an attributable receipt can release the new request. An ambiguous
+receipt can mean losing the turn and reconnecting when the original
+commit wait expires. Even a first onset with no committed ID can delay
+an automatic result behind a cue. The Host waits for the answer, any tool
+continuation and cancellation to settle before writing that result. A
+speech stop crossing Done can also produce a late second receipt when
+the first receipt arrived before the hold.
+
+A blocked provider transition, such as an unacknowledged clear or
+cancellation, has the same 20 s timeout as setup. Idle listening has
+no such timer. An active answer has a separate 20 s inactivity budget
+renewed by accepted audio or transcript output from that answer. The Host closes a stalled socket without repeating commands. Repeated
+audio events carrying the same provider event ID play only once per response.
+Two packets with equal samples and different IDs both play.
+
+When replaying a reply on this transport, a phone can add an optional
+UUID `interrupt_id` to `oracle_v2.interrupt`. The Host emits playback flush
+and quiet before returning the same ID in `oracle_v2.interrupt_ack`. Only
+that receipt identifies which interrupt completed. It does not acknowledge
+that any words were heard. The tag stays on the phone-to-Host connection.
+Untagged interrupts keep their original behavior.
+
+The model on the active connection is the one named in `session.started`.
+The top-level legacy model in `/oracle/status` and a generic OpenAI selection
+do not identify the active protocol. The replay tests use a loopback provider
+with synthetic microphone frames and scripted acknowledgements. They do
+not exercise an external account, verify live model access or measure fees.
 
 ## Standby
 
@@ -103,17 +183,104 @@ dead session that needs a tap:
   session resumes when the interruption ends. Route changes (Bluetooth
   connect/disconnect, CarPlay) rebuild the audio engine in place.
 
-Output audio is forwarded while it is audible and for a further 350 ms after
-the last audible chunk, so pauses inside a reply keep the phone's playback
-buffer fed; sustained silence is still dropped and `oracle_v2.quiet` follows
-500 ms after the last audible chunk as before. The phone plays through a
-jitter buffer with a 160 ms pre-roll (100 ms after an underrun), which is what
-turns network jitter into a slightly later start instead of choppy speech.
+On personal Gemini connections the phone waits for `session.started` before
+sending PCM. The Host ignores early microphone packets until the provider
+confirms [setup](https://aistudio.google.com/api-reference/live).
+When a personal Gemini microphone feed pauses for more than a second, the
+Host sends one `audioStreamEnd` to flush the last syllable through automatic
+activity detection. The next audio packet reopens the stream. This measures
+a gap in incoming packets, so a network stall can also close a stream.
+The managed transport keeps its existing explicit input-end handling.
 
-Validation: `tests/unit/test_oracle_live.py` and the Oracle cases in
-`tests/integration/test_server_di.py` cover the fixed contract, authentication,
-real local WebSocket bridge with a fake upstream, audio forwarding and close.
-Paid provider experiments remain outside ordinary CI.
+On a personal Gemini call, a new acoustic start or an audible packet
+returning after a quiet gap during a pending function can mean a correction.
+The Host observes 16 kHz evidence on a copy of the admitted samples and
+forwards the original 24 kHz signal. It keeps the stream-end timer running
+through a pending action. It gives a late syllable two quiet intervals for
+the final words to arrive, up to 20 seconds if activity continues. If no
+words arrive, the Host requests the full statement again. It cannot infer
+who spoke from the signal or guarantee the order of provider transcripts.
+A partial transcript accounts for samples already observed. Later voiced
+frames in the same burst renew the wait even without a second onset. A
+receipt from a superseded request cannot consume the new request's wait.
+
+Interruption retires queued words and proposed work on the input side.
+Quiet pre-roll still reaches the provider. After a cut, silent packets and
+an end marker alone cannot restore transcript authority. The Host waits
+for audible PCM or, on the managed path, explicit new text. Road noise
+can also be audible. This check cannot identify a delayed, unlabelled
+transcript once new audio has arrived.
+
+The managed gateway also fences queued text, audio and explicit end markers
+on a handoff. It ends an open audio stream at the cut and clears the
+resampler history. When the call stays open, an interrupted or held
+function can still occupy a pending slot on the gateway. After checking
+for cancellations the Host answers those IDs with an empty result. A
+retired ID cannot authorize another request or credit a result as read.
+The Host rechecks the managed lease and the cloud speech permissions of
+the contact and each result author, including after a blocked phone cue.
+A managed call can resume a thread that previously used a personal provider.
+If a linked result is no longer allowed or has no verifiable owner, the
+managed setup omits that result and any assistant history that could quote
+it. The local transcript and permitted work stay available. A withheld
+result does not advance the read cursor. A later permission change cannot
+recall material already handed to the provider.
+
+A handoff hold retires input authority. The old reply can still play.
+On rollback after microphone audio has reached a personal Gemini socket,
+the Host keeps the phone connection and the same call. It establishes
+a fresh provider connection with the configured model and voice before
+forwarding new microphone audio. The provider documents that
+[input transcription can arrive out of order](https://aistudio.google.com/api-reference/live).
+A silent packet or a turn-complete signal cannot associate old words
+with the new microphone. Already readable playback and usage are processed
+while input remains held. The fresh setup excludes the previous resumption
+handle and carries a bounded excerpt of this call as reference data.
+Private model state is lost. Reconnection can add setup time and normal
+provider charges. If setup fails the connection ends without replaying
+microphone bytes. A hold before any audio needs no extra connection.
+
+Output audio is forwarded while audible and for up to 1.2 seconds afterward.
+Normally the Host sends `oracle_v2.quiet` on the first tick after 1.5 seconds of
+silence. With `oracle_gemini_playback_drain` (contract 252), Gemini generation
+completion or a final turn boundary drains pending audio earlier, once per
+batch. An interruption discards queued playback. Routing keeps its own silence
+timer. The iOS 24 kHz player can start a completed short reply below its usual
+240 ms pre-roll.
+
+A readout advances the saved position only when the Host successfully
+writes the frame containing the result text. A phone cue, a buffered
+function result and a neutral function closure leave it pending. A hold,
+interruption or correction can cancel the pending read while the cue
+is queued. A failure of a later frame, such as the request to speak,
+does not undo a successful text write. This checkpoint cannot confirm
+provider acceptance or what the listener heard. A failed write after
+bytes leave the Host or a failed save can leave delivery uncertain.
+
+The Rust protocol tests cover authentication, overlapping transcripts,
+late cancellation, queueing, deadlines, call replacement and recovery.
+The Host socket tests use local stand-ins for external services. The
+offline lab under `server-rs/tools/voice-lab` also exercises PCM through
+the protocol adapter. Paid provider verification remains separate.
+
+## Saved contact and conversation ownership
+
+Choosing a contact saves both the exact session and the agent that owns
+it. Another agent can use the same display name without changing that
+choice. If the session has changed hands, a reconnect cannot send new
+speech to the replacement or pass on the previous conversation. Reading
+the contact returns the stale session once and clears the obsolete choice.
+Select the intended agent before trying that contact again. A new choice
+can begin with a separate history. An older choice saved without an agent
+identifier may need reselection when the Host has a deletion record for
+that session.
+
+A direct call retains the selected identity from setup through delivery.
+When an acknowledgement falls inside a spoken correction, the Host keeps
+the pending words together or asks for the request again if it cannot
+establish which words belong to it. Closing the call retires queued
+actions even while the provider is still acknowledging the close.
+Work an agent has already received can continue.
 
 ## Talking to an agent directly
 
@@ -152,7 +319,7 @@ Each cue goes down as `oracle_v2.cue {name, agent?}` followed by its audio as
 a `session.output_audio.delta`, which every client already plays; a future
 client can render or replace the cue and drop that audio. A cue waits until
 Oracle's audio has been silent for 0.6 s, so it never lands inside a reply,
-and is followed by `oracle_v2.quiet` when Oracle is not speaking. `[oracle]
+and is followed by `oracle_v2.quiet` when no speech drain is pending. `[oracle]
 earcons = false` in config.toml turns them off for the Host;
 `oracle_v2.preferences {earcons: true|false}` turns them off for one call and
 the receipt carries the applied `earcons`. Old clients ignore `oracle_v2.cue`
