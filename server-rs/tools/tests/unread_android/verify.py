@@ -408,9 +408,11 @@ def open_only(ui, host, relay, fcm, token, desk, live, session):
     wait("ordinary reply notice", lambda: ui.delivered(session))
     ui.labels("one-unread", ["Chats, 1 unread", "reply keep-me"])
     marker = "synthetic-card-context"
+    question = "Allow lab-only to run fixture once?"
     asked = host.request("/decisions", {
-        "session": session, "title": "Connector approval", "question": "Review this lab request?",
+        "session": session, "title": "Connector approval", "question": question,
         "context": json.dumps({"value": marker}), "payload": {"oauth_connector": "lab-only", "tool": "fixture"},
+        "expires_at": int(time.time() * 1000) + 900_000,
         "response_type": "approval", "blocks_progress": True, "priority_reason": "Review before proceeding",
     }, expected=(201,))["artifact"]["decision"]
     card = asked["decision_id"]
@@ -433,6 +435,7 @@ def open_only(ui, host, relay, fcm, token, desk, live, session):
     ordinary, = [n for n in both if n["messages"] == ["reply keep-me"]]
     alert, = [n for n in both if n != ordinary]
     require("Mark read" in ordinary["actions"], "reply lost its independent actions")
+    check(alert["messages"], [question], "delivered question")
     check(alert["actions"], ["Open"], "the phone must open the full card")
     check(alert["wear"], ["Open"], "a watch must not offer direct approval")
     require(marker not in json.dumps(alert), "card context in the delivered alert")
