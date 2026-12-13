@@ -98,7 +98,7 @@ impl Engine {
         self.rooms.clear();
         self.conversations.clear();
         self.conversation_lru.clear();
-        self.cache_saved_version.clear();
+        self.reset_cache_saves();
         if !self.selected.is_empty() {
             self.selected.clear();
             self.changes.push(Change::Selection);
@@ -304,6 +304,8 @@ impl Engine {
         self.clear_host_artifacts();
         self.avatars.change_host();
         self.api.clear_conditional_etags();
+        self.abandon_snapshot();
+        self.snapshot_last = None;
         self.snapshot_applied = false;
         self.set_connecting(false);
         self.set_connection_state("offline");
@@ -364,8 +366,7 @@ impl Engine {
                 cache.forget_host(&format!("clarp-server:{id}"));
             }
         }
-        self.cache_save_due.clear();
-        self.cache_saved_version.clear();
+        self.reset_cache_saves();
         self.forget_notification_reads(&server_ids);
     }
 

@@ -160,6 +160,7 @@ impl Engine {
         // same-Host reconnect. Let those portraits be requested again.
         self.avatars.abandon_requests();
         self.api.set_endpoint(endpoint, &self.token);
+        self.enable_cache_saves();
         self.avatars.connected();
         self.changes.push(Change::Endpoint);
         self.set_error("");
@@ -192,20 +193,25 @@ impl Engine {
         }
     }
 
+    pub(crate) fn abandon_snapshot(&mut self) {
+        self.roster_saved = false;
+        self.snapshot_generation += 1;
+        self.snapshot_in_flight = false;
+        self.snapshot_scheduled = false;
+        self.snapshot_dirty = false;
+        self.snapshot_retry = 0;
+        self.freshness.abandoned();
+        self.changes.push(Change::RosterFreshness);
+    }
+
     pub(crate) fn reset_transient_state(&mut self) {
         self.reset_transcript_images();
         self.presentation_cache.clear();
         self.roster_loaded = false;
-        self.roster_saved = false;
-        self.snapshot_generation += 1;
-        self.snapshot_in_flight = false;
-        self.snapshot_dirty = false;
-        self.snapshot_retry = 0;
+        self.abandon_snapshot();
         self.archived_loading = false;
         self.archived_dirty = true;
         self.archived_generation += 1;
-        self.freshness.abandoned();
-        self.changes.push(Change::RosterFreshness);
         self.pending_log_mode.clear();
         for session in std::mem::take(&mut self.log_in_flight) {
             self.with_conversation(&session, |c| c.set_loading(false));
@@ -301,7 +307,7 @@ impl Engine {
         if let Some(elapsed) = self.snapshot_last.map(|t| t.elapsed()).filter(|e| *e < SNAPSHOT_MIN_INTERVAL) {
             if !self.snapshot_scheduled {
                 self.snapshot_scheduled = true;
-                self.after(SNAPSHOT_MIN_INTERVAL - elapsed, Message::SnapshotDue);
+                self.after(SNAPSHOT_MIN_INTERVAL - elapsed, Message::SnapshotDue(self.api.media_generation()));
             }
             return;
         }
@@ -323,7 +329,7 @@ impl Engine {
         self.freshness.succeeded(std::time::SystemTime::now());
         self.changes.push(Change::RosterFreshness);
         if std::mem::take(&mut self.snapshot_dirty) {
-            self.after(Duration::from_millis(100), Message::SnapshotDue);
+            self.after(Duration::from_millis(100), Message::SnapshotDue(self.api.media_generation()));
         }
     }
 
@@ -428,14 +434,13 @@ impl Engine {
                 self.changes.push(Change::Archive);
             }
         }
-        if (!self.roster_saved || roster_changed || archive_changed)
-            && let Some(cache) = self.transcript_cache.clone()
+        if let Some(writer) = self.cache_writer()
+            && (!self.roster_saved || roster_changed || archive_changed)
         {
             self.roster_saved = true;
-            let key = self.cache_key.clone();
             let snapshot = object.clone();
             self.runtime.spawn_blocking(move || {
-                if let Err(error) = cache.save_roster(&key, &snapshot) {
+                if let Err(error) = writer.save_roster(&snapshot) {
                     eprintln!("clarp-engine: roster cache: {error}");
                 }
             });
