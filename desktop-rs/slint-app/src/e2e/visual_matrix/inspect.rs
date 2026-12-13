@@ -1,5 +1,7 @@
 //! Measure the live item tree in logical pixels, then inspect the exact PNG
 //! written by the headless software renderer in physical pixels.
+mod glass;
+
 use std::{collections::BTreeMap, fs};
 
 use i_slint_core::{
@@ -309,7 +311,7 @@ impl Audit {
     // Test the actual backdrop rather than looking for the flat base token.
     // Only exposed canvas pixels can match. Row content, header and dock are
     // allowed to occlude the surface, but a flat fill cannot stand in for it.
-    fn backdrop(&mut self, image: &RgbImage, scale: f32, id: &str, tree: &Tree) {
+    fn backdrop(&mut self, image: &RgbImage, scale: f32, id: &str, tree: &Tree, app: &App) {
         let Some(item) = tree.ids.get("workspace-canvas") else {
             self.errors.push("missing canvas".into());
             return;
@@ -320,13 +322,16 @@ impl Audit {
         let paint = clarp_core::reading_theme::paint(id);
         let grammar = clarp_core::reading_theme::grammar(id);
         let raster = beauty_compiler::surfaces::raster(&grammar, &paint, w, h, scale, false);
+        let Some(raster) = RgbImage::from_raw(w, h, raster) else {
+            self.errors.push("invalid canvas raster".into());
+            return;
+        };
         let mut matches = 0;
         let mut changed = 0;
         let mut observed = 0;
         for j in (0..h.min(image.height().saturating_sub(y))).step_by(3) {
             for i in (0..w.min(image.width().saturating_sub(x))).step_by(3) {
-                let first = (j as usize * w as usize + i as usize) * 3;
-                let expected = &raster[first..first + 3];
+                let expected = &raster.get_pixel(i, j).0[..];
                 let actual = image.get_pixel(x + i, y + j);
                 if expected != &paint.window[1..] {
                     changed += 1;
@@ -345,12 +350,23 @@ impl Audit {
         );
         self.boxes
             .insert("backdrop".into(), (left, top, width, height));
-        self.pixels.insert(
-            "backdrop".into(),
-            json!({
-                "xyxy":[x,y,x+w,y+h], "exact":matches, "distinct":observed, "nonFlat":changed,
-            }),
-        );
+        let mut probe = json!({
+            "xyxy":[x,y,x+w,y+h], "exact":matches, "distinct":observed, "nonFlat":changed,
+        });
+        if glass::applies(grammar) {
+            let frame = glass::Frame {
+                image,
+                raster: &raster,
+                origin: (x, y),
+                scale,
+            };
+            let light = clarp_core::reading_theme::effective(id)["light"] == true;
+            match frame.inspect(tree, app, grammar, paint, light) {
+                Ok(result) => probe["glass"] = result,
+                Err(error) => self.errors.push(error),
+            }
+        }
+        self.pixels.insert("backdrop".into(), probe);
     }
 
     fn paint(&mut self, image: &RgbImage, scale: f32, palette: &Palette<'_>, textured: bool) {
@@ -616,7 +632,7 @@ pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
             let pixels = frame.to_rgb8();
             audit.paint(&pixels, scale, &palette, textured);
             if textured && matches!(scene, "workspace" | "composer") {
-                audit.backdrop(&pixels, scale, &case.theme, &tree);
+                audit.backdrop(&pixels, scale, &case.theme, &tree, app);
             }
         }
         Err(error) => audit.errors.push(error),
@@ -695,9 +711,13 @@ pub(super) fn dense(case: &Case, scene: &str, app: &App, w: &AppWindow) {
     let (live, textured) = live_design(&mut audit, case, app, w, 2.);
     if let Err(error) = headless::save_frame(&path) {
         audit.errors.push(error);
-    } else if textured && scene == "workspace" {
+    } else if textured
+        && (scene == "workspace"
+            || (scene == "composer"
+                && glass::applies(clarp_core::reading_theme::grammar(&case.theme))))
+    {
         match image::open(&path) {
-            Ok(frame) => audit.backdrop(&frame.into_rgb8(), scale, &case.theme, &tree),
+            Ok(frame) => audit.backdrop(&frame.into_rgb8(), scale, &case.theme, &tree, app),
             Err(error) => audit.errors.push(error.to_string()),
         }
     }
@@ -728,6 +748,7 @@ pub(super) fn dense(case: &Case, scene: &str, app: &App, w: &AppWindow) {
 /// artwork must not qualify as a performance sample for a textured theme.
 #[cfg(target_os = "linux")]
 pub(in crate::e2e) fn budget_backdrop(
+    app: &App,
     w: &AppWindow,
     id: &str,
     path: &str,
@@ -746,7 +767,7 @@ pub(in crate::e2e) fn budget_backdrop(
     let mut tree = Tree::default();
     tree.visit(root);
     let image = image::open(path).map_err(|e| e.to_string())?.into_rgb8();
-    audit.backdrop(&image, w.window().scale_factor(), id, &tree);
+    audit.backdrop(&image, w.window().scale_factor(), id, &tree, app);
     if !audit.errors.is_empty() {
         return Err(audit.errors.join(", "));
     }
