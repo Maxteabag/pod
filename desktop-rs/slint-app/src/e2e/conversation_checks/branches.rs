@@ -196,6 +196,7 @@ pub fn branch_check(out: String) {
     const ALTERNATIVE: &str = "What about an hourly run instead?";
     let (before, controls, after, fleet) = (out.clone(), out.clone(), out.clone(), out.clone());
     let (saved, confirm) = (out.clone(), out);
+    let mut ready_frame = None;
     let stages: Vec<Stage> = vec![
         (
             "chat before branches",
@@ -205,6 +206,19 @@ pub fn branch_check(out: String) {
                     || frame("row:r4").is_none()
                     || elapsed < Duration::from_millis(300)
                 {
+                    ready_frame = None;
+                    return false;
+                }
+                // A loaded model and its accessibility geometry can both
+                // precede the software renderer's first paint. Capture a
+                // frame drawn after these rows were present.
+                let drawn = crate::headless::frames_drawn();
+                let Some(ready) = ready_frame else {
+                    ready_frame = Some(drawn);
+                    crate::headless::full_frame();
+                    return false;
+                };
+                if drawn <= ready {
                     return false;
                 }
                 check(

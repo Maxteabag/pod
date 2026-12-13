@@ -471,6 +471,12 @@ export component Sidebar inherits Surface {
                     visible: !brief.short || brief.hint != "";
                     background: brief.short ? Palette.raised : transparent;
                     ChromeLabel {
+                        // Wrap within the reserved lines even when the
+                        // natural width of the text exceeds a compact list.
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
                         text: brief.hint == "" ? root.brief-line : brief.hint;
                         wrap: word-wrap;
                         color: Palette.muted;
