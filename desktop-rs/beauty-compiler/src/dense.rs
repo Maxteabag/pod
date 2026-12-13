@@ -166,6 +166,18 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                         "preview opacity · fade the solid backing with the content",
                     );
                 }
+                if element(&node) == "MediaPlayer" && binding(&node, "floating") == "true" {
+                    let surface = parents(&node).next().is_some_and(|parent| {
+                        binding(&parent, "background")
+                            == "root.window-opacity < 1 ? transparent : Defaults.media-black"
+                    });
+                    if !surface || binding(&node, "opacity") != "root.window-opacity" {
+                        reject(
+                            problems,
+                            "player opacity · apply the window level to the entire floating surface",
+                        );
+                    }
+                }
                 let background = binding(&node, "background");
                 if background.split(".with-alpha(").skip(1).any(|arg| {
                     arg.split(')')
