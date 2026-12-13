@@ -250,18 +250,20 @@ impl Audit {
                 self.inside("question", q, chat);
                 self.inside("answer", a, chat);
                 self.above(q, a, "question and answer");
-                let log = w.global::<crate::Design>().get_log();
-                if log {
-                    let gutter =
-                        28. * w.global::<crate::Palette>().get_body_size() * case.scale / 15.;
-                    self.require(
-                        (q.0 - a.0 - gutter).abs() <= 2. && (q.0 + q.2 - a.0 - a.2).abs() <= 2.,
-                        format!("log lane {q:?} vs {a:?} with {gutter}px gutter"),
-                    );
-                } else {
+                let dock = self.add("surface", id(&format!("composer-surface:{pane}")));
+                self.require(
+                    (a.0 - dock.0).abs() <= 1.25 && (a.0 + a.2 - dock.0 - dock.2).abs() <= 1.25,
+                    format!("reading column {a:?} and dock {dock:?} disagree"),
+                );
+                if w.global::<crate::Design>().get_bubbles() {
                     self.require(
                         q.0 >= a.0 + a.2 * 0.24 && (q.0 + q.2 - a.0 - a.2).abs() <= 2.,
                         format!("outgoing alignment {q:?} vs {a:?}"),
+                    );
+                } else {
+                    self.require(
+                        (q.0 - a.0).abs() <= 1. && (q.0 + q.2 - a.0 - a.2).abs() <= 1.,
+                        format!("the two full-width rows must share both edges: {q:?} vs {a:?}"),
                     );
                 }
             }
@@ -304,7 +306,52 @@ impl Audit {
         }
     }
 
-    fn paint(&mut self, image: &RgbImage, scale: f32, palette: &Palette<'_>) {
+    // Test the actual backdrop rather than looking for the flat base token.
+    // Only exposed canvas pixels can match. Row content, header and dock are
+    // allowed to occlude the surface, but a flat fill cannot stand in for it.
+    fn backdrop(&mut self, image: &RgbImage, scale: f32, case: &Case, tree: &Tree) {
+        let Some(item) = tree.ids.get("workspace-canvas") else {
+            self.errors.push("missing canvas".into());
+            return;
+        };
+        let (left, top, width, height) = bounds(item);
+        let px = |v: f32| (v * scale).round() as u32;
+        let (x, y, w, h) = (px(left), px(top), px(width), px(height));
+        let paint = clarp_core::reading_theme::paint(&case.theme);
+        let grammar = clarp_core::reading_theme::grammar(&case.theme);
+        let raster = beauty_compiler::surfaces::raster(&grammar, &paint, w, h, scale, false);
+        let mut matches = 0;
+        let mut changed = 0;
+        let mut observed = 0;
+        for j in (0..h.min(image.height().saturating_sub(y))).step_by(3) {
+            for i in (0..w.min(image.width().saturating_sub(x))).step_by(3) {
+                let first = (j as usize * w as usize + i as usize) * 3;
+                let expected = &raster[first..first + 3];
+                let actual = image.get_pixel(x + i, y + j);
+                if expected != &paint.window[1..] {
+                    changed += 1;
+                    if actual.0 == expected {
+                        observed += 1;
+                    }
+                }
+                matches += usize::from(actual.0 == expected);
+            }
+        }
+        self.require(
+            matches >= 100 && observed >= changed.min(30),
+            format!(
+                "backdrop: {matches} exact pixels, {observed}/{changed} distinguishing samples"
+            ),
+        );
+        self.pixels.insert(
+            "backdrop".into(),
+            json!({
+                "xyxy":[x,y,x+w,y+h], "exact":matches, "distinct":observed, "nonFlat":changed,
+            }),
+        );
+    }
+
+    fn paint(&mut self, image: &RgbImage, scale: f32, palette: &Palette<'_>, textured: bool) {
         let accent = palette.get_accent();
         let paper = palette.get_window();
         let ink = palette.get_text();
@@ -387,7 +434,7 @@ impl Audit {
                 self.errors
                     .push(format!("send lacks theme accent ({accent_pixels} pixels)"));
             }
-            if name == "transcript" && paper_pixels < 100 {
+            if name == "transcript" && !textured && paper_pixels < 100 {
                 self.errors.push(format!(
                     "transcript lacks theme window colour ({paper_pixels} pixels)"
                 ));
@@ -425,6 +472,48 @@ pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
     });
     let palette = w.global::<Palette>();
     let theme = clarp_core::reading_theme::theme(&case.theme);
+    for (axis, actual, expected) in [
+        (
+            "panelChrome",
+            design.get_panel_chrome(),
+            grammar.panel_chrome.token(),
+        ),
+        ("texture", design.get_texture(), grammar.texture.token()),
+        (
+            "composerStyle",
+            design.get_composer_style(),
+            grammar.composer_style.token(),
+        ),
+        (
+            "sidebarStyle",
+            design.get_sidebar_style(),
+            grammar.sidebar_style.token(),
+        ),
+        (
+            "displayFace",
+            design.get_display_face(),
+            grammar.display_face.token(),
+        ),
+        (
+            "display family",
+            palette.get_display_family(),
+            grammar.display_face.family(),
+        ),
+    ] {
+        audit.require(
+            actual == expected,
+            format!("live {axis}: expected {expected}, got {actual}"),
+        );
+    }
+    audit.require(
+        (design.get_surface_opacity() - grammar.surface_opacity as f32).abs() <= 0.0001,
+        "surface opacity drift",
+    );
+    let textured = grammar.backdrop_gradient.is_some() || grammar.texture.token() != "none";
+    audit.require(
+        textured != design.get_backdrop_key().is_empty(),
+        "wrong backdrop binding",
+    );
     for (key, value) in live.as_object().unwrap() {
         let expected = if matches!(key.as_str(), "radius" | "measure") {
             &theme[key]
@@ -475,14 +564,20 @@ pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
                 (frame.width(), frame.height()) == (size.width, size.height),
                 "PNG size differs from window",
             );
-            audit.paint(&frame.to_rgb8(), scale, &palette);
+            let pixels = frame.to_rgb8();
+            audit.paint(&pixels, scale, &palette, textured);
+            if textured && matches!(scene, "workspace" | "composer") {
+                audit.backdrop(&pixels, scale, case, &tree);
+            }
         }
         Err(error) => audit.errors.push(error),
     }
     let report = json!({
         "scene":scene, "file":file, "surface":w.get_surface().to_string(), "overlay":w.get_overlay().to_string(),
         "theme":case.theme, "layout":case.layout, "scale":unit, "chatZoom":zoom, "deviceScale":scale, "screen":screen, "physical":[size.width,size.height],
-        "grammar":live, "frame":headless::frames_drawn(), "logicalXYWH":audit.boxes, "pixels":audit.pixels, "errors":audit.errors,
+        "grammar":live, "displayFamily":palette.get_display_family().to_string(),
+        "bodyFamily":palette.get_body_family().to_string(), "codeFamily":palette.get_code_family().to_string(),
+        "frame":headless::frames_drawn(), "logicalXYWH":audit.boxes, "pixels":audit.pixels, "errors":audit.errors,
     });
     if let Err(e) = fs::write(format!("{}/{scene}.json", case.out), report.to_string()) {
         audit.errors.push(e.to_string());
@@ -502,13 +597,40 @@ pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
 /// Record raw geometry separately from the gate so rejected frames survive.
 pub(super) fn dense(case: &Case, scene: &str, app: &App, w: &AppWindow) {
     let mut tree = Tree::default();
-    tree.visit(ItemRc::new_root(WindowInner::from_pub(w.window()).component()));
-    let mut items: BTreeMap<String, Rect> = tree.ids.iter()
+    tree.visit(ItemRc::new_root(
+        WindowInner::from_pub(w.window()).component(),
+    ));
+    let mut items: BTreeMap<String, Rect> = tree
+        .ids
+        .iter()
         .map(|(name, item)| (name.clone(), bounds(item)))
         .collect();
     for name in ["Rachel", "Mike"] {
         if let Some(rect) = explorer_row(name) {
             items.insert(format!("row-{name}"), rect);
+        }
+    }
+    // Embedded popup items live in a different item tree. Translate their
+    // local coordinates once, using the actual popup location from Slint.
+    let inner = WindowInner::from_pub(w.window());
+    for popup in inner.active_popups().iter() {
+        let i_slint_core::window::PopupWindowLocation::ChildWindow(origin) = &popup.location else {
+            continue;
+        };
+        let mut popup_tree = Tree::default();
+        popup_tree.visit(ItemRc::new_root(popup.component.clone()));
+        for (name, item) in &popup_tree.ids {
+            let g = item.geometry();
+            let position = item.map_to_item_tree(g.origin, &popup.component);
+            items.insert(
+                name.clone(),
+                (
+                    position.x + origin.x,
+                    position.y + origin.y,
+                    g.size.width,
+                    g.size.height,
+                ),
+            );
         }
     }
     let look = w.global::<crate::Look>();
@@ -518,6 +640,16 @@ pub(super) fn dense(case: &Case, scene: &str, app: &App, w: &AppWindow) {
         "stroke":w.global::<crate::Design>().get_stroke(), "header":look.get_header_height(),
         "frame":headless::frames_drawn(),
     });
+    let measured: beauty_compiler::geometry::Frame =
+        serde_json::from_value(report.clone()).unwrap();
+    let size = w.window().size();
+    let scale = measured.device_scale;
+    let faults = measured.faults(size.width as f32 / scale, size.height as f32 / scale);
+    check(faults.is_empty(), &format!("{scene} {}", faults.join(", ")));
+    check(
+        app.engine.borrow().reading_theme() == case.theme,
+        "dense theme selection",
+    );
     headless::save_frame(&format!("{}/{scene}.png", case.out)).unwrap();
     fs::write(format!("{}/{scene}.json", case.out), report.to_string()).unwrap();
 }
