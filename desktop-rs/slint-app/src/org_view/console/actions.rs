@@ -151,7 +151,8 @@ fn save(w: &AppWindow) {
     } else {
         Enforcement::Soft
     };
-    let op = Operation::Save(target, value, mode);
+    let etag = DATA.with_borrow(|d| d.budget_etag.clone());
+    let op = Operation::Save(target, value, mode, etag);
     if mode == Enforcement::Hard {
         ask(
             w,

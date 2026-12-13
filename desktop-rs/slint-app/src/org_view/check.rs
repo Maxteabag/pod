@@ -509,7 +509,22 @@ impl Check {
                     .unwrap();
                 c.invoke_choose_target(i as i32);
                 assert!(c.get_amount().is_empty());
-                c.set_amount("0".into());
+                if self.control.join("competing").exists() {
+                    c.set_amount("12".into());
+                    c.invoke_save_cap();
+                } else {
+                    c.set_amount("0".into());
+                }
+            }
+            17 if self.control.join("competing").exists() => {
+                assert!(c.get_notice().contains("Budget not saved"));
+                assert_eq!(c.get_amount(), "0");
+                assert!(c.get_hard());
+                assert!(c.get_question().is_empty());
+                self.shot("budget-conflict");
+                println!("E2E_PASS");
+                slint::quit_event_loop().unwrap();
+                return;
             }
             17 => {
                 click(&w, "budget-hard");
@@ -611,7 +626,7 @@ impl Check {
             30 => {
                 self.mark("deny");
                 if self.control.join("settled").exists() {
-                    // A directory denial wins over a concurrent budgets outage.
+                    // A directory denial wins over a concurrent usage outage.
                     click(&w, "org-budgets");
                 } else {
                     click(&w, "org-members");

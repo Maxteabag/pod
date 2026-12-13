@@ -6,6 +6,7 @@ From desktop-rs on the build machine:
     python3 slint-app/tests/org_console.py target/org-wide 1280x800 settled
     python3 slint-app/tests/org_console.py target/org-legacy 640x520 legacy
     python3 slint-app/tests/org_console.py target/org-retry 640x520 reload-failure
+    python3 slint-app/tests/org_console.py target/org-competing 640x520 competing
     python3 slint-app/tests/org_console.py target/org-device 640x520 stale-offboard
     python3 slint-app/tests/org_console.py target/org-disable 640x520 stale-disable
     python3 slint-app/tests/org_console.py target/org-other 640x520 stale-other
@@ -36,6 +37,7 @@ class Fixture:
         self.scratch = scratch
         self.mode = mode
         self.cap_group = "design" if mode == "legacy" else "upcoming"
+        self.revision = 5
         self.users = {name: person(name, role) for name, role in [
             ("owner", "org_owner"), ("admin", "org_admin"), ("sky", "member"),
             ("guest", "external_guest"), ("lead", "group_admin")]}
@@ -61,7 +63,7 @@ class Fixture:
         return dict(ok=True, user=self.users["sky"], counts=dict(devices=1, tokens=2, hosts=1),
                     pending_stops=0 if self.mode == "settled" else 1)
 
-    def respond(self, verb, path, token, body):
+    def respond(self, verb, path, token, body, if_match):
         assert path.startswith("/team/")
         path = path.removeprefix("/team")
         if self.mode in STALE_RECEIPTS and self.calls["POST", "/v1/invites"]:
@@ -153,8 +155,10 @@ class Fixture:
                       dict(slug="upcoming", name="Future projects")]
             if self.calls["PUT", "/v1/usage/budgets"]:
                 groups.insert(0, dict(slug="alpha", name="New project"))
-            return 200, dict(org_id="team", revision=5, groups=groups)
+            return 200, dict(org_id="team", revision=self.revision, groups=groups)
         if path == "/v1/usage/summary?window=30d" and verb == "GET":
+            if (self.scratch / "deny").exists():
+                return 503, {}
             return 200, dict(rows=[
                 dict(user_id="sky", group_slug="design" if i else None,
                      input_units=20, output_units=8, cached_units=3, service=service,
@@ -162,12 +166,21 @@ class Fixture:
                 for i, service in enumerate(("llm", "live_voice", "tts", "stt"))])
         if path == "/v1/usage/budgets":
             if verb == "GET":
-                if (self.scratch / "deny").exists():
-                    return 503, {}
+                assert self.calls["GET", "/v1/groups"] == self.calls[verb, path]
                 return 200, dict(budgets=list(self.budgets.values()))
             assert verb == "PUT"
+            expected = None if self.mode == "legacy" else f'"team-{self.revision}"'
+            assert if_match == expected, (if_match, expected)
+            if self.mode == "competing" and body.get("group_slug"):
+                assert body == dict(group_slug="upcoming", monthly_usd=12, enforcement="soft")
+                # Another admin has set a hard block since the editor opened.
+                self.budgets["upcoming"] = dict(user_id=None, group_slug="upcoming", spent_usd=0,
+                                                monthly_usd=0, enforcement="hard", exceeded=True)
+                self.revision += 1
+                return 412, {"error": "stale_revision"}
             assert body in [dict(group_slug=self.cap_group, monthly_usd=0, enforcement="hard"),
                             dict(user_id="sky", monthly_usd=3.5, enforcement="soft")]
+            self.revision += 1
             target = body.get("user_id") or body["group_slug"]
             spent = 0 if target == "upcoming" else 2
             row = dict(user_id=None, group_slug=None, spent_usd=spent, exceeded=body["monthly_usd"] <= spent)
@@ -190,6 +203,13 @@ class Fixture:
             assert fresh["status"] == ("pending" if self.mode == "stale-other" else "revoked")
             print("ok  stale invitation list, one confirmed action and failed directory reload")
             return
+        if self.mode == "competing":
+            assert self.calls["PUT", "/v1/usage/budgets"] == 2
+            assert self.calls["GET", "/v1/groups"] == 3
+            assert self.budgets["upcoming"]["enforcement"] == "hard"
+            assert self.budgets["upcoming"]["monthly_usd"] == 0
+            print("ok  concurrent hard zero retained without a replayed write")
+            return
         assert self.calls["POST", "/v1/me/host"] == 1
         assert self.calls["DELETE", "/v1/invites/fresh"] == 1
         assert self.calls["PUT", "/v1/usage/budgets"] == 2
@@ -203,7 +223,8 @@ class Fixture:
         assert len(self.writes) == 8 and all(w[2] == "owner" for w in self.writes)
         assert not self.users["sky"]["active"] and self.users["sky"]["role"] == "group_admin"
         assert self.budgets["sky"]["monthly_usd"] == 3.5
-        assert self.calls["GET", "/v1/groups"] == (3 if self.mode in ("settled", "reload-failure") else 2)
+        expected_reads = {"legacy": 2, "settled": 5, "reload-failure": 5}.get(self.mode, 4)
+        assert self.calls["GET", "/v1/groups"] == expected_reads
         assert self.budgets[self.cap_group]["monthly_usd"] == 0
         assert (self.scratch / "released").is_file()
         print("ok  authenticated mutations, no duplicate invite or unintended writes")
@@ -215,7 +236,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             body = json.loads(data) if data else None
-            code, result = fixture.respond(self.command, self.path, self.headers.get("Authorization"), body)
+            code, result = fixture.respond(self.command, self.path, self.headers.get("Authorization"),
+                                           body, self.headers.get("If-Match"))
         except Exception as exc:
             fixture.errors.append((self.command, self.path, repr(exc)))
             code, result = 500, {}
@@ -223,6 +245,8 @@ class Handler(BaseHTTPRequestHandler):
         delayed = bool(result and result.get("invites") and result["invites"][0]["id"] == "stale")
         try:
             self.send_response(code)
+            if code == 200 and self.path == "/team/v1/groups":
+                self.send_header("ETag", f'"team-{result["revision"]}"')
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
@@ -238,7 +262,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def run(scratch, out, size, mode):
-    assert mode in ("pending", "settled", "legacy", "reload-failure") or mode in STALE_RECEIPTS
+    assert mode in ("pending", "settled", "legacy", "reload-failure", "competing") or mode in STALE_RECEIPTS
     (scratch / mode).touch()
     if mode in STALE_RECEIPTS:
         (scratch / "device-email").write_text(STALE_RECEIPTS[mode])
