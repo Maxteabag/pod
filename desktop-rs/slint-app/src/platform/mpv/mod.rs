@@ -407,7 +407,12 @@ impl Player {
         argv.push(std::ptr::null());
         // SAFETY: a live handle and a NULL-terminated argument list
         // copied by mpv before the asynchronous call returns.
-        unsafe { (lib.command_async)(self.mpv.0, ticket, argv.as_mut_ptr()) >= 0 }
+        let queued = unsafe { (lib.command_async)(self.mpv.0, ticket, argv.as_mut_ptr()) >= 0 };
+        #[cfg(feature = "e2e")]
+        if queued && let [command, target, mode] = args && *command == c"seek" {
+            crate::e2e::scrub_timing::seek(ticket, target, mode);
+        }
+        queued
     }
 
     fn set_flag(&self, name: &str, value: bool) {

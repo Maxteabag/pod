@@ -63,6 +63,50 @@ mkdir -p "$scratch/home" && mkdir -m 700 "$scratch/run"
 # A separate audio clip gives us time to observe playback and pause it.
 if [ "$name" = card-playback ]; then export CLARP_TEST_CARD_PLAYBACK=1 CLARP_TEST_SILENT_CLIP_MS=10000 CLARP_HEADLESS_SIZE=1280x1100; fi
 if [ "$name" = playback-fallback ]; then export CLARP_NO_LIBMPV=1 CLARP_TEST_SILENT_CLIP_MS=10000; fi
+if [ "$name" = scrub-timings ]; then
+    host="" # The cleanup trap is already active if fixture generation fails.
+    # Burn a nine-bit picture number into testsrc2. Each bit has a white
+    # edge in exactly one of two rows, readable even after letterboxing.
+    export CLARP_LANGUAGE=en CLARP_HEADLESS_SIZE=1280x800 CLARP_BUDGET_CLOCK=display
+    export CLARP_TEST_VIDEO="$scratch/clip.mp4"
+    stamp="drawbox=x=0:y=96:w=320:h=48:c=black:t=fill"
+    for bit in {0..8}; do
+        x=$((48 + 28 * bit))
+        mask=$((1 << bit))
+        stamp+=",drawbox=x=$x:y=96:w=14:h=24:c=white:t=fill:enable='bitand(n,$mask)'"
+        stamp+=",drawbox=x=$x:y=120:w=14:h=24:c=white:t=fill:enable='eq(bitand(n,$mask),0)'"
+    done
+    ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=320x240:rate=25 -f lavfi -i sine=frequency=440:sample_rate=48000 \
+        -t 12 -vf "$stamp" -c:v libx264 -threads:v 1 -pix_fmt yuv420p -g 50 -sc_threshold 0 -b:v 210k -maxrate 240k -bufsize 240k \
+        -c:a aac -b:a 48k -movflags +faststart "$CLARP_TEST_VIDEO" || exit 1
+    # Decode the muxed file independently. Certify the pixel-to-PTS map
+    # and actual keyframes before the app starts or any samples are timed.
+    /usr/bin/python3 - "$CLARP_TEST_VIDEO" <<'PY' || exit 1
+import hashlib, json, pathlib, subprocess, sys
+clip = pathlib.Path(sys.argv[1])
+frames = json.loads(subprocess.check_output([
+    "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_entries",
+    "frame=best_effort_timestamp_time,key_frame", "-of", "json", clip]))["frames"]
+pixels = subprocess.check_output([
+    "ffmpeg", "-v", "error", "-i", clip, "-vf", "crop=320:48:0:96",
+    "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+size = clip.stat().st_size
+if size > 512 * 1024 or len(frames) != 300 or len(pixels) != 300 * 320 * 48:
+    sys.exit("FAIL scrub fixture must be a single slab with 300 decoded frames")
+for n, frame in enumerate(frames):
+    if float(frame["best_effort_timestamp_time"]) != n / 25 or frame["key_frame"] != int(n % 50 == 0):
+        sys.exit(f"FAIL scrub fixture PTS or keyframe at frame {n}")
+    for bit in range(9):
+        x = 48 + bit * 28
+        for row, high in [(12, bool(n & (1 << bit))), (36, not (n & (1 << bit)))]:
+            at = (n * 48 + row) * 320 + x
+            if pixels[at - 6] > 64 or abs(pixels[at + 6] - 255 * high) > 64:
+                sys.exit(f"FAIL scrub fixture barcode at frame {n} bit {bit} row {row}")
+print("perf scrub_fixture", json.dumps({"frames": len(frames), "fps": 25, "gop": 50,
+      "bytes": size, "sha256": hashlib.sha256(clip.read_bytes()).hexdigest()}))
+PY
+    cp "$CLARP_TEST_VIDEO" "$out/scrub-fixture.mp4" || exit 1
+fi
 if [[ "$name" == playback || "$name" == playback-audio || "$name" == playback-fallback || "$name" == playback-timings || "$name" == playback-floating || "$name" == card-playback ]]; then
     ffmpeg -loglevel error -y -f lavfi -i sine=frequency=660:sample_rate=48000 -t 6 "$scratch/audio.mp3" || exit 1
     export CLARP_TEST_AUDIO="$scratch/audio.mp3"

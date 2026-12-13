@@ -70,6 +70,8 @@ fn preview(seconds: f64, start: bool) {
                 previewed_at: None,
             }
         });
+        #[cfg(feature = "e2e")]
+        crate::e2e::scrub_timing::input(seconds, start);
         if let Some(player) = video
             && drag.due(Instant::now())
         {
@@ -82,6 +84,8 @@ fn finish(seconds: f64, cancel: bool) {
     let Some(drag) = NOW.with(|slot| slot.borrow_mut().as_mut()?.drag.take()) else {
         return;
     };
+    #[cfg(feature = "e2e")]
+    crate::e2e::scrub_timing::finish(seconds, cancel);
     if cancel || !seconds.is_finite() {
         // Neither an audio drag nor a drag on an unloaded item moved the decoder.
         if drag.previewed_at.is_some() {
