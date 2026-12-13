@@ -562,7 +562,7 @@ pub fn start_check(name: &str, out: String) {
         app.engine.borrow_mut().settings_mut().set(crate::vim_view::SETTING, false);
         // Exercise actual message hit targets and sibling controls at the
         // same interface and text scales as the theme matrix.
-        if matches!(name, "conversation-branches" | "branch-siblings" | "branch-loading" | "fleet-brief")
+        if matches!(name, "conversation-branches" | "branch-siblings" | "branch-loading" | "branch-reply" | "fleet-brief")
             && let Ok(theme) = std::env::var("CLARP_CHECK_THEME")
             && let Some(window) = crate::window()
         {
@@ -679,6 +679,7 @@ pub fn start_check(name: &str, out: String) {
         "conversation-view" => conversation_checks::conversation_view_check(out),
         "conversation-branches" => conversation_checks::branch_check(out),
         "branch-loading" => conversation_checks::branch_loading_check(out),
+        "branch-reply" => conversation_checks::branch_reply_check(out),
         "branch-siblings" => conversation_checks::sibling_check(out),
         "fleet-brief" => conversation_checks::fleet_check(out),
         "audience-flip" => conversation_checks::audience_flip_check(out),
