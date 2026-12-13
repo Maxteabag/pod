@@ -155,3 +155,26 @@ fn defective_layouts_fail_even_if_documented_in_comments() {
         );
     }
 }
+
+#[test]
+fn the_hidden_hints_meter_can_follow_the_header_title() {
+    let ui = r#"component PaneHeader inherits Rectangle {
+        if Look.keyboard-focus && !Look.keyboard-hints && root.pane.meter != "": Text {
+            accessible-id: "composer-meter:" + root.pane.id;
+            x: header-name.x + header-name.width + Space.normal;
+            y: header-name.y;
+            height: header-name.height;
+            width: Math.max(0px, header-artifacts.x - self.x - Space.normal);
+            vertical-alignment: center;
+        }
+    }"#;
+    inspect(ui).unwrap();
+    for wrong in [
+        ui.replace("header-name.y", "0px"),
+        ui.replace("header-name.height", "Grid.u8"),
+        ui.replace("- Space.normal", "+ Space.normal"),
+        ui.replace("!Look.keyboard-hints", "Look.keyboard-hints"),
+    ] {
+        assert!(inspect(&wrong).is_err_and(|e| e.contains("meter baseline")));
+    }
+}
