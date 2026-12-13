@@ -557,7 +557,7 @@ pub(crate) async fn skills(
 pub(crate) fn update() -> ToolAnswer {
     ToolAnswer::said(
         crate::tools::NOT_HERE,
-        "pod-admin update: Pod Host does not self-update from inside the running process. \
+        "pod-admin update: use an owner token or Settings → Software Update. \
          Install a new release with `curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash` \
          or `server-rs/tools/install-host`.",
     )

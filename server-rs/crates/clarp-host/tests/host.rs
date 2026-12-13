@@ -257,6 +257,8 @@ mod roster_fields;
 mod router_phrases;
 #[path = "host/send_while_busy.rs"]
 mod send_while_busy;
+#[path = "host/server_update.rs"]
+mod server_update;
 #[path = "host/session_history.rs"]
 mod session_history;
 #[path = "host/source_trace.rs"]
@@ -25209,8 +25211,7 @@ fn a_screen_of_something_this_host_has_not_is_answered_and_a_change_to_it_refuse
         assert_eq!(usage["providers"][tool]["source"]["kind"], "unavailable");
     }
 
-    // The Host's own software: who it is, that nobody looked for a newer one, and that it
-    // is not updated from an app. And it keeps no skills installed.
+    // A development Host has no release to compare.
     let (software, who) = (read("/server-update?force=1"), read("/server-info"));
     for key in [
         "server_id",
@@ -25233,7 +25234,7 @@ fn a_screen_of_something_this_host_has_not_is_answered_and_a_change_to_it_refuse
         software["update_command"]
             .as_str()
             .unwrap()
-            .contains("install-host")
+            .contains("install-from-release")
     );
     assert!(software["version"].is_string() && software["image_version"].is_string());
     assert_eq!(read("/managed-skills"), json!({ "skills": [] }));
@@ -25282,18 +25283,8 @@ fn a_screen_of_something_this_host_has_not_is_answered_and_a_change_to_it_refuse
         );
     }
 
-    // An app can read the update screen. Updating the Host is an installer action.
-    let (update_status, update_body) = host.ask("POST", "/server-update", Some(&json!({})));
-    assert_eq!(update_status, 409, "{update_body}");
-    assert_eq!(update_body["ok"], json!(false));
-    assert_eq!(update_body["can_update_in_app"], json!(false));
-    assert_eq!(update_body["update_method"], json!("installer"));
-    assert!(
-        update_body["error"]
-            .as_str()
-            .unwrap()
-            .contains("In-app Host updates are not supported")
-    );
+    // Tokenless local access cannot authorize a Host update.
+    assert_eq!(host.ask("POST", "/server-update", Some(&json!({}))).0, 403);
 
     // Dreaming was removed: `/agent-dreaming` is no route, `/server-info` does not advertise it,
     // snapshots omit `dreaming_enabled`, and older clients sending `dreaming_enabled` are ignored.
