@@ -53,6 +53,14 @@ fn collect(item: ItemRc, boxes: &mut BTreeMap<String, Box2>) {
         None
     };
     if let Some(name) = name {
+        if let Some(value) = name.strip_prefix("count-")
+            && value != "0"
+        {
+            assert_eq!(
+                item.accessible_string_property(Property::Value).as_deref(),
+                Some(value)
+            );
+        }
         let g = item.geometry();
         let p = item.map_to_window(g.origin);
         let rect = Box2(p.x, p.y, g.size.width, g.size.height);
@@ -86,8 +94,24 @@ fn press(sw: &MinimalSoftwareWindow, rect: Box2) {
     slint::platform::update_timers_and_animations();
 }
 
-fn check_frame(window: &LabWindow, sw: &Rc<MinimalSoftwareWindow>, order: &[&str], height: u32) {
+fn capture(image: &RgbaImage, name: &str) {
+    if let Some(folder) = std::env::var_os("CLARP_LAB_RAIL_EVIDENCE") {
+        let dir = PathBuf::from(folder);
+        std::fs::create_dir_all(&dir).unwrap();
+        image.save(dir.join(format!("{name}.png"))).unwrap();
+    }
+}
+
+fn check_frame(
+    window: &LabWindow,
+    sw: &Rc<MinimalSoftwareWindow>,
+    order: &[&str],
+    height: u32,
+    id: &str,
+) {
     let image = render_image(sw, 140, height, 2.);
+    let scale = window.global::<Look>().get_unit();
+    capture(&image, &format!("buttons-{id}-{height}-{scale}"));
     let boxes = bounds(window);
     let buttons: Vec<_> = order.iter().map(|&name| (name, boxes[name])).collect();
     if order.len() == 10 {
@@ -111,7 +135,7 @@ fn check_frame(window: &LabWindow, sw: &Rc<MinimalSoftwareWindow>, order: &[&str
         if let Some(bottom) = previous {
             assert!(
                 (bottom..y0).any(|y| (122..158).all(|x| *image.get_pixel(x, y) == paper)),
-                "no clear line before {name}"
+                "{id} {height}px at {scale}: no clear line in {bottom}..{y0} before {name}"
             );
         }
         let ink = (y0..y1)
@@ -159,7 +183,7 @@ fn buttons_are_separate_and_reachable_even_when_all_modules_are_loaded() {
     window.set_rail_primary(items(&fixture));
     window.set_rail_footer(items(&["voice", "settings"]));
     apply_theme(&window, "studio-dark");
-    check_frame(&window, &sw, &base, 440);
+    check_frame(&window, &sw, &base, 440, "short");
     window.set_rail_primary(items(PRIMARY));
     window.set_rail_footer(items(FOOTER));
     let full = [&["new-chat"][..], PRIMARY, FOOTER, &["host"]].concat();
@@ -169,7 +193,7 @@ fn buttons_are_separate_and_reachable_even_when_all_modules_are_loaded() {
         window.global::<ChatLook>().set_reduced_motion(true);
         for (height, unit) in [(440, 1.), (440, 1.8), (540, 1.25), (850, 1.)] {
             window.global::<Look>().set_unit(unit);
-            check_frame(&window, &sw, &full, height);
+            check_frame(&window, &sw, &full, height, id);
         }
     }
     let _ = render_image(&sw, 140, 440, 2.);
@@ -180,7 +204,7 @@ fn buttons_are_separate_and_reachable_even_when_all_modules_are_loaded() {
     assert_eq!(clicks.take(), full);
     // A window too short for the minimum target size must allow scrolling
     // to both ends. A later resize releases the scroll offset.
-    let _ = render_image(&sw, 140, 270, 2.);
+    capture(&render_image(&sw, 140, 270, 2.), "short-top");
     let original = bounds(&window);
     assert!(original["host"].bottom() > 254.);
     let position = slint::LogicalPosition::new(70., 150.);
@@ -190,7 +214,7 @@ fn buttons_are_separate_and_reachable_even_when_all_modules_are_loaded() {
         delta_x: 0.,
         delta_y: -500.,
     });
-    let _ = render_image(&sw, 140, 270, 2.);
+    capture(&render_image(&sw, 140, 270, 2.), "short-bottom");
     let scrolled = bounds(&window);
     assert!(scrolled["host"].bottom() <= 254.);
     assert_eq!(original["new-chat"].1, scrolled["new-chat"].1);
@@ -198,7 +222,7 @@ fn buttons_are_separate_and_reachable_even_when_all_modules_are_loaded() {
     assert_eq!(clicks.take(), ["host"]);
     sw.dispatch_event(WindowEvent::PointerExited);
     let _ = render_image(&sw, 140, 730, 2.);
-    check_frame(&window, &sw, &full, 730);
+    check_frame(&window, &sw, &full, 730, "restored");
 }
 
 #[test]
@@ -212,6 +236,7 @@ fn wide_counts_leave_all_four_tiles_visible() {
         icon_key: "artifacts".into(),
         accessible_id: format!("rail-count-{badge}").into(),
         badge,
+        tip: "Artifacts".into(),
         ..Default::default()
     });
     window.set_rail_primary(ModelRc::new(VecModel::from(icons.to_vec())));
@@ -222,11 +247,7 @@ fn wide_counts_leave_all_four_tiles_visible() {
         for scale in [1., 1.8] {
             window.global::<Look>().set_unit(scale);
             let image = render_image(&sw, 140, 440, 2.);
-            if let Some(folder) = std::env::var_os("CLARP_LAB_RAIL_EVIDENCE") {
-                let p = PathBuf::from(folder);
-                std::fs::create_dir_all(&p).unwrap();
-                image.save(p.join(format!("{id}-{scale}.png"))).unwrap();
-            }
+            capture(&image, &format!("{id}-{scale}"));
             let boxes = bounds(&window);
             let top = |n| {
                 let r = boxes[&format!("count-{n}")];
@@ -251,4 +272,13 @@ fn wide_counts_leave_all_four_tiles_visible() {
             }
         }
     }
+    let largest = bounds(&window)["count-100000"];
+    sw.dispatch_event(WindowEvent::PointerMoved {
+        position: slint::LogicalPosition::new(70., largest.1 + largest.3 / 2.),
+    });
+    let _ = render_image(&sw, 140, 440, 2.);
+    assert_eq!(
+        window.global::<TooltipState>().get_text().as_str(),
+        "Artifacts · 100000"
+    );
 }
