@@ -138,11 +138,11 @@ fi
 if [ "${1:-}" != status ]; then
     if [[ -z "${CLARP_BUILD_LEASE:-}" || "${CLARP_BUILD_LEASE_CHECKOUT:-}" != "$name" ]]; then
         exec 9>"/var/tmp/clarp-build-$name.lock"
-        flock 9
+        python3 -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX)'
     fi
     # A step outliving its driver still owns its copy until it finishes.
     exec 8>"/var/tmp/clarp-build-$name.step.lock"
-    flock 8
+    python3 -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX)'
 fi
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=15)
 # The VM wants a key and a password, so a batch login there only works through the master `buildbox-cargo status`
@@ -158,6 +158,22 @@ cmd="${1:-check}"; shift || true
 if [ "$cmd" = status ]; then
     exec ssh "${ssh_opts[@]}" "$HOST" 'echo "load: $(cut -d" " -f1-3 /proc/loadavg)"; python3 - status && df -h --output=avail /var/tmp/clarp-build | tail -1 | xargs printf "build disk: %s free\n"' < "$here/tools/build-queue.py"
 fi
+# Cleanup can run before the shim has been built. Use the same native locks as
+# build-queue.py, keeping the descriptor open until the command finishes.
+remote_lock=$(cat <<'LOCK'
+python3 -c '
+import fcntl, os, sys
+mode, path, *command = sys.argv[1:]
+fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | (fcntl.LOCK_NB if mode == "try" else 0))
+except BlockingIOError:
+    sys.exit(1)
+os.set_inheritable(fd, True)
+os.execvp(command[0], command)
+'
+LOCK
+)
 if [ "$cmd" = drop ]; then
     # A landed branch's copy is only disk there. This checkout's locks are held (above), and so is its
     # copy's lock there, which a job of this checkout started elsewhere holds while it runs and another
@@ -170,8 +186,8 @@ if [ "$cmd" = drop ]; then
         exit 2
     fi
     copy_lock="$root/.copy-locks/$name.lock"
-    stages="for d in $root/.stage/$name@$machine.????????; do [ ! -d \"\$d\" ] || flock -n \"\$d/.lock\" rm -rf -- \"\$d\" || true; done"
-    exec ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $root/.copy-locks && { flock -n $copy_lock true || echo 'waiting for the job of this checkout running there' >&2; } && flock $copy_lock rm -rf -- $remote && { $stages; } && echo 'dropped $remote' && { [ ! -e $legacy ] || { flock /var/tmp/clarp-build/eviction-lock rm -rf -- $legacy && echo 'dropped $legacy'; }; } && df -h --output=avail /var/tmp/clarp-build | tail -1 | xargs printf 'build disk: %s free\\n'"
+    stages="for d in $root/.stage/$name@$machine.????????; do [ ! -d \"\$d\" ] || $remote_lock try \"\$d/.lock\" rm -rf -- \"\$d\" || true; done"
+    exec ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $root/.copy-locks && { $remote_lock try $copy_lock true || echo 'waiting for the job of this checkout running there' >&2; } && $remote_lock wait $copy_lock rm -rf -- $remote && { $stages; } && echo 'dropped $remote' && { [ ! -e $legacy ] || { $remote_lock wait /var/tmp/clarp-build/eviction-lock rm -rf -- $legacy && echo 'dropped $legacy'; }; } && df -h --output=avail /var/tmp/clarp-build | tail -1 | xargs printf 'build disk: %s free\\n'"
 fi
 
 if ! [[ "$floor" =~ ^(0|[1-9][0-9]*)$ ]] || ! [ "$floor" -ge 0 ] 2>/dev/null; then
@@ -233,7 +249,7 @@ if [ "$cmd" = fmt ]; then
     ssh "${ssh_opts[@]}" "$HOST" "mkdir $(printf '%q' "$copy") $(printf '%q' "$stage/contract")"
     work=$(mktemp -d /var/tmp/clarp-fmt-XXXXXXXX)
     # A fmt job that outlives this client keeps its stage; a later invocation removes it once it has ended.
-    trap 'rm -rf -- "$work"; ssh "${ssh_opts[@]}" "$HOST" "flock -n $(printf "%q" "$stage/.lock") rm -rf -- $(printf "%q" "$stage")" || true' EXIT
+    trap 'rm -rf -- "$work"; ssh "${ssh_opts[@]}" "$HOST" "$remote_lock try $(printf "%q" "$stage/.lock") rm -rf -- $(printf "%q" "$stage")" || true' EXIT
     rsync -rlp --prune-empty-dirs --exclude target/ --include '*/' --include '*.rs' --include Cargo.toml \
         --include rustfmt.toml --include .rustfmt.toml --exclude '*' \
         -e "ssh ${ssh_opts[*]}" "$here/crates/" "$HOST:$copy/crates/"
