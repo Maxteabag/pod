@@ -808,3 +808,32 @@ a blower in wind and an indicator in rain over a changing engine.
 Always count every control start, including additional starts on a control
 that had already triggered. Check for missed and later positive onsets,
 unfinished turns and splits even when the total number of triggers falls.
+
+### When the microphone opens in the middle of a voice
+
+A stationary motor can fool a detector in its first few frames. Waiting
+for the background to settle also delays someone who started speaking
+before the microphone was ready. Keep both cases in the comparison.
+
+```sh
+env/bin/python cold_voice.py cold-human sources/discovery.json \
+    sources/validation.json sources/independent.json
+env/bin/python score.py cold-human ./baseline before
+env/bin/python score.py cold-human ./acoustic after
+env/bin/python parity.py cold-human after ./native-replay
+env/bin/python compare.py cold-human before after > cold-human/changes.json
+```
+
+Seed 1124753 creates 2,016 pairs from 144 source files. Each recording
+contributes two 640 ms excerpts. One starts at the estimated leading edge.
+The other begins at the strongest sustained 80 ms interval near the start,
+after skipping the first 100 ms. Strength is the power in the quietest
+10 ms bin of the interval. Each excerpt has 800 ms of trailing background.
+The clean condition uses silence. Both simulated fans run from the first
+sample, over a 40–250 Hz road bed at 20, 10 and 0 dB speech-to-noise ratios.
+
+Read `cut`, `sourceSha` and `sourceSample` in the manifest to distinguish
+the two excerpts. Report controls that trigger, misses and the delay of
+each paired onset separately for each cut and background. The acoustic
+start at the artificial cut is the target. A clipped vowel and its trailing
+silence cannot measure the endpoint of the original utterance.
