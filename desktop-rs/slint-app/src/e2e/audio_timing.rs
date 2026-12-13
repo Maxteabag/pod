@@ -104,7 +104,12 @@ fn trial(stages: &mut Vec<Stage>, case: &'static str, index: usize, out: &str) {
             ACTIVE.with_borrow_mut(|slot| {
                 *slot = Some(Trial { opened: Instant::now(), delivery: None, painted: None })
             });
-            playback::open(app, clip());
+            let mut request = clip();
+            if case == "replacement" {
+                // Same key and MP3, distinct resource in the same client.
+                request.path.push_str("?revision=2");
+            }
+            playback::open(app, request);
             window.global::<PublicationsBridge>().set_playing(true);
             check(empty(window), "no waveform before the new player loads");
             true
@@ -147,6 +152,16 @@ fn trial(stages: &mut Vec<Stage>, case: &'static str, index: usize, out: &str) {
                     "all bar heights match the first decode",
                 );
             });
+            // Keep an exact cross-build reference, outside both timed intervals.
+            let reference = format!("{dir}/first.rgba");
+            if case == "first" {
+                check(std::fs::write(&reference, mask.as_bytes()).is_ok(), "saved decoded RGBA");
+            } else {
+                check(
+                    std::fs::read(reference).is_ok_and(|pixels| pixels.as_slice() == mask.as_bytes()),
+                    "all RGBA bytes match the first decode",
+                );
+            }
             let total = gets();
             println!(
                 "perf audio_timing {}",
@@ -173,7 +188,14 @@ fn trial(stages: &mut Vec<Stage>, case: &'static str, index: usize, out: &str) {
                     && (b.get_duration() - 6.).abs() < 0.1,
                 "current paused clip",
             );
-            check(total == if case == "retired" { 2 } else { 1 }, "one MP3 GET per client lifetime");
+            let expected = match case {
+                "retired" => 2,
+                "replacement" | "original" => 3,
+                _ => 1,
+            };
+            check(total == expected, "one MP3 GET per resource and client lifetime");
+            check(d.reused == matches!(case, "warm" | "rewarmed"), "only repeat opens reuse");
+            check(d.cache_pixel_bytes == mask.as_bytes().len(), "one mask in the playback pool");
             if index <= 1 {
                 shot(&dir, case);
             }
@@ -302,6 +324,18 @@ pub(super) fn run(out: String) {
         ));
     }
     stages.push((
+        "trim after close",
+        Box::new(|_, window, _| {
+            playback::close();
+            window.global::<PublicationsBridge>().set_playing(false);
+            crate::artifacts_view::trim_caches();
+            check(empty(window) && gets() == 1, "trim kept the player closed");
+            true
+        }),
+    ));
+    trial(&mut stages, "trimmed", 0, &out);
+    trial(&mut stages, "rewarmed", 0, &out);
+    stages.push((
         "detach and retire",
         Box::new(|_, window, _| {
             check(
@@ -315,6 +349,8 @@ pub(super) fn run(out: String) {
         }),
     ));
     trial(&mut stages, "retired", 0, &out);
+    trial(&mut stages, "replacement", 0, &out);
+    trial(&mut stages, "original", 0, &out);
     stages.push((
         "replace with unavailable item",
         Box::new(|app, window, _| {
@@ -332,7 +368,7 @@ pub(super) fn run(out: String) {
                 return false;
             }
             check(
-                empty(window) && !bridge(window).get_message().is_empty() && gets() == 2,
+                empty(window) && !bridge(window).get_message().is_empty() && gets() == 3,
                 "unavailable replacement stayed empty without a fetch",
             );
             playback::endpoint_changed();

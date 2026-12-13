@@ -42,8 +42,8 @@ pub(super) fn on_state(playing: &mut Playing) {
         return;
     }
     let media = client::resident_clip(&playing.path, MAX_BYTES);
-    if let Some(chunks) = media {
-        start(playing, chunks);
+    if let Some(clip) = media {
+        start(playing, clip);
     }
 }
 
@@ -85,12 +85,18 @@ pub(crate) fn from_download(artifact: &str, id: u64, bytes: &[u8]) {
             && !playing.waveform.started
             && playing.length <= MAX_SECONDS
         {
-            start(playing, vec![Arc::new(bytes.to_vec())]);
+            start(playing, client::Clip { chunks: vec![Arc::new(bytes.to_vec())], source: None });
         }
     });
 }
 
-fn start(playing: &mut Playing, chunks: Vec<Arc<Vec<u8>>>) {
+fn publish(bridge: &PlaybackBridge<'_>, image: slint::Image) {
+    bridge.set_waveform(image);
+    bridge.set_has_waveform(true);
+    super::floating::waveform(bridge);
+}
+
+fn start(playing: &mut Playing, client::Clip { chunks, source }: client::Clip) {
     playing.waveform.started = true;
     if chunks.is_empty() {
         return;
@@ -105,6 +111,26 @@ fn start(playing: &mut Playing, chunks: Vec<Arc<Vec<u8>>>) {
     };
     #[cfg(feature = "e2e")]
     let began = std::time::Instant::now();
+    // take_state holds NOW for this generation. Deliver a hit synchronously
+    // while the fresh snapshot is still in hand, without queuing a callback.
+    let ticket = if let Some(source) = source
+        && playing.waveform.download.is_none()
+        && let Some(window) = crate::window()
+    {
+        match client::probe(playing, source, &chunks) {
+            client::Probe::Hit(image) => {
+                publish(&window.global::<PlaybackBridge>(), image);
+                #[cfg(feature = "e2e")]
+                crate::e2e::audio_timing::published(
+                    generation, began, chunks.iter().map(|b| b.len()).sum(), true, client::mask_bytes(),
+                );
+                return;
+            }
+            client::Probe::Decode(ticket) => ticket,
+        }
+    } else {
+        std::sync::Weak::new()
+    };
     platform::runtime::handle().spawn_blocking(move || {
         if cancelled.load(Ordering::Acquire) {
             return;
@@ -126,11 +152,11 @@ fn start(playing: &mut Playing, chunks: Vec<Arc<Vec<u8>>>) {
                 return;
             };
             let bridge = window.global::<PlaybackBridge>();
-            bridge.set_waveform(slint::Image::from_rgba8(mask));
-            bridge.set_has_waveform(true);
-            super::floating::waveform(&bridge);
+            let image = slint::Image::from_rgba8(mask);
+            client::remember(ticket, &image, MAX_BYTES);
+            publish(&bridge, image);
             #[cfg(feature = "e2e")]
-            crate::e2e::audio_timing::published(generation, began, size, false, 0);
+            crate::e2e::audio_timing::published(generation, began, size, false, client::mask_bytes());
             #[cfg(feature = "e2e")]
             eprintln!(
                 "playback waveform bytes={size} decode_to_bridge_ms={:.3}",
