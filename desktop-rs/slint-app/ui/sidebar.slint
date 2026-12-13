@@ -426,7 +426,10 @@ export component Sidebar inherits Surface {
             if !root.showing-archive && !root.showing-pairs: VerticalLayout {
                 spacing: Space.pin;
                 ChromeLabel {
-                    text: root.brief-line;
+                    text: decisions.hover-words != "" ? decisions.hover-words
+                        : watch.hover-words != "" ? watch.hover-words
+                        : copy-brief.hover-words != "" ? copy-brief.hover-words
+                        : popup-mode.hover-words != "" ? popup-mode.hover-words : root.brief-line;
                     height: Math.max(Grid.u9, ChromeText.note * Design.ui-leading);
                     min-width: 0px;
                     color: Palette.muted;
@@ -441,13 +444,13 @@ export component Sidebar inherits Surface {
                     height: Design.target;
                     spacing: Space.pin;
                     // i18n: opens pending requests for decisions
-                    ScopePill { icon: @image-url("icons/rail-updates.svg"); label: @tr("Decisions"); count: root.brief-decisions; accessible-id: "front-desk-decisions"; clicked => { root.brief-decisions-open(); } }
+                    decisions := ScopePill { show-icon-count: true; icon: @image-url("icons/decision.svg"); label: @tr("Decisions"); count: root.brief-decisions; accessible-id: "front-desk-decisions"; clicked => { root.brief-decisions-open(); } }
                     // i18n: shows workers that stalled or have quota warnings
-                    ScopePill { icon: @image-url("icons/clock.svg"); label: @tr("Watch"); count: root.brief-watch; on: root.scope == "watch"; accessible-id: "front-desk-watch"; clicked => { root.choose-scope(root.scope == "watch" ? "all" : "watch"); } }
+                    watch := ScopePill { show-icon-count: true; icon: @image-url("icons/watch.svg"); label: @tr("Watch"); count: root.brief-watch; on: root.scope == "watch"; accessible-id: "front-desk-watch"; clicked => { root.choose-scope(root.scope == "watch" ? "all" : "watch"); } }
                     // i18n: copy a front desk summary to the clipboard
-                    ScopePill { icon: @image-url("icons/copy.svg"); label: root.brief-copied ? @tr("Copied") : @tr("Copy brief"); accessible-id: "front-desk-copy"; clicked => { root.brief-copy(); } }
+                    copy-brief := ScopePill { icon: @image-url("icons/copy.svg"); label: root.brief-copied ? @tr("Copied") : @tr("Copy brief"); accessible-id: "front-desk-copy"; clicked => { root.brief-copy(); } }
                 }
-                ScopePill {
+                popup-mode := ScopePill {
                     icon: root.brief-quiet ? @image-url("icons/rail-muted.svg") : @image-url("icons/rail-sound.svg");
                     // i18n: local preference for desktop notifications
                     label: root.brief-quiet ? @tr("Popups · Decisions only") : @tr("Popups · Follow settings");

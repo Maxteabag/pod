@@ -37,7 +37,8 @@ export component SavedConversations inherits Panel {
     property <bool> ready: root.pane.history-ready;
     changed ready => { root.cursor = 0; root.confirming = false; }
     changed press => {
-        if (root.ready && ChatMenu.open == root.pane.id) {
+        if (root.ready && root.pane.active && root.pane.shown && ChatMenu.submenu == "history"
+            && ChatMenu.open == root.pane.id && ChatMenu.history-owner == root.pane.session) {
             if (ChatMenu.history-key == Key.Return) {
                 if (root.confirming) {
                     ChatMenu.switch-history(root.pane.id, root.choice);

@@ -1,4 +1,4 @@
-import { Palette, ChromeText } from "../theme.slint";
+import { Palette, ChromeText, Look } from "../theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Button, ChromeLabel } from "../primitives.slint";
@@ -13,14 +13,19 @@ export component BranchStrip inherits Rectangle {
     property <int> at: root.pane.branch-index < root.pane.branch-links.length ? root.pane.branch-index : 0;
     property <bool> linked: root.pane.branch-links.length > 0;
     property <bool> lineage: root.linked || root.pane.branch-detached;
-    property <bool> narrow: self.width < Grid.u290;
+    // Keep a usable destination even in a third split. Labels collapse
+    // before the link, including while a fork request is pending.
+    property <bool> narrow: self.width < Grid.u290 || Look.unit > Grid.pixel;
+    property <bool> tight: self.width < Grid.u190;
+    property <bool> count-fits: self.width >= Grid.u200 && root.pane.branch-links.length < 100;
+    property <bool> show-detail: !root.lineage || self.width >= (root.pane.branch-links.length > 1 ? Grid.u210 : Grid.u160);
     background: Palette.raised.with-alpha(0.42);
     Rectangle { y: parent.height - Grid.pixel; height: Grid.pixel; background: Palette.border.with-alpha(0.7); }
     HorizontalLayout {
-        padding-left: Space.normal;
-        padding-right: Space.normal;
+        padding-left: root.tight ? Space.tight : Space.normal;
+        padding-right: root.tight ? Space.tight : Space.normal;
         spacing: Space.tight;
-        if root.pane.view-switch && (!root.lineage || root.width >= Grid.u160): Button {
+        if root.pane.view-switch && root.show-detail: Button {
             height: Design.target - Space.tight;
             width: Math.min(root.lineage && root.narrow ? Grid.u50 : Grid.u65, view-name.preferred-width + Grid.u13);
             hovered: change.has-hover;
@@ -48,7 +53,7 @@ export component BranchStrip inherits Rectangle {
             height: Design.target - Space.tight;
             hovered: jump.has-hover;
             down: jump.pressed;
-            tinted: true;
+            subtle: false;
             accessible-id: "branch-jump:" + root.pane.id;
             accessible-label: root.pane.branch-links[root.at].label;
             accessible-action-default => { ChatMenu.follow-branch(root.pane.id, root.pane.branch-links[root.at].value, false); }
@@ -59,7 +64,7 @@ export component BranchStrip inherits Rectangle {
                 width: Grid.u7;
                 height: Grid.u7;
                 source: @image-url("../icons/branch.svg");
-                colorize: Palette.accent;
+                colorize: Palette.chrome-text;
             }
             label := ChromeLabel {
                 x: parent.width >= Grid.u32 ? Grid.u12 : Grid.u2;
@@ -67,7 +72,7 @@ export component BranchStrip inherits Rectangle {
                 text: parent.width < Grid.u95 && root.pane.branch-links[root.at].compact != ""
                     ? root.pane.branch-links[root.at].compact : root.pane.branch-links[root.at].label;
                 font-size: ChromeText.detail;
-                color: Palette.accent;
+                color: Palette.chrome-text;
                 font-weight: 600;
                 overflow: elide;
                 vertical-alignment: center;
@@ -90,7 +95,7 @@ export component BranchStrip inherits Rectangle {
             overflow: elide;
         }
         if root.pane.history-offered: TipButton {
-            width: self.captioned-width;
+            width: root.tight ? Grid.u12 : self.captioned-width;
             height: Design.target - Space.tight;
             icon: @image-url("../icons/history.svg");
             // i18n: conversations of the same agent, separate from switching detail
@@ -102,19 +107,19 @@ export component BranchStrip inherits Rectangle {
             clicked => { ChatMenu.open-history(root.pane.id); }
         }
         if root.pane.branch-links.length > 1: TipButton {
-            width: self.captioned-width;
+            width: root.tight ? Grid.u12 : self.captioned-width;
             height: Design.target - Space.tight;
             icon: @image-url("../icons/chevron-right.svg");
-            caption: (root.at + 1) + "/" + root.pane.branch-links.length;
+            caption: root.count-fits ? (root.at + 1) + "/" + root.pane.branch-links.length : "";
             // i18n: cycle through related chats
-            label: @tr("Next related chat");
+            label: @tr("Next related chat") + " · " + (root.at + 1) + "/" + root.pane.branch-links.length;
             accessible-id: "branch-next:" + root.pane.id;
             tip: self.label;
             tip-below: true;
             clicked => { ChatMenu.next-branch(root.pane.id); }
         }
         if root.linked: TipButton {
-            width: self.captioned-width;
+            width: root.tight ? Grid.u12 : self.captioned-width;
             height: Design.target - Space.tight;
             icon: @image-url("../icons/compare.svg");
             // i18n: open a related conversation in an adjacent pane
@@ -128,18 +133,18 @@ export component BranchStrip inherits Rectangle {
             clicked => { ChatMenu.follow-branch(root.pane.id, root.pane.branch-links[root.at].value, true); }
         }
         if root.pane.branches-offered: TipButton {
-            width: self.captioned-width;
+            width: root.tight ? Grid.u12 : self.captioned-width;
             height: Design.target - Space.tight;
             icon: @image-url("../icons/branch.svg");
             // i18n: create a separate idle conversation through the latest stored message
             label: @tr("Fork from here");
             // i18n: current chat's pending fork
-            caption: root.pane.fork-pending ? @tr("Forking…") : root.narrow && root.lineage ? "" : self.label;
+            caption: root.tight || (root.narrow && root.lineage) ? "" : root.pane.fork-pending ? @tr("Forking…") : self.label;
             tint: Palette.accent;
             enabled: root.pane.branch-ready && root.pane.messages.length > 0;
             accessible-id: "fork-chat:" + root.pane.id;
             // i18n: what is copied and what is shared
-            tip: @tr("New chat · recent text · same folder");
+            tip: root.pane.fork-pending ? @tr("Forking…") : @tr("New chat · recent text · same folder");
             tip-below: true;
             clicked => { ChatMenu.fork-from(root.pane.id, "", ""); }
         }

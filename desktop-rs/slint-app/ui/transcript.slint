@@ -38,6 +38,7 @@ export component Transcript inherits FocusScope {
     in property <string> pane-id;
     in property <string> backend;
     in property <bool> branches-offered;
+    in property <bool> branch-ready;
     in property <string> branch-cut;
     in property <string> cut-revision;
     callback fork-from(string, string);
@@ -151,6 +152,7 @@ export component Transcript inherits FocusScope {
         for row[index] in root.rows: TranscriptRow {
             message: row;
             branches-offered: root.branches-offered;
+            branch-ready: root.branch-ready;
             branch-cut: root.branch-cut != "" && row.id == root.branch-cut && row.branch-revision == root.cut-revision;
             fork-from(id, revision) => { root.fork-from(id, revision); }
             pane-id: root.pane-id;
@@ -257,6 +259,7 @@ export component Transcript inherits FocusScope {
             y: 0;
             width: list.visible-width;
             message: m.row;
+            branches-offered: root.branches-offered;
             backend: root.backend;
             list-width: list.visible-width;
             property <length> natural: self.preferred-height;
@@ -265,7 +268,7 @@ export component Transcript inherits FocusScope {
             changed report => { ScrollBook.measured(root.pane-id, m.batch, m.row.id, self.natural, list.visible-width); }
         }
     }
-    property <string> layout-key: (list.visible-width / Grid.pixel) + "/" + (Palette.body-size * Look.zoom / Grid.pixel) + "/" + Design.layout-key + "/" + Look.generation + "/" + (ChatLook.plan-preflight-controls ? "1" : "0");
+    property <string> layout-key: (list.visible-width / Grid.pixel) + "/" + (Palette.body-size * Look.zoom / Grid.pixel) + "/" + Design.layout-key + "/" + Look.generation + "/" + (ChatLook.plan-preflight-controls ? "1" : "0") + "/" + (root.branches-offered ? "fork" : "plain");
     changed layout-key => { ScrollBook.relayout(root.pane-id); }
 
     // The scrollbar. The chat's height is the sum of its rows' measured

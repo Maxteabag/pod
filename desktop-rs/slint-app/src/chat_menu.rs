@@ -120,6 +120,40 @@ pub fn close(window: &AppWindow) {
     let menu = window.global::<ChatMenu>();
     menu.set_open(SharedString::new());
     menu.set_submenu(SharedString::new());
+    menu.set_history_owner(SharedString::new());
+    window.set_history_pane(Default::default());
+}
+
+/// Keep only the visible owner of a pending history choice. A different
+/// chat using the same pane must never inherit its Return key.
+pub(super) fn sync_history(app: &App, window: &AppWindow) {
+    let menu = window.global::<ChatMenu>();
+    if menu.get_submenu() != "history" {
+        return;
+    }
+    if let Some(active) = app.active_view()
+        && active.shown && active.active && active.history_offered
+        && menu.get_open() == active.id && menu.get_history_owner() == active.session
+        && window.get_surface() == "chats" && window.get_overlay().is_empty()
+        && !window.get_switcher_open() && !crate::launch_view::is_instant_open()
+    {
+        // Do not retain transcript rows, attachments and drafts in a menu.
+        window.set_history_pane(crate::PaneView {
+            id: active.id,
+            session: active.session,
+            name: active.name,
+            active: true,
+            shown: true,
+            history_offered: true,
+            history_current: active.history_current,
+            history_status: active.history_status,
+            history_ready: active.history_ready,
+            history_choices: active.history_choices,
+            ..Default::default()
+        });
+    } else {
+        close(window);
+    }
 }
 
 /// A choice in a submenu: the chat's Tool activity or its messages between
@@ -198,23 +232,40 @@ pub fn wire(window: &AppWindow) {
             }
         }
     });
+    menu.on_clear_history(|| {
+        if let Some(window) = crate::window() {
+            if window.global::<ChatMenu>().get_submenu() == "history" {
+                close(&window);
+            } else {
+                window.set_history_pane(Default::default());
+            }
+        }
+    });
     menu.on_open_history(|pane| {
-        if let (Some(app),Some(window))=(crate::app(), crate::window()) {
-            let session=app.session_of(&pane);
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            if window.get_surface() != "chats" || !window.get_overlay().is_empty()
+                || window.get_switcher_open() || crate::launch_view::is_instant_open() { return; }
+            let session = app.session_of(&pane);
             if !app.engine.borrow().history_offered(&session) { return; }
-            let menu=window.global::<ChatMenu>();
+            app.engine.borrow_mut().with_panes(|tree| tree.focus_pane(&pane));
+            if app.active_id() != pane || app.active_session() != session { return; }
+            let menu = window.global::<ChatMenu>();
             app.engine.borrow_mut().read_saved_chats(&session);
             menu.set_history_owner(session.into());
             menu.set_submenu("history".into());
             menu.set_open(pane);
             crate::pump_now(&app);
+            sync_history(&app, &window);
         }
     });
     menu.on_switch_history(|pane, choice| {
         if let (Some(app),Some(window))=(crate::app(),crate::window()) {
             let menu=window.global::<ChatMenu>();
             let session=app.session_of(&pane);
-            if menu.get_open()!=pane || menu.get_history_owner()!=session.as_str() || menu.get_submenu()!="history" { return; }
+            if !window.get_history_visible() || app.active_id() != pane
+                || menu.get_open() != pane || menu.get_history_owner() != session.as_str()
+                || menu.get_submenu() != "history" || crate::launch_view::is_instant_open()
+                || app.engine.borrow().panes().active_session() != session { return; }
             if !app.engine.borrow_mut().switch_chat(&session, &choice) {
                 close(&window);
                 // i18n: cannot switch a busy or changed chat from history

@@ -94,6 +94,9 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         // C in the chat (#702): the other view, as the chat's own choice;
         // nothing on a Host without the views.
         "fork-message" => {
+            if window.get_surface() != "chats" || !window.get_overlay().is_empty() || crate::launch_view::is_instant_open() {
+                return false;
+            }
             if !app.engine.borrow().branches_offered(&app.active_session()) { return false; }
             let cursor = crate::vim_view::cursor();
             let id = if cursor.is_empty() { app.marked_row() } else { cursor };
@@ -104,6 +107,8 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         }
         "saved-chats" => {
             if !app.engine.borrow().history_offered(&app.active_session()) { return false; }
+            if crate::launch_view::is_instant_open() || !window.get_overlay().is_empty() { return false; }
+            if window.get_surface() != "chats" { run(app, window, "chats"); }
             window.global::<crate::ChatMenu>().invoke_open_history(app.active_id());
         }
         "copy-brief" => window.invoke_brief_copy(),

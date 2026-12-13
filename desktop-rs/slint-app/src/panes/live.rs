@@ -397,6 +397,7 @@ impl App {
                 self.panes.push(view);
             }
         }
+        crate::chat_menu::sync_history(self, window);
         if let Some(window) = crate::window() && crate::artifact_panel::is_open(&window) {
             crate::artifact_panel::sync_aux_tabs(self, &window);
             if layout_changed {
