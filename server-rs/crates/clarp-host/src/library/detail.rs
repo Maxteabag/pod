@@ -65,6 +65,9 @@ struct Fill {
     artifact: Weak<Artifact>,
     persona: String,
     format: Format,
+    // Only overlapping reads share the verified source. Each representation
+    // still has its own encoded body, response policy and compression key.
+    page: Arc<tokio::sync::OnceCell<Arc<String>>>,
     result: tokio::sync::OnceCell<Encoded>,
 }
 
@@ -77,17 +80,20 @@ pub(super) struct DetailCache {
 impl DetailCache {
     fn join(&mut self, artifact: &Arc<Artifact>, persona: &str, format: Format) -> Arc<Fill> {
         self.pending.retain(|fill| fill.strong_count() > 0);
-        if let Some(fill) = self.pending.iter().filter_map(Weak::upgrade).find(|fill| {
-            fill.format == format
-                && weak_arc_eq(&fill.artifact, artifact)
-                && fill.persona == persona
-        }) {
-            return fill;
+        let mut page = None;
+        for fill in self.pending.iter().filter_map(Weak::upgrade) {
+            if weak_arc_eq(&fill.artifact, artifact) && fill.persona == persona {
+                if fill.format == format {
+                    return fill;
+                }
+                page = Some(Arc::clone(&fill.page));
+            }
         }
         let fill = Arc::new(Fill {
             artifact: Arc::downgrade(artifact),
             persona: persona.to_owned(),
             format,
+            page: page.unwrap_or_default(),
             result: tokio::sync::OnceCell::new(),
         });
         self.pending.push(Arc::downgrade(&fill));
@@ -196,7 +202,7 @@ impl Source {
     ) -> Result<Response, ApiError> {
         if !cacheable {
             return self
-                .prepare(app, format, false)
+                .prepare(app, format, None)
                 .await
                 .map(|body| body.response(format));
         }
@@ -213,7 +219,7 @@ impl Source {
         };
         let body = fill
             .result
-            .get_or_try_init(|| self.prepare(app, format, true))
+            .get_or_try_init(|| self.prepare(app, format, Some(&fill)))
             .await?;
         Ok(body.clone().response(format))
     }
@@ -222,14 +228,20 @@ impl Source {
         self,
         app: &App,
         format: Format,
-        cacheable: bool,
+        fill: Option<&Fill>,
     ) -> Result<Encoded, ApiError> {
-        let page = match self.artifact.page.as_ref() {
-            Some(page) => pages::page_of_shared(app, page).await,
-            None => None,
+        let page = match (self.artifact.page.as_ref(), fill) {
+            (Some(page), Some(fill)) => fill
+                .page
+                .get_or_try_init(|| async { pages::page_of_shared(app, page).await.ok_or(()) })
+                .await
+                .ok()
+                .cloned(),
+            (Some(page), None) => pages::page_of_shared(app, page).await,
+            (None, _) => None,
         };
         // A missing file can reappear. Never retain the empty fallback in its place.
-        let remember = cacheable && (self.artifact.page.is_none() || page.is_some());
+        let remember = fill.is_some() && (self.artifact.page.is_none() || page.is_some());
         if self.artifact.page.is_some() && page.is_none() && format != Format::Html {
             eprintln!("clarp-host: the page of a report is not where it is kept");
         }
@@ -446,6 +458,54 @@ mod tests {
                 .is_none()
         );
         assert_eq!(cache.pending.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn simultaneous_formats_read_one_verified_page_but_do_not_keep_it() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let snapshot = report();
+        let mut cache = DetailCache::default();
+        let flat = cache.join(&snapshot, "Maker", Format::Flat);
+        let html = cache.join(&snapshot, "Maker", Format::Html);
+        let full = cache.join(&snapshot, "Maker", Format::Full);
+        assert!(!Arc::ptr_eq(&flat, &html));
+        assert!(!Arc::ptr_eq(&full, &html));
+        for other in [
+            cache.join(&snapshot, "Someone else", Format::Full),
+            cache.join(&report(), "Maker", Format::Flat),
+        ] {
+            assert!(!Arc::ptr_eq(&flat.page, &other.page));
+        }
+        // A missing or damaged file is not a successful read.
+        assert!(
+            flat.page
+                .get_or_try_init(|| async { Err(()) })
+                .await
+                .is_err()
+        );
+        let reads = AtomicUsize::new(0);
+        let read = || async {
+            reads.fetch_add(1, Ordering::SeqCst);
+            tokio::task::yield_now().await;
+            Arc::new(String::from("restored"))
+        };
+        let (a, b, c) = tokio::join!(
+            flat.page.get_or_init(read),
+            html.page.get_or_init(read),
+            full.page.get_or_init(read)
+        );
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        assert!(Arc::ptr_eq(a, b) && Arc::ptr_eq(b, c));
+        let released = Arc::downgrade(a);
+        drop((flat, html, full));
+        assert!(released.upgrade().is_none());
+        assert!(
+            cache
+                .join(&snapshot, "Maker", Format::Flat)
+                .page
+                .get()
+                .is_none()
+        );
     }
 
     #[tokio::test]
