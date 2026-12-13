@@ -110,6 +110,15 @@ fn defective_layouts_fail_even_if_documented_in_comments() {
             "model picker",
         ),
         (
+            r#"if Look.keyboard-focus && !Look.keyboard-hints: Text {
+                accessible-id: "composer-meter:" + root.id;
+                y: 0px; height: header-name.height; vertical-alignment: center;
+                x: header-name.x + header-name.width + Space.normal;
+                width: Math.max(0px, header-artifacts.x - self.x - Space.normal);
+            }"#,
+            "meter baseline",
+        ),
+        (
             "Rectangle { Text { accessible-id: \"composer-meter:\" + root.id; } }",
             "meter baseline",
         ),
