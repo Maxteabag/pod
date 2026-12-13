@@ -282,6 +282,22 @@ a percentage of one logical CPU. Input, renderer and wall-clock figures
 describe software rendering in the foreground fixture. They do not
 measure a physical monitor or certify a different graphics driver.
 
+The native main window holds the insertion point steady after five
+seconds without editing. Typing, a pointer press or an input method
+event resumes the platform blink cycle. Focus stays in the field. This
+avoids continuous repaints even if the compositor needs the whole window
+for each blink. The headless software renderer uses its own window.
+
+Run `tools/visual-caret OUT` from the desktop workspace on a Linux build
+host with the release binary, the X11 opacity check dependencies and
+libXdamage. It opens a private 2400 × 1500 desktop, types into the two
+Frost themes at full and reduced window opacity and records the visible
+and hidden phases. The resting caret must match the visible pixels, the
+active window must stay focused with no redraws and less than 1% of a
+core over eight seconds, and typing again must advance the blinking
+caret. XDamage measures changed window content, independent of the
+software frame rate above.
+
 On Linux, add `--press` to a dense case to hold Send, measure its arrow
 before and during the press, then cancel outside the key. The hit area
 stays fixed. A tactile face moves 2 logical pixels with motion enabled,
