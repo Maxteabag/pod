@@ -82,15 +82,19 @@ fn row_signature(
     artifacts: &[serde_json::Value],
     row: &MessageRow,
     image_host: Option<&str>,
-    pictures_landed: u64,
+    image_revision: u64,
     lit: &std::collections::HashSet<String>,
     lit_key: &str,
 ) -> String {
     use std::fmt::Write;
     let mut out = String::with_capacity(48);
-    // The source time survives a theme switch even when the displayed
-    // clock disappears. Keep this field first so record_tail can omit it.
+    // Keep presentation changes in one prefix. A new clock or reloaded
+    // image must update the view, but neither adds anything below a reader.
+    let has_images = row.blocks.iter().any(|b| b.kind == "images");
     out.push_str(&row.stamp);
+    if has_images {
+        let _ = write!(out, "@{image_revision}");
+    }
     out.push('|');
     for (idx, a) in artifacts.iter().enumerate() {
         if idx > 0 {
@@ -113,8 +117,9 @@ fn row_signature(
         let _ = write!(out, "{}:{}", t.narrated, t.explanation);
     }
     out.push('|');
-    if row.blocks.iter().any(|b| b.kind == "images") {
-        let _ = write!(out, "{}@{pictures_landed}", image_host.unwrap_or_default());
+    if has_images {
+        out.push('@');
+        out.push_str(image_host.unwrap_or_default());
     }
     out.push('|');
     let _ = write!(
@@ -222,11 +227,11 @@ impl PaneState {
         self.view.shown
     }
 
-    /// A new tail while scrolled up is news. Older pages and a change in
-    /// timestamp visibility leave the same content below the reader.
+    /// A new tail while scrolled up is news. Older pages, image reloads
+    /// and clock formatting leave the same content below the reader.
     fn record_tail(&mut self) {
         let tail = self.shown.last().map(|(source, _, signature, key)| {
-            // Only durable rows use row_signature's leading clock field.
+            // Only durable rows use row_signature's presentation prefix.
             // Live and other synthetic signatures keep their first field.
             let content = if source.source_row == usize::MAX {
                 signature.as_str()
