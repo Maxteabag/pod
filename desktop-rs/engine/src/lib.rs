@@ -381,6 +381,12 @@ pub(crate) struct PendingSend {
     pub(crate) dictation: Option<voice::DictationRecipient>,
 }
 
+struct SendOwner {
+    session: String,
+    unanswered: u32,
+    latest: u64,
+}
+
 pub struct Engine {
     base_url: String,
     token: String,
@@ -489,7 +495,7 @@ pub struct Engine {
     /// The chat each /send in flight belongs to and how many POSTs for that
     /// client id are still unanswered. Outlives the delivery timer: a late
     /// answer still belongs to the chat that sent it, never the selection.
-    send_owners: HashMap<String, (String, u32)>,
+    send_owners: HashMap<String, SendOwner>,
     edge: managed_edge::Edge,
     /// Active POST /send per session (at most one in flight per session so
     /// back-to-back sends reach the Host and confirm in FIFO send order).
