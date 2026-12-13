@@ -328,8 +328,9 @@ export component Composer inherits FocusScope {
             min-width: 0px;
             editing: editor.has-focus;
             VerticalLayout {
-                padding-left: Look.keyboard-focus ? Space.tight : Design.frame-pad;
-                padding-right: Look.keyboard-focus ? Space.tight : Design.frame-pad;
+                // Without the attachment button the text is the first child.
+                padding-left: Look.keyboard-focus ? Space.normal : !root.active ? Design.input-inset : Design.frame-pad;
+                padding-right: Look.keyboard-focus ? Space.tight : !root.active ? Design.input-inset : Design.frame-pad;
                 padding-top: Look.keyboard-focus ? Space.pin : Design.frame-pad;
                 padding-bottom: Look.keyboard-focus ? Space.pin : Design.frame-pad;
                 spacing: Design.gap;
@@ -370,6 +371,7 @@ export component Composer inherits FocusScope {
                     }
                     editor := PlainEditor {
                         horizontal-stretch: 1;
+                        cross-axis-self-alignment: center;
                         center-single-line: !Look.keyboard-focus;
                         vertical-pad: Look.keyboard-focus ? 0px : Grid.u3;
                         text <=> root.draft;
