@@ -24,6 +24,7 @@ Keep `managed_mode` true and `allow_raw_models` explicitly false in organization
 
 ## Administration
 
+- [Compliance profiles, live settings checks and signed evidence](docs/compliance.md)
 - [Declarative administration, compliance evidence and usage value](docs/pod-ctl.md)
 - [Members, invitations and Host assignments](member-api.md)
 - [Shared native artifact types](docs/artifact-types.md)
