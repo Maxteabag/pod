@@ -34,6 +34,20 @@ fn expression(node: &SyntaxNode) -> String {
         .unwrap_or_default()
 }
 
+// The keyboard meter moves out of the folded composer. Its reference line
+// is the profile name. Require both horizontal edges and the live mode guard.
+fn beside_header_title(node: &SyntaxNode) -> bool {
+    let visible = std::iter::successors(node.parent(), |p| p.parent())
+        .find(|p| p.kind() == K::ConditionalElement)
+        .is_some_and(|p| expression(&p).contains("Look.keyboard-focus && !Look.keyboard-hints"));
+    visible
+        && binding(node, "x") == "header-name.x + header-name.width + Space.normal"
+        && binding(node, "width") == "Math.max(0px, header-artifacts.x - self.x - Space.normal)"
+        && binding(node, "y") == "header-name.y"
+        && binding(node, "height") == "header-name.height"
+        && binding(node, "vertical-alignment") == "center"
+}
+
 pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
     let source = root.text().to_string();
     for node in root.descendants() {
@@ -240,10 +254,10 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                         binding(&parent, "height") == "root.action-size"
                             || binding(&parent, "y").contains("parent.height - self.height")
                     });
-                    if !centered {
+                    if !centered && !beside_header_title(&node) {
                         reject(
                             problems,
-                            "meter baseline · center the meter box on the model control",
+                            "meter baseline · center on the model control or align with the keyboard header title",
                         );
                     }
                 }
