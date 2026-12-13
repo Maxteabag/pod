@@ -139,16 +139,23 @@ export component PreviewWindow inherits Window {
     in property <float> window-opacity: 1;
     background: root.window-opacity < 1 ? transparent : Palette.raised;
     default-font-family: Palette.code-family;
-    panel := PreviewPanel {
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        background: root.window-opacity < 1 ? Palette.raised : transparent;
         opacity: root.window-opacity;
-        versions: root.versions;
-        busy: root.busy;
-        pinned: root.pinned;
-        error: root.error;
-        notice: root.notice;
-        current <=> root.current;
-        choose(hash) => { root.choose(hash); }
-        done => { root.done(); }
+        panel := PreviewPanel {
+            versions: root.versions;
+            busy: root.busy;
+            pinned: root.pinned;
+            error: root.error;
+            notice: root.notice;
+            current <=> root.current;
+            choose(hash) => { root.choose(hash); }
+            done => { root.done(); }
+        }
     }
     init => { panel.open(); }
 }

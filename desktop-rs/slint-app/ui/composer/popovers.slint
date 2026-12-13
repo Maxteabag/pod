@@ -286,15 +286,12 @@ export component ComposerModelMenuBody inherits Rectangle {
     function reveal-picker-item() {
         if (picker-scroll.visible-height <= 0px) { return; }
         let bottom = Math.min(0px, picker-scroll.visible-height - picker-scroll.content-height);
-        if (root.picker-cursor < root.picker-first-model) {
-            picker-scroll.content-y = 0px;
-        } else if (root.picker-cursor >= root.picker-first-effort) {
-            picker-scroll.content-y = bottom;
-        } else {
-            let top = root.picker-item-top(root.picker-cursor);
-            let limit = picker-scroll.visible-height - top - root.picker-row-height;
-            picker-scroll.content-y = Math.clamp(Math.min(limit, Math.max(-top, picker-scroll.content-y)), bottom, 0px);
-        }
+        if (root.picker-cursor < 0) { return; }
+        // Align the actual target, including harness and effort strips.
+        // Scrolling to the end can hide an effort above the profile row.
+        let top = root.picker-item-top(root.picker-cursor);
+        let limit = picker-scroll.visible-height - top - root.picker-row-height;
+        picker-scroll.content-y = Math.clamp(Math.min(limit, Math.max(-top, picker-scroll.content-y)), bottom, 0px);
     }
     function move-picker(next: int) {
         root.picker-navigating = true;
