@@ -52,6 +52,18 @@ fn rust_text_reads_the_same_catalog_as_slint() {
 }
 
 #[test]
+fn artifact_labels_and_keyboard_hints_are_localized_in_every_catalog() {
+    let hints = clarp_core::prefs::find("shortcutbar").unwrap();
+    for lang in i18n::LANGUAGES {
+        for source in ["ARTIFACTS", "Artifacts", "All artifacts", hints.label, hints.description] {
+            let text = i18n::translate_in(lang.tag, "", source, "", None, &[]);
+            assert!(!text.is_empty());
+            assert_eq!(text == source, lang.tag == "en", "{}: {source}", lang.tag);
+        }
+    }
+}
+
+#[test]
 fn tr_follows_the_current_language() {
     i18n::set_current("es");
     assert_eq!(i18n::current(), "es");

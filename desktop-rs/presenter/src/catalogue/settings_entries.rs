@@ -264,12 +264,12 @@ pub const WORKSPACE_BAR: Entry = keyed(e(
 
 pub const SHORTCUT_BAR: Entry = keyed(e(
     "shortcut-bar",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The key hints along the bottom of the window.
-    en::tr!("Shortcut bar"),
-    "layout",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Shortcut bar” saying what it does
-    en::tr!("The key hints along the bottom of the window."),
-    shown!["keybindings", "key bindings", "hints", "status bar", "bottom bar", "shortcuts", "footer"],
+    // i18n: Settings > Keyboard, switch for the shortcut bar and keyboard mode pane labels
+    en::tr!("Show keyboard hints"),
+    "keyboard",
+    // i18n: Settings > Keyboard, description of Show keyboard hints. Chat, Insert and Explorer are pane labels.
+    en::tr!("Show the shortcut bar and, in keyboard mode, the Chat, Insert and Explorer labels."),
+    shown!["shortcut bar", "keyboard mode hints", "minimal keyboard mode", "keybindings", "key bindings", "hints", "status bar", "bottom bar", "shortcuts", "footer"],
 ), &["shortcut-bar"]);
 
 pub const MINIMAL_UI: Entry = e(

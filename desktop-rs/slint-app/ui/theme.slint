@@ -204,6 +204,8 @@ export global Look {
     // Settings → Interaction mode: true for Keyboard focus (modal Esc/Insert,
     // inline key hints, monospace chrome), false for Standard desktop mode.
     in property <bool> keyboard-focus: false;
+    // Shared with the shortcut bar. Hiding hints leaves keyboard focus and bindings intact.
+    in property <bool> keyboard-hints: true;
     // At accessibility scales above 150%, grow the unified header as needed.
     out property <length> header-target: Math.max(Design.target,
         Grid.u1 * Math.ceil((11 * self.unit * Design.ratio * Design.ui-leading + 2 * Design.stroke + Space.pin) / Grid.u1));
@@ -308,12 +310,10 @@ export component FocusRing inherits Rectangle {
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 }
 
-// A keyboard region as sqlit draws its panes: a rounded grey outline with
-// "[key] Label" set into the top-left of the border; the outline and title
-// take the accent while the region has the keyboard. Place it last in the
-// region (it fills it) and keep the content FRAME-INSET inside.
+// Keyboard regions keep their focus outline when the key labels are hidden.
 export global Frame {
-    out property <length> top: Grid.u8;
+    out property <length> title-height: Grid.u8;
+    out property <length> top: Look.keyboard-hints ? self.title-height : 0px;
     out property <length> side: Grid.u3;
     out property <length> bottom: Grid.u3;
 }
@@ -341,15 +341,15 @@ export component PaneFrame inherits Rectangle {
     // keyboard-hint title tabs.
     Rectangle {
         x: 0;
-        y: Look.keyboard-focus ? Grid.optical7 : 0px;
+        y: Look.keyboard-focus && (Look.keyboard-hints || root.info-name != "" || root.info != "") ? Grid.optical7 : 0px;
         width: root.width;
-        height: Look.keyboard-focus ? root.height - Grid.optical7 : root.height;
+        height: Math.max(0px, root.height - self.y);
         border-width: Look.keyboard-focus ? (root.active ? Look.focus-border-width : Look.border-width) : (root.active ? Grid.pixel : Grid.pixel);
         border-color: Look.keyboard-focus ? root.tone : Palette.rule;
         border-radius: Look.radius;
         animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
-    if Look.keyboard-focus: Rectangle {
+    if Look.keyboard-focus && Look.keyboard-hints: Rectangle {
         x: Grid.u5;
         y: 0;
         width: title.preferred-width + Grid.u4;

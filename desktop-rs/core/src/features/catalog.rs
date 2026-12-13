@@ -106,7 +106,7 @@ fn core_descriptor() -> FeatureDescriptor {
                 order: 20,
                 icon: "artifacts",
                 label: "Artifacts",
-                accessible_id: "",
+                accessible_id: "rail-artifacts",
                 action: NavRailAction::Surface("artifacts"),
                 badge: Some(NavBadgeKind::Artifacts),
                 shortcut: None,
