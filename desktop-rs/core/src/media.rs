@@ -210,6 +210,16 @@ fn coverage(side: u32, radius: f32, x: u32, y: u32) -> f32 {
     inside as f32 / 16.0
 }
 
+/// Corner radius as a fraction of the half-side. A surrounding row uses
+/// the same curvature to keep its corners clear of the portrait and ring.
+pub const fn avatar_corner_ratio(shape: Avatar) -> f32 {
+    match shape {
+        Avatar::Round => 1.0,
+        Avatar::Soft => 0.52,
+        Avatar::Tile => 0.12,
+    }
+}
+
 /// Coverage of one antialiased pixel on the chosen silhouette.
 fn shape_coverage(side: u32, inset: f32, shape: Avatar, x: u32, y: u32) -> f32 {
     let half = side as f32 / 2.;
@@ -218,7 +228,7 @@ fn shape_coverage(side: u32, inset: f32, shape: Avatar, x: u32, y: u32) -> f32 {
     }
     // Signed distance to a rounded square. Insetting the perimeter also
     // reduces its corner radius so both sides of the ring stay concentric.
-    let corner = half * if shape == Avatar::Tile { 0.12 } else { 0.52 };
+    let corner = half * avatar_corner_ratio(shape);
     let radius = (corner - inset).max(0.);
     let axis = |p: u32| (p as f32 + 0.5 - half).abs() - (half - inset - radius);
     let (u, v) = (axis(x), axis(y));
