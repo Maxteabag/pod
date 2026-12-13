@@ -136,6 +136,8 @@ fn with_pref(app: &App, row: SettingRow, spec: &clarp_core::prefs::Spec) -> Sett
     }
 }
 
+mod changelog;
+
 /// What a section shows below its settings: the Host's status, the keys, versions.
 fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow> {
     let engine = app.engine.borrow();
@@ -290,7 +292,7 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
             // i18n: Settings > About, the desktop app's version; {} is the version number
             &tr!("Pod Desktop {}", env!("CARGO_PKG_VERSION")),
             SettingScope::Client,
-        )],
+        ), changelog::row()],
         _ => Vec::new(),
     }
 }
@@ -477,7 +479,9 @@ pub fn filter(rows: Vec<SettingRow>, query: &str) -> Vec<SettingRow> {
                 group = if row.kind == "info" { row.label.to_string() } else { String::new() };
             }
             let entry = crate::catalogue::find(&row.id);
-            let aliases = if row.id.starts_with("connector:") {
+            let aliases = if row.id == changelog::ID {
+                &["changelog", "what’s new", "release notes"][..]
+            } else if row.id.starts_with("connector:") {
                 &["connectors", "MCP", "OAuth"][..]
             } else {
                 entry.map_or(&[][..], |e| e.aliases)
