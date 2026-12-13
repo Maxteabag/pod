@@ -158,6 +158,8 @@ struct FleetEpochs {
     computer_jobs: AtomicU64,
     kept: AtomicU64,
     janitors_kept: AtomicU64,
+    /// Fire-and-forget timeline writes that a read must not overtake.
+    pending_voice: AtomicU64,
 }
 
 struct Fleet {
@@ -587,8 +589,11 @@ impl Fleet {
                     let result = self.append_voice(rows);
                     if let Some(answer) = answer {
                         let _ = answer.send(result);
-                    } else if let Err(error) = result {
-                        self.works.log.unkept("voice-events", &error.0);
+                    } else {
+                        if let Err(error) = result {
+                            self.works.log.unkept(VOICE_EVENTS, &error.0);
+                        }
+                        self.epochs.pending_voice.fetch_sub(1, Ordering::Release);
                     }
                 }
                 Ask::KeepTogether { writes, answer } => {
