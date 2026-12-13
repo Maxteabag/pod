@@ -14,6 +14,12 @@ use super::{
 /// Runs `action`; false for one this app does not do yet, so the key
 /// reaches the focused control instead.
 pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
+    // The window handles shortcuts before the menu's focus scope. Escape
+    // belongs to the open menu, even when a chat error is also visible.
+    if action == "escape" && !window.global::<crate::RowMenu>().get_session().is_empty() {
+        window.global::<crate::RowMenu>().invoke_dismiss();
+        return true;
+    }
     // Settings → Confirm stop and release asks first.
     if crate::look::confirm_first(app, window, action) {
         return true;
