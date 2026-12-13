@@ -31,7 +31,7 @@ def replay(root, binary, narrowband=False):
     return rows, np.split(features, np.cumsum(frames)[:-1])
 
 
-def neural(scores):
+def neural(scores, silence_ms=800):
     # The portable model emits every 32 ms. Preserve the app's 256 ms
     # decision cadence, using the last posterior of each group as a proxy.
     active = False
@@ -45,7 +45,7 @@ def neural(scores):
         elif p < 0.4 and active:
             if since is None:
                 since = t
-            elif (t - since) * 256 >= 800:
+            elif (t - since) * 256 >= silence_ms:
                 yield t * 256, -1
                 active = False
                 since = None
