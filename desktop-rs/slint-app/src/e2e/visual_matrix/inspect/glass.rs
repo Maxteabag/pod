@@ -86,35 +86,41 @@ impl Frame<'_> {
         let mut washes = BTreeSet::new();
         let mut matched_washes = BTreeSet::new();
         let mut colors = BTreeSet::new();
+        let mut readings = Vec::new();
         for j in t..b {
             for i in l..r {
                 let band = (3 * (i - l) / (r - l)) as usize;
                 samples[band] += 1;
                 let wash = self.raster.get_pixel(i - ox, j - oy).0;
                 washes.insert(wash);
+                let expected = layer.over(wash);
                 let actual = self.image.get_pixel(i, j).0;
+                // Preserve each band's centre even on a failed frame so the
+                // reported bytes can be checked in the original PNG.
+                if j == t + (b - t) / 2 && i == l + (2 * band as u32 + 1) * (r - l) / 6 {
+                    readings.push(json!({
+                        "xy":[i,j], "wash":wash, "expected":expected, "actual":actual,
+                    }));
+                }
                 if actual == layer.rgb {
                     opaque += 1;
                 } else if actual == wash {
                     bare += 1;
-                } else {
+                } else if expected != layer.rgb
+                    && expected != wash
+                    && actual.iter().zip(expected).all(|(&a, e)| a.abs_diff(e) <= 1)
+                {
                     // Allow a byte for coverage near the shadow's falloff
                     // and rounding. Neither endpoint ever counts as a match.
-                    let expected = layer.over(wash);
-                    if expected != layer.rgb
-                        && expected != wash
-                        && actual.iter().zip(expected).all(|(&a, e)| a.abs_diff(e) <= 1)
-                    {
-                        matches[band] += 1;
-                        matched_washes.insert(wash);
-                        colors.insert(actual);
-                    }
+                    matches[band] += 1;
+                    matched_washes.insert(wash);
+                    colors.insert(actual);
                 }
             }
         }
         let evidence = json!({
             "id":name, "xyxy":[l,t,r,b], "fill":layer.rgb, "alpha":layer.alpha,
-            "samples":samples, "matches":matches, "opaque":opaque, "bare":bare,
+            "samples":samples, "matches":matches, "opaque":opaque, "bare":bare, "readings":readings,
             "washes":washes.len(), "matchedWashes":matched_washes.len(), "colors":colors.len(),
         });
         // Ink, a stray rim and a small surviving translucent corner cannot
@@ -248,6 +254,7 @@ mod tests {
             shadow: [5, 8, 24],
             strength: byte(0.36),
         };
+        assert_eq!(wash.map(|pixel| layer.over(pixel)), blended);
         let raster = RgbImage::from_fn(120, 24, |x, _| image::Rgb(wash[x as usize / 40]));
         let probe = |colors: [Rgb; 3]| {
             let image = RgbImage::from_fn(136, 28, |x, y| {
@@ -272,6 +279,8 @@ mod tests {
         };
         let valid = probe(blended).unwrap();
         assert_eq!(valid["matches"], json!([320, 320, 320]));
+        assert_eq!(valid["readings"][0]["xy"], json!([36, 14]));
+        assert_eq!(valid["readings"][2]["actual"], json!(blended[2]));
         assert!(probe([layer.rgb; 3]).is_err());
         assert!(probe(wash).is_err());
         assert!(probe([blended[0], blended[1], layer.rgb]).is_err());
