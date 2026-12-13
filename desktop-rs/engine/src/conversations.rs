@@ -181,7 +181,7 @@ impl Engine {
         protected.extend(self.cache_save_due.iter().cloned());
         self.protect_cache_timers(&mut protected);
         protected.extend(self.deliveries.values().map(|(s, _)| s.clone()));
-        protected.extend(self.send_owners.values().map(|(s, _)| s.clone()));
+        protected.extend(self.send_owners.values().map(|owner| owner.session.clone()));
         protected.extend(self.send_in_flight.keys().cloned());
         protected.extend(self.pending_sends.keys().cloned());
         protected.extend(self.tool_detail_requests.values().map(|(s, _)| s.clone()));
@@ -508,9 +508,13 @@ impl Engine {
     fn dispatch_send(&mut self, session: &str, client_id: String, mut body: Value) {
         self.set_sending(true);
         self.send_in_flight.insert(session.to_owned(), client_id.clone());
-        self.send_owners.entry(client_id.clone()).or_insert_with(|| (session.to_owned(), 0)).1 += 1;
         self.delivery_counter += 1;
         let token = self.delivery_counter;
+        let owner = self.send_owners.entry(client_id.clone()).or_insert_with(|| crate::SendOwner {
+            session: session.to_owned(), unanswered: 0, latest: token,
+        });
+        owner.unanswered += 1;
+        owner.latest = token;
         self.deliveries.insert(client_id.clone(), (session.to_owned(), token));
         if body["hands_free"] != true && self.should_buffer(session, &client_id) {
             // The workspace has its own wake and delivery progress. It
@@ -565,10 +569,10 @@ impl Engine {
 
     /// One /send for `client_id` was answered: the chat it belongs to.
     pub(crate) fn send_answered(&mut self, client_id: &str) -> Option<String> {
-        let (session, unanswered) = self.send_owners.get_mut(client_id)?;
-        let session = session.clone();
-        *unanswered -= 1;
-        if *unanswered == 0 {
+        let owner = self.send_owners.get_mut(client_id)?;
+        let session = owner.session.clone();
+        owner.unanswered -= 1;
+        if owner.unanswered == 0 {
             self.send_owners.remove(client_id);
         }
         Some(session)

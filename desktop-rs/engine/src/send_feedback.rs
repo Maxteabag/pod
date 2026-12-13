@@ -7,6 +7,13 @@ use serde_json::Value;
 
 use crate::{Change, Engine};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Preview(u64),
+    Dispatched,
+    Live,
+}
+
 pub(crate) struct Feedback {
     agent: String,
     client: String,
@@ -14,7 +21,13 @@ pub(crate) struct Feedback {
     started: Instant,
     // Only the preview expires with the send timer. A real turn owns its
     // lifetime once it appears, even if it takes longer than the POST.
-    preview: Option<u64>,
+    source: Source,
+}
+
+impl Feedback {
+    fn preview(&self) -> bool {
+        matches!(self.source, Source::Preview(_))
+    }
 }
 
 impl Engine {
@@ -28,16 +41,22 @@ impl Engine {
         if agent.agent_id != work.agent {
             return None;
         }
-        if work.preview.is_none() && !self.live.enabled && !agent.busy {
+        if work.source == Source::Dispatched && !agent.busy {
             return None;
         }
-        if work.preview.is_none() && self.live.enabled {
-            let turn = self.live_view(session)?.turn()?;
-            if !running(turn)
-                || turn.get("turn_id").and_then(Value::as_str) != Some(work.trace.as_str())
-            {
-                return None;
-            }
+        let active = self
+            .live_view(session)
+            .and_then(|v| v.turn())
+            .filter(|turn| running(turn));
+        if work.source == Source::Live && active.is_none() {
+            return None;
+        }
+        // A snapshot may outrun both the dispatch and the HTTP answer.
+        // Never apply the local time to an unidentified or different turn.
+        if active.is_some_and(|turn| {
+            turn.get("turn_id").and_then(Value::as_str) != Some(work.trace.as_str())
+        }) {
+            return None;
         }
         Some((&work.trace, work.started.elapsed().as_millis() as i64))
     }
@@ -55,8 +74,6 @@ impl Engine {
         if !self.connected
             || body["hands_free"] == true
             || body["queue_if_busy"] == true
-            || body.get("trace_id").is_some()
-            || body.get("transcription_id").is_some()
             || agent.busy
             || agent.queue_paused
             || agent.queued_turn_count > 0
@@ -67,21 +84,28 @@ impl Engine {
             || self
                 .feedback
                 .get(session)
-                .is_some_and(|w| w.agent == agent.agent_id && w.preview.is_some())
+                .is_some_and(|w| w.agent == agent.agent_id && w.preview())
         {
             return;
         }
         // Use the existing optional trace field so both orders of arrival
         // (live first or POST first) reuse exactly the same working row.
-        body["trace_id"] = Value::String(client.to_owned());
+        // A direct dictation already has a trace. Keep that identity and
+        // its independent transcription receipt exactly as supplied.
+        let trace = if let Some(trace) = body["trace_id"].as_str().filter(|s| !s.is_empty()) {
+            trace.to_owned()
+        } else {
+            body["trace_id"] = Value::String(client.to_owned());
+            client.to_owned()
+        };
         self.feedback.insert(
             session.to_owned(),
             Feedback {
                 agent: agent.agent_id.clone(),
                 client: client.to_owned(),
-                trace: client.to_owned(),
+                trace,
                 started: Instant::now(),
-                preview: Some(token),
+                source: Source::Preview(token),
             },
         );
         self.changes.push(Change::Live(session.to_owned()));
@@ -109,18 +133,26 @@ impl Engine {
                 answer.get("while_busy").and_then(Value::as_str),
                 Some("steer" | "after_turn")
             )
-            || answer.get("orchestrator").is_some_and(Value::is_object)
+            || matches!(
+                answer
+                    .get("orchestrator")
+                    .and_then(|route| route.get("action"))
+                    .and_then(Value::as_str),
+                Some("route" | "fallback")
+            )
         {
             self.end_preview(session, client);
         } else if let Some(work) = self.feedback.get_mut(session)
             && work.client == client
-            && work.preview.is_some()
+            && work.preview()
             && let Some(trace) = answer
                 .get("trace_id")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
         {
             work.trace = trace.to_owned();
+            self.feedback_live(session);
+            self.changes.push(Change::Live(session.to_owned()));
         }
     }
 
@@ -128,7 +160,7 @@ impl Engine {
         if self
             .feedback
             .get(session)
-            .is_some_and(|w| w.preview == Some(token))
+            .is_some_and(|w| w.source == Source::Preview(token))
         {
             self.end_preview(session, client);
         }
@@ -138,7 +170,7 @@ impl Engine {
         if self
             .feedback
             .get(session)
-            .is_some_and(|w| w.preview.is_some() && w.client == client)
+            .is_some_and(|w| w.preview() && w.client == client)
         {
             self.feedback.remove(session);
             self.changes.push(Change::Live(session.to_owned()));
@@ -167,13 +199,16 @@ impl Engine {
             .unwrap_or_default();
         let same_client =
             event.get("client_msg_id").and_then(Value::as_str) == Some(work.client.as_str());
-        if state == "thinking" && work.preview.is_some() && same_client {
+        if state == "thinking" && work.preview() && same_client {
             if !trace.is_empty() {
                 work.trace = trace.to_owned();
             }
-            if !self.live.enabled {
-                work.preview = None;
-            }
+            // Dispatch itself is authoritative while the live snapshot
+            // is in transit. It never confirms HTTP delivery.
+            work.source = Source::Dispatched;
+            self.feedback_live(session);
+            self.changes.push(Change::Live(session.to_owned()));
+            return;
         }
         let terminal = matches!(
             state,
@@ -181,8 +216,7 @@ impl Engine {
         );
         // An untraced idle event from an earlier turn can be in flight
         // when the next bubble appears. Only a bound turn can end that way.
-        if terminal
-            && (trace == work.trace || same_client || (trace.is_empty() && work.preview.is_none()))
+        if terminal && (trace == work.trace || same_client || (trace.is_empty() && !work.preview()))
         {
             self.feedback.remove(session);
             self.changes.push(Change::Live(session.to_owned()));
@@ -194,15 +228,15 @@ impl Engine {
             return;
         };
         let Some(turn) = self.live.views.get(session).and_then(|view| view.turn()) else {
-            if work.preview.is_none() {
+            if work.source == Source::Live {
                 self.feedback.remove(session);
             }
             return;
         };
         let same = turn.get("turn_id").and_then(Value::as_str) == Some(work.trace.as_str());
         if same && running(turn) {
-            work.preview = None;
-        } else if same || running(turn) || work.preview.is_none() {
+            work.source = Source::Live;
+        } else if same || work.source == Source::Live {
             // A snapshot of the previous settled turn must not cancel a new send.
             self.feedback.remove(session);
         }
@@ -212,7 +246,7 @@ impl Engine {
         if self
             .feedback
             .get(session)
-            .is_some_and(|work| work.preview.is_some())
+            .is_some_and(|work| work.preview())
         {
             self.feedback.remove(session);
             self.changes.push(Change::Live(session.to_owned()));
@@ -314,6 +348,26 @@ mod tests {
     }
 
     #[test]
+    fn an_early_live_snapshot_can_bind_after_the_host_assigns_another_trace() {
+        for dispatched in [true, false] {
+            let mut e = engine();
+            e.begin_feedback("one", "first", 1, &mut json!({}));
+            let start = e.feedback["one"].started;
+            update(&mut e, "assigned", "running");
+            assert!(e.send_feedback("one").is_none());
+            let receipt = json!({"kind":"thinking","client_msg_id":"first","trace_id":"assigned"});
+            if dispatched {
+                e.feedback_state("one", receipt.as_object().unwrap());
+            } else {
+                e.feedback_answer("one", "first", receipt.as_object().unwrap());
+            }
+            assert_eq!(e.feedback_prompt("one"), Some(("first", "assigned")));
+            e.feedback_expired("one", "first", 1);
+            assert_eq!(e.feedback["one"].started, start);
+        }
+    }
+
+    #[test]
     fn failures_and_timeouts_never_clear_another_send() {
         let mut e = engine();
         e.begin_feedback("one", "first", 3, &mut json!({}));
@@ -366,14 +420,22 @@ mod tests {
         e.begin_feedback("one", "first", 1, &mut json!({}));
         e.deliveries.insert("first".into(), ("one".into(), 1));
         for (client, expected) in [("earlier", "first"), ("first", "host-trace")] {
-            e.feedback_state(
-                "one",
-                json!({"kind":"thinking","client_msg_id":client,"trace_id":"host-trace"})
-                    .as_object()
-                    .unwrap(),
-            );
+            let event = json!({"session":"one", "kind":"thinking","client_msg_id":client,"trace_id":"host-trace"});
+            let event = event.as_object().unwrap();
+            e.roster.apply_state_event(event);
+            e.feedback_state("one", event);
             assert_eq!(e.feedback_prompt("one"), Some(("first", expected)));
         }
+        // Simulate a live snapshot that is slower than the delivery timer.
+        // A stale snapshot and a late HTTP echo cannot unbind the dispatch.
+        update(&mut e, "previous", "completed");
+        e.feedback_expired("one", "first", 1);
+        e.feedback_answer(
+            "one",
+            "first",
+            json!({"trace_id":"older"}).as_object().unwrap(),
+        );
+        assert_eq!(e.feedback_prompt("one"), Some(("first", "host-trace")));
         update(&mut e, "host-trace", "running");
         assert_eq!(e.feedback_prompt("one"), Some(("first", "host-trace")));
         assert!(e.deliveries.contains_key("first"));
@@ -399,7 +461,7 @@ mod tests {
             json!({"kind":"thinking","client_msg_id":"older","trace_id":"older"}),
         ] {
             e.feedback_state("one", event.as_object().unwrap());
-            assert!(e.feedback["one"].preview.is_some());
+            assert!(e.feedback["one"].preview());
         }
         e.roster = Roster::from_agents(vec![Agent {
             session: "one".into(),
@@ -420,16 +482,58 @@ mod tests {
         let mut e = engine();
         e.begin_feedback("one", "first", 2, &mut json!({}));
         e.deliveries.insert("first".into(), ("one".into(), 2));
-        e.send_owners.insert("first".into(), ("one".into(), 2));
+        e.send_owners.insert(
+            "first".into(),
+            crate::SendOwner {
+                session: "one".into(),
+                unanswered: 2,
+                latest: 2,
+            },
+        );
         e.send_in_flight.insert("one".into(), "first".into());
         e.handle_failure("send:1:first", "late", 500);
         assert_eq!(e.feedback_prompt("one"), Some(("first", "first")));
-        assert_eq!(e.send_owners["first"].1, 1);
+        assert_eq!(e.send_owners["first"].unanswered, 1);
         assert_eq!(e.deliveries["first"].1, 2);
         assert_eq!(e.send_in_flight["one"], "first");
         e.handle_failure("send:2:first", "new", 500);
         assert!(e.send_feedback("one").is_none());
         assert!(e.deliveries.is_empty() && e.send_in_flight.is_empty());
+    }
+
+    #[test]
+    fn a_successful_retry_owns_delivery_when_an_old_error_arrives_last() {
+        let mut e = engine();
+        e.ensure_conversation("one");
+        e.with_conversation("one", |c| c.add_optimistic("first", "hello"));
+        e.begin_feedback("one", "first", 2, &mut json!({}));
+        e.deliveries.insert("first".into(), ("one".into(), 2));
+        e.send_owners.insert(
+            "first".into(),
+            crate::SendOwner {
+                session: "one".into(),
+                unanswered: 2,
+                latest: 2,
+            },
+        );
+        let received = json!({"trace_id":"bound","orchestrator":{"action":"direct"}});
+        e.handle_json("send:2:first", received.as_object().unwrap());
+        assert_eq!(e.feedback_prompt("one"), Some(("first", "bound")));
+        e.handle_failure("send:1:first", "stale", 500);
+        assert!(e.feedback_prompt("one").is_some());
+        assert!(e.send_owners.is_empty() && e.deliveries.is_empty());
+        let row = &e.conversation("one").unwrap().rows()[0];
+        assert!(!row.pending && !row.delivery_failed);
+    }
+
+    #[test]
+    fn direct_dictation_keeps_its_existing_trace_and_transcription() {
+        let mut e = engine();
+        let mut request = json!({"trace_id":"spoken","transcription_id":"dictation"});
+        let original = request.clone();
+        e.begin_feedback("one", "user", 7, &mut request);
+        assert_eq!(e.feedback_prompt("one"), Some(("user", "spoken")));
+        assert_eq!(request, original);
     }
 
     #[test]
@@ -442,7 +546,7 @@ mod tests {
         for mut request in [
             json!({"queue_if_busy":true}),
             json!({"hands_free":true}),
-            json!({"trace_id":"spoken"}),
+            json!({"trace_id":"spoken", "hands_free":true}),
         ] {
             let original = request.clone();
             e.begin_feedback("one", "first", 1, &mut request);

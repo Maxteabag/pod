@@ -46,23 +46,41 @@ fn switch_from_disk() {
 fn warming_is_local_and_does_not_clear_unread_or_follow_a_chat() {
     let (host, mut d) = prepare("local-only");
     d.settle(std::time::Duration::from_millis(200));
+    host.control(
+        "/__control/event",
+        json!({
+            "type":"user-notification","session":"mike","alert":true,"unread":true,
+            "notification_id":"unread","order_epoch":"one","event_at_ms":42,"event_seq":1
+        }),
+    );
+    d.until("an unread chat", |e| {
+        e.roster().find("mike").is_some_and(|agent| agent.unread)
+    });
     let requests = || {
-        ["/log", "/live", "/select", "/events", "/chat-read"]
-            .map(|p| host.requests("GET", p).len() + host.requests("POST", p).len())
+        host.log()
+            .into_iter()
+            .filter(|entry| {
+                matches!(entry["method"].as_str(), Some("GET" | "POST"))
+                    && entry["path"].as_str().is_some_and(|p| {
+                        matches!(p, "/log" | "/live" | "/select" | "/events" | "/chat-read")
+                            || p.starts_with("/events/")
+                    })
+            })
+            .count()
     };
     let before = requests();
-    let unread = d.engine.roster().find("mike").unwrap().unread;
     d.engine.prefetch_chat("mike");
     d.engine.prefetch_chat("mike");
     d.settle(std::time::Duration::from_millis(300));
     assert_eq!(d.engine.selected_session(), "rachel");
-    assert_eq!(d.engine.roster().find("mike").unwrap().unread, unread);
+    assert!(d.engine.roster().find("mike").unwrap().unread);
     assert!(d.engine.conversation("mike").is_none());
     assert_eq!(before, requests());
     // A disk miss now proves selection consumed the prefetched copy.
     TranscriptCache::new(host.dir.join("cache")).remove(&host.base, "mike");
     d.engine.select("mike");
     assert_eq!(d.engine.conversation("mike").unwrap().rows().len(), 800);
+    assert!(!d.engine.roster().find("mike").unwrap().unread);
 }
 
 #[test]

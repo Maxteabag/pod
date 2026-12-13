@@ -267,7 +267,9 @@ impl Engine {
         } else if let Some((_, client_id)) = sent(tag) {
             // The 2xx is what makes this send delivered (CLIENT-SEND-500), in
             // the chat that sent it, even after its timer marked it failed.
-            if let Some(session) = self.send_answered(client_id) {
+            if let Some(owner) = self.send_owners.remove(client_id) {
+                // The first receipt settles all retries of the same id.
+                let session = owner.session;
                 self.feedback_answer(&session, client_id, object);
                 self.send_while_working_send_answer(&session, object);
                 self.with_conversation(&session, |c| c.confirm_delivery(client_id));
@@ -290,8 +292,7 @@ impl Engine {
         // not end the retry's POST slot, its indicator or its delivery timer.
         // A 2xx from either POST still proves delivery of the same message.
         if let Some((attempt, client)) = sent(tag)
-            && (self.deliveries.get(client).is_some_and(|(_, current)| *current != attempt)
-                || !self.send_owners.contains_key(client))
+            && self.send_owners.get(client).is_none_or(|owner| owner.latest != attempt)
         {
             self.send_answered(client);
             return;

@@ -264,3 +264,32 @@ fn local_send_is_one_row_from_enter_through_an_empty_live_turn() {
         }
     }
 }
+
+#[test]
+fn visible_startup_progress_needs_no_status_line_and_keeps_the_local_timer() {
+    let rows = [Message { id: "u-go".into(), role: "user".into(), view: "conversation".into(), ..Default::default() }];
+    for conversation in [true, false] {
+        for mode in [GROUPED, HIDE_WHEN_DONE, GROUP_OLD, ALWAYS_VISIBLE] {
+            for (stage, title) in [("starting", "Starting"), ("resuming", "Resuming"), ("prompt", "Waiting for response")] {
+                let snapshot = serde_json::json!({
+                    "epoch":"e", "lseq":1, "server_now_ms":65_000, "items":[],
+                    "turn":{"turn_id":"go","status":"running","started_at_ms":1000,"tool_count":0},
+                    "activity":{"state":"thinking","startup_phase":stage,"headline":title,"turn_id":"go"}
+                });
+                let mut view = LiveView::new();
+                view.apply_snapshot(snapshot.as_object().unwrap());
+                let port = FakeLivePort {
+                    active: true, feedback: Some(("go".into(), 2_050)), view: Some(view),
+                    chat_view_conv: conversation, activity_mode: mode, agent: Some(Agent::default()),
+                    ..FakeLivePort::default()
+                };
+                let displayed = present_unpaced(&port, "s", &rows, &HashSet::new(), 65_000, "").unwrap();
+                assert_eq!(displayed.entries.len(), 1);
+                let line = &displayed.entries[0];
+                assert_eq!(line.key, "live:fold:go");
+                assert!(line.title.starts_with(title), "{conversation} {mode} {:?}", line.title);
+                assert_eq!(line.meta, if conversation { "0:02" } else { "2s" });
+            }
+        }
+    }
+}

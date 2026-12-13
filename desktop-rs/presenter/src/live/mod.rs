@@ -287,13 +287,6 @@ pub fn present_unpaced(
     {
         fold.secondary = line;
     }
-    // A phase belongs to the running turn. Keep it in the same row until
-    // the first actual work item gives the fold its title.
-    if !conversation && running && view.activity().contains_key("startup_phase")
-        && let Some(fold) = presented.entries.iter_mut().find(|e| e.kind == Kind::Fold && e.status == "running")
-    {
-        fold.title = chat_view::status_words(view.activity());
-    }
     // Retain completed items while appending a new, as yet unconfirmed
     // turn. The same key survives the first real turn and its first tool.
     if !running {
@@ -305,6 +298,23 @@ pub fn present_unpaced(
             fold.meta = work_clock(conversation, elapsed);
         } else if presented.entries.is_empty() {
             presented.entries.push(working_entry(trace, conversation, elapsed));
+        }
+    }
+    // Keep the transport step on the same row, including in modes that
+    // normally show each item separately. Real thoughts can then replace
+    // startup. Once tools run, the fold keeps its usual tool count.
+    if !conversation && running && !options.veil
+        && let Some(fold) = presented.entries.iter_mut().find(|e| e.kind == Kind::Fold && e.status == "running")
+    {
+        let activity = view.activity();
+        if activity.contains_key("startup_phase") {
+            fold.title = chat_view::status_words(activity);
+        } else if activity.get("state").and_then(|s| s.as_str()) == Some("thinking")
+            && activity.get("item_id").and_then(|s| s.as_str()).is_some_and(|id| !id.is_empty())
+            && view.turn().and_then(|t| t.get("tool_count")).and_then(|n| n.as_u64()) == Some(0)
+            && let Some(title) = chat_view::step_words("thinking", "")
+        {
+            fold.title = title;
         }
     }
     Some(presented)
