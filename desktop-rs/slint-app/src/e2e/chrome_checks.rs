@@ -54,6 +54,7 @@ pub(super) fn workspace_chrome(out: String) {
     let measured = before.clone();
     let frame = out.clone();
     let narrow = out.clone();
+    let split = out.clone();
     run_stages(vec![
         ("load artifacts", Box::new(|app, window, _| {
             if !report().composer_focused || view().session != "rachel" || app.engine.borrow().updates_loading() {
@@ -181,6 +182,46 @@ pub(super) fn workspace_chrome(out: String) {
             shot(&narrow, "keyboard-narrow-meter");
             let bounds = meter_box(app, window);
             warning_ink(&format!("{narrow}/keyboard-narrow-meter.png"), bounds, window);
+            // Reproduce a 15% split in an 800px workspace. The old width
+            // reserve ran out before the icon and the chat menu fitted.
+            window.window().set_size(slint::LogicalSize::new(1120., 720.));
+            headless::press_with(&[Key::Control, Key::Alt], "v");
+            true
+        })),
+        ("drag split to its minimum", Box::new(|_, window, _| {
+            let Some(divider) = window.get_splits().row_data(0) else { return false };
+            check(divider.vertical, "the split is vertical");
+            window.invoke_resize_split(divider.id, 0.15);
+            true
+        })),
+        ("warning in a fifteen percent split", Box::new(move |_, window, elapsed| {
+            let Some(pane) = window.get_panes().iter().find(|p| p.shown && p.x == 0. && p.session == "rachel")
+                else { return false };
+            if (pane.width - 0.15).abs() > 0.001 || !pane.meter_warn || elapsed < Duration::from_millis(600) {
+                return false;
+            }
+            shot(&split, "keyboard-split-meter");
+            let area = |role: &str| {
+                let (x,y,w,h) = rect(&element(&format!("{role}:{}", pane.id)));
+                beauty_compiler::geometry::Box2(x, y, w, h)
+            };
+            let chat = area("chat");
+            let meter = area("composer-meter");
+            let library = area("pane-artifacts");
+            let menu = area("chat-menu");
+            check(chat.2 <= 120. && chat.split_header(meter, library, menu),
+                &format!("narrow chat {chat:?} fits warning {meter:?}, library {library:?}, menu {menu:?}"));
+            warning_ink(&format!("{split}/keyboard-split-meter.png"), meter, window);
+            check(!pane.active, "the small pane is inactive before the click");
+            headless::click(menu.0 + menu.2 / 2., menu.1 + menu.3 / 2.);
+            true
+        })),
+        ("inactive menu click", Box::new(|app, window, elapsed| {
+            if elapsed < Duration::from_millis(300) { return false; }
+            let open = window.global::<crate::ChatMenu>().get_open();
+            check(open == app.active_id() && view().session == "rachel" && view().x == 0.,
+                &format!("one click activates the left pane and opens its own menu: {open:?}"));
+            headless::press(Key::Escape);
             true
         })),
     ]);
