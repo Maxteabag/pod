@@ -29,6 +29,8 @@ export global Design {
     // Borders are painted inward. Leave at least four clear pixels between
     // the border and a nested control, even for the heaviest stroke.
     out property <length> frame-pad: Math.max(Space.small, self.stroke + self.inset);
+    // Text without a leading control needs breathing room beyond the stroke.
+    out property <length> input-inset: self.stroke + Space.medium;
     in property <duration> duration-ms: 160ms;
     out property <duration> duration: ChatLook.reduced-motion ? 0ms : self.duration-ms;
     out property <length> fine: Math.min(self.inner, Grid.u1);

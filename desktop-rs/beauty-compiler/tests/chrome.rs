@@ -9,6 +9,24 @@ fn desktop_chrome_obeys_the_layout_contract() {
 }
 
 #[test]
+fn placeholders_need_centered_text_and_room_inside_the_border() {
+    for broken in [
+        "component Field inherits Rectangle { border-width: Grid.pixel; Text { x: Space.medium; text: root.placeholder-text; vertical-alignment: center; } }",
+        "component Field inherits Rectangle { border-width: Grid.pixel; Rectangle { x: root.search-icon ? Grid.u15 : Space.tight; Text { text: root.placeholder-text; vertical-alignment: center; } } }",
+        "component PlainEditor inherits Rectangle { Text { text: root.placeholder-text; vertical-alignment: top; } }",
+        "component Field inherits Rectangle { Text { y: Space.tight; text: root.placeholder-text; vertical-alignment: center; } }",
+        "component Composer inherits Rectangle { VerticalLayout { padding-left: Design.frame-pad; PlainEditor { placeholder-text: root.hint; cross-axis-self-alignment: center; } } }",
+        "global Design { out property <length> input-inset: Space.tight; }",
+    ] {
+        assert!(
+            purity::inspect(broken).unwrap_err().contains("H:"),
+            "{broken}"
+        );
+    }
+    purity::inspect("component Field inherits Rectangle { border-width: Grid.pixel; Text { x: Space.gutter; text: root.placeholder-text; vertical-alignment: center; } }").unwrap();
+}
+
+#[test]
 fn hover_layer_is_unique_and_last_in_each_window() {
     for body in [
         "MediaPlayer {}",

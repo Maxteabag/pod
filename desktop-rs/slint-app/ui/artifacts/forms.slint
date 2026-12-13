@@ -306,19 +306,21 @@ component FormLeafView inherits VerticalLayout {
         accessible-role: text-input;
         accessible-label: root.leaf.text;
         if input.text == "": Text {
-            x: Grid.u4;
-            y: root.leaf.multiline ? Grid.optical5 : 0px;
+            x: Design.input-inset;
+            y: input.y;
+            width: input.width;
             height: root.leaf.multiline ? self.preferred-height : parent.height;
             text: root.leaf.placeholder;
             color: Palette.faint;
             font-size: ChatText.detail;
             vertical-alignment: center;
+            overflow: elide;
         }
         input := TextInput {
             accessible-role: none;
-            x: Grid.u4;
+            x: Design.input-inset;
             y: root.leaf.multiline ? Grid.optical5 : 0px;
-            width: parent.width - Grid.u8;
+            width: Math.max(0px, parent.width - 2 * Design.input-inset);
             height: root.leaf.multiline ? parent.height - Grid.u5 : parent.height;
             text: root.leaf.value;
             color: Palette.text;
