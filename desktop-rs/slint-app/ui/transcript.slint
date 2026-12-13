@@ -37,6 +37,7 @@ export component Transcript inherits FocusScope {
     // far down the chat each row starts (one more: the chat's whole height).
     in property <string> pane-id;
     in property <string> backend;
+    in property <string> agent-name;
     in property <bool> pane-shown: true;
     in property <bool> pane-active;
     in property <[MeasureRow]> measure;
@@ -54,6 +55,7 @@ export component Transcript inherits FocusScope {
     out property <length> flight-y;
     out property <length> flight-width;
     out property <length> flight-height;
+    out property <{left: length, top: length, right: length}> flight-insets;
     // A message of one's own sent another way (dictation, a card): it
     // fades in (Settings → Send animation; unless it is in flight).
     property <string> fade-id;
@@ -62,7 +64,7 @@ export component Transcript inherits FocusScope {
     property <int> row-count: root.rows.length;
     changed row-count => {
         root.rows-counted();
-        if (!ChatLook.send-animation || root.rows.length == 0) { return; }
+        if (ChatLook.reduced-motion || !ChatLook.send-animation || root.rows.length == 0) { return; }
         root.last-own = root.rows[root.rows.length - 1].author == "user" && root.rows[root.rows.length - 1].pending ? root.rows[root.rows.length - 1].id : "";
         if (root.last-own != "" && root.last-own != root.flight-id && root.last-own != root.faded-id) {
             root.faded-id = root.last-own;
@@ -151,6 +153,7 @@ export component Transcript inherits FocusScope {
             pane-active: root.pane-active;
             picture-anchor: root.top-index;
             backend: root.backend;
+            agent-name: root.agent-name;
             marked: row.id == root.marked;
             reveal: row.id == root.flight-id ? root.flight-reveal : row.id == root.fade-id ? root.fade-reveal : 1;
             flying: row.id == root.flight-id && row.id != "";
@@ -160,6 +163,7 @@ export component Transcript inherits FocusScope {
                     root.flight-y = self.bubble-y;
                     root.flight-width = self.bubble-width;
                     root.flight-height = self.bubble-height;
+                    root.flight-insets = self.bubble-insets;
                     root.flight-drawn-id = row.id;
                 }
             }
@@ -169,6 +173,7 @@ export component Transcript inherits FocusScope {
             changed bubble-y => { self.report-flight(); }
             changed bubble-width => { self.report-flight(); }
             changed bubble-height => { self.report-flight(); }
+            changed bubble-insets => { self.report-flight(); }
             list-width: list.visible-width;
             view-top: root.absolute-position.y;
             view-bottom: root.absolute-position.y + root.height;
@@ -254,6 +259,7 @@ export component Transcript inherits FocusScope {
             width: list.visible-width;
             message: m.row;
             backend: root.backend;
+            agent-name: root.agent-name;
             list-width: list.visible-width;
             property <length> natural: self.preferred-height;
             property <string> report: m.batch + ":" + m.row.id + ":" + (self.natural / Grid.pixel) + ":" + (list.visible-width / Grid.pixel);

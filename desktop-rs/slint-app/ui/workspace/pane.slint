@@ -442,6 +442,7 @@ export component Pane inherits Rectangle {
             rows: root.pane.messages;
             pane-id: root.pane.id;
             backend: root.pane.backend;
+            agent-name: root.pane.name;
             pane-shown: root.pane.shown;
             pane-active: root.pane.active;
             measure: root.pane.measure;
@@ -696,16 +697,16 @@ export component Pane inherits Rectangle {
         outgoing: true;
         arrival: Math.clamp(root.flight-t, 0, 1);
         clip: true;
-        property <length> side-pad: Design.message-x * ChatText.scale * self.arrival;
-        property <length> inset: Design.message-y * ChatText.scale * self.arrival;
+        rule-start: transcript.flight-insets.left * self.arrival;
         flown := Text {
-            x: parent.side-pad;
-            y: parent.inset;
-            width: Math.max(Grid.pixel, parent.width - 2 * parent.side-pad);
+            x: parent.rule-start;
+            y: transcript.flight-insets.top * parent.arrival;
+            width: Math.max(Grid.pixel, parent.width - self.x - transcript.flight-insets.right * parent.arrival);
             text: root.flown-text;
             color: Palette.text;
             font-size: ChatText.body * (SendFlight.from-text-scale + (1 - SendFlight.from-text-scale) * root.flight-t);
-            font-family: Palette.body-family;
+            font-family: Design.log || Design.tactile ? Palette.code-family : Palette.body-family;
+            line-height-factor: self.font-size * Design.leading / Math.max(Grid.pixel, self.font-metrics.ascent - self.font-metrics.descent);
             wrap: word-wrap;
             vertical-alignment: top;
         }
