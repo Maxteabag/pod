@@ -25,6 +25,12 @@ pub(super) fn options_of(spec: &Spec) -> Vec<(String, String)> {
 /// The default, which for theme-scoped values is the theme's own.
 pub fn default_value(spec: &Spec, theme: &str) -> Value {
     match spec.kind {
+        Kind::Toggle { .. } if spec.name == "timestamps" => {
+            use beauty_compiler::grammar::{DisplayFace, Stream};
+            let g = reading_theme::grammar(theme);
+            Value::Bool(matches!(g.stream, Stream::Log | Stream::Tactile)
+                || (g.stream == Stream::Editorial && g.display_face == DisplayFace::Serif && g.stroke > 0))
+        }
         Kind::Toggle { default, .. } => Value::Bool(default),
         Kind::Number { default, .. } if spec.name == "fontsize" => {
             json!(reading_theme::effective(theme).get("fontPixelSize").and_then(Value::as_f64).unwrap_or(default))

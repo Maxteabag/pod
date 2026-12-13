@@ -206,7 +206,7 @@ pub struct Prefs {
 impl Prefs {
     pub(crate) fn load(settings: &Settings) -> Self {
         Self {
-            timestamps: settings.boolean("conversation/timestampsVisible", false),
+            timestamps: clarp_core::prefs::flag(settings, "timestamps"),
             workspace_bar: settings.boolean("appearance/workspaceBar", true),
         }
     }
