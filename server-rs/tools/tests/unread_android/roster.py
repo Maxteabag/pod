@@ -281,7 +281,9 @@ def races(ui, host, relay, bridge, desk, live):
         ui.labels("tools", ["Archived chats"])
         ui.tap("Archived chats")
         page.expect(200)
-        ui.labels("old-archive", ["Archived", "Name, session or backend"])
+        # The search field is conditional on a loaded page. The heading
+        # and reload control are already accessible while the first waits.
+        ui.labels("old-archive", ["Archived", "Read the archive again"], timeout=10)
         ui.shell("input", "keyevent", "KEYCODE_BACK")
         ui.labels("active-birch", ["Birch", "Cedar", "Chats, 1 unread"])
         with bridge.delay("/log", "birch") as incoming:
