@@ -218,6 +218,10 @@ impl PaneState {
             .map(|(host, agent, log)| (host.as_str(), agent.as_str(), log.as_str()))
     }
 
+    pub(crate) fn card_models(&self) -> impl Iterator<Item = &VecModel<crate::ArtifactItem>> {
+        self.cards.values().map(Rc::as_ref)
+    }
+
     pub fn is_shown(&self) -> bool {
         self.view.shown
     }

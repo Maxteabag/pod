@@ -203,6 +203,7 @@ export struct ArtifactItem {
     // audio / video: idle, preparing, playing, paused or failed; what to
     // say; the length; for the position, seconds played before and the
     // bridge clock's second playback (re)started (-1 when not playing).
+    player-key: string,
     media-state: string,
     media-text: string,
     media-length: string,
@@ -256,6 +257,9 @@ export global ArtifactBridge {
     pure callback media-position(int, int, int) -> string;
     // A click (or Enter on the selected card) on the card's action.
     callback open(string);
+    // Visible pane, id, drawn revision and action.
+    callback media-action(string, string, string, string);
+    in property <string> player-audio;
     callback link-clicked(string);
     // A decision's or question's answer: choose one (keyboard 1-9), send
     // the chosen one (Enter, or an approval's button), or discard it.
@@ -278,7 +282,8 @@ export global ArtifactBridge {
     // A click on a card's hint: what its key does.
     callback hint(string, string);
     // A click on an image in a message (its block, its tile): enlarge it.
-    callback image-clicked(string, int);
+    callback image-clicked(string, string, int, int);
+    callback image-visible(int, int);
     // A native form's controls: (card, answer key, value), Send and the
     // Retry of a form that could not be read.
     callback form-text(string, string, string);

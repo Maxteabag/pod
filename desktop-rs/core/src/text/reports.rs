@@ -1,17 +1,17 @@
 use std::sync::LazyLock;
 
-use fancy_regex::{Captures, Regex};
+use regex::Regex;
 use serde_json::Value;
 
-use super::{re, replace_all, starts_with_ignore_ascii_case};
+use super::starts_with_ignore_ascii_case;
 use crate::json::Object;
 
 /// True when an artifact body should be rendered as HTML rather than Markdown.
 pub fn looks_like_html_report(content: &str) -> bool {
     static MARKUP: LazyLock<Regex> = LazyLock::new(|| {
-        re(r"(?i)<(!doctype\s+html|html|head|body|div|table|h[1-6]|p|ul|ol|section|article|style)\b")
+        Regex::new(r"(?i)<(!doctype\s+html|html|head|body|div|table|h[1-6]|p|ul|ol|section|article|style)\b").expect("HTML report pattern")
     });
-    MARKUP.is_match(content).unwrap_or(false)
+    MARKUP.is_match(content)
 }
 
 /// A resource may load only if it carries its own bytes or comes from the Host
@@ -27,114 +27,155 @@ fn report_resource_allowed(reference: &str, host_origin: &str) -> bool {
     if reference.is_empty() {
         return false;
     }
-    starts_with_ignore_ascii_case(reference, "data:")
-        || (!host_origin.is_empty() && starts_with_ignore_ascii_case(reference, host_origin))
+    if starts_with_ignore_ascii_case(reference, "data:") {
+        return true;
+    }
+    if host_origin.is_empty() || !starts_with_ignore_ascii_case(reference, host_origin) {
+        return false;
+    }
+    // A matching text prefix alone says nothing about the URL's authority.
+    let (Ok(host), Ok(resource)) = (url::Url::parse(host_origin), url::Url::parse(reference)) else {
+        return false;
+    };
+    matches!(host.scheme(), "https" | "http") && host.origin() == resource.origin()
 }
 
-/// Qt's rich text engine renders a useful subset of HTML with no web engine but
-/// it does fetch remote resources: `<img src>`, `<table background>`, CSS
-/// `url(...)` and `@import`. Rewrite every reference that is not
-/// self-contained (`data:`) or served by the user's own Host.
+/// Pages can embed megabytes of image data in one attribute. Match only the
+/// attribute or CSS prefix, then skip to the terminator without capturing the
+/// full resource in the regular expression engine.
 pub fn sanitized_report_html(html: &str, host_origin: &str) -> String {
-    static SCRIPTS: LazyLock<Regex> = LazyLock::new(|| re(r"(?is)<script\b[^>]*>.*?</script\s*>"));
-    static CSS_IMPORT: LazyLock<Regex> = LazyLock::new(|| re(r"(?is)@import\s+[^;}]*;?"));
-    static CSS_URL: LazyLock<Regex> = LazyLock::new(|| re(r"(?is)url\(\s*([^)]*)\s*\)"));
-    static RESOURCE_ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| {
-        re(r#"(?is)\b(src|background)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)"#)
+    static SCRIPTS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?is)<script\b[^>]*>.*?</script\s*>").expect("script pattern")
     });
-    let mut result = replace_all(&SCRIPTS, html, "");
-    result = replace_all(&CSS_IMPORT, &result, "");
-    result = CSS_URL
-        .replace_all(&result, |caps: &Captures| {
-            if report_resource_allowed(&caps[1], host_origin) {
-                caps[0].to_owned()
-            } else {
-                // "none" keeps the declaration valid without a fetch.
-                "none".to_owned()
-            }
-        })
-        .into_owned();
-    RESOURCE_ATTRIBUTE
-        .replace_all(&result, |caps: &Captures| {
-            if report_resource_allowed(&caps[2], host_origin) {
-                caps[0].to_owned()
-            } else {
-                // Keep the attribute present but unresolvable, so the layout
-                // still reserves the element and nothing leaves the machine.
-                format!("{}=\"\"", &caps[1])
-            }
-        })
-        .into_owned()
+    static CSS_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?is)@import\s+[^;}]*;?").expect("import pattern")
+    });
+    static CSS_URL: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)url\(").expect("resource pattern"));
+    static RESOURCE_ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(?:src|background)\s*=\s*").expect("attribute pattern")
+    });
+    let scripts = SCRIPTS.replace_all(html, "");
+    let imports = CSS_IMPORT.replace_all(&scripts, "");
+    let css = filter_resources(&imports, &CSS_URL, host_origin, true);
+    if let std::borrow::Cow::Owned(rewritten) =
+        filter_resources(&css, &RESOURCE_ATTRIBUTE, host_origin, false)
+    {
+        return rewritten;
+    }
+    css.into_owned()
+}
+
+fn attribute_length(text: &str) -> usize {
+    if let Some(&quote @ (b'"' | b'\'')) = text.as_bytes().first()
+        && let Some(end) = text[1..].find(char::from(quote))
+    {
+        return end + 2;
+    }
+    text.find(|c: char| c == '>' || c.is_whitespace()).unwrap_or(text.len())
+}
+
+fn filter_resources<'a>(
+    input: &'a str,
+    pattern: &Regex,
+    host_origin: &str,
+    css: bool,
+) -> std::borrow::Cow<'a, str> {
+    let mut out = String::new();
+    let mut copied = 0;
+    let mut scanned = 0;
+    while let Some(found) = pattern.find_at(input, scanned) {
+        let rest = &input[found.end()..];
+        let len = if css {
+            let Some(end) = rest.find(')') else { break };
+            end
+        } else {
+            attribute_length(rest)
+        };
+        scanned = found.end() + len + usize::from(css);
+        if (!css && len == 0) || report_resource_allowed(&rest[..len], host_origin) {
+            continue;
+        }
+        out.push_str(&input[copied..found.start()]);
+        if css {
+            out.push_str("none");
+        } else {
+            let name = found.as_str().split_once('=').map_or("", |(name, _)| name.trim_end());
+            out.push_str(name);
+            out.push_str("=\"\"");
+        }
+        copied = scanned;
+    }
+    if copied == 0 { return std::borrow::Cow::Borrowed(input); }
+    out.push_str(&input[copied..]);
+    std::borrow::Cow::Owned(out)
 }
 
 /// Split markdown into the blocks the transcript renders separately: blank
 /// lines end a block, except inside a fence or between items of one list.
 pub fn markdown_display_blocks(markdown: &str) -> Vec<String> {
-    static BULLET: LazyLock<Regex> = LazyLock::new(|| re(r"^\s*[-+*]\s+\S"));
-    static ORDERED: LazyLock<Regex> = LazyLock::new(|| re(r"^\s*\d+[.)]\s+\S"));
-    let normalized = markdown.replace("\r\n", "\n").replace('\r', "\n");
-    if normalized.trim().is_empty() {
-        return Vec::new();
-    }
+    static ORDERED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^\d+[.)]\s+\S").expect("ordered list pattern")
+    });
     let list_kind = |line: &str| -> u8 {
-        if BULLET.is_match(line).unwrap_or(false) {
-            1
-        } else if ORDERED.is_match(line).unwrap_or(false) {
-            2
-        } else {
-            0
+        let text = line.trim_start();
+        match text.as_bytes().first() {
+            Some(b'-' | b'+' | b'*') if text[1..].starts_with(char::is_whitespace)
+                && !text[1..].trim_start().is_empty() => 1,
+            Some(b'0'..=b'9' | 128..=255) if ORDERED.is_match(text) => 2,
+            _ => 0,
         }
     };
-    let lines: Vec<&str> = normalized.split('\n').collect();
+
+    let converted;
+    let normalized = if markdown.contains('\r') {
+        converted = markdown.replace("\r\n", "\n").replace('\r', "\n");
+        &converted
+    } else {
+        markdown
+    };
     let mut blocks = Vec::new();
-    let mut current: Vec<String> = Vec::new();
-    let flush = |current: &mut Vec<String>, blocks: &mut Vec<String>| {
-        while current.last().is_some_and(|line| line.trim().is_empty()) {
-            current.pop();
+    let mut current = String::new();
+    let mut fence = "";
+    let mut gap = false;
+    let mut previous = "";
+    let mut keep = 0;
+    for line in normalized.split('\n') {
+        let trimmed = line.trim();
+        if fence.is_empty() && trimmed.is_empty() {
+            // Defer the decision to the next line with content. Even a long
+            // run of whitespace between list items has only one separator.
+            gap = !current.is_empty();
+            continue;
+        }
+        if gap {
+            let kind = list_kind(previous);
+            if kind != 0 && kind == list_kind(line) {
+                current.push('\n');
+            } else {
+                blocks.push(std::mem::take(&mut current));
+            }
+            gap = false;
         }
         if !current.is_empty() {
-            blocks.push(current.join("\n"));
-            current.clear();
+            current.push('\n');
         }
-    };
-    let mut fence = String::new();
-    for (index, line) in lines.iter().enumerate() {
-        let trimmed = line.trim();
-        if !fence.is_empty() {
-            current.push((*line).to_owned());
-            if trimmed.starts_with(&fence) {
-                fence.clear();
-            }
-            continue;
-        }
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fence = trimmed[..3].to_owned();
-            current.push((*line).to_owned());
-            continue;
-        }
+        current.push_str(line);
         if !trimmed.is_empty() {
-            current.push((*line).to_owned());
-            continue;
+            keep = current.len();
+            previous = line;
         }
-        let next = lines[index + 1..].iter().find(|l| !l.trim().is_empty());
-        let previous_kind = current
-            .iter()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .map_or(0, |l| list_kind(l));
-        let next_kind = next.map_or(0, |l| list_kind(l));
-        if previous_kind != 0 && previous_kind == next_kind {
-            if current.last().is_some_and(|l| !l.is_empty()) {
-                current.push(String::new());
-            }
-        } else {
-            flush(&mut current, &mut blocks);
+        if !fence.is_empty() {
+            if trimmed.starts_with(fence) { fence = ""; }
+        } else if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fence = &trimmed[..3];
         }
     }
-    flush(&mut current, &mut blocks);
+    // A partial response may end inside an unfinished code fence.
+    current.truncate(keep);
+    if !current.is_empty() { blocks.push(current); }
     blocks
 }
-
 
 /// Report artifacts whose body the desktop shows itself.
 pub fn report_type_has_body(kind: &str) -> bool {
@@ -142,7 +183,9 @@ pub fn report_type_has_body(kind: &str) -> bool {
 }
 
 pub fn artifact_is_viewable_report(artifact: &Object) -> bool {
-    report_type_has_body(&crate::json::string(artifact, "type")) && (!crate::json::string(artifact, "content").trim().is_empty() || body_omitted(artifact))
+    artifact.get("type").and_then(Value::as_str).is_some_and(report_type_has_body)
+        && (artifact.get("content").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty())
+            || body_omitted(artifact))
 }
 
 /// A summary row's html_form body: left out (read on opening), not empty.
@@ -156,19 +199,22 @@ fn body_omitted(artifact: &Object) -> bool {
 /// the Host (only it can reference remote resources); Markdown goes to the
 /// Markdown reader unchanged. None when it is not a viewable report.
 pub fn report_for_artifact(artifacts: &[Value], artifact_id: &str, host_origin: &str) -> Option<Object> {
-    let artifact = artifacts.iter().filter_map(Value::as_object).find(|a| crate::json::string(a, "artifact_id") == artifact_id)?;
+    let artifact = artifacts.iter().filter_map(Value::as_object)
+        .find(|a| a.get("artifact_id").and_then(Value::as_str).unwrap_or_default() == artifact_id)?;
     if !artifact_is_viewable_report(artifact) {
         return None;
     }
-    let content = crate::json::string(artifact, "content");
-    let html = looks_like_html_report(&content);
-    let field = |key: &str| artifact.get(key).cloned().unwrap_or(Value::Null);
-    let report = serde_json::json!({
-        "artifact_id": artifact_id, "title": field("title"), "summary": field("summary"), "type": field("type"),
-        "session": field("session"), "isHtml": html,
-        "body": if html { sanitized_report_html(&content, host_origin) } else { content },
-    });
-    report.as_object().cloned()
+    let content = artifact.get("content").and_then(Value::as_str).unwrap_or_default();
+    let html = looks_like_html_report(content);
+    let mut report = Object::new();
+    report.insert("artifact_id".into(), Value::String(artifact_id.to_owned()));
+    for field in ["title", "summary", "type", "session"] {
+        report.insert(field.into(), artifact.get(field).cloned().unwrap_or(Value::Null));
+    }
+    report.insert("isHtml".into(), Value::Bool(html));
+    let body = if html { sanitized_report_html(content, host_origin) } else { content.to_owned() };
+    report.insert("body".into(), Value::String(body));
+    Some(report)
 }
 
 

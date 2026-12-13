@@ -138,10 +138,10 @@ impl LiveDictation {
         token: String,
         path: String,
         session: String,
+        tag: String,
         on_event: impl Fn(String, LiveEvent) + Send + Sync + 'static,
     ) -> Arc<LiveAudioPipe> {
         self.cancel_recording();
-        let tag = format!("live:{}", uuid::Uuid::new_v4());
         let transcription_id = uuid::Uuid::new_v4().to_string();
         let start = LiveStart::for_dictation(&session, &transcription_id);
         let pipe = LiveAudioPipe::new();

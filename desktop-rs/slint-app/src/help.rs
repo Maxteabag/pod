@@ -96,6 +96,8 @@ pub fn help(state: &str, on_card: bool, vim: bool, overrides: &Overrides) -> Hel
             b.action("artifact-previous", &tr!("Previous card"));
             // i18n: Keys help (?), on a card in the chat: what a key does (verb), beside the keys of `artifact-open`
             b.action("artifact-open", &tr!("verb" => "Open"));
+            // i18n: Keys help, selected audio or video card
+            b.action("artifact-expand", &tr!("Open in floating player"));
             // i18n: Keys help (?), on a card in the chat: what a key does, beside the key "1-9"
             b.fixed("1-9", &tr!("Choose an answer"));
             // i18n: Keys help (?), on a card in the chat: what a key does (verb), beside the keys of `artifact-discard`

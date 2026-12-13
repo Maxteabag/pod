@@ -197,6 +197,23 @@ pub(crate) struct Publications {
     resume: HashSet<String>,
 }
 
+impl Publications {
+    pub(crate) fn retire_reads(&mut self) {
+        if self.requests.is_empty() && self.images.is_empty() {
+            return;
+        }
+        self.requests.clear();
+        self.resume.extend(self.images.drain().map(|(_, (session, _))| session));
+        for (session, book) in &mut self.books {
+            if book.loading() {
+                book.media.pending = None;
+                book.artifacts.pending = None;
+                self.resume.insert(session.clone());
+            }
+        }
+    }
+}
+
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value.get(key).and_then(Value::as_str).unwrap_or_default()
 }
@@ -217,6 +234,15 @@ pub fn host_media_path(url: &str) -> Option<(String, String)> {
     let rest = path.strip_prefix("/media/")?;
     let id = rest.strip_prefix("files/").unwrap_or(rest);
     plain_id(id).then(|| (id.to_owned(), path.to_owned()))
+}
+
+/// Inline playback needs a versioned recording on this Host.
+pub fn playable_card(row: &Value) -> bool {
+    matches!(row["type"].as_str(), Some("audio" | "video"))
+        && matches!(row["status"].as_str(), Some("ready" | "completed"))
+        && row["deleted_at"].is_null()
+        && row["updated_at"].is_i64()
+        && row["url"].as_str().and_then(host_media_path).is_some()
 }
 
 /// The canonical path of an asset on its Host.
@@ -420,36 +446,29 @@ impl Engine {
         self.media_source(asset_id)
     }
 
-    /// One agent's book can reach much further back than the Updates list.
-    /// Its rows use local session names even when the panel belongs to a peer.
-    pub(crate) fn publication_row(&self, id: &str, session: &str) -> Option<&Value> {
-        let (owner, local) = match self.peer_ref(session) {
-            Some(peer) => peer?,
-            None => (self, session),
-        };
+    /// Resolve against the book that supplied the tile, never an arbitrary
+    /// other session holding a publication under the same bare id.
+    pub fn publication_row(&self, session: &str, id: &str) -> Option<&Value> {
+        let owner = self.artifact_host(session)?;
+        let local = clarp_core::all_hosts::split(session).map_or(session, |(_, local)| local);
         owner.publications.books.get(local)?.artifacts.rows.iter()
             .find(|row| text(row, "artifact_id") == id)
     }
 
+    /// Return an owned selection with the publishing session qualified for the UI.
     pub fn publication_artifact(&self, id: &str, session: &str) -> Option<Value> {
-        let mut row = self.publication_row(id, session)?.clone();
+        let mut row = self.publication_row(session, id)?.clone();
         row["session"] = Value::from(session);
         Some(row)
     }
 
-    /// Any listed agent's publication artifact by its id (for viewers that
-    /// know only the id); peers' rows name their qualified session.
-    pub fn held_publication_artifact(&self, artifact_id: &str) -> Option<Value> {
-        let here = self.publications.books.values().flat_map(|book| book.artifacts.rows.iter()).find(|row| text(row, "artifact_id") == artifact_id);
-        if let Some(row) = here {
-            return Some(row.clone());
-        }
-        self.peers_publication_artifact(artifact_id)
+    pub(crate) fn local_publication_artifact(&self, id: &str) -> Option<&Value> {
+        self.publications.books.values().filter(|book| book.artifacts.seen.contains(id))
+            .flat_map(|book| &book.artifacts.rows).find(|row| text(row, "artifact_id") == id)
     }
 
-    /// Whether this engine holds a publication artifact (a peer's owner).
-    pub(crate) fn holds_publication_artifact(&self, artifact_id: &str) -> bool {
-        !artifact_id.is_empty() && self.publications.books.values().any(|book| book.artifacts.rows.iter().any(|row| text(row, "artifact_id") == artifact_id))
+    pub(crate) fn holds_publication_artifact(&self, id: &str) -> bool {
+        self.local_publication_artifact(id).is_some()
     }
 
     /// The list can stay mounted behind the live reader. Its next discard
@@ -469,7 +488,8 @@ impl Engine {
         }
         let mut changed = false;
         for book in self.publications.books.values_mut() {
-            // A page requested before the removal can still contain it.
+            // An older page may still contain this id, even if the book
+            // hasn't listed it yet. Skip that row when the page arrives.
             if book.artifacts.pending.is_some() {
                 book.artifacts.seen.insert(artifact_id.to_owned());
             }
@@ -488,30 +508,25 @@ impl Engine {
     // ---- commands --------------------------------------------------------
 
     pub(crate) fn suspend_publications(&mut self) {
-        let p = &mut self.publications;
-        p.resume.extend(p.requests.drain().map(|(_, (session, _))| session));
-        p.resume.extend(p.images.drain().map(|(_, (session, _))| session));
-        for session in &p.resume {
-            if let Some(book) = p.books.get_mut(session) {
-                book.media.pending = None;
-                book.artifacts.pending = None;
-            }
-        }
+        self.publications.retire_reads();
     }
 
     pub(crate) fn resume_publications(&mut self) {
+        if self.publications.resume.is_empty() {
+            return;
+        }
         for session in std::mem::take(&mut self.publications.resume) {
             self.request_publications(&session);
             self.fetch_publication_images(&session);
-            self.changes.push(Change::Publications);
         }
+        self.changes.push(Change::Publications);
     }
 
     /// Reads the agent's newest publications again, from the top, as the
     /// agent the roster has under `session` now.
     pub fn load_publications(&mut self, session: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.load_publications(local));
-        if session.is_empty() {
+        if session.is_empty() || !self.artifact_identity_ready() {
             return;
         }
         let agent_id = self.roster.find(session).map(|agent| agent.agent_id.clone()).unwrap_or_default();
@@ -519,7 +534,7 @@ impl Engine {
         let previous = self.publications.books.remove(session);
         // The same agent keeps its filter; another starts on everything.
         let same = previous.as_ref().is_some_and(|b| b.agent_id == agent_id);
-        let book = Book {
+        let mut book = Book {
             generation: self.publications.generation,
             agent_id,
             plain: previous.as_ref().is_some_and(|b| b.plain),
@@ -527,6 +542,11 @@ impl Engine {
             want: WANT_STEP,
             ..Book::default()
         };
+        // An immediate refresh can join the same HTTP request. Keep its
+        // deletion exclusions even though the replacement book has new tags.
+        if let Some(old) = previous.filter(|b| b.artifacts.pending.is_some()) {
+            book.artifacts.seen.extend(old.artifacts.seen.into_iter().filter(|id| self.artifact_gone(id)));
+        }
         self.publications.requests.retain(|_, (s, _)| s != session);
         self.publications.books.insert(session.to_owned(), book);
         self.request_publications(session);
@@ -538,6 +558,9 @@ impl Engine {
     /// names another agent for the session). True when it loaded.
     pub fn ensure_publications(&mut self, session: &str) -> bool {
         on_peer!(self.peer_mut(session), |engine, local| engine.ensure_publications(local));
+        if !self.artifact_identity_ready() {
+            return false;
+        }
         if session.is_empty() {
             return false;
         }
@@ -585,6 +608,10 @@ impl Engine {
     }
 
     fn request_publications(&mut self, session: &str) {
+        if !self.artifact_identity_ready() {
+            self.publications.resume.insert(session.to_owned());
+            return;
+        }
         let Some(book) = self.publications.books.get_mut(session) else { return };
         let generation = book.generation;
         let asks = book.asks(session);

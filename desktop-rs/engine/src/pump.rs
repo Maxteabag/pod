@@ -10,20 +10,41 @@ impl Engine {
         while let Ok(message) = self.receiver.try_recv() {
             match message {
                 Message::Edge(update) => self.edge_update(update),
-                Message::Reply(generation, reply) if generation == self.api.generation() => self.handle_reply(reply),
-                Message::Sse(generation, scope, signal) if scope == self.api.scope()
-                    && (generation == self.api.generation() || matches!(signal, clarp_net::SseSignal::Event(_))) =>
-                {
-                    self.handle_sse(signal);
+                Message::Reply(scope, reply) => {
+                    // An earlier item in this very pump can replace the
+                    // endpoint. Check each answer before any observer runs.
+                    if scope == self.api.reply_scope() {
+                        self.handle_reply(reply);
+                    }
                 }
-                Message::Reply(..) | Message::Sse(..) => continue,
-                Message::Credential { base, token } => self.credential_looked_up(&base, token),
+                Message::Sse(generation, scope, signal) => {
+                    // The stream has already advanced its cursor for a queued
+                    // event. Preserve it on an ordinary retry, never on re-pair.
+                    let current = generation == self.api.media_generation();
+                    let live = if current {
+                        self.sse.running() || matches!(signal, clarp_net::SseSignal::Connected(false))
+                    } else {
+                        matches!(signal, clarp_net::SseSignal::Event(_))
+                    };
+                    if live && scope == self.api.scope() {
+                        self.handle_sse(signal);
+                    }
+                }
+                Message::Credential { base, token, generation } => {
+                    self.finish_primary_lookup(&base, generation, &token);
+                    if generation == self.api.media_generation() {
+                        self.credential_looked_up(&base, token);
+                    }
+                }
                 Message::RoomsDue(generation) => {
                     if generation == self.rooms_refresh {
                         self.load_agent_conversations();
                     }
                 }
-                Message::SnapshotDue => {
+                Message::SnapshotDue(generation) => {
+                    if generation != self.api.media_generation() {
+                        continue;
+                    }
                     self.snapshot_scheduled = false;
                     if self.connection_state != "pairing" {
                         if (!self.connected && self.outage_active())
@@ -40,16 +61,16 @@ impl Engine {
                 Message::DraftsDue(token) => self.drafts_due(token),
                 Message::PanesWritten(result) => self.panes_written(result),
                 Message::Narrator(timer) => self.narrator_due(timer),
-                Message::CredentialStored { base, result } => self.credential_stored(&base, result),
-                Message::CredentialRemoved { base, result } => self.credential_removed(&base, result),
+                Message::CredentialStored { base, generation, result } => self.credential_stored(&base, generation, result),
+                Message::CredentialRemoved { base, generation, result } => self.credential_removed(&base, generation, result),
                 Message::CreatedAgentDue(session) => self.created_agent_due(&session),
                 Message::UpdatesDue => self.updates_due(),
                 Message::UpdatesFeedDue(feed) => self.updates_feed_due(feed),
                 Message::IntentionsDue => self.intentions_due(),
                 Message::PortraitRetry(tag) => self.retry_portrait(&tag),
                 Message::PortraitsCached(cached) => cached.into_iter().for_each(|c| self.portrait_cached(c)),
-                Message::CacheSaveDue(session) => self.cache_save_due(&session),
-                Message::SearchCache(chats) => self.search_cache_read(chats),
+                Message::CacheSaveDue { session, token } => self.cache_save_due(&session, token),
+                Message::SearchCache { read, chats } => self.search_cache_read(read, chats),
                 Message::FormEventsDue { key, token } => self.form_events_due(&key, token),
                 Message::PeerCredential { base, token, generation } => self.peer_credential(&base, token, generation),
                 Message::PeersDue(generation) => self.peers_due(generation),
@@ -84,6 +105,7 @@ impl Engine {
     /// Writes what waits in memory (drafts, the pane layout) and stops the
     /// event stream; for a window that exits without dropping the engine.
     pub fn shutdown(&mut self) {
+        self.api.discard_host_bytes();
         self.avatars.abandon_requests();
         self.sse.stop();
         self.flush_drafts();
@@ -93,6 +115,16 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        // A cancelled repair or discarded alias may share its disk key
+        // with a surviving peer. Revoke only this engine's queued work.
+        if self.peer && let Some(writer) = &self.cache_save_token {
+            writer.retire();
+        }
+        // A removed peer shares the primary runtime. Its socket tasks can
+        // outlive the last UI route to the peer unless detached here.
+        self.api.discard_host_bytes();
+        self.reset_transcript_images();
+        self.retire_form_events();
         self.sse.stop();
         self.flush_drafts();
         self.flush_panes();

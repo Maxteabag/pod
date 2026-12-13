@@ -1,137 +1,266 @@
-//! Artifact poster decoding, file downloads, and external file/directory opening.
+//! Artifact file downloads and external file/directory opening.
 
-use serde_json::Value;
 use clarp_core::tr;
+use clarp_engine::{Engine, MediaPairing, TranscriptImageReply, TranscriptImageRequest};
+use serde_json::Value;
+use std::path::PathBuf;
+use uuid::Uuid;
 
+use super::{pictures::settle_pictures, *};
 use crate::App;
 
-use super::pictures::settle_pictures;
-use super::*;
+/// Pin the issuing Host and the displayed revision across both network
+/// delivery and disk IO. Unqualified ids may collide across paired Hosts.
+#[derive(PartialEq, Eq)]
+struct FileSource {
+    session: String,
+    pairing: MediaPairing,
+    scope: Option<String>,
+    name: String,
+    url: String,
+    revision: [Value; 12],
+}
 
-const POSTER_SIDE: u32 = 960;
+impl FileSource {
+    fn from_row(engine: &Engine, row: &Value) -> Option<Self> {
+        let id = row["artifact_id"].as_str()?;
+        clarp_core::links::validate_artifact_id(id).ok()?;
+        let session = row["session"].as_str().unwrap_or_default();
+        let (pairing, scope) = engine.artifact_preview_source(id)?;
+        if !row["deleted_at"].is_null() {
+            return None;
+        }
+        let name = [text(row, "file_name"), text(row, "title")]
+            .into_iter()
+            .find(|n| !n.is_empty())
+            .unwrap_or_default();
+        Some(Self {
+            session: session.to_owned(),
+            pairing,
+            scope: scope.map(str::to_owned),
+            name,
+            url: host_path(row["url"].as_str()?)?.to_owned(),
+            revision: [
+                "type",
+                "agent_id",
+                "asset_id",
+                "mime_type",
+                "content_sha256",
+                "created_at",
+                "updated_at",
+                "version",
+                "revision",
+                "size_bytes",
+                "sha256",
+                "etag",
+            ]
+            .map(|k| row[k].clone()),
+        })
+    }
+
+    fn current(&self, engine: &Engine, id: &str) -> bool {
+        engine
+            .artifact_row(id)
+            .and_then(|row| Self::from_row(engine, &row))
+            .as_ref()
+            == Some(self)
+    }
+}
+
+struct OpenFile {
+    source: FileSource,
+    request: Option<TranscriptImageRequest>,
+    ticket: Uuid,
+    video: bool,
+}
 
 thread_local! {
-    /// Decoded video posters cached by artifact id (bounded LRU).
-    pub(super) static POSTERS: std::cell::RefCell<crate::model_sync::LruCache<String, slint::Image>> =
-        std::cell::RefCell::new(crate::model_sync::LruCache::new(64));
-    /// Video poster ids currently decoding on the blocking pool.
-    static DECODING_POSTERS: std::cell::RefCell<std::collections::HashSet<String>> = std::cell::RefCell::default();
-    /// Fetches in flight: (artifact, purpose), and for "open" the file name.
-    static FETCHING: std::cell::RefCell<std::collections::HashMap<(String, String), String>> = std::cell::RefCell::default();
+    static FETCHING: std::cell::RefCell<std::collections::HashMap<String, OpenFile>> = std::cell::RefCell::default();
 }
 
-/// Decodes and downscales a video poster off the UI thread.
-fn decode_poster_pixels(bytes: &[u8]) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, String> {
-    let decoded = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
-    let decoded = if decoded.width().max(decoded.height()) > POSTER_SIDE {
-        decoded.thumbnail(POSTER_SIDE, POSTER_SIDE)
-    } else {
-        decoded
-    };
-    let rgba = decoded.into_rgba8();
-    Ok(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
+/// Give every explicit revision a separate transport key. A fragment never
+/// changes the path or query the HTTP server receives.
+pub(super) fn tagged_path(url: &str, ticket: Uuid) -> String {
+    let path = url.split('#').next().unwrap_or_default();
+    format!("{path}#artifact-{}", ticket.simple())
 }
 
-/// Before a chat's cards are drawn: asks for posters not yet fetched, and
-/// takes what has arrived (posters decoded off the UI thread, files saved and opened).
 pub fn settle_downloads(app: &App, session: &str) {
     settle_pictures(app);
-    let mut posters_to_fetch: Vec<(String, String)> = Vec::new();
-    app.engine.borrow().for_each_session_artifact(session, |artifact| {
-        if artifact.get("type").and_then(Value::as_str) != Some("video") {
-            return;
-        }
-        let Some(id) = artifact.get("artifact_id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
-            return;
-        };
-        let Some(poster) = artifact.get("thumbnail_url").and_then(Value::as_str).filter(|s| host_path(s).is_some()) else {
-            return;
-        };
-        let wanted = POSTERS.with(|p| !p.borrow().contains_key(id))
-            && !FETCHING.with(|f| f.borrow().iter().any(|((k_id, k_purpose), _)| k_id == id && k_purpose == "poster"))
-            && !DECODING_POSTERS.with(|d| d.borrow().contains(id));
-        if wanted {
-            posters_to_fetch.push((id.to_owned(), poster.to_owned()));
-        }
-    });
-    for (id, poster) in posters_to_fetch {
-        FETCHING.with(|f| f.borrow_mut().insert((id.clone(), "poster".to_owned()), String::new()));
-        app.engine.borrow_mut().fetch_artifact_bytes(&id, "poster", &poster);
-    }
-    let pending: Vec<((String, String), String)> = FETCHING.with(|f| f.borrow().iter().map(|(k, v)| (k.clone(), v.clone())).collect());
-    for ((id, purpose), name) in pending {
-        let Some(result) = app.engine.borrow_mut().take_artifact_bytes(&id, &purpose) else { continue };
-        FETCHING.with(|f| f.borrow_mut().remove(&(id.clone(), purpose.clone())));
-        match (purpose.as_str(), result) {
-            ("poster", Ok(bytes)) => {
-                if DECODING_POSTERS.with(|d| d.borrow_mut().insert(id.clone())) {
-                    let poster_id = id.clone();
-                    crate::platform::runtime::handle().spawn_blocking(move || {
-                        let decoded = decode_poster_pixels(&bytes);
-                        give_back_freed_memory();
-                        let landed = slint::invoke_from_event_loop(move || {
-                            DECODING_POSTERS.with(|d| d.borrow_mut().remove(&poster_id));
-                            match decoded {
-                                Ok(buffer) => {
-                                    POSTERS.with(|p| p.borrow_mut().insert(poster_id, slint::Image::from_rgba8(buffer)));
-                                    if let Some(app) = crate::app() {
-                                        app.refresh(&[Change::Updates]);
-                                    }
-                                }
-                                Err(error) => eprintln!("clarp-slint: the poster for {poster_id} is not an image: {error}"),
-                            }
-                        });
-                        if let Err(error) = landed {
-                            eprintln!("clarp-slint: dropped a decoded poster: {error}");
-                        }
-                    });
-                }
-            }
-            ("poster", Err(error)) => eprintln!("clarp-slint: no poster for {id}: {error}"),
-            (_, Ok(bytes)) => {
-                let said = match save_and_open(&id, &name, &bytes) {
-                    Ok(()) => if purpose == "video" {
-                        // i18n: artifact card status after opening a video in the computer's player
-                        tr!("Opened in your video player")
-                    } else {
-                        // i18n: artifact card status after opening its file (past participle)
-                        tr!("artifact" => "Opened")
-                    },
-                    // i18n: artifact card status: the file could not be opened; {} is the reason
-                    Err(error) => tr!("Couldn't open it: {}", error),
-                };
-                app.engine.borrow_mut().set_artifact_status(&id, &said);
-            }
-            // i18n: artifact card status: the file could not be downloaded from the Host; {} is the reason
-            (_, Err(error)) => app.engine.borrow_mut().set_artifact_status(&id, &tr!("Couldn't download it: {}", error)),
-        }
-    }
+    posters::settle(app, session);
 }
 
-/// Saves a downloaded artifact under the cache (its own folder, its file's
-/// own name) and opens it with the desktop's app for it; checks record it
-/// to `CLARP_TEST_OPEN_URL` instead.
-pub(super) fn save_and_open(id: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
+/// An explicit external open can originate outside the visible chat.
+pub(crate) fn settle_files(app: &App) {
+    if FETCHING.with_borrow(|pending| pending.is_empty()) {
+        return;
+    }
+    let mut engine = app.engine.borrow_mut();
+    FETCHING.with_borrow_mut(|pending| {
+        pending.retain(|id, file| {
+            if !file.source.current(&engine, id) {
+                if let Some(request) = file.request.take() {
+                    engine.abandon_transcript_image(&request);
+                }
+                if engine.artifact_preview_source(id).is_some_and(|(p, _)| p == file.source.pairing)
+                    && engine.artifact_status(id) == tr!("Downloading…")
+                {
+                    engine.set_artifact_status(id, "");
+                }
+                return false;
+            }
+            let Some(request) = &file.request else {
+                return true;
+            };
+            match engine.take_artifact_preview(id, request) {
+                TranscriptImageReply::Pending => true,
+                TranscriptImageReply::Abandoned => {
+                    engine.set_artifact_status(id, "");
+                    false
+                }
+                TranscriptImageReply::Received(Err(error)) => {
+                    // i18n: artifact card status: the file could not be downloaded from the Host; {} is the reason
+                    engine.set_artifact_status(id, &tr!("Couldn't download it: {}", error));
+                    false
+                }
+                TranscriptImageReply::Received(Ok(bytes)) => {
+                    file.request = None;
+                    let id = id.clone();
+                    let name = file.source.name.clone();
+                    let ticket = file.ticket;
+                    let owner = file.source.scope.clone().unwrap_or_else(|| ticket.to_string());
+                    crate::platform::runtime::handle().spawn_blocking(move || {
+                        let result = save_copy(&owner, &id, &name, &bytes);
+                        drop(bytes);
+                        let _ =
+                            slint::invoke_from_event_loop(move || finish_open(&id, ticket, result));
+                    });
+                    true
+                }
+            }
+        })
+    });
+}
+
+fn finish_open(id: &str, ticket: Uuid, result: Result<PathBuf, String>) {
+    let Some(app) = crate::app() else { return };
+    let file = FETCHING.with_borrow_mut(|pending| {
+        if pending.get(id).is_some_and(|job| job.ticket == ticket) {
+            pending.remove(id)
+        } else {
+            None
+        }
+    });
+    let Some(file) = file else { return };
+    if !file.source.current(&app.engine.borrow(), id) {
+        return;
+    }
+    let said = match result.and_then(reveal) {
+        Ok(()) if file.video => {
+            // i18n: artifact card status after opening a video in the computer's player
+            tr!("Opened in your video player")
+        }
+        Ok(()) => {
+            // i18n: artifact card status after opening its file (past participle)
+            tr!("artifact" => "Opened")
+        }
+        // i18n: artifact card status: the file could not be opened; {} is the reason
+        Err(error) => tr!("Couldn't open it: {}", error),
+    };
+    app.engine.borrow_mut().set_artifact_status(id, &said);
+    crate::pump_now(&app);
+}
+
+/// Stage a complete file before publishing the name. Two revisions of the
+/// same artifact cannot replace each other's already-open files.
+fn save_copy(owner: &str, id: &str, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    use std::io::Write;
     // i18n: artifact card status after "Couldn't open it:": this computer has no cache folder (lowercase)
     let root = clarp_core::media::cache_dir().ok_or_else(|| tr!("no cache folder"))?;
-    let path = clarp_core::links::safe_cache_file_path(&root, "artifacts", id, name, "artifact")?;
-    let folder = path.parent().ok_or_else(|| "invalid cache path".to_owned())?;
+    let path = clarp_core::links::artifact_copy_path(&root, owner, id, name, bytes)?;
+    let folder = path
+        .parent()
+        .ok_or_else(|| "invalid cache path".to_owned())?;
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    let safe_to_open = path
+    let mut staging = tempfile::NamedTempFile::new_in(folder).map_err(|e| e.to_string())?;
+    staging.write_all(bytes).map_err(|e| e.to_string())?;
+    staging.persist(&path).map_err(|e| e.error.to_string())?;
+    let safe = path
         .file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|n| clarp_core::links::is_safe_openable_artifact(n, bytes));
-    // Reveal executable/script/HTML/unknown artifacts in the file manager instead of executing them.
-    let target = if safe_to_open { path.as_path() } else { folder };
+    // A user can inspect scripts or unknown files without executing them.
+    Ok(if safe { path } else { folder.to_owned() })
+}
+
+fn reveal(target: PathBuf) -> Result<(), String> {
     #[cfg(any(debug_assertions, feature = "e2e"))]
     if let Some(record) = std::env::var_os("CLARP_TEST_OPEN_URL").filter(|p| !p.is_empty()) {
         use std::io::Write;
-        let mut log = std::fs::OpenOptions::new().create(true).append(true).open(record).map_err(|e| e.to_string())?;
+        let mut log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(record)
+            .map_err(|e| e.to_string())?;
         return writeln!(log, "file://{}", target.display()).map_err(|e| e.to_string());
     }
     crate::platform::opener::open(&target.to_string_lossy(), false);
     Ok(())
+}
+
+pub(super) fn download(app: &App, row: &Value, purpose: &str) {
+    let id = text(row, "artifact_id");
+    let mut engine = app.engine.borrow_mut();
+    let Some(source) = FileSource::from_row(&engine, row).filter(|s| s.current(&engine, &id))
+    else {
+        drop(engine);
+        unavailable(app);
+        return;
+    };
+    FETCHING.with_borrow_mut(|pending| {
+        if pending.get(&id).is_some_and(|file| file.source == source) {
+            return;
+        }
+        if let Some(old) = pending.remove(&id).and_then(|file| file.request) {
+            engine.abandon_transcript_image(&old);
+        }
+        let ticket = Uuid::new_v4();
+        let Some(request) = engine.fetch_artifact_preview(
+            &id,
+            &source.pairing,
+            &tagged_path(&source.url, ticket),
+        ) else {
+            return;
+        };
+        // i18n: artifact card status while its file downloads from the Host
+        engine.set_artifact_status(&id, &tr!("Downloading…"));
+        pending.insert(
+            id,
+            OpenFile {
+                source,
+                request: Some(request),
+                ticket,
+                video: purpose == "video",
+            },
+        );
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_new_file_request_only_changes_the_fragment() {
+        let url = "/media/assets/a?crop=1%2F2#old";
+        let a = super::tagged_path(url, uuid::Uuid::new_v4());
+        let b = super::tagged_path(url, uuid::Uuid::new_v4());
+        assert_ne!(a, b);
+        for candidate in [a, b] {
+            assert_eq!(
+                candidate.split('#').next(),
+                Some("/media/assets/a?crop=1%2F2")
+            );
+        }
+    }
 }
 
 /// Explicitly opens a file/video/directory/workflow artifact outside the side
@@ -149,66 +278,98 @@ pub(crate) fn open_artifact_externally(app: &App, id: &str) {
     }
 }
 
-/// Downloads an artifact's file from the Host to open it.
-pub(super) fn download(app: &App, artifact: &Value, purpose: &str) {
-    let id = text(artifact, "artifact_id");
-    let url = text(artifact, "url");
-    let Some(path) = host_path(&url) else {
-        eprintln!("clarp-slint: not downloading {url}: only the Host's media is fetched");
-        return;
-    };
-    let key = (id.clone(), purpose.to_owned());
-    if FETCHING.with(|f| f.borrow().contains_key(&key)) {
-        return;
-    }
-    let name = [text(artifact, "file_name"), text(artifact, "title")].into_iter().find(|n| !n.is_empty()).unwrap_or_default();
-    FETCHING.with(|f| f.borrow_mut().insert(key, name));
-    // i18n: artifact card status while its file downloads from the Host
-    app.engine.borrow_mut().set_artifact_status(&id, &tr!("Downloading…"));
-    app.engine.borrow_mut().fetch_artifact_bytes(&id, purpose, path);
-}
-
 /// A directory's path stays under its root: relative, no "..".
 pub(super) fn relative_ok(path: &str) -> bool {
     !path.is_empty() && !path.starts_with('/') && !path.starts_with('~') && std::path::Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_)))
 }
 
-/// Opens a directory artifact's folder in the file manager when this
-/// desktop shares the Host's files (iOS opens its own file explorer at
-/// "@root/path"); else the card says where it is on the Host.
-pub(super) fn open_directory(app: &App, artifact: &Value) {
-    let id = text(artifact, "artifact_id");
-    let relative = text(artifact, "relative_path");
-    if !relative_ok(&relative) {
-        return;
-    }
-    let session = text(artifact, "session");
-    let base = match text(artifact, "root").as_str() {
-        "home" => clarp_core::dirs::home(),
-        _ => app.engine.borrow().roster().find(&session).map(|a| std::path::PathBuf::from(&a.working_directory)).filter(|p| !p.as_os_str().is_empty()),
-    };
-    let shared = app.engine.borrow().shared_filesystem();
-    // Resolved, it must still be under its root: a link inside the folder
-    // does not lead out of it.
-    let root = base.as_ref().and_then(|b| std::fs::canonicalize(b).ok());
-    let local = base
-        .as_ref()
-        .map(|b| b.join(&relative))
-        .filter(|_| shared)
-        .and_then(|p| std::fs::canonicalize(p).ok())
-        .filter(|p| p.is_dir() && root.as_ref().is_some_and(|r| p.starts_with(r)));
-    let Some(folder) = local else {
-        // i18n: folder card status, in place of the agent's working folder in a path ("On the Host: the agent's folder/docs")
-        let root = if text(artifact, "root") == "home" { "~".to_owned() } else { tr!("the agent's folder") };
-        // i18n: folder card status: the folder is only on the Host; {0} is its root ("~" or the agent's folder), {1} the path under it
-        app.engine.borrow_mut().set_artifact_status(&id, &tr!("On the Host: {0}/{1}", root, relative));
-        return;
-    };
-    match url::Url::from_file_path(&folder) {
-        Ok(url) => {
-            crate::profile_view::open_file_url(url.as_str());
-            app.engine.borrow_mut().set_artifact_status(&id, "");
+#[derive(PartialEq, Eq)]
+struct Folder {
+    scope: String,
+    pairing: Option<MediaPairing>,
+    root: Option<PathBuf>,
+}
+
+impl Folder {
+    fn selected(engine: &Engine, row: &Value) -> Option<Self> {
+        let id = row["artifact_id"].as_str()?;
+        if row["type"] != "directory" || !can_use_id(engine, id, row) {
+            return None;
         }
-        Err(()) => eprintln!("clarp-slint: cannot open {}", folder.display()),
+        let owner = engine.form_owner(id)?;
+        let root = if !owner.shared_filesystem() {
+            None
+        } else if row["root"] == "home" {
+            clarp_core::dirs::home()
+        } else {
+            let session = row["session"].as_str().unwrap_or_default();
+            let local = clarp_core::all_hosts::split(session).map_or(session, |(_, local)| local);
+            owner.roster().find(local).map(|a| PathBuf::from(&a.working_directory)).filter(|p| p.is_absolute())
+        };
+        Some(Self { scope: owner.native_scope(), pairing: owner.media_pairing_for(""), root })
     }
+}
+
+fn local_folder(base: &std::path::Path, relative: &str) -> Option<url::Url> {
+    if !base.is_absolute() || !relative_ok(relative) { return None; }
+    let root = std::fs::canonicalize(base).ok()?;
+    let folder = std::fs::canonicalize(base.join(relative)).ok()?;
+    if !folder.starts_with(root) || !folder.is_dir() { return None; }
+    url::Url::from_file_path(folder).ok()
+}
+
+fn remote_folder(app: &App, row: &Value) {
+    let id = text(row, "artifact_id");
+    let relative = text(row, "relative_path");
+    // i18n: folder card status, in place of the agent's working folder in a path ("On the Host: the agent's folder/docs")
+    let root = if row["root"] == "home" { "~".to_owned() } else { tr!("the agent's folder") };
+    // i18n: folder card status: the folder is only on the Host; {0} is its root ("~" or the agent's folder), {1} the path under it
+    app.engine.borrow_mut().set_artifact_status(&id, &tr!("On the Host: {0}/{1}", root, relative));
+}
+
+/// Only the publishing Host can authorize local path resolution. A slow
+/// filesystem must not block the event loop or publish after a re-pair.
+pub(super) fn open_directory(app: &App, artifact: &Value) {
+    let relative = text(artifact, "relative_path");
+    if !relative_ok(&relative) { return; }
+    let Some(source) = Folder::selected(&app.engine.borrow(), artifact) else { return };
+    let Some(root) = source.root.clone() else {
+        remote_folder(app, artifact);
+        return;
+    };
+    let row = artifact.clone();
+    crate::platform::runtime::handle().spawn_blocking(move || {
+        let local = local_folder(&root, &relative);
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(app) = crate::app() else { return };
+            if Folder::selected(&app.engine.borrow(), &row).as_ref() != Some(&source) {
+                return;
+            }
+            if let Some(url) = local {
+                crate::profile_view::open_file_url(url.as_str());
+                app.engine.borrow_mut().set_artifact_status(&text(&row, "artifact_id"), "");
+            } else {
+                remote_folder(&app, &row);
+            }
+        });
+    });
+}
+
+#[cfg(test)]
+#[test]
+fn folder_resolution_rejects_a_sibling_a_file_and_an_escaping_link() {
+    let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let root = dir.join("root");
+    std::fs::create_dir_all(root.join("documents")).unwrap();
+    std::fs::create_dir(dir.join("elsewhere")).unwrap();
+    std::fs::write(root.join("summary"), b"sample").unwrap();
+    assert!(local_folder(&root, "documents").is_some());
+    assert!(local_folder(&root, "../elsewhere").is_none());
+    assert!(local_folder(&root, "summary").is_none());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(dir.join("elsewhere"), root.join("linked")).unwrap();
+        assert!(local_folder(&root, "linked").is_none());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

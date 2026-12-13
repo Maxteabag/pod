@@ -5,7 +5,7 @@
 //! begin/end notifications, so views never observe a half-applied change and
 //! the model never re-enters this state while it is borrowed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{SecondsFormat, Utc};
 use serde_json::{Value, json};
@@ -103,6 +103,9 @@ pub struct Conversation {
     version: u64,
     /// Monotonically bumped only when durable transcript cache data changes.
     durable_version: u64,
+    /// Some until this sign-in has its own full page. These local echoes
+    /// belonged to the previous sign-in, even if the chat id is unchanged.
+    retired_echoes: Option<HashSet<String>>,
 }
 
 /// Owned durable data extracted from a [`Conversation`] for off-thread cache
@@ -181,6 +184,15 @@ impl Conversation {
     /// Monotonically increasing revision of durable cacheable transcript state.
     pub fn durable_version(&self) -> u64 {
         self.durable_version
+    }
+    pub fn needs_fresh_log(&self) -> bool {
+        self.retired_echoes.is_some()
+    }
+
+    /// Keep the rows while reconnecting, but never merge them into another
+    /// sign-in's log. Local echoes normally survive a full replacement too.
+    pub fn retire_log(&mut self) {
+        self.retired_echoes = Some(self.messages.iter().filter(|m| m.pending || m.sent_here).map(|m| m.id.clone()).collect());
     }
 
     /// Ops recorded since the last call, in the order they must be applied.
@@ -278,6 +290,7 @@ impl Conversation {
             return;
         }
         self.session = session.to_owned();
+        self.retired_echoes = None;
         self.conversation_id.clear();
         self.latest_revision = 0;
         self.has_more = false;
@@ -300,7 +313,9 @@ impl Conversation {
 
     pub fn apply_log(&mut self, response: &Object, kind: LoadKind) {
         let next_id = json::string(response, "conversation_id");
-        if kind == LoadKind::Delta && json::boolean(response, "replace_required") {
+        if (kind == LoadKind::Delta && json::boolean(response, "replace_required"))
+            || (self.needs_fresh_log() && matches!(kind, LoadKind::Delta | LoadKind::Older))
+        {
             self.emit(Signal::ReplacementRequired);
             return;
         }
@@ -335,7 +350,7 @@ impl Conversation {
         if !marked.is_empty() {
             self.remove_where(|message| marked.contains(message.id.as_str()));
         }
-        let replaces = kind == LoadKind::Replace
+        let replaces = self.needs_fresh_log() || kind == LoadKind::Replace
             || (kind == LoadKind::Tail
                 && (self.conversation_id.is_empty() || next_id != self.conversation_id));
         if replaces {
@@ -453,7 +468,7 @@ impl Conversation {
     }
 
     pub fn restore_cache_snapshot(&mut self, snapshot: &Object) -> bool {
-        if snapshot.is_empty() || !snapshot.get("turns").is_some_and(Value::is_array) {
+        if self.needs_fresh_log() || snapshot.is_empty() || !snapshot.get("turns").is_some_and(Value::is_array) {
             return false;
         }
         self.apply_log(snapshot, LoadKind::Tail);

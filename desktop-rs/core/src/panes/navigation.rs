@@ -17,6 +17,29 @@ impl PaneTree {
         is_artifact_session(&self.active_session())
     }
 
+    /// A late roster may supply the first chat while the reader has
+    /// focus. Update its companion without activating it or leaving zoom.
+    pub fn fill_reader_companion(&mut self, previous: &str, next: &str) {
+        if !self.active_is_artifact() || next.is_empty() || is_artifact_session(next) {
+            return;
+        }
+        let mut target = None;
+        for leaf in self.root.leaves() {
+            let Node::Leaf { id, session } = leaf else { continue };
+            if is_artifact_session(session) { continue; }
+            // Once any chat has opened, another snapshot must not fill
+            // a second, intentionally blank pane.
+            if previous.is_empty() && !session.is_empty() { return; }
+            if session == previous && target.is_none() { target = Some(id.clone()); }
+        }
+        if let Some(id) = target
+            && let Some(Node::Leaf { session, .. }) = self.root.find_mut(&id)
+        {
+            *session = next.to_owned();
+            self.emit_tree();
+        }
+    }
+
     /// Opens (or focuses an existing) Artifact pane directly to the right of
     /// `beside_pane_id` (falling back to the active non-artifact pane).
     pub fn open_artifact_pane(&mut self, beside_pane_id: &str) -> String {

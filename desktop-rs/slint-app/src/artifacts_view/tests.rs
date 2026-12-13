@@ -133,3 +133,11 @@ fn only_unfinished_states_get_a_badge() {
     assert_eq!(badge("cancelled"), "Cancelled");
     assert_eq!(badge("active"), "");
 }
+
+#[test]
+fn svg_detection_never_slices_a_utf8_scalar() {
+    assert!(super::browser::starts_with_svg("<SVG width='10'>"));
+    for text in ["ℹ🛶", "abcø", "a🛶", "<sv🎨", "🛶"] {
+        assert!(!super::browser::starts_with_svg(text));
+    }
+}

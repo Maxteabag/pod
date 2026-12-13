@@ -9,6 +9,7 @@
 //! the first search asks.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use clarp_core::message_search::{FEATURE, Hit, HostHit, HostPage, SearchIndex, Source};
 use clarp_core::protocol;
@@ -22,11 +23,14 @@ fn page_more(object: &clarp_core::json::Object) -> bool {
     object.get("next_before").and_then(Value::as_str).is_some_and(|s| !s.is_empty())
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) type CachedChats = Result<Vec<(String, Vec<protocol::Message>)>, String>;
+
+#[derive(Debug, Default)]
 enum CacheRead {
     #[default]
     NotStarted,
-    Reading,
+    /// One allocation per read, even when returning to the same key.
+    Reading(Arc<str>),
     Done,
     Failed(String),
 }
@@ -38,7 +42,7 @@ pub(crate) struct SearchState {
     dirty: HashSet<String>,
     cache: CacheRead,
     /// The Host the index is of; another Host starts it afresh.
-    base_url: String,
+    cache_key: String,
     /// This engine's Host's own search (`GET /search`).
     host: HostSearch,
     /// The find bar's search of one chat on this Host.
@@ -140,12 +144,23 @@ fn messages(snapshot: &clarp_core::json::Object) -> Vec<protocol::Message> {
 }
 
 impl Engine {
+    pub(crate) fn retire_local_search(&mut self) {
+        if !self.search.cache_key.is_empty() {
+            self.search.cache_key.clear();
+            self.search.cache = CacheRead::NotStarted;
+            self.search.index = SearchIndex::default();
+            self.search.dirty.clear();
+            self.changes.push(Change::Search);
+        }
+    }
+
     /// Preserves already-loaded messages in the active local search index
     /// before evicting an inactive conversation from memory.
     pub(crate) fn search_before_evict(&mut self, session: &str) {
         if self.search.dirty.remove(session)
-            && self.search.base_url == self.base_url
+            && self.search.cache_key == self.cache_key
             && let Some(conversation) = self.conversations.get(session)
+            && !conversation.needs_fresh_log()
             && !conversation.is_empty()
         {
             self.search.index.update_chat(session, conversation.rows(), Source::Memory);
@@ -155,13 +170,14 @@ impl Engine {
     /// The best `limit` messages holding every word of `query`, in any chat
     /// this client has loaded or cached that it still knows.
     pub fn search_messages(&mut self, query: &str, limit: usize) -> SearchResults {
-        if self.search.base_url != self.base_url {
+        self.check_cache_retirement();
+        if self.search.cache_key != self.cache_key {
             let host = std::mem::take(&mut self.search.host);
-            self.search = SearchState { base_url: self.base_url.clone(), dirty: self.conversations.keys().cloned().collect(), host, ..SearchState::default() };
+            self.search = SearchState { cache_key: self.cache_key.clone(), dirty: self.conversations.keys().cloned().collect(), host, ..SearchState::default() };
         }
         for session in std::mem::take(&mut self.search.dirty) {
             match self.conversations.get(&session) {
-                Some(conversation) if !conversation.is_empty() => {
+                Some(conversation) if !conversation.needs_fresh_log() && !conversation.is_empty() => {
                     self.search.index.update_chat(&session, conversation.rows(), Source::Memory);
                 }
                 Some(_) => {}
@@ -183,7 +199,7 @@ impl Engine {
             hits,
             loaded_chats: self.search.index.chats(Source::Memory),
             cached_chats: self.search.index.chats(Source::Cache),
-            cache_reading: self.search.cache == CacheRead::Reading,
+            cache_reading: matches!(self.search.cache, CacheRead::Reading(_)),
             cache_error: match &self.search.cache {
                 CacheRead::Failed(error) => error.clone(),
                 _ => String::new(),
@@ -198,24 +214,38 @@ impl Engine {
     }
 
     fn read_search_cache(&mut self) {
-        if self.search.cache != CacheRead::NotStarted {
+        if !matches!(self.search.cache, CacheRead::NotStarted) {
             return;
         }
         let Some(cache) = self.transcript_cache.clone() else {
             self.search.cache = CacheRead::Done;
             return;
         };
-        self.search.cache = CacheRead::Reading;
-        let (sender, wake, base) = (self.sender.clone(), self.wake.clone(), self.base_url.clone());
+        let (include_original, exceptions) = self.readable_cached_sessions();
+        if !include_original && exceptions.is_empty() {
+            self.search.cache = CacheRead::Done;
+            return;
+        }
+        let read: Arc<str> = Arc::from(self.cache_key.as_str());
+        self.search.cache = CacheRead::Reading(read.clone());
+        let (sender, wake) = (self.sender.clone(), self.wake.clone());
         self.runtime.spawn_blocking(move || {
-            let chats = cache.all(&base).map(|chats| chats.into_iter().map(|(session, snapshot)| (session, messages(&snapshot))).collect());
-            if sender.send(Message::SearchCache(chats)).is_ok() {
+            let chats = cache.all(&read).map(|chats| chats.into_iter()
+                .filter(|(session, _)| include_original != exceptions.contains(session))
+                .map(|(session, snapshot)| (session, messages(&snapshot))).collect());
+            if sender.send(Message::SearchCache { read, chats }).is_ok() {
                 wake();
             }
         });
     }
 
-    pub(crate) fn search_cache_read(&mut self, chats: Result<Vec<(String, Vec<protocol::Message>)>, String>) {
+    pub(crate) fn search_cache_read(&mut self, read: Arc<str>, chats: CachedChats) {
+        self.check_cache_retirement();
+        if read.as_ref() != self.cache_key.as_str()
+            || !matches!(&self.search.cache, CacheRead::Reading(active) if Arc::ptr_eq(active, &read))
+        {
+            return;
+        }
         match chats {
             Ok(chats) => {
                 for (session, rows) in chats {
@@ -413,6 +443,7 @@ impl Engine {
             let terms = clarp_core::chat_find::terms(query);
             let ids: Vec<String> = self
                 .conversation(session)
+                .filter(|c| !c.needs_fresh_log())
                 .map(|c| {
                     c.rows()
                         .iter()

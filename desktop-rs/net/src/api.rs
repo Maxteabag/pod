@@ -1,12 +1,13 @@
 //! Port of the C++ client's `ApiClient`.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::Duration;
 
 use clarp_core::endpoint::{error_message, normalize_base, redirect_is_no_less_safe, resolve, same_origin};
 use clarp_core::json::Object;
+use clarp_core::media::{MAX_INLINE_MEDIA_BYTES, MAX_PORTRAIT_BYTES};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, ETAG, HeaderMap, HeaderValue, IF_NONE_MATCH};
 use reqwest::{Method, StatusCode, redirect};
 use serde_json::Value;
@@ -23,7 +24,7 @@ mod execute;
 mod focus;
 mod media_range;
 mod portrait_pressure;
-pub use media_range::MediaRange;
+pub use media_range::{MediaRange, MediaReadError};
 pub use portrait_pressure::descriptor_exhausted;
 
 const JSON_ACCEPT: &str = "application/json";
@@ -53,13 +54,31 @@ pub const MEDIA_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ApiReply {
-    Json { tag: String, object: Object },
+    /// Shared with the conditional cache and any other waiters for this GET.
+    Json { tag: String, object: Arc<Object> },
     NotModified { tag: String },
     /// A portrait request could not allocate a local socket.
     PortraitSocketUnavailable { tag: String, message: String },
     Bytes { tag: String, bytes: Vec<u8>, content_type: String },
     Failed { tag: String, message: String, status: u16 },
 }
+
+/// The client and endpoint installation that issued a queued request.
+/// Clones share an identity. Two independent clients can have the same
+/// generation, even for different Hosts.
+#[derive(Debug, Clone)]
+pub struct ReplyScope {
+    client: Weak<AtomicU64>,
+    generation: u64,
+}
+
+impl PartialEq for ReplyScope {
+    fn eq(&self, other: &Self) -> bool {
+        self.generation == other.generation && self.client.ptr_eq(&other.client)
+    }
+}
+
+impl Eq for ReplyScope {}
 
 #[derive(Default)]
 struct Endpoint {
@@ -72,6 +91,26 @@ struct Endpoint {
 struct CachedBytes {
     bytes: Vec<u8>,
     content_type: String,
+}
+
+#[derive(Clone)]
+struct CachedJson<V> {
+    issued: u64,
+    body: V,
+}
+
+type JsonCache<V> = Arc<Mutex<EtagCache<CachedJson<V>>>>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JsonMode {
+    Normal,
+    TagOnly,
+    Fresh,
+}
+
+struct JsonRead {
+    issued: u64,
+    validator: Option<HeaderValue>,
 }
 
 struct CachedEntry<V> {
@@ -156,9 +195,40 @@ impl<V: Clone> EtagCache<V> {
     }
 }
 
-type Sink = Arc<dyn Fn(u64, ApiReply) + Send + Sync>;
+type Sink = Arc<dyn Fn(ReplyScope, ApiReply) + Send + Sync>;
 type JsonInFlightKey = (u64, String, Option<Duration>, bool);
 type BytesInFlightKey = (u64, String);
+
+fn picture_too_large(tag: &str, length: usize) -> bool {
+    (length > MAX_INLINE_MEDIA_BYTES && tag.starts_with("transcript-image:inline:"))
+        || (length > MAX_PORTRAIT_BYTES && tag.starts_with("avatar:"))
+}
+
+fn oversized_picture(tag: String) -> ApiReply {
+    let message = if tag.starts_with("avatar:") {
+        "Portrait exceeds the size limit"
+    } else {
+        "Inline picture exceeds the size limit"
+    };
+    ApiReply::Failed { tag, message: message.into(), status: 413 }
+}
+
+// Only take the waiter lock when a limit is crossed, even if a file
+// consumer keeps a much larger body streaming.
+fn next_picture_limit(length: usize) -> usize {
+    [MAX_INLINE_MEDIA_BYTES, MAX_PORTRAIT_BYTES].into_iter().filter(|&limit| limit >= length).min().unwrap_or(usize::MAX)
+}
+
+struct ByteRead {
+    waiters: Vec<String>,
+    /// Length at the last limit crossing. Late joins must observe it even
+    /// if the stream stalls or the last file waiter leaves immediately.
+    checked_length: usize,
+    abandoned: Arc<AtomicBool>,
+    // Removing the last waiter drops the sender, interrupting even a
+    // blocked connect or response body read.
+    _cancel: tokio::sync::oneshot::Sender<()>,
+}
 
 /// Requests to one of the Updates lists and the bytes they read (after
 /// gzip decoding), for the minute's memory line: the 2026-10-13 artifact
@@ -237,18 +307,11 @@ pub struct ApiClient {
     runtime: Handle,
     sink: Sink,
     traffic: Arc<Mutex<BTreeMap<&'static str, Traffic>>>,
-    json_etag: Arc<Mutex<EtagCache<Object>>>,
-    conditional_etags: Arc<Mutex<EtagCache<()>>>,
+    json_etag: JsonCache<Arc<Object>>,
+    conditional_etags: JsonCache<()>,
     bytes_etag: Arc<Mutex<EtagCache<CachedBytes>>>,
     in_flight_json: Arc<Mutex<HashMap<JsonInFlightKey, Vec<String>>>>,
-    in_flight_bytes: Arc<Mutex<HashMap<BytesInFlightKey, Vec<String>>>>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum JsonMode {
-    Normal,
-    TagOnly,
-    Fresh,
+    in_flight_bytes: Arc<Mutex<HashMap<BytesInFlightKey, ByteRead>>>,
 }
 
 enum Body {
@@ -258,24 +321,14 @@ enum Body {
 }
 
 impl ApiClient {
+    /// For immediate consumption. Queueing callers use [`Self::new_scoped`].
     pub fn new(runtime: Handle, sink: impl Fn(ApiReply) + Send + Sync + 'static) -> Self {
-        Self::with_generation(runtime, move |_, reply| sink(reply))
+        Self::new_scoped(runtime, move |_, reply| sink(reply))
     }
 
-    /// A queued consumer checks the generation again when it drains its
-    /// mailbox. The endpoint can change between delivery and that drain.
-    pub fn generation(&self) -> u64 {
-        self.generation.load(Ordering::SeqCst)
-    }
-
-    /// A reconnect keeps the event stream's cursor only within the
-    /// same Host and credential. Number changes of that identity apart
-    /// from ordinary retries of HTTP requests.
-    pub fn scope(&self) -> u64 {
-        self.scope.load(Ordering::SeqCst)
-    }
-
-    pub fn with_generation(runtime: Handle, sink: impl Fn(u64, ApiReply) + Send + Sync + 'static) -> Self {
+    /// Queue the scope with each reply and compare it with [`Self::reply_scope`]
+    /// when draining the queue, before applying any part of the reply.
+    pub fn new_scoped(runtime: Handle, sink: impl Fn(ReplyScope, ApiReply) + Send + Sync + 'static) -> Self {
         let api = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(CONNECT_TIMEOUT)
@@ -356,36 +409,45 @@ impl ApiClient {
         }
     }
 
+    /// The currently installed endpoint, without retaining this client or its bearer.
+    pub fn reply_scope(&self) -> ReplyScope {
+        ReplyScope { client: Arc::downgrade(&self.generation), generation: self.media_generation() }
+    }
+
+    /// Reconnecting with the same credentials preserves the event cursor.
+    /// A new Host or sign-in must also discard events queued by the old one.
+    pub fn scope(&self) -> u64 {
+        self.scope.load(Ordering::SeqCst)
+    }
+
     pub fn set_endpoint(&self, base: Url, token: &str) {
-        self.replace_endpoint(Some(normalize_base(base)), token);
-    }
-
-    /// Retire the old Host while the next one is still being selected.
-    pub fn clear_endpoint(&self) {
-        self.replace_endpoint(None, "");
-    }
-
-    fn replace_endpoint(&self, base: Option<Url>, token: &str) {
+        let normalized = normalize_base(base);
         let auth_header = (!token.is_empty())
             .then(|| HeaderValue::from_str(&format!("Bearer {token}")).ok())
             .flatten();
-        let changed = {
-            let mut endpoint = self.endpoint.write().expect("endpoint lock");
-            self.generation.fetch_add(1, Ordering::SeqCst);
-            let same = endpoint.base == base && endpoint.auth_header == auth_header;
-            endpoint.last_focus = None;
-            endpoint.base = base;
-            endpoint.auth_header = auth_header;
-            !same
-        };
-        if changed {
+        let mut endpoint = self.endpoint.write().expect("endpoint lock");
+        let same = endpoint.base.as_ref() == Some(&normalized) && endpoint.auth_header == auth_header;
+        endpoint.last_focus = None;
+        endpoint.base = Some(normalized);
+        endpoint.auth_header = auth_header;
+        // A generation cannot become visible with the old credential.
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.cancel_byte_reads();
+        if !same {
             self.scope.fetch_add(1, Ordering::SeqCst);
-            self.json_etag.lock().expect("etag lock").clear();
-            self.conditional_etags.lock().expect("etag lock").clear();
             self.bytes_etag.lock().expect("etag lock").clear();
         }
+        self.reset_json(!same);
+    }
+
+    // Under the endpoint write lock, before a new request can read a
+    // previous credential's validator or register its own waiters.
+    fn reset_json(&self, changed: bool) {
+        if changed {
+            self.json_etag.lock().expect("etag lock").clear();
+            self.conditional_etags.lock().expect("etag lock").clear();
+        }
         self.in_flight_json.lock().expect("in-flight lock").clear();
-        self.in_flight_bytes.lock().expect("in-flight lock").clear();
     }
 
     /// The counted routes' requests and bytes since the last call.
@@ -399,25 +461,18 @@ impl ApiClient {
     }
 
     pub fn get(&self, tag: &str, path: &str, query: &[(&str, &str)]) {
-        let url = self.resolve(path).map(|mut url| {
-            if !query.is_empty() {
-                url.query_pairs_mut().clear().extend_pairs(query);
-            }
-            url
-        });
-        self.send_json(tag, Method::GET, url, Body::None, None, JsonMode::Normal);
+        self.send_json(tag, Method::GET, path, query, Body::None, None, JsonMode::Normal);
     }
 
     /// A GET that fails with a timeout once `timeout` passes without the
     /// whole reply (body included).
     pub fn get_with_timeout(&self, tag: &str, path: &str, timeout: Duration) {
-        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout), JsonMode::Normal);
+        self.send_json(tag, Method::GET, path, &[], Body::None, Some(timeout), JsonMode::Normal);
     }
 
-    /// Verify a user action against a response requested after that action.
-    /// An earlier poll or click may already have captured a different owner.
+    /// Verify an action against its own response, even if an older poll or click is pending.
     pub fn get_fresh_with_timeout(&self, tag: &str, path: &str, timeout: Duration) {
-        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout), JsonMode::Fresh);
+        self.send_json(tag, Method::GET, path, &[], Body::None, Some(timeout), JsonMode::Fresh);
     }
 
     /// A conditional GET that stores only the response's `ETag` (never a
@@ -425,13 +480,14 @@ impl ApiClient {
     /// 304 so callers that already hold the applied state skip JSON decoding
     /// and state diffing altogether.
     pub fn get_if_modified_with_timeout(&self, tag: &str, path: &str, timeout: Duration) {
-        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout), JsonMode::TagOnly);
+        self.send_json(tag, Method::GET, path, &[], Body::None, Some(timeout), JsonMode::TagOnly);
     }
 
     /// Drops the stored conditional `ETag` for `path`, forcing the next
     /// conditional GET to fetch a full `200 OK` body.
     pub fn clear_conditional_etag(&self, path: &str) {
-        if let Some(url) = self.resolve(path) {
+        let endpoint = self.endpoint.read().expect("endpoint lock");
+        if let Some(url) = endpoint.base.as_ref().and_then(|base| resolve(base, path)) {
             self.conditional_etags.lock().expect("etag lock").remove(url.as_str());
         }
     }
@@ -442,7 +498,7 @@ impl ApiClient {
     }
 
     pub fn post_json(&self, tag: &str, path: &str, body: Value, timeout: Option<Duration>) {
-        self.send_json(tag, Method::POST, self.resolve(path), Body::Json(body), timeout, JsonMode::Normal);
+        self.send_json(tag, Method::POST, path, &[], Body::Json(body), timeout, JsonMode::Normal);
     }
 
     /// Creates a new artifact on the Host (`POST /artifacts`).
@@ -529,142 +585,29 @@ impl ApiClient {
     }
 
     pub fn put_json(&self, tag: &str, path: &str, body: Value) {
-        self.send_json(tag, Method::PUT, self.resolve(path), Body::Json(body), None, JsonMode::Normal);
+        self.send_json(tag, Method::PUT, path, &[], Body::Json(body), None, JsonMode::Normal);
     }
 
     pub fn delete(&self, tag: &str, path: &str) {
-        self.send_json(tag, Method::DELETE, self.resolve(path), Body::None, None, JsonMode::Normal);
+        self.send_json(tag, Method::DELETE, path, &[], Body::None, None, JsonMode::Normal);
     }
 
     /// A DELETE that says which run it means (a background job's
     /// `expected_generation`).
     pub fn delete_json(&self, tag: &str, path: &str, body: Value) {
-        self.send_json(tag, Method::DELETE, self.resolve(path), Body::Json(body), None, JsonMode::Normal);
+        self.send_json(tag, Method::DELETE, path, &[], Body::Json(body), None, JsonMode::Normal);
     }
 
-    pub fn post_bytes(
-        &self,
-        tag: &str,
-        path: &str,
-        body: Vec<u8>,
-        content_type: &str,
-        headers: &[(&str, &str)],
-    ) {
-        let headers = headers
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-            .collect();
-        let body = Body::Bytes {
-            body,
-            content_type: content_type.to_owned(),
-            headers,
-        };
-        self.send_json(tag, Method::POST, self.resolve(path), body, None, JsonMode::Normal);
+    pub fn post_bytes(&self, tag: &str, path: &str, body: Vec<u8>, content_type: &str, headers: &[(&str, &str)]) {
+        let headers = headers.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+        let body = Body::Bytes { body, content_type: content_type.to_owned(), headers };
+        self.send_json(tag, Method::POST, path, &[], body, None, JsonMode::Normal);
     }
+}
 
-    /// Fetch authenticated media (avatars, attachments). Only the Host's own
-    /// origin may receive the bearer token.
-    pub fn get_bytes(&self, tag: &str, path: &str) {
-        let tag = tag.to_owned();
-        let (base, auth) = self.snapshot();
-        let url = self.resolve(path).filter(|url| base.as_ref().is_some_and(|b| same_origin(url, b)));
-        let Some(url) = url else {
-            (self.sink)(self.generation(), ApiReply::Failed { tag, message: "Refusing cross-origin authenticated media".into(), status: 0 });
-            return;
-        };
-        let generation = self.generation.load(Ordering::SeqCst);
-        let cache_key = url.as_str().to_owned();
-        let coalescing_key: BytesInFlightKey = (generation, cache_key.clone());
-        {
-            let mut in_flight = self.in_flight_bytes.lock().expect("in-flight lock");
-            if let Some(waiters) = in_flight.get_mut(&coalescing_key) {
-                waiters.push(tag);
-                return;
-            }
-            in_flight.insert(coalescing_key.clone(), vec![tag]);
-        }
-        let cached_etag = self.bytes_etag.lock().expect("etag lock").etag(&cache_key);
-        let this = self.clone();
-        self.runtime.spawn(async move {
-            let reply = this.execute_get_bytes(url, auth, &cache_key, cached_etag).await;
-            let waiters = this.in_flight_bytes.lock().expect("in-flight lock").remove(&coalescing_key).unwrap_or_default();
-            this.deliver_all(generation, waiters, reply);
-        });
-    }
+mod byte_reads;
 
-    async fn execute_get_bytes(
-        &self,
-        url: Url,
-        auth: Option<HeaderValue>,
-        cache_key: &str,
-        mut cached_etag: Option<HeaderValue>,
-    ) -> ApiReply {
-        let mut retried_miss = false;
-        loop {
-            let mut headers = auth_headers_with_value(auth.as_ref(), MEDIA_ACCEPT);
-            if let Some(etag) = cached_etag.take() {
-                headers.insert(IF_NONE_MATCH, etag);
-            }
-            let response = match self.media.get(url.clone()).headers(headers).send().await {
-                Err(error) if error.is_connect() && descriptor_exhausted(&error) => {
-                    return ApiReply::PortraitSocketUnavailable { tag: String::new(), message: error.to_string() };
-                }
-                Err(error) => return ApiReply::Failed { tag: String::new(), message: error.to_string(), status: 0 },
-                Ok(response) => response,
-            };
-            let status = response.status();
-            let etag = response.headers().get(ETAG).cloned();
-            if status == StatusCode::NOT_MODIFIED {
-                if let Some(cached) = self.bytes_etag.lock().expect("etag lock").hit(cache_key, etag) {
-                    return ApiReply::Bytes {
-                        tag: String::new(),
-                        bytes: cached.bytes,
-                        content_type: cached.content_type,
-                    };
-                }
-                if !retried_miss {
-                    retried_miss = true;
-                    continue;
-                }
-                return ApiReply::Failed {
-                    tag: String::new(),
-                    message: http_status_text(status),
-                    status: status.as_u16(),
-                };
-            }
-            let content_type = response
-                .headers()
-                .get(CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or_default()
-                .to_owned();
-            return match response.bytes().await {
-                Ok(bytes) if status.is_success() => {
-                    let bytes = bytes.to_vec();
-                    if let Some(etag) = etag {
-                        self.bytes_etag.lock().expect("etag lock").insert(
-                            cache_key.to_owned(),
-                            etag,
-                            CachedBytes { bytes: bytes.clone(), content_type: content_type.clone() },
-                            bytes.len(),
-                        );
-                    }
-                    ApiReply::Bytes { tag: String::new(), bytes, content_type }
-                }
-                Ok(_) => ApiReply::Failed {
-                    tag: String::new(),
-                    message: http_status_text(status),
-                    status: status.as_u16(),
-                },
-                Err(error) => ApiReply::Failed {
-                    tag: String::new(),
-                    message: error.to_string(),
-                    status: status.as_u16(),
-                },
-            };
-        }
-    }
-
+impl ApiClient {
     fn snapshot(&self) -> (Option<Url>, Option<HeaderValue>) {
         let endpoint = self.endpoint.read().expect("endpoint lock");
         (endpoint.base.clone(), endpoint.auth_header.clone())
@@ -672,7 +615,7 @@ impl ApiClient {
 
     fn deliver(&self, generation: u64, reply: ApiReply) {
         if generation == self.generation.load(Ordering::SeqCst) {
-            (self.sink)(generation, reply);
+            (self.sink)(ReplyScope { client: Arc::downgrade(&self.generation), generation }, reply);
         }
     }
 
@@ -680,10 +623,19 @@ impl ApiClient {
         if generation != self.generation.load(Ordering::SeqCst) || tags.is_empty() {
             return;
         }
-        let last = tags.len() - 1;
+        // Check the final body too (including cache hits). Move it to the
+        // last eligible consumer, even if bounded tags follow that waiter.
+        let (length, last) = match &reply {
+            ApiReply::Bytes { bytes, .. } => (bytes.len(), tags.iter().rposition(|tag| !picture_too_large(tag, bytes.len()))),
+            _ => (0, Some(tags.len() - 1)),
+        };
         let mut reply = Some(reply);
         for (index, tag) in tags.into_iter().enumerate() {
-            let mut item = if index == last {
+            if picture_too_large(&tag, length) {
+                self.deliver(generation, oversized_picture(tag));
+                continue;
+            }
+            let mut item = if Some(index) == last {
                 reply.take().expect("reply present")
             } else {
                 reply.as_ref().expect("reply present").clone()
@@ -702,7 +654,7 @@ impl ApiClient {
                 | ApiReply::Bytes { tag: t, .. }
                 | ApiReply::Failed { tag: t, .. } => *t = tag,
             }
-            (self.sink)(generation, item);
+            self.deliver(generation, item);
         }
     }
 
@@ -715,28 +667,30 @@ impl ApiClient {
         }
     }
 
-    fn send_json(&self, tag: &str, method: Method, url: Option<Url>, body: Body, timeout: Option<Duration>, mode: JsonMode) {
+    #[allow(clippy::too_many_arguments)]
+    fn send_json(
+        &self, tag: &str, method: Method, path: &str, query: &[(&str, &str)],
+        body: Body, timeout: Option<Duration>, mode: JsonMode,
+    ) {
         let tag = tag.to_owned();
-        let Some(url) = url else {
+        // Resolve and register against one installation. A concurrent
+        // re-pair must never combine the old URL with a new bearer.
+        let endpoint = self.endpoint.read().expect("endpoint lock");
+        let generation = self.media_generation();
+        let Some(mut url) = endpoint.base.as_ref().and_then(|base| resolve(base, path)) else {
+            drop(endpoint);
             // i18n: error banner: no Host address is saved on this computer
-            (self.sink)(self.generation(), ApiReply::Failed { tag, message: tr!("No Host endpoint is configured"), status: 0 });
+            self.deliver(generation, ApiReply::Failed { tag, message: tr!("No Host endpoint is configured"), status: 0 });
             return;
         };
-        let generation = self.generation.load(Ordering::SeqCst);
-        let (_, auth) = self.snapshot();
+        if !query.is_empty() {
+            url.query_pairs_mut().clear().extend_pairs(query);
+        }
         let is_get = method == Method::GET;
-        let route = is_get.then(|| traffic_route(&url)).flatten();
         let timeout = timeout.filter(|t| !t.is_zero());
-        let cache_key = is_get.then(|| url.as_str().to_owned());
-        let coalescing_key =
-            (is_get && mode != JsonMode::Fresh && is_coalesceable_get(&url)).then(|| {
-                (
-                    generation,
-                    cache_key.clone().expect("GET has cache key"),
-                    timeout,
-                    mode == JsonMode::TagOnly,
-                )
-            });
+        let tag_only = mode == JsonMode::TagOnly;
+        let coalescing_key = (is_get && mode != JsonMode::Fresh && is_coalesceable_get(&url))
+            .then(|| (generation, url.as_str().to_owned(), timeout, tag_only));
         if let Some(ref key) = coalescing_key {
             let mut in_flight = self.in_flight_json.lock().expect("in-flight lock");
             if let Some(waiters) = in_flight.get_mut(key) {
@@ -745,17 +699,16 @@ impl ApiClient {
             }
             in_flight.insert(key.clone(), vec![tag.clone()]);
         }
-        let cached_etag = cache_key.as_deref().and_then(|key| match mode {
-            JsonMode::Fresh => None,
-            JsonMode::TagOnly => self.conditional_etags.lock().expect("etag lock").etag(key),
-            JsonMode::Normal => self.json_etag.lock().expect("etag lock").etag(key),
+        let auth = endpoint.auth_header.clone();
+        let read = is_get.then(|| match mode {
+            JsonMode::Fresh => JsonRead { issued: 0, validator: None },
+            _ => self.begin_json_read(url.as_str(), tag_only),
         });
+        drop(endpoint);
         let this = self.clone();
         self.runtime.spawn(async move {
-            let reply = if is_get {
-                let key = cache_key.as_deref().expect("GET has cache key");
-                this.execute_get_json(&tag, url, auth, key, cached_etag, route, timeout, mode)
-                    .await
+            let reply = if let Some(read) = read {
+                this.execute_get_json(&tag, url, auth, generation, read, timeout, mode).await
             } else {
                 this.execute_mutate_json(&tag, method, url, auth, body, timeout).await
             };
@@ -830,3 +783,9 @@ fn queue_chip_error(body: &[u8], fallback: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod json_scope;
+
+#[cfg(test)]
+mod picture_pairing_tests;

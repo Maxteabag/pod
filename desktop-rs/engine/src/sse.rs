@@ -93,6 +93,7 @@ impl Engine {
                 // The Host itself refused (a token it no longer knows): stop
                 // spinning on 401/403 until re-authentication.
                 if matches!(status, 401 | 403) {
+                    self.set_avatar_scope(None, false);
                     self.sse.stop();
                 }
                 self.set_error(&message);

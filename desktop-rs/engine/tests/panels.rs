@@ -478,10 +478,22 @@ fn switching_hosts_with_identical_sessions_and_urls_never_reuses_another_hosts_p
             d.engine.avatar_source("rachel").expect("cached on this Host")
         });
         let file = url::Url::parse(&src).unwrap().to_file_path().unwrap();
-        assert_eq!(file, clarp_core::media::portrait_cache_path(&cache, &format!("{}{path}", host.base)));
+        let scope = clarp_core::artifact_summary::scope(d.engine.server_id(), &host.base, "probe-token");
+        assert_eq!(file, clarp_core::media::portrait_cache_path(&cache, &format!("{scope}\0{path}")));
     }
     assert_eq!(a.requests("GET", path).len(), 1);
     assert_eq!(b.requests("GET", path).len(), 1);
+
+    let old = d.engine.avatar_source("rachel").unwrap();
+    a.control("server-id", json!({"server_id":"replacement"}));
+    d.engine.reconnect();
+    d.until("replacement", |e| e.connection_state() == "live" && e.server_id() == "replacement");
+    d.changes.clear();
+    assert!(d.engine.avatar_source("rachel").is_none());
+    assert!(d.engine.avatar_source("rachel").is_none());
+    d.until_change("replacement portrait", Change::Avatars);
+    assert_ne!(d.engine.avatar_source("rachel").unwrap(), old);
+    assert_eq!(a.requests("GET", path).len(), 2, "one fresh portrait at the same address");
 }
 
 #[test]

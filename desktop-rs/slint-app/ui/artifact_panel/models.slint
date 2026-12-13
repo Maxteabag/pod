@@ -93,6 +93,7 @@ export global ArtifactPanelBridge {
     in property <bool> has-source;
     in property <string> source-text;
     in property <string> copy-text;
+    out property <string> export-text: ArtifactPanelBridge.dirty ? ArtifactPanelBridge.edit-text : ArtifactPanelBridge.copy-text;
     in property <bool> browser;
     in property <bool> can-open-external;
     // True for read-only reports (HTML reports, PDFs, images) whose chrome stays minimal.
@@ -147,6 +148,49 @@ export global ArtifactPanelBridge {
 
     // Content payloads
     in property <[MessageBlock]> blocks;
+    // The header, keyboard route and worker must agree on which text is
+    // actually visible. Code blocks have no separate preview/source toggle.
+    out property <bool> showing-diff: ArtifactPanelBridge.aux-tab == "canvas"
+        && ArtifactPanelBridge.mode != "list" && ArtifactPanelBridge.tab == "diff"
+        && (ArtifactPanelBridge.has-source || ArtifactPanelBridge.mode == "code");
+    out property <bool> showing-source: ArtifactPanelBridge.aux-tab == "canvas"
+        && !ArtifactPanelBridge.showing-diff
+        && (ArtifactPanelBridge.editing || ArtifactPanelBridge.mode == "code"
+            || (ArtifactPanelBridge.has-source && ArtifactPanelBridge.tab == "source"));
+    out property <string> reader-kind: !ArtifactPanelBridge.open || ArtifactPanelBridge.aux-tab != "canvas"
+        || ArtifactPanelBridge.editing || ArtifactPanelBridge.mode == "list" ? ""
+        : ArtifactPanelBridge.showing-diff
+            ? (!ArtifactPanelBridge.webview-active && ArtifactPanelBridge.version-diff-lines.length > 0 ? "diff" : "")
+        : ArtifactPanelBridge.showing-source
+            ? (!ArtifactPanelBridge.webview-active && ArtifactPanelBridge.edit-text != "" ? "source" : "")
+        : ArtifactPanelBridge.tab != "preview" ? ""
+        : ArtifactPanelBridge.mode == "report" && ArtifactPanelBridge.blocks.length > 0 ? "report"
+        : ArtifactPanelBridge.mode == "pdf" && ArtifactPanelBridge.pdf-pages.length > 0 ? "pdf" : "";
+    out property <bool> reader-plain: ArtifactPanelBridge.reader-kind == "source" || ArtifactPanelBridge.reader-kind == "diff";
+    // i18n: search only the displayed differences between two revisions
+    out property <string> reader-plain-label: ArtifactPanelBridge.reader-kind == "diff" ? @tr("Find in diff")
+        // i18n: search a code block in its read-only viewer
+        : ArtifactPanelBridge.mode == "code" ? @tr("Find in code")
+        // i18n: search the raw source displayed in the Source tab
+        : @tr("Find in source");
+    in property <bool> reader-active;
+    in property <bool> reader-busy;
+    in property <bool> reader-unavailable;
+    in-out property <bool> reader-typing;
+    in-out property <int> reader-enter;
+    in property <int> reader-focus;
+    in property <int> reader-selected: -1;
+    in property <int> reader-target: -1;
+    in property <int> reader-line: -1;
+    in property <int> reader-lines;
+    in property <int> reader-start: -1;
+    in property <int> reader-end: -1;
+    in property <int> reader-jump;
+    in property <[string]> reader-results;
+    in-out property <string> reader-text;
+    callback reader-toggle();
+    callback reader-search(string);
+    callback reader-choose(int);
     in property <MessageBlock> code-block;
     in property <TableRow> table-head;
     in property <[TableRow]> table-body;
@@ -157,6 +201,10 @@ export global ArtifactPanelBridge {
     in property <string> pdf-status;
     in property <string> pdf-error;
     in property <bool> pdf-truncated;
+    // i18n: a renderer stopped before finishing the inline PDF preview
+    out property <string> pdf-summary: ArtifactPanelBridge.pdf-error != "" ? @tr("Incomplete PDF preview")
+        // i18n: only this many pages of the PDF are in the preview
+        : @tr("Showing {} of {} pages", ArtifactPanelBridge.pdf-pages.length, ArtifactPanelBridge.pdf-page-count);
 
     // Actions
     callback close();
