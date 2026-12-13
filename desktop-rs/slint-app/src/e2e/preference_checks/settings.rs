@@ -1,0 +1,372 @@
+//! --check settings uses the fresh Standard profile and the unmanaged fake Host.
+use std::time::Duration;
+
+use clarp_core::presentation::{ALWAYS_VISIBLE, GROUPED};
+use slint::{Model, platform::Key};
+
+use crate::e2e::{Stage, check, click_at, labelled, report, run_stages, shot};
+use crate::{AppWindow, SettingRow, headless};
+
+const STAMPS: &str = "conversation/timestampsVisible";
+const LAYOUT: &str = "disclosure:appearance-layout";
+const KEYBOARD: &str = "disclosure:keyboard-advanced";
+
+fn row(w: &AppWindow, id: &str) -> Option<SettingRow> {
+    w.get_setting_rows().iter().find(|r| r.id == id)
+}
+
+fn current(w: &AppWindow) -> String {
+    w.get_setting_rows().row_data(w.get_setting_current() as usize)
+        .map(|r| r.id.to_string()).unwrap_or_default()
+}
+
+fn check_scope(w: &AppWindow, scope: &str) {
+    let misplaced: Vec<_> = w.get_setting_rows().iter()
+        .filter(|r| r.kind != "section" && r.scope != scope)
+        .map(|r| r.label).collect();
+    check(w.get_settings_scope() == scope && w.get_settings_category() == "all"
+        && w.get_settings_query().is_empty() && misplaced.is_empty(),
+        &format!("All shows only {scope} rows, misplaced {misplaced:?}"));
+}
+
+fn check_descriptions(rows: impl Iterator<Item = SettingRow>) {
+    let invalid: Vec<_> = rows.filter(|r| {
+        let described = !r.label.is_empty() && !r.description.is_empty();
+        match r.kind.as_str() {
+            "section" | "info" => false,
+            "disclosure" => !described || !r.id.starts_with("disclosure:") || r.detail.is_empty(),
+            // About loads the release text only when opened.
+            "changelog" => r.id != "disclosure:changelog" || r.label.is_empty()
+                || r.on == r.description.is_empty(),
+            // Dynamic Host controls have their own actions and optional status lines.
+            _ if r.id.starts_with("connector:") => r.scope != "host" || r.label.is_empty(),
+            _ => !described || crate::catalogue::setting(&r.id).is_none(),
+        }
+    }).map(|r| (r.id, r.label)).collect();
+    check(invalid.is_empty(), &format!("settings are registered and described, invalid {invalid:?}"));
+}
+
+fn check_group(w: &AppWindow, group: &str, children: &[&str], expanded: bool) {
+    let rows: Vec<_> = w.get_setting_rows().iter().collect();
+    let start = rows.iter().position(|r| r.id == group && r.kind == "disclosure" && r.on == expanded);
+    check(start.is_some(), &format!("{group} expanded={expanded}"));
+    for &id in children {
+        let found = rows.iter().position(|r| r.id == id);
+        let ok = if expanded {
+            start.zip(found).is_some_and(|(i, j)| i < j && rows[i + 1..j].iter()
+                .all(|r| !matches!(r.kind.as_str(), "section" | "disclosure")))
+        } else {
+            found.is_none()
+        };
+        check(ok, &format!("{group} controls {id} visibility, expanded={expanded}, row={found:?}"));
+    }
+}
+
+// Key dispatch is synchronous. Verify each destination against the displayed
+// list so inserting a setting does not change which control gets activated.
+fn down_to(w: &AppWindow, id: &str, expect_section: bool) -> bool {
+    let rows = w.get_setting_rows();
+    let Some(target) = rows.iter().position(|r| r.id == id) else {
+        check(false, &format!("missing destination {id}"));
+        return false;
+    };
+    let mut crossed = false;
+    for (index, r) in rows.iter().enumerate().take(target + 1).skip((w.get_setting_current() + 1) as usize) {
+        if r.kind == "section" {
+            crossed = true;
+        } else if r.kind != "info" {
+            headless::press(Key::DownArrow);
+            if w.get_setting_current() != index as i32 {
+                check(false, &format!("Down expected {}, reached {}", r.id, current(w)));
+                return false;
+            }
+        }
+    }
+    let ok = current(w) == id && (!expect_section || crossed);
+    check(ok, &format!("Down reaches {id}, skipped a section title={crossed}"));
+    ok
+}
+
+fn inherited_timestamps(app: &crate::App) -> bool {
+    let theme = app.engine.borrow().reading_theme();
+    let spec = clarp_core::prefs::find("timestamps").expect("timestamp preference");
+    clarp_core::prefs::default_value(spec, &theme).as_bool().expect("timestamp toggle")
+}
+
+fn host_status(w: &AppWindow) {
+    check_scope(w, "host");
+    let info = |label: &str| w.get_setting_rows().iter()
+        .find(|r| r.kind == "info" && r.label == label).map(|r| r.detail.to_string());
+    // The fake Host omits ready and both queue counts.
+    check(info("Diagnostics").as_deref() == Some("Needs attention"),
+        &format!("Host diagnostics {:?}", info("Diagnostics")));
+    check(info("TTS queue").as_deref() == Some("0 pending · 0 in flight"),
+        &format!("Host speech queue {:?}", info("TTS queue")));
+    check(row(w, "voice-provider").is_some_and(|r| r.label == "Voice engine" && r.detail == "elevenlabs"),
+        &format!("Host voice engine {:?}", row(w, "voice-provider").map(|r| r.detail)));
+    check(row(w, "timestamps").is_none() && row(w, LAYOUT).is_none(), "Host excludes local chat and layout controls");
+}
+
+pub(in crate::e2e) fn settings_check(out: String) {
+    let (client, host) = (out.clone(), out.clone());
+    let stages: Vec<Stage> = vec![
+        ("ready", Box::new(|app, _, _| {
+            if !app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty())
+                || !report().composer_focused {
+                return false;
+            }
+            headless::press_with(&[Key::Control], ",");
+            true
+        })),
+        ("open", Box::new(move |app, w, _| {
+            if w.get_surface() != "settings" || !w.get_settings_focused() || app.engine.borrow().host_status_loading() {
+                return false;
+            }
+            check(w.get_keyboard_mode() == "SETTINGS", "Ctrl+, opens Settings with list focus");
+            check_scope(w, "client");
+            check_descriptions(w.get_setting_rows().iter());
+            // Also cover the complete searchable catalogue, including unopened groups.
+            check_descriptions(crate::settings_view::rows(app).into_iter());
+            check(current(w) == "timestamps" && row(w, "timestamps").is_some_and(|r|
+                r.label == "Timestamps" && r.on == inherited_timestamps(app) && !r.changed)
+                && app.engine.borrow().settings().get(STAMPS).is_none(),
+                "Timestamps is first and inherits the theme in a fresh profile");
+            check(row(w, "voice-provider").is_none() && !w.get_setting_rows().iter().any(|r| r.label == "Diagnostics" && r.kind == "info"),
+                "Client excludes Host speech and health");
+            check(row(w, "ui-scale").is_some() && row(w, "windowopacity").is_some_and(|r| r.kind == "number")
+                && row(w, "keyboardhints").is_some_and(|r| r.kind == "toggle" && r.on),
+                "Scale, window opacity and Keyboard mode hints are primary Client settings");
+            check_group(w, LAYOUT, &["nav-rail", "shortcut-bar"], false);
+            check_group(w, KEYBOARD, &["live-preview", "double-press"], false);
+            check(row(w, "explorer").is_none(), "The temporary sidebar switch stays out of Settings");
+            shot(&client, "settings-01");
+            headless::press(" ");
+            true
+        })),
+        ("timestamps", Box::new(|app, w, _| {
+            let expected = !inherited_timestamps(app);
+            check(row(w, "timestamps").is_some_and(|r| r.on == expected && r.changed)
+                && app.prefs.borrow().timestamps == expected
+                && app.engine.borrow().settings().get(STAMPS).and_then(|v| v.as_bool()) == Some(expected),
+                "Space toggles timestamps and records the explicit preference");
+            headless::press(Key::Delete);
+            true
+        })),
+        ("timestamps reset", Box::new(|app, w, _| {
+            let inherited = inherited_timestamps(app);
+            check(row(w, "timestamps").is_some_and(|r| r.on == inherited && !r.changed)
+                && app.prefs.borrow().timestamps == inherited
+                && app.engine.borrow().settings().get(STAMPS).is_none(),
+                "Delete restores theme inheritance for timestamps");
+            if down_to(w, "activity", false) {
+                check(row(w, "activity").is_some_and(|r| r.label == "Tool activity" && r.detail == "Grouped"),
+                    "Tool activity starts grouped");
+                headless::press(Key::RightArrow);
+            }
+            true
+        })),
+        ("activity right", Box::new(|app, w, _| {
+            check(app.engine.borrow().activity_mode() == ALWAYS_VISIBLE
+                && app.engine.borrow().chat_activity_mode("rachel") == ALWAYS_VISIBLE
+                && row(w, "activity").is_some_and(|r| r.detail == "Always visible"),
+                "Right steps Tool activity and the chat follows the global choice");
+            headless::press(Key::LeftArrow);
+            true
+        })),
+        ("activity left", Box::new(|app, w, _| {
+            check(app.engine.borrow().activity_mode() == GROUPED && row(w, "activity").is_some_and(|r| r.detail == "Grouped"),
+                "Left restores Grouped");
+            if down_to(w, LAYOUT, true) {
+                headless::press(Key::Return);
+            }
+            true
+        })),
+        ("layout expanded", Box::new(|_, w, _| {
+            check_group(w, LAYOUT, &["nav-rail", "shortcut-bar"], true);
+            check(row(w, "shortcut-bar").is_some_and(|r| !r.on) && !w.get_shortcuts_visible(),
+                "Standard shortcut bar starts hidden even with Keyboard mode hints enabled");
+            check(row(w, "explorer").is_none() && row(w, "live-preview").is_none(),
+                "Opening Layout leaves the sidebar command and advanced keyboard controls out");
+            headless::press(Key::Return);
+            true
+        })),
+        ("layout collapsed", Box::new(|_, w, _| {
+            check_group(w, LAYOUT, &["nav-rail", "shortcut-bar"], false);
+            if let Some((x, y, width, height)) = labelled("Keyboard") {
+                click_at(w, x + width / 2., y + height / 2.);
+            } else {
+                check(false, "Keyboard category is drawn");
+            }
+            true
+        })),
+        ("keyboard category", Box::new(|_, w, _| {
+            check(w.get_settings_category() == "keyboard" && row(w, "keyboardhints").is_some()
+                && row(w, "windowopacity").is_none(), "Keyboard filters out Appearance");
+            check_group(w, KEYBOARD, &["live-preview", "double-press"], false);
+            // The list ends in Advanced keyboard after the key reference.
+            headless::press(Key::End);
+            check(current(w) == KEYBOARD, &format!("End selects Advanced keyboard, got {}", current(w)));
+            if current(w) == KEYBOARD {
+                headless::press(" ");
+            }
+            true
+        })),
+        ("keyboard expanded", Box::new(|_, w, _| {
+            check_group(w, KEYBOARD, &["live-preview", "double-press"], true);
+            down_to(w, "double-press", false);
+            headless::press("2");
+            true
+        })),
+        ("connected host", Box::new(move |_, w, _| {
+            host_status(w);
+            check_descriptions(w.get_setting_rows().iter());
+            check_group(w, "disclosure:audio-advanced", &["voice-fallback"], false);
+            shot(&host, "settings-03-host");
+            headless::press("/");
+            true
+        })),
+        ("search", Box::new(|_, w, _| {
+            if !w.get_settings_search_focused() {
+                return false;
+            }
+            check(w.get_keyboard_mode() == "SETTINGS-SEARCH", "/ focuses search");
+            headless::type_text("hide");
+            true
+        })),
+        ("found", Box::new(move |_, w, elapsed| {
+            if w.get_settings_query() != "hide" || elapsed < Duration::from_millis(200) {
+                return false;
+            }
+            let results = w.get_setting_rows();
+            let labels: Vec<_> = results.iter().map(|r| r.label).collect();
+            check(results.row_data(0).is_some_and(|r| r.id == "nav-rail" && r.label == "Activity bar"
+                && r.scope == "client" && r.scope_label == "Client" && !r.on),
+                &format!("hide finds the collapsed Client Activity bar first from Host: {labels:?}"));
+            check(results.iter().all(|r| {
+                let text = format!("{} {} {}", r.label, r.description, r.detail).to_lowercase();
+                let alias = crate::catalogue::find(&r.id).is_some_and(|entry|
+                    entry.aliases.iter().any(|a| a.to_lowercase().contains("hide")));
+                !matches!(r.kind.as_str(), "section" | "disclosure") && r.id != "explorer"
+                    && (text.contains("hide") || alias)
+            }), &format!("Every result matches hide, excluding the temporary sidebar command: {labels:?}"));
+            shot(&out, "settings-02-search");
+            check(labelled("Activity bar").is_some(), "The Activity bar result is drawn");
+            headless::press(Key::Return);
+            true
+        })),
+        ("results", Box::new(|_, w, _| {
+            if !w.get_settings_focused() {
+                return false;
+            }
+            check(current(w) == "nav-rail", &format!("Enter selects the best match, got {}", current(w)));
+            if current(w) == "nav-rail" {
+                headless::press(" ");
+            }
+            true
+        })),
+        ("rail toggled", Box::new(|app, w, _| {
+            check(w.get_nav_rail_visible() && w.get_settings_query() == "hide"
+                && row(w, "nav-rail").is_some_and(|r| r.on && r.changed)
+                && app.engine.borrow().settings().get("appearance/navRail").and_then(|v| v.as_bool()) == Some(true),
+                "Space shows the Activity bar and keeps the query");
+            headless::press(Key::Delete);
+            true
+        })),
+        ("rail reset", Box::new(|app, w, _| {
+            check(!w.get_nav_rail_visible() && row(w, "nav-rail").is_some_and(|r| !r.on && !r.changed)
+                && app.engine.borrow().settings().get("appearance/navRail").is_none(),
+                "Delete removes the override and restores the hidden Standard bar");
+            headless::press("/");
+            true
+        })),
+        ("clear", Box::new(|_, w, _| {
+            if !w.get_settings_search_focused() {
+                return false;
+            }
+            headless::press(Key::Escape);
+            true
+        })),
+        ("cleared", Box::new(|_, w, _| {
+            if !w.get_settings_query().is_empty() || !w.get_settings_focused() {
+                return false;
+            }
+            host_status(w);
+            headless::press("1");
+            true
+        })),
+        ("client restored", Box::new(|_, w, _| {
+            check_scope(w, "client");
+            check_group(w, LAYOUT, &["nav-rail", "shortcut-bar"], false);
+            check_group(w, KEYBOARD, &["live-preview", "double-press"], true);
+            headless::press("/");
+            true
+        })),
+        ("voice search", Box::new(|_, w, _| {
+            if !w.get_settings_search_focused() {
+                return false;
+            }
+            headless::type_text("voice");
+            true
+        })),
+        ("voice matches", Box::new(|_, w, _| {
+            if w.get_settings_query() != "voice" {
+                return false;
+            }
+            check(row(w, "spoken-replies").is_some_and(|r| r.scope_label == "Client")
+                && row(w, "voice-provider").is_some_and(|r| r.scope_label == "Host")
+                && row(w, "voice-fallback").is_some_and(|r| r.scope_label == "Host"),
+                "Voice finds local playback and both Host engines, including the collapsed backup");
+            headless::press(Key::Escape);
+            true
+        })),
+        ("voice cleared", Box::new(|_, w, _| {
+            if !w.get_settings_focused() || !w.get_settings_query().is_empty() {
+                return false;
+            }
+            check_scope(w, "client");
+            headless::press("/");
+            true
+        })),
+        ("colapse", Box::new(|_, w, _| {
+            if !w.get_settings_search_focused() {
+                return false;
+            }
+            headless::type_text("colapse");
+            true
+        })),
+        ("forgiven", Box::new(|_, w, elapsed| {
+            if w.get_settings_query() != "colapse" || elapsed < Duration::from_millis(200) {
+                return false;
+            }
+            let labels: Vec<_> = w.get_setting_rows().iter().take(3).map(|r| r.label).collect();
+            check(labels.iter().any(|l| l.as_str() == "Activity bar"), &format!("colapse still finds Activity bar: {labels:?}"));
+            headless::press(Key::Escape);
+            true
+        })),
+        ("list", Box::new(|_, w, _| {
+            if !w.get_settings_focused() {
+                return false;
+            }
+            headless::press(Key::Escape);
+            true
+        })),
+        ("back", Box::new(|_, w, _| {
+            if w.get_surface() != "chats" || !report().composer_focused {
+                return false;
+            }
+            check(w.get_sidebar_visible(), "Escape returns to chat ready to type with the sidebar visible");
+            headless::press_with(&[Key::Control], "b");
+            true
+        })),
+        ("sidebar hidden", Box::new(|_, w, _| {
+            check(!w.get_sidebar_visible(), "Ctrl+B hides the sidebar");
+            headless::press_with(&[Key::Control], "b");
+            true
+        })),
+        ("sidebar restored", Box::new(|_, w, _| {
+            check(w.get_sidebar_visible(), "Ctrl+B shows the sidebar again");
+            true
+        })),
+    ];
+    run_stages(stages);
+}
