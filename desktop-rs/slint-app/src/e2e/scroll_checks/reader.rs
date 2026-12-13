@@ -744,6 +744,30 @@ pub(in crate::e2e) fn scroll_check(out: String) {
             let (top, placed) = at_top("convo-long-b");
             check(top && !report().follows && !report().at_end, &format!("a reply that fills its row in place stops at its first line (follows {}, at end {}): {placed}", report().follows, report().at_end));
             check(news(), "and the jump-to-latest dot says there is more below");
+            app_now().to_latest();
+            true
+        })),
+        ("another long reply arrives", Box::new(|_, _, _| {
+            if !report().at_end || !report().follows { return false; }
+            upsert("convo", json!([
+                {"id": "convo-ask-c", "role": "user", "text": "Which ferry?", "origin": "user", "trace_id": "convo-tc", "view": "conversation", "timestamp": "2026-11-25T09:03:00Z"},
+                {"id": "convo-long-c", "role": "assistant", "text": LOREM.repeat(80), "phase": "final", "trace_id": "convo-tc", "view": "conversation", "session_rows": 0, "timestamp": "2026-11-25T09:03:32Z"}
+            ]));
+            true
+        })),
+        ("reader moves as soon as the reply stops", Box::new(|_, _, _| {
+            if report().follows || report().at_end || geometry().find("convo-long-c").is_none() {
+                return false;
+            }
+            wheel(-240.0);
+            true
+        })),
+        ("the wheel wins over reply placement", Box::new(|_, _, elapsed| {
+            if elapsed < Duration::from_millis(1200) { return false; }
+            let geo = geometry();
+            let first = geo.find("convo-long-c").map(|(y, _)| y - geo.top);
+            check(first.is_some_and(|y| y < -100.0) && !report().follows && !report().at_end && news(),
+                  &format!("a deliberate scroll into the new reply stays put, first line {first:?}"));
             true
         })),
     ];
