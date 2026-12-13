@@ -78,28 +78,26 @@ pub fn wire(window: &AppWindow) {
     });
     bridge.on_set_model(|index| {
         with_session(|app, _, session| {
-            let backend = detail(app, session, "backend")
-                .as_str()
-                .unwrap_or_default()
-                .to_owned();
             let Some(chosen) = STATE
                 .with(|s| s.borrow().model_ids.get(index as usize).cloned()) else { return };
-            if app.engine.borrow().uses_tiers(session, &backend) {
+            let Some(agent) = app.engine.borrow_mut().agent_details(session) else { return };
+            if agent["model"].as_str() == Some(chosen.as_str()) {
+                return;
+            }
+            let backend = agent["backend"].as_str().unwrap_or_default();
+            if app.engine.borrow().uses_tiers(session, backend) {
                 app.engine.borrow_mut().set_agent_llm(session, &chosen, "");
                 return;
             }
             let options: Vec<String> = app
                 .engine
                 .borrow()
-                .efforts_for_model(&backend, &chosen)
+                .efforts_for_model(backend, &chosen)
                 .iter()
                 .map(|e| text_value(e, "id"))
                 .collect();
-            let current = detail(app, session, "effort")
-                .as_str()
-                .unwrap_or_default()
-                .to_owned();
-            let effort = presenter::resolve_effort_after_model_switch(&options, &current);
+            let current = agent["effort"].as_str().unwrap_or_default();
+            let effort = presenter::resolve_effort_after_model_switch(&options, current);
             app.engine.borrow_mut().set_agent_llm(session, &chosen, &effort);
         });
     });
