@@ -121,6 +121,58 @@ fn failed_or_expired_successor_releases_only_the_inherited_hold_once() {
 }
 
 #[test]
+fn another_failed_offer_cannot_invent_restoration_or_release_the_provider_twice() {
+    for last in [3, 4, KEPT as i64 + 6] {
+        let mut desk = preparing();
+        offer(&mut desk, 2);
+        let resume = Effect::Call("first".into(), ToCall::Resume);
+        assert_eq!(controls(&ack(&mut desk, 2, "failed")), [resume]);
+        for next in 3..=last {
+            offer(&mut desk, next);
+            assert_eq!(
+                desk.snapshot("phone", next)["handoff"]["oracle_call"],
+                "unknown"
+            );
+            if next % 2 == 1 || next == last {
+                assert!(controls(&ack(&mut desk, next, "failed")).is_empty());
+                assert_eq!(
+                    desk.snapshot("phone", next + 1)["handoff"]["inherited_pause"],
+                    true
+                );
+            }
+        }
+        let (old, effects) = desk.ack("phone", &phase(2, "rolled_back"), last + 2);
+        assert!(old.is_err() && effects.is_empty());
+        assert_eq!(
+            desk.snapshot("phone", last + 2)["handoff"]["oracle_call"],
+            "unknown"
+        );
+        assert!(controls(&ack(&mut desk, last, "rolled_back")).is_empty());
+        let current = desk.snapshot("phone", last + 3);
+        assert_eq!(current["handoff"]["oracle_call"], "running");
+        assert!(current["handoff"].get("inherited_pause").is_none());
+
+        offer(&mut desk, last + 1);
+        assert!(controls(&ack(&mut desk, last + 1, "failed")).is_empty());
+        assert_eq!(
+            desk.snapshot("phone", last + 4)["handoff"]["oracle_call"],
+            "running"
+        );
+    }
+
+    let mut desk = preparing();
+    offer(&mut desk, 2);
+    ack(&mut desk, 2, "failed");
+    desk.unregister("phone", "first");
+    desk.register(call("new-call"), 3);
+    offer(&mut desk, 3);
+    ack(&mut desk, 3, "failed");
+    let snapshot = desk.snapshot("phone", 4);
+    assert_eq!(snapshot["handoff"]["oracle_call"], "running");
+    assert!(snapshot["handoff"].get("inherited_pause").is_none());
+}
+
+#[test]
 fn a_revoked_handoff_id_cannot_release_the_successors_hold() {
     let mut desk = preparing();
     offer(&mut desk, 2);
