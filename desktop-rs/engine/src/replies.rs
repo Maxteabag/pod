@@ -503,6 +503,12 @@ mod history_tests {
             let session = "reed";
             let mut engine = cached(session);
             assert!(!engine.viewport_streaming());
+            // Select the chat beside an empty pane. The empty pane must
+            // not upgrade this chat's queued delta to a full tail.
+            engine.panes.tree.split_active("vertical", session);
+            let visible = engine.panes.tree.visible_sessions();
+            assert!(visible.contains(&"") && visible.contains(&session));
+            assert!(!engine.live_kept_sessions().contains(""));
             assert!(engine.begin_log_request(session, mode));
             let page = engine.log_request_sent(session, mode);
             let before = engine.outage.log_seq;
@@ -536,6 +542,7 @@ mod history_tests {
     fn a_refused_current_delta_does_not_repeat_for_an_ordinary_update() {
         let session = "reed";
         let mut engine = cached(session);
+        engine.panes.tree.set_active_session(session);
         engine.outage_stream_dropped();
         engine.connected = true;
         engine.outage_stream_connected();
