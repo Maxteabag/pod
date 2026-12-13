@@ -7,6 +7,7 @@ import { AgentAvatar } from "../avatar.slint";
 import { ArtifactPanelBridge } from "../artifact_panel.slint";
 import { SkillsInspectorBridge } from "../skills_inspector.slint";
 import { ChatMenu, PaneView } from "models.slint";
+import { TooltipArea } from "../tooltip.slint";
 
 // Agent chat header bar: avatar, name, org policy badge, artifacts pill, and action buttons.
 export component PaneHeader inherits Rectangle {
@@ -147,9 +148,9 @@ export component PaneHeader inherits Rectangle {
         Text { text: MentionBridge.policy-label; color: Palette.muted; font-size: ChromeText.caption; vertical-alignment: center; overflow: elide; }
       }
       hdr-pol-touch := TooltipArea {
-          tip: MentionBridge.policy-tooltip;
-          below: true;
-          start: true;
+        tip: MentionBridge.policy-tooltip;
+        tip-align: "start";
+        tip-below: true;
       }
     }
     if root.header-info != "": Text {
