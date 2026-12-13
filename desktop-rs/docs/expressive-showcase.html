@@ -8,6 +8,13 @@
 <script>
 const preference = matchMedia('(prefers-color-scheme: dark)');
 document.documentElement.dataset.page = preference.matches ? 'dark' : 'light';
+window.addEventListener('error', () => {
+  const status = document.getElementById('startup');
+  if (status && !status.hidden) {
+    status.classList.add('error');
+    status.textContent = 'The report could not open. This file needs a complete set of embedded report data.';
+  }
+});
 </script>
 <style>
 :root {
@@ -81,9 +88,9 @@ button:enabled:hover,select:hover,input:hover {border-color:var(--accent);color:
 #page-mode:hover {color:var(--accent);border-color:var(--accent)}
 #page-mode[aria-pressed=true] {background:var(--ink);color:var(--paper)}
 .ledger {gap:6px 18px;color:var(--sub);font-size:.87rem;padding-block:12px;border-bottom:1px solid var(--rule)}
+.ledger .row {gap:inherit}
 .ledger b {color:var(--ink);font-weight:670}
-.ledger a:first-of-type {margin-left:auto}
-.intro {display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,350px);align-items:center;gap:var(--gap);padding:clamp(22px,3vw,50px) 0 20px}
+.intro {display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,350px);align-items:start;gap:var(--gap);padding:clamp(22px,3vw,50px) 0 20px}
 #theme-detail {margin-top:10px;color:var(--sub)}
 .chooser {display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:7px}
 .chooser button {font-size:1.18rem;padding:0}
@@ -111,7 +118,7 @@ figure {display:flex;flex-direction:column}
 }
 .shot:enabled:hover .mat,.shot:focus-visible .mat {border-color:var(--accent)}
 .shot:enabled:hover .enlarge {color:var(--accent)}
-.mat img {display:block;width:100%;max-width:100%;height:auto}
+.mat img {display:block;width:var(--fit-width,100%);max-width:var(--fit-max,100%);height:auto}
 .grammar {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border-block:1px solid var(--rule);padding-block:16px;margin-top:20px;gap:14px}
 dt {color:var(--sub)}
 .grammar dd {font-weight:580}
@@ -122,6 +129,8 @@ dt {color:var(--sub)}
 .color i {width:18px;height:18px;border-radius:50%}
 .color code {color:var(--ink)}
 #catalog {margin-top:20px}
+#related {gap:8px 14px;font-size:.88rem;margin-top:14px}
+#related a {display:inline-block;padding-block:5px}
 summary {font-weight:600;cursor:pointer;padding-block:10px;width:fit-content}
 #search {cursor:text;width:min(100%,32rem);font-weight:450}
 #index-list {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr));gap:8px;margin-top:12px}
@@ -142,6 +151,16 @@ section {margin-top:clamp(38px,5.2vw,82px);padding-top:clamp(23px,2.7vw,48px);bo
 .finding-head .row {gap:10px}
 .finding-head .index {border-inline-end:1px solid var(--rule);padding-right:10px}
 .finding-head p {color:var(--sub);white-space:pre-wrap}
+.magnify {padding:6px 12px;font-size:.84rem}
+.positioners {display:flex;flex-wrap:wrap;gap:10px var(--gap);margin-bottom:12px}
+.positioners label {display:flex;align-items:center;gap:16px;flex:1 1 260px;font-size:.9rem}
+.positioners input {flex:1;accent-color:var(--accent);margin:0;padding:0;border:0;background:transparent;cursor:ew-resize}
+.pair[data-magnified=true] .mat {
+  position:relative;overflow:hidden;flex:none;padding:0;height:min(52vh,var(--pair-height));
+}
+.pair[data-magnified=true] img {
+  position:absolute;max-width:none;width:var(--double-width);image-rendering:pixelated;
+}
 .diagnostic {
   color:var(--fail);border-inline-start:3px solid currentColor;padding:6px 12px;margin-top:12px;
   font-size:.87rem;line-height:1.52;white-space:pre-wrap;max-width:none;
@@ -218,7 +237,6 @@ dialog[open] {display:flex;flex-direction:column}
   .mast {grid-template-columns:1fr auto;gap:4px 15px;padding:10px 0 4px}
   .mast nav {grid-column:1/-1;grid-row:2;gap:2px 12px;justify-content:space-between;font-size:.84rem}
   .ledger {gap:6px 13px;font-size:.8rem}
-  .ledger a:first-of-type {margin-left:0}
   .intro,.split,.pair {grid-template-columns:minmax(0,1fr)}
   .intro {padding-bottom:16px}
   #sides {margin-top:6px}
@@ -251,7 +269,8 @@ dialog[open] {display:flex;flex-direction:column}
 </style>
 </head>
 <body id="top">
-<p id="startup" class="wrap error" role="alert">The report data could not be displayed. Open a generated copy with JavaScript enabled.</p>
+<p id="startup" class="wrap" role="status">Opening the desktop theme report…</p>
+<noscript><p class="wrap error">Enable JavaScript to inspect the embedded captures and measurements.</p></noscript>
 <div id="report" class="wrap" hidden>
   <a class="skip" href="#compare">Skip to the comparison</a>
   <div class="mast">
@@ -262,11 +281,15 @@ dialog[open] {display:flex;flex-direction:column}
     </nav>
     <button id="page-mode" class="row" aria-pressed="false">Dark page</button>
   </div>
-  <div class="ledger row">
-    <span id="theme-count"></span><span id="frame-count"></span><span id="case-count"></span>
-    <a href="#findings" id="finding-count"></a>
-    <a href="#performance" id="failed-count" class="fail" hidden></a>
-    <a href="#limits-title" id="limit-count"></a>
+  <div class="ledger row apart">
+    <div class="row">
+      <span id="theme-count"></span><span id="frame-count"></span><span id="case-count"></span>
+    </div>
+    <div class="row">
+      <a href="#findings" id="finding-count"></a>
+      <a href="#performance" id="failed-count" class="fail" hidden></a>
+      <a href="#limits-title" id="limit-count"></a>
+    </div>
   </div>
   <main>
     <header id="compare">
@@ -295,6 +318,7 @@ dialog[open] {display:flex;flex-direction:column}
         <div id="colors" class="row"></div>
         <div class="row"><code id="theme-id" class="sub"></code><a href="#contrast">See measurements ↓</a></div>
       </div>
+      <div id="related" class="row" hidden></div>
       <details id="catalog">
         <summary>Browse all themes</summary>
         <div class="row">
@@ -309,7 +333,7 @@ dialog[open] {display:flex;flex-direction:column}
       <div class="split heading">
         <div><div class="eyebrow">01 &nbsp; / &nbsp; Detail crops</div><h2 id="findings-title">Visual findings</h2></div>
         <div>
-          <p>Choose a point on a crop to inspect it at 2×. Switch between the two captures in the viewer. Their dimensions can differ.</p>
+          <p>Select <strong>2× pair</strong> to move across both crops together, or choose a point on either image to enlarge it. The crops can differ in size.</p>
           <select id="jump" aria-label="Jump to a finding"></select>
         </div>
       </div>
@@ -347,7 +371,7 @@ dialog[open] {display:flex;flex-direction:column}
       <div class="split heading">
         <div><div class="eyebrow">03 &nbsp; / &nbsp; Performance</div><h2 id="timing-title">Frame timing</h2></div>
         <div>
-          <p>The p95 time covers 95% of sampled frames. The remaining 5% may take longer. Idle CPU shows the share of one CPU used at rest.</p>
+          <p>For each activity, 95% of the sampled frames took at most the reported p95 time. Idle CPU shows the share of one CPU used at rest.</p>
           <p class="small" id="scale-note"></p>
         </div>
       </div>
@@ -387,7 +411,7 @@ dialog[open] {display:flex;flex-direction:column}
     <section id="record" aria-labelledby="record-title">
       <div class="split heading">
         <div><div class="eyebrow">05 &nbsp; / &nbsp; Scope</div><h2 id="record-title">Run notes</h2></div>
-        <p>The findings pair captured pixels with recorded diagnostics. Zooming to 2× displays each source pixel in a square two CSS pixels wide. The checks cover the recorded cases.</p>
+        <p>Each finding pairs a desktop capture with its recorded diagnostic. At 2×, one source pixel fills a 2 × 2 square of CSS pixels. These checks cover only the recorded cases.</p>
       </div>
       <div class="split">
         <div>
@@ -472,7 +496,7 @@ function enlarge(side, scale, point = center()) {
   const {image, diagnostic, size} = active.frames[side];
   if (!image.naturalWidth) return;
   active.side = side;
-  $('zoom-label').textContent = sideName(side) + ' · ' + size.textContent;
+  $('zoom-label').textContent = sideName(side) + ' · ' + size.textContent + (scale === 'fit' ? ' · Fit' : ' · ' + scale + '×');
   $('zoom-foot').hidden = !diagnostic;
   $('zoom-foot').dataset.side = side;
   $('zoom-diagnostic').textContent = diagnostic || '';
@@ -509,6 +533,7 @@ for (const b of choices('zoom-sides')) b.onclick = () => enlarge(b.dataset.side,
 for (const b of choices('zoom-sizes')) b.onclick = () => enlarge(active.side, b.dataset.size);
 $('zoom-close').onclick = () => viewer.close();
 viewer.onclose = () => {
+  if (viewer.open) return;
   pan.replaceChildren();
   active = drag = null;
 };
@@ -531,8 +556,8 @@ function fitCrops(frames) {
   const height = Math.max(...images.map(img => img.naturalHeight));
   if (!width || !height) return;
   for (const img of images) {
-    img.style.width = 100 * img.naturalWidth / width + '%';
-    img.style.maxWidth = 'min(' + 2 * img.naturalWidth + 'px, ' + 55 * img.naturalWidth / height + 'vh)';
+    img.style.setProperty('--fit-width', 100 * img.naturalWidth / width + '%');
+    img.style.setProperty('--fit-max', 'min(' + 2 * img.naturalWidth + 'px, ' + 55 * img.naturalWidth / height + 'vh)');
   }
 }
 function pair(container, item, title, crop = false) {
@@ -571,9 +596,75 @@ function pair(container, item, title, crop = false) {
     if (/^data:image\/(png|webp);base64,/i.test(item[side])) image.src = item[side];
     else image.onerror();
   }
+  return frames;
+}
+
+// Pan each crop through its own available distance. Round image origins so
+// the two-pixel squares stay on the CSS pixel grid even in an odd-width pane.
+function magnifier(line, controls, container, frames) {
+  const toggle = add(line, 'button', '2× pair', 'magnify');
+  toggle.disabled = true;
+  toggle.setAttribute('aria-pressed', 'false');
+  toggle.setAttribute('aria-controls', container.id);
+  const images = sides.map(side => frames[side].image);
+  const ready = () => { toggle.disabled = !images.every(image => image.naturalWidth); };
+  for (const image of images) image.addEventListener('load', ready);
+  ready();
+  controls.hidden = true;
+  const positions = [.5, .5];
+  const sliders = ['Across', 'Down'].map((label, axis) => {
+    const slider = add(add(controls, 'label', label), 'input');
+    slider.type = 'range';
+    slider.min = 0;
+    slider.oninput = () => {
+      positions[axis] = slider.valueAsNumber / Number(slider.max);
+      place();
+    };
+    return slider;
+  });
+  function place() {
+    const offsets = images.map(image => [
+      image.parentElement.clientWidth - image.naturalWidth * 2,
+      image.parentElement.clientHeight - image.naturalHeight * 2
+    ]);
+    for (const [axis, slider] of sliders.entries()) {
+      const travel = Math.max(0, ...offsets.map(offset => -offset[axis]));
+      slider.parentElement.hidden = !travel;
+      slider.max = travel || 1;
+      slider.value = Math.round(positions[axis] * travel);
+      for (const [i, image] of images.entries()) {
+        const delta = offsets[i][axis];
+        const origin = Math.round(delta * (delta < 0 ? positions[axis] : .5));
+        image.style[axis ? 'top' : 'left'] = origin + 'px';
+      }
+    }
+    controls.hidden = sliders.every(slider => slider.parentElement.hidden);
+  }
+  toggle.onclick = () => {
+    const on = container.dataset.magnified !== 'true';
+    container.dataset.magnified = String(on);
+    toggle.setAttribute('aria-pressed', String(on));
+    if (!on) {
+      controls.hidden = true;
+      window.removeEventListener('resize', place);
+      return;
+    }
+    const maxHeight = Math.max(...images.map(image => image.naturalHeight));
+    container.style.setProperty('--pair-height', 2 * maxHeight + 2 + 'px');
+    for (const image of images) image.style.setProperty('--double-width', 2 * image.naturalWidth + 'px');
+    place();
+    window.addEventListener('resize', place);
+  };
 }
 
 const {themes, findings, performance: runs, fonts, limits} = evidence;
+const findingThemes = findings.map(finding => {
+  const id = themes.findIndex(theme => theme.id === finding.theme);
+  return id >= 0 ? id : themes.findIndex(theme => theme.name === finding.theme);
+});
+const families = new Map([
+  ['sans', 'Figtree'], ['serif', 'Instrument Serif'], ['grotesque', 'Space Grotesk'], ['mono', 'IBM Plex Mono']
+]);
 let current = 0;
 const fields = [
   ['stream', 'Stream'], ['material', 'Material'], ['texture', 'Texture'],
@@ -627,7 +718,11 @@ function selectTheme(index) {
   $('screens').dataset.theme = theme.id;
   pair($('screens'), theme, theme.name);
   $('grammar').replaceChildren();
-  for (const [key, label] of fields) entry($('grammar'), label, theme[key], key);
+  for (const [key, label] of fields) {
+    const family = key === 'face' && families.get(theme.face);
+    const value = family && fonts.some(font => font.family === family) ? theme.face + ' · ' + family : theme[key];
+    entry($('grammar'), label, value, key);
+  }
   $('colors').replaceChildren();
   for (const [key, label] of [['window', 'Window'], ['text', 'Text'], ['accent', 'Accent']]) {
     const value = add($('colors'), 'span', undefined, 'color');
@@ -636,6 +731,15 @@ function selectTheme(index) {
     add(value, 'code', theme[key]);
   }
   for (const [i, button] of choices('index-list').entries()) button.setAttribute('aria-current', String(i === current));
+  const links = $('related');
+  links.replaceChildren();
+  links.hidden = !findingThemes.includes(index);
+  if (!links.hidden) {
+    add(links, 'strong', 'Findings for this theme');
+    for (const [i, match] of findingThemes.entries()) {
+      if (match === index) add(links, 'a', ordinal(i) + ' · ' + findings[i].name).href = '#finding-' + (i + 1);
+    }
+  }
   proof();
 }
 for (const b of choices('sides')) b.onclick = () => {
@@ -705,7 +809,7 @@ function observations() {
     const link = add(line, 'a', ordinal(i), 'index');
     link.href = '#' + article.id;
     link.setAttribute('aria-label', 'Finding ' + (i + 1));
-    const index = themes.findIndex(t => t.id === finding.theme || t.name === finding.theme);
+    const index = findingThemes[i];
     if (index < 0) add(line, 'span', finding.theme);
     else {
       const theme = add(line, 'a', finding.theme + ' ↑');
@@ -714,8 +818,11 @@ function observations() {
     }
     add(title, 'h3', finding.name);
     add(head, 'p', finding.description);
-    const frames = add(article, 'div', undefined, 'pair');
-    pair(frames, finding, finding.name + ' · ' + finding.theme, true);
+    const controls = add(article, 'div', undefined, 'positioners');
+    const container = add(article, 'div', undefined, 'pair');
+    container.id = article.id + '-pair';
+    const frames = pair(container, finding, finding.name + ' · ' + finding.theme, true);
+    magnifier(line, controls, container, frames);
   }
   jump.onchange = () => {
     if (!jump.value) return;
@@ -784,7 +891,7 @@ function notes() {
     $('failed-count').textContent = count(failed, 'failed performance check');
     $('failed-count').hidden = false;
   }
-  $('limit-count').textContent = count(limits.length, 'limitation');
+  $('limit-count').textContent = limits.length ? count(limits.length, 'limitation') : 'Run scope';
   $('summary').textContent = evidence.testSummary || 'No summary was supplied.';
   $('measured').dateTime = $('measured').textContent = evidence.measuredAt;
   $('revision').textContent = evidence.revision;
