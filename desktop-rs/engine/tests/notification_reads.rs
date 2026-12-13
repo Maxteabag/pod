@@ -68,12 +68,26 @@ fn bounded_notification_reads() {
             && e.live_epoch(&peer.base).is_some_and(|n| n >= 1)
     });
     d.engine.select("rachel");
+    // The first live stream also confirms the legacy contract. Until
+    // then decisions wait for their ownership rules, even if an ordinary
+    // notice and this test's marker have already been presented. The
+    // held-probe case in notification_reconnect covers that other order.
+    d.until("legacy order confirmed on both streams", |e| {
+        e.notification_target_matches("mike", "fake-host-1", "a2")
+            && e.notification_target_matches("@fake-host-2/mike", "fake-host-2", "mike-id")
+    });
     let unread = |d: &Driver, chat: &str| d.engine.roster().find(chat).unwrap().unread;
     let mut b = alert("b", 2);
     b["decision_id"] = "question".into();
     let mut conflict = read("chat-read", 100);
     conflict["server_instance_id"] = "fake-host-2".into();
-    deliver(&mut d, &primary, &[alert("a", 1), b, conflict]);
+    assert_eq!(
+        deliver(&mut d, &primary, &[alert("a", 1), b, conflict]),
+        [
+            ("mike".to_owned(), "a".to_owned()),
+            ("mike".to_owned(), "b".to_owned())
+        ]
+    );
     assert!(unread(&d, "mike"));
     assert_eq!(deliver(&mut d, &primary, &[alert("still-new", 1)]).len(), 1);
     let mut receipt = read("chat-read", 1);
