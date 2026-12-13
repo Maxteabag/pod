@@ -1,4 +1,3 @@
-import { TooltipOverlay, TooltipState } from "tooltip.slint";
 import { Grid } from "@beauty/tokens.slint";
 import { OrgCompliance, FrameworkRow, ControlRow } from "org/compliance.slint";
 export { OrgCompliance, FrameworkRow, ControlRow }
@@ -107,7 +106,8 @@ export component AppWindow inherits Window {
     in property <float> window-opacity: 1;
     background: root.window-opacity < 1 ? transparent : Palette.window;
     init => { Design.viewport-height = root.height; }
-    changed height => { Design.viewport-height = root.height; }
+    changed height => { Design.viewport-height = root.height; TooltipState.dismiss(); }
+    changed width => { TooltipState.dismiss(); }
     // Interface chrome uses Palette.chrome-family (proportional sans-serif in
     // Standard mode, IBM Plex Mono in Keyboard focus mode); the reading theme
     // styles the transcript and the composer.
@@ -170,12 +170,9 @@ export component AppWindow inherits Window {
     out property <bool> sidebar-pointer-in-list: sidebar.pointer-in-list;
     out property <bool> sidebar-list-held: sidebar.pointer-in-list || sidebar.list-has-focus;
     changed sidebar-list-held => { root.list-held(self.sidebar-list-held); }
-    init => { Look.window-height = self.height; }
-    changed height => { Look.window-height = self.height; TooltipState.visible = false; }
-    changed width => { TooltipState.visible = false; }
-    changed overlay => { TooltipState.visible = false; ArtifactPanelBridge.sync-webview(); }
+    changed overlay => { ArtifactPanelBridge.sync-webview(); }
     changed switcher-open => { ArtifactPanelBridge.sync-webview(); }
-    changed surface => { TooltipState.visible = false; ArtifactPanelBridge.sync-webview(); }
+    changed surface => { ArtifactPanelBridge.sync-webview(); }
 
     public function focus-search() { sidebar.focus-search(); }
     public function choose-scope(scope: string) { sidebar.choose-scope(scope); }

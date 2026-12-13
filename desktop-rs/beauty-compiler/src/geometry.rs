@@ -3,6 +3,11 @@
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+/// Match Look.popup-limit, including the hard ceiling in a tall window.
+pub fn picker_limit(viewport_height: f32) -> f32 {
+    (0.55 * viewport_height).min(340.)
+}
+
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct Box2(pub f32, pub f32, pub f32, pub f32);
 
@@ -119,11 +124,12 @@ impl Frame {
         };
         if self.scene == "picker" {
             if let Some(picker) = require("model-picker")
-                && picker.3 > height * 0.60 + epsilon
+                && picker.3 > picker_limit(height) + epsilon
             {
                 errors.push(format!(
-                    "model picker height {:.1} exceeds 60% of {height}",
-                    picker.3
+                    "model picker height {:.1} exceeds {:.1}px at a window height of {height}",
+                    picker.3,
+                    picker_limit(height)
                 ));
             }
             if let Some(menu) = self.item("model-picker") {
@@ -243,15 +249,15 @@ impl Frame {
         }
         if let Some(button) = new_chat {
             let gap = (self.header - button.bottom() - self.stroke).min(button.1);
-            if gap < 4. - epsilon {
-                errors.push(format!("New chat header clearance {gap:.2}px, needs 4px"));
+            if gap < 6. - epsilon {
+                errors.push(format!("New chat header clearance {gap:.2}px, needs 6px"));
             }
         }
         if let Some(field) = search {
             let gap = field.1 - self.header;
-            if gap < 4. - epsilon {
+            if gap < 6. - epsilon {
                 errors.push(format!(
-                    "search clearance {gap:.2}px below divider, needs 4px"
+                    "search clearance {gap:.2}px below divider, needs 6px"
                 ));
             }
         }
@@ -277,6 +283,12 @@ pub fn ink_ratio(pixels: impl Iterator<Item = crate::color::Rgb>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_picker_caps_short_and_tall_viewports() {
+        assert_eq!(picker_limit(600.), 330.);
+        assert_eq!(picker_limit(850.), 340.);
+    }
 
     #[test]
     fn the_small_log_keeps_a_short_prompt_and_its_time_readable() {

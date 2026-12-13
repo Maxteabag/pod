@@ -58,6 +58,7 @@ export component ComposerTool inherits ComposerKey {
     in property <color> tint;
     in property <string> label;
     in property <string> tip;
+    in property <length> anchor-top: self.absolute-position.y;
     in property <bool> tip-start;
     callback clicked();
     down: key-touch.pressed;
@@ -74,6 +75,7 @@ export component ComposerTool inherits ComposerKey {
         animate colorize { duration: Design.feedback; easing: ease-out; }
     }
     key-touch := TooltipArea {
+        anchor-top: root.anchor-top;
         tip: root.tip;
         tip-align: root.tip-start ? "start" : "end";
         mouse-cursor: pointer;

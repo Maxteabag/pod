@@ -16,6 +16,7 @@ pub fn inspect(source: &str) -> Result<(), String> {
     }
     let mut problems = vec![];
     crate::dense::inspect(&root, &mut problems);
+    layout::inspect(&root, source, &mut problems);
     for node in root.descendants() {
         for item in node.children_with_tokens() {
             let Some(token) = item.as_token() else {
@@ -188,13 +189,6 @@ fn raw_length(value: &str) -> bool {
 }
 
 pub fn audit(dir: &Path) {
-    let mut errors = Vec::new();
-    audit_files(dir, &mut errors);
-    errors.sort();
-    assert!(errors.is_empty(), "{}", errors.join("\n"));
-}
-
-fn audit_files(dir: &Path, errors: &mut Vec<String>) {
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut problems = vec![];
     scan(dir, &mut problems);

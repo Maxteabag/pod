@@ -157,3 +157,280 @@ fn design_contracts_cover_consumers_and_producers() {
         assert!(error.contains(class), "{source}: {error}");
     }
 }
+
+fn rejects_change(class: &str, source: &str, before: &str, after: &str) {
+    purity::inspect(source).unwrap();
+    let broken = source.replacen(before, after, 1);
+    assert_ne!(broken, source);
+    let error = purity::inspect(&broken).unwrap_err();
+    assert!(error.contains(class), "{broken}: {error}");
+}
+
+#[test]
+fn window_opacity_keeps_the_last_overlay_outside_clips() {
+    let window = r#"component AppWindow inherits Window {
+        Rectangle {
+            x: 0px; y: 0px; width: root.width; height: root.height;
+            opacity: root.window-opacity;
+            FocusScope { NavRail {} }
+            if TooltipState.text != "": TooltipOverlay {
+                viewport-width: root.width; viewport-height: root.height;
+            }
+        }
+    }"#;
+    for (before, after) in [
+        ("x: 0px;", "x: Space.tight;"),
+        ("root.height", "root.height - Space.small"),
+        ("opacity:", "clip: true; opacity:"),
+        ("root.window-opacity", "1"),
+        ("FocusScope", "TooltipOverlay {} FocusScope"),
+    ] {
+        rejects_change("F:", window, before, after);
+    }
+    let player = r#"component FloatingPlayer inherits Window {
+        Rectangle {
+            width: parent.width; height: parent.height;
+            opacity: root.window-opacity;
+            MediaPlayer {}
+            if TooltipState.text != "": TooltipOverlay {}
+        }
+    }"#;
+    rejects_change("F:", player, "parent.width", "parent.width - Space.normal");
+    rejects_change(
+        "F:",
+        player,
+        "TooltipOverlay {}",
+        "TooltipOverlay {} Rectangle {}",
+    );
+    rejects_change("F:", player, "MediaPlayer {}", "clip: true; MediaPlayer {}");
+}
+
+#[test]
+fn clearance_survives_sheet_padding_and_scaled_headers() {
+    let composer = r#"component Composer inherits Rectangle {
+        frame := ComposerSurface {
+            VerticalLayout {
+                padding: Design.clearance;
+                padding-left: Design.clearance + root.composer-side-air;
+                padding-bottom: Design.clearance + (Design.sheet && !Look.keyboard-focus ? Space.tight : 0px);
+                ComposerReadout { anchor-top: frame.absolute-position.y; }
+                ComposerTool { anchor-top: frame.absolute-position.y; }
+                ComposerKey { TooltipArea { anchor-top: frame.absolute-position.y; } }
+                TipButton { anchor-top: frame.absolute-position.y; }
+            }
+        }
+    }"#;
+    rejects_change(
+        "A:",
+        composer,
+        "+ root.composer-side-air",
+        "- root.composer-side-air",
+    );
+    rejects_change(
+        "A:",
+        composer,
+        "padding: Design.clearance",
+        "padding: Space.pin",
+    );
+    rejects_change("F:", composer, "anchor-top: frame.absolute-position.y;", "");
+    for control in [
+        "ComposerReadout",
+        "ComposerTool",
+        "TooltipArea",
+        "TipButton",
+    ] {
+        rejects_change(
+            "F:",
+            composer,
+            &format!("{control} {{ anchor-top: frame.absolute-position.y;"),
+            &format!("{control} {{ anchor-top: self.absolute-position.y;"),
+        );
+    }
+    rejects_change(
+        "F:",
+        composer,
+        "ComposerTool { anchor-top: frame.absolute-position.y;",
+        "ComposerTool {",
+    );
+    rejects_change(
+        "A:",
+        "global Design { out property <length> header-air: Space.normal; }",
+        "Space.normal",
+        "Space.pin",
+    );
+    rejects_change(
+        "A:",
+        "global Design { in property <length> clearance: Space.small; }",
+        "Space.small",
+        "Space.tight",
+    );
+    let look = "global Look {
+        out property <length> header-height: self.keyboard-focus ? Math.max(Grid.u16, self.header-stack + 2 * Space.pin)
+            : Math.max(Grid.u22, self.header-target + 2 * Design.header-air, self.header-stack + 2 * Space.small);
+    }";
+    rejects_change("A:", look, "2 * Design.header-air", "Design.header-air");
+    rejects_change("A:", look, "Math.max(Grid.u22", "Math.min(Grid.u22");
+    let sidebar = r#"component Sidebar inherits Rectangle {
+        property <length> action-inset: Look.keyboard-focus
+            ? Grid.u2 + Math.max(Look.border-width, Look.focus-border-width) + Space.tight : Space.normal;
+        HorizontalLayout {
+            padding-left: root.action-inset;
+            padding-right: root.action-inset;
+            Button { accessible-id: "sidebar-new-chat"; }
+        }
+    }"#;
+    rejects_change("A:", sidebar, "Space.normal", "Space.pin");
+}
+
+#[test]
+fn density_cannot_consume_the_story_outset() {
+    let row = "component Row inherits Rectangle {
+        clip: true;
+        property <length> edge-room: root.inset-y + Design.stroke + Space.pin;
+        property <length> ring-room: root.compact && !root.has-story && !root.attention
+            ? Math.max(Space.tight, root.edge-room) : Math.max(Space.small, AvatarArt.ring-clearance + root.inset-y);
+        property <length> row-pad: Math.max(root.ring-room, (root.compact ? Design.gap / 2 : Design.gap) + Look.density-pad);
+        property <length> top-height: Math.max(root.avatar-size + 2 * root.row-pad,
+            (root.compact ? Design.row-height : Grid.u21 + 2 * Design.gap) + 2 * Look.density-pad);
+        height: Math.max(root.top-height, text-col.preferred-height);
+        HorizontalLayout {
+            AgentAvatar {
+                size: root.avatar-size;
+                y: Math.max(root.ring-room, ((root.compact ? root.height : root.top-height) - self.height) / 2);
+                ringed: root.has-story || root.attention;
+            }
+        }
+    }";
+    for (before, after) in [
+        (" && !root.attention", ""),
+        ("AvatarArt.ring-clearance", "AvatarArt.ring-outset"),
+        ("2 * root.row-pad", "root.row-pad"),
+        ("root.ring-room,", "root.ring-room + Look.density-pad,"),
+        (
+            "text-col.preferred-height);",
+            "text-col.preferred-height) + Look.density-pad;",
+        ),
+    ] {
+        rejects_change("C:", row, before, after);
+    }
+}
+
+#[test]
+fn shared_lane_and_busy_indicator_keep_their_own_roles() {
+    let pane = "component Pane inherits Rectangle {
+        composer-box := Rectangle {
+            property <length> card-width: Look.reading-lane(transcript.width);
+            Composer { width: Look.keyboard-focus ? parent.width - 2 * Frame.side : Math.max(0px, composer-box.card-width); }
+        }
+    }";
+    rejects_change("D:", pane, "transcript.width", "root.width");
+    rejects_change(
+        "D:",
+        pane,
+        "composer-box.card-width",
+        "composer-box.card-width + Space.normal",
+    );
+    rejects_change(
+        "D:",
+        "component TranscriptRow inherits Rectangle {
+        property <length> lane: Look.reading-lane(root.list-width);
+    }",
+        "root.list-width",
+        "root.width",
+    );
+    rejects_change(
+        "E:",
+        "component Row inherits Rectangle {
+        Text { text: root.chat.activity; color: root.chat.busy ? Palette.muted : Palette.warning; }
+    }",
+        "root.chat.activity",
+        "root.chat.name",
+    );
+    rejects_change(
+        "E:",
+        "component WorkingPip inherits Rectangle {
+        Rectangle { background: Palette.accent.with-alpha(0.08 + 0.12 * self.glow); }
+        Rectangle { background: Palette.accent; }
+    }",
+        "Palette.accent",
+        "Palette.success",
+    );
+}
+
+#[test]
+fn whole_row_picker_is_bounded_through_its_public_height() {
+    let picker = "component ComposerModelMenuBody inherits Rectangle {
+        property <length> ceiling: Look.popup-limit;
+        out property <length> menu-height: Math.min(root.ceiling, root.frame + Math.min(stack.preferred-height, root.whole-rows));
+        FocusScope {
+            ScrollView {
+                height: Math.max(0px, root.height - 2 * Space.small);
+                stack := VerticalLayout { for label in MentionBridge.model-labels: Text { text: label; } }
+            }
+        }
+    }";
+    rejects_change("G:", picker, "Look.popup-limit", "stack.preferred-height");
+    rejects_change(
+        "G:",
+        picker,
+        "Math.min(root.ceiling",
+        "Math.max(root.ceiling",
+    );
+    rejects_change("G:", picker, "root.height", "stack.preferred-height");
+    rejects_change("G:", "component Composer inherits Rectangle {
+        menu := PopupWindow { height: picker.menu-height; picker := ComposerModelMenuBody { height: parent.height; } }
+    }", "picker.menu-height", "Grid.u1");
+}
+
+#[test]
+fn story_mask_stays_centered_at_device_resolution() {
+    let avatar = "component AgentAvatar inherits Rectangle {
+        if root.ringed: Image {
+            source: AvatarArt.ring(root.size + 2 * AvatarArt.ring-outset, Grid.u1, AvatarArt.revision);
+            width: self.source.width * Grid.device;
+            height: self.width;
+            x: (root.size - self.width) / 2;
+            y: (root.size - self.height) / 2;
+            colorize: root.ring-color.with-alpha(root.ring-opacity);
+        }
+    }";
+    rejects_change("C:", avatar, "self.source.width * Grid.device", "root.size");
+    rejects_change(
+        "C:",
+        avatar,
+        "(root.size - self.height) / 2",
+        "-AvatarArt.ring-outset",
+    );
+    rejects_change(
+        "C:",
+        avatar,
+        "2 * AvatarArt.ring-outset",
+        "AvatarArt.ring-outset",
+    );
+}
+
+#[test]
+fn composer_controls_forward_the_frame_anchor() {
+    rejects_change(
+        "F:",
+        "component TooltipArea inherits TouchArea {
+        in property <length> anchor-top: self.absolute-position.y;
+    }",
+        "self.absolute-position.y",
+        "self.y",
+    );
+    for name in ["ComposerReadout", "ComposerTool", "TipButton"] {
+        let control = format!(
+            "component {name} inherits Rectangle {{
+            in property <length> anchor-top: self.absolute-position.y;
+            TooltipArea {{ anchor-top: root.anchor-top; }}
+        }}"
+        );
+        rejects_change(
+            "F:",
+            &control,
+            "root.anchor-top",
+            "self.absolute-position.y",
+        );
+    }
+}

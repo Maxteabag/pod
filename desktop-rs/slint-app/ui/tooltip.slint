@@ -32,6 +32,9 @@ export component TooltipArea inherits TouchArea {
     in property <string> tip-align: "end";
     in property <bool> tip-below;
     in property <bool> tip-beside;
+    // A compound control can keep the hint clear of its outer frame.
+    in property <length> anchor-top: self.absolute-position.y;
+    property <length> anchor-height: self.absolute-position.y + self.height - self.anchor-top;
     callback context();
 
     property <int> ticket;
@@ -47,8 +50,8 @@ export component TooltipArea inherits TouchArea {
             TooltipState.serial += 1;
             root.ticket = TooltipState.serial;
             TooltipState.anchor = {
-                x: root.absolute-position.x, y: root.absolute-position.y,
-                width: root.width, height: root.height,
+                x: root.absolute-position.x, y: root.anchor-top,
+                width: root.width, height: root.anchor-height,
                 align: root.tip-align, below: root.tip-below, beside: root.tip-beside,
             };
             TooltipState.confirmed = TooltipState.probe;
@@ -78,8 +81,8 @@ export component TooltipArea inherits TouchArea {
     // A keyboard scroll, resize or layout change can move the button away
     // without a pointer event. Don't follow it across the window.
     property <bool> displaced: self.owns && (!self.enabled
-        || self.absolute-position.x != TooltipState.anchor.x || self.absolute-position.y != TooltipState.anchor.y
-        || self.width != TooltipState.anchor.width || self.height != TooltipState.anchor.height);
+        || self.absolute-position.x != TooltipState.anchor.x || self.anchor-top != TooltipState.anchor.y
+        || self.width != TooltipState.anchor.width || self.anchor-height != TooltipState.anchor.height);
     changed displaced => { if (self.displaced) { TooltipState.dismiss(); } }
 
     property <int> probe: self.owns && self.has-hover && self.enabled ? TooltipState.probe : -1;

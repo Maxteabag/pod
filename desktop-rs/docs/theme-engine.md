@@ -164,17 +164,20 @@ fail the build. Media mattes and optical stroke widths live in the generator.
 ## Chrome layout
 
 The syntax audit checks fixed dimensions and the bindings shared between
-components. Use `Design.frame-pad` around bordered composer actions. The
+components. Use `Design.clearance` around bordered composer actions. The
 outer radius includes that padding so the inner controls stay concentric.
 Center shorter items in horizontal rows with `cross-axis-alignment: center`
 or an explicit centered position. Keep `AvatarArt.ring-outset` inside a
 clipped row after density adjustments. Busy names and unseen Stories take
 the primary accent. Replies and the Standard composer use
-`Look.column-width` at the current zoom.
+`Look.reading-lane` at the current zoom.
 
 Use `TooltipArea` for hover text. Each window that hosts these controls
 draws one `TooltipOverlay` as its last child, above the pane clips.
-Repeated choices in popup menus need a bounded scroll viewport.
+Repeated choices in popup menus need a bounded scroll viewport. The model
+picker is limited to 55% of the window or 340 logical pixels, whichever
+is smaller. Error notices cover a whole header row without moving the
+reader's place in the transcript.
 The compiler checks statically known offsets, padding and row heights.
 For dimensions that depend on the rendered window, run
 `slint-app/tests/check.sh chrome` and `slint-app/tests/check.sh avatars`

@@ -458,9 +458,6 @@ pub(super) fn sidebar_check(out: String) {
             check(pane.model.is_empty() && pane.effort.is_empty(), "the header then says the model is not reported and the effort is the default");
             if let Some(app) = crate::app() {
                 crate::commands::run(&app, window, "toggle-compact");
-                // The preceding keyboard navigation holds the list width.
-                // Release it before measuring the effect of the queue badge.
-                app.focus_composer();
             }
             true
         })),

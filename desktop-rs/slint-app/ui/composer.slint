@@ -187,17 +187,18 @@ export component Composer inherits FocusScope {
         height: picker.menu-height;
         close-policy: close-on-click-outside;
         picker := ComposerModelMenuBody {
+            // Reserve the popup gap and a margin at the top of the window.
+            available: Math.max(0px, root.absolute-position.y - Space.medium);
             width: parent.width;
-            height: parent.height;
             pane-id: root.pane-id;
             close-requested => { model-menu.close(); editor.focus(); }
         }
     }
 
     send-choices := PopupWindow {
-        x: root.width - Grid.u150;
-        y: -self.height - Grid.u2;
-        width: Grid.u150;
+        x: root.width - self.width;
+        y: Math.max(-self.height - Grid.u2, Space.tight - root.absolute-position.y);
+        width: Math.min(Grid.u150, root.width);
         height: send-body.height;
         close-policy: close-on-click-outside;
         send-body := Panel {
@@ -208,7 +209,7 @@ export component Composer inherits FocusScope {
             height: send-scroll.height;
             choice-keys := FocusScope {
                 init => { self.focus(); }
-                key-pressed(event) => {
+                capture-key-pressed(event) => {
                     if (event.text == Key.Escape) { send-choices.close(); editor.focus(); return accept; }
                     if (event.text == Key.DownArrow || event.text == Key.Tab) { root.choice = Math.min(root.choice + 1, SendChoice.options.length - 1); return accept; }
                     if (event.text == Key.UpArrow || event.text == Key.Backtab) { root.choice = Math.max(root.choice - 1, 0); return accept; }
@@ -224,7 +225,7 @@ export component Composer inherits FocusScope {
                     send-scroll-col := VerticalLayout {
                         width: send-scroll.visible-width;
                         height: self.preferred-height;
-                        padding: Look.keyboard-focus ? Space.tight : Design.frame-pad;
+                        padding: Look.keyboard-focus ? Space.tight : Design.clearance;
                         spacing: Look.keyboard-focus ? 0px : Space.pin;
                         for option[index] in SendChoice.options: Row {
                             height: Math.max(Grid.u20, Design.row-height);
@@ -233,7 +234,8 @@ export component Composer inherits FocusScope {
                             current: index == root.choice;
                             changed current => {
                                 if (self.current) {
-                                    send-scroll.content-y = Look.reveal(send-scroll.content-y, self.y, self.height, send-scroll.visible-height, send-scroll.content-height);
+                                    send-scroll.content-y = Look.reveal(send-scroll.content-y, self.y, self.height,
+                                        send-scroll.visible-height, send-scroll.content-height);
                                 }
                             }
                             accessible-role: button;
@@ -308,7 +310,7 @@ export component Composer inherits FocusScope {
           // i18n: composer, accessibility label of the autocomplete list while typing @ (agents) or / (skills)
           accessible-label: root.mentions.length > 0 && root.mentions[0].prefix == "/" ? @tr("Skills") : @tr("Agents to mention");
           VerticalLayout {
-            padding: Look.keyboard-focus ? 0px : Design.frame-pad;
+            padding: Look.keyboard-focus ? 0px : Design.clearance;
             spacing: Space.pin;
             for row[index] in root.mentions: Row {
                 height: Design.target;
@@ -351,7 +353,7 @@ export component Composer inherits FocusScope {
           }
         }
         // The outer radius follows the inset around the controls.
-        ComposerSurface {
+        frame := ComposerSurface {
             accessible-role: groupbox;
             accessible-id: "composer-surface:" + root.pane-id;
             min-width: 0px;
@@ -363,6 +365,7 @@ export component Composer inherits FocusScope {
                 padding-bottom: Design.clearance + (Design.sheet && !Look.keyboard-focus ? Space.tight : 0px);
                 spacing: Design.gap;
                 if root.composer-readout && root.composer-strip: ComposerReadout {
+                    anchor-top: frame.absolute-position.y;
                     pane-id: root.pane-id;
                     meter: root.composer-meter;
                     meter-warn: root.meter-warn;
@@ -383,6 +386,7 @@ export component Composer inherits FocusScope {
                     files := HorizontalLayout {
                         spacing: Space.normal;
                         alignment: start;
+                        cross-axis-alignment: center;
                         for item in root.attachments: AttachmentChip {
                             item: item;
                             remove => { root.remove-attachment(item.id); }
@@ -398,6 +402,7 @@ export component Composer inherits FocusScope {
                         horizontal-stretch: 0;
                         alignment: root.typing ? end : center;
                         ComposerTool {
+                            anchor-top: frame.absolute-position.y;
                             width: root.action-size;
                             height: root.action-size;
                             tip-start: true;
@@ -475,6 +480,7 @@ export component Composer inherits FocusScope {
                             spacing: Space.tight;
                             height: root.action-size;
                             if root.composer-readout && !root.composer-strip: ComposerReadout {
+                                anchor-top: frame.absolute-position.y;
                                 width: self.compact-width;
                                 pane-id: root.pane-id;
                                 meter: root.composer-meter;
@@ -487,9 +493,10 @@ export component Composer inherits FocusScope {
                                 open-picker => { root.open-model-picker(); }
                             }
                             if root.composer-voice-shown: ComposerTool {
+                                anchor-top: frame.absolute-position.y;
                                 width: root.action-size;
                                 height: root.action-size;
-                                icon: @image-url("icons/voice.svg");
+                                icon: @image-url("icons/mic.svg");
                                 // i18n: composer, accessibility label and tooltip of the voice dictation button
                                 label: root.recording ? @tr("Stop and send") : @tr("Record a voice message");
                                 // i18n: Message composer, microphone tooltip toggling between starting and ending a recording
@@ -518,6 +525,7 @@ export component Composer inherits FocusScope {
                                     animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                 }
                                 stop-touch := TooltipArea {
+                                    anchor-top: frame.absolute-position.y;
                                     // i18n: Message composer, tooltip for interrupting the current turn, the optional value is a keyboard shortcut
                                     tip: ComposerKeys.stop == "" ? @tr("Stop") : @tr("Stop · {}", ComposerKeys.stop);
                                     mouse-cursor: pointer;
@@ -543,6 +551,7 @@ export component Composer inherits FocusScope {
                                     colorize: Palette.accent-text;
                                 }
                                 send-touch := TooltipArea {
+                                    anchor-top: frame.absolute-position.y;
                                     // i18n: composer, hover tooltip on the Standard-mode Send button
                                     tip: root.busy ? @tr("Send · right-click to steer or queue") : @tr("Send");
                                     mouse-cursor: pointer;

@@ -1,9 +1,9 @@
+import { TooltipOverlay, TooltipState } from "tooltip.slint";
 import { Design } from "design.slint";
 import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText, Motion } from "theme.slint";
 import { Busy } from "agent_controls.slint";
 import { IconButton } from "kit/buttons.slint";
-import { TooltipOverlay, TooltipState } from "tooltip.slint";
 
 // The in-app player's state and controls (src/playback.rs fills it). One
 // item plays at a time, so every MediaPlayer shows the same one.
@@ -520,16 +520,21 @@ export component FloatingPlayer inherits Window {
     preferred-height: PlaybackBridge.kind == "audio" ? Grid.u88 : Grid.u145;
     in property <float> window-opacity: 1;
     background: root.window-opacity < 1 ? transparent : Defaults.media-black;
-    player := MediaPlayer {
+    Rectangle {
+        width: root.width;
+        height: root.height;
         opacity: root.window-opacity;
-        floating: true;
-        fills-window: PlaybackBridge.fullscreen;
+        background: root.window-opacity < 1 ? Defaults.media-black : transparent;
+        player := MediaPlayer {
+            floating: true;
+            fills-window: PlaybackBridge.fullscreen;
+        }
+        if TooltipState.text != "": TooltipOverlay {
+            viewport-width: root.width;
+            viewport-height: root.height;
+        }
     }
     init => { player.focus-keys(); }
-    changed height => { TooltipState.visible = false; }
-    changed width => { TooltipState.visible = false; }
-    if TooltipState.visible: TooltipOverlay {
-        window-width: root.width;
-        window-height: root.height;
-    }
+    changed height => { TooltipState.dismiss(); }
+    changed width => { TooltipState.dismiss(); }
 }

@@ -85,6 +85,74 @@ fn no_clearance(pad: &str, stroke: &str) -> bool {
     matches!((length(standard), length(stroke)), (Some(a), Some(b)) if b > 0. && a <= b)
 }
 
+// The theme compiler guarantees clearance >= stroke + 4. The sheet can add
+// air on either axis, but a subtraction or a conditional fallback cannot
+// satisfy this by mentioning the token in just one branch.
+fn composer_padding(pad: &str) -> bool {
+    matches!(
+        pad,
+        "Design.clearance"
+            | "Design.clearance+root.composer-side-air"
+            | "Design.clearance+(Design.sheet&&!Look.keyboard-focus?Space.tight:0px)"
+    )
+}
+
+fn sidebar_padding(row: &Node, pad: &str) -> bool {
+    if pad == "root.action-inset" {
+        return elements(row).last().is_some_and(|root| {
+            binding(&root, "action-inset").as_deref()
+                == Some("Look.keyboard-focus?Grid.u2+Math.max(Look.border-width,Look.focus-border-width)+Space.tight:Space.normal")
+        });
+    }
+    length(pad).is_some_and(|v| v >= 6.)
+}
+
+// A bound must be a whole argument of the outer min/max. A nested
+// max, or subtracting padding after a max, gives no such guarantee.
+fn has_bound(value: &str, function: &str, bound: &str) -> bool {
+    let Some(args) = value
+        .strip_prefix(function)
+        .and_then(|s| s.strip_suffix(')'))
+    else {
+        return false;
+    };
+    let mut depth = 0;
+    let mut start = 0;
+    let mut found = false;
+    for (index, c) in args.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 0 => return false,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                found |= &args[start..index] == bound;
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    depth == 0 && (found || &args[start..] == bound)
+}
+
+// The model menu exposes its capped height to its PopupWindow. The viewport
+// inside it fills that height minus the two frame insets.
+fn bounded_picker(scroll: &Node) -> bool {
+    if binding(scroll, "height").as_deref() != Some("Math.max(0px,root.height-2*Space.small)") {
+        return false;
+    }
+    let Some(body) = elements(scroll).last() else {
+        return false;
+    };
+    let Some(height) = binding(&body, "menu-height") else {
+        return false;
+    };
+    has_bound(&height, "Math.min(", "Look.popup-limit")
+        || (has_bound(&height, "Math.min(", "root.ceiling")
+            && binding(&body, "ceiling").is_some_and(|c| {
+                c == "Look.popup-limit" || has_bound(&c, "Math.min(", "Look.popup-limit")
+            }))
+}
+
 fn unbounded_popup_list(repeater: &Node, component: &str) -> bool {
     let mut scroll = false;
     let mut bounded = false;
@@ -92,6 +160,9 @@ fn unbounded_popup_list(repeater: &Node, component: &str) -> bool {
         let ty = kind(&n);
         if matches!(ty.as_str(), "ScrollView" | "Flickable" | "ListView") {
             scroll = true;
+            if component == "ComposerModelMenuBody" && bounded_picker(&n) {
+                bounded = true;
+            }
         }
         if scroll
             && ["height", "max-height"].iter().any(|k| {
@@ -147,17 +218,110 @@ fn is_tooltip(element: &Node) -> bool {
         })
 }
 
+fn reserves_ring(row: &Node, avatar: &Node) -> bool {
+    let get = |key| binding(row, key);
+    if binding(avatar, "size").as_deref() != Some("root.avatar-size") {
+        return false;
+    }
+    let Some(top) = get("top-height") else {
+        return false;
+    };
+    let y = binding(avatar, "y");
+    let height = get("height");
+    if y.as_deref() == Some("(root.top-height-self.height)/2") {
+        return top.starts_with("Math.max(")
+            && top.ends_with(",root.avatar-size+2*AvatarArt.ring-clearance)")
+            && height.is_some_and(|s| s.contains("root.top-height") && !s.contains("density-pad"));
+    }
+    // Compact rows may drop the outset only when neither a Story nor an
+    // attention ring can be painted. Density must stay inside the maximum.
+    let Some(room) = get("ring-room") else {
+        return false;
+    };
+    let active = room
+        .strip_prefix(
+            "root.compact&&!root.has-story&&!root.attention?Math.max(Space.tight,root.edge-room):",
+        )
+        .unwrap_or(&room);
+    let clear = matches!(
+        active,
+        "Math.max(Space.small,AvatarArt.ring-clearance+root.inset-y)"
+            | "Math.max(Space.small,root.inset-y+AvatarArt.ring-clearance)"
+            | "root.inset-y+AvatarArt.ring-clearance"
+            | "AvatarArt.ring-clearance+root.inset-y"
+    ) || (active == "Math.max(Space.small,AvatarArt.ring-outset+root.edge-room)"
+        && get("edge-room").as_deref() == Some("root.inset-y+Design.stroke+Space.pin"));
+    clear
+        && binding(avatar, "ringed").as_deref() == Some("root.has-story||root.attention")
+        && get("row-pad").is_some_and(|p| has_bound(&p, "Math.max(", "root.ring-room"))
+        && has_bound(&top, "Math.max(", "root.avatar-size+2*root.row-pad")
+        && height.is_some_and(|s| {
+            has_bound(&s, "Math.max(", "root.top-height") && !s.contains("density-pad")
+        })
+        && y.as_deref()
+            == Some(
+                "Math.max(root.ring-room,((root.compact?root.height:root.top-height)-self.height)/2)",
+            )
+}
+
+fn aligned_composer(composer: &Node) -> bool {
+    let Some(width) = binding(composer, "width") else {
+        return false;
+    };
+    let standard = width
+        .strip_prefix("Look.keyboard-focus?parent.width-2*Frame.side:")
+        .unwrap_or(&width);
+    standard == "Look.reading-lane(transcript.width)"
+        || (standard == "Math.max(0px,composer-box.card-width)"
+            && elements(composer).next().is_some_and(|frame| {
+                binding(&frame, "card-width").as_deref()
+                    == Some("Look.reading-lane(transcript.width)")
+            }))
+}
+
+// AppWindow and FloatingPlayer fade the scene, including its last overlay.
+// Only accept a single unscrolled, unclipped group at the window origin.
+fn at_window_root(parent: &Node) -> bool {
+    if kind(parent) == "Window" {
+        return true;
+    }
+    let get = |key| binding(parent, key);
+    kind(parent) == "Rectangle"
+        && elements(parent)
+            .next()
+            .is_some_and(|p| kind(&p) == "Window")
+        && get("opacity").as_deref() == Some("root.window-opacity")
+        && get("clip").is_none_or(|v| v == "false")
+        && ["x", "y"]
+            .iter()
+            .all(|axis| get(axis).is_none_or(|v| length(&v) == Some(0.)))
+        && matches!(get("width").as_deref(), Some("root.width" | "parent.width"))
+        && matches!(
+            get("height").as_deref(),
+            Some("root.height" | "parent.height")
+        )
+}
+
 fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str)) {
     let ty = kind(element);
     let get = |key| binding(element, key);
     let parent = elements(element).next();
     if ty == "PopupWindow"
-        && get("height").is_none()
+        && !matches!(
+            get("height").as_deref(),
+            Some("picker.menu-height" | "model-body.height")
+        )
         && element
             .descendants()
             .any(|n| n.kind() == K::Element && kind(&n) == "ComposerModelMenuBody")
     {
         report("G: give the model popup the same height as its bounded body");
+    }
+    if component == "Look"
+        && get("popup-limit")
+            .is_some_and(|v| v != "Math.min(Grid.u170,Design.viewport-height*0.55)")
+    {
+        report("G: cap popup height by the viewport and the maximum menu size");
     }
     if let Some(row) = &parent
         && let Some(h) = get("height").as_deref().and_then(length)
@@ -187,9 +351,7 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
                 let side = get(key).or_else(|| pad.clone());
                 if side.as_deref().is_some_and(|v| no_clearance(v, stroke))
                     || (surface == "ComposerSurface"
-                        && side
-                            .as_deref()
-                            .is_none_or(|v| !v.ends_with("Design.frame-pad")))
+                        && side.as_deref().is_none_or(|v| !composer_padding(v)))
                 {
                     report("A: padding must leave clear space inside the painted border");
                     break;
@@ -202,8 +364,22 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     {
         report("A: frame-pad must reserve the stroke and an inner gap");
     }
+    if component == "Design" && get("clearance").is_some_and(|p| p != "Space.small") {
+        report("A: the fallback clearance must cover the thickest stroke and four pixels of air");
+    }
+    if component == "Design" && get("header-air").is_some_and(|p| p != "Space.normal") {
+        report("A: keep Space.normal on both sides of the header target");
+    }
     if component == "Look"
-        && get("header-height").is_some_and(|h| !h.contains("self.header-target+2*Space.normal"))
+        && get("header-height").is_some_and(|h| {
+            let standard = h
+                .strip_prefix(
+                    "self.keyboard-focus?Math.max(Grid.u16,self.header-stack+2*Space.pin):",
+                )
+                .unwrap_or(&h);
+            let floor = "self.header-target+2*Design.header-air";
+            standard != floor && !has_bound(standard, "Math.max(", floor)
+        })
     {
         report("A: header controls need Space.normal above and below, including divider clearance");
     }
@@ -217,8 +393,7 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
             get(key)
                 .or_else(|| get("padding"))
                 .as_deref()
-                .and_then(length)
-                .is_none_or(|p| p < 6.)
+                .is_none_or(|p| !sidebar_padding(element, p))
         })
     {
         report("A: keep sidebar header buttons clear of the side dividers");
@@ -245,40 +420,46 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
         && get("colorize").is_some_and(|s| s.contains("root.ring-color"))
         && (get("width").as_deref() != Some("self.source.width*Grid.device")
             || get("height").as_deref() != Some("self.width")
-            || get("source").is_none_or(|s| !s.contains("root.size+2*AvatarArt.ring-outset")))
+            || get("x").as_deref() != Some("(root.size-self.width)/2")
+            || get("y").as_deref() != Some("(root.size-self.height)/2")
+            || get("source").is_none_or(|s| {
+                !s.starts_with("AvatarArt.ring(root.size+2*AvatarArt.ring-outset,")
+            }))
     {
         report("C: draw the complete Story mask at its rasterized device size");
     }
     if ty == "AgentAvatar" && get("ringed").is_some() {
         for clip in elements(element).filter(|p| binding(p, "clip").as_deref() == Some("true")) {
-            if binding(&clip, "top-height").is_none_or(|s| {
-                !s.starts_with("Math.max(")
-                    || !s.ends_with(",root.avatar-size+2*AvatarArt.ring-clearance)")
-            }) || get("y").as_deref() != Some("(root.top-height-self.height)/2")
-                || get("size").as_deref() != Some("root.avatar-size")
-                || binding(&clip, "height")
-                    .is_none_or(|s| !s.contains("root.top-height") || s.contains("density-pad"))
-            {
+            if !reserves_ring(&clip, element) {
                 report("C: clipped row must reserve both outsets after applying density");
             }
         }
     }
-    if (component == "Pane"
-        && ty == "Composer"
-        && get("width").is_none_or(|w| !w.ends_with("Look.column-width(transcript.width)")))
+    if (component == "Pane" && ty == "Composer" && !aligned_composer(element))
         || (component == "TranscriptRow"
             && element.parent().is_some_and(|p| p.kind() == K::Component)
-            && get("column-width").as_deref() != Some("Look.column-width(root.list-width)"))
+            && get("lane").as_deref() != Some("Look.reading-lane(root.list-width)"))
     {
-        report("D: share Look.column-width between the composer frame and transcript");
+        report("D: share Look.reading-lane between the composer frame and transcript");
     }
     if component == "Row"
         && get("color").is_some_and(|s| {
-            (s.contains("root.chat.busy?") && !s.contains("root.chat.busy?Palette.accent:"))
+            let activity = get("text").as_deref() == Some("root.chat.activity")
+                && s == "root.chat.busy?Palette.muted:Palette.warning";
+            (s.contains("root.chat.busy?")
+                && !s.contains("root.chat.busy?Palette.accent:")
+                && !activity)
                 || (s.contains("self.glow") && !s.starts_with("Palette.accent.mix("))
         })
     {
         report("E: busy names and their shimmer use the primary accent");
+    }
+    if component == "WorkingPip"
+        && get("background").is_some_and(|s| {
+            s != "Palette.accent" && s != "Palette.accent.with-alpha(0.08+0.12*self.glow)"
+        })
+    {
+        report("E: use the primary accent for the busy indicator and its glow");
     }
     if get("ring-color").is_some_and(|s| {
         (s.contains("story-unseen") || s.contains(".unseen"))
@@ -289,14 +470,28 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     if matches!(ty.as_str(), "Rectangle" | "Panel") && is_tooltip(element) {
         report("F: send hover text to the window TooltipOverlay instead of an inline panel");
     }
-    if matches!(ty.as_str(), "TipButton" | "TooltipArea")
-        && elements(element).any(|n| kind(&n) == "ComposerSurface")
-        && get("anchor-top").is_none()
+    if matches!(
+        ty.as_str(),
+        "TipButton" | "TooltipArea" | "ComposerTool" | "ComposerReadout"
+    ) && elements(element).any(|n| kind(&n) == "ComposerSurface")
+        && get("anchor-top").as_deref() != Some("frame.absolute-position.y")
     {
         report("F: anchor the tooltip above the composer frame, clear of its border");
     }
-    if ty == "TooltipOverlay" && parent.as_ref().is_none_or(|p| kind(p) != "Window") {
-        report("F: the tooltip overlay must be a direct child of the window");
+    if component == "TooltipArea"
+        && element.parent().is_some_and(|p| p.kind() == K::Component)
+        && get("anchor-top").as_deref() != Some("self.absolute-position.y")
+    {
+        report("F: default each tooltip anchor to the hit area's absolute top");
+    }
+    if ty == "TooltipArea"
+        && matches!(component, "ComposerReadout" | "ComposerTool" | "TipButton")
+        && get("anchor-top").as_deref() != Some("root.anchor-top")
+    {
+        report("F: forward the composer's top edge to the tooltip hit area");
+    }
+    if ty == "TooltipOverlay" && !parent.as_ref().is_some_and(at_window_root) {
+        report("F: draw the tooltip at the window root or in its full-window opacity group");
     }
     if ty == "Window" {
         // Slint globals belong to the top-level component. A detached
@@ -309,7 +504,8 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
                 break;
             }
             match kind(&child).as_str() {
-                "TooltipArea" | "TipButton" | "IconButton" | "NavRail" | "MediaPlayer" => {
+                "TooltipArea" | "TipButton" | "ComposerReadout" | "ComposerTool" | "IconButton"
+                | "NavRail" | "MediaPlayer" => {
                     needs_overlay = true;
                 }
                 "TooltipOverlay" => overlay = true,

@@ -17,7 +17,7 @@ host=; app=
 trap 'if test -n "$app"; then kill "$app" 2>/dev/null || :; wait "$app" || :; fi; if test -n "$host"; then kill "$host" 2>/dev/null || :; wait "$host" || :; fi; rm -r "$work"' EXIT
 mkdir -p "$work"/{home,run,c,k,d,s}
 sha256sum "$binary" |tee "$out/renderer.sha"
-python3 -c 'import json; print(next(t["success"] for t in json.load(open("core/src/personalities.json")) if t["id"]=="teenage-tactile"))' > "$out/story-color"
+python3 -c 'import json; print(next(t["accent"] for t in json.load(open("core/src/personalities.json")) if t["id"]=="teenage-tactile"))' > "$out/story-color"
 python3 tests/fake_host.py --port-file "$work/port" --log "$work/host.log" < /dev/null >"$out/host.log" 2>&1 &
 host=$!
 for _ in $(seq 200);do if test -s "$work/port";then break;fi; sleep 0.1;done

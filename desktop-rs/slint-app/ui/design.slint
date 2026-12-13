@@ -46,9 +46,6 @@ export global Design {
     in property <length> inset: Space.small;
     in property <length> inner: Grid.u4;
     out property <length> radius: self.inner + self.inset;
-    // Borders are painted inward. Leave at least four clear pixels between
-    // the border and a nested control, even for the heaviest stroke.
-    out property <length> frame-pad: Math.max(Space.small, self.stroke + self.inset);
     in property <duration> duration-ms: 160ms;
     // During a palette change, an animated dark fill with the next
     // theme's dark foreground can become unreadable, even for one frame.
