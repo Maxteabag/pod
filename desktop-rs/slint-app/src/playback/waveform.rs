@@ -130,6 +130,8 @@ fn start(playing: &mut Playing, chunks: Vec<Arc<Vec<u8>>>) {
             bridge.set_has_waveform(true);
             super::floating::waveform(&bridge);
             #[cfg(feature = "e2e")]
+            crate::e2e::audio_timing::published(generation, began, size, false, 0);
+            #[cfg(feature = "e2e")]
             eprintln!(
                 "playback waveform bytes={size} decode_to_bridge_ms={:.3}",
                 began.elapsed().as_secs_f64() * 1000.0
