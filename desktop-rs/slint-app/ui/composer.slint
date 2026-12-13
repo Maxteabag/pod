@@ -262,8 +262,7 @@ export component Composer inherits FocusScope {
     }
     // Leave space for the editor in narrow splits with several actions visible.
     property <length> action-size: Math.clamp(root.width / 8, Grid.u16, Design.target);
-    property <length> composer-side-air: root.active ? Look.sheet-air
-        : Math.max(Look.sheet-air, Design.input-inset - Design.clearance);
+    property <length> composer-side-air: Look.sheet-air;
     property <length> composer-span: Math.max(0px, root.width - 2 * (Design.clearance + root.composer-side-air));
     property <bool> composer-voice-shown: (root.recording || root.voice-input) && !root.typing
         && (!root.busy || root.width >= Grid.u160);
@@ -433,12 +432,18 @@ export component Composer inherits FocusScope {
                             width: root.stack-actions ? input-row.width : editor-slot.width;
                             height: editor.height;
                             property <bool> inset-editor: Design.tactile && !Look.keyboard-focus;
-                            property <length> text-inset: Math.min(Look.editor-air, Math.max(0px, (self.width - Grid.u24) / 2));
+                            // With no button on the text line, supply just the gap the
+                            // outer layout has not already provided. A recessed field
+                            // always keeps its own inset. Draft and hint move together.
+                            property <bool> bare-line: !Look.keyboard-focus && (!root.active || root.stack-actions);
+                            property <length> text-inset: self.bare-line
+                                ? Math.max(Look.editor-air, Design.input-inset - Design.clearance - root.composer-side-air)
+                                : Look.editor-air;
                             background: self.inset-editor ? Palette.sunken : transparent;
                             border-width: self.inset-editor && !Design.borderless ? Grid.pixel : 0px;
                             border-color: editor.has-focus ? Palette.accent.with-alpha(0.45) : Palette.shadow;
                             border-radius: Design.inner;
-                            if editor-well.inset-editor: TouchArea {
+                            if root.active && editor-well.text-inset > 0px: TouchArea {
                                 mouse-cursor: text;
                                 clicked => { editor.focus(); }
                             }
