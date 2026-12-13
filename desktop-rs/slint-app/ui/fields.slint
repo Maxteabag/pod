@@ -222,6 +222,7 @@ export component PlainEditor inherits Rectangle {
         height: Math.min(root.height, self.preferred-height);
         vertical-alignment: center;
         text: root.placeholder-text;
+        wrap: no-wrap;
         font-size: input.font-size;
         font-family: input.font-family;
         color: Palette.faint;

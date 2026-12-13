@@ -201,7 +201,8 @@ export global Look {
     // A short measure must never trade away the editable part of a
     // draft. Reserve Attach, Send and either Stop or Record, even if the
     // current draft is empty. Zoom and measure remain stored unchanged.
-    out property <length> editor-air: Design.tactile && !self.keyboard-focus ? Space.room : 0px;
+    // A recessed editor has a second frame, even beside Attach.
+    out property <length> editor-air: Design.tactile && !self.keyboard-focus ? Design.input-inset : 0px;
     out property <length> editor-minimum: Grid.u24 + 2 * self.editor-air;
     out property <length> sheet-air: Design.sheet && Design.borderless && !self.keyboard-focus ? Space.small : 0px;
     out property <length> control-lane: 2 * (Design.clearance + self.sheet-air + Design.gap)
