@@ -640,7 +640,7 @@ def covered_refusal(binary, root, owner, relay):
         relay.check_unique()
 
 
-def connector_card(binary, root, owner, relay):
+def connector_card(binary, root, owner, relay, *, with_reply=False):
     """A synthetic connector card is open-only even after an archived restart."""
     from unread_push_loopback import launch
     from unread_push_fcm import Fcm
@@ -687,6 +687,11 @@ def connector_card(binary, root, owner, relay):
                 check(frame["agent_id"], card["agent_id"], "delivery kept the owner")
                 check(int(frame["revision"]), card["decision"]["revision"], "delivery kept the revision")
             emit("connector-reminder", archived=True, recovered=2, direct_buttons=0, context_exposed=False)
+            # Answering prompts a separate scripted reply. Isolate the
+            # card dismissal, then exercise the reply in the unmuted case.
+            require(not host.row(session).get("chat_cursor"), "reminder advanced the reply cursor")
+            if not with_reply:
+                host.request("/agent-mute", {"session": session, "muted": True})
         # Resolve before reading a roster or its artifacts on this new Host.
         # This synthetic decision has no external action behind it.
         with launch(binary, root, owner, relay) as host:
@@ -700,7 +705,30 @@ def connector_card(binary, root, owner, relay):
             check(resolved["status"], "rejected", "resolution must not wait for Undo")
             phone.request(request + "/undo", {"expected_revision": resolved["revision"]}, expected=(409,))
             require(phone.row(session).get("archived_at") is not None, "answer restored the chat")
-            require(not phone.row(session).get("chat_cursor"), "answer changed the chat unread position")
+            def dismisses_card(frame):
+                return frame.get("kind") == "read" and frame.get("decision_id") == decision
+
+            apple_clear = relay.accepted.wait(
+                lambda x: x[0] == target and dismisses_card(x[1]["payload"]), "Apple card clear",
+            )[1]["payload"]
+            android_clear = fcm.calls.wait(
+                lambda row: row[1] == token and row[3] == 200 and dismisses_card(row[2]), "Android card clear",
+            )[2]
+            for frame in (apple_clear, android_clear):
+                check(frame["session"], session, "dismissal session")
+                require(not ({"chat_cursor", "read_through_seq"} & frame.keys()), "card cleared a reply")
+            if with_reply:
+                deadline = time.monotonic() + 30
+                while not (row := phone.row(session)).get("chat_cursor_message_id"):
+                    require(time.monotonic() < deadline, "missing independent agent reply")
+                    time.sleep(.05)
+                turns = phone.request("/log?session=" + session)["turns"]
+                source = next(t for t in turns if t["id"] == row["chat_cursor_message_id"])
+                check(source["role"], "assistant", "only the follow-up reply advances the cursor")
+                check(source["revision"], row["chat_cursor_message_revision"], "exact follow-up revision")
+                check(row["chat_cursor"], {"latest": 1, "read_through": 0}, "one independent reply")
+            else:
+                require(not phone.row(session).get("chat_cursor"), "answer changed the chat unread position")
             check(sum(item["pushType"] == "alert" and item["payload"].get("decision_id") == decision
                       for _, item in relay.accepted.events), 1, "duplicate Apple question")
             check(sum(row[2].get("decision_id") == decision and row[2].get("kind") != "read"
