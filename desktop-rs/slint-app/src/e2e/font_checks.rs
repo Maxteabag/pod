@@ -4,6 +4,9 @@
 //! both. Paper keeps its own font. Terminal falls back from a missing family
 //! and reports it in Settings. Reset Terminal alone, restart with the same
 //! settings and verify that Ctrl+R in the picker restores Hacker's default.
+//! The first pass also edits and sends at the smallest Tactile reading width.
+
+mod editor;
 
 use std::time::Duration;
 
@@ -114,8 +117,8 @@ pub fn fonts_check(out: String) {
         return fonts_restart_check(out);
     }
     let tactile = out.clone();
-    let (out1, out2, out3, out4) = (out.clone(), out.clone(), out.clone(), out);
-    let stages: Vec<Stage> = vec![
+    let (out1, out2, out3, out4) = (out.clone(), out.clone(), out.clone(), out.clone());
+    let mut stages: Vec<Stage> = vec![
         ("ready", Box::new(|app, _, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| c.rows().len() == 2);
             if !open || !report().composer_focused {
@@ -360,6 +363,7 @@ pub fn fonts_check(out: String) {
             true
         })),
     ];
+    editor::append(&mut stages, out);
     run_stages(stages);
 }
 
