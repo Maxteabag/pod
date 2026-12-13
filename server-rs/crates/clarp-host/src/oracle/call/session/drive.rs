@@ -370,8 +370,15 @@ pub(super) async fn drive(
                 connected_by(line, &mut stopped, deadline, voice.flush_paused_input()).await?;
                 // A tick can consume a result or attention cursor. No
                 // automatic readout exists until provider setup succeeds.
-                if session.pending.is_none() && deferred.is_none() && voice.ready_for_readouts() {
-                    session.ticked().await;
+                if session.pending.is_none() && deferred.is_none() {
+                    if voice.ready_for_readouts() {
+                        session.ticked().await;
+                    } else if session.machine.openai_realtime() && session.machine.speaking() {
+                        // An unfinished response blocks new narration, but
+                        // the player still needs its short audio drain.
+                        let now = session.now();
+                        let _ = session.machine.tick(&mut session.said, now);
+                    }
                 }
                 (read_voice, read_phone) = (false, false);
             },

@@ -27,6 +27,9 @@ pub(super) struct Session {
     provider: Provider,
     opened: Instant,
     waits: HashMap<realtime::ProviderWait, Deadline>,
+    // Readouts wait for a terminal. A lost terminal must not block them
+    // indefinitely on an otherwise live socket.
+    last_output_progress: Option<Instant>,
     // Last published input sequence and whether its item is still bound.
     input: (usize, bool),
 }
@@ -48,6 +51,7 @@ impl Session {
             provider: Provider::ElevenLabs(ElevenSession::new(model.into(), voice.into(), direct)),
             opened: Instant::now(),
             waits: HashMap::new(),
+            last_output_progress: None,
             input: (0, false),
         }
     }
@@ -61,6 +65,7 @@ impl Session {
             ),
             opened: Instant::now(),
             waits: HashMap::new(),
+            last_output_progress: None,
             input: (0, false),
         }
     }
@@ -72,12 +77,12 @@ impl Session {
         }
     }
 
-    /// Recheck after draining input behind a cue. A new onset can block
-    /// delivery without changing the transcript revision.
+    /// Recheck after draining input behind a cue. An onset and the whole
+    /// answer can precede the first change of transcript revision.
     pub(super) fn ready_for_readouts(&self) -> bool {
         match &self.provider {
             Provider::ElevenLabs(_) => true,
-            Provider::OpenAI(session) => session.ready() && !session.listening() && !self.expired(),
+            Provider::OpenAI(session) => session.ready_for_readouts() && !self.expired(),
         }
     }
 
@@ -99,6 +104,9 @@ impl Session {
             Some(self.opened)
         } else {
             self.awaiting_since()
+                .into_iter()
+                .chain(self.last_output_progress)
+                .min()
         };
         since.map(|at| at + PROVIDER_WAIT)
     }
@@ -109,10 +117,28 @@ impl Session {
 
     /// Keep each original start time until that exact wait settles. A new
     /// request in the same batch as the previous answer gets its full budget.
-    fn observe_wait(&mut self, now: Instant) {
+    fn observe_wait(&mut self, now: Instant, effects: &[ElevenEffect]) {
         let Provider::OpenAI(session) = &self.provider else {
             return;
         };
+        // Only a delta the adapter accepted for this response is progress.
+        // PCM uploads, duplicate events and unrelated completions do not
+        // renew the budget. A cancellation has its own fixed deadline.
+        if !session.streaming() {
+            self.last_output_progress = None;
+        } else if self.last_output_progress.is_none()
+            || effects.iter().any(|effect| {
+                let ElevenEffect::Event(event) = effect else {
+                    return false;
+                };
+                matches!(
+                    event["type"].as_str(),
+                    Some("session.output_audio.delta" | "session.output_transcript.delta")
+                )
+            })
+        {
+            self.last_output_progress = Some(now);
+        }
         for wait in session.provider_waits() {
             self.waits
                 .entry(wait)
@@ -173,7 +199,7 @@ impl Session {
         } else {
             apply(&mut self.provider)
         };
-        self.observe_wait(now);
+        self.observe_wait(now, &effects);
         let mut effects = convert_effects(effects);
         let Provider::OpenAI(session) = &self.provider else {
             return effects;
@@ -209,6 +235,10 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clarp_kernel::oracle::{
+        conversation::{Begin, Conversation, Ids, Now, ReadoutWrite, Strategy, Thread, Wire},
+        delegations::Delegation,
+    };
     use serde_json::json;
 
     fn awaiting_confirmation(direct: bool) -> (Session, Value) {
@@ -328,10 +358,146 @@ mod tests {
             let bound = s.receive_at(&commit("first"), cue);
             assert!(matches!(&bound[..], [Effect::Event(e), ..]
                 if e["type"] == "oracle_v2.realtime_input" && e["item_id"] == "first"));
-            assert!(s.ready_for_readouts());
+            // Only an operator commit immediately requests an answer.
+            assert_eq!(s.ready_for_readouts(), direct);
             assert!(s.receive_at(&start, cue).is_empty());
-            assert!(s.ready_for_readouts());
+            assert_eq!(s.ready_for_readouts(), direct);
         }
+    }
+
+    #[derive(Default)]
+    struct ReadoutQueue {
+        voice: Vec<Value>,
+        cues: usize,
+    }
+
+    impl Wire for ReadoutQueue {
+        fn hook(&mut self, _: Hook) {
+            panic!("no routing in this answer");
+        }
+        fn voice(&mut self, event: Value) {
+            self.voice.push(event);
+        }
+        fn phone(&mut self, event: Value) {
+            if event["type"] == "oracle_v2.cue" && event["name"] == "result" {
+                self.cues += 1;
+            }
+        }
+        fn readout(&mut self, event: Value) -> Option<ReadoutWrite> {
+            let Some(id) = event["event_id"].as_str() else {
+                panic!("missing append id");
+            };
+            let write = ReadoutWrite::Append(id.to_owned());
+            self.voice.push(event);
+            Some(write)
+        }
+    }
+
+    fn resumed_operator() -> (Conversation, [Delegation; 1]) {
+        let mut call = Conversation::begin(
+            Begin {
+                provider_session: "socket",
+                principal: "phone",
+                strategy: Strategy::Operator,
+                contact: "demo",
+                direct_prefix: "direct",
+                thread: Thread {
+                    thread_id: "thread",
+                    saved: &json!({"call_active_ms":0,"call_work":["unread"]}),
+                    work: &["unread".into()],
+                    contexts: &[],
+                    told: &[],
+                },
+                ids: Ids::new("result-"),
+            },
+            0,
+        );
+        call.use_openai_realtime();
+        let Ok(row) = serde_json::from_value(json!({
+            "delegation_id":"unread","owner_principal":"phone","trace_id":"trace","client_msg_id":"msg",
+            "agent_id":"agent","session":"demo","backend_session_id":"backend","request_text":"Check",
+            "status":"completed","result_message_id":"reply","result_text":"The report is ready.",
+            "error":"","created_at":1,"updated_at":2,"delivered_at":null
+        })) else {
+            panic!("invalid delegation fixture");
+        };
+        (call, [row])
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn commit_during_cue_waits_for_the_user_answer_before_readout() {
+        let mut s = ready(false);
+        let mut queue = ReadoutQueue::default();
+        let (mut call, rows) = resumed_operator();
+        let at = |ms| Now { ms, wall_ms: ms };
+        let opened = s.opened;
+        let instant = |ms| opened + Duration::from_millis(ms);
+        let tick = |s: &Session, call: &mut Conversation, queue: &mut ReadoutQueue, ms| {
+            if s.ready_for_readouts() {
+                call.tick(queue, at(ms));
+                assert!(call.ticked(&rows, None, queue, at(ms)).is_none());
+            }
+        };
+        let pcm = json!({"type":"session.input_audio.append","audio":"6APo".repeat(1600)});
+        call.phone(&pcm.to_string(), &mut queue, at(0));
+        assert!(matches!(
+            &s.send(&queue.voice.pop().unwrap())[..],
+            [Effect::Audio(_)]
+        ));
+        tick(&s, &mut call, &mut queue, 4_600);
+        let old = call.next_readout().unwrap().clone();
+        let original = queue.voice.pop().unwrap();
+        assert_eq!(queue.cues, 1);
+        let start = s.receive_at(&onset("new"), instant(4_610));
+        let [Effect::Event(cut)] = &start[..] else {
+            panic!("missing first onset");
+        };
+        call.voice(cut, &mut queue, at(4_610));
+        let committed = s.receive_at(&commit("new"), instant(4_620));
+        let [Effect::Event(bound), Effect::Send(request)] = &committed[..] else {
+            panic!("missing user answer");
+        };
+        assert_eq!(request["response"]["metadata"]["oracle_item_id"], "new");
+        call.voice(bound, &mut queue, at(4_620));
+        call.readout_written(&old, at(4_630));
+        // No new loud PCM or words reset the kernel's silence clock.
+        tick(&s, &mut call, &mut queue, 4_850);
+        assert!(s.receive_at(&created("answer"), instant(4_900)).is_empty());
+        tick(&s, &mut call, &mut queue, 5_100);
+        assert!(call.next_readout().is_none());
+        assert!(queue.voice.is_empty());
+        assert_eq!(queue.cues, 1);
+        assert_eq!(call.pending().collect::<Vec<_>>(), ["unread"]);
+
+        // A terminal without a function is a safe boundary even if the
+        // input transcript has yet to arrive.
+        let end = json!({"type":"response.done","response":{
+            "id":"answer","status":"completed","output":[]
+        }});
+        assert!(s.receive_at(&end, instant(5_200)).is_empty());
+        assert_eq!(s.deadline(), None);
+        tick(&s, &mut call, &mut queue, 5_350);
+        let current = call.next_readout().unwrap().clone();
+        assert_ne!(old, current);
+        let retry = queue.voice.pop().unwrap();
+        assert_eq!(retry["content"], original["content"]);
+        assert_eq!(queue.cues, 2);
+        let frames = s.send(&retry);
+        let [Effect::Send(item), Effect::Send(speak)] = &frames[..] else {
+            panic!("the readout needs both text and a request to speak it");
+        };
+        assert_eq!(item["type"], "conversation.item.create");
+        let content = item["item"]["content"][0]["text"].as_str().unwrap();
+        assert!(content.contains("The report is ready."));
+        assert_eq!(speak["type"], "response.create");
+        assert_eq!(speak["response"]["tool_choice"], "none");
+        assert!(!s.ready_for_readouts());
+        assert!(call.active_relay().is_none());
+        call.readout_written(&current, at(5_351));
+        let saved = call.to_keep().unwrap();
+        assert_eq!(saved["results_sent"], json!(["unread"]));
+        assert_eq!(saved["relay_cursors"], json!({"unread":1}));
     }
 
     #[test]
@@ -426,6 +592,56 @@ mod tests {
         let effects = s.receive_at(&ack, s.opened + PROVIDER_WAIT);
         assert_timeout(&s, &effects, false);
         assert!(s.receive(&ack).is_empty());
+    }
+
+    #[test]
+    fn only_progress_on_the_active_response_extends_the_readout_stall_deadline() {
+        for late in [
+            json!({"type":"response.done","response":{"id":"answer","status":"completed"}}),
+            json!({"type":"response.output_audio.delta","response_id":"answer","delta":"6AM="}),
+        ] {
+            let mut s = ready(false);
+            let start = s.opened + Duration::from_secs(1);
+            s.receive_at(&commit("a"), start);
+            s.receive_at(&created("answer"), start);
+            assert!(!s.ready_for_readouts());
+            assert_eq!(s.deadline(), Some(start + PROVIDER_WAIT));
+            let audio = json!({"type":"response.output_audio.delta",
+                "event_id":"pcm","response_id":"answer","delta":"6AM="});
+            let words = json!({"type":"response.output_audio_transcript.delta",
+                "event_id":"text","response_id":"answer","delta":"Hello."});
+            // The answer can last longer than the control budget.
+            let interval = PROVIDER_WAIT - Duration::from_millis(1);
+            let first = start + interval;
+            let second = first + interval;
+            for (delta, last) in [(&audio, first), (&words, second)] {
+                assert_eq!(s.receive_at(delta, last).len(), 1);
+                assert_eq!(s.deadline(), Some(last + PROVIDER_WAIT));
+                assert!(!s.ready_for_readouts());
+            }
+            let due = second + PROVIDER_WAIT;
+            let input = s.receive_at(&heard("a", "Hello."), due - Duration::from_millis(1));
+            assert!(
+                matches!(&input[..], [Effect::Event(e)] if e["type"] == "session.input_transcript.delta")
+            );
+            assert_eq!(s.deadline(), Some(due));
+            for stale in [
+                audio,
+                words,
+                created("answer"),
+                json!({"type":"rate_limits.updated"}),
+                json!({"type":"response.output_audio.delta","response_id":"other","delta":"6AM="}),
+                json!({"type":"response.done","response":{"id":"other","status":"completed"}}),
+            ] {
+                assert!(
+                    s.receive_at(&stale, due - Duration::from_nanos(1))
+                        .is_empty()
+                );
+                assert_eq!(s.deadline(), Some(due));
+            }
+            let effects = s.receive_at(&late, due);
+            assert_timeout(&s, &effects, true);
+        }
     }
 
     #[test]
@@ -678,8 +894,10 @@ mod tests {
     fn words_exactly_at_the_deadline_cannot_release_a_waiting_function() {
         let mut s = ready(false);
         s.receive(&commit("a"));
-        s.receive(&created("answer"));
-        assert_eq!(s.deadline(), None);
+        let started = Instant::now();
+        s.receive_at(&created("answer"), started);
+        assert_eq!(s.awaiting_since(), None);
+        assert_eq!(s.deadline(), Some(started + PROVIDER_WAIT));
         s.receive(&json!({"type":"response.done","response":{
             "id":"answer","status":"completed","output":[{"type":"function_call",
             "name":"delegate_to_agent","status":"completed","call_id":"route",
@@ -710,6 +928,7 @@ mod tests {
         let [Effect::Send(first)] = &prompt[..] else {
             panic!("expected a tool-free question")
         };
+        assert!(!s.ready_for_readouts());
         s.receive(&created("question"));
         let frame = |id: &str, delta: &str| {
             json!({
@@ -730,6 +949,7 @@ mod tests {
             if retry == first && retry["response"]["tool_choice"] == "none")
         );
         assert!(s.deadline().is_some());
+        assert!(!s.ready_for_readouts());
         s.receive(&created("retry"));
         let speech = clarp_kernel::python::b64encode(&[0xe8, 0x03].repeat(960));
         assert!(s.receive(&frame("question", &speech)).is_empty());
@@ -741,6 +961,7 @@ mod tests {
             matches!(&s.receive(&terminal("retry", "completed"))[..], [Effect::Event(e)]
             if e["type"] == "oracle_v2.realtime_audio_complete")
         );
+        assert!(s.ready_for_readouts());
         s.receive(&commit("fresh"));
         assert!(
             matches!(&s.receive(&heard("fresh", "Keep it."))[..], [_, Effect::Event(e)]

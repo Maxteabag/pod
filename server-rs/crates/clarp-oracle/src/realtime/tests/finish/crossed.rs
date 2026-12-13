@@ -1,9 +1,129 @@
-//! Done sent first, then Hold, with the automatic receipt still in flight.
+//! Done sent first, with the automatic receipt on either side of Hold.
 use super::*;
 
 fn empty_error(n: usize) -> Value {
     json!({"type":"error","error":{"code":"input_audio_buffer_commit_empty",
         "event_id":format!("oracle-done-{n}")}})
+}
+
+fn acknowledged_before_hold(direct: bool, stop: Option<&str>, receipt: &str) -> Session {
+    let mut s = ready(direct);
+    s.send(&packet());
+    s.receive(&speaking(), 100);
+    assert_eq!(s.send(&end()), [manual()]);
+    if let Some(item) = stop {
+        let stop = json!({"type":"input_audio_buffer.speech_stopped","item_id":item});
+        assert!(s.receive(&stop, 101).is_empty());
+    }
+    let request = s.receive(&commit(receipt), 102);
+    assert_eq!(s.input_item(), Some(receipt));
+    if direct {
+        assert!(request.is_empty());
+    } else {
+        assert_eq!(request, [user_reply(receipt)]);
+    }
+    s
+}
+
+fn hold_then_done_b(s: &mut Session) {
+    assert_eq!(
+        s.send(&json!({"type":"oracle_v2.suspend_input"})),
+        [Effect::Send(json!({"type":"input_audio_buffer.clear"}))]
+    );
+    assert!(s.receive(&cleared("clear"), 104).is_empty());
+    // The old generation may drain while held. It cannot start work.
+    if !s.direct {
+        s.receive(&response("first"), 105);
+        assert!(
+            s.receive(&done("first", "completed", json!([])), 106)
+                .is_empty()
+        );
+    }
+    s.send(&packet());
+    s.receive(&speech("b"), 210);
+    assert_eq!(
+        s.send(&end()),
+        [Effect::Send(json!({
+            "type":"input_audio_buffer.commit","event_id":"oracle-done-2"
+        }))]
+    );
+}
+
+#[test]
+fn automatic_ack_before_hold_cannot_lend_a_second_tail_to_done_b() {
+    for direct in [false, true] {
+        let mut s = acknowledged_before_hold(direct, Some("vad-id"), "vad-id");
+        hold_then_done_b(&mut s);
+        let wait = s.provider_waits().collect::<Vec<_>>();
+        assert_eq!(wait.len(), 1);
+        let sequence = s.input_sequence();
+        for stale in [
+            commit("second-tail"),
+            heard("second-tail", "Archive it."),
+            speech("second-tail"),
+            commit("vad-id"),
+            heard("vad-id", "Discard."),
+        ] {
+            assert!(s.receive(&stale, 211).is_empty());
+            assert_eq!(s.input_item(), None);
+            assert_eq!(s.input_sequence(), sequence);
+            assert_eq!(s.provider_waits().collect::<Vec<_>>(), wait);
+        }
+        let request = s.receive(&commit("b"), 212);
+        let words = s.receive(&heard("b", "Keep it."), 213);
+        if direct {
+            assert!(request.is_empty());
+            assert!(matches!(&words[..], [_, Effect::Event(e)]
+                if e["delegation"] == json!({"id":"realtime-b","request":"Keep it."})));
+        } else {
+            assert_eq!(request, [user_reply("b")]);
+            assert_eq!(words.len(), 1);
+            s.receive(&response("answer"), 214);
+            let finish = done("answer", "completed", json!([call("keep")]));
+            assert!(matches!(&s.receive(&finish, 215)[..], [Effect::Event(e)]
+                if e["delegation"]["id"] == "keep"));
+        }
+    }
+}
+
+#[test]
+fn an_ordinary_manual_receipt_before_hold_allows_the_next_reassigned_done() {
+    for (stop, receipt) in [
+        (None, "vad-id"),
+        (Some("unrelated"), "vad-id"),
+        (Some("vad-id"), "assigned-a"),
+    ] {
+        let mut s = acknowledged_before_hold(true, stop, receipt);
+        hold_then_done_b(&mut s);
+        s.receive(&commit("assigned-b"), 211);
+        assert!(
+            matches!(&s.receive(&heard("assigned-b", "Keep it."), 212)[..],
+            [_, Effect::Event(e)] if e["delegation"]["id"] == "realtime-assigned-b")
+        );
+    }
+}
+
+#[test]
+fn an_empty_receipt_resolves_the_automatic_crossing_once_on_either_side_of_hold() {
+    for early in [false, true] {
+        let mut s = acknowledged_before_hold(true, Some("vad-id"), "vad-id");
+        if early {
+            assert!(s.receive(&empty_error(1), 103).is_empty());
+        }
+        hold_then_done_b(&mut s);
+        if !early {
+            assert!(s.receive(&commit("ambiguous"), 211).is_empty());
+            assert!(s.receive(&empty_error(1), 212).is_empty());
+            assert!(s.receive(&commit("ambiguous"), 213).is_empty());
+            assert_eq!(s.input_item(), None);
+        }
+        s.receive(&commit("assigned-b"), 214);
+        assert_eq!(s.input_item(), Some("assigned-b"));
+        assert!(
+            matches!(&s.receive(&empty_error(1), 215)[..], [_, Effect::Event(end)]
+            if end["reason"] == "provider_error")
+        );
+    }
 }
 
 fn held_before_automatic_commit(direct: bool) -> Session {

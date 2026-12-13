@@ -89,12 +89,15 @@ is still unresolved, a reassigned item ID could belong to either turn.
 Only an attributable receipt can release the new request. An ambiguous
 receipt can mean losing the turn and reconnecting when the original
 commit wait expires. Even a first onset with no committed ID can delay
-an automatic result behind a cue.
+an automatic result behind a cue. The Host waits for the answer, any tool
+continuation and cancellation to settle before writing that result. A
+speech stop crossing Done can also produce a late second receipt when
+the first receipt arrived before the hold.
 
-A blocked provider
-transition, such as an unacknowledged clear or cancellation, has the same
-20 s timeout as setup. Idle listening and active generation do not start that
-timer. The Host closes a stalled socket without repeating commands. Repeated
+A blocked provider transition, such as an unacknowledged clear or
+cancellation, has the same 20 s timeout as setup. Idle listening has
+no such timer. An active answer has a separate 20 s inactivity budget
+renewed by accepted audio or transcript output from that answer. The Host closes a stalled socket without repeating commands. Repeated
 audio events carrying the same provider event ID play only once per response.
 Two packets with equal samples and different IDs both play.
 
