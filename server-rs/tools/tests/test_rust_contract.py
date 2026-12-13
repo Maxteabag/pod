@@ -58,3 +58,28 @@ def test_each_rust_feature_has_the_row_of_its_number_and_the_row_names_it():
         if row is None or f"`{name}`" not in row:
             missing.append((name, n))
     assert not missing, f"features without a row of their number that names them: {missing}"
+
+
+def test_numbered_releases_are_unique_across_the_whole_history():
+    numbers = [int(n) for n in re.findall(
+        r"^\|\s*`?(\d+)`?(?:\s*\(Rust only\))?\s*\|\s*\d+\s*\|", TABLE, re.M)]
+    assert numbers == sorted(set(numbers), reverse=True), "duplicate or unordered Host contract"
+
+
+def test_optional_features_keep_their_introduction_contract():
+    # Older clients use the introduction number for diagnostics even on a newer Host.
+    expected = {
+        246: {"org_front_desk", "org_skill_content"},
+        247: {"pod_ui_v1"},
+        249: {"list_delta", "mobile_events", "oracle_pcm16", "events_log_delta"},
+        250: {"chat_read_cursor", "notification_action_target"},
+        251: {"conversation_branches", "guarded_session_switch", "session_history_origins"},
+        252: {"oracle_handoff_resume_receipt", "oracle_gemini_playback_drain",
+              "tts_google_chirp_locales", "oracle_openai_realtime"},
+    }
+    offered = features()
+    for number, names in expected.items():
+        for name in names:
+            assert [n for key, n in offered if key == name] == [number], name
+    assert {name for name, number in offered if number == 248} <= {"oauth_connectors"}
+    assert "`oauth_connectors`" in dict(rust_rows())[248]
