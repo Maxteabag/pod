@@ -596,7 +596,7 @@ pub fn show(app: &App, window: &AppWindow) {
     bridge.set_subtitle(header.map_or("", |h| &h.subtitle).into());
     bridge.set_badge(header.map_or("", |h| &h.badge).into());
     bridge.set_tone(header.map_or("", |h| h.badge_tone.as_str()).into());
-    // i18n: Native artifact, label with the current revision number
+    // i18n: Native artifact view. Version label. {} is the revision number.
     bridge.set_revision(tr!("Revision {}", a.revision).into());
     let (mut blocks, actions) = STATES.with_borrow_mut(|states| {
         dashboards::project_with_state(&a.spec, states.entry(k.clone()).or_default())

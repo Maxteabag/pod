@@ -22,13 +22,13 @@ export component NativeCanvas inherits VerticalLayout {
         spacing: Space.small;
         alignment: start;
         NativeButton {
-            // i18n: Native artifact, button to reload its current content
+            // i18n: Native artifact canvas. Button to fetch fresh data.
             text: @tr("Refresh");
             enabled: !NativeBridge.busy && !NativeBridge.loading;
             clicked => { NativeBridge.refresh(); }
         }
         if !NativeBridge.saving && NativeBridge.saved == "" && NativeBridge.shareable == "": NativeButton {
-            // i18n: Native artifact, button to save this template as a reusable type
+            // i18n: Native artifact canvas. Button to reuse the layout as a named type.
             text: @tr("Save as Type");
             primary: true;
             accessible-description: NativeBridge.type-name + " · " + NativeBridge.type-id;
@@ -36,11 +36,11 @@ export component NativeCanvas inherits VerticalLayout {
             clicked => { NativeBridge.save(); }
         }
         NativeButton {
-            // i18n: Native artifact, button to cancel naming a reusable type
+            // i18n: Native artifact canvas. Button to close the editor.
             text: NativeBridge.saving ? @tr("Cancel") :
-                // i18n: Native artifact, open the name fields for a new type or a copy
+                // i18n: Native artifact canvas. Button to name or copy the layout.
                 NativeBridge.saved != "" || NativeBridge.shareable != "" ? @tr("Save copy…") : @tr("Name…");
-            // i18n: Native artifact, accessible description of the type naming button
+            // i18n: Native artifact canvas. Hint for the two required fields.
             accessible-description: @tr("Choose a type ID and display name");
             enabled: !NativeBridge.busy && NativeBridge.revision != "";
             clicked => {
@@ -49,7 +49,7 @@ export component NativeCanvas inherits VerticalLayout {
             }
         }
         if !NativeBridge.saving && NativeBridge.shareable != "": NativeButton {
-            // i18n: Native artifact, button to share the saved type with the organization
+            // i18n: Native artifact canvas. Button to share a type with the organization.
             text: @tr("Share with Org");
             accessible-description: NativeBridge.shareable;
             enabled: !NativeBridge.busy;
@@ -57,7 +57,7 @@ export component NativeCanvas inherits VerticalLayout {
         }
     }
     if !NativeBridge.saving && NativeBridge.shareable != "": Text {
-        // i18n: Native artifact, disclosure about what sharing the named type includes
+        // i18n: Native artifact canvas. Sharing confirmation. {} is the type name.
         text: @tr("Sharing {} includes template text and action arguments. Live data and commands stay here.", NativeBridge.shareable);
         font-size: ChromeText.small;
         color: Palette.muted;
@@ -66,7 +66,7 @@ export component NativeCanvas inherits VerticalLayout {
     if NativeBridge.recipient != "": VerticalLayout {
         spacing: Space.small;
         Text {
-            // i18n: Native artifact, confirmation before messaging the named recipient
+            // i18n: Native artifact canvas. Confirmation question. {} is the recipient.
             text: @tr("Send message to {}?", NativeBridge.recipient);
             font-size: ChromeText.label;
             font-weight: Design.weight;
@@ -89,12 +89,12 @@ export component NativeCanvas inherits VerticalLayout {
             spacing: Space.small;
             alignment: end;
             NativeButton {
-                // i18n: Native artifact, button to cancel sending the message
+                // i18n: Native artifact canvas. Button that dismisses the confirmation.
                 text: @tr("Cancel");
                 clicked => { NativeBridge.answer-send(false); }
             }
             NativeButton {
-                // i18n: Native artifact, button to confirm sending the message
+                // i18n: Native artifact canvas. Button that confirms delivery.
                 text: @tr("Send message");
                 primary: true;
                 enabled: !NativeBridge.busy && !NativeBridge.loading;
@@ -106,7 +106,7 @@ export component NativeCanvas inherits VerticalLayout {
         spacing: Space.small;
         Field {
             text <=> NativeBridge.type-id;
-            // i18n: Native artifact, field for the stable identifier of a saved type
+            // i18n: Native artifact canvas. Placeholder for a stable type identifier.
             placeholder-text: @tr("Type ID");
             accessible-label: self.placeholder-text;
             input-id: "native-type-id";
@@ -115,7 +115,7 @@ export component NativeCanvas inherits VerticalLayout {
         }
         Field {
             text <=> NativeBridge.type-name;
-            // i18n: Native artifact, field for the visible name of a saved type
+            // i18n: Native artifact canvas. Placeholder for the type name shown to people.
             placeholder-text: @tr("Display name");
             accessible-label: self.placeholder-text;
             input-id: "native-type-name";
@@ -123,7 +123,7 @@ export component NativeCanvas inherits VerticalLayout {
             changed has-focus => { NativeBridge.keyboard = self.has-focus; }
         }
         NativeButton {
-            // i18n: Native artifact, button that saves the named type
+            // i18n: Native artifact canvas. Button to save the edited type.
             text: @tr("Save type");
             primary: true;
             enabled: !NativeBridge.busy && !NativeBridge.loading && NativeBridge.type-id != "" && NativeBridge.type-name != "";
@@ -133,7 +133,7 @@ export component NativeCanvas inherits VerticalLayout {
     HorizontalLayout {
         spacing: Design.gap;
         Text {
-            // i18n: Native artifact, status during an action or a refresh
+            // i18n: Native artifact canvas. Busy status for an action or refresh.
             text: NativeBridge.busy ? @tr("Working…") : NativeBridge.loading ? @tr("Updating…") : NativeBridge.revision;
             color: Palette.muted;
             font-size: ChromeText.note;
@@ -150,7 +150,7 @@ export component NativeCanvas inherits VerticalLayout {
     view := ScrollView {
         accessible-role: groupbox;
         accessible-id: "native-scroll-viewport";
-        // i18n: Native artifact, accessible label for the scrollable content
+        // i18n: Native artifact canvas. Accessibility label for the content region.
         accessible-label: @tr("Artifact content");
         vertical-stretch: 1;
         content-height: content.preferred-height;
@@ -178,7 +178,7 @@ export component NativeCanvas inherits VerticalLayout {
                 wrap: word-wrap;
             }
             if NativeBridge.bands.length == 0 && NativeBridge.revision != "" && NativeBridge.title == "" && NativeBridge.subtitle == "": Text {
-                // i18n: Native artifact, empty state before the first data arrives
+                // i18n: Native artifact canvas. Empty state before readings arrive.
                 text: @tr("No readings yet");
                 color: Palette.muted;
                 font-size: ChromeText.control;

@@ -359,7 +359,7 @@ fn await_whole(app: &App, id: &str, row: &Value, then: Then) {
     let mut engine = app.engine.borrow_mut();
     let state = engine.need_selected_artifact(&session, id);
     if matches!(state, clarp_engine::Hydration::Loading | clarp_engine::Hydration::Omitted) {
-        // i18n: Artifact browser, status while fetching the selected artifact
+        // i18n: Native artifact view. Progress status when opening an item.
         engine.set_selected_artifact_status(&session, id, &tr!("Loading…"), false);
     }
 }
@@ -382,7 +382,7 @@ pub fn settle_hydration(app: &App) {
     }
     AWAITING.with_borrow_mut(|a| *a = None);
     if let Hydration::Failed(why) = state {
-        // i18n: Artifact browser, failed load status with the reason
+        // i18n: Native artifact view. Load error. {} gives the reason.
         target.finish(app, Some(&tr!("Not loaded: {}", why)));
         return;
     }

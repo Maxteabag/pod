@@ -13,7 +13,7 @@ import { OrgGovBridge } from "enterprise_models.slint";
 
 export component OrgMcpGovTab inherits VerticalLayout {
     min-width: 0px;
-    ScrollView {
+    scroll := ScrollView {
         vertical-stretch: 1;
         min-width: 0px;
         VerticalLayout {
@@ -21,8 +21,9 @@ export component OrgMcpGovTab inherits VerticalLayout {
             padding-right: Space.normal;
             padding-bottom: Space.section;
 
-            // Pending Approvals (existing workflow preserved)
+            // Keep approvals within the viewport even when a form below is wider.
             OrgCard {
+                width: scroll.visible-width - Space.normal;
                 // i18n: Organization MCP tab card title for pending tool approval cards
                 title: @tr("Pending Approvals");
                 // i18n: Organization MCP tab card subtitle for pending approvals
@@ -56,16 +57,51 @@ export component OrgMcpGovTab inherits VerticalLayout {
                         spacing: Space.small;
                         HorizontalLayout {
                             spacing: Space.normal;
-                            Text { text: apr.server-id + " / " + apr.tool-name; color: Palette.text; font-size: ChromeText.label; font-weight: 700; horizontal-stretch: 1; }
+                            Text {
+                                text: apr.server-id + " / " + apr.tool-name;
+                                color: Palette.text;
+                                font-size: ChromeText.label;
+                                font-weight: 700;
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                wrap: word-wrap;
+                            }
                             Badge { label: apr.status; tone: apr.status == "approved" ? "good" : apr.status == "pending" ? "warn" : "danger"; }
+                        }
+                        Text {
+                            accessible-id: "mcp-requester:" + apr.approval-id;
+                            // i18n: Organization MCP approval, the member who requested this tool call.
+                            text: @tr("Member: {}", apr.requested-by);
+                            accessible-label: self.text;
+                            color: Palette.chrome-text;
+                            font-size: ChromeText.detail;
+                            min-width: 0px;
+                            wrap: word-wrap;
+                        }
+                        // The entire payload participates in layout. Only the page scrolls.
+                        Text {
+                            accessible-id: "mcp-arguments:" + apr.approval-id;
+                            text: apr.arguments-json;
+                            accessible-label: self.text;
+                            color: Palette.text;
+                            font-family: Palette.code-family;
+                            font-size: ChromeText.detail;
+                            min-width: 0px;
+                            wrap: word-wrap;
                         }
                         if apr.status == "pending": HorizontalLayout {
                             spacing: Space.normal;
                             alignment: end;
                             // i18n: Organization MCP approval card Deny button (verb)
                             TextButton { text: @tr("Deny"); danger: true; clicked => { OrgBridge.resolve-approval(apr.approval-id, false); } }
-                            // i18n: Organization MCP approval card Approve button (verb)
-                            TextButton { text: @tr("Approve"); primary: true; clicked => { OrgBridge.resolve-approval(apr.approval-id, true); } }
+                            TextButton {
+                                accessible-id: "mcp-approve:" + apr.approval-id;
+                                // i18n: Organization MCP approval card Approve button (verb)
+                                text: @tr("Approve");
+                                primary: true;
+                                enabled: apr.requested-by != "" && apr.arguments-json != "";
+                                clicked => { OrgBridge.resolve-approval(apr.approval-id, true); }
+                            }
                         }
                     }
                 }
