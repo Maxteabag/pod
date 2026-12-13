@@ -30,6 +30,9 @@ type ConfirmCallback = Box<dyn FnOnce(&Rc<App>, &AppWindow)>;
 
 thread_local! {
     static EDITING: RefCell<Option<Editing>> = const { RefCell::new(None) };
+    // Keep the applied clock choice for the pane and row caches. Looking up
+    // and validating a preference on every live update would allocate.
+    static CLOCK_24H: Cell<bool> = const { Cell::new(false) };
     /// What changes a row's height, as last applied: when it changes, the
     /// chat measures its rows again.
     static SHAPE: RefCell<Option<ShapeInputs>> = const { RefCell::new(None) };
@@ -48,6 +51,11 @@ thread_local! {
     static SCALE: Cell<f32> = const { Cell::new(0.0) };
     /// Clears the zoom's "120%" a moment after the last change.
     static ZOOM_NOTE: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+}
+
+/// Inputs to core's localized short time, including for a chat restored from the stash.
+pub(crate) fn clock_key() -> (bool, &'static str) {
+    (CLOCK_24H.with(Cell::get), clarp_core::i18n::current())
 }
 
 /// The settings file's problems and the last export or import, for the
@@ -273,7 +281,9 @@ pub fn apply(app: &App, window: &AppWindow) {
         kept.timestamps = flag("timestamps");
         kept.workspace_bar = flag("workspacebar");
     }
-    clarp_core::time_format::set_clock_24h(choice("timeformat") == "24h");
+    let h24 = choice("timeformat") == "24h";
+    clarp_core::time_format::set_clock_24h(h24);
+    CLOCK_24H.with(|clock| clock.set(h24));
     crate::view::set_prompts_folded(flag("foldprompts"));
     sync_modules(app, window);
     crate::mention_view::sync_policy_badge(app, window);
