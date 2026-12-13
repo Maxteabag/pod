@@ -86,3 +86,25 @@ fn nested_fields_have_closed_vocabularies() {
         assert!(validate(draft.clone()).is_err());
     }
 }
+
+#[test]
+fn a_borderless_card_must_be_distinguishable_from_the_canvas() {
+    for mut doc in generate::catalog(Path::new("../core/src"))
+        .into_iter()
+        .filter(|t| t.grammar.panel_chrome == PanelChrome::Borderless)
+    {
+        doc.spec.insert("id".into(), json!("installed-copy"));
+        doc.spec["bubble"] = doc.spec["window"].clone();
+        // The unused role is harmless in an open editorial layout.
+        doc.spec["grammar"]["stream"] = json!("editorial");
+        validate(doc.spec.clone()).unwrap();
+        for stream in ["bubble", "tactile"] {
+            doc.spec["grammar"]["stream"] = json!(stream);
+            let error = validate(doc.spec.clone()).expect_err("invisible card was accepted");
+            assert!(
+                error.contains("bubble") && error.contains("borderless"),
+                "{error}"
+            );
+        }
+    }
+}

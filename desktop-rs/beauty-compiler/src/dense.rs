@@ -68,6 +68,38 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
             }
             K::Element => {
                 let id = binding(&node, "accessible-id");
+                let background = binding(&node, "background");
+                if background.contains("multi-pane") && background.contains("Palette.window") {
+                    reject(
+                        problems,
+                        "split backdrop · keep the stationary canvas visible in the chat panes",
+                    );
+                }
+                let border = binding(&node, "border-width");
+                if border.contains("root.multi-pane") && !border.contains("Design.borderless") {
+                    reject(
+                        problems,
+                        "split chrome · respect borderless mode in multi-pane windows",
+                    );
+                }
+                if (id.starts_with("\"pane-name:") || id.starts_with("\"pane-subtitle:"))
+                    && binding(&node, "height").contains("Grid.")
+                {
+                    reject(
+                        problems,
+                        "header type · size the name and subtitle from their scaled line boxes",
+                    );
+                }
+                let font = binding(&node, "font-family");
+                if font.contains("Design.log")
+                    && font.contains("Palette.code-family")
+                    && font.contains("Palette.body-family")
+                {
+                    reject(
+                        problems,
+                        "reading type · drafts and send flights must respect the resolved reading family",
+                    );
+                }
                 if id.starts_with("\"composer-meter:") {
                     let centered = parents(&node).next().is_some_and(|parent| {
                         binding(&parent, "height") == "root.action-size"
@@ -133,6 +165,10 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                 };
                 let value = expr.text().to_string();
                 match id.text().to_string().trim() {
+                    "body-family" if value.contains("Palette.code-family") => reject(
+                        problems,
+                        "reading type · do not replace the chosen prose family with the code preference",
+                    ),
                     "header-height"
                         if value.contains("self.header-target")
                             && !value.contains("Design.header-air") =>
