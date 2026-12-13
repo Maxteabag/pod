@@ -1,5 +1,7 @@
 use super::*;
 
+mod compact;
+
 /// `--check lifecycle --out DIR`: Relaunch (profile or overview) opens the
 /// Start dialog replacing the agent; it relaunches fresh, and forks a past
 /// conversation of the same folder.
@@ -279,7 +281,7 @@ pub(super) fn sidebar_check(out: String) {
     fn sessions(window: &crate::AppWindow) -> Vec<String> {
         window.get_chats().iter().map(|r| r.session.to_string()).collect()
     }
-    let stages: Vec<Stage> = vec![
+    let mut stages: Vec<Stage> = vec![
         ("live", Box::new(|app, window, _| {
             if app.engine.borrow().conversation("rachel").is_none_or(|c| c.rows().is_empty()) || names(window).len() != 2 {
                 return false;
@@ -461,46 +463,16 @@ pub(super) fn sidebar_check(out: String) {
             }
             true
         })),
-        ("compact", Box::new(move |app, window, elapsed| {
-            if !window.get_explorer_compact() || window.get_sidebar_list_held() || app.list_frozen.get() || elapsed < Duration::from_millis(300) {
-                return false;
-            }
-            let width = window.get_explorer_compact_width();
-            check((120.0..320.0).contains(&width), &format!("the compact explorer narrows to an average row: {width}px"));
-            check(compact_marks().is_empty(), "nothing runs, so no compact row shows a work mark");
-            WIDTH_BEFORE.with(|w| w.set(width));
-            QUEUED_BEFORE.with(|q| q.set(window.get_chats().iter().any(|c| c.queue > 0)));
-            shot(&out3, "sidebar-02-compact");
-            // Rachel runs Mike as a helper (its mirror job too) and two processes.
-            let helper = serde_json::json!({"session": "mike", "set": {"role": "helper", "parent_agent_id": "a1", "helper_state": "working"}});
-            let job = |id: &str, kind: &str, title: &str| serde_json::json!({"job_id": id, "agent_id": "a1", "session": "rachel", "status": "running", "kind": kind, "title": title});
-            let jobs = serde_json::json!({"jobs": [job("w1", "watch", "Watch the build"), job("w2", "watch", "Tail the logs"), job("h1", "sub-agent", "Mike")],
-                "event": {"type": "background-job-updated", "job": job("w1", "watch", "Watch the build")}});
-            let sent = control("/__control/agent", &helper).and_then(|()| control("/__control/jobs", &jobs));
-            check(sent.is_ok(), &format!("Rachel starts a helper and two processes: {sent:?}"));
-            true
-        })),
-        ("compact marks", Box::new(|_, window, elapsed| {
+    ];
+    compact::exercise(&mut stages, out3);
+    let rest: Vec<Stage> = vec![
+        ("compact processes", Box::new(|_, window, _| {
             let marks = compact_marks();
-            let kinds: Vec<(&str, &str)> = marks.iter().map(|m| (m.0.as_str(), m.1.as_str())).collect();
-            if kinds != [("compact-helpers", "1"), ("compact-processes", "2")] || elapsed < Duration::from_millis(300) {
+            let kinds: Vec<_> = marks.iter().map(|m| (m.0.as_str(), m.1.as_str())).collect();
+            if kinds != [("compact-helpers", "1"), ("compact-processes", "2")] {
                 return false;
             }
             check(true, "Rachel's compact row marks one running helper and two processes, each with its own icon and count");
-            let row = explorer_row("Rachel").unwrap_or_default();
-            let inside = |m: &Rect| m.0 >= row.0 && m.0 + m.2 <= row.0 + row.2 && m.1 >= row.1 && m.1 + m.3 <= row.1 + row.3;
-            // The compact row reserves the chosen portrait plus the ring
-            // and selection border. Work marks must not increase its height.
-            let art = window.global::<crate::AvatarArt>();
-            let expected = art.get_compact() + 2. * art.get_ring_clearance();
-            check((row.3 - expected).abs() <= 0.5 && marks.iter().all(|m| inside(&m.2)), &format!("the marks fit inside the compact row {row:?}: {marks:?}"));
-            // A helper leaves the Ctrl+J queue, which can take the last queue
-            // number (and its badge) out of the compact width; the work marks
-            // themselves add nothing.
-            let queued = window.get_chats().iter().any(|c| c.queue > 0);
-            let badge = (queued as i32 - QUEUED_BEFORE.with(Cell::get) as i32) as f32 * 22.0;
-            let width = window.get_explorer_compact_width();
-            check(width == width_before() + badge, &format!("the marks leave the compact explorer's width as it was: {width}px, before {}px, queue badge {badge:+}px", width_before()));
             let turning = spinners(true);
             check(turning.iter().any(|s| within(s, &marks[1].2)), &format!("the processes mark is a turning spinner, not an hourglass: {turning:?} in {:?}", marks[1].2));
             check(!turning.iter().chain(spinners(false).iter()).any(|s| within(s, &marks[0].2)), "the helpers mark keeps the agent glyph");
@@ -761,5 +733,6 @@ pub(super) fn sidebar_check(out: String) {
             true
         })),
     ];
+    stages.extend(rest);
     run_stages(stages);
 }
