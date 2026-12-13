@@ -75,7 +75,7 @@ impl Engine {
         let empty = self.conversations.get(session).is_none_or(|c| c.is_empty() && c.latest_revision() == 0);
         if empty && self.cache_readable(session) && let Some(cache) = &self.transcript_cache {
             let snapshot = cache.load(&self.cache_key, session);
-            if !snapshot.is_empty() && self.with_conversation(session, |c| c.restore_cache_snapshot(&snapshot)).unwrap_or(false) {
+            if !snapshot.is_empty() && self.restore_cached_log(session, &snapshot) {
                 self.order_check.insert(session.to_owned());
             }
         }
@@ -259,7 +259,11 @@ impl Engine {
     /// confirmed delivery ends that send's wait.
     pub(crate) fn with_conversation<R>(&mut self, session: &str, change: impl FnOnce(&mut Conversation) -> R) -> Option<R> {
         let conversation = self.conversations.get_mut(session)?;
+        let before = conversation.durable_version();
         let result = change(conversation);
+        if self.peer && self.transcript_cache.is_some() && conversation.durable_version() != before {
+            self.transcript_scope.peer_rows_changed(session);
+        }
         let ops = conversation.take_ops();
         if !ops.is_empty() {
             self.changes.push(Change::Conversation(session.to_owned()));

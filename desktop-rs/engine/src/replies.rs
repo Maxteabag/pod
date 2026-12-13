@@ -116,6 +116,7 @@ impl Engine {
         }
         if tag == "server-info" {
             if self.repair_identity.as_deref().is_some_and(|expected| !clarp_net::probe::same_host(object, expected)) {
+                self.reject_peer_cache();
                 self.set_connecting(false);
                 self.set_connection_state("offline");
                 // i18n: connection dialog, error when an edited address answers as a different paired Host
@@ -273,6 +274,9 @@ impl Engine {
 
     pub(crate) fn handle_failure(&mut self, tag: &str, message: &str, status: u16) {
         let Some(tag) = self.current_connection_tag(tag) else { return };
+        if tag == "server-info" {
+            self.reject_peer_cache();
+        }
         if self.retired_cache_reply(tag) {
             return;
         }

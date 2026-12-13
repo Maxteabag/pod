@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use clarp_core::all_hosts::{self, HostRoster};
 use clarp_core::roster::Roster;
@@ -29,8 +29,16 @@ impl Engine {
         let mut out = Vec::new();
         let mut identified = Vec::new();
         let mut chat_views = Vec::new();
+        let mut seen = HashSet::from([self.server_id.trim()]);
+        let mut duplicates = Vec::new();
         let badges = self.peers.badges;
         for (index, peer) in self.peers.list.iter_mut().enumerate() {
+            // An earlier address may just have identified as this Host.
+            // Fence even a previously accepted writer before pumping its
+            // replies. It can still identify as a different Host below.
+            if !peer.server_id.is_empty() && seen.contains(peer.server_id.trim()) {
+                peer.engine.retire_cache_work();
+            }
             let changes = peer.engine.pump();
             if peer.engine.connection_state() != "connecting" {
                 peer.settled = true;
@@ -40,7 +48,7 @@ impl Engine {
             chat_views.extend(peer.engine.qualified_chat_view_outcomes(&peer.server_id));
             for change in changes {
                 if change == Change::ServerInfo {
-                    let (id, name) = (peer.engine.server_id().to_owned(), peer.engine.server_name().to_owned());
+                    let (id, name) = (peer.engine.server_id().trim().to_owned(), peer.engine.server_name().to_owned());
                     if peer.label.is_empty() || peer.label == peer.url {
                         peer.label = name;
                     }
@@ -80,6 +88,10 @@ impl Engine {
                     _ => {}
                 }
             }
+            let id = peer.server_id.trim();
+            if !id.is_empty() && !seen.insert(id) {
+                duplicates.push(index);
+            }
         }
         self.changes.extend(out);
         self.settle_chat_views(chat_views);
@@ -87,7 +99,19 @@ impl Engine {
         for index in identified {
             self.peer_identified(index);
         }
-        let dropped = self.drop_duplicate_peers();
+        let dropped = !duplicates.is_empty();
+        for index in duplicates.into_iter().rev() {
+            let mut peer = self.peers.list.remove(index);
+            self.peers.updates_stamp = None;
+            eprintln!("Engine: {} is the same Host as one already read; not reading it twice", peer.url);
+            peer.engine.shutdown();
+        }
+        if had_identified {
+            for index in 0..self.peers.list.len() {
+                self.peers.list[index].engine.admit_peer_cache();
+                self.hand_over(index);
+            }
+        }
         let need_full = had_identified || dropped || (self.peers.merged.is_none() && (roster_changed || updates_changed));
         if need_full {
             roster_changed = true;
@@ -119,28 +143,6 @@ impl Engine {
         let label = self.label_of(&url, &name);
         self.peers.list[index].label = label;
         self.peers.list[index].engine.attach_peer_form_events(&self.form_events);
-        self.hand_over(index);
-    }
-
-    /// The same Host saved under two addresses is read once: by server id.
-    fn drop_duplicate_peers(&mut self) -> bool {
-        let mut seen: Vec<String> = vec![self.server_id.clone()];
-        let mut index = 0;
-        let mut dropped = false;
-        while index < self.peers.list.len() {
-            let id = self.peers.list[index].server_id.clone();
-            if !id.is_empty() && seen.contains(&id) {
-                let mut peer = self.peers.list.remove(index);
-                self.peers.updates_stamp = None;
-                eprintln!("Engine: {} is the same Host as one already read; not reading it twice", peer.url);
-                peer.engine.shutdown();
-                dropped = true;
-                continue;
-            }
-            seen.push(id);
-            index += 1;
-        }
-        dropped
     }
 
     /// Whether a peer can be reached now (its rows show offline otherwise).
