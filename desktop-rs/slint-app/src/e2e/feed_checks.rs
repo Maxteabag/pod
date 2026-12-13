@@ -227,7 +227,7 @@ pub(super) fn updates_check(out: String) {
                 return false;
             }
             check(true, "F5 reloads the updates");
-            window.global::<crate::UpdatesBridge>().invoke_open_report("doc1".into());
+            window.global::<crate::UpdatesBridge>().invoke_open_report("doc1".into(), "rachel".into());
             true
         })),
         ("report", Box::new(move |_, window, elapsed| {
@@ -246,7 +246,7 @@ pub(super) fn updates_check(out: String) {
                 return false;
             }
             check(window.get_surface() == "updates" && window.get_updates_focused(), "Escape closes the report, back on the Updates");
-            window.global::<crate::UpdatesBridge>().invoke_open_report("html1".into());
+            window.global::<crate::UpdatesBridge>().invoke_open_report("html1".into(), "rachel".into());
             let heading = window.global::<crate::ReportBridge>().get_blocks().row_data(0);
             check(window.global::<crate::ReportBridge>().get_html() && heading.is_some_and(|b| b.kind == "heading"), "an HTML report reads as its headings and text");
             if window.global::<crate::ArtifactPanelBridge>().get_open() {

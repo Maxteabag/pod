@@ -1197,7 +1197,7 @@ for suffix in $( {
     printf '%s\n' "${rust_suffixes[@]}" "${stub_suffixes[@]}"
     ls "$python_share"/bin 2>/dev/null | sed -n 's/^clarp-//p' || true
 } | sort -u); do
-    case "$suffix" in sub-agent|media-publish|status-fork|adopt|message-watch) continue ;; esac
+    case "$suffix" in ctl|sub-agent|media-publish|status-fork|adopt|message-watch) continue ;; esac
     cat > "$share/tools/.pod-$suffix.new" <<EOF
 #!/bin/sh
 # Written by install-host: one of an agent's own tools on the Pod Host.
@@ -1210,6 +1210,15 @@ EOF
     rust_tools+=("pod-$suffix" "clarp-$suffix")
     tools=$((tools + 1))
 done
+# Install the CLI beside the dispatcher it uses for this Host's native artifacts.
+if [ -f "$here/../scripts/pod-ctl" ]; then
+    install -m 755 "$here/../scripts/pod-ctl" "$share/tools/.pod-ctl.new"
+    mv -f "$share/tools/.pod-ctl.new" "$share/tools/pod-ctl"
+    _link_clarp_alias ctl
+    primary_suffixes+=(ctl)
+    rust_tools+=(pod-ctl clarp-ctl)
+    tools=$((tools + 1))
+fi
 # One tool is a program of its own: pod-sub-agent (alias clarp-sub-agent), with which an agent
 # starts helpers and workers that outlive its turn. It asks no Host anything itself: it calls
 # pod-admin and pod-agent-bg, which are this Host's above, and systemd. It is the repository's

@@ -152,8 +152,8 @@ if [ ! -s "$scratch/port" ]; then
     echo "FAIL fake Host did not publish its listening port" >&2
     exit 1
 fi
-# all-hosts: a second paired Host, read beside the first.
-if [ "$name" = all-hosts ]; then
+# A second paired Host, read beside the first.
+if [[ "$name" = all-hosts || "$name" = native-ui-peers ]]; then
     /usr/bin/python3 tests/fake_host.py --port-file "$scratch/peer-port" --log "$scratch/peer.log" --peer &
     third_party=$!
     for _ in $(seq 50); do [ -s "$scratch/peer-port" ] && break; sleep 0.1; done
@@ -217,6 +217,7 @@ done
 cat "${logs[@]}" > "$out/app.log" || exit 1
 # What the fake Host was asked, and when.
 cp "$scratch/host.log" "$out/host.log" 2>/dev/null
+[ -f "$scratch/peer.log" ] && cp "$scratch/peer.log" "$out/peer.log"
 # artifact-open: what the third-party web saw, and what Chrome rendered.
 [ -f "$scratch/third-party.log" ] && cp "$scratch/third-party.log" "$scratch"/browser.log.page*.dom "$out/" 2>/dev/null
 if [ "$name" = notify-restart ]; then

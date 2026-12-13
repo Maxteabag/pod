@@ -69,6 +69,7 @@ mod vim_view;
 // ---- updates and teams
 mod artifacts_library_view;
 mod dashboards_view;
+mod native_ui;
 mod intentions_view;
 mod org_view;
 mod processes_view;

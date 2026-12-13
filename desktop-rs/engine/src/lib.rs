@@ -63,6 +63,8 @@ mod updates;
 pub use updates::{StatusTone, TranscriptImageReply, TranscriptImageRequest};
 mod viewport;
 mod artifact_summary;
+mod native_ui;
+pub use native_ui::{NativeCanvas, NativeCommand};
 mod render_spec;
 pub use render_spec::{FormState, FormView};
 pub use artifact_summary::Hydration;
@@ -520,6 +522,7 @@ pub struct Engine {
     updates: updates::Updates,
     stories: stories::Stories,
     artifact_summary: artifact_summary::ArtifactSummary,
+    native_canvas: Option<NativeCanvas>,
     render_specs: render_spec::RenderSpecs,
     teams: teams::Teams,
     intentions: intentions::Intentions,
@@ -714,6 +717,7 @@ impl Engine {
             updates: Default::default(),
             stories,
             artifact_summary: Default::default(),
+            native_canvas: None,
             render_specs: Default::default(),
             teams: Default::default(),
             intentions: Default::default(),

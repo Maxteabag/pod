@@ -144,9 +144,9 @@ export component Updates inherits Rectangle {
     callback cancel-job(string);
     // A job's output (its log tail) in the processes panel.
     callback job-output(string);
-    callback open-report(string);
+    callback open-report(string, string);
     callback open-chat(string);
-    callback delete-artifact(string);
+    callback delete-artifact(string, string);
     callback cancel-delete-artifact();
     callback close();
     background: Palette.window;
@@ -196,13 +196,13 @@ export component Updates inherits Rectangle {
             }
             if (event.text == Key.Return && root.selected-artifact >= 0 && root.selected-artifact < root.artifacts.length) {
                 if (root.artifacts[root.selected-artifact].readable) {
-                    root.open-report(root.artifacts[root.selected-artifact].id);
+                    root.open-report(root.artifacts[root.selected-artifact].id, root.artifacts[root.selected-artifact].session);
                     return accept;
                 }
             }
             if (event.text == Key.Delete && root.selected-artifact >= 0 && root.selected-artifact < root.artifacts.length) {
-                if (root.artifacts[root.selected-artifact].can-delete) {
-                    root.delete-artifact(root.artifacts[root.selected-artifact].id);
+                if (root.artifacts[root.selected-artifact].can-delete && !root.artifacts[root.selected-artifact].deleting) {
+                    root.delete-artifact(root.artifacts[root.selected-artifact].id, root.artifacts[root.selected-artifact].session);
                     return accept;
                 }
             }
@@ -443,9 +443,15 @@ export component Updates inherits Rectangle {
                 for artifact[index] in root.artifacts: ArtifactCard {
                     artifact: artifact;
                     selected: index == root.selected-artifact;
-                    open(id) => { root.open-report(id); }
+                    open(id) => {
+                        root.selected-artifact = index;
+                        root.open-report(id, artifact.session);
+                    }
                     chat(session) => { root.open-chat(session); }
-                    delete(id) => { root.delete-artifact(id); }
+                    delete(id) => {
+                        root.selected-artifact = index;
+                        root.delete-artifact(id, artifact.session);
+                    }
                     cancel-delete => { root.cancel-delete-artifact(); }
                 }
                 if !root.loading && root.stories.length == 0 && root.attention.length == 0 && root.jobs.length == 0 && root.artifacts.length == 0: VerticalLayout {

@@ -8,6 +8,7 @@
 pub mod cli;
 pub mod custom_types;
 pub mod model;
+pub mod native_ui;
 pub mod origins;
 pub mod projection;
 pub mod revisions;

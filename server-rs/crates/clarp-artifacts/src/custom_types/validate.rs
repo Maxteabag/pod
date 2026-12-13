@@ -10,7 +10,7 @@ use super::schema::{ArtifactFieldDef, ArtifactFieldKind, ArtifactTypeSpec};
 use super::validate_layout::{validate_collection_views, validate_layout};
 use super::{
     MAX_ACCENT_TOKEN_LEN, MAX_DESCRIPTION_LEN, MAX_ENUM_OPTION_LEN, MAX_ENUM_OPTIONS, MAX_FIELDS,
-    MAX_ICON_LEN, MAX_LABEL_LEN, MAX_SLUG_LEN, MIN_TYPE_ID_LEN, RESERVED_BUILTIN_TYPE_IDS,
+    MAX_ICON_LEN, MAX_LABEL_LEN, RESERVED_BUILTIN_TYPE_IDS,
 };
 
 /// Single deterministic validation violation with a stable machine-readable code and JSON path.
@@ -93,39 +93,7 @@ impl fmt::Display for TemplateError {
     }
 }
 
-/// Returns whether `raw` is a safe slug (`[a-z][a-z0-9_-]{min-1..max-1}`, no trailing separator).
-pub fn is_valid_slug(raw: &str) -> bool {
-    let bytes = raw.as_bytes();
-    if bytes.len() < MIN_TYPE_ID_LEN || bytes.len() > MAX_SLUG_LEN {
-        return false;
-    }
-    if !bytes[0].is_ascii_lowercase() {
-        return false;
-    }
-    if matches!(bytes[bytes.len() - 1], b'_' | b'-') {
-        return false;
-    }
-    bytes
-        .iter()
-        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'-')
-}
-
-/// Returns whether `raw` is a valid snake_case field key (`[a-z][a-z0-9_]{0..63}`).
-pub fn is_valid_field_key(raw: &str) -> bool {
-    let bytes = raw.as_bytes();
-    if bytes.is_empty() || bytes.len() > MAX_SLUG_LEN {
-        return false;
-    }
-    if !bytes[0].is_ascii_lowercase() {
-        return false;
-    }
-    if bytes[bytes.len() - 1] == b'_' {
-        return false;
-    }
-    bytes
-        .iter()
-        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
-}
+pub use pod_ui_v1::{is_valid_field_key,is_valid_slug};
 
 fn is_valid_icon(raw: &str) -> bool {
     let len = raw.len();

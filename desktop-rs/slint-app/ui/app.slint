@@ -43,7 +43,7 @@ import { ArtifactSidePanel, ArtifactPanelBridge, PanelArtifactItem, PdfPageItem 
 export { ArtifactPanelBridge, PanelArtifactItem, PdfPageItem }
 import { Teams, TeamView, TeamMessageView, TeamMemberView } from "teams.slint";
 import { Intentions, IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView } from "intentions.slint";
-import { Dashboards, DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow } from "dashboards.slint";
+import { Dashboards, NativeBridge, DashBand, DashColumn, DashChoice, DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow } from "dashboards.slint";
 import {
     OrgView, OrgBridge, OrgScimUserItem, OrgDirectoryUserItem, OrgRoomItem, OrgRoomMessageItem,
     OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgSkillItem, OrgMcpServerItem,
@@ -51,7 +51,7 @@ import {
     OrgRoutingProfileItem, OrgManagedHostItem,
 } from "org.slint";
 export { IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView }
-export { DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow }
+export { NativeBridge, DashBand, DashColumn, DashChoice, DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow }
 export {
     OrgBridge, OrgScimUserItem, OrgDirectoryUserItem, OrgRoomItem, OrgRoomMessageItem,
     OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgSkillItem, OrgMcpServerItem,
@@ -502,6 +502,7 @@ export component AppWindow inherits Window {
                         attention: UpdatesBridge.attention;
                         jobs: UpdatesBridge.jobs;
                         artifacts: UpdatesBridge.artifacts;
+                        selected-artifact <=> UpdatesBridge.selected-artifact;
                         loading: UpdatesBridge.loading;
                         error: UpdatesBridge.error;
                         open-story(session) => { root.story-opened(session); }
@@ -509,9 +510,9 @@ export component AppWindow inherits Window {
                         resolve(id, choice, revision) => { UpdatesBridge.resolve-decision(id, choice, revision); }
                         cancel-job(id) => { UpdatesBridge.cancel-job(id); }
                         job-output(id) => { UpdatesBridge.job-output(id); }
-                        open-report(id) => { UpdatesBridge.open-report(id); }
+                        open-report(id, session) => { UpdatesBridge.open-report(id, session); }
                         open-chat(session) => { UpdatesBridge.open-chat(session); }
-                        delete-artifact(id) => { UpdatesBridge.delete-artifact(id); }
+                        delete-artifact(id, session) => { UpdatesBridge.delete-artifact(id, session); }
                         cancel-delete-artifact => { UpdatesBridge.cancel-delete-artifact(); }
                         close => { root.surface-chosen("chats"); }
                     }

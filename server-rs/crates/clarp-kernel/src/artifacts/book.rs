@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use clarp_artifacts::native_ui;
 use serde_json::{Value, json};
 
 use crate::goals::{GoalBook, Plan};
@@ -38,6 +39,10 @@ impl Artifact {
             "pinned": self.pinned_at.is_some(),
             "payload": self.payload,
         });
+        if self.kind == native_ui::KIND {
+            native_ui::redact(&mut item["payload"]);
+            item["revision"] = item["payload"]["revision"].clone();
+        }
         // A render spec's row is its columns alone: whoever answers with it adds what the
         // client may see ([`render_spec::marked`], [`render_spec::opened`]).
         if self.kind == render_spec::KIND {
@@ -206,7 +211,21 @@ impl ArtifactBook {
             return refuse("invalid artifact id");
         }
         let page = kind == "html_form";
-        let payload = if page {
+        let payload = if kind == native_ui::KIND {
+            let Some(template) = new.payload.as_ref().and_then(Value::as_object) else {
+                return refuse("native UI payload required");
+            };
+            let Some(data) = template.get("data").and_then(Value::as_object) else {
+                return refuse("native UI data must be an object");
+            };
+            let source = template
+                .get("source")
+                .and_then(Value::as_str)
+                .unwrap_or("local");
+            native_ui::definition(template)
+                .and_then(|def| def.instance_from(data.clone(), 1,source))
+                .map_err(|message| Refused { why: Why::Value, message })?
+        } else if page {
             let filled = new.payload.as_ref().map(reports::normalized).transpose()?;
             payload_as(filled.as_ref(), true)?
         } else {
@@ -290,6 +309,12 @@ impl ArtifactBook {
                 "{} must use its dedicated lifecycle endpoint",
                 current.kind
             ));
+        }
+        if current.kind == native_ui::KIND {
+            let status = status_asked(current, data)?;
+            let next = native_ui::updated(&current.payload, &sanitized(data))
+                .map_err(|message| Refused { why: Why::Value, message })?;
+            return applied(current, data, status, next, ctx.now_ms).map(Made::of);
         }
         let (whole, patch) = (data.get("payload"), data.get("payload_patch"));
         if current.kind == "html_form" && (whole.is_some() || patch.is_some()) {

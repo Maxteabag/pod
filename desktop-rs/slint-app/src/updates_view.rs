@@ -11,7 +11,7 @@ use clarp_presenter::updates::{
     self as presenter, ReportCacheKey, ReportFingerprint, extract_markdown_links, report_cache_key,
 };
 use serde_json::Value;
-use slint::{ComponentHandle, ModelRc};
+use slint::{ComponentHandle, Model, ModelRc};
 
 pub use clarp_presenter::updates::html_markdown;
 
@@ -19,6 +19,7 @@ use crate::{
     App, AppWindow, ArtifactView, AttentionView, JobView, MessageBlock, StoryBubble,
     UpdatesBridge, commands, pump_now,
 };
+use crate::artifacts_library_view::{ArtifactList, DeleteTarget};
 use clarp_core::tr;
 
 // i18n-screen: updates
@@ -27,10 +28,17 @@ const REPORT_CACHE_CAP: usize = 16;
 
 type CachedReportBody = (Vec<MessageBlock>, Vec<String>);
 
+#[derive(Clone, PartialEq, Eq)]
+struct ReportTarget {
+    id: String,
+    session: String,
+    scope: String,
+}
+
 thread_local! {
-    static REPORT: RefCell<String> = const { RefCell::new(String::new()) };
+    static REPORT: RefCell<Option<ReportTarget>> = const { RefCell::new(None) };
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
-    static ARMED_DELETE: RefCell<Option<String>> = const { RefCell::new(None) };
+    static ARMED_DELETE: RefCell<Option<DeleteTarget>> = const { RefCell::new(None) };
     static LAST_REPORT: RefCell<Option<ReportFingerprint>> = const { RefCell::new(None) };
     static REPORT_BLOCKS_CACHE: RefCell<crate::model_sync::LruCache<ReportCacheKey, CachedReportBody>> =
         RefCell::new(crate::model_sync::LruCache::new(REPORT_CACHE_CAP));
@@ -39,7 +47,7 @@ thread_local! {
 
 /// Drops cached parsed report blocks when no report is open and the window is hidden or occluded.
 pub(crate) fn trim_caches() {
-    if REPORT.with(|r| r.borrow().is_empty()) {
+    if REPORT.with_borrow(Option::is_none) {
         REPORT_BLOCKS_CACHE.with(|cache| cache.borrow_mut().clear());
     }
 }
@@ -75,9 +83,9 @@ pub fn wire(window: &AppWindow) {
             crate::processes_view::open_job(&app, &window, &id, false);
         }
     });
-    bridge.on_open_report(|id| {
+    bridge.on_open_report(|id, session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            open_report(&app, &window, &id);
+            open_update(&app, &window, &id, &session);
         }
     });
     bridge.on_open_chat(|session| {
@@ -85,9 +93,9 @@ pub fn wire(window: &AppWindow) {
             open_chat(&app, &window, &session);
         }
     });
-    bridge.on_delete_artifact(|id| {
+    bridge.on_delete_artifact(|id, session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            delete_artifact(&app, &window, &id);
+            delete_artifact(&app, &window, &id, &session);
         }
     });
     bridge.on_cancel_delete_artifact(|| {
@@ -101,7 +109,9 @@ pub fn clear_if_hidden(window: &AppWindow) {
     if window.get_surface() == "updates" {
         return;
     }
+    ARMED_DELETE.with_borrow_mut(|armed| *armed = None);
     let bridge = window.global::<UpdatesBridge>();
+    bridge.set_selected_artifact(-1);
     crate::model_sync::clear_model_rc(&bridge.get_stories(), |m| bridge.set_stories(m));
     crate::model_sync::clear_model_rc(&bridge.get_attention(), |m| bridge.set_attention(m));
     crate::model_sync::clear_model_rc(&bridge.get_jobs(), |m| bridge.set_jobs(m));
@@ -117,11 +127,10 @@ pub fn show(app: &App, window: &AppWindow) {
         clear_if_hidden(window);
         return;
     }
-    let armed = ARMED_DELETE.with(|a| a.borrow().clone());
-    let vm = {
+    let vm = ARMED_DELETE.with_borrow_mut(|armed| {
         let engine = app.engine.borrow();
-        presenter::project_updates_surface(&*engine, armed.as_deref())
-    };
+        presenter::project_updates_surface(&*engine, DeleteTarget::armed_row(armed, &engine))
+    });
     let stories: Vec<StoryBubble> = vm
         .stories
         .into_iter()
@@ -190,9 +199,18 @@ pub fn show(app: &App, window: &AppWindow) {
         bridge.set_attention(m)
     });
     crate::model_sync::sync_model_rc(&bridge.get_jobs(), jobs, |m| bridge.set_jobs(m));
+    // Live updates can reorder one Host's rows while a key is being pressed.
+    let selected = bridge.get_selected_artifact();
+    let index = usize::try_from(selected).ok()
+        .and_then(|i| bridge.get_artifacts().row_data(i))
+        .and_then(|row| artifacts.iter().position(|a| a.id == row.id && a.session == row.session))
+        .map_or(-1, |i| i as i32);
     crate::model_sync::sync_model_rc(&bridge.get_artifacts(), artifacts, |m| {
         bridge.set_artifacts(m)
     });
+    if index != selected {
+        bridge.set_selected_artifact(index);
+    }
     if bridge.get_loading() != vm.loading {
         bridge.set_loading(vm.loading);
     }
@@ -229,7 +247,7 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
         show(app, window);
         crate::artifacts_view::settle_hydration(app);
         crate::artifact_panel::settle_inline_fetches(app, window);
-        if *app.overlay.borrow() == "report" && !REPORT.with(|r| r.borrow().is_empty()) {
+        if *app.overlay.borrow() == "report" && REPORT.with_borrow(Option::is_some) {
             show_report(app, window);
         }
         commands::show_hints(app, window);
@@ -263,27 +281,10 @@ pub fn open_chat(app: &Rc<App>, window: &AppWindow, session: &str) {
     crate::motion::sync(app, window);
 }
 
-pub fn delete_artifact(app: &Rc<App>, window: &AppWindow, artifact_id: &str) {
-    if artifact_id.is_empty() {
-        return;
-    }
-    let already_armed = ARMED_DELETE.with(|a| a.borrow().as_deref() == Some(artifact_id));
-    if !already_armed {
-        ARMED_DELETE.with(|a| *a.borrow_mut() = Some(artifact_id.to_owned()));
-        show(app, window);
-        return;
-    }
-    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
-    let updated_at = {
-        let engine = app.engine.borrow();
-        engine
-            .artifact_by_id(artifact_id)
-            .map(|v| json::js_number(v.get("updated_at")) as i64)
-            .unwrap_or(0)
-    };
-    app.engine
-        .borrow_mut()
-        .discard_artifact(artifact_id, updated_at);
+fn delete_artifact(app: &Rc<App>, window: &AppWindow, artifact_id: &str, session: &str) {
+    ARMED_DELETE.with_borrow_mut(|armed| {
+        DeleteTarget::press(armed, &mut app.engine.borrow_mut(), ArtifactList::Updates, artifact_id, session);
+    });
     show(app, window);
     pump_now(app);
 }
@@ -305,12 +306,34 @@ pub fn next_attention(app: &Rc<App>, window: &AppWindow) {
 
 // ---- the report viewer ------------------------------------------------------
 
-pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str) {
-    REPORT.with(|r| *r.borrow_mut() = artifact_id.to_owned());
+fn open_update(app: &App, window: &AppWindow, id: &str, session: &str) {
+    let native = {
+        let engine = app.engine.borrow();
+        let Some(row) = engine.library_artifact(id, session) else { return };
+        (row["type"] == "native_ui").then(|| row.clone())
+    };
+    if let Some(row) = native {
+        crate::artifact_panel::open_artifact_row(app, window, id, row);
+    } else {
+        open_report(app, window, id, session);
+    }
+}
+
+pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str, session: &str) {
+    let Some(scope) = app.engine.borrow().artifact_host_scope(session) else { return };
+    let target = ReportTarget { id: artifact_id.to_owned(), session: session.to_owned(), scope };
+    REPORT.with_borrow_mut(|r| {
+        if r.as_ref() != Some(&target) {
+            // Another Host can have an identical title, body and ID. It
+            // still needs its own revision history and list navigation.
+            LAST_REPORT.with_borrow_mut(|last| *last = None);
+        }
+        *r = Some(target);
+    });
     commands::open_overlay(app, window, "report");
     app.engine
         .borrow_mut()
-        .set_artifact_in_view(Some(artifact_id));
+        .set_report_in_view(Some(artifact_id), Some(session));
     let started = std::time::Instant::now();
     show_report(app, window);
     eprintln!(
@@ -322,11 +345,29 @@ pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str) {
 }
 
 pub fn current_report() -> String {
-    REPORT.with(|r| r.borrow().clone())
+    REPORT.with_borrow(|r| r.as_ref().map(|v| v.id.clone()).unwrap_or_default())
+}
+
+pub(crate) fn current_report_session(id: &str) -> Option<String> {
+    REPORT.with_borrow(|r| r.as_ref().filter(|t| t.id == id).map(|t| t.session.clone()))
+}
+
+/// Keep the panel metadata, body and external reader on the same connection.
+pub(crate) fn current_report_row(app: &App, id: &str) -> Option<Value> {
+    REPORT.with_borrow(|r| {
+        let target = r.as_ref().filter(|t| t.id == id)?;
+        let engine = app.engine.borrow();
+        if engine.artifact_host_scope(&target.session)? != target.scope {
+            return None;
+        }
+        let mut row = engine.selected_report_row(&target.session, id)?.0.clone();
+        row["session"] = Value::from(target.session.as_str());
+        Some(row)
+    })
 }
 
 pub fn clear_current_report() {
-    REPORT.with(|r| r.borrow_mut().clear());
+    REPORT.with_borrow_mut(|r| *r = None);
     LAST_REPORT.with(|r| *r.borrow_mut() = None);
 }
 
@@ -339,13 +380,24 @@ pub fn open_report_link(index: i32) {
 }
 
 fn show_report(app: &App, window: &AppWindow) {
-    let id = REPORT.with(|r| r.borrow().clone());
-    if !report_body_in(app, window, &id) {
+    let Some(target) = REPORT.with_borrow(Clone::clone) else { return };
+    let id = target.id;
+    let selected = {
+        let engine = app.engine.borrow();
+        engine.artifact_host_scope(&target.session)
+            .filter(|scope| scope == &target.scope)
+            .and_then(|_| engine.selected_report_row(&target.session, &id))
+            .map(|(row, hydration, origin)| (row.clone(), hydration, origin.to_owned()))
+    };
+    let Some((row, hydration, origin)) = selected else {
+        commands::close_overlay(app, window);
+        return;
+    };
+    if !report_body_in(app, window, &id, &row, &hydration) {
         return;
     }
-    let report = crate::artifacts_view::detail(app, &id)
-        .or_else(|| crate::artifacts_view::html_report(app, &id))
-        .or_else(|| app.engine.borrow().report_for_artifact(&id))
+    let report = crate::artifacts_view::html_report(&row, &id)
+        .or_else(|| crate::artifacts_view::report_detail(&row, &id, hydration, &origin))
         .unwrap_or_default();
     let html_flag = json::boolean(&report, "isHtml");
     let body = text(&report, "body");
@@ -355,7 +407,7 @@ fn show_report(app: &App, window: &AppWindow) {
     };
     let is_svg = {
         let t = raw_source.trim_start();
-        t.len() >= 4 && t[..4].eq_ignore_ascii_case("<svg")
+        t.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case("<svg"))
     };
     let html = html_flag || is_svg;
     let title = text(&report, "title");
@@ -437,26 +489,17 @@ fn show_report(app: &App, window: &AppWindow) {
     );
 }
 
-fn report_body_in(app: &App, window: &AppWindow, id: &str) -> bool {
+fn report_body_in(app: &App, window: &AppWindow, id: &str, row: &Value, state: &clarp_engine::Hydration) -> bool {
     use clarp_engine::Hydration;
-    let state = app.engine.borrow().artifact_hydration(id);
-    if state == Hydration::Gone {
+    if *state == Hydration::Gone {
         commands::close_overlay(app, window);
         return false;
     }
-    let row = app
-        .engine
-        .borrow()
-        .update_artifacts()
-        .iter()
-        .find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(id))
-        .cloned();
-    let Some(row) = row else { return true };
     let missing_form = row.get("type").and_then(Value::as_str) == Some("html_form")
         && row.get("content").is_none()
         && row.get("content_omitted").is_some();
-    let missing_plan = clarp_core::artifact_summary::plan_marker(&row).is_some()
-        && clarp_core::artifact_summary::plan_object(&row).is_none();
+    let missing_plan = clarp_core::artifact_summary::plan_marker(row).is_some()
+        && clarp_core::artifact_summary::plan_object(row).is_none();
     if !missing_form && !missing_plan {
         return true;
     }

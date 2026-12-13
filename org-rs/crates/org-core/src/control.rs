@@ -18,6 +18,7 @@ pub(crate) fn install(conn: &Connection) -> Result<(), ApiError> {
         "routing_policies",
         "usage_budgets",
         "skills",
+        "artifact_types",
         "mcp_servers",
         "raw_model_grants",
     ] {

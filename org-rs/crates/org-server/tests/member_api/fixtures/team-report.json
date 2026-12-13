@@ -1,0 +1,75 @@
+{
+  "schema": "pod_ui_v1",
+  "type_id": "team-report",
+  "name": "Team report",
+  "parameters": {
+    "team": "string",
+    "score": "number",
+    "details": "boolean",
+    "list_items": "array",
+    "rows": "array",
+    "points": "array",
+    "args": "object"
+  },
+  "refresh_interval_sec": 30,
+  "desktop_only": false,
+  "spec": {
+    "header": {"title": "Report for {{team}}", "badge": "Weekly", "badge_tone": "good"},
+    "blocks": [
+      {"type": "kpi", "id": "summary", "items": [{"label": "Score", "value": "{{score}}"}]},
+      {"type": "list", "id": "notes", "items": "{{list_items}}"}
+    ],
+    "sections": [
+      {
+        "title": "Details",
+        "blocks": [
+          {
+            "type": "collapsible", "id": "details", "expanded": "{{details}}",
+            "blocks": [
+              {
+                "type": "table", "id": "scores", "headers": ["Name", "Score"],
+                "rows": "{{rows}}", "sortable": true, "dense": false, "filterable": true
+              }
+            ]
+          },
+          {
+            "type": "buttons", "id": "controls",
+            "items": [
+              {"label": "Reload", "action": {"type": "refresh"}},
+              {"label": "Chat", "action": {"type": "open_chat", "session": "ops"}},
+              {"label": "Review", "action": {"type": "send_agent", "session": "ops", "text": "Review {{team}}"}},
+              {"label": "Site", "action": {"type": "open_url", "url": "https://example.test/report"}},
+              {"label": "Local", "action": {"type": "action", "id": "inspect", "payload": "{{args}}"}}
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "desktop_layout": {
+    "blocks": [
+      {"type": "header", "id": "heading", "title": "Report for {{team}}", "badge": "Weekly"},
+      {
+        "type": "tabs", "id": "details",
+        "items": [
+          {
+            "id": "overview", "title": "Overview",
+            "blocks": [
+              {
+                "type": "split", "id": "panes",
+                "items": [
+                  {"title": "Trend", "blocks": [{"type": "chart", "style": "line", "items": "{{points}}"}]},
+                  {"title": "Notes", "blocks": [{"type": "rows", "items": "{{list_items}}"}]}
+                ]
+              }
+            ]
+          },
+          {
+            "id": "scores", "title": "Scores",
+            "blocks": [{"type": "table", "headers": ["Name", "Score"], "rows": "{{rows}}"}]
+          }
+        ]
+      }
+    ]
+  }
+}

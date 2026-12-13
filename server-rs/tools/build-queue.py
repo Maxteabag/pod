@@ -665,9 +665,10 @@ def build_space(floor, debug=False, outcome=None):
 # paths below the checkout's root, whether what is no longer there goes, and what is never touched in the copy.
 PUBLISHED = (
     ('server-rs/', ['--delete', '--exclude', 'target/', '--exclude', 'conformance/out/', '--exclude', 'dist/']),
-    ('contract/', ['--delete']),
+    ('contract/', ['--delete', '--exclude', 'target/']),
     ('skills/pod-sub-agents/', ['--delete', '--exclude', '__pycache__']),
     ('scripts/clarp-media-publish.py', []),
+    ('scripts/pod-ctl', []),
     ('skills/pod-background-jobs/scripts/run_detached_job.sh', []),
 )
 

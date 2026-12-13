@@ -304,12 +304,12 @@ def test_install_host_writes_primary_pod_cli_wrappers_and_silent_clarp_aliases(m
         "--seats-tool", "off", "--whisper", "off", "--speech-keys", "off",
         "--push-keys", "off", "--push-relay", "off", "--files-only",
     ).stdout
-    assert "the agents' own tools: 15 names" in out
+    assert "the agents' own tools: 16 names" in out
 
     suffixes = (
         "admin", "goal", "sub-agent", "agent-artifacts", "agent-bg", "agent-tasks",
         "media-publish", "story", "memory", "status-fork", "adopt", "tui",
-        "message-watch", "podcast-history", "github-workflow-artifact",
+        "message-watch", "podcast-history", "github-workflow-artifact", "ctl",
     )
     tools = machine.share / "tools"
     assert not (tools / "pod").exists(), "never install a bare `pod` binary (CocoaPods collision)"
@@ -331,3 +331,15 @@ def test_install_host_writes_primary_pod_cli_wrappers_and_silent_clarp_aliases(m
         else:
             assert pod_bin.is_file() and os.access(pod_bin, os.X_OK), pod_bin
             assert "# managed-by-clarp" in pod_bin.read_text()
+
+    # Exercise the installed script without the checkout or a real Host.
+    # A different Host's tool on PATH must not receive the call.
+    shadow = machine.standin / "pod-agent-artifacts"
+    shadow.write_text("#!/bin/sh\nexit 91\n")
+    shadow.chmod(0o755)
+    for cli in ["pod-ctl", "clarp-ctl"]:
+        path = local_bin / cli
+        help_text = subprocess.check_output([path, "create-ui", "--help"], env=machine.env, text=True)
+        assert "--validate-only" in help_text and "--json" in help_text
+        result = subprocess.check_output([path, "list-types"], env=machine.env, text=True)
+        assert result.strip() == "clarp-host a"

@@ -50,6 +50,7 @@ impl Engine {
         }
         self.reset_transient_state();
         self.updates.clear_transient_caches();
+        self.reset_native_host();
         self.reset_narrator();
         self.reset_outage();
         self.sse.stop();

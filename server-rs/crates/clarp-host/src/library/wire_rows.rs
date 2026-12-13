@@ -98,7 +98,20 @@ impl Serialize for WireArtifactRow<'_> {
         map.serialize_entry("pinned_at", &self.artifact.pinned_at)?;
         map.serialize_entry("agent_name", self.persona)?;
         map.serialize_entry("pinned", &self.artifact.pinned_at.is_some())?;
-        if self.representation.is_empty() {
+        if self.artifact.kind == clarp_artifacts::native_ui::KIND {
+            if self.representation.is_empty() {
+                if let Some(revision) = self.artifact.payload.get("revision") {
+                    map.serialize_entry("revision", revision)?;
+                }
+                let mut payload = Value::Object(self.artifact.payload.clone());
+                clarp_artifacts::native_ui::redact(&mut payload);
+                map.serialize_entry("payload", &payload)?;
+            } else {
+                for (key, value) in clarp_artifacts::native_ui::preview(&self.artifact.payload) {
+                    map.serialize_entry(&key, &value)?;
+                }
+            }
+        } else if self.representation.is_empty() {
             if !self.full {
                 map.serialize_entry(
                     "payload",

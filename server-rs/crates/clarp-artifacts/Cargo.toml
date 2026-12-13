@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+pod-ui-v1 = { path = "../../../contract/pod-ui-v1" }
 serde.workspace = true
 serde_json.workspace = true
 

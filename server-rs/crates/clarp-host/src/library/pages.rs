@@ -316,8 +316,20 @@ pub(super) fn represented(mut item: Value, representation: &str) -> Value {
     if representation.is_empty() {
         return item;
     }
-    if let Some(fields) = item.as_object_mut() {
-        fields.remove("payload");
+    if let Some(fields) = item.as_object_mut()
+        && let Some(Value::Object(mut payload)) = fields.remove("payload")
+        && fields.get("type").and_then(Value::as_str) == Some(clarp_artifacts::native_ui::KIND)
+    {
+        if representation == "flat-v1" {
+            for key in ["schema", "revision", "spec", "desktop_layout", "desktop_only",
+                        "type_id", "source", "portable_digest", "refresh_interval_sec", "has_command", "has_action_command"] {
+                if let Some(value) = payload.remove(key) {
+                    fields.insert(key.to_owned(), value);
+                }
+            }
+        } else {
+            fields.extend(clarp_artifacts::native_ui::preview(&payload));
+        }
     }
     if representation == "flat-v1" {
         return item;

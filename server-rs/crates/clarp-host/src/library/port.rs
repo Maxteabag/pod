@@ -29,6 +29,7 @@ pub trait ArtifactsPort: Clone + Send + Sync + 'static {
 
     fn create_artifact(
         &self,
+        principal: Principal,
         raw_query: Option<String>,
         headers: HeaderMap,
         body: Bytes,
@@ -46,6 +47,7 @@ pub trait ArtifactsPort: Clone + Send + Sync + 'static {
     fn post_artifact(
         &self,
         rest: String,
+        validate_only: bool,
         principal: Principal,
         headers: HeaderMap,
         body: Bytes,
@@ -94,12 +96,14 @@ impl ArtifactsPort for App {
 
     fn create_artifact(
         &self,
+        principal: Principal,
         raw_query: Option<String>,
         headers: HeaderMap,
         body: Bytes,
     ) -> BoxFuture<'_, Result<Response, ApiError>> {
         Box::pin(create_artifact(
             State(self.clone()),
+            Extension(principal),
             RawQuery(raw_query),
             headers,
             body,
@@ -127,12 +131,14 @@ impl ArtifactsPort for App {
     fn post_artifact(
         &self,
         rest: String,
+        validate_only: bool,
         principal: Principal,
         headers: HeaderMap,
         body: Bytes,
     ) -> BoxFuture<'_, Result<Json<Value>, ApiError>> {
         Box::pin(post_artifact(
             State(self.clone()),
+            validate_only,
             Path(rest),
             Extension(principal),
             headers,
@@ -198,11 +204,13 @@ async fn h_list_artifacts<P: ArtifactsPort>(
 
 async fn h_create_artifact<P: ArtifactsPort>(
     State(port): State<P>,
+    Extension(principal): Extension<Principal>,
     RawQuery(raw_query): RawQuery,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    port.create_artifact(raw_query, headers, body).await
+    port.create_artifact(principal, raw_query, headers, body)
+        .await
 }
 
 async fn h_get_artifact<P: ArtifactsPort>(
@@ -219,12 +227,20 @@ async fn h_get_artifact<P: ArtifactsPort>(
 
 async fn h_post_artifact<P: ArtifactsPort>(
     State(port): State<P>,
+    RawQuery(query): RawQuery,
     Path(rest): Path<String>,
     Extension(principal): Extension<Principal>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    port.post_artifact(rest, principal, headers, body).await
+    port.post_artifact(
+        rest,
+        render_spec::validate_only(query.as_deref()),
+        principal,
+        headers,
+        body,
+    )
+    .await
 }
 
 async fn h_pinned_artifacts<P: ArtifactsPort>(

@@ -4,10 +4,11 @@ import { ListView, ScrollView, Spinner } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { IconButton, TextButton, IconTextButton } from "kit/buttons.slint";
 
-import { DashboardListItem, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow, DashBlockView, DashboardsBridge } from "dashboards/models.slint";
-import { DashToneBadge, MetricCard } from "dashboards/cards.slint";
+import { NativeBridge, DashBand, DashColumn, DashChoice, DashboardListItem, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow, DashBlockView, DashboardsBridge } from "dashboards/models.slint";
+import { NativeBody } from "dashboards/body.slint";
+import { DashToneBadge } from "dashboards/cards.slint";
 
-export { DashboardListItem, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow, DashBlockView, DashboardsBridge }
+export { NativeBridge, DashBand, DashColumn, DashChoice, DashboardListItem, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow, DashBlockView, DashboardsBridge }
 
 export component Dashboards inherits Rectangle {
     callback close();
@@ -333,7 +334,7 @@ export component Dashboards inherits Rectangle {
                     }
 
                     // Body
-                    ScrollView {
+                    dashboard-view := ScrollView {
                         vertical-stretch: 1;
                         VerticalLayout {
                             padding: Space.inset;
@@ -454,299 +455,12 @@ export component Dashboards inherits Rectangle {
                                 }
                             }
 
-                            // Native dashboard rendered blocks
-                            for block in DashboardsBridge.blocks: VerticalLayout {
-                                spacing: Space.normal;
-
-                                // Section heading
-                                if block.kind == "section-header": VerticalLayout {
-                                    padding-top: Space.small;
-                                    spacing: Space.pin;
-                                    if block.title != "": Text {
-                                        text: block.title;
-                                        color: Palette.muted;
-                                        font-size: ChromeText.small;
-                                        font-weight: 700;
-                                        letter-spacing: Grid.pixel;
-                                    }
-                                    if block.subtitle != "": Text {
-                                        text: block.subtitle;
-                                        color: Palette.faint;
-                                        font-size: ChromeText.detail;
-                                        wrap: word-wrap;
-                                    }
-                                }
-
-                                // KPI Metrics row
-                                if block.kind == "metrics": HorizontalLayout {
-                                    spacing: Space.room;
-                                    for tile in block.metrics: MetricCard { tile: tile; }
-                                }
-
-                                // Progress bars card
-                                if block.kind == "progress": Rectangle {
-                                    background: Palette.raised;
-                                    border-width: Grid.pixel;
-                                    border-color: Palette.rule;
-                                    border-radius: Look.r-card;
-                                    VerticalLayout {
-                                        padding: Space.gutter;
-                                        spacing: Space.medium;
-                                        for p in block.progress: VerticalLayout {
-                                            spacing: Space.small;
-                                            HorizontalLayout {
-                                                spacing: Space.normal;
-                                                Text {
-                                                    text: p.label;
-                                                    color: Palette.text;
-                                                    font-size: ChromeText.label;
-                                                    font-weight: 600;
-                                                    horizontal-stretch: 1;
-                                                    overflow: elide;
-                                                }
-                                                if p.detail != "": Text {
-                                                    text: p.detail;
-                                                    color: Palette.muted;
-                                                    font-size: ChromeText.detail;
-                                                }
-                                                Text {
-                                                    text: p.percent-label;
-                                                    color: Palette.chrome-text;
-                                                    font-size: ChromeText.detail;
-                                                    font-weight: 600;
-                                                }
-                                            }
-                                            Rectangle {
-                                                height: Grid.u4;
-                                                border-radius: Design.chip;
-                                                background: Palette.sunken;
-                                                Rectangle {
-                                                    x: 0;
-                                                    y: 0;
-                                                    width: parent.width * Math.clamp(p.ratio, 0, 1);
-                                                    height: parent.height;
-                                                    border-radius: Design.chip;
-                                                    background: p.tone == "good" ? Palette.success
-                                                        : p.tone == "warn" ? Palette.warning
-                                                        : p.tone == "bad" ? Palette.danger
-                                                        : Palette.accent;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Bar chart card
-                                if block.kind == "chart": Rectangle {
-                                    background: Palette.raised;
-                                    border-width: Grid.pixel;
-                                    border-color: Palette.rule;
-                                    border-radius: Look.r-card;
-                                    VerticalLayout {
-                                        padding: Space.gutter;
-                                        spacing: Space.room;
-                                        if block.title != "": Text {
-                                            text: block.title;
-                                            color: Palette.text;
-                                            font-size: ChromeText.key;
-                                            font-weight: 600;
-                                        }
-                                        for bar in block.bars: HorizontalLayout {
-                                            spacing: Space.room;
-                                            Text {
-                                                text: bar.label;
-                                                color: Palette.muted;
-                                                font-size: ChromeText.detail;
-                                                width: Grid.u55;
-                                                overflow: elide;
-                                                vertical-alignment: center;
-                                            }
-                                            Rectangle {
-                                                horizontal-stretch: 1;
-                                                height: Grid.u6;
-                                                y: Grid.optical3;
-                                                border-radius: Design.chip;
-                                                background: Palette.sunken;
-                                                Rectangle {
-                                                    x: 0;
-                                                    y: 0;
-                                                    width: Math.max(Grid.u2, parent.width * Math.clamp(bar.ratio, 0, 1));
-                                                    height: parent.height;
-                                                    border-radius: Design.chip;
-                                                    background: bar.tone == "good" ? Palette.success
-                                                        : bar.tone == "warn" ? Palette.warning
-                                                        : bar.tone == "bad" ? Palette.danger
-                                                        : Palette.accent;
-                                                }
-                                            }
-                                            Text {
-                                                text: bar.value-label;
-                                                color: Palette.text;
-                                                font-family: Palette.code-family;
-                                                font-size: ChromeText.small;
-                                                font-weight: 600;
-                                                width: Grid.u32;
-                                                horizontal-alignment: right;
-                                                vertical-alignment: center;
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Key/value & List rows card
-                                if block.kind == "list": Rectangle {
-                                    background: Palette.raised;
-                                    border-width: Grid.pixel;
-                                    border-color: Palette.rule;
-                                    border-radius: Look.r-card;
-                                    VerticalLayout {
-                                        padding: Space.small;
-                                        spacing: Space.pin;
-                                        for row in block.rows: Rectangle {
-                                            min-height: Grid.u22;
-                                            border-radius: Look.r-control;
-                                            background: r-touch.has-hover && row.action-index >= 0 ? Palette.hover : transparent;
-                                            r-touch := TouchArea {
-                                                enabled: row.action-index >= 0;
-                                                mouse-cursor: row.action-index >= 0 ? pointer : default;
-                                                clicked => { DashboardsBridge.run-action(row.action-index); }
-                                            }
-                                            HorizontalLayout {
-                                                padding-left: Space.room;
-                                                padding-right: Space.room;
-                                                padding-top: Space.normal;
-                                                padding-bottom: Space.normal;
-                                                spacing: Space.room;
-                                                VerticalLayout {
-                                                    horizontal-stretch: 1;
-                                                    alignment: center;
-                                                    spacing: Space.pin;
-                                                    Text {
-                                                        text: row.title;
-                                                        color: Palette.text;
-                                                        font-size: ChromeText.label;
-                                                        font-weight: 600;
-                                                        wrap: word-wrap;
-                                                    }
-                                                    if row.subtitle != "": Text {
-                                                        text: row.subtitle;
-                                                        color: Palette.muted;
-                                                        font-size: ChromeText.small;
-                                                        wrap: word-wrap;
-                                                    }
-                                                }
-                                                if row.value != "": Text {
-                                                    text: row.value;
-                                                    color: Palette.chrome-text;
-                                                    font-family: Palette.code-family;
-                                                    font-size: ChromeText.detail;
-                                                    vertical-alignment: center;
-                                                }
-                                                if row.badge != "": DashToneBadge {
-                                                    y: Grid.optical3;
-                                                    label: row.badge;
-                                                    tone: row.tone;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Status pills strip
-                                if block.kind == "pills": HorizontalLayout {
-                                    spacing: Space.normal;
-                                    alignment: start;
-                                    for pill in block.pills: DashToneBadge {
-                                        label: pill.label;
-                                        tone: pill.tone;
-                                    }
-                                }
-
-                                // Interactive action buttons
-                                if block.kind == "actions": HorizontalLayout {
-                                    spacing: Space.normal;
-                                    alignment: start;
-                                    for btn in block.actions: TextButton {
-                                        text: btn.label;
-                                        primary: btn.style == "primary";
-                                        danger: btn.style == "destructive";
-                                        enabled: !DashboardsBridge.action-running;
-                                        clicked => { DashboardsBridge.run-action(btn.action-index); }
-                                    }
-                                }
-
-                                // Table card
-                                if block.kind == "table": Rectangle {
-                                    background: Palette.raised;
-                                    border-width: Grid.pixel;
-                                    border-color: Palette.rule;
-                                    border-radius: Look.r-card;
-                                    VerticalLayout {
-                                        padding: Space.medium;
-                                        spacing: Space.small;
-                                        if block.table-headers.length > 0: HorizontalLayout {
-                                            spacing: Space.medium;
-                                            for head in block.table-headers: Text {
-                                                text: head;
-                                                color: Palette.muted;
-                                                font-size: ChromeText.small;
-                                                font-weight: 700;
-                                                horizontal-stretch: 1;
-                                                overflow: elide;
-                                            }
-                                        }
-                                        if block.table-headers.length > 0: Rectangle { height: Grid.pixel; background: Palette.border; }
-                                        for trow in block.table-rows: HorizontalLayout {
-                                            spacing: Space.medium;
-                                            for cell in trow.cells: Text {
-                                                text: cell;
-                                                color: Palette.text;
-                                                font-family: Palette.code-family;
-                                                font-size: ChromeText.detail;
-                                                horizontal-stretch: 1;
-                                                overflow: elide;
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Card / markdown / text block
-                                if block.kind == "card": Rectangle {
-                                    background: Palette.raised;
-                                    border-width: Grid.pixel;
-                                    border-color: block.tone == "good" ? Palette.success.with-alpha(0.4)
-                                        : block.tone == "warn" ? Palette.warning.with-alpha(0.4)
-                                        : block.tone == "bad" ? Palette.danger.with-alpha(0.4)
-                                        : block.tone == "accent" ? Palette.accent.with-alpha(0.4)
-                                        : Palette.rule;
-                                    border-radius: Look.r-card;
-                                    VerticalLayout {
-                                        padding: Space.gutter;
-                                        spacing: Space.small;
-                                        if block.title != "": Text {
-                                            text: block.title;
-                                            color: Palette.text;
-                                            font-size: ChromeText.control;
-                                            font-weight: 600;
-                                            wrap: word-wrap;
-                                        }
-                                        if block.body != "": Text {
-                                            text: block.body;
-                                            color: Palette.chrome-text;
-                                            font-size: ChromeText.label;
-                                            wrap: word-wrap;
-                                        }
-                                    }
-                                }
-
-                                // Divider
-                                if block.kind == "divider": Rectangle {
-                                    height: Grid.pixel;
-                                    background: Palette.rule;
-                                }
+                            if DashboardsBridge.blocks.length > 0: NativeBody {
+                                bands: DashboardsBridge.blocks;
+                                artifact: false;
+                                available-width: dashboard-view.visible-width - 2 * Space.inset;
                             }
 
-                            // Native dashboard with empty spec
                             if DashboardsBridge.selected-id != "" && DashboardsBridge.active-kind == "native" && !DashboardsBridge.detail-loading && DashboardsBridge.blocks.length == 0: Rectangle {
                                 background: Palette.raised;
                                 border-width: Grid.pixel;

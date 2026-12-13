@@ -9,7 +9,8 @@ use crate::Engine;
 impl Engine {
     /// True when a panel owned the reply.
     pub(crate) fn panels_json(&mut self, tag: &str, object: &Object) -> bool {
-        self.artifact_summary_json(tag, object)
+        self.native_reply(tag, Ok(object))
+            || self.artifact_summary_json(tag, object)
             || self.stories_json(tag, object)
             || self.updates_json(tag, object)
             || self.teams_json(tag, object)
@@ -31,7 +32,8 @@ impl Engine {
         if self.artifact_summary_failure(tag, message, status) {
             return true;
         }
-        self.stories_failure(tag, &detail, status)
+        self.native_failure(tag, &detail, status)
+            || self.stories_failure(tag, &detail, status)
             || self.updates_failure(tag, &detail, status)
             || self.teams_failure(tag, &detail)
             || self.intentions_failure(tag, message, status, &detail)
