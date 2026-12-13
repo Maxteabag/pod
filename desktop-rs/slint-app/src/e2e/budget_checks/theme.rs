@@ -408,11 +408,14 @@ fn measure(run: Rc<Run>, case: Case) -> Stage {
                     }
                     crate::e2e::shot(&run.out, name);
                     let path = format!("{}/{name}.png", run.out);
-                    match crate::e2e::visual_matrix::budget_backdrop(w, &run.id, &path) {
+                    match crate::e2e::visual_matrix::budget_backdrop(app, w, &run.id, &path) {
                         Ok(probe) => {
                             run.document.borrow_mut()["scenarios"][name]["backdrop"] = probe
                         }
-                        Err(error) => run.abort(error),
+                        Err(error) => {
+                            run.document.borrow_mut()["scenarios"][name]["passed"] = json!(false);
+                            run.abort(error);
+                        }
                     }
                     run.save();
                 }
