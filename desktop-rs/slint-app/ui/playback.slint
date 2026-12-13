@@ -405,6 +405,8 @@ export component MediaPlayer inherits Rectangle {
                     clicked => { root.focus-keys(); PlaybackBridge.toggle(); }
                 }
                 Text {
+                    accessible-role: text;
+                    accessible-id: root.fills-window ? "transport-position" : "";
                     text: PlaybackBridge.clock(timeline.displayed);
                     color: Palette.chrome-text;
                     font-family: Palette.code-family;

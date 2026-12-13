@@ -179,6 +179,27 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                     }
                 }
                 let background = binding(&node, "background");
+                if element(&node) == "Image"
+                    && binding(&node, "source") == "PlaybackBridge.waveform"
+                    && (binding(&node, "width") != "root.width"
+                        || binding(&node, "height") != "root.height")
+                {
+                    reject(
+                        problems,
+                        "waveform bounds · fit both masks to the time slider",
+                    );
+                }
+                if background.starts_with("Defaults.media-base")
+                    && node.descendants().any(|part| {
+                        part.kind() == K::Element
+                            && binding(&part, "text").contains("PlaybackBridge.clock(")
+                    })
+                {
+                    reject(
+                        problems,
+                        "transport contrast · place theme clocks on a verified theme surface",
+                    );
+                }
                 if background.split(".with-alpha(").skip(1).any(|arg| {
                     arg.split(')')
                         .next()

@@ -20,6 +20,23 @@ pub(super) fn bridge(window: &crate::AppWindow) -> PlaybackBridge<'_> {
     window.global::<PlaybackBridge>()
 }
 
+/// Test the time label itself. A moving frame can otherwise disguise
+/// a dark-on-dark transport in daylight themes.
+fn clock_ink(out: &str, scale: f32) {
+    let Some(clock) = super::native_ui_checks::element("transport-position") else {
+        check(false, "the fullscreen playhead clock is visible");
+        return;
+    };
+    let (x, y, w, h) = super::rect(&clock);
+    let image = image::open(format!("{out}/playback-3-fullscreen.png")).unwrap().into_rgb8();
+    let px = |v: f32| (v * scale).round() as u32;
+    let rows = px(y)..px(y + h).min(image.height());
+    let cols = px(x)..px(x + w).min(image.width());
+    let points = rows.flat_map(|r| cols.clone().map(move |c| (c, r)));
+    let contrast = beauty_compiler::geometry::ink_ratio(points.map(|(c,r)| image.get_pixel(c,r).0));
+    check(contrast >= 4.5, &format!("visible clock contrast {contrast:.2}:1"));
+}
+
 /// A short fingerprint of the picture shown (0 when there is none).
 pub(super) fn picture(window: &crate::AppWindow) -> u64 {
     let Some(pixels) = bridge(window).get_frame().to_rgba8() else { return 0 };
@@ -196,6 +213,7 @@ pub fn playback_check(out: String, audio: bool) {
                 return elapsed > Duration::from_secs(4) && { check(false, &format!("F fills the window: fullscreen={} picture {w}x{h} window {}x{}", b.get_fullscreen(), size.width, size.height)); true };
             }
             shot(&o3, "playback-3-fullscreen");
+            clock_ink(&o3, scale);
             check(key(window, slint::platform::Key::Escape), "Escape leaves fullscreen first");
             true
         })),
