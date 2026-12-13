@@ -5,6 +5,7 @@ import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
 import { Palette, Look } from "../theme.slint";
 import { RailItem, RailIcon } from "../navrail.slint";
+import { TooltipArea } from "../tooltip.slint";
 
 // i18n-screen: sidebar
 
@@ -71,8 +72,7 @@ component FooterIconButton inherits Rectangle {
 
     touch := TooltipArea {
         tip: root.suppress-tip ? "" : root.tip;
-        start: root.tip-align == "start";
-        end: root.tip-align == "end";
+        tip-align: root.tip-align;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }

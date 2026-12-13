@@ -3,6 +3,7 @@ import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, ChatLook } from "theme.slint";
+import { TooltipArea } from "tooltip.slint";
 
 export struct RailItem {
     id: string,
@@ -65,8 +66,9 @@ component RailButton inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     touch := TooltipArea {
         tip: root.tip;
-        beside: true;
-        mouse-cursor: pointer; clicked => { root.clicked(); }
+        tip-beside: true;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
     RailIcon {
         icon-key: root.icon-key;
@@ -171,8 +173,9 @@ export component NavRail inherits Rectangle {
             rail-new-touch := TooltipArea {
                 // i18n: Navigation bar, button to start a conversation
                 tip: @tr("New chat");
-                beside: true;
-                mouse-cursor: pointer; clicked => { root.new-agent(); }
+                tip-beside: true;
+                mouse-cursor: pointer;
+                clicked => { root.new-agent(); }
             }
         }
         Rectangle {
@@ -269,8 +272,9 @@ export component NavRail inherits Rectangle {
             host-touch := TooltipArea {
                 // i18n: Navigation bar, label for choosing or managing the Host connection
                 tip: @tr("Host connection");
-                beside: true;
-                mouse-cursor: pointer; clicked => { root.open-connection(); }
+                tip-beside: true;
+                mouse-cursor: pointer;
+                clicked => { root.open-connection(); }
             }
         }
     }
