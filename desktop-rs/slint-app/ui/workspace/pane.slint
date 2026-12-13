@@ -74,7 +74,6 @@ export component Pane inherits Rectangle {
     callback select-message(string);
     callback silence();
     callback cancel-transcription();
-    callback paste-image() -> bool;
     // The transcript and composer tell the window where the keyboard is and
     // whether the reader follows, for shortcuts and checks.
     callback reported(bool, bool, length, bool, bool, int);
@@ -651,7 +650,6 @@ export component Pane inherits Rectangle {
             playing: root.pane.playing && root.pane.active;
             silence => { root.silence(); }
             cancel-transcription => { root.cancel-transcription(); }
-            paste-image => { return root.paste-image(); }
             active: root.pane.session != "" || root.instant-here;
             agent-name: root.instant-here ? LaunchHub.instant-backend-label : root.pane.name;
             tiered: root.instant-here ? LaunchHub.instant-tiered : root.pane.tiered;

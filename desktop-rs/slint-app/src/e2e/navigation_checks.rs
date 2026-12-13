@@ -179,6 +179,32 @@ pub(super) fn select_text_check(out: String) {
             let (from, to) = (window.global::<crate::DialogsBridge>().get_select_from() as usize, window.global::<crate::DialogsBridge>().get_select_to() as usize);
             check(body.get(from..to) == Some("Step one, then step two."), &format!("with that message selected: {:?}", body.get(from..to)));
             check(window.global::<crate::DialogsBridge>().get_select_title().starts_with("Select text"), "under a Select text title");
+            // The isolated file must be the only destination. The old
+            // double write also changed the headless backend's clipboard.
+            use i_slint_core::platform::Clipboard::DefaultClipboard;
+            use slint::platform::Key;
+            let inner = i_slint_core::window::WindowInner::from_pub(window.window());
+            let backend = inner.context().platform();
+            let before = backend.clipboard_text(DefaultClipboard);
+            let mut slowest = Duration::ZERO;
+            for _ in 0..64 {
+                let start = Instant::now();
+                headless::press_with(&[Key::Control], "c");
+                slowest = slowest.max(start.elapsed());
+            }
+            check(crate::platform::clipboard::text().as_deref() == body.get(from..to),
+                &format!("64 Ctrl+C presses copy the selected message (slowest {slowest:?})"));
+            for (modifiers, key) in [
+                (&[Key::Control, Key::Shift][..], slint::SharedString::from("C")),
+                (&[Key::Control][..], Key::Insert.into()),
+            ] {
+                crate::platform::clipboard::copy("before").unwrap();
+                headless::press_with(modifiers, key);
+                check(crate::platform::clipboard::text().as_deref() == body.get(from..to),
+                    "the alternate copy chord copies the same selection");
+            }
+            check(backend.clipboard_text(DefaultClipboard) == before,
+                "copy never also publishes to the platform clipboard");
             shot(&out, "select-text-01");
             headless::press(slint::platform::Key::Escape);
             true

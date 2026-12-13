@@ -6,7 +6,6 @@ use clarp_core::json::Object;
 use clarp_core::prefs::THEME_KEY;
 use clarp_core::reading_theme::{self, CUSTOM_ID, CUSTOM_KEY};
 use i_slint_backend_testing::{ElementHandle, ElementQuery};
-use i_slint_core::platform::Clipboard::DefaultClipboard;
 use serde_json::Value;
 use slint::{ComponentHandle, Model, platform::Key};
 use std::time::Duration;
@@ -148,8 +147,6 @@ fn paste(w: &AppWindow, spec: &Object) {
         check(false, &format!("write test clipboard ({error})"));
         return;
     }
-    let inner = i_slint_core::window::WindowInner::from_pub(w.window());
-    inner.context().platform().set_clipboard_text(&source, DefaultClipboard);
     headless::press_with(&[Key::Control], "v");
 }
 
