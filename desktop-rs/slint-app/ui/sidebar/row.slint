@@ -44,6 +44,10 @@ export struct ChatRow {
     // Sub-agents under this row, and whether they are folded away.
     watch: string,
     needs-decision: bool,
+    // These are conversation links, independent of the helper tree.
+    fork-origin: string,
+    fork-tag: string,
+    fork-count: int,
     fold-count: int,
     folded: bool,
     // An archived agent: Restore instead of opening.
@@ -203,6 +207,11 @@ export component Row inherits SelectableRow {
     // on its own line for both active and idle chats.
     property <bool> tight-row: root.compact || root.width < Grid.u110;
     property <bool> issue-below: root.tight-row && (root.chat.watch != "" || root.chat.needs-decision);
+    property <bool> has-branches: root.chat.fork-origin != "" || root.chat.fork-count > 0;
+    // i18n: the count of independent forks from the current conversation in the chat list
+    property <string> forks: root.chat.fork-count > 0 ? @tr("Forks · {}", root.chat.fork-count) : "";
+    property <string> lineage: root.chat.fork-origin == "" ? root.forks
+        : root.chat.fork-tag + " · " + root.chat.fork-origin + (root.forks == "" ? "" : " · " + root.forks);
     // i18n: a decision card is pending on this agent
     property <string> issue: root.chat.needs-decision ? @tr("Decision") : root.chat.watch;
     property <bool> separate-stamp: !root.compact && root.width < Grid.u150
@@ -214,6 +223,7 @@ export component Row inherits SelectableRow {
     clip: true;
     height: root.compact
         ? root.top-height + 2 * Look.density-pad + (root.issue-below ? ChromeText.note * Design.ui-leading + Design.gap : 0px)
+            + (root.has-branches ? Math.max(Grid.u7, ChromeText.note * Design.ui-leading) + Design.gap : 0px)
         : Math.max(root.top-height + 2 * Look.density-pad, text-col.preferred-height);
     opacity: root.chat.archived ? 0.65 : 1;
     current: root.cursor;
@@ -237,6 +247,7 @@ export component Row inherits SelectableRow {
         animate background { duration: root.reduced-motion ? 0ms : Design.feedback; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
     accessible-role: list-item;
+    accessible-description: root.has-branches ? root.chat.session + " · " + root.lineage : "";
     // "Rachel on workstation" when the row names its Host (as on iOS).
     accessible-label: root.chat.host != ""
         // i18n: chat list, accessibility label of a chat row that shows which Host the agent runs on; {0} is the agent's name, {1} the Host machine's name (e.g. "Rachel on workstation")
@@ -478,6 +489,33 @@ export component Row inherits SelectableRow {
                 accessible-role: text;
                 accessible-label: self.text;
                 accessible-id: "fleet-issue:" + root.chat.session;
+            }
+            // Keep the preview and helper disclosure. Selecting the row
+            // still opens the chat, where the source can be compared.
+            if root.has-branches: HorizontalLayout {
+                min-width: 0px;
+                spacing: Space.tight;
+                height: Math.max(Grid.u7, ChromeText.note * Design.ui-leading);
+                Image {
+                    width: Grid.u7;
+                    height: Grid.u7;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("../icons/branch.svg");
+                    colorize: Palette.accent;
+                    accessible-role: none;
+                }
+                ChromeLabel {
+                    min-width: 0px;
+                    horizontal-stretch: 1;
+                    text: root.lineage;
+                    overflow: elide;
+                    color: Palette.accent;
+                    font-size: ChromeText.note;
+                    vertical-alignment: center;
+                    accessible-id: "row-lineage:" + root.chat.session;
+                    accessible-role: text;
+                    accessible-label: root.lineage;
+                }
             }
             if !root.compact: HorizontalLayout {
                 min-width: 0px;

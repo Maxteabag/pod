@@ -245,3 +245,7 @@ msgstr "फ़ोर्क बिंदु"
 #. a source link could not find the exact message
 msgid "Source opened. The fork point is unavailable in this view."
 msgstr "मूल चैट खुल गई है। इस दृश्य में फ़ोर्क बिंदु उपलब्ध नहीं है।"
+
+#. chat list, number of independent forks from this conversation
+msgid "Forks · {}"
+msgstr "फ़ोर्क · {}"

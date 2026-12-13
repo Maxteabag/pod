@@ -245,3 +245,7 @@ msgstr "Point de bifurcation"
 #. a source link could not find the exact message
 msgid "Source opened. The fork point is unavailable in this view."
 msgstr "Source ouverte. Le point de bifurcation est indisponible dans cette vue."
+
+#. chat list, number of independent forks from this conversation
+msgid "Forks · {}"
+msgstr "Branches · {}"

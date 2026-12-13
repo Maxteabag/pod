@@ -8,16 +8,7 @@ use crate::{App, Attachment, MessageRow, PaneView};
 
 use super::*;
 
-/// The Host puts the unique part of a generated session last. Use it
-/// in narrow comparisons, with the full address on the accessible link.
-fn fork_tag(session: &str) -> String {
-    let local=clarp_core::all_hosts::split(session).map_or(session, |(_, name)| name);
-    if local.chars().count() <= 8 {
-        return local.to_owned();
-    }
-    let start = local.char_indices().rev().nth(5).map_or(0, |(index, _)| index);
-    format!("…{}", &local[start..])
-}
+use crate::view::fork_tag;
 
 impl App {
     pub(super) fn pane_view(&self, pane: &PaneState) -> PaneView {
