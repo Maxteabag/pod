@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crate::{AppWindow, OrgBridge, OrgConsole, OrgGovBridge, headless};
+use crate::{AppWindow, OrgBridge, OrgCompliance, OrgConsole, OrgGovBridge, headless};
 use i_slint_core::accessibility::AccessibleStringProperty;
 use i_slint_core::item_tree::ItemRc;
 use i_slint_core::window::WindowInner;
@@ -52,6 +52,23 @@ pub(crate) fn center(w: &AppWindow, id: &str) -> (f32, f32) {
     ((p.x + right) / 2., (p.y + bottom) / 2.)
 }
 
+// A warning can push a previously visible control below the fold. Scroll
+// the actual editor, then let the next frame settle before measuring again.
+fn scroll_to(w: &AppWindow, id: &str) -> bool {
+    let Some(control) = item(w, id) else {
+        return false;
+    };
+    let rect = control.geometry();
+    let bottom = control.map_to_window(rect.origin).y + rect.size.height;
+    let (width, height, _) = headless::size_from_env();
+    let delta = height as f32 - 20. - bottom;
+    if delta < 0. {
+        headless::wheel(width as f32 * 0.65, height as f32 * 0.75, delta - 30.);
+        return false;
+    }
+    true
+}
+
 pub(crate) fn click(w: &AppWindow, id: &str) {
     let (x, y) = center(w, id);
     headless::click(x, y);
@@ -97,6 +114,7 @@ fn verify_busy(c: &OrgConsole<'_>) {
 
 fn cleared(w: &AppWindow) {
     state_cleared(w);
+    assert!(item(w, "org-compliance").is_none());
     assert!(item(w, "org-members").is_none() && item(w, "org-budgets").is_none());
 }
 
@@ -119,10 +137,19 @@ fn state_cleared(w: &AppWindow) {
     assert!(c.get_amount().is_empty() && c.get_total().is_empty() && c.get_question().is_empty());
     b.invoke_select_tab("members".into());
     b.invoke_select_tab("budgets".into());
+    b.invoke_select_tab("compliance".into());
+    let ui = w.global::<OrgCompliance>();
+    assert_eq!(ui.get_frameworks().row_count(), 0);
+    assert_eq!(ui.get_settings().row_count(), 0);
+    assert!(ui.get_custom_counts().is_empty());
+    assert_eq!(ui.get_attestations().row_count(), 0);
+    assert!(ui.get_owner().is_empty() && ui.get_editing().is_empty());
     assert_eq!(b.get_active_tab(), "connect");
 }
 
-const STAGES: [&str; 31] = [
+mod compliance;
+
+const STAGES: [&str; 41] = [
     "signed out, both tabs hidden",
     "owner tabs and role options",
     "503 error and retry",
@@ -153,6 +180,16 @@ const STAGES: [&str; 31] = [
     "old response ignored",
     "role loss clears both tabs",
     "group admin cannot open console",
+    "load model routing before visiting the dashboard",
+    "open a fix from the routing warning",
+    "cancel inline remediation and open policies",
+    "check policy warning and open MCP server settings",
+    "check server-specific warning and open organization settings",
+    "toggle a framework and save",
+    "inspect violations and cancel remediation",
+    "confirm remediation exactly once",
+    "validate and submit an attestation",
+    "check refreshed attestation",
     "request denied by server",
 ];
 
@@ -257,6 +294,9 @@ impl Check {
                 click(&w, "org-retry");
             }
             3 => {
+                if item(&w, "org-warning:members.offboarding_sla_ms").is_none() {
+                    return;
+                }
                 assert!(c.get_error().is_empty());
                 assert_eq!(c.get_people().row_count(), 8);
                 assert!(sky().detail.contains("Blue") && sky().detail.contains("design"));
@@ -416,6 +456,9 @@ impl Check {
                 assert!(sky().active);
                 assert_eq!(c.get_notice(), "Member updated");
                 assert!(c.get_access_notice().is_empty());
+                if !scroll_to(&w, "org-offboard:sky") {
+                    return;
+                }
                 self.shot("filtered");
                 click(&w, "org-offboard:sky");
             }
@@ -462,6 +505,11 @@ impl Check {
                 click(&w, "org-budgets");
             }
             15 => {
+                if item(&w, "org-warning:budgets.user.sky.enforcement").is_none() {
+                    return;
+                }
+                assert!(item(&w, "org-warning:budgets.atomic").is_some());
+                assert!(item(&w, "org-warning:budgets.group.g1.enforcement").is_none());
                 assert_eq!(b.get_active_tab(), "budgets");
                 assert!(c.get_access_notice().is_empty());
                 assert_eq!(c.get_usage().row_count(), 4);
@@ -575,6 +623,9 @@ impl Check {
                     labels.row_data(c.get_target_index() as usize).unwrap(),
                     group
                 );
+                if item(&w, "org-warning:budgets.group.g1.enforcement").is_none() {
+                    return;
+                }
                 assert_eq!(c.get_amount(), "0");
                 assert!(c.get_hard());
                 self.shot("limits");
@@ -651,21 +702,10 @@ impl Check {
                 cleared(&w);
                 join(&b, "owner");
             }
-            30 => {
-                self.mark("deny");
-                if self.control.join("settled").exists() {
-                    // A directory denial wins over a concurrent usage outage.
-                    click(&w, "org-budgets");
-                } else {
-                    click(&w, "org-members");
+            30..=41 => {
+                if !self.check_compliance() {
+                    return;
                 }
-            }
-            31 => {
-                assert!(!b.get_error_message().is_empty());
-                cleared(&w);
-                println!("E2E_PASS");
-                slint::quit_event_loop().unwrap();
-                return;
             }
             _ => unreachable!(),
         }

@@ -1,0 +1,339 @@
+#. Organization settings, dates are recorded at the start of the given UTC day
+msgid "Review and expiry dates (YYYY-MM-DD, 00:00 UTC)"
+msgstr "Dates de révision et d’expiration (AAAA-MM-JJ, 00:00 UTC)"
+
+#. Organization settings, date of last review
+msgid "Reviewed"
+msgstr "Révision"
+
+#. Organization settings, date the attestation expires
+msgid "Expires"
+msgstr "Expiration"
+
+#. Organization settings, register the review for this control
+msgid "Record attestation"
+msgstr "Enregistrer l’attestation"
+
+#. Organization settings, opens a confirmation before remediation
+msgid "Fix"
+msgstr "Corriger"
+
+#. Organization settings, opens the attestation editor
+msgid "Attest"
+msgstr "Attester"
+
+#. Organization settings, current value of a control
+msgid "Current: {}"
+msgstr "Valeur actuelle : {}"
+
+#. Organization settings, expected value of a control
+msgid "Required: {}"
+msgstr "Valeur requise : {}"
+
+#. Organization settings, severity assigned by server
+msgid "Severity: {}"
+msgstr "Gravité : {}"
+
+#. Organization settings, references for the applicable rules
+msgid "Clauses: {}"
+msgstr "Clauses : {}"
+
+#. Organization settings, discard pending checkbox edits
+msgid "Discard changes"
+msgstr "Annuler les modifications"
+
+#. Organization settings, choose the rules to evaluate
+msgid "Compliance profile"
+msgstr "Profil de conformité"
+
+#. Organization settings, scope of the technical checks
+msgid "These checks assess configured rules. They do not establish legal compliance or certification."
+msgstr "Ces contrôles évaluent les règles configurées. Ils ne prouvent ni la conformité juridique ni la certification."
+
+#. Organization settings, apply selected frameworks without changing custom rules
+msgid "Save frameworks"
+msgstr "Enregistrer les référentiels"
+
+#. Organization settings, controls managed by software
+msgid "Technical settings"
+msgstr "Paramètres techniques"
+
+#. Organization settings, empty list of technical controls
+msgid "No technical checks reported"
+msgstr "Aucun contrôle technique signalé"
+
+#. Organization settings, controls requiring human review
+msgid "Organizational attestations"
+msgstr "Attestations organisationnelles"
+
+#. Organization settings, empty list of organizational controls
+msgid "No organizational controls reported"
+msgstr "Aucun contrôle organisationnel signalé"
+
+#. Organization, admin settings and compliance profile
+msgid "Org Settings"
+msgstr "Paramètres de l’organisation"
+
+#. Organization settings, confirm applying the proposed change
+msgid "Remediate"
+msgstr "Appliquer la correction"
+
+#. Organization settings, one control meets its configured rule
+msgid "Meets rule"
+msgstr "Règle respectée"
+
+#. Organization settings, badge for a failing control
+msgid "Rule unmet"
+msgstr "Règle non respectée"
+
+#. Organization settings, an owner must attest to the control
+msgid "Attestation required"
+msgstr "Attestation requise"
+
+#. Organization settings, snapshot time, controls needing attention and total
+msgid "Checked {0} · {1} of {2} flagged"
+msgstr "Vérification du {0} · {1} sur {2} à examiner"
+
+#. Organization settings, the write succeeded and checks were refreshed
+msgid "Saved and refreshed"
+msgstr "Enregistrement et actualisation effectués"
+
+#. Organization settings, the revision changed before the write
+msgid "Settings changed elsewhere. Review the updated checks before trying again."
+msgstr "Les paramètres ont été modifiés ailleurs. Examinez les contrôles actualisés avant de réessayer."
+
+#. Organization settings, failed or ambiguous response followed by a successful read
+msgid "Change unconfirmed. Check the refreshed values below."
+msgstr "Modification non confirmée. Vérifiez les valeurs actualisées ci-dessous."
+
+#. Organization settings, explicit confirmation with key, existing and required values
+msgid "Change {0} from {1} to {2} for this organization?"
+msgstr "Remplacer {1} par {2} pour {0} dans cette organisation ?"
+
+#. Organization settings, a new attestation needs an owner and valid UTC dates
+msgid "Enter an owner, a review date up to today and a future expiry date."
+msgstr "Indiquez un responsable, une date de révision au plus tard aujourd’hui et une date d’expiration future."
+
+#. Organization settings, never automatically repeat an unconfirmed change
+msgid "Could not verify the latest settings. Reload before making another change."
+msgstr "Impossible de vérifier les derniers paramètres. Rechargez avant toute nouvelle modification."
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Managed model routing"
+msgstr "Routage géré des modèles"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Allow direct model selection"
+msgstr "Autoriser la sélection directe des modèles"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Model gateway URL"
+msgstr "URL de la passerelle de modèles"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Direct model access grants"
+msgstr "Autorisations d’accès direct aux modèles"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Fallback profile for sensitive data"
+msgstr "Profil de secours pour données sensibles"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Default routing profiles"
+msgstr "Profils de routage par défaut"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Require local speech transcription"
+msgstr "Exiger la transcription vocale locale"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Data classification"
+msgstr "Classification des données"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Reserve budget before use"
+msgstr "Réserver le budget avant utilisation"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Time to revoke access (ms)"
+msgstr "Délai de révocation des accès (ms)"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Log retention (days)"
+msgstr "Conservation des journaux (jours)"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "EU data residency"
+msgstr "Résidence des données dans l’UE"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Mark AI-generated content"
+msgstr "Marquer les contenus générés par IA"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Immutable deployment digests"
+msgstr "Empreintes de déploiement immuables"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Audit log integrity"
+msgstr "Intégrité du journal d’audit"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Exposed gateway credentials"
+msgstr "Identifiants de passerelle exposés"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Pending Host shutdowns"
+msgstr "Arrêts de Host en attente"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Active organization owners"
+msgstr "Propriétaires actifs de l’organisation"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Invitations from inactive members"
+msgstr "Invitations de membres inactifs"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Unapproved MCP servers"
+msgstr "Serveurs MCP non approuvés"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Members without a hard spending limit"
+msgstr "Membres sans plafond de dépenses strict"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "OIDC groups granting ownership"
+msgstr "Groupes OIDC donnant le rôle de propriétaire"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Active SCIM credential issuer"
+msgstr "Émetteur actif des identifiants SCIM"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "AI literacy"
+msgstr "Maîtrise de l’IA"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "AI disclosure"
+msgstr "Information sur l’utilisation de l’IA"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Biometric notice applicability"
+msgstr "Applicabilité de l’avis biométrique"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Data protection impact assessment"
+msgstr "Analyse d’impact sur la protection des données"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Subprocessor register"
+msgstr "Registre des sous-traitants ultérieurs"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Data retention schedule"
+msgstr "Calendrier de conservation des données"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Statement of Applicability"
+msgstr "Déclaration d’applicabilité"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "AI impact assessment"
+msgstr "Évaluation de l’impact de l’IA"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Quality management review"
+msgstr "Revue de la gestion de la qualité"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Environmental aspects"
+msgstr "Aspects environnementaux"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Access review"
+msgstr "Revue des accès"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "MCP tool approvals · {}"
+msgstr "Approbations des outils MCP · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "MCP server HTTPS · {}"
+msgstr "HTTPS du serveur MCP · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Member budget enforcement · {}"
+msgstr "Application du budget du membre · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Group budget enforcement · {}"
+msgstr "Application du budget du groupe · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Member budget coverage · {}"
+msgstr "Couverture budgétaire du membre · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Managed Host HTTPS · {}"
+msgstr "HTTPS du Host géré · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Remaining member access · {}"
+msgstr "Accès restants du membre · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Skill content integrity · {}"
+msgstr "Intégrité de la compétence · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Front desk ownership · {}"
+msgstr "Responsabilité de l’accueil · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Group data classification · {}"
+msgstr "Classification des données du groupe · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Frameworks: {}"
+msgstr "Référentiels : {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Next step"
+msgstr "Étape suivante"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Custom rules"
+msgstr "Règles personnalisées"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Informational"
+msgstr "Information"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "No data"
+msgstr "Aucune donnée"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "No attestation recorded"
+msgstr "Aucune attestation enregistrée"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Owner: {0} · Reviewed: {1} · Expires: {2}"
+msgstr "Responsable : {0} · Révision : {1} · Expiration : {2}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Group {0} · {1}"
+msgstr "Groupe {0} · {1}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Custom review · {}"
+msgstr "Revue personnalisée · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Protected identifier"
+msgstr "Identifiant protégé"
+
+#. Organization settings, flagged controls and total per framework
+msgid "{0} of {1} flagged"
+msgstr "{0} sur {1} à examiner"

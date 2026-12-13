@@ -1,5 +1,6 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
+import { OrgCompliance, InlineWarning } from "compliance.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
@@ -26,6 +27,7 @@ export component OrgManagedHostsTab inherits VerticalLayout {
                 title: @tr("Registered Managed Hosts");
                 // i18n: Organization Managed Hosts tab card subtitle
                 subtitle: @tr("Assign managed Pod Hosts per user, per group, or as the organization default.");
+                for issue in OrgCompliance.for-keys(["infrastructure.immutable_digests", "infrastructure.eu_residency"]): InlineWarning { entry: issue; }
 
                 HorizontalLayout {
                     alignment: end;
@@ -72,6 +74,7 @@ export component OrgManagedHostsTab inherits VerticalLayout {
                                 clicked => { OrgGovBridge.delete-managed-host(mh.id); }
                             }
                         }
+                        for issue in OrgCompliance.for-keys(["managed_hosts." + mh.id + ".https"]): InlineWarning { entry: issue; }
                         Text {
                             text: mh.host-url + (mh.updated-label != "" ? " · " + mh.updated-label : "");
                             color: Palette.muted;

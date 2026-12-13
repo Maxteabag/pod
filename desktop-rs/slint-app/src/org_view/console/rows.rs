@@ -236,6 +236,11 @@ pub(super) fn spending(w: &AppWindow) {
                 .iter()
                 .map(|b| CapRow {
                     target: target(&b.target, &names).into(),
+                    setting_key: match &b.target {
+                        Target::User(id) => format!("budgets.user.{id}.enforcement"),
+                        Target::Group(slug) => format!("budgets.group.{slug}.enforcement"),
+                    }
+                    .into(),
                     // i18n: Usage and budgets, spent amount and monthly limit, both in US dollars
                     spend: tr!("Spent {0} of {1} USD", amount(b.spent), amount(b.monthly)).into(),
                     hard: b.mode == Enforcement::Hard,
