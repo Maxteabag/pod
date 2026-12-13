@@ -14,6 +14,7 @@
 //! (or `locked`) stands in for the login session logind would report.
 
 
+mod caret;
 mod login;
 mod notifications;
 mod scale;
@@ -217,7 +218,9 @@ fn watch_window() {
     use slint::winit_030::{WinitWindowAccessor, winit::event::WindowEvent, EventResult};
     let Some(window) = crate::window() else { return };
     use slint::ComponentHandle;
-    window.window().on_winit_window_event(|_, event| {
+    let mut caret = caret::Caret::default();
+    window.window().on_winit_window_event(move |native, event| {
+        caret.observe(native, event);
         match event {
             // The monitor changed: keep the reader's scale on top of it.
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
