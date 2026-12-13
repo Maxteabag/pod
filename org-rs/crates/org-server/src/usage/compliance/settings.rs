@@ -49,7 +49,6 @@ pub(super) fn inspect(
     }
     tools(conn, p, out)?;
     budgets(conn, p, now, out)?;
-    integrity(conn, p, out)?;
     Ok(())
 }
 
@@ -565,7 +564,14 @@ fn budgets(
     Ok(())
 }
 
-fn integrity(conn: &Connection, p: &Profile, out: &mut Vec<Finding>) -> Result<(), ApiError> {
+/// Published content has no automatic fix. Only the read path needs to
+/// hash it or compare its publication record against the verified audit log.
+pub(super) fn integrity(
+    conn: &Connection,
+    p: &Profile,
+    chain_valid: bool,
+    out: &mut Vec<Finding>,
+) -> Result<(), ApiError> {
     let mut refs = clauses(
         p,
         &[
@@ -598,6 +604,43 @@ fn integrity(conn: &Connection, p: &Profile, out: &mut Vec<Finding>) -> Result<(
             Some(matches),
             &refs,
             "Compare against a trusted version and restore reviewed skill content.",
+        ));
+    }
+    // Templates are Org settings. Never read individual artifact instances.
+    // Resolve each latest publish or delete once, even for a large catalog.
+    let mut stmt = conn.prepare(
+        "WITH latest AS (
+           SELECT resource,max(seq) AS seq FROM audit_log
+           WHERE action IN ('artifact_type.publish','artifact_type.delete')
+             AND outcome='success' GROUP BY resource
+         )
+         SELECT t.type_id,t.definition_json,a.action,
+                CASE WHEN json_valid(a.metadata_json) THEN
+                    CASE WHEN json_type(a.metadata_json,'$.sha256')='text'
+                         THEN json_extract(a.metadata_json,'$.sha256') END END
+         FROM artifact_types t LEFT JOIN latest ON latest.resource=t.type_id
+         LEFT JOIN audit_log a ON a.seq=latest.seq ORDER BY t.type_id",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let action: Option<String> = row.get(2)?;
+        let matches = match (chain_valid, action.as_deref()) {
+            (true, Some("artifact_type.publish")) => {
+                let observed = sha256_hex(row.get::<_, String>(1)?.as_bytes());
+                row.get::<_, Option<String>>(3)?
+                    .map(|recorded| observed == recorded)
+            }
+            (true, Some("artifact_type.delete")) => Some(false),
+            _ => None,
+        };
+        out.push(Finding::technical(
+            format!("artifact_types.{id}.digest_matches"),
+            json!(matches),
+            json!(true),
+            matches,
+            &refs,
+            "Verify the audit chain and compare the shared template with its last recorded publication.",
         ));
     }
     Ok(())
