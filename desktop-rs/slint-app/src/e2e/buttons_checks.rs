@@ -39,6 +39,28 @@ fn drawn(id: &str) -> bool {
     element(id).is_some()
 }
 
+/// The meter's id is on the text itself. Compare it to the actual button
+/// boxes, including the controls on the other side of the editor.
+fn check_action_row(window: &crate::AppWindow, pane: &str) {
+    let ids = [
+        format!("composer-meter:{pane}"),
+        format!("composer-model:{pane}"),
+        "composer-voice".into(),
+        "composer-attach".into(),
+        "composer-stop".into(),
+    ];
+    let scale = window.window().scale_factor();
+    let mut centers = Vec::new();
+    for id in &ids {
+        let Some(item) = element(id) else {
+            return check(false, &format!("missing composer control {id}"));
+        };
+        centers.push((item.absolute_position().y + item.size().height / 2.) * scale);
+    }
+    let spread = centers.iter().copied().fold(f32::NEG_INFINITY, f32::max) - centers.iter().copied().fold(f32::INFINITY, f32::min);
+    check(spread <= 1., &format!("composer centers within one pixel: {ids:?} at {centers:?}"));
+}
+
 /// Presses the element as a screen reader or a click would.
 fn press(id: &str) -> bool {
     element(id).map(|e| e.invoke_accessible_default_action()).is_some()
@@ -90,8 +112,15 @@ thread_local! {
     static ONE_LINE: Cell<f32> = const { Cell::new(0.0) };
 }
 
-/// A draft that wraps the composer onto several lines.
-const LONG_DRAFT: &str = "sent by the button, a draft long enough to wrap the composer onto several lines: token bucket, leaky bucket, sliding window log, sliding window counter, clock skew, race conditions, failure modes, observability and testing, with an example in every section.";
+/// Wrap enough lines to grow past even the tallest single-line action target.
+const LONG_DRAFT: &str = concat!(
+    "sent by the button, a draft long enough to wrap the composer onto several lines: ",
+    "token bucket, leaky bucket, sliding window log, sliding window counter, clock skew, ",
+    "race conditions, failure modes, observability and testing, with an example in every section. ",
+    "Compare how the approaches respond to bursts, sustained demand and retries. ",
+    "For each approach, show the memory cost, how to handle concurrent requests, ",
+    "what the caller sees when the limit is reached, and how to measure time to recovery.",
+);
 
 #[path = "tier_checks.rs"]
 mod tier_checks;
@@ -284,7 +313,7 @@ pub fn buttons_check(out: String) {
             // A turn runs with two messages waiting behind it, and the Host
             // knows the conversation's context.
             let set = control("/__control/agent", &json!({"session": "rachel", "set": {"latest_state": "thinking", "busy": true,
-                "queued_turn_count": 2, "context_tokens": 21_400, "context_window": 1_000_000}}));
+                "queued_turn_count": 2, "model": "gemini-4-neon", "context_tokens": 198_000, "context_window": 1_000_000}}));
             check(set.is_ok(), &format!("Rachel works with two messages waiting: {set:?}"));
             check(control("/__control/turn-queue", &json!({"session": "rachel", "items": [
                 {"queue_id": "q1", "text": "first", "steerable": false},
@@ -306,17 +335,19 @@ pub fn buttons_check(out: String) {
             check(drawn(&format!("queue-strip:{pane}")), "the line is the open chat's");
             check(!drawn("queue-send:q1") && !drawn("queue-send:q2"), "one line, not a row for each message");
             check(view().chip_reason == clarp_core::send_while_working::CANT_STEER, &format!("with the dim reason: {:?}", view().chip_reason));
-            check(label(&format!("composer-meter:{pane}")) == "context 21K/1M · 2%", &format!("the composer's frame shows the context meter: {:?}", label(&format!("composer-meter:{pane}"))));
-            check(!view().meter_warn, "2% of the context is no warning");
+            let meter = label(&format!("composer-meter:{pane}"));
+            check(meter == "context 198K/1M · 20%", &format!("the composer's frame shows the context meter: {meter:?}"));
+            check(!view().meter_warn, "20% of the context is no warning");
+            check_action_row(window, &pane);
             check_window_size_free(window, "with the waiting line shown");
             shot(&out4, "buttons-04-queue-strip");
             direct_stop_baseline.set(requests_posted("/stop"));
             check(press(&action), "Stop and send is pressed");
             true
         })),
-        ("stopped for them", Box::new(move |_, _, elapsed| {
-            if requests_posted("/turn-queue/q1/take-over") != 1 {
-                check(elapsed < Duration::from_secs(5), "Stop and send takes over with q1, the oldest item");
+        ("stopped for them", Box::new(move |app, _, elapsed| {
+            if requests_posted("/turn-queue/q1/take-over") != 1 || !queue_advanced_to(app, "q2") {
+                check(elapsed < Duration::from_secs(5), "Stop and send takes over with q1 and leaves q2 waiting");
                 return elapsed >= Duration::from_secs(5);
             }
             check(
@@ -332,9 +363,10 @@ pub fn buttons_check(out: String) {
             check(set.is_ok(), "the Host says Claude is near its limit");
             // Show queue off (Settings, Ctrl+K): the line goes.
             crate::queue_strip::set_shown(&app_now(), false);
+            check(view().chip_count == 0, "Hide queue clears the composer before another Host event");
             true
         })),
-        ("queue hidden", Box::new(move |_, _, elapsed| {
+        ("queue hidden", Box::new(move |_, window, elapsed| {
             let pane = app_now().active_id();
             if drawn(&format!("steer-chip:{pane}")) || !view().meter_warn {
                 check(elapsed < Duration::from_secs(5), &format!("Show queue off hides the line, and the meter warns ({})", view().meter_warn));
@@ -342,6 +374,7 @@ pub fn buttons_check(out: String) {
             }
             let meter = label(&format!("composer-meter:{pane}"));
             check(meter == "Claude 91% used  ·  context 850K/1M · 85%", &format!("the meter names the limit and the context: {meter:?}"));
+            check_action_row(window, &pane);
             shot(&out6, "buttons-06-meter-near");
             check(control("/__control/turn-queue", &json!({"session": "rachel", "items": [
                 {"queue_id": "q0", "text": "waiting before q2"},
@@ -367,6 +400,11 @@ pub fn buttons_check(out: String) {
                 return false;
             }
             crate::queue_strip::set_shown(app, true);
+            let shown = view();
+            check(
+                shown.chip_count == 2 && shown.chip_target == "q2",
+                "Show queue immediately restores the loaded messages and their action",
+            );
             true
         })),
         ("steer offered", Box::new(move |_, window, elapsed| {
@@ -388,8 +426,8 @@ pub fn buttons_check(out: String) {
             headless::press_with(&[slint::platform::Key::Control, slint::platform::Key::Shift], slint::platform::Key::Return);
             true
         })),
-        ("steered", Box::new(move |_, _, elapsed| {
-            if requests_posted("/turn-queue/q2/steer") != 1 || requests_posted("/turn-queue/q0/take-over") != 1 {
+        ("steered", Box::new(move |app, _, elapsed| {
+            if requests_posted("/turn-queue/q2/steer") != 1 || requests_posted("/turn-queue/q0/take-over") != 1 || !queue_advanced_to(app, "q2") {
                 check(elapsed < Duration::from_secs(5), "the refused steer of q2 takes over with the oldest, q0");
                 return elapsed >= Duration::from_secs(5);
             }
@@ -430,6 +468,7 @@ pub fn buttons_check(out: String) {
             }
             shot(&out8, "buttons-08-queue-line");
             crate::commands::run(&app_now(), window, "toggle-queue");
+            check(view().chip_count == 0, "Hide queue from the command palette takes effect immediately");
             true
         })),
         ("hidden", Box::new(|app, window, elapsed| {
@@ -440,6 +479,7 @@ pub fn buttons_check(out: String) {
             }
             check(app.engine.borrow().queue_count("rachel") == 3, "the messages still wait");
             crate::commands::run(&app_now(), window, "toggle-queue");
+            check(view().chip_count == 3, "Show queue from the command palette takes effect immediately");
             true
         })),
         ("shown again", Box::new(|app, _, elapsed| {
@@ -470,8 +510,8 @@ pub fn buttons_check(out: String) {
             true
         })),
         ("held item released", Box::new(|app, _, elapsed| {
-            if requests_posted("/turn-queue/q3/send") != 1 {
-                check(elapsed < Duration::from_secs(5), "the feature Host sends the first held message");
+            if requests_posted("/turn-queue/q3/send") != 1 || !queue_advanced_to(app, "q4") {
+                check(elapsed < Duration::from_secs(5), "the feature Host sends q3 and leaves q4 waiting");
                 return elapsed >= Duration::from_secs(5);
             }
             check(true, "the feature Host received Send now for q3");
@@ -492,9 +532,9 @@ pub fn buttons_check(out: String) {
             check(press(&action), "the older Host's Send now is pressed");
             true
         })),
-        ("older Host sends the held item", Box::new(|_, _, elapsed| {
-            if requests_posted("/turn-queue/q4/send") != 1 {
-                check(elapsed < Duration::from_secs(5), "the older Host sends the first held message");
+        ("older Host sends the held item", Box::new(|app, _, elapsed| {
+            if requests_posted("/turn-queue/q4/send") != 1 || !queue_advanced_to(app, "q5") {
+                check(elapsed < Duration::from_secs(5), "the older Host sends q4 and leaves q5 waiting");
                 return elapsed >= Duration::from_secs(5);
             }
             check(true, "the queue_steer-only Host received Send now for q4");
@@ -526,6 +566,15 @@ pub fn buttons_check(out: String) {
         })),
     ];
     run_stages(stages);
+}
+
+// The fake Host logs a POST before replying. Reconnecting or replacing the
+// fixture then can drop the read that confirms the queue has advanced.
+fn queue_advanced_to(app: &crate::App, next: &str) -> bool {
+    let engine = app.engine.borrow();
+    !engine.turn_queue_acting("rachel")
+        && !engine.turn_queue_loading()
+        && engine.turn_queue("rachel").first().is_some_and(|item| item["queue_id"] == next)
 }
 
 /// An element's accessible label ("" when not drawn).

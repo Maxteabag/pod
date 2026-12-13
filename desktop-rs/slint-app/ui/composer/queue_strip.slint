@@ -134,7 +134,7 @@ export component QueueStrip inherits Rectangle {
                         accessible-role: none;
                     }
                     if root.chip-kind != "": ChipAction {
-                        y: Grid.pixel;
+                        y: (parent.height - self.height) / 2;
                         icon: root.acting ? @image-url("../icons/refresh.svg")
                             : root.chip-kind == "steer" ? @image-url("../icons/steer.svg")
                             : root.chip-kind == "send" ? @image-url("../icons/send.svg")

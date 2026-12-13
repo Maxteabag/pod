@@ -31,6 +31,7 @@ mod artifact_key_checks;
 mod banner_checks;
 // ---- the chat's Send, Stop and jump-to-latest buttons
 mod buttons_checks;
+mod chrome_layout_checks;
 // ---- link hints
 mod link_hint_checks;
 mod theme_checks;
@@ -686,6 +687,7 @@ pub fn start_check(name: &str, out: String) {
         "artifact-keys" => artifact_key_checks::artifact_keys_check(out),
         "banner" => banner_checks::banner_check(out),
         "composer-buttons" => buttons_checks::buttons_check(out),
+        "chrome" => chrome_layout_checks::start(out),
         "refocus" => refocus_checks::refocus_check(out),
         "vim" => vim_checks::vim_check(out),
         "layout-warning" => banner_checks::layout_warning_check(out),

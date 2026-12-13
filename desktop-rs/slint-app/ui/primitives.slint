@@ -91,7 +91,7 @@ export component Badge inherits Rectangle {
 export component Composer inherits Panel {
     in property <bool> editing;
     canvas: Look.keyboard-focus;
-    border-radius: Look.keyboard-focus ? Look.r-composer : Design.radius;
+    border-radius: Look.keyboard-focus ? Look.r-composer : Design.inner + Design.frame-pad;
     border-width: Look.keyboard-focus ? 0px : Design.stroke;
     border-color: root.editing ? Palette.accent : Palette.border;
     drop-shadow-color: Design.elevation == 0px || Look.keyboard-focus ? transparent

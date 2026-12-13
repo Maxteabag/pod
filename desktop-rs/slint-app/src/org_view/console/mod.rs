@@ -124,6 +124,11 @@ pub(super) fn reset(w: &AppWindow) {
 }
 
 pub(super) fn profile(w: &AppWindow, cfg: &OrgConfig, active: bool) {
+    let b = w.global::<OrgBridge>();
+    if active && cfg.has_session() && b.get_access_denied() {
+        b.set_access_denied(false);
+        b.set_error_message("".into());
+    }
     let c = w.global::<OrgConsole>();
     c.set_role_label(rows::role(&cfg.role).into());
     if !active || !cfg.has_session() || !cfg.is_org_admin() || cfg.user_id.is_empty() {
@@ -142,6 +147,9 @@ pub(super) fn profile(w: &AppWindow, cfg: &OrgConfig, active: bool) {
 pub(super) fn denied(w: &AppWindow) {
     reset(w);
     let b = w.global::<OrgBridge>();
+    // Keep the saved session available for renewal and sign-out. Reachability
+    // alone cannot restore the positive badge after an access failure.
+    b.set_access_denied(true);
     b.set_active_tab("connect".into());
     b.set_user_role("".into());
     b.set_directory_users(Default::default());
@@ -151,6 +159,32 @@ pub(super) fn denied(w: &AppWindow) {
         // i18n: Organization, permission error. Check Health on Overview rechecks the current session.
         tr!("Access changed. Check your connection or sign in again."),
     );
+}
+
+#[cfg(all(test, feature = "e2e"))]
+#[test]
+fn healthy_org_with_rejected_access_is_not_connected() {
+    std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(|| {
+            i_slint_backend_testing::init_no_event_loop();
+            let w = AppWindow::new().unwrap();
+            let b = w.global::<OrgBridge>();
+            b.set_signed_in(true);
+            b.set_server_healthy(true);
+            assert!(b.get_connected());
+            denied(&w);
+            assert!(b.get_server_healthy() && b.get_signed_in());
+            assert!(!b.get_error_message().is_empty() && !b.get_connected());
+            b.set_error_message("".into());
+            assert!(!b.get_connected(), "dismissing the banner cannot verify access");
+            let cfg = OrgConfig { access_token: "test".into(), ..Default::default() };
+            profile(&w, &cfg, true);
+            assert!(b.get_connected());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 enum Operation {

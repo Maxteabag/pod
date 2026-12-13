@@ -108,6 +108,26 @@ components, passes through the Slint parser. Nonzero raw length literals,
 literal colors, direct color constructors and unapproved animation timings
 fail the build. Media mattes and optical stroke widths live in the generator.
 
+## Chrome layout
+
+The syntax audit checks fixed dimensions and the bindings shared between
+components. Use `Design.frame-pad` around bordered composer actions. The
+outer radius includes that padding so the inner controls stay concentric.
+Center shorter items in horizontal rows with `cross-axis-alignment: center`
+or an explicit centered position. Keep `AvatarArt.ring-outset` inside a
+clipped row after density adjustments. Busy names and unseen Stories take
+the primary accent. Replies and the Standard composer use
+`Look.column-width` at the current zoom.
+
+Use `TooltipArea` for hover text. Each window that hosts these controls
+draws one `TooltipOverlay` as its last child, above the pane clips.
+Repeated choices in popup menus need a bounded scroll viewport.
+The compiler checks statically known offsets, padding and row heights.
+For dimensions that depend on the rendered window, run
+`slint-app/tests/check.sh chrome` and `slint-app/tests/check.sh avatars`
+on the build machine with the E2E binary. The checks inspect the actual
+control boxes and rendered ring pixels across the sidebar layouts.
+
 ## Counts and alerts
 
 A total, including the four-square Artifacts count, defaults to
@@ -136,7 +156,9 @@ the Artifacts count directly above the bell for comparison.
 - Adjacent sunken, window, raised and control layers need a directed lightness
   step of at least 0.018. The direction reverses for light themes. Chromatic
   status hues need 30° of separation. Five signal pairs need ΔE00 ≥ 12 under
-  normal vision and three simulated color-vision deficiencies.
+  normal vision and three simulated color-vision deficiencies. For saturated
+  amber primaries (OKLCH chroma ≥ 0.12, hue 48°–90°), use coral danger
+  (5°–43°) and green success (120°–166°), each with chroma ≥ 0.04.
 - The sidebar proof checks header line and target space at the worst width
   and scale endpoints. The renderer checks actual instances at 100% and 125%
   chrome size and chat zoom. Preset guarantees apply before deliberate personal

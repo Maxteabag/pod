@@ -1,3 +1,4 @@
+import { TooltipOverlay, TooltipState } from "tooltip.slint";
 import { Grid } from "@beauty/tokens.slint";
 import { SavedConversations } from "workspace/chat_history.slint";
 import { OrgCompliance, FrameworkRow, ControlRow } from "org/compliance.slint";
@@ -191,9 +192,12 @@ export component AppWindow inherits Window {
     out property <bool> sidebar-pointer-in-list: sidebar.pointer-in-list;
     out property <bool> sidebar-list-held: sidebar.pointer-in-list || sidebar.list-has-focus;
     changed sidebar-list-held => { root.list-held(self.sidebar-list-held); }
-    changed overlay => { ArtifactPanelBridge.sync-webview(); }
+    init => { Look.window-height = self.height; }
+    changed height => { Look.window-height = self.height; TooltipState.visible = false; }
+    changed width => { TooltipState.visible = false; }
+    changed overlay => { TooltipState.visible = false; ArtifactPanelBridge.sync-webview(); }
     changed switcher-open => { ArtifactPanelBridge.sync-webview(); }
-    changed surface => { ArtifactPanelBridge.sync-webview(); }
+    changed surface => { TooltipState.visible = false; ArtifactPanelBridge.sync-webview(); }
 
     public function focus-search() { sidebar.focus-search(); }
     public function choose-scope(scope: string) { sidebar.choose-scope(scope); }
@@ -364,6 +368,7 @@ export component AppWindow inherits Window {
         height: root.height;
         focus-on-click: false;
         capture-key-pressed(event) => {
+            TooltipState.visible = false;
             if (root.history-visible) {
                 if (event.text == Key.Escape) {
                     root.close-history();
@@ -710,5 +715,10 @@ export component AppWindow inherits Window {
             height: parent.height;
             fills-window: true;
         }
+    }
+    // Paint over every pane and sidebar without taking input or affecting layout.
+    if TooltipState.visible: TooltipOverlay {
+        window-width: root.width;
+        window-height: root.height;
     }
 }

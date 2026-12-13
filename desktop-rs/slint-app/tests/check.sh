@@ -60,6 +60,8 @@ host_args=()
 [ "$name" = explorer ] && host_args=(--roster 180)
 [ "$name" = fleet-brief ] && host_args=(--roster 1500 --branch-example)
 [[ "$name" = conversation-branches || "$name" = branch-loading || "$name" = branch-reply || "$name" = branch-siblings ]] && host_args=(--branch-example)
+# Exercise fractional device-pixel rounding and the picker's viewport cap.
+[ "$name" = chrome ] && export CLARP_HEADLESS_SIZE="${CLARP_HEADLESS_SIZE:-1280x600@1.25}"
 [ "$name" = frame-budget ] && { host_args=(--roster 180); export CLARP_HEADLESS_SIZE=1600x1000@1.5; }
 cp slint-app/docs/screens/markdown-paper.png "$scratch/photo.png"
 # The "microphone": a second of tone, never the user's device.

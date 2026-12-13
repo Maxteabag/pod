@@ -30,7 +30,9 @@ pub fn shown(engine: &Engine) -> bool {
 /// Shows or hides the strip in every chat.
 pub fn set_shown(app: &App, on: bool) {
     app.engine.borrow_mut().settings_mut().set(SETTING, on);
-    app.refresh(&[clarp_engine::Change::Panes]);
+    // Layout-only changes reuse each existing composer's cached queue.
+    // Recompute the strip for all chats even when the Host stays quiet.
+    app.refresh(&[clarp_engine::Change::Preferences]);
 }
 
 thread_local! {
