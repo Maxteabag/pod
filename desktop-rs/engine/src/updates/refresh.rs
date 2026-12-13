@@ -65,7 +65,7 @@ impl Engine {
         self.fetch_local_artifact(artifact_id);
     }
 
-    fn has_native_row(&self, id: &str) -> bool {
+    pub(super) fn has_native_row(&self, id: &str) -> bool {
         self.updates.artifacts.iter().any(|a| a["artifact_id"] == id && a["type"] == "native_ui")
     }
 
