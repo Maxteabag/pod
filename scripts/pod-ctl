@@ -517,6 +517,7 @@ def apply(org, args, receipts):
             set(doc) <= set(RESOURCES) | {"schema", "org_id", "revision", "etag"}, "invalid_manifest")
     require("revision" not in doc or type(doc["revision"]) is int, "invalid_revision")
     start = org.generation()
+    require(args.etag is None or args.etag == start["etag"], "stale_etag")
     for field in start:
         require(field not in doc or doc[field] == start[field], "stale_" + field)
     plan = []
@@ -658,6 +659,7 @@ def main():
             sub.add_argument("--minutes-saved", type=int, required=True)
         if name == "apply":
             sub.add_argument("--invite-dir", type=Path)
+            sub.add_argument("--etag", help="require the quoted configuration revision returned by --dry-run")
         if name in ("apply", "settings-import"):
             sub.add_argument("-f", "--file", required=True, type=Path)
             sub.add_argument("--dry-run", action="store_true")
