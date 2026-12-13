@@ -5,6 +5,8 @@ mod dense;
 pub mod generate;
 pub mod geometry;
 pub mod grammar;
+#[cfg(feature = "slint-audit")]
+mod label_ink;
 pub mod paint;
 #[cfg(feature = "slint-audit")]
 pub mod purity;

@@ -2,6 +2,9 @@
 //! The desktop and the component lab have separate Slint entry points. Each
 //! compiles this adapter against its own generated Palette and Design types.
 
+#[path = "label_ink.rs"]
+mod label_ink;
+
 pub(crate) fn apply(
     palette: &crate::Palette<'_>,
     design: &crate::Design<'_>,
@@ -9,6 +12,9 @@ pub(crate) fn apply(
     overrides: impl FnOnce(),
 ) {
     let g = clarp_core::reading_theme::grammar(id);
+    design.on_label_offset(|text, family, weight, em, baseline| {
+        label_ink::offset(text.as_str(), family.as_str(), weight, em, baseline)
+    });
     design.set_material(g.material.token().into());
     design.set_rhythm(g.rhythm.token().into());
     design.set_stream(g.stream.token().into());

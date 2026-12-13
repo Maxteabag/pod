@@ -1,3 +1,4 @@
+import { ControlLabel } from "theme.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -180,7 +181,8 @@ export component StatusPill inherits Rectangle {
             border-radius: root.is-interrupted ? Design.fine : Design.fine;
             background: root.tone;
         }
-        if !root.quiet: Text {
+        if !root.quiet: ControlLabel {
+            slot-height: root.height;
             text: Look.keyboard-focus ? root.label.to-uppercase() : root.label;
             color: root.working ? Palette.chrome-text : root.tone;
             font-family: Palette.chrome-family;

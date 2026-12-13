@@ -1,3 +1,4 @@
+import { ControlLabel } from "../theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
@@ -52,7 +53,8 @@ export component Chip inherits Rectangle {
             font-size: ChromeText.micro;
             vertical-alignment: center;
         }
-        Text {
+        ControlLabel {
+            slot-height: root.height;
             text: root.words;
             color: root.solid && root.active ? Palette.accent-text
                 : root.active ? Palette.text
@@ -102,7 +104,8 @@ export component Badge inherits Rectangle {
             border-radius: Design.fine;
             background: root.fg;
         }
-        Text {
+        ControlLabel {
+            slot-height: root.height;
             text: root.label;
             color: root.fg;
             font-size: ChromeText.note;

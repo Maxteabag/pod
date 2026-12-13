@@ -327,6 +327,19 @@ export global ChromeText {
     out property <length> caption: 10.5 * Look.unit;
 }
 
+// Center a short, single-line control label by the ink in its chosen face.
+// A tightly constrained row never lets that adjustment cross its edges.
+export component ControlLabel inherits Text {
+    in property <length> slot-height;
+    font-family: Palette.chrome-family;
+    vertical-alignment: center;
+    height: Math.min(self.slot-height, self.font-metrics.ascent - self.font-metrics.descent);
+    property <length> room: Math.max(0px, (self.slot-height - self.height) / 2);
+    property <length> correction: Design.label-offset(self.text, self.font-family,
+        self.font-weight, self.font-size, (self.font-metrics.ascent + self.font-metrics.descent) / 2);
+    y: self.room + Math.clamp(self.correction, -self.room, self.room);
+}
+
 // Where the keyboard is: the keyboard map's state (commands::context), set
 // from Rust with the shortcut bar. Every region that owns a state draws the
 // one FocusRing when it is the one; lists mark their cursor with Cursor.

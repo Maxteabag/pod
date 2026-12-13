@@ -39,6 +39,7 @@ export global Design {
     out property <bool> slot: self.sidebar-style == "slot";
     out property <bool> ruled: self.sidebar-style == "ruled";
     in property <string> backdrop-key;
+    pure callback label-offset(string, string, int, length, length) -> length;
     pure callback backdrop(int, int, float, bool, string) -> image;
     in property <int> weight: 600;
     in property <length> tracking: 0px;
