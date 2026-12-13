@@ -420,7 +420,7 @@ def paired_engine(binary, host, relay, target, keys, mobile=None):
                  desktop_clears=2, guarded_mobile_reads=1, marked_failure=1, replacement_unread=1)
 
 
-def exercise_coordination(host, stream, relay, phone, root, sender):
+def exercise_coordination(host, stream, relay, phone, root, sender, observe_note=None):
     """A held, scripted tool lets a real running turn say tell-user exactly once."""
     session = host.request("/agents", {"name": "Willow", "backend": "claude"})["session"]
     receipt = root / "work" / "turn-ready"
@@ -448,6 +448,8 @@ def exercise_coordination(host, stream, relay, phone, root, sender):
         check(payload["aps"]["interruption-level"], "active", "note priority")
         require("sound" not in payload["aps"], "ordinary note requested a sound")
         assert_cursor(payload, 1, 0)
+        if observe_note is not None:
+            observe_note(event, payload)
     finally:
         release.touch()
     stream.wait(lambda e: e.get("session") == session and e.get("type") == "agent-state"

@@ -156,7 +156,7 @@ def wait(what, predicate, timeout=50):
     raise AssertionError("timeout waiting for " + what)
 
 
-def paired(stage, ui, host, relay, fcm, bridge):
+def paired(stage, ui, host, relay, fcm, bridge, root=None):
     desktop = Client(host.port, host.pair("Desktop"))
     transport = Client(host.port, host.pair("Disposable Android transport"))
     token = "emulator-android-transport-001"
@@ -179,6 +179,8 @@ def paired(stage, ui, host, relay, fcm, bridge):
 
         if stage == "cold":
             return cold_mark(ui, bridge, name, row, reply)
+        if stage == "priority":
+            return priority(ui, host, relay, fcm, token, desktop, live, name, root)
         if stage == "badge":
             def read(agent):
                 ui.inject(fcm.wait(token, desktop.mark(agent))[2])
@@ -284,6 +286,106 @@ def paired(stage, ui, host, relay, fcm, bridge):
         require(len(seen) == 1 and len(seen[0]["messages"]) == 2, "duplicate or missed system notification")
 
 
+def priority(ui, host, relay, fcm, token, desk, live, session, root):
+    """Compare the Apple and Android wires with the app's delivered notices."""
+    from unread_push_clients import exercise_coordination
+    from unread_push_loopback import grant, assert_cursor
+
+    phone = Client(host.port, host.pair("Disposable Apple listener"))
+    key = grant(relay, "c" * 64, 1)
+    phone.register("c" * 64, key)
+
+    def child_messages(chat, count):
+        rows = ui.delivered(chat)
+        return rows if len(rows) == count else None
+
+    def clear(chat, decision=None):
+        return fcm.calls.wait(
+            lambda r: r[1] == token and r[3] == 200 and r[2].get("kind") == "read"
+            and r[2].get("session") == chat and (r[2].get("decision_id") or None) == decision,
+            "Android clearance",
+        )[2]
+
+    def checked(event, apple, level):
+        data = fcm.wait(token, event)[2]
+        for field in ("agent_id", "session", "server_instance_id", "notification_id", "event"):
+            check(data[field], str(apple[field]), "provider agreement on " + field)
+        check(apple["aps"]["interruption-level"], level, "Apple priority")
+        check(data["interruption_level"], level, "Android priority")
+        return data
+
+    alert = desk.notice(live, session, "garden")
+    apple = relay.accepted_for(key, "notification_id", alert["notification_id"])
+    regular = checked(alert, apple, "active")
+    check(regular["event"], "reply", "normal event")
+    ui.inject(regular)
+    ui.labels("ordinary-unread", ["Chats, 1 unread", "reply garden"])
+    original, = wait("ordinary notification", lambda: child_messages(session, 1))
+    check(original["messages"], ["reply garden"], "normal text")
+    require("Mark read" in original["actions"], "normal read action")
+
+    labels = ["Orchid", "Iris", "Rose"]
+    decision = host.request("/decisions", {
+        "session": session, "title": "Garden", "question": "Choose a flower",
+        "response_type": "single_choice", "reference_id": "garden-card",
+        "options": [{"id": str(n), "label": label} for n, label in enumerate(labels, 1)],
+        "urgency": "time_sensitive", "blocks_progress": True,
+        "priority_reason": "The lab needs a choice to continue"
+    }, expected=(201,))["artifact"]["decision"]
+    card_id = decision["decision_id"]
+    urgent = relay.accepted_for(key, "decision_id", card_id)
+    packet = checked(urgent, urgent, "time-sensitive")
+    require("chat_cursor" not in urgent and "chat_cursor" not in packet, "card advanced the chat")
+    check(packet["decision_id"], card_id, "Android question route")
+    check([opt["label"] for opt in urgent["options"]], labels, "Apple choices")
+    ui.inject(packet)
+    ui.inject(packet)
+    both = wait("separate question and reply", lambda: child_messages(session, 2))
+    require(any(r["messages"] == original["messages"] for r in both), "question displaced the reply")
+    card, = [r for r in both if r["messages"] != original["messages"]]
+    check(card["actions"][:3], labels, "phone choice buttons")
+    check(card["wear"][:3], labels, "Wear choice metadata")
+    assert_cursor(desk.row(session), 1, 0)
+    emit("android-priority", ordinary="active", question="time-sensitive", buttons=3,
+         wear_buttons=3, children=2, duplicates=0)
+
+    start = len(relay.accepted.events)
+    host.request("/decisions/" + card_id + "/withdraw", {"session": session, "expected_revision": decision["revision"]})
+    apple_clear = relay.accepted_for(key, "decision_id", card_id, start)
+    target = clear(session, card_id)
+    for frame in (apple_clear, target):
+        require(frame["kind"] == "read" and not ({"chat_cursor", "read_through_seq"} & frame.keys()),
+                "withdrawing a card consumed an unrelated reply")
+    ui.inject(target)
+    ui.inject(packet)
+    kept, = wait("just the reply after card withdrawal", lambda: child_messages(session, 1))
+    check(kept["messages"], original["messages"], "withdrawal retained the reply")
+    assert_cursor(desk.row(session), 1, 0)
+    ui.labels("withdrawn", ["Chats, 1 unread"])
+    ui.inject(fcm.wait(token, desk.mark(session))[2])
+    wait("ordinary alert dismissed", lambda: not ui.delivered(session))
+    emit("android-targeted", preserved=1, card_replays=0, children_after_read=0)
+
+    def observe_note(event, payload):
+        note = checked(event, payload, "active")
+        check(note["event"], "update", "explicit agent note")
+        ui.inject(note)
+        ui.inject(note)
+        shown, = wait("one explicit note", lambda: child_messages(event["session"], 1))
+        require(len(shown["messages"]) == 1 and "Fixture available" in shown["messages"][0],
+                "explicit note did not display exactly once")
+
+    exercise_coordination(host, live, relay, key, root, session, observe_note)
+    ui.inject(clear("willow"))
+    ui.labels("coordination-done", ["Willow", "Maple"], ["unread"])
+    wait("note cleared on phone", lambda: not ui.delivered("willow"))
+    alerts = [d for _, t, d, status in fcm.calls.events if t == token and status == 200
+              and d.get("kind") not in ("sync", "read")]
+    check(len(alerts), 3, "only the normal reply, decision and explicit note")
+    check(len({d["notification_id"] for d in alerts}), 3, "distinct alerts")
+    emit("android-priority-complete", distinct=3, duplicates=0, implicit_coordination=0, unread=0)
+
+
 def launcher_numbers(ui, primary, secondary, reply, read):
     """Inspect each delivered child number, independently of the Chats tab."""
     failed = []
@@ -370,7 +472,7 @@ def exercise(stage, adb, shell, out):
                 launch(Path("/binlab/clarp-host"), Path(tmp), secrets.token_hex(24), relay) as host,
             ):
                 with Bridge(host) as bridge:
-                    paired(stage, ui, host, relay, fcm, bridge)
+                    paired(stage, ui, host, relay, fcm, bridge, Path(tmp))
                 emit("android-ui-complete", screens=ui.screen_count, fcm_frames=len(fcm.calls.events))
         finally:
             relay.shutdown()
