@@ -99,6 +99,24 @@ pub(super) enum Ask {
         session: String,
         answer: Answer<bool>,
     },
+    DeferDelivery {
+        reminders: Vec<crate::pusher::Reminder>,
+        order: crate::pusher::Order,
+        answer: Answer<()>,
+    },
+    TakeReminder {
+        key: String,
+        answer: Answer<Option<crate::pusher::Reminder>>,
+    },
+    ChatNotice {
+        event: serde_json::Value,
+        push: Option<Box<crate::pusher::TurnDone>>,
+    },
+    ChatRead {
+        session: String,
+        expected: Option<chat_cursor::Expected>,
+        answer: Answer<chat_cursor::Receipt>,
+    },
     Select {
         session: String,
         /// Tell the clients. A message to an agent opens it without a word.
@@ -170,6 +188,7 @@ pub(super) enum Ask {
     /// What became of a push to a token. Nobody waits for it.
     Pushed {
         token: String,
+        generation: u64,
         outcome: Pushed,
     },
     /// The owner sets settings. The inner error is a store that failed, or a key that is
@@ -297,6 +316,10 @@ impl Ask {
             Self::StoredAgent { .. } => "StoredAgent",
             Self::PastLedger { .. } => "PastLedger",
             Self::Remove { .. } => "Remove",
+            Self::DeferDelivery { .. } => "DeferDelivery",
+            Self::TakeReminder { .. } => "TakeReminder",
+            Self::ChatNotice { .. } => "ChatNotice",
+            Self::ChatRead { .. } => "ChatRead",
             Self::Select { .. } => "Select",
             Self::Issue { .. } => "Issue",
             Self::Exchange { .. } => "Exchange",

@@ -9,6 +9,7 @@ mod amend_helpers;
 mod ask;
 use ask::Ask;
 mod boot;
+pub(crate) mod chat_cursor;
 pub(crate) mod computer_jobs;
 pub(crate) mod delegations;
 mod directory;
@@ -18,6 +19,7 @@ mod lifecycle;
 mod personas;
 pub(crate) mod portrait_jobs;
 mod records;
+mod reminders;
 mod settings_devices;
 mod voice_migration;
 
@@ -76,6 +78,9 @@ const LAUNCH_USAGE: &str = "launch-path-usage";
 
 /// What this desk keeps, declared once (`kept.rs`: the registry walks it at every start).
 pub(crate) const KEPT: &[crate::kept::Kind] = &[
+    chat_cursor::KEPT,
+    reminders::KEPT,
+    reminders::CLEAR_KEPT,
     crate::kept::Kind::table(
         handoffs::TABLE,
         crate::kept::Policy::Book,
@@ -258,6 +263,9 @@ struct Fleet {
     computer_jobs: computer_jobs::ComputerJobs,
     /// The register of push devices.
     push: PushBook,
+    cursors: Arc<HashMap<String, chat_cursor::Stored>>,
+    chat_boot: u64,
+    reminders: reminders::Reminders,
     /// Older Rust Hosts kept peers in the fleet table, before peers.json.
     legacy_peers: Arc<BTreeMap<String, Peer>>,
     /// The owner's settings, by key.
@@ -409,6 +417,16 @@ impl Fleet {
                 Ask::Remove { session, answer } => {
                     let _ = answer.send(self.remove(&session));
                 }
+                Ask::DeferDelivery { reminders, order, answer } => {
+                    let _ = answer.send(self.defer_deliveries(reminders, order));
+                }
+                Ask::TakeReminder { key, answer } => {
+                    let _ = answer.send(self.take_reminder(&key));
+                }
+                Ask::ChatRead { session, expected, answer } => {
+                    let _ = answer.send(self.chat_read(&session, expected.as_ref()));
+                }
+                Ask::ChatNotice { event, push } => self.chat_notice(event, push),
                 Ask::Select {
                     session,
                     announce,
@@ -523,7 +541,11 @@ impl Fleet {
                 } => {
                     let _ = answer.send(self.push_disable(&token, &owner, only_owner.as_deref()));
                 }
-                Ask::Pushed { token, outcome } => self.pushed(&token, outcome),
+                Ask::Pushed { token, generation, outcome } => {
+                    if self.push.current(&token, generation) {
+                        self.pushed(&token, outcome);
+                    }
+                }
                 Ask::PersonaWrite {
                     original,
                     said,

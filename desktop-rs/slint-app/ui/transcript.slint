@@ -748,13 +748,36 @@ export component Transcript inherits FocusScope {
         ArtifactBridge.reader-moved();
         root.holding = false;
         root.disarm();
+        root.kept-id = "";
         root.goal-row = index;
         root.goal-ticks = 20;
         root.place-goal();
     }
     property <int> goal-row;
     property <int> goal-ticks;
+    property <string> kept-id;
+    // A zoom or language change can push the top row out of view.
+    // Leave its position alone while it still crosses the top. A reader
+    // action cancels these corrections just as it cancels a row jump.
+    public function keep-row(index: int) {
+        if (root.follow || root.dragging || root.seeking-row || root.holding
+            || (root.goal-ticks > 0 && root.kept-id == "")
+            || index < 0 || index >= root.rows.length || root.rows[index].id == "") {
+            return;
+        }
+        root.settling = false;
+        root.kept-id = root.rows[index].id;
+        root.goal-row = index;
+        root.goal-ticks = 20;
+    }
     function place-goal() {
+        if (root.kept-id != "") {
+            if (root.follow || root.goal-row >= root.rows.length || root.rows[root.goal-row].id != root.kept-id) {
+                root.goal-ticks = 0;
+                return;
+            }
+            if (root.top-index == root.goal-row) { return; }
+        }
         let lowest = list.visible-height - list.content-height;
         if (root.measured && root.goal-row < root.before.length) {
             let delta = root.before[root.goal-row] * Grid.pixel - root.above;
@@ -768,7 +791,7 @@ export component Transcript inherits FocusScope {
         } else {
             root.move-to(Math.max(lowest, Math.min(0px, -root.goal-row * list.content-height / Math.max(1, root.rows.length))), "vim:row");
         }
-        root.follow = root.at-end;
+        if (root.kept-id == "") { root.follow = root.at-end; }
     }
     Timer {
         interval: 16ms;
@@ -776,7 +799,7 @@ export component Transcript inherits FocusScope {
         triggered => {
             root.goal-ticks -= 1;
             root.place-goal();
-            if (root.goal-ticks == 0) { root.check-top(); }
+            if (root.goal-ticks == 0 && root.kept-id == "") { root.check-top(); }
         }
     }
     public function scroll-by(delta: length, cause: string) {

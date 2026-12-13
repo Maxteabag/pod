@@ -215,9 +215,13 @@ impl Desk {
             let priority = if *high && !end { "10" } else { "5" };
             let (mut delivered, mut retry) = (false, false);
             for token in targets {
-                if !tokens(app, &owner).contains(&token) {
+                let directory = app.fleet.directory();
+                let Some(target) = directory.push.row(&token).filter(|row| {
+                    row.disabled_at.is_none() && row.provider == "fcm"
+                        && row.principal == owner && directory.can_receive(&owner)
+                }) else {
                     continue;
-                }
+                };
                 let (sender, payload, to) = (app.android.clone(), payload.clone(), token.clone());
                 let result = tokio::task::spawn_blocking(move || {
                     sender.push(
@@ -232,7 +236,7 @@ impl Desk {
                 .await;
                 match result {
                     Ok(Outcome::Sent) => delivered = true,
-                    Ok(Outcome::Dead(_)) => app.fleet.pushed(token, Pushed::Dead),
+                    Ok(Outcome::Dead(_)) => app.fleet.pushed(target, Pushed::Dead),
                     Ok(Outcome::Refused { reason, .. }) if reason == "PayloadTooLarge" => {}
                     _ => retry = true,
                 }

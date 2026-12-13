@@ -51,6 +51,8 @@ impl Engine {
                 Message::ServerInfoRetryDue(attempt) => self.server_info_retry_due(attempt),
                 Message::LogRetryDue { session, token } => self.log_retry_due(&session, token),
                 Message::LiveRetryDue { session, generation } => self.live_retry_due(&session, generation),
+                Message::ChatReadRetryDue(scope) => self.chat_read_retry_due(&scope),
+                Message::NotificationFeaturesDue(generation) => self.retry_notification_features(generation),
                 Message::HostProbeDue { url, generation } => self.host_probe_due(&url, generation),
                 Message::HostProbed { url, generation, probe } => self.host_probed(&url, generation, probe),
                 Message::HostBackOnlineDue { url, generation } => self.host_back_online_due(&url, generation),

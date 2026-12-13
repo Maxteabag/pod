@@ -85,24 +85,14 @@ pub(in crate::e2e) fn scroll_check(out: String) {
         // 3. The owner's bug: an agent works while the reader is just above
         // the end (the latest rows partly on screen).
         reader_holds(s(), "an agent works just above the reader's place", agent_turn("scroll", 1)),
-        // 4. The wheel scrolls up into the history and stops following.
+        // 4. The list estimates the height of offscreen rows from those
+        // now drawn. Its total offset can get more negative while the
+        // reader is moving up. Measure the actual rows for each notch.
+        wheel_steps(s(), "wheel up into history", 240.0, 6, None),
         ("wheel up", Box::new({
             let state = s();
             move |_, _, _| {
                 let mut st = state.borrow_mut();
-                if st.step == 0 {
-                    st.offset = report().offset;
-                }
-                st.step += 1;
-                if st.step <= 6 {
-                    wheel(240.0);
-                    return false;
-                }
-                if st.step < 12 {
-                    return false;
-                }
-                let moved = report().offset - st.offset;
-                check(moved > 400.0, &format!("the wheel scrolls up ({:.1} → {:.1}, {moved:.1}px)", st.offset, report().offset));
                 check(!report().follows && !report().at_end, &format!("a reader who wheeled up stops following (follows {}, at end {})", report().follows, report().at_end));
                 st.anchor = geometry().anchor();
                 st.step = 0;
@@ -235,9 +225,21 @@ pub(in crate::e2e) fn scroll_check(out: String) {
         // 7. The wheel reaches the true end and following resumes.
         ("wheel to the end", Box::new({
             let state = s();
-            move |_, _, _| {
+            move |_, _, elapsed| {
                 let mut st = state.borrow_mut();
-                if !until_still(&mut st, 150, || wheel(-300.0)) {
+                // The trip home spans multiple screenfuls of new text.
+                // Send ten wheel lines per event, keeping the same total
+                // travel budget. The stages above measure individual notches.
+                if !until_still(&mut st, 75, || wheel(-600.0)) {
+                    if st.step.is_multiple_of(20) {
+                        let (_, rows) = last_row_visible();
+                        eprintln!("wheel return after {:?}, {} notches, offset {:.1}, {rows}", elapsed, st.step, st.offset);
+                    }
+                    return false;
+                }
+                // The final notch can land at the edge before the list
+                // reports a settled scroll. Let it finish without new input.
+                if report().at_end && !report().follows {
                     return false;
                 }
                 let (visible, numbers) = last_row_visible();
@@ -284,11 +286,16 @@ pub(in crate::e2e) fn scroll_check(out: String) {
                 st.since = None;
                 st.step += 1;
                 let next = st.step;
-                if next <= streams {
+                // Include another code block and paragraph. At a wide
+                // measure five updates can still fit in a single viewport.
+                if next <= streams + 2 {
                     upsert("scroll", json!([{"id": "stream-2", "role": "assistant", "text": streamed(next - 1)}]));
                     return false;
                 }
-                check(st.still == 1, &format!("a reply {:.0}px tall in a {:.0}px view stops being followed at its first line", row_height("stream-2"), { let g = geometry(); g.bottom - g.top }));
+                let g = geometry();
+                let height = row_height("stream-2");
+                let viewport = g.bottom - g.top;
+                check(height > viewport && st.still == 1, &format!("a reply {height:.0}px tall in a {viewport:.0}px view stops being followed at its first line"));
                 shot(&out4, "scroll-03-stopped-at-first-line");
                 st.step = 0;
                 st.still = 0;

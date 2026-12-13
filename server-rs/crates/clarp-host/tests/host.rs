@@ -6137,6 +6137,7 @@ fn a_phone_registers_its_push_token_and_a_revoked_phone_is_sent_nothing() {
     );
     assert_eq!(registered, (200, json!({ "ok": true })));
     let before_retry = rows(&host, &phone);
+    assert_eq!(before_retry[0]["environment"], "production");
     assert_eq!(
         host.ask_as(
             &phone,
@@ -6146,7 +6147,13 @@ fn a_phone_registers_its_push_token_and_a_revoked_phone_is_sent_nothing() {
         ),
         (200, json!({ "ok": true }))
     );
-    assert_eq!(rows(&host, &phone), before_retry);
+    let refreshed = rows(&host, &phone);
+    assert_eq!(refreshed[0]["environment"], "sandbox");
+    assert_eq!(
+        host.ask_as(&phone, "POST", "/devices", Some(&json!({ "token": a, "environment": "sandbox" }))).0,
+        200
+    );
+    assert_eq!(rows(&host, &phone), refreshed, "exact registration is idempotent");
     assert_eq!(
         host.ask_as(&tablet, "POST", "/devices", Some(&json!({ "token": a }))),
         (200, json!({ "ok": true }))
@@ -8126,6 +8133,8 @@ fn an_alert_uses_the_hosts_key_in_direct_mode_and_when_the_relay_is_down_in_auto
             0,
         ),
         ("auto", true, "", 503, 200, "", 1, 1, 1, 0, 0),
+        // A gateway failure on /send can hide a successful push. No second route.
+        ("auto", true, "", 502, 200, "", 0, 1, 0, 1, 0),
         ("auto", true, "", 401, 200, "", 1, 1, 1, 0, 0),
         ("auto", true, "", 403, 200, "", 0, 1, 0, 1, 0),
         ("relay", true, "", 503, 200, "", 0, 1, 0, 1, 0),
@@ -8140,7 +8149,12 @@ fn an_alert_uses_the_hosts_key_in_direct_mode_and_when_the_relay_is_down_in_auto
         let service = stand_in_push_service();
         service.answers(&[(direct_status, &json!({"reason": reason}).to_string())]);
         let relay = StandInRelay::start();
-        relay.answers(relay_status, json!({"results": [{"status": 200}]}));
+        let reply = match relay_status {
+            503 => json!({"error": {"code": "push_unconfigured"}}),
+            502 => json!({"error": {"code": "unknown"}}),
+            _ => json!({"results": [{"status": 200}]}),
+        };
+        relay.answers(relay_status, reply);
         let (key, public) = push_key(&place);
         let settings = place.root.join("push.toml");
         std::fs::write(
@@ -11247,8 +11261,8 @@ fn the_user_changes_who_an_agent_is_and_the_host_keeps_it() {
     let quiet = told("u-m1").unwrap();
     assert_eq!(
         (&quiet["push"], &quiet["muted"], &quiet["unread"]),
-        (&json!(false), &json!(true), &json!(true)),
-        "marked unread, and nobody is paged: {quiet}"
+        (&json!(false), &json!(true), &json!(false)),
+        "a muted reply neither pages nor badges: {quiet}"
     );
     assert!(quiet["reason"].as_str().unwrap().ends_with("-muted"));
     // Muted is what is plainly true.
@@ -11973,6 +11987,7 @@ fn an_agent_makes_a_helper_and_the_helpers_work_is_followed_to_its_end() {
         told_of("u-h2").is_some()
     });
     let quiet = told_of("u-h2").unwrap();
+    assert_eq!((&quiet["unread"], &quiet["badge"]), (&json!(false), &json!(false)));
     assert_eq!(
         (&quiet["push"], &quiet["muted"]),
         (&json!(false), &json!(true))

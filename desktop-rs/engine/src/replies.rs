@@ -41,6 +41,8 @@ impl Engine {
             }
             self.snapshot_not_modified_count += 1;
             self.complete_snapshot_request();
+            self.prune_notification_routes(self.snapshot_generation);
+            self.resume_notifications(Some(self.snapshot_generation));
             self.restored_from_cache = false;
             if !self.roster_loaded {
                 self.roster_loaded = true;
@@ -132,7 +134,8 @@ impl Engine {
             let without_archived = features_have(SNAPSHOT_WITHOUT_ARCHIVED_FEATURE);
             let stall_offered = clarp_core::stall::offered_by(object);
             let availability_offered = clarp_core::availability::offered_by(object);
-            let snapshot_features_changed = without_archived != self.snapshot_without_archived
+            let snapshot_features_changed = (features_have("chat_read_cursor") && !self.has_chat_cursors())
+                || without_archived != self.snapshot_without_archived
                 || (stall_offered && !self.stall_feature_offered)
                 || (availability_offered && !self.availability_feature_offered);
             let enabled_active_only = without_archived && !self.snapshot_without_archived;
@@ -226,8 +229,10 @@ impl Engine {
             if generation.parse::<u64>().ok() != Some(self.snapshot_generation) {
                 return;
             }
+            let requested = self.snapshot_generation;
             self.complete_snapshot_request();
             self.apply_snapshot(object);
+            self.resume_notifications(Some(requested));
             // A fresh roster for a catch-up round (`outage.rs`).
             let generation = self.snapshot_generation;
             self.catch_up_snapshot(generation);
@@ -267,7 +272,7 @@ impl Engine {
             }
             return;
         }
-        if self.lifecycle_failure(tag, message, status) || self.notifications_failure(tag, &detail) {
+        if self.lifecycle_failure(tag, message, status) || self.notifications_failure(tag, &detail, status) {
             return;
         }
         if self.render_spec_failure(tag, message, status) || self.panels_failure(tag, message, status) {

@@ -1,7 +1,7 @@
 # Desktop activity and mobile message alerts
 
 The desktop setting **Pause phone alerts while active on desktop** defaults on.
-It suppresses Clarp's iOS message alerts while the desktop window is foreground,
+It suppresses iOS and Android message alerts while the desktop window is foreground,
 the current Linux logind session is active/unlocked, and input or activation
 occurred within two minutes. Minimizing, losing focus, locking, sleep, disabling
 the setting, or losing the Host connection releases activity. Resume requires
@@ -20,18 +20,22 @@ Multiple desktops retain independent leases; releasing one cannot clear another.
 Limited or unauthenticated clients cannot publish presence. Revoked paired
 devices no longer suppress alerts.
 
-Leases live in the existing SQLite settings table under `desktop-presence:`.
-This is shared across HTTP/runtime/notification processes and needs no migration.
-Lease entries are capped at 256 and stale tombstones are pruned after five
-minutes. Missing, expired, malformed, future-clock or unknown-device leases do
-not suppress. App crashes and failed release requests recover through expiry.
+The Rust Host keeps up to 256 desktop instances in memory and prunes
+inactive entries after five minutes. The Host checks each reporter’s
+current access. A restart clears the presence list. A desktop must renew
+its lease before it can suppress alerts again.
 
-The APNs transport checks presence before preparing an alert and again before
-each token send. Notification classification, unread counts, SSE and transcript
-sync remain unchanged. Suppressed alerts are not queued for later replay: future
-messages notify normally once the user is away. A push already sent to APNs
-cannot be recalled by this mechanism. Calls and other notification transports
-are outside this message-alert policy.
+Both mobile delivery paths check presence before preparing an ordinary
+alert and before sending it to each phone. Suppression leaves the chat’s
+unread position and event stream intact. The Host never replays an
+ordinary reply simply because the desk went away.
+
+A question can still need an answer. The Host records each waiting
+recipient separately and checks again after three minutes, including
+after a restart. A read through the question, a changed decision revision,
+expiry or withdrawal can cancel that reminder. Reading an earlier reply
+leaves the question pending. A call and a silent read are independent of
+desktop presence. A phone alert already sent cannot be recalled here.
 
 On Linux a desktop client watches login1 (GetSession/GetUser Display discovery,
 Active/LockedHint updates and PrepareForSleep) and fences stale responses with
@@ -41,13 +45,10 @@ Screenshots never enable real desktop presence. Presence failures on older Hosts
 are non-disruptive and expire naturally; matching Host and desktop deployments
 are required for suppression.
 
-Verification (from repo root):
+## Verification
 
-```sh
-uv run pytest tests/unit/test_desktop_presence.py tests/unit/test_apns.py \
-  tests/integration/test_desktop_presence_endpoint.py -q -n 2
-```
-
-APNs tests use a fake HTTP transport. Do not send real phone pushes merely to
-exercise this policy. Verify a deployed Host endpoint with a fresh instance and
-an inactive report, so verification itself cannot silence the user's phone.
+The [isolated multi-device lab](../server-rs/tools/tests/unread-push.md)
+uses a disposable Host, a fake relay and a local Android transport.
+Its default scenario checks lease order and suppression. Add `--reminders`
+to exercise the actual three-minute timer with an intervening restart.
+The Slint check `desktop` uses its own simulated login state and private bus.

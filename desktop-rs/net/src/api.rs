@@ -240,6 +240,13 @@ pub struct ApiClient {
     in_flight_bytes: Arc<Mutex<HashMap<BytesInFlightKey, Vec<String>>>>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JsonMode {
+    Normal,
+    TagOnly,
+    Fresh,
+}
+
 enum Body {
     None,
     Json(Value),
@@ -366,13 +373,19 @@ impl ApiClient {
             }
             url
         });
-        self.send_json(tag, Method::GET, url, Body::None, None, false);
+        self.send_json(tag, Method::GET, url, Body::None, None, JsonMode::Normal);
     }
 
     /// A GET that fails with a timeout once `timeout` passes without the
     /// whole reply (body included).
     pub fn get_with_timeout(&self, tag: &str, path: &str, timeout: Duration) {
-        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout), false);
+        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout), JsonMode::Normal);
+    }
+
+    /// Verify a user action against a response requested after that action.
+    /// An earlier poll or click may already have captured a different owner.
+    pub fn get_fresh_with_timeout(&self, tag: &str, path: &str, timeout: Duration) {
+        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout), JsonMode::Fresh);
     }
 
     /// A conditional GET that stores only the response's `ETag` (never a
@@ -380,7 +393,7 @@ impl ApiClient {
     /// 304 so callers that already hold the applied state skip JSON decoding
     /// and state diffing altogether.
     pub fn get_if_modified_with_timeout(&self, tag: &str, path: &str, timeout: Duration) {
-        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout), true);
+        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout), JsonMode::TagOnly);
     }
 
     /// Drops the stored conditional `ETag` for `path`, forcing the next
@@ -397,7 +410,7 @@ impl ApiClient {
     }
 
     pub fn post_json(&self, tag: &str, path: &str, body: Value, timeout: Option<Duration>) {
-        self.send_json(tag, Method::POST, self.resolve(path), Body::Json(body), timeout, false);
+        self.send_json(tag, Method::POST, self.resolve(path), Body::Json(body), timeout, JsonMode::Normal);
     }
 
     /// Creates a new artifact on the Host (`POST /artifacts`).
@@ -484,23 +497,37 @@ impl ApiClient {
     }
 
     pub fn put_json(&self, tag: &str, path: &str, body: Value) {
-        self.send_json(tag, Method::PUT, self.resolve(path), Body::Json(body), None, false);
+        self.send_json(tag, Method::PUT, self.resolve(path), Body::Json(body), None, JsonMode::Normal);
     }
 
     pub fn delete(&self, tag: &str, path: &str) {
-        self.send_json(tag, Method::DELETE, self.resolve(path), Body::None, None, false);
+        self.send_json(tag, Method::DELETE, self.resolve(path), Body::None, None, JsonMode::Normal);
     }
 
     /// A DELETE that says which run it means (a background job's
     /// `expected_generation`).
     pub fn delete_json(&self, tag: &str, path: &str, body: Value) {
-        self.send_json(tag, Method::DELETE, self.resolve(path), Body::Json(body), None, false);
+        self.send_json(tag, Method::DELETE, self.resolve(path), Body::Json(body), None, JsonMode::Normal);
     }
 
-    pub fn post_bytes(&self, tag: &str, path: &str, body: Vec<u8>, content_type: &str, headers: &[(&str, &str)]) {
-        let headers = headers.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
-        let body = Body::Bytes { body, content_type: content_type.to_owned(), headers };
-        self.send_json(tag, Method::POST, self.resolve(path), body, None, false);
+    pub fn post_bytes(
+        &self,
+        tag: &str,
+        path: &str,
+        body: Vec<u8>,
+        content_type: &str,
+        headers: &[(&str, &str)],
+    ) {
+        let headers = headers
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        let body = Body::Bytes {
+            body,
+            content_type: content_type.to_owned(),
+            headers,
+        };
+        self.send_json(tag, Method::POST, self.resolve(path), body, None, JsonMode::Normal);
     }
 
     /// Fetch authenticated media (avatars, attachments). Only the Host's own
@@ -656,7 +683,7 @@ impl ApiClient {
         }
     }
 
-    fn send_json(&self, tag: &str, method: Method, url: Option<Url>, body: Body, timeout: Option<Duration>, tag_only: bool) {
+    fn send_json(&self, tag: &str, method: Method, url: Option<Url>, body: Body, timeout: Option<Duration>, mode: JsonMode) {
         let tag = tag.to_owned();
         let Some(url) = url else {
             // i18n: error banner: no Host address is saved on this computer
@@ -669,8 +696,15 @@ impl ApiClient {
         let route = is_get.then(|| traffic_route(&url)).flatten();
         let timeout = timeout.filter(|t| !t.is_zero());
         let cache_key = is_get.then(|| url.as_str().to_owned());
-        let coalescing_key = (is_get && is_coalesceable_get(&url))
-            .then(|| (generation, cache_key.clone().expect("GET has cache key"), timeout, tag_only));
+        let coalescing_key =
+            (is_get && mode != JsonMode::Fresh && is_coalesceable_get(&url)).then(|| {
+                (
+                    generation,
+                    cache_key.clone().expect("GET has cache key"),
+                    timeout,
+                    mode == JsonMode::TagOnly,
+                )
+            });
         if let Some(ref key) = coalescing_key {
             let mut in_flight = self.in_flight_json.lock().expect("in-flight lock");
             if let Some(waiters) = in_flight.get_mut(key) {
@@ -679,18 +713,17 @@ impl ApiClient {
             }
             in_flight.insert(key.clone(), vec![tag.clone()]);
         }
-        let cached_etag = cache_key.as_deref().and_then(|key| {
-            if tag_only {
-                self.conditional_etags.lock().expect("etag lock").etag(key)
-            } else {
-                self.json_etag.lock().expect("etag lock").etag(key)
-            }
+        let cached_etag = cache_key.as_deref().and_then(|key| match mode {
+            JsonMode::Fresh => None,
+            JsonMode::TagOnly => self.conditional_etags.lock().expect("etag lock").etag(key),
+            JsonMode::Normal => self.json_etag.lock().expect("etag lock").etag(key),
         });
         let this = self.clone();
         self.runtime.spawn(async move {
             let reply = if is_get {
                 let key = cache_key.as_deref().expect("GET has cache key");
-                this.execute_get_json(&tag, url, auth, key, cached_etag, route, timeout, tag_only).await
+                this.execute_get_json(&tag, url, auth, key, cached_etag, route, timeout, mode)
+                    .await
             } else {
                 this.execute_mutate_json(&tag, method, url, auth, body, timeout).await
             };

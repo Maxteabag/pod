@@ -411,6 +411,7 @@ impl Engine {
         if reopen && self.sse.running() {
             let added = self.live.views.keys().filter(|s| !before.contains(*s)).cloned();
             self.live.joining.extend(added);
+            self.invalidate_notification_features();
             self.sse.resubscribe();
         }
     }

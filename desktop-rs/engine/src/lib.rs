@@ -48,7 +48,7 @@ mod stories;
 mod turn_retry;
 pub use turn_retry::RetryState;
 mod notifications;
-pub use notifications::Popup;
+pub use notifications::{ClickState, Popup};
 pub mod search;
 mod panels;
 pub mod profile;
@@ -249,6 +249,8 @@ enum Message {
     LogRetryDue { session: String, token: u64 },
     /// A catch-up round's `/live` is read again (the round's generation).
     LiveRetryDue { session: String, generation: u64 },
+    ChatReadRetryDue(String),
+    NotificationFeaturesDue(u64),
     /// A Host out of reach is probed again (`host_down`).
     HostProbeDue { url: String, generation: u64 },
     HostProbed { url: String, generation: u64, probe: clarp_net::probe::Probe },

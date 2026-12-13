@@ -2020,7 +2020,7 @@ fn a_stop_a_helper_a_quiet_agent_and_talk_between_agents_tell_no_failure() {
         )
         .is_none()
     );
-    // A muted agent's failure marks the chat unread and pages nobody.
+    // A muted agent's failure contributes no new unread mark and pages nobody.
     let muted = AgentRecord {
         muted: true,
         ..record()

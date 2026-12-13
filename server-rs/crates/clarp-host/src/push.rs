@@ -62,7 +62,7 @@ impl PushDevicesPort for App {
             let directory = self.fleet.directory();
             directory
                 .push
-                .active()
+                .alert_routes()
                 .map(|row| row.token.as_str())
                 .filter(|token| token.starts_with(&prefix))
                 .map(str::to_owned)

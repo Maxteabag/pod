@@ -2,13 +2,13 @@
 //!
 //! A phone registers the token its push service gave it. The token is how the phone is
 //! reached, so the register's rules are about who may say where a token points: a token
-//! belongs to the paired device that registered it and is never taken over by another, a new
+//! belongs to the last full-scope pairing that registered it. A new
 //! token of the same phone retires its old one, and a registration that proves nothing (no
 //! paired device behind it) binds nothing and overwrites nothing that is bound.
 //!
-//! These are the Python Host's rules (`server/lib/apns.py`: `register_token`,
-//! `disable_tokens` and the small writes beside them), row for row. Nothing here sends
-//! anything: a change is answered as the rows it leaves, for the Host to keep.
+//! An initial pairing has to supply its own grant and address. It may take
+//! over a formerly unowned token without inheriting its old routing authority.
+//! A change returns the updated rows for the Host to persist.
 
 use std::collections::BTreeMap;
 use std::net::IpAddr;
@@ -20,6 +20,14 @@ use serde_json::{Value, json};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PushRow {
     pub token: String,
+    /// The relay rejected the local address, but the phone can bind a
+    /// new one through a different pairing. Only the grant can reach it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grant_only: bool,
+    /// Process-local registration generation. Responses never outlive the
+    /// sender process and the wall clock cannot distinguish same-tick retries.
+    #[serde(skip)]
+    pub registration: u64,
     /// The agent the device had open when it registered, when it said.
     pub session: Option<String>,
     pub platform: String,
@@ -40,6 +48,19 @@ pub struct PushRow {
     pub provider: String,
     /// What an Android phone said it can run, as a JSON list. Empty: nothing.
     pub supported_conversation_modes: String,
+}
+
+impl PushRow {
+    /// A disabled address may still have a recoverable signed grant.
+    /// Explicit unregister, rotation and revocation remove this exception.
+    fn routable(&self) -> bool {
+        self.disabled_at.is_none()
+            || (self.grant_only
+                && self.platform == "ios"
+                && self.provider == "apns"
+                && !self.principal.is_empty()
+                && grant_installation(&self.push_grant).is_some())
+    }
 }
 
 /// A registration as it was asked for. An empty text is "not said".
@@ -103,6 +124,13 @@ pub fn push_grant(raw: &str) -> &str {
         ["pg1", a, b, c] if hex(a, 64) && hex(b, 16) && hex(c, 64) => value,
         _ => "",
     }
+}
+
+/// Every grant from one install follows that install's current device
+/// token, including grants issued before a token or environment change.
+/// This identifies a destination only within the same verified pairing.
+pub fn grant_installation(raw: &str) -> Option<&str> {
+    push_grant(raw).split('.').nth(1)
 }
 
 /// The push service of a registration: the one it names, else its platform's. Empty when it
@@ -210,6 +238,14 @@ impl PushBook {
         Self::default()
     }
 
+    /// Fence a completed push against the registration it was addressed to.
+    /// An exact repeat of a registration can renew a previously stale token.
+    pub fn current(&self, token: &str, generation: u64) -> bool {
+        self.row(token).is_some_and(|row| {
+            row.routable() && row.registration == generation
+        })
+    }
+
     /// Every row, by token.
     pub fn rows(&self) -> impl Iterator<Item = &PushRow> {
         self.rows.values()
@@ -292,7 +328,12 @@ impl PushBook {
             // The full-scope pairing that presents this token takes it over. The old pairing
             // keeps its authority and any other tokens.
             for row in work.values_mut().filter(|row| same(row)) {
-                if !row.principal.is_empty() && row.principal != owner {
+                if row.principal != owner {
+                    // Neither a grant nor a Host URL belongs to the next pairing.
+                    row.push_grant.clear();
+                    row.grant_only = false;
+                    row.base_url.clear();
+                    row.last_push_at = None;
                     row.principal = owner.to_string();
                 }
             }
@@ -317,7 +358,8 @@ impl PushBook {
             ));
         }
         let grant = push_grant(given.push_grant);
-        for row in work.values_mut().filter(|row| row.disabled_at.is_none()) {
+        let install = grant_installation(grant);
+        for row in work.values_mut().filter(|row| row.routable()) {
             let other = row.token != token;
             let retired = if owner.is_empty() {
                 // Nobody proved anything: only rows nobody owns are touched. The same session
@@ -338,15 +380,31 @@ impl PushBook {
                 let older = row.platform == platform
                     && row.environment == environment
                     && row.provider == provider;
-                other && mine && (spelling || older)
+                // Two differently named grants for one install still
+                // reach the same phone through the relay.
+                let same_install = install.is_some()
+                    && row.platform == platform && row.provider == provider
+                    && grant_installation(&row.push_grant) == install;
+                // A token-only registration cannot prove a different
+                // installation. Do not keep probing an earlier rejected
+                // grant for this pairing in the other APNs environment.
+                let replaces_grant = row.grant_only && install.is_none()
+                    && row.platform == platform && row.provider == provider;
+                other && mine && (spelling || older || same_install || replaces_grant)
             };
             if retired {
                 row.disabled_at = Some(now);
+                if row.grant_only {
+                    row.push_grant.clear();
+                    row.grant_only = false;
+                }
             }
         }
         let base_url = device_base_url(given.base_url);
         match work.get_mut(&token) {
             Some(row) => {
+                row.registration = row.registration.checked_add(1)
+                    .ok_or_else(|| Refused::Value("registration generation exhausted".into()))?;
                 row.session = session;
                 row.platform = platform.to_string();
                 row.provider = provider.to_string();
@@ -364,12 +422,15 @@ impl PushBook {
                 }
                 row.updated_at = now;
                 row.disabled_at = None;
+                row.grant_only = false;
             }
             None => {
                 work.insert(
                     token.clone(),
                     PushRow {
                         token,
+                        grant_only: false,
+                        registration: 0,
                         session,
                         platform: platform.to_string(),
                         environment,
@@ -407,7 +468,7 @@ impl PushBook {
         let wanted = canonical_token(token);
         let hex = is_hex(&wanted);
         let mut work = self.rows.clone();
-        for row in work.values_mut().filter(|row| row.disabled_at.is_none()) {
+        for row in work.values_mut().filter(|row| row.routable()) {
             let by_token = token.is_empty()
                 || if hex {
                     row.token.to_ascii_lowercase() == wanted
@@ -418,6 +479,7 @@ impl PushBook {
             let by_only = only_owner.is_none_or(|only| row.principal == only);
             if by_token && by_owner && by_only {
                 row.disabled_at = Some(now);
+                row.grant_only = false;
             }
         }
         Ok(self.changed(work))
@@ -427,12 +489,33 @@ impl PushBook {
     pub fn dead(&self, token: &str, now: i64) -> Option<PushRow> {
         let mut row = self.rows.get(token)?.clone();
         row.disabled_at = Some(now);
+        row.grant_only = false;
+        Some(row)
+    }
+
+    /// A confirmed rejection of an install's address cannot revoke its
+    /// grant. A new signed binding may already exist on the relay.
+    pub fn grant_route(&self, token: &str, disabled_at: Option<i64>) -> Option<PushRow> {
+        let mut row = self.rows.get(token)?.clone();
+        if row.principal.is_empty()
+            || row.platform != "ios"
+            || row.provider != "apns"
+            || grant_installation(&row.push_grant).is_none()
+        {
+            return disabled_at.and_then(|now| self.dead(token, now));
+        }
+        row.disabled_at = disabled_at;
+        row.grant_only = true;
         Some(row)
     }
 
     /// The phone took its leave to push back. The row may still be reached another way.
-    pub fn grant_revoked(&self, token: &str) -> Option<PushRow> {
+    pub fn grant_revoked(&self, token: &str, now: i64) -> Option<PushRow> {
         let mut row = self.rows.get(token)?.clone();
+        if row.grant_only {
+            row.disabled_at.get_or_insert(now);
+            row.grant_only = false;
+        }
         row.push_grant = String::new();
         Some(row)
     }
@@ -447,6 +530,11 @@ impl PushBook {
     /// The rows something is sent to.
     pub fn active(&self) -> impl Iterator<Item = &PushRow> {
         self.rows.values().filter(|row| row.disabled_at.is_none())
+    }
+
+    /// Include inactive grants for a binding check, never a raw token send.
+    pub fn alert_routes(&self) -> impl Iterator<Item = &PushRow> {
+        self.rows.values().filter(|row| row.routable())
     }
 
     /// The rows as they are shown, the last changed first, without the whole token: all of
@@ -683,67 +771,4 @@ pub fn revoke_target<'a>(
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_limited_device_may_change_only_what_its_own_stream_follows() {
-        assert!(!limited_refused(
-            "POST",
-            "/events/0123456789abcdef0123456789abcdef/live"
-        ));
-        assert!(limited_refused("POST", "/events//live"));
-        assert!(limited_refused("POST", "/events/a/b/live"));
-        assert!(limited_refused("POST", "/events/abc/other"));
-        assert!(limited_refused("GET", "/events/abc/live"));
-        assert!(!limited_refused("GET", "/events"));
-    }
-
-    #[test]
-    fn an_address_is_kept_only_when_it_is_safe_to_follow() {
-        assert_eq!(
-            device_base_url(" https://host.example:7682/ "),
-            "https://host.example:7682"
-        );
-        assert_eq!(
-            device_base_url("http://100.80.1.2:7682"),
-            "http://100.80.1.2:7682",
-            "an overlay network's address"
-        );
-        assert_eq!(
-            device_base_url("http://192.168.1.20:7682/clarp/"),
-            "http://192.168.1.20:7682/clarp"
-        );
-        assert_eq!(
-            device_base_url("http://printer.local:7682"),
-            "http://printer.local:7682"
-        );
-        for refused in [
-            "http://8.8.8.8:7682",
-            "http://127.0.0.1:7682",
-            "http://example.com",
-            "https://user:secret@host.example/",
-            "https://host.example/?token=1",
-            "https://host.example/#part",
-            "ftp://host.example/",
-            "host.example",
-            "",
-        ] {
-            assert_eq!(device_base_url(refused), "", "{refused}");
-        }
-    }
-
-    #[test]
-    fn a_grant_is_one_only_in_its_own_form() {
-        let grant = format!(
-            "pg1.{}.{}.{}",
-            "1".repeat(64),
-            "2".repeat(16),
-            "3".repeat(64)
-        );
-        assert_eq!(push_grant(&format!("  {grant} ")), grant);
-        assert_eq!(push_grant("pg1.short"), "");
-        assert_eq!(push_grant(&grant.to_uppercase()), "");
-        assert_eq!(push_grant(""), "");
-    }
-}
+mod tests;

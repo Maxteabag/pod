@@ -30,6 +30,7 @@ export struct ChatChoice {
 // for messages between agents (the Host's), each a submenu that shows its
 // current value. Filled when it opens.
 export global ChatMenu {
+    in-out property <string> snooze-target;
     // The pane whose menu is open ("" for none), and its open submenu
     // ("", "activity" or "coordination").
     in-out property <string> open;

@@ -137,7 +137,15 @@ pub(super) fn payload<'a>(job: &'a Job, server_id: &str, face: (&str, bool)) -> 
         Job::Turn(done, _) => stamp_order_event(done.order, &mut value),
         Job::Request(asked) => stamp_order_event(asked.order, &mut value),
         Job::Read(read) if read.decision_id.is_empty() => {
-            stamp_order_boundary(read.order, &mut value);
+            if read.order_epoch.is_empty() {
+                stamp_order_boundary(read.order, &mut value);
+            } else {
+                read.order.stamp_boundary(&read.order_epoch, &mut value);
+            }
+            if let Some(cursor) = read.chat_cursor {
+                value["agent_id"] = serde_json::json!(read.agent_id);
+                value["chat_cursor"] = serde_json::json!(cursor);
+            }
         }
         _ => {}
     }
@@ -212,24 +220,121 @@ pub(super) fn live_rings(rx: mpsc::Receiver<Rung>, works: &Works) {
     }
 }
 
+/// Revalidate after a slow previous device and on every retry. A session
+/// can be reused by a different agent. A newer read can cover a queued reply.
+fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> bool {
+    if let Job::Read(read) = job {
+        return !directory
+            .cursors
+            .get(&read.agent_id)
+            .is_some_and(|row| row.supersedes(read));
+    }
+    let (session, agent_id, event) = match job {
+        Job::Turn(done, _)
+            if done.unread || matches!(done.event, Event::JobDone | Event::HelperReport) =>
+        {
+            let covered = done
+                .extra
+                .get("chat_cursor")
+                .and_then(|cursor| cursor["latest"].as_u64())
+                .is_some_and(|latest| {
+                    directory
+                        .cursors
+                        .get(&done.agent_id)
+                        .is_some_and(|row| row.cursor.read_through >= latest)
+                });
+            if covered {
+                return false;
+            }
+            (&done.session, &done.agent_id, done.event)
+        }
+        Job::Request(asked) => (&asked.session, &asked.agent_id, Event::NeedsYou),
+        _ => return true,
+    };
+    let Some(member) = directory.by_id(agent_id) else {
+        return false;
+    };
+    let record = &member.record;
+    if record.session != *session
+        || record.is_quiet()
+        || record.is_helper()
+        || !crate::notify_settings::alerts(directory, event, record, now)
+    {
+        return false;
+    }
+    if let Job::Request(asked) = job {
+        // The pusher can be blocked by a different phone while the fleet
+        // commits a read. Consult the published order before every send.
+        if directory.cursors.get(agent_id).is_some_and(|row| {
+            row.opened_since(asked.order)
+                || asked
+                    .issued
+                    .as_ref()
+                    .is_some_and(|issue| row.covers_issue(issue))
+        }) || (record.bound() && asked.body_loc.is_none())
+        {
+            return false;
+        }
+        return member
+            .agent
+            .view()
+            .books
+            .artifacts
+            .of_decision(&asked.decision_id)
+            .and_then(|a| a.decision.as_ref())
+            .is_some_and(|d| waits((&d.status, d.revision, d.expires_at), asked.revision, now));
+    }
+    if let Job::Turn(done, _) = job
+        && done.unread
+        && record.bound()
+        && !done
+            .body_loc
+            .as_ref()
+            .is_some_and(|loc| loc.key == "notify.body.answered" || loc.key == WITHHELD_FAILURE)
+    {
+        return false;
+    }
+    true
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Targets<'a> {
-    Apple,
-    Android(&'a [(String, String)]),
+    Apple(&'a mpsc::Sender<Dispatch>, Option<&'a retry::Ticket>),
+    Android(&'a [retry::Ticket], &'a mpsc::Sender<Dispatch>),
     Live(&'a [String]),
+}
+
+impl<'a> Targets<'a> {
+    /// The per-phone attempt travels with an Android registration even
+    /// if its address changes while this conversation was queued.
+    fn retry_for(
+        self,
+        row: &PushRow,
+    ) -> Option<(&'a mpsc::Sender<Dispatch>, Option<&'a retry::Ticket>)> {
+        match self {
+            Self::Apple(timers, prior) => Some((timers, prior)),
+            Self::Android(tickets, timers) => tickets
+                .iter()
+                .find(|ticket| ticket.targets(row))
+                .map(|ticket| (timers, Some(ticket))),
+            Self::Live(_) => None,
+        }
+    }
 }
 
 pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted {
     let (mode, key) = works.direct.alert_settings();
     let relay = works.relay.as_deref();
-    let mut routes = Routes::new(
-        &mode,
-        relay.is_some(),
-        relay.is_some_and(Relay::has_credential),
-        key.is_some(),
-    );
-    let android = !matches!(targets, Targets::Apple) && works.android.configured();
-    if !routes.enabled() && !android {
+    let routes = || {
+        Routes::new(
+            &mode,
+            relay.is_some(),
+            relay.is_some_and(Relay::has_credential),
+            key.is_some(),
+        )
+    };
+    let android = !matches!(targets, Targets::Apple(..)) && works.android.configured();
+    if !routes().enabled() && !android {
         return Counted::default();
     }
     let directory = works.fleet.directory();
@@ -300,7 +405,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             return counted;
         }
     }
-    if at_a_desk {
+    if at_a_desk && !matches!(job, Job::Request(_)) {
         eprintln!("clarp-host: push {name}: not sent, a desktop is active");
         return counted;
     }
@@ -310,22 +415,19 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         Job::Ring(rung, _) => !row.principal.is_empty() && rung.without.contains(&row.principal),
         _ => false,
     };
-    let rows: Vec<&PushRow> = directory
+    let mut rows: std::collections::VecDeque<&PushRow> = directory
         .push
-        .active()
+        .alert_routes()
         .filter(|row| directory.can_receive(&row.principal))
         .filter(|row| match targets {
-            Targets::Apple => {
-                routes.enabled()
+            Targets::Apple(_, ticket) => {
+                routes().enabled()
+                    && ticket.is_none_or(|t| t.targets(row))
                     && row.provider != "fcm"
                     && (!matches!(job, Job::BadgeWake | Job::Read(_)) || row.platform == "ios")
             }
-            Targets::Android(named) => {
-                android
-                    && row.provider == "fcm"
-                    && named
-                        .iter()
-                        .any(|(t, o)| t == &row.token && o == &row.principal)
+            Targets::Android(named, _) => {
+                android && row.provider == "fcm" && named.iter().any(|ticket| ticket.targets(row))
             }
             Targets::Live(named) => android && row.provider == "fcm" && named.contains(&row.token),
         })
@@ -335,15 +437,23 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         return counted;
     }
     let (mut sent, mut failed, mut disabled) = (0, 0, 0);
-    for row in rows {
+    while let Some(original) = rows.pop_front() {
         let current = works.fleet.directory();
-        if !current.can_receive(&row.principal)
-            || !current
-                .push
-                .active()
-                .any(|r| r.token == row.token && r.principal == row.principal)
-        {
+        if !current.can_receive(&original.principal) {
             continue;
+        }
+        // A registration may change behind a slow send to a different phone.
+        // Use the current address for this pairing, never the new owner of
+        // its old token. A live ring has a separate frozen target list.
+        let recipient = retry::Ticket::new(original, 0);
+        let Some(row) = current.push.alert_routes().find(|row| {
+            recipient.targets(row)
+                && (row.token == original.token || !matches!(targets, Targets::Live(_)))
+        }) else {
+            continue;
+        };
+        if !still_eligible(&current, job, works.clock.now_ms()) {
+            break;
         }
         if desk_can_suppress
             && works
@@ -351,7 +461,62 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
                 .lock()
                 .is_ok_and(|d| d.active(works.clock.now_ms(), &|owner| current.can_receive(owner)))
         {
+            // A desk can appear during a slow first send or a backoff.
+            // Re-arm only the unsent recipient. Escalating to everyone here
+            // would give an already successful phone the same card twice.
+            if let Job::Request(asked) = job {
+                let Some((timers, prior)) = targets.retry_for(row) else {
+                    continue;
+                };
+                let target = prior.cloned().unwrap_or_else(|| retry::Ticket::new(row, 0));
+                escalate_later(works, timers, asked, Some(target));
+                continue;
+            }
             break;
+        }
+        // Bind, grant verification and FCM authentication may all block.
+        // Recheck the exact route and policy at the point of submission.
+        let still_current = || {
+            let latest = works.fleet.directory();
+            latest.can_receive(&row.principal)
+                && latest.push.current(&row.token, row.registration)
+                && latest.push.row(&row.token).is_some_and(|r| {
+                    r.grant_only == row.grant_only
+                        && r.disabled_at == row.disabled_at
+                        && r.push_grant == row.push_grant
+                })
+                && still_eligible(&latest, job, works.clock.now_ms())
+                && !(desk_can_suppress && desk_present(works))
+        };
+        if row.grant_only {
+            if !matches!(mode.as_str(), "relay" | "auto") || row.push_grant.is_empty() {
+                continue;
+            }
+            let Some(relay) = relay else { continue };
+            if row.disabled_at.is_some() {
+                // Keep the dead address disabled. A new alert may follow
+                // another pairing's renewal through the grant alone.
+                use crate::relay::GrantBinding;
+                let binding = relay.check_grant(&row.push_grant);
+                if !still_current() {
+                    rows.push_front(original);
+                    continue;
+                }
+                match binding {
+                    GrantBinding::Active => {}
+                    GrantBinding::Empty => continue,
+                    GrantBinding::Revoked => {
+                        works.fleet.pushed(row, Pushed::GrantRevoked);
+                        continue;
+                    }
+                    GrantBinding::Unavailable(wait) => {
+                        if let Some((jobs, prior)) = targets.retry_for(row) {
+                            retry::schedule(jobs, prior, works, job, row, wait);
+                        }
+                        continue;
+                    }
+                }
+            }
         }
         // The face is fetched from where this phone reaches the Host.
         let face = face_for(row);
@@ -363,9 +528,20 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             payload["conversation_mode"] = serde_json::json!("agent_live_v1");
         }
         let background = matches!(job, Job::BadgeWake | Job::Read(_));
+        if row.provider != "fcm" && !background && !clarp_push::payload::fit_alert(&mut payload) {
+            failed += 1;
+            eprintln!("clarp-host: push {name}: alert routing exceeds the payload limit");
+            continue;
+        }
         let collapse_id = match job {
             Job::BadgeWake => clarp_push::BADGE_SYNC_COLLAPSE_ID.into(),
-            Job::Read(read) => push::read_collapse_id(&read.session, &read.decision_id),
+            Job::Read(read) => push::read_collapse_id(
+                &works.server_id,
+                &read.agent_id,
+                &read.session,
+                &read.decision_id,
+                payload["order_epoch"].as_str().unwrap_or_default(),
+            ),
             _ => push::collapse_id(&payload),
         };
         let meta = clarp_push::frame_meta(background, collapse_id);
@@ -375,83 +551,150 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             push_type: meta.push_type.as_str(),
             priority: meta.priority.as_str(),
         };
+        let mut retry_after = None;
+        let mut grant_binding = None;
         let delivery = if row.provider == "fcm" {
-            let mut context = serde_json::json!({"agent_id":agent_id});
+            let original_agent = match job {
+                Job::Read(read) if !read.agent_id.is_empty() => read.agent_id.as_str(),
+                _ => agent_id,
+            };
+            let mut context = serde_json::json!({"agent_id":original_agent});
             if let Job::Turn(told, _) = job {
                 context["badge"] = serde_json::json!(told.badge);
                 context["unread"] = serde_json::json!(told.unread);
             }
             clarp_kernel::alert_routes::Delivery {
-                outcome: works.android.push(
-                    &row.token,
-                    &payload,
-                    &context,
-                    meta.priority.as_str(),
-                    &meta.collapse_id,
-                    false,
-                ),
+                outcome: if retry::ordered(job) {
+                    let Some((result, wait)) =
+                        works
+                            .android
+                            .chat(&row.token, &push, &context, still_current)
+                    else {
+                        // No message was accepted. Resolve only this pairing
+                        // again, including its address and desk policy.
+                        rows.push_front(original);
+                        continue;
+                    };
+                    retry_after = wait;
+                    result
+                } else {
+                    works.android.push(
+                        &row.token,
+                        &payload,
+                        &context,
+                        meta.priority.as_str(),
+                        &meta.collapse_id,
+                        false,
+                    )
+                },
                 grant_revoked: false,
             }
         } else {
-            routes.send(!row.push_grant.is_empty(), |path| match path {
-                Path::Grant => relay.map_or(Outcome::NoPath, |relay| {
-                    relay.to_grant(&row.push_grant, &push)
-                }),
-                Path::Account => relay.map_or(Outcome::NoPath, |relay| {
-                    relay.to_token(&row.token, &row.environment, &push)
-                }),
-                Path::Direct => key.as_ref().map_or(Outcome::NoPath, |key| {
-                    let request = clarp_kernel::direct_push::Push {
-                        push_type: push.push_type,
-                        payload: push.payload,
-                        priority: push.priority,
-                        collapse_id: push.collapse_id,
-                        expiration: None,
-                    };
-                    match works.runtime.block_on(works.direct.push(
-                        key,
-                        (&row.token, &row.environment),
-                        &request,
-                    )) {
-                        Ok((200, _, _)) => Outcome::Sent,
-                        Ok((status, reason, _)) => {
-                            let reason = reason.as_str().unwrap_or("");
-                            if status == 410
-                                || clarp_kernel::direct_push::GONE_FOR_GOOD.contains(&reason)
-                            {
-                                Outcome::Dead(reason.to_string())
-                            } else {
-                                Outcome::Refused {
-                                    status,
-                                    reason: reason.to_string(),
+            let mut stale = false;
+            let mut current = || {
+                stale = !still_current();
+                !stale
+            };
+            // A renewed grant no longer vouches for our local token.
+            let mut route = if row.grant_only {
+                routes().grant_only()
+            } else {
+                routes()
+            };
+            let delivered = route.send(!row.push_grant.is_empty(), |path| {
+                if !current() {
+                    return Outcome::NoPath;
+                }
+                match path {
+                    Path::Grant => relay.map_or(Outcome::NoPath, |relay| {
+                        let attempt = relay.to_grant(&row.push_grant, &push);
+                        grant_binding = attempt.grant_binding;
+                        attempt.alert(&mut retry_after)
+                    }),
+                    Path::Account => relay.map_or(Outcome::NoPath, |relay| {
+                        relay
+                            .to_token(&row.token, &row.environment, &push, &mut current)
+                            .alert(&mut retry_after)
+                    }),
+                    Path::Direct => key.as_ref().map_or(Outcome::NoPath, |key| {
+                        // A safe fallback supersedes the earlier relay failure.
+                        retry_after = None;
+                        let request = clarp_kernel::direct_push::Push {
+                            push_type: push.push_type,
+                            payload: push.payload,
+                            priority: push.priority,
+                            collapse_id: push.collapse_id,
+                            expiration: None,
+                        };
+                        match works.runtime.block_on(works.direct.push_with_wait(
+                            key,
+                            (&row.token, &row.environment),
+                            &request,
+                        )) {
+                            Ok((200, _, _, _)) => Outcome::Sent,
+                            Ok((status, reason, _, wait)) => {
+                                let reason = reason.as_str().unwrap_or("");
+                                retry_after = crate::relay::provider_retry(status, reason)
+                                    .map(|minimum| minimum.max(wait));
+                                if status == 410
+                                    || clarp_kernel::direct_push::GONE_FOR_GOOD.contains(&reason)
+                                {
+                                    Outcome::Dead(reason.to_string())
+                                } else {
+                                    Outcome::Refused {
+                                        status,
+                                        reason: reason.to_string(),
+                                    }
                                 }
                             }
+                            Err(crate::direct::Unsent(why)) => Outcome::Down(why),
                         }
-                        Err(crate::direct::Unsent(why)) => Outcome::Down(why),
-                    }
-                }),
-            })
+                    }),
+                }
+            });
+            if stale {
+                // No accepted attempt preceded this check. Rebuild the
+                // notification only for the original pairing.
+                rows.push_front(original);
+                continue;
+            }
+            delivered
         };
+        if let Some(bound) = grant_binding {
+            works.fleet.pushed(row, Pushed::GrantOnly { bound });
+        }
         if delivery.grant_revoked {
-            works.fleet.pushed(row.token.clone(), Pushed::GrantRevoked);
+            works.fleet.pushed(row, Pushed::GrantRevoked);
+        }
+        if let Some(wait) = retry_after
+            && let Some((jobs, prior)) = targets.retry_for(row)
+            && retry::schedule(jobs, prior, works, job, row, wait)
+        {
+            eprintln!("clarp-host: push {name}: retry scheduled for one registration");
+            continue;
         }
         let shown = clarp_push::token_preview(&row.token);
         match delivery.outcome {
             Outcome::Sent => {
                 sent += 1;
-                works.fleet.pushed(row.token.clone(), Pushed::Sent);
+                if row.grant_only && row.disabled_at.is_some() {
+                    works.fleet.pushed(row, Pushed::GrantOnly { bound: true });
+                }
+                works.fleet.pushed(row, Pushed::Sent);
             }
             Outcome::Dead(why) => {
                 disabled += 1;
                 eprintln!("clarp-host: push {name}: token {shown}… is gone ({why})");
-                works.fleet.pushed(row.token.clone(), Pushed::Dead);
+                if grant_binding.is_none() {
+                    works.fleet.pushed(row, Pushed::Dead);
+                }
             }
             Outcome::GrantRevoked => {
                 disabled += 1;
                 eprintln!(
                     "clarp-host: push {name}: the phone of token {shown}… took its grant back"
                 );
-                works.fleet.pushed(row.token.clone(), Pushed::Dead);
+                works.fleet.pushed(row, Pushed::Dead);
             }
             Outcome::Refused { status, reason } => {
                 failed += 1;
@@ -476,4 +719,3 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
     (counted.sent, counted.failed, counted.disabled) = (sent, failed, disabled);
     counted
 }
-

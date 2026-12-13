@@ -206,15 +206,18 @@ impl App {
                         let stashed = StashedChat {
                             rows: std::mem::take(&mut pane.rows),
                             heights: pane.book.take_saved(),
+                            identity: pane.presented_chat.take(),
                         };
                         self.chat_stash.borrow_mut().insert(previous, stashed);
                     } else {
                         pane.rows.clear();
                         pane.book.clear();
                     }
+                    pane.presented_chat = None;
                     if let Some(restored) = self.chat_stash.borrow_mut().remove(&session) {
                         pane.rows = restored.rows;
                         pane.book.restore_saved(restored.heights);
+                        pane.presented_chat = restored.identity;
                     }
                     pane.shown.clear();
                     pane.tail = None;
@@ -299,7 +302,10 @@ impl App {
             // depend on changed (the theme, voice and the rest do not).
             // The roster brings the Host's chat view (#702).
             let preference = changes.iter().any(|c| matches!(c, Change::Preferences | Change::Roster)) && pane.presented_with != Some(presentation);
+            let identity_changed = changes.iter().any(|c| matches!(c, Change::Roster))
+                && self.engine.borrow().transcript_identity(&session) != pane.presented_identity();
             let full_conv = fresh
+                || identity_changed
                 || preference
                 || pane.dirty_messages
                 || changes.iter().any(|c| matches!(c, Change::Narrator | Change::Updates) || matches!(c, Change::Conversation(s) if *s == session));
