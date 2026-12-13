@@ -227,6 +227,8 @@ if [ "$name" = tiers ]; then
     fixture=tests/tier_host.py
     name=composer-buttons
     export CLARP_TEST_TIERS=1
+elif [[ "$name" == visual-matrix && -n "${CLARP_VISUAL_DENSE+x}" ]]; then
+    fixture=tests/model_host.py
 fi
 /usr/bin/python3 "$fixture" --port-file "$scratch/port" --log "$scratch/host.log" "${host_args[@]}" &
 host=$!
