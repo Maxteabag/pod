@@ -2,7 +2,7 @@ use super::{HALF, LAST, Row, VEIL, light, ramp};
 use crate::{
     Object,
     color::{self, Rgb},
-    grammar::{Grammar, PanelChrome},
+    grammar::{Grammar, PanelChrome, Stream},
     readability::{PAIRS, Surface},
 };
 
@@ -173,14 +173,19 @@ fn borderless(g: &Grammar) -> bool {
 }
 
 impl Proof {
-    fn adjacent(&mut self, stack: [&Panel; 4], light: bool, enforce: bool) -> Result<(), String> {
+    fn adjacent<const N: usize>(
+        &mut self,
+        stack: [&Panel; N],
+        light: bool,
+        enforce: bool,
+    ) -> Result<(), String> {
         // OKL is increasing in each sRGB channel. In the OKLab matrix,
         // M/S < 2.42 and every M_i/S_i > 0.17. Thus in each partial
         // derivative the positive M term alone outweighs the negative S
         // term (0.793 * 0.17 / 2.42^(2/3) > 0.0041). Black by continuity.
         let levels = stack.map(|p| p.bounds(|c| color::oklch(c).0));
         let luminance = stack.map(|p| p.bounds(tone));
-        for i in 0..3 {
+        for i in 0..N.saturating_sub(1) {
             let (a, b) = (stack[i].role, stack[i + 1].role);
             let step = if light {
                 levels[i].0 - levels[i + 1].1
@@ -336,6 +341,11 @@ pub fn proof(spec: &Object, g: &Grammar) -> Result<Proof, String> {
         light(canvas),
         borderless(g),
     )?;
+    // An outgoing card has its own fill. In streams that expose the
+    // canvas directly this unused token need not define a visible edge.
+    if borderless(g) && matches!(g.stream, Stream::Bubble | Stream::Tactile) {
+        report.adjacent([&window, &bubble], light(canvas), true)?;
+    }
     for panel in [&window, &sunken, &raised, &control, &bubble] {
         report.foregrounds(spec, panel)?;
     }
