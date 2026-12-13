@@ -203,18 +203,24 @@ fn production_commands_start_at_the_child_constructor() {
     let workspace = Path::new(manifest["workspace_root"].as_str().unwrap());
     let exempt = exemptions(workspace, EXEMPT);
     let mut packages = manifest["packages"].as_array().unwrap().clone();
-    // The shared broker belongs to the Org workspace. Include its production
-    // targets and dependency edges under the same checks as the Host crates.
-    let org = workspace_metadata(&workspace.parent().unwrap().join("org-rs"));
-    packages.push(
-        org["packages"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|p| p["name"] == "pod-oauth")
-            .unwrap()
-            .clone(),
-    );
+    // These shared crates live outside the Host workspace. Inspect their
+    // production targets and dependency edges just like the Host crates.
+    let repo = workspace.parent().unwrap();
+    for (path, name) in [
+        ("org-rs", "pod-oauth"),
+        ("contract/pod-ui-v1", "pod-ui-v1"),
+    ] {
+        let shared = workspace_metadata(&repo.join(path));
+        packages.push(
+            shared["packages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["name"] == name)
+                .unwrap()
+                .clone(),
+        );
+    }
     let mut read = BTreeSet::new();
     let mut offenders = Vec::new();
     for package in &packages {
