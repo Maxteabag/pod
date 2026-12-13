@@ -79,6 +79,37 @@ impl WatchFrames {
     }
 }
 
+/// Observe the desktop notification sink in the isolated check. The demo
+/// Host accepts no user input here. No live notifications are sent.
+fn popup_ids() -> Vec<String> {
+    std::env::var_os("CLARP_TEST_NOTIFY_LOG")
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter_map(|note| note.get("message_id")?.as_str().map(str::to_owned))
+        .filter(|id| id.starts_with("fleet-alert-"))
+        .collect()
+}
+
+fn alert(id: &str, session: usize, kind: &str, question: bool) {
+    let mut event = json!({
+        "type": "user-notification", "event": kind, "alert": true, "unread": true,
+        "notification_id": format!("notice-{id}"), "message_id": format!("fleet-alert-{id}"),
+        "session": format!("agent-{session}"), "agent_id": format!("g{session}"),
+        "persona": format!("Worker {session}"), "preview": "Review the update",
+    });
+    if question {
+        event["decision_id"] = json!("ask");
+        event["response_type"] = json!("single_choice");
+        event["options"] = json!([{"id":"day","label":"One day"},{"id":"week","label":"One week"}]);
+    }
+    check(
+        control("/__control/event", &event).is_ok(),
+        &format!("the fixture delivers {id}"),
+    );
+}
+
 /// Large roster fixture. Routine output remains readable even when a
 /// decision and a stall belong to otherwise folded helpers.
 pub fn fleet_check(out: String) {
@@ -282,6 +313,73 @@ pub fn fleet_check(out: String) {
                 );
                 step += 1;
                 false
+            }),
+        ),
+        (
+            "decision focus",
+            Box::new(|app, window, _| {
+                if app.engine.borrow().notification_settings().is_none() {
+                    return false;
+                }
+                check(
+                    window.get_brief_quiet(),
+                    "the desktop is still in decisions-only mode",
+                );
+                alert("helper", 8, "helper_report", false);
+                alert("job", 9, "job_done", false);
+                alert("reply", 3, "reply", false);
+                alert("request", 5, "needs_you", false);
+                alert("decision", 4, "needs_you", true);
+                alert("decision", 4, "needs_you", true);
+                true
+            }),
+        ),
+        (
+            "only the decision interrupted",
+            Box::new(|app, window, elapsed| {
+                let shown = popup_ids();
+                let unread = [3, 4, 5, 8, 9].iter().all(|i| {
+                    app.engine
+                        .borrow()
+                        .roster()
+                        .find(&format!("agent-{i}"))
+                        .is_some_and(|a| a.unread)
+                });
+                if !unread || shown.is_empty() || elapsed < Duration::from_millis(500) {
+                    return false;
+                }
+                check(
+                    shown == ["fleet-alert-decision"],
+                    &format!("one decision popup for six deliveries: {shown:?}"),
+                );
+                check(
+                    window.get_brief_decisions() == 1 && window.get_brief_watch() == 2,
+                    "five workers stay unread with one decision and two issues",
+                );
+                check(
+                    press("front-desk-focus") && !window.get_brief_quiet(),
+                    "return to the existing popup settings",
+                );
+                alert("normal", 3, "reply", false);
+                true
+            }),
+        ),
+        (
+            "normal popups resume",
+            Box::new(|_, _, elapsed| {
+                let shown = popup_ids();
+                if shown.len() < 2 || elapsed < Duration::from_millis(300) {
+                    return false;
+                }
+                check(
+                    shown == ["fleet-alert-decision", "fleet-alert-normal"],
+                    &format!("normal reply restored without replaying routine activity: {shown:?}"),
+                );
+                check(
+                    posts("/notification-settings").is_empty() && posts("/send").is_empty(),
+                    "local focus neither changes the Host settings nor sends a prompt",
+                );
+                true
             }),
         ),
     ];
