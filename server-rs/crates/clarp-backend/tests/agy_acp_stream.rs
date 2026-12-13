@@ -717,3 +717,50 @@ fn the_live_items_of_two_turns_never_share_an_id() {
     // A replay of the spool names them as the turn did.
     assert_eq!(live_ids(302, &lines), first);
 }
+
+#[test]
+fn startup_steps_are_status_only_and_stop_at_the_first_real_thought() {
+    use clarp_kernel::live::{Glimpse, Hub};
+    let mut hub = Hub::new("epoch", "agent", "chat").with_startup(true);
+    hub.begin_turn("chat", "conv", "turn", Some(12), "user", 18);
+    assert_eq!(hub.activity().unwrap()["startup_phase"], "starting");
+    let mut driver = by_id("agy-acp").unwrap().interpreter(1, "turn");
+    let mut feed = |value: Value| {
+        let mut out = Vec::new();
+        driver.on_record(
+            &Record {
+                t: 30,
+                entry: Entry::Out(value.to_string()),
+            },
+            &mut out,
+        );
+        out
+    };
+    assert!(feed(json!({"clarp":"initialized"})).is_empty());
+    for phase in ["initializing", "resuming", "prompt"] {
+        let signals = feed(json!({"clarp":"phase","stage":phase}));
+        let [Signal::Glimpse(step)] = signals.as_slice() else {
+            panic!("{signals:?}")
+        };
+        assert_eq!(hub.show(step, Some("turn"), 40).len(), 1);
+        let status = hub.activity().unwrap();
+        assert_eq!(status["startup_phase"], phase);
+        assert_eq!(status["turn_started_ms"], 12);
+    }
+    let thought = feed(chunk("agent_thought_chunk", "Checking"));
+    for signal in thought {
+        if let Signal::Glimpse(step) = signal {
+            hub.show(&step, Some("turn"), 50);
+        }
+    }
+    assert!(hub.activity().unwrap().get("startup_phase").is_none());
+    assert!(
+        hub.show(&Glimpse::Startup("prompt"), Some("turn"), 55)
+            .is_empty()
+    );
+    hub.end_turn("completed", None, 60);
+    assert!(
+        hub.show(&Glimpse::Startup("prompt"), Some("turn"), 65)
+            .is_empty()
+    );
+}

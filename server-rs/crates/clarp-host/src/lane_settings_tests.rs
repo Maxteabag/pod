@@ -259,6 +259,7 @@ fn the_answer_names_each_tool_and_counts_what_the_lanes_hold() {
             lane::Held::default(),
             lane::Held::default(),
             lane::Held::default(),
+            lane::Held::default(),
         ],
         unanswered: 1,
     };
@@ -280,6 +281,7 @@ fn the_answer_names_each_tool_and_counts_what_the_lanes_hold() {
             "claude_chat_lane": true,
             "muse_chat_lane": false,
             "opencode_chat_lane": false,
+            "agy_acp_chat_lane": false,
             "limits": "auto",
             "most": 5,
             "memory_mb": 2200,
@@ -302,6 +304,7 @@ fn the_answer_names_each_tool_and_counts_what_the_lanes_hold() {
                     "claude": {"lanes": 0, "busy": 0, "memory_mb": 0},
                     "muse": {"lanes": 0, "busy": 0, "memory_mb": 0},
                     "opencode": {"lanes": 0, "busy": 0, "memory_mb": 0},
+                    "agy-acp": {"lanes": 0, "busy": 0, "memory_mb": 0},
                 },
                 "available_mb": 3000,
                 "reserve_mb": 2000,
@@ -316,6 +319,7 @@ fn the_answer_names_each_tool_and_counts_what_the_lanes_hold() {
                     "claude": {"lanes": 0, "busy": 0, "idle": 0},
                     "muse": {"lanes": 0, "busy": 0, "idle": 0},
                     "opencode": {"lanes": 0, "busy": 0, "idle": 0},
+                    "agy-acp": {"lanes": 0, "busy": 0, "idle": 0},
                 },
             },
             "cold_starts_last_hour": {"total": 0, "tools": {}},
@@ -434,4 +438,18 @@ fn the_old_pressure_thresholds_are_no_settings() {
         .unwrap(),
         ["claude_chat_lane"]
     );
+}
+
+#[test]
+fn acp_is_opt_in_with_a_two_minute_default_and_a_shared_override() {
+    let default = Settings::of(None);
+    assert!(!default.chat(Tool::Agy));
+    assert_eq!(default.idle_ms_for(Tool::Agy), 120_000);
+    let change = asked(br#"{"agy_acp_chat_lane":true,"idle_minutes":3}"#).unwrap();
+    let text = changed(FILE, &change_of(FILE, &change).unwrap()).unwrap();
+    let settings = Settings::of(Some(&text.parse().unwrap()));
+    assert!(settings.chat(Tool::Agy));
+    assert!(settings.chat(Tool::Codex));
+    assert!(!settings.chat(Tool::OpenCode));
+    assert_eq!(settings.idle_ms_for(Tool::Agy), 180_000);
 }

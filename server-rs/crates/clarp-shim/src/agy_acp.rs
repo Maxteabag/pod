@@ -5,8 +5,9 @@
 //! `session/new`), chooses the model and effort the order names, sends the prompt, and
 //! prints on its standard output, one per line, every notification Antigravity sends during
 //! the turn as it was sent, and its own lines (`{"clarp": …}`) for what it did. The backend's
-//! interpreter reads both from the spool. When the prompt is answered, agy is ended and the
-//! driver leaves. The protocol itself is `clarp-acp`'s.
+//! interpreter reads both from the spool. A lane can own the process and lease its
+//! transport to this driver until the answer. The driver always leaves at the end
+//! of the turn. The protocol itself is `clarp-acp`'s.
 //!
 //! The order is the first line of its standard input. Each line after it is a message the Host
 //! sends while the turn runs: it goes to Antigravity as a prompt of its own on the open
@@ -26,6 +27,7 @@
 //! stopped. Every permission Antigravity asks for is answered at once by Clarp's policy
 //! ([`clarp_acp::schema::chosen`]): nobody is waited for.
 
+pub(crate) mod lane;
 mod prompts;
 mod helpers;
 mod stream;
@@ -38,7 +40,7 @@ use helpers::{bound, early, early_for, failed, failed_for, gone, mark_poisoned, 
 use std::collections::BTreeSet;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
@@ -83,6 +85,10 @@ fn said(what: &str, more: Value) -> Value {
         line.extend(more);
     }
     line
+}
+
+fn phase(stage: &str, launched: Instant) -> io::Result<()> {
+    emit(&said("phase", json!({"stage": stage, "elapsed_ms": ms(launched)})))
 }
 
 fn ms(since: Instant) -> u64 {
@@ -163,7 +169,9 @@ enum Cut {
 
 /// The conversation as the driver holds it: the client, what it records, and a Stop.
 struct Turn {
-    client: Client<ChildStdin>,
+    client: Client<Box<dyn Write + Send>>,
+    initialized: Option<Value>,
+    reusable: Option<(String, Value)>,
     record: Record,
     /// A Stop came: the prompt is cancelled, and the wait for its answer is bounded.
     stopping: Option<Instant>,
@@ -364,6 +372,7 @@ fn open(
         let mut resume = params.clone();
         resume["sessionId"] = json!(named);
         let began = Instant::now();
+        phase("resuming", turn.record.launched)?;
         let mut answer = turn.setup(method::SESSION_RESUME, resume.clone())?;
         if matches!(&answer, Ok(Answer::Error(error)) if error["code"] == code::METHOD_NOT_FOUND) {
             // An agy without resume loads the conversation and replays it: the replay is not
@@ -401,6 +410,7 @@ fn open(
             Err(how) => return Ok(Err(early("session", how)?)),
         }
     }
+    phase("opening", turn.record.launched)?;
     match turn.setup(method::SESSION_NEW, params)? {
         Ok(Answer::Result(opened)) => {
             match opened["sessionId"].as_str().filter(|id| !id.is_empty()) {
@@ -432,28 +442,44 @@ fn run_turn(turn: &mut Turn, order: &Order, cwd: &str) -> Result<Outcome> {
         "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
         "clientInfo": {"name": "clarp", "title": "Clarp", "version": clarp_acp::CLIENT_VERSION},
     });
-    let initialized = match turn.setup(method::INITIALIZE, init)? {
-        Ok(Answer::Result(result)) => result,
-        Ok(Answer::Error(error)) => {
-            return Ok(failed("initialize", &error)?);
+    let warm = turn.initialized.is_some();
+    let initialized = if let Some(ready) = turn.initialized.take() {
+        phase("reusing", turn.record.launched)?;
+        ready
+    } else {
+        phase("spawned", turn.record.launched)?;
+        phase("initializing", turn.record.launched)?;
+        match turn.setup(method::INITIALIZE, init)? {
+            Ok(Answer::Result(result)) => result,
+            Ok(Answer::Error(error)) => {
+                return Ok(failed("initialize", &error)?);
+            }
+            Err(how) => return Ok(early("initialize", how)?),
         }
-        Err(how) => return Ok(early("initialize", how)?),
     };
     let capabilities = &initialized["agentCapabilities"];
     let appends = capabilities["_meta"]["antigravity"]["systemPrompt"]["append"] == true;
-    emit(&said(
-        "initialized",
-        json!({"agent": initialized["agentInfo"], "prompt": capabilities["promptCapabilities"], "appends": appends}),
-    ))?;
+    if !warm {
+        emit(&said(
+            "initialized",
+            json!({"agent": initialized["agentInfo"], "prompt": capabilities["promptCapabilities"], "appends": appends}),
+        ))?;
+    }
     let meta = (appends && !order.append.trim().is_empty())
         .then(|| json!({"antigravity": {"systemPrompt": {"append": order.append}}}));
-    let (session, opened) = match open(turn, order, cwd, meta.as_ref())? {
-        Ok(open) => open,
-        Err(outcome) => return Ok(outcome),
+    let session = if warm {
+        emit(&bound(&order.session, true, &order.uuid))?;
+        order.session.clone()
+    } else {
+        let (session, opened) = match open(turn, order, cwd, meta.as_ref())? {
+            Ok(open) => open,
+            Err(outcome) => return Ok(outcome),
+        };
+        if let Err(outcome) = configure(turn, &session, order, &opened)? {
+            return Ok(outcome);
+        }
+        session
     };
-    if let Err(outcome) = configure(turn, &session, order, &opened)? {
-        return Ok(outcome);
-    }
     let text = if meta.is_some() || order.headed.is_empty() {
         &order.prompt
     } else {
@@ -480,6 +506,10 @@ fn run_turn(turn: &mut Turn, order: &Order, cwd: &str) -> Result<Outcome> {
             "resume_ms": turn.record.resume_ms,
         }),
     ))?;
+    if matches!(outcome, Outcome::Answered) && turn.stopping.is_none()
+        && turn.record.open_tools.is_empty() && !turn.record.outliving_tool {
+        turn.reusable = Some((session, initialized));
+    }
     Ok(outcome)
 }
 
@@ -520,10 +550,18 @@ pub fn run(program: &str, read_only: bool) -> Result<u8> {
         PathBuf::from(&order.cwd)
     };
     let launched = Instant::now();
-    let mut child = command(program, &cwd, read_only, order.bound_profile.as_ref()).spawn()?;
-    let output = child.stdout.take().ok_or("agy's output is missing")?;
-    let input = child.stdin.take().ok_or("agy's input is missing")?;
-    client::read_into(output, inbound);
+    let mut lease = lane::Lease::claim(&order, read_only)?;
+    let mut agent = None;
+    let input: Box<dyn Write + Send> = if let Some(connection) = &lease {
+        Box::new(connection.connect(inbound)?)
+    } else {
+        let mut child = command(program, &cwd, read_only, order.bound_profile.as_ref()).spawn()?;
+        let output = child.stdout.take().ok_or("agy's output is missing")?;
+        let input = child.stdin.take().ok_or("agy's input is missing")?;
+        client::read_into(output, inbound);
+        agent = Some(Agent { child });
+        Box::new(input)
+    };
     std::thread::spawn(move || {
         for line in from_host.lines() {
             let Ok(line) = line else { break };
@@ -538,6 +576,8 @@ pub fn run(program: &str, read_only: bool) -> Result<u8> {
     });
     let mut turn = Turn {
         client: Client::new(input, received),
+        initialized: lease.as_mut().and_then(|connection| connection.initialized.take()),
+        reusable: None,
         record: Record {
             read_only,
             quiet: false,
@@ -568,7 +608,6 @@ pub fn run(program: &str, read_only: bool) -> Result<u8> {
         owner_done: false,
         bound_profile: order.bound_profile.clone(),
     };
-    let mut agent = Agent { child };
     let outcome = run_turn(&mut turn, &order, &cwd.display().to_string());
     // A turn that failed before any answer was settled says so in a settled line naming its
     // own message: the Host reads its end from it, and the shim closes the input on it.
@@ -589,8 +628,17 @@ pub fn run(program: &str, read_only: bool) -> Result<u8> {
         };
         let _ = emit(&steer::settled_line(true, &why, &own));
     }
-    agent.end(&mut turn.client);
-    reap();
+    if let Some(connection) = lease {
+        turn.client.close();
+        // Losing an idle lane cannot turn an already settled reply into a retry.
+        if let Err(error) = connection.finish(turn.reusable.take()) {
+            eprintln!("clarp-shim: ACP release: {error}");
+        }
+    }
+    if let Some(mut agent) = agent {
+        agent.end(&mut turn.client);
+        reap();
+    }
     match outcome? {
         Outcome::Answered => Ok(0),
         Outcome::Failed(_) => Ok(1),

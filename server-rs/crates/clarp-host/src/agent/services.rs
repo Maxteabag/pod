@@ -242,6 +242,7 @@ impl Worker {
         model: &str,
         effort: &str,
     ) {
+        self.end_acp_lane();
         self.setup.backend = backend;
         self.setup.record.backend = id.to_string();
         self.setup.record.model = model.to_string();
@@ -250,6 +251,26 @@ impl Worker {
         self.setup.profile.effort = non_empty(effort);
         self.setup.profile.told = Some(self.setup.telling.of(&self.setup.record));
         self.actor = None;
+    }
+
+    /// The agent's native session is about to change hands. An active
+    /// driver owns its Stop protocol, so only ask an idle keeper to leave.
+    pub(super) fn end_acp_lane(&self) {
+        if self.setup.record.backend != "agy-acp" {
+            return;
+        }
+        let endpoint = crate::lane::Endpoint::of(
+            crate::lane::Tool::Agy,
+            &self.setup.profile.run_dir,
+            &self.setup.record.agent_id,
+        );
+        let _ = std::thread::Builder::new()
+            .name("acp-lane-end".into())
+            .spawn(move || {
+                if let Err(error) = endpoint.retire_within(crate::lane::LEAVE_WAIT) {
+                    eprintln!("clarp-host: ACP lane retirement: {error}");
+                }
+            });
     }
 
     /// Synchronously retires any kept backend lane so a rotated session never reuses an old
@@ -274,6 +295,14 @@ impl Worker {
                 let lane = self.muse_lane();
                 if let Err(error) = lane.endpoint().retire_within(crate::lane::LEAVE_WAIT) {
                     eprintln!("clarp-host: session rotation could not retire Muse lane: {error}");
+                }
+            }
+            "agy-acp" => {
+                let endpoint = crate::lane::Endpoint::of(
+                    crate::lane::Tool::Agy, &self.setup.profile.run_dir, &self.setup.record.agent_id,
+                );
+                if let Err(error) = endpoint.retire_within(crate::lane::LEAVE_WAIT) {
+                    eprintln!("clarp-host: session rotation could not retire ACP lane: {error}");
                 }
             }
             backend if crate::lane::Tool::of(backend) == Some(crate::lane::Tool::OpenCode) => {

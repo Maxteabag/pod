@@ -1478,7 +1478,7 @@ Event types and payloads:
 | `group-call` | `call_id`, `host_id`, `principal`, `state`, `reason`, `revision`, `started_at`, `ended_at`, `floor`, `participants`, `change`, `server_now` | A group call changed (started, a participant added, removed, held, resumed or given the floor, or the call ended). Apply only for your own `principal` and a `revision` newer than the one held; `GET /calls` is the snapshot. See [group-calls.md](group-calls.md). Extension surface. |
 | `agent-ring` | `ring_id`, `session`, `agent_id`, `persona`, `reason`, `opening_line`, `opening_audio_url`, `state`, `created_at`, `expires_at`, `ended_at`, `answered_by`, `call_id`, `server_now`, `conversation_mode` (agent-live rings only, and only to a Live-capable client: an iPhone's VoIP registration or an Android phone's push row declares `agent_live_v1`); a listen_first ring also `opening_mode` and `opening` (state and epoch) | An agent is calling the user (`state: ringing`), or the call was `answered`, `declined`, `missed` or `cancelled`. Show an incoming call while ringing; answer with `POST /calls/ring/answer`. `GET /calls/ring` is the snapshot. A listen_first ring lets the user speak first (feature `agent_ring_listen_first`). See [agent-rings.md](agent-rings.md). Extension surface. |
 | `send-settings-updated` | `while_busy` | The owner changed what Send does while the agent works (feature `send_while_busy`, Rust Host contract 208): `steer`, `after_turn` or `take_over`. Send it with the user's sends from now on. |
-| `lane-settings-updated` | `codex_chat_lane`, `claude_chat_lane`, `muse_chat_lane`, `opencode_chat_lane`, `most`, `memory_mb`, `idle_minutes`; contracts 186 to 193 also carried `pressure_cpu_percent`, `pressure_io_percent`, `pressure_memory_percent` | The owner changed the settings of lanes on this Host (feature `lane_settings`, Rust Host contract 178). Read `GET /lane-settings` again, for what the lanes hold as well. See [the owner's settings of lanes](#the-owners-settings-of-lanes-lane-settings-feature-lane_settings-rust-host-contract-178). |
+| `lane-settings-updated` | `codex_chat_lane`, `claude_chat_lane`, `muse_chat_lane`, `opencode_chat_lane`, `agy_acp_chat_lane`, `most`, `memory_mb`, `idle_minutes`; contracts 186 to 193 also carried `pressure_cpu_percent`, `pressure_io_percent`, `pressure_memory_percent` | The owner changed the settings of lanes on this Host (feature `lane_settings`, Rust Host contract 178). Read `GET /lane-settings` again, for what the lanes hold as well. See [the owner's settings of lanes](#the-owners-settings-of-lanes-lane-settings-feature-lane_settings-rust-host-contract-178). |
 | `controller-actions-updated` | `revision` | The controller custom actions or their gesture mappings changed. Refetch `GET /controller-actions` when `revision` is newer than the one held. Ephemeral. See [controller-actions.md](controller-actions.md). |
 | `calendar-request` | `request_id`, `session`, `title`, `start`, `end`, `time_zone`, `location`, `notes`, `url`, `all_day`, `calendar` | An agent asked the app to write an Apple Calendar event. Extension surface. |
 | `goal-updated` | `agent_id`, `session`, `goal` | The agent's standing objective changed; `goal` is the new goal or null. Extension surface. |
@@ -3054,6 +3054,7 @@ own tools (`CLARP_AUTH_TOKEN` in a turn) may read them. A limited device may do 
   "claude_chat_lane": false,
   "muse_chat_lane": false,
   "opencode_chat_lane": false,
+  "agy_acp_chat_lane": false,
   "most": 8,
   "memory_mb": 2200,
   "idle_minutes": 15,
@@ -3079,6 +3080,10 @@ own tools (`CLARP_AUTH_TOKEN` in a turn) may read them. A limited device may do 
 - `codex_chat_lane`, `claude_chat_lane`, `muse_chat_lane`, `opencode_chat_lane`: whether that
   tool's chat turns run on lanes (off unless set). `opencode_chat_lane` covers the `opencode` and
   `deepseek` backends, which run one program.
+- From contract 253, `agy_acp_chat_lane` enables reuse of the personal ACP
+  transport between eligible turns of one agent. It defaults to false.
+  The tool key in `live` and `held` is `agy-acp`. Its idle timeout is two minutes
+  unless the owner explicitly sets a shared timeout.
 - `most`: how many lanes the Host keeps, of every tool together. `memory_mb`: what they may hold
   together, in MiB of proportional set size. A lane starts only when both allow it; the one idle
   longest leaves first. `idle_minutes`: a lane with no turn leaves after this long.
@@ -3136,7 +3141,7 @@ own tools (`CLARP_AUTH_TOKEN` in a turn) may read them. A limited device may do 
   `memory_mb` and counted in `unanswered`. Reading this never starts a lane.
 
 `POST /lane-settings` takes any of `codex_chat_lane`, `claude_chat_lane`, `muse_chat_lane`,
-`opencode_chat_lane` (booleans), `most`,
+`opencode_chat_lane`, `agy_acp_chat_lane` (booleans), `most`,
 `memory_mb`, `idle_minutes` (whole numbers within `ranges`), and answers as `GET` does after the
 change. A key that is missing or `null` is left as it is. Other keys (`held`, `ranges`) are
 ignored. A value equal to the one the Host uses now is no change: it is not checked against its
@@ -3156,7 +3161,7 @@ nothing. Refusals have a `code`:
 - `500` `config_unwritable`.
 
 The settings are the top-level keys of the Host's own `config.toml` (`codex_chat_lane`,
-`claude_chat_lane`, `muse_chat_lane`, `opencode_chat_lane`, `codex_lane_most`, `lane_memory_mb`,
+`claude_chat_lane`, `muse_chat_lane`, `opencode_chat_lane`, `agy_acp_chat_lane`, `codex_lane_most`, `lane_memory_mb`,
 `codex_lane_idle_minutes`). A change is
 written into that file, with every other line, table and comment of it kept, and replaces the
 file in one rename. It takes effect at each tool's next turn: a lane switched off leaves before its

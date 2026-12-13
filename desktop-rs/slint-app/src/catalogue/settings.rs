@@ -171,12 +171,18 @@ fn chats() -> Vec<Setting> {
         .when(|app| app.engine.borrow().hidden_coordination()),
         // Off, the working row shimmers in the chat and the shortcut bar
         // names the stop key.
-        Setting::stored_toggle(
+        Setting::toggle(
             entry::LIVE_STATUS_LINE,
             "CHATS",
-            crate::profile_view::LIVE_STATUS_LINE,
-            false,
-        ),
+            crate::profile_view::live_status_line,
+            |app, _, on| {
+                store(app, crate::profile_view::LIVE_STATUS_LINE, on);
+                // The status line and Stop hint must follow the switch
+                // even when the backend has yet to emit its first event.
+                app.refresh(&[Change::Preferences]);
+            },
+        )
+        .default("off"),
         Setting::stored_toggle(
             entry::PLAN_PREFLIGHT_CONTROLS,
             "CHATS",

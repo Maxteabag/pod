@@ -209,6 +209,8 @@ export component AppWindow inherits Window {
     public function focus-sidebar() { sidebar.focus-list(); }
 
     // ---- core workspace & sidebar callbacks
+    callback chat-prefetch(string);
+    callback chat-hover(string, bool);
     callback chat-chosen(string);
     callback story-opened(string);
     callback archive-toggled(bool);
@@ -486,6 +488,8 @@ export component AppWindow inherits Window {
                     open-surface(surface) => { root.surface-chosen(surface); }
                     show-nav-rail => { root.run-command("settingrow:nav-rail:1"); }
                     chosen(session) => { root.chat-chosen(session); }
+                    hover-chat(session, over) => { root.chat-hover(session, over); }
+                    prefetch(session) => { root.chat-prefetch(session); }
                     story-opened(session) => { root.story-opened(session); }
                     processes(session, x, y) => { ProcessesBridge.show(session, x, y); }
                     filter-changed => { root.filter-changed(); }

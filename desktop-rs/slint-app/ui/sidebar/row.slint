@@ -375,6 +375,15 @@ export component Row inherits Rectangle {
     // in the list (again as the list places the row), to scroll it there.
     in property <bool> seeking;
     callback reveal(length, length);
+    callback prefetch();
+    property <string> hovered-chat: touch.has-hover && root.on-screen && !root.chat.selected && !root.chat.archived ? root.chat.session : "";
+    callback hover-chat(string, bool);
+    property <string> previous-hover;
+    changed hovered-chat => {
+        if (root.previous-hover != "") { root.hover-chat(root.previous-hover, false); }
+        root.previous-hover = root.hovered-chat;
+        if (root.hovered-chat != "") { root.hover-chat(root.hovered-chat, true); }
+    }
     property <string> cursor-place: root.cursor && root.seeking ? (root.y / Grid.pixel) + ":" + (root.height / Grid.pixel) : "";
     changed cursor-place => { if (self.cursor && self.seeking) { root.reveal(self.y, self.height); } }
     init => { if (self.cursor && self.seeking) { root.reveal(self.y, self.height); } }
@@ -462,6 +471,9 @@ export component Row inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
         pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                root.prefetch();
+            }
             if (event.button == PointerEventButton.right && event.kind == PointerEventKind.up) {
                 root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }

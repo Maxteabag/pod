@@ -124,6 +124,9 @@ export component Composer inherits FocusScope {
 
     out property <bool> editor-focused: editor.has-focus;
     out property <bool> popup-active: model-menu.is-open || plus-menu.is-open || send-choices.is-open;
+    // While the outgoing text still covers the editor, leave its space
+    // clear. The next draft remains editable throughout the animation.
+    in property <bool> lifting-text;
     // Where the editor is drawn (in the window) and how tall its text is:
     // the send animation lifts the text out of it.
     out property <length> editor-x: editor.absolute-position.x;
@@ -444,7 +447,7 @@ export component Composer inherits FocusScope {
                                 center-single-line: !Look.keyboard-focus;
                                 vertical-pad: Look.keyboard-focus ? 0px : Grid.u3;
                                 text <=> root.draft;
-                                placeholder-text: Look.keyboard-focus ? "" : (root.agent-name != ""
+                                placeholder-text: Look.keyboard-focus || root.lifting-text ? "" : (root.agent-name != ""
                                     // i18n: composer, placeholder of the message editor in Standard mode; {} is the agent's name
                                     ? @tr("Message {}…", root.agent-name)
                                     // i18n: composer, placeholder of the message editor in Standard mode when no agent name is set

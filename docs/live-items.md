@@ -167,6 +167,16 @@ pending ──► running ──► completed
 
 ### 1.3 Activity (status line)
 
+With `agy_acp_startup` (Host contract 253), a running ACP turn may include
+`activity.startup_phase` while `state` is `thinking`. The Host first sends
+`starting`. The driver reports `initializing`, then `resuming` or `opening`
+for a fresh runtime, or `reusing` for the same open session. `prompt` means
+the prompt has been sent and the driver is waiting for work. Reasoning, tool
+and message items supersede these labels. Use `headline` for a fallback,
+keep the turn clock, and never count a startup phase as a model token.
+The separate dispatch event carries `client_msg_id` and `trace_id`. Only the
+HTTP receipt confirms a local send.
+
 One record per conversation, replaced whole by every `status` op and also returned
 in `GET /live` and on `/agents/snapshot` agents as `live_activity`:
 

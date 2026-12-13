@@ -22,7 +22,17 @@ impl App {
         let sent = fresh.iter().rposition(|(row, ..)| !(row.message.pending || row.message.delivery_failed)).map_or(0, |i| i + 1);
         // Each entry at its own place: a turn the Host never settled splits
         // at the newer prompts its later items started after.
-        let anchors: Vec<usize> = live.anchors(&messages).into_iter().map(|at| at.min(sent)).collect();
+        let mut anchors: Vec<usize> = live.anchors(&messages).into_iter().map(|at| at.min(sent)).collect();
+        // Only this turn's own local prompt may precede its Working row.
+        // A second send still pending in the FIFO stays underneath it.
+        if let Some((client, trace)) = self.engine.borrow().feedback_prompt(&pane.session)
+            && let Some(prompt) = messages.iter().rposition(|m| m.sent_here && m.id.strip_prefix("u-") == Some(client))
+            && let Some(fold) = live.entries.iter().position(|e| e.key.strip_prefix("live:fold:") == Some(trace))
+        {
+            for at in &mut anchors[fold..] {
+                *at = (*at).max(prompt + 1);
+            }
+        }
         let built: Vec<(Shown, MessageRow)> = live
             .entries
             .iter()

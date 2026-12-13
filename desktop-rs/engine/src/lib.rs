@@ -27,6 +27,8 @@ mod peers;
 pub mod blocks;
 mod composer;
 mod managed_edge;
+mod send_feedback;
+mod prefetch;
 mod connection;
 mod chat_view;
 pub mod chat_history;
@@ -223,7 +225,7 @@ enum Message {
     /// The back-off after a failed snapshot is over (its token).
     SnapshotRetryDue(u64),
     RoomsDue(u64),
-    DeliveryDue { client_id: String, token: u64 },
+    DeliveryDue { session: String, client_id: String, token: u64 },
     DraftsDue(u64),
     PanesWritten(clarp_core::panes::WriteResult),
     Narrator(narrator::NarratorTimer),
@@ -240,6 +242,8 @@ enum Message {
     PortraitsCached(Vec<avatars::Cached>),
     /// A chat's transcript is due to be cached.
     CacheSaveDue { session: String, token: Arc<CacheWriter> },
+    Prefetched(String, u64, Option<Box<clarp_core::conversation::Conversation>>),
+    ExpirePrefetch(String, u64),
     /// Every cached chat, read for message search off the UI thread.
     SearchCache { read: Arc<str>, chats: search::CachedChats },
     /// A form's queued events are due to be sent.
@@ -381,6 +385,12 @@ pub(crate) struct PendingSend {
     pub(crate) dictation: Option<voice::DictationRecipient>,
 }
 
+struct SendOwner {
+    session: String,
+    unanswered: u32,
+    latest: u64,
+}
+
 pub struct Engine {
     base_url: String,
     token: String,
@@ -484,11 +494,13 @@ pub struct Engine {
     cache_save_due: HashSet<String>,
     cache_saved_at: HashMap<String, Instant>,
     cache_saved_version: HashMap<String, u64>,
+    prefetch: prefetch::Prefetch,
+    feedback: HashMap<String, send_feedback::Feedback>,
     deliveries: HashMap<String, (String, u64)>,
     /// The chat each /send in flight belongs to and how many POSTs for that
     /// client id are still unanswered. Outlives the delivery timer: a late
     /// answer still belongs to the chat that sent it, never the selection.
-    send_owners: HashMap<String, (String, u32)>,
+    send_owners: HashMap<String, SendOwner>,
     edge: managed_edge::Edge,
     /// Active POST /send per session (at most one in flight per session so
     /// back-to-back sends reach the Host and confirm in FIFO send order).
@@ -748,6 +760,8 @@ impl Engine {
             error_source: String::new(),
             narrator,
             panes: workspace::Panes::new(workspace_store),
+            prefetch: prefetch::Prefetch::default(),
+            feedback: HashMap::new(),
             deliveries: HashMap::new(),
             send_owners: HashMap::new(),
             edge: Default::default(),

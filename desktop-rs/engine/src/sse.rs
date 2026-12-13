@@ -176,10 +176,11 @@ impl Engine {
             "lane-settings-updated" => self.lanes_event(),
             "agent-state" => {
                 self.mutate_roster(|r| r.apply_state_event(event));
+                self.feedback_state(session, event);
                 self.stop_state_event(session, event);
                 let state = event.get("kind").and_then(Value::as_str).unwrap_or("");
                 // Live items show what the agent does: no placeholder rows.
-                if self.live_owns(session) {
+                if self.live_owns(session) || self.send_feedback(session).is_some() {
                     return;
                 }
                 let persona = self.roster.find(session).map(|a| display_name(a).to_owned()).unwrap_or_else(|| session.to_owned());
@@ -201,7 +202,7 @@ impl Engine {
                     status = "running";
                 }
                 let busy = self.roster.find(session).map(|a| a.busy);
-                if self.live_owns(session) {
+                if self.live_owns(session) || self.send_feedback(session).is_some() {
                     // The live items and the status line replace activity rows.
                 } else if status != "running" || busy.is_none_or(|b| b) {
                     self.with_conversation(session, |c| c.apply_activity_event(event));

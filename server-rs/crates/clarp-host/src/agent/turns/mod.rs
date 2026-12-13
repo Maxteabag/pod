@@ -36,6 +36,7 @@ impl Worker {
             if self.terminals == 0 {
                 self.end_claude_lane();
                 self.end_muse_lane();
+                self.end_acp_lane();
             }
             self.terminals += 1;
             return Ok(());
@@ -109,6 +110,22 @@ impl Worker {
                 self.setup.record.session, out.damaged_lines
             );
         }
+        // Only a new turn from rest can announce its start here. A handover
+        // must still stop the old turn first, and a steer has no new start.
+        // Resolve holds before publishing so an account wait is visible as such.
+        let starting = out.changed.conversation
+            && out.changed.status
+            && !out.changed.queue
+            && self.told.as_ref().is_none_or(|last| last.live.is_none())
+            && matches!(out.actions.as_slice(), [Action::Launch(order)]
+                if order.attempt == 1 && order.opening.is_none()
+                && self.actor.as_ref().and_then(|actor| actor.status().live)
+                    .is_some_and(|live| live.turn == order.turn && !live.from_queue && live.origin.is_user_send()));
+        let launch = if starting {
+            out.actions.pop().and_then(|action| self.prepare_action(action))
+        } else {
+            None
+        };
         for action in out.actions {
             self.carry_out(action);
         }
@@ -162,6 +179,14 @@ impl Worker {
         }
         self.tell_deliveries();
         self.show(out.changed, &out.joined_reads);
+        if starting {
+            // The row and start are committed. Drain the same live stream
+            // as the mailbox loop before setup, lane I/O or goal advancement.
+            self.tell_shown();
+            if let Some(action) = launch {
+                self.carry_out_now(action);
+            }
+        }
         // A turn cut short by a restart or external kill without answering leaves one automated
         // note naming the turn's own message and every message read into it (issue #863).
         if let Some(cut) = cut_short {
@@ -244,12 +269,19 @@ impl Worker {
     /// Each turn has a thread of its own for as long as its shim lives. It does the waiting, so
     /// the agent's thread never does.
     pub(super) fn carry_out(&mut self, action: Action) {
+        if let Some(action) = self.prepare_action(action) {
+            self.carry_out_now(action);
+        }
+    }
+
+    /// Resolve terminal and account ownership exactly once, without launching.
+    fn prepare_action(&mut self, action: Action) -> Option<Action> {
         let action = match action {
             // No turn's tool is started while a terminal is open on the same tool: the
             // launch waits until the terminal is closed.
             Action::Launch(order) if self.terminals > 0 => {
                 self.behind_terminal = Some(order);
-                return;
+                return None;
             }
             // A turn whose launch waits for a terminal has no shim to stop: it is gone at
             // once.
@@ -261,7 +293,7 @@ impl Worker {
             {
                 let attempt = self.behind_terminal.take().map_or(1, |order| order.attempt);
                 tell(&self.tx, turn, attempt, Told::Gone);
-                return;
+                return None;
             }
             other => other,
         };
@@ -282,7 +314,7 @@ impl Worker {
                         actor.held_for_an_account(true, now);
                     }
                     self.held = Some(order);
-                    return;
+                    return None;
                 }
                 if let (Some(pool), Some(actor)) = (self.setup.pool(), self.actor.as_mut()) {
                     actor.pooled(pool.of(
@@ -321,11 +353,11 @@ impl Worker {
             {
                 let attempt = self.held.take().map_or(1, |order| order.attempt);
                 tell(&self.tx, turn, attempt, Told::Gone);
-                return;
+                return None;
             }
             other => other,
         };
-        self.carry_out_now(action);
+        Some(action)
     }
 
     /// Whether a shim of this turn may still be starting, by when its spool was last written:
