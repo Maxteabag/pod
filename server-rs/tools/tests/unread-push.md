@@ -60,6 +60,18 @@ Use the desktop's headless check runner with a debug build that has the
   without opening the archive list first. The archived question must
   appear under its own reply on the peer.
 
+The desktop engine's `chat_cursor` tests distinguish two kinds of reconnect.
+When the Host repeats its capability check on the same connection, hold the
+first HTTP read and revisit the visible end. Only one request may leave the
+desktop. When the entire HTTP connection changes, the old receipt must be
+ignored. If the new snapshot is still unread, only a fresh display check may
+submit the guarded position again.
+
+The `notification_reconnect` tests also hold one Mark Read lookup while Mute
+finishes on a second popup for the same agent. They run with a chat already
+archived and with a remote archive after both clicks. Each case must keep the
+unrelated selected chat in place and send one guarded request for each action.
+
 ## Focused concurrency checks
 
 Use `--desktop /path/to/chat_cursor-... --race archive-click` to check archived notification actions against a real disposable Host. The desktop opens four archived chats, three with names that overlap fixed HTTP routes. The paired phone must receive one silent clear per visible reply. After deletion and recreation, a click for the previous owner must leave the new unread mark alone.
@@ -108,6 +120,7 @@ bash server-rs/tools/tests/run-unread-android "$host" "$image" "$apk" "$sdk" "$s
   - A second open chat moves into the archive with one unread reply. It must stay unread until the reply reaches the display. Exactly one conditional read, naming that agent and position, can follow. An older archive page must leave the verified chat in place.
   - Replacing that archived chat while preserving the archive count must retire the previous visit. The replacement keeps its unread reply. The test records screen captures, accessibility labels and the requests observed by the loopback bridge.
 - `archive` runs the archive portion on its own fresh pairing. It uses the same checks for the visible reply, earlier page, owner and unread position.
+- `page-first` replaces an archived chat before the app receives the repeated archive page. The old conversation must become unavailable as soon as that page arrives, even with all lifecycle events held. After those events and a transcript refresh, the replacement must still have one unread reply. The test opens it from the archive and holds its first log response. The new profile must show no previous owner's reply. Releasing the log must produce exactly one read for the new agent.
 - `joined` accepts five more positional arguments. Supply the desktop test binary, portable mobile peer, its Linux runtime library directory, the Worker test snapshot with dependencies, and the Node executable. All inputs are mounted read-only. The desktop engine, phone core and Android app see the same Host. A scripted sender holds the synthetic Android transport registration. The runner compares each signed HTTP/2 frame against the Host's FCM data and injects the FCM data through the APK's debug receiver. It takes Android offline during a desktop read, restarts it before providing a silent push, delays a reply until after a read, then reuses the session with a new agent. Require `signed-mobile`, `joined-complete` and exit zero.
 
 The Android checks retain the accessibility labels and screenshots in the new output directory. All names and messages are synthetic. The FCM delivery service and Apple notification center stay outside this test.
