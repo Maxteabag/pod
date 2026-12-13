@@ -3,6 +3,7 @@ use crate::{
     grammar::{GradientKind, Grammar, Texture},
     paint::Paint,
 };
+use std::sync::LazyLock;
 
 // The only input to the hash is a local position in a tile. It must stay
 // stable across resize, different processes and different CPU word sizes.
@@ -22,6 +23,7 @@ struct Tile {
 impl Tile {
     fn new(texture: Texture, w: usize, h: usize, dpi: f64) -> Self {
         let period = match texture {
+            Texture::None => 0., // One constant mask entry at every DPI.
             Texture::DotGrid => 20.,
             _ => 64.,
         };
@@ -79,8 +81,12 @@ impl Tile {
 }
 
 // Axis coordinates add up to LAST for a linear wash and SQUARED for
-// a radial one. Take roots once per table entry, never in the pixel loop.
+// a radial one. Radius indices are independent of the theme, DPI and
+// viewport, so all resizes share this fixed 8 KiB table.
 const SQUARED: usize = 4096;
+static RADII: LazyLock<[u16; SQUARED + 1]> = LazyLock::new(|| {
+    std::array::from_fn(|i| ((i as f64 / SQUARED as f64).sqrt() * LAST as f64).round() as u16)
+});
 
 struct Axis {
     wash: usize,
@@ -161,24 +167,13 @@ pub fn raster(g: &Grammar, p: &Paint, width: u32, height: u32, dpi: f32, sidebar
     } else {
         g.backdrop_gradient.map(|g| g.kind)
     };
-    if kind.is_none() && matches!(g.texture, Texture::None) {
-        for pixel in out.chunks_exact_mut(3) {
-            pixel.copy_from_slice(&colors[0][0]);
-        }
-        return out;
-    }
     let tile = Tile::new(g.texture, w, h, f64::from(dpi));
     if kind.is_none() && !matches!(g.texture, Texture::AmbientGlow) {
         repeat_tile(&mut out, stride, &tile, &colors[0]);
         return out;
     }
     if matches!(kind, Some(GradientKind::Radial)) {
-        colors = (0..=SQUARED)
-            .map(|i| {
-                let r = (i as f64 / SQUARED as f64).sqrt();
-                colors[(r * LAST as f64).round() as usize]
-            })
-            .collect();
+        colors = RADII.iter().map(|&r| colors[usize::from(r)]).collect();
     }
     let dims = ((w > 1) as usize + (h > 1) as usize).max(1);
     let xs: Vec<_> = (0..w).map(|x| Axis::at(x, w, dims, kind, true)).collect();
