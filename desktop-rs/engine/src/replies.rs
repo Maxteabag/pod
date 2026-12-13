@@ -484,4 +484,39 @@ mod history_tests {
             );
         }
     }
+
+    #[test]
+    fn a_failed_page_from_before_the_stream_reopened_keeps_the_required_delta() {
+        for mode in ["older", "delta"] {
+            let session = "reed";
+            let mut engine = cached(session);
+            assert!(!engine.viewport_streaming());
+            assert!(engine.begin_log_request(session, mode));
+            let page = engine.log_request_sent(session, mode);
+            let before = engine.outage.log_seq;
+
+            // Only the stream drops. The old HTTP request is still in flight
+            // when the newly connected stream asks for the missed replies.
+            engine.outage_stream_dropped();
+            engine.connected = true;
+            engine.outage_stream_connected();
+            engine.catch_up_snapshot(engine.snapshot_generation);
+            assert!(engine.outage_catching_up());
+            assert!(!engine.catching_up.contains_key(session));
+            assert_eq!(engine.pending_log_mode[session], "delta");
+
+            engine.handle_reply(failed(page));
+            assert!(engine.outage_catching_up());
+            let &(next, older) = engine
+                .outage
+                .log_sent
+                .get(session)
+                .expect("the new stream still needs its own delta");
+            assert!(next > before && !older);
+            assert!(!engine.pending_log_mode.contains_key(session));
+            engine.handle_reply(empty(format!("history:{next}:log-delta:{session}")));
+            assert!(!engine.outage_active());
+            assert_eq!(engine.connection_state(), "live");
+        }
+    }
 }
