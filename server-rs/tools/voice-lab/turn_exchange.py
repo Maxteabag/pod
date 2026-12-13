@@ -8,6 +8,7 @@ machine and Swift playback buffer, without network or audio device latency.
 import argparse
 import base64
 import hashlib
+import itertools
 import json
 import subprocess
 import sys
@@ -86,7 +87,16 @@ class Exchange:
             )
         return effects[0][1]
 
-    def microphone(self, samples):
+    def forward(self, pcm):
+        payload = base64.b64encode(pcm).decode("ascii")
+        result = self.event("phone", "session.input_audio.append", audio=payload)
+        forwarded = self.only(result, "microphone", "input_audio_buffer.append")
+        packet = base64.b64decode(forwarded["audio"], validate=True)
+        require(packet == pcm.tobytes(), "changed microphone bytes")
+        self.mic.update(packet)
+        return packet
+
+    def microphone(self, samples, clock=None):
         start = time.monotonic_ns()
         # Causal at packet granularity. The final interpolation point
         # holds the last sample instead of reading the next packet early.
@@ -95,12 +105,7 @@ class Exchange:
             .clip(-32768, 32767)
             .astype("<i2")
         )
-        payload = base64.b64encode(pcm).decode("ascii")
-        result = self.event("phone", "session.input_audio.append", audio=payload)
-        forwarded = self.only(result, "microphone", "input_audio_buffer.append")
-        packet = base64.b64decode(forwarded["audio"], validate=True)
-        require(packet == pcm.tobytes(), "changed microphone bytes")
-        self.mic.update(packet)
+        packet = self.forward(pcm)
         aligned = (
             np.interp(MIC_TICKS, WIRE_TICKS, np.frombuffer(packet, dtype="<i2")) / 32767
         )
@@ -219,6 +224,110 @@ class Exchange:
         }
 
 
+class Capture:
+    """Look up complete, precomputed Apple microphone captures by fixture offset."""
+
+    def __init__(self, root, folder, rate, delays):
+        from transport import SCENES, apple_wire, read
+
+        self.packets = {}
+        all_cases = [r for r in read(root / "cases.jsonl") if r["noise"] in SCENES]
+        timed = [
+            r
+            for r in all_cases
+            if r["speech"] and r["language"] == "en" and r["snr"] in (None, 0, 10, 20)
+        ]
+        for delay in [None, *delays]:
+            labels = all_cases if delay is None else timed
+            name = str(rate) if delay is None else f"{rate}-done-{delay}"
+            records = read(folder / f"{name}.jsonl")
+            wires = apple_wire(folder, rate, labels, delay)
+            for label, info, (data, drain) in zip(labels, records, wires, strict=True):
+                key = (label["offset"], delay)
+                require(key not in self.packets, "duplicate capture")
+                if delay is not None:
+                    # A controller release supplies its own final converter
+                    # output. The shared packet prefix must be identical.
+                    full, continuous = self.packets[label["offset"], None]
+                    prefix = len(data) - drain
+                    require(
+                        full["packets"][: len(info["packets"])] == info["packets"]
+                        and np.array_equal(data[:prefix], continuous[:prefix]),
+                        "native capture changed before Done",
+                    )
+                self.packets[key] = (info, data)
+
+    def session(self, worker, row, delay):
+        info, data = self.packets[row["offset"], delay]
+        return CapturedExchange(worker, info, data)
+
+
+class CapturedExchange(Exchange):
+    """Submit original 24 kHz packets at the source tap cadence."""
+
+    def __init__(self, worker, info, pcm):
+        done = (
+            info["sourceFrames"] * 1000 / info["rate"]
+            if info.get("doneDelayMs") is not None
+            else None
+        )
+        super().__init__(worker, done)
+        self.info = info
+        self.pcm = pcm
+        self.parts = iter([*info["packets"], info["drain"]])
+        self.chunks = 0
+        self.frames = 0
+        self.used = 0
+        self.lag = 0.0
+        self.due = 0.0
+        self.buffered = bytearray()
+
+    def microphone(self, samples, clock=None):
+        from transport import returned
+
+        require(clock is not None, "missing input clock")
+        # Wait until every sample of this detector frame has physically
+        # arrived on the simulated tap, including converter priming.
+        size = 2 * (OUTPUT_RATE // 50)
+        while len(self.buffered) < size:
+            packet = next(self.parts, None)
+            require(packet is not None, "capture ran out before the DSP")
+            self.chunks += 1
+            source = min(
+                self.chunks * self.info["tapFrames"], self.info["sourceFrames"]
+            )
+            self.due = source * 1000 / self.info["rate"]
+            time.sleep(max(0.0, self.due - clock()) / 1000)
+            now = clock()
+            require(now >= self.due, "microphone packet arrived early")
+            self.lag = max(self.lag, now - self.due)
+            if packet:
+                started = time.monotonic_ns()
+                self.buffered.extend(
+                    self.forward(self.pcm[self.frames : self.frames + packet])
+                )
+                self.cost.append((time.monotonic_ns() - started) / 1e6)
+                self.frames += packet
+        piece = np.frombuffer(bytes(self.buffered[:size]), dtype="<i2")
+        del self.buffered[:size]
+        self.used += 20
+        require(self.used <= self.due, "detector consumed future samples")
+        return returned(piece, False)
+
+    def stats(self):
+        require(
+            self.used * 24 + len(self.buffered) // 2 == self.frames, "wire lost frames"
+        )
+        return {
+            **super().stats(),
+            "captureRate": self.info["rate"],
+            "wireFrames": self.frames,
+            "dspEndMs": self.used,
+            "latestTapMs": self.due,
+            "maxTapLagMs": round(self.lag, 3),
+        }
+
+
 class ReturnedVoice(RingVoice):
     def render(self, language, reply, clock, actual_end, recognized):
         self.reply = reply
@@ -268,7 +377,26 @@ def control(adapter, voice):
     print("unscored warm-up", json.dumps(warm), file=sys.stderr, flush=True)
 
 
-def main(root, detector, bridge, speaker, model_path, limit, done_delay_ms, offset):
+def main(
+    root,
+    detector,
+    bridge,
+    speaker,
+    model_path,
+    limit,
+    done_delay_ms,
+    offset,
+    capture,
+    rate,
+    include_automatic,
+):
+    require((capture is None) == (rate is None), "choose capture and rate together")
+    delays = done_delay_ms or []
+    if include_automatic:
+        require(len(delays) == 2, "the crossover needs two separate Done delays")
+        orders = list(itertools.permutations([None, *delays]))
+    else:
+        orders = [delays or [None], list(reversed(delays)) or [None]]
     data, rows = inputs(root)
     selected = [r for r in rows if r["language"] == "en"][offset : offset + limit]
     require(offset >= 0, "negative offset")
@@ -278,6 +406,7 @@ def main(root, detector, bridge, speaker, model_path, limit, done_delay_ms, offs
             "expected distinct nonnegative delays",
         )
     require(0 < limit == len(selected), "invalid trial count")
+    captured = Capture(root, capture, rate, delays) if capture else None
     vosk.SetLogLevel(-1)
     model = vosk.Model(str(model_path))
     with (
@@ -300,20 +429,21 @@ def main(root, detector, bridge, speaker, model_path, limit, done_delay_ms, offs
         for index, row in enumerate(selected, offset):
             pos = row["offset"] // 8
             mic = data[pos : pos + row["samples"], 0]
-            delays = done_delay_ms or [None]
-            # Alternate the order. The acoustic stem is identical for each
-            # arm. Only the scripted button has the labelled end time.
-            for delay in delays if index % 2 == 0 else reversed(delays):
-                when = None
-                if delay is not None:
-                    when = row["end"] * 1000 / RATE + delay
-                    require(when <= len(mic) * 1000 / RATE, "Done beyond fixture")
-                session = Exchange(adapter, when)
+            # Counterbalance over complete cases, including on resumption.
+            for delay in orders[index % len(orders)]:
+                if captured:
+                    session = captured.session(adapter, row, delay)
+                else:
+                    when = None
+                    if delay is not None:
+                        when = row["end"] * 1000 / RATE + delay
+                        require(when <= len(mic) * 1000 / RATE, "Done beyond fixture")
+                    session = Exchange(adapter, when)
                 voice.session = session
                 result = trial(
                     model, pool, detector, row, mic, voice, "stream", session
                 )
-                if delay is not None:
+                if delay is not None or include_automatic:
                     result.update(doneDelayMs=delay, boundary=session.boundary)
                 print(json.dumps({**result, **session.stats()}), flush=True)
         for process in (adapter, worker):
@@ -340,5 +470,19 @@ if __name__ == "__main__":
         type=int,
         nargs="+",
         help="Script Done after the labelled end unless VAD closes first.",
+    )
+    parser.add_argument(
+        "--capture", type=Path, help="Folder of native PCM and per-tap receipt files."
+    )
+    parser.add_argument(
+        "--rate",
+        type=int,
+        choices=[8000, 16000, 24000, 44100, 48000],
+        help="Native capture rate before conversion to 24 kHz.",
+    )
+    parser.add_argument(
+        "--include-automatic",
+        action="store_true",
+        help="Rotate through all orders of the automatic arm and two Done delays.",
     )
     main(**vars(parser.parse_args()))

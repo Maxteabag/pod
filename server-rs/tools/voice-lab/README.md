@@ -934,3 +934,104 @@ The probe and route information are private lab inputs. No calibration
 signal is sent to a device. This analysis cannot justify recording over the
 phone's built-in speaker. A missing reference or a changed route can leave
 the microphone with unrelated sound.
+
+### Capture-rate and wire sensitivity
+
+Use only the synthetic vehicle clips in the audited 16 kHz `natural`
+corpus. For the optional Apple paths, copy the paired `.pcm` and `.jsonl`
+exports from the iOS manual converter replay to `captures`. Each file pair
+belongs to one microphone rate. Keep these measurement inputs out of git.
+A complete file has 624 clips. The two additional 48 kHz press files have
+64 clips each. They contain a separate end-of-stream drain, which can
+differ from the first samples that a continuing converter would emit.
+
+```sh
+env/bin/python transport.py natural ./acoustic original.json original
+env/bin/python transport.py natural ./acoustic pcm.json quantized
+env/bin/python transport.py natural ./acoustic linear.json linear --automatic exchange.jsonl
+env/bin/python transport.py natural ./acoustic tail.json tail
+for rate in 8000 16000 24000 44100 48000; do
+  env/bin/python transport.py natural ./acoustic "converted-$rate.json" apple \
+    --capture captures --rate "$rate"
+done
+env/bin/python transport.py natural ./acoustic phone.json apple \
+  --capture captures --rate 8000 --telephone
+```
+
+The linear input simulates both conversions with interpolation per
+20 ms packet. The tail path instead reduces each PCM16 triplet the way
+the personal Gemini speech check does. The Apple inputs replace the
+first conversion with the actual captured packets, then use the same
+triplet reduction. A socket carrying 24 kHz PCM cannot identify the
+original microphone rate. Only use the telephone profile for a source
+known to have been narrowband. A provider still has its own endpointing.
+
+`edges` describes a detector starting cold. `streamEdges` in the timed
+subset includes the same 20 ms initial silence used by the paced worker.
+The preamble is excluded from all reported timestamps. Compare first
+close, late reopenings and complete single captures separately. Each
+paired negative has the same background and gain as its positive before
+conversion. The reported SNR after conversion can change.
+
+For a paced comparison, load the exported source tap sizes alongside
+their exact bytes. Wait for the full tap before releasing any detector
+frames it contains. The decoder only sees audio from confirmed wire
+packets. No further resampling of the microphone to 24 kHz occurs in
+the timed interval. The Apple converter ran offline. Actual converter
+CPU time, hardware and network are outside the clock.
+
+```sh
+for rate in 8000 16000; do
+  PYTHONPATH=decoder env/bin/python turn_exchange.py natural ./acoustic ./turn_exchange \
+    ./native-speaker "$name" --capture captures --rate "$rate" > "$rate.jsonl"
+  env/bin/python timing_check.py natural captures "$rate" ./acoustic "$rate.jsonl"
+done
+PYTHONPATH=decoder env/bin/python turn_exchange.py natural ./acoustic ./turn_exchange \
+  ./native-speaker "$name" --capture captures --rate 48000 \
+  --include-automatic --done-delay-ms 80 220 > crossover.jsonl
+env/bin/python timing_check.py natural captures 48000 ./acoustic crossover.jsonl --delays 80 220
+env/bin/python test_transport.py
+```
+
+Use the same detector binary for measurement and verification. The
+three-way comparison rotates all six orders. Keep the line order
+across resumed files. Supply the result files in that order to
+`timing_check.py`. The checker independently replays the acoustic
+edges and verifies each tap, wire prefix, decoder input, final
+packet count, eligibility, command class against the transcript, and the
+first-word render blocks. The short negative controls alter packet and
+reply records to check that this verification catches corrupt evidence. Report
+response timing over valid replies separately from the number of
+successes across all attempts.
+
+### Additional recorded vehicle transfer group
+
+This group uses 48 further [FLEURS recordings](https://huggingface.co/datasets/google/fleurs)
+from Google under CC BY 4.0, selected from the training archive used
+for the continuous drives. Run the earlier `speech`, `independent` and
+`drives` source steps first. The transfer manifest excludes their prompts.
+Each language and corpus label contributes four recordings from each
+of the three duration groups, 3–6, 6–9 and 9–12 seconds. The groups
+describe recordings. The number of distinct speakers is unknown.
+
+The additional CC0 recordings are [Audy_Leonard’s car fan](https://freesound.org/people/Audy_Leonard/sounds/431817/),
+[DanielHren’s rain on the windscreen](https://freesound.org/people/DanielHren/sounds/750219/)
+and [a second open-window drive by felix.blume](https://freesound.org/people/felix.blume/sounds/685078/).
+Together the previews contain 280 seconds before repeated sampling.
+Use the same trimming and pairing as in the other recorded speech groups.
+
+```sh
+env/bin/python recordings.py sources transfer
+env/bin/python human.py transfer sources/transfer.json --seed 852611 \
+  --recording cooling sources/cooling.wav --recording windscreen sources/windscreen.wav \
+  --recording secondwindow sources/secondwindow.wav
+env/bin/python neural.py transfer
+env/bin/python score.py transfer ./acoustic recorded
+env/bin/python parity.py transfer recorded ./native-replay
+env/bin/python claims.py transfer recorded
+```
+
+The portable neural model is a separate comparison. Each mix and
+control uses the same underlying recording. Count the 768 pairs and
+the duration of distinct recordings separately. Never distribute the
+input speech as part of a report.
