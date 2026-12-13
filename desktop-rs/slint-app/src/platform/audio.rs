@@ -616,6 +616,16 @@ impl Audio {
             LiveOutcome::None => {}
             LiveOutcome::Changed => self.notices.push(Notice::Changed),
             LiveOutcome::Committed { result, target_session } => {
+                // A final can precede Stop. Its stream has already closed.
+                // End only that capture before advancing its delivery slot.
+                if self.recording && self.dictations.recording == tag {
+                    let (_, target) = self.release_microphone();
+                    if target != target_session {
+                        self.dictations.cancel(tag);
+                        self.notices.push(Notice::Changed);
+                        return;
+                    }
+                }
                 let text = result.text.trim().to_owned();
                 if !text.is_empty() {
                     self.dictations.stage(tag, &target_session, Stage::Ready(Transcript {
@@ -743,10 +753,7 @@ impl Audio {
         }
         let Some(capture) = self.capture.take() else { return };
         let (pcm, format) = capture.finish();
-        self.recording = false;
-        self.recording_session.clear();
-        let target = self.lease.release();
-        let recording = std::mem::take(&mut self.dictations.recording);
+        let (recording, target) = self.release_microphone();
         self.notices.push(Notice::Changed);
         let wav = clarp_core::audio::encode_wav(&pcm, format);
         if wav.len() <= clarp_core::audio::MIN_WAV_BYTES {
@@ -771,17 +778,20 @@ impl Audio {
         }
     }
 
-    pub fn cancel_recording(&mut self) {
-        let was = self.recording;
-        self.live.cancel_recording();
+    fn release_microphone(&mut self) -> (String, String) {
         if let Some(capture) = self.capture.take() {
             capture.cancel();
         }
-        self.lease.release();
-        self.recording_session.clear();
-        let recording = std::mem::take(&mut self.dictations.recording);
-        self.dictations.cancel(&recording);
         self.recording = false;
+        self.recording_session.clear();
+        (std::mem::take(&mut self.dictations.recording), self.lease.release())
+    }
+
+    pub fn cancel_recording(&mut self) {
+        let was = self.recording;
+        self.live.cancel_recording();
+        let (recording, _) = self.release_microphone();
+        self.dictations.cancel(&recording);
         if was {
             self.notices.push(Notice::Changed);
         }

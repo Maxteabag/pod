@@ -2,7 +2,7 @@
 //! can supply the transcript, never a new destination for it.
 
 use clarp_core::{all_hosts, audio::Transcriptions};
-use clarp_engine::{Change, Engine, MediaPairing};
+use clarp_engine::{Change, DictationAgent, Engine, MediaPairing};
 
 use super::{Audio, Notice};
 
@@ -14,18 +14,18 @@ mod tests;
 /// A client generation alone changes even on an ordinary reconnect.
 struct Route {
     primary: Option<String>,
+    connection: MediaPairing,
     // Without a server ID the address and credential can only be trusted
     // on the connection that actually answered /server-info.
-    unnamed: Option<MediaPairing>,
+    unnamed: bool,
     peer: Option<Peer>,
-    agent: String,
+    agent: DictationAgent,
 }
 
 struct Peer {
     base: String,
     scope: Option<String>,
     pairing: MediaPairing,
-    live_epoch: u64,
 }
 
 impl Route {
@@ -36,7 +36,6 @@ impl Route {
                 base: engine.transcript_image_host(session)?.to_owned(),
                 scope: engine.artifact_host_scope(session),
                 pairing: engine.transcript_image_pairing(session)?,
-                live_epoch: engine.transcript_image_epoch(session)?,
             })
         } else {
             None
@@ -44,53 +43,42 @@ impl Route {
         let primary = engine.verified_artifact_scope();
         Some(Self {
             primary: primary.map(str::to_owned),
-            unnamed: engine.server_id().trim().is_empty().then_some(connection),
+            connection,
+            unnamed: engine.server_id().trim().is_empty(),
             peer,
-            agent: engine.transcript_image_agent(session).to_owned(),
+            agent: engine.dictation_agent(session)?,
         })
     }
 
     fn verified(&self) -> bool {
         self.primary.is_some() && self.peer.as_ref().is_none_or(|p| p.scope.is_some())
+            && self.agent != DictationAgent::Pending
     }
 
-    fn check(&mut self, now: Option<Self>, changes: &[Change]) -> Decision {
+    fn check(&self, now: Option<Self>, changes: &[Change]) -> Decision {
         let Some(now) = now else { return Decision::Retire };
-        if now.primary.is_some() && (self.primary != now.primary || self.unnamed != now.unnamed) {
+        if !self.connection.same_client(&now.connection)
+            || self.unnamed && self.connection != now.connection
+            || now.primary.is_some() && self.primary != now.primary
+            || now.agent != DictationAgent::Pending && self.agent != now.agent
+        {
             return Decision::Retire;
         }
-        let verified = now.verified();
-        match (&mut self.peer, now.peer) {
+        match (&self.peer, &now.peer) {
             (None, None) => {}
             (Some(peer), Some(current)) if peer.base == current.base => {
-                if changes.iter().any(|c| matches!(c, Change::PeerRepaired(old) if old == &peer.base))
+                // A retry may reinstall and reverify before a single UI turn.
+                // A rebuilt client cannot inherit even an identical scope.
+                if !peer.pairing.same_client(&current.pairing)
+                    || changes.iter().any(|c| matches!(c, Change::PeerRepaired(old) if old == &peer.base))
                     || current.scope.is_some() && peer.scope != current.scope
                 {
                     return Decision::Retire;
                 }
-                if peer.pairing != current.pairing {
-                    // A replacement can repeat every name and credential.
-                    // Only follow an observed reconnect of a previously live
-                    // peer. A fresh peer starts at epoch zero. The original
-                    // scope must still be verified before anything leaves.
-                    if current.scope.is_some() || current.live_epoch == 0 || current.live_epoch != peer.live_epoch {
-                        return Decision::Retire;
-                    }
-                    if changes.contains(&Change::Roster) {
-                        peer.pairing = current.pairing;
-                    }
-                }
-                peer.live_epoch = current.live_epoch;
             }
             _ => return Decision::Retire,
         }
-        if !verified {
-            Decision::Wait
-        } else if self.agent != now.agent {
-            Decision::Retire
-        } else {
-            Decision::Current
-        }
+        if now.verified() { Decision::Current } else { Decision::Wait }
     }
 }
 
