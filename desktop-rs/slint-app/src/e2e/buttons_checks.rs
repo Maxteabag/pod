@@ -356,7 +356,8 @@ pub fn buttons_check(out: String) {
             check(set.is_ok(), "the Host says Claude is near its limit");
             // Show queue off (Settings, Ctrl+K): the line goes.
             crate::queue_strip::set_shown(&app_now(), false);
-            check(view().chip_count == 0, "Hide queue clears the composer before another Host event");
+            check(view().chip_count == 0 && view().waiting.row_count() == 0,
+                "hiding the queue clears the chip synchronously, before another Host update");
             true
         })),
         ("queue hidden", Box::new(move |_, window, elapsed| {
@@ -392,12 +393,14 @@ pub fn buttons_check(out: String) {
                 }
                 return false;
             }
+            // Ensure the latest Host queue is projected while hidden.
+            // No late roster or activity event may supply a missing refresh.
+            app.refresh(&[clarp_engine::Change::Composer("rachel".into())]);
+            check(view().chip_count == 0, "a hidden queue remains hidden after a fresh projection");
             crate::queue_strip::set_shown(app, true);
-            let shown = view();
-            check(
-                shown.chip_count == 2 && shown.chip_target == "q2",
-                "Show queue immediately restores the loaded messages and their action",
-            );
+            let visible = view();
+            check(visible.chip_count == 2 && visible.chip_target == "q2" && visible.chip_label == "Steer now",
+                "showing the queue immediately projects both waiting turns and the newest target");
             true
         })),
         ("steer offered", Box::new(move |_, window, elapsed| {
