@@ -92,6 +92,39 @@ fn visit(kind: Kind, stage: Stage, bytes: Option<&[u8]>) -> Active {
 }
 
 #[test]
+fn preview_originals_share_a_byte_budget_and_keep_the_latest_file() {
+    let active = visit(Kind::Pdf, Stage::Ready, None);
+    PDF_CACHE.with_borrow_mut(|c| c.clear());
+    let add = |id: &str, capacity: usize| {
+        let mut selection = (*active.selection).clone();
+        selection.id = id.to_owned();
+        let mut bytes = Vec::with_capacity(capacity);
+        bytes.extend_from_slice(b"%PDF");
+        let value = Cached {
+            selection: Rc::new(selection),
+            file: None,
+            bytes: Arc::new(bytes),
+            preview: Preview::Pdf { pages: vec![], total: 1, truncated: false },
+        };
+        value.remember(64);
+        Arc::downgrade(&value.bytes)
+    };
+    let first = add("one", 32);
+    let second = add("two", 32);
+    PDF_CACHE.with_borrow_mut(|c| assert!(c.get("one").is_some()));
+    let third = add("three", 32);
+    assert!(first.upgrade().is_some() && third.upgrade().is_some());
+    assert!(second.upgrade().is_none());
+    let huge = add("big", 96);
+    assert!(first.upgrade().is_none() && third.upgrade().is_none());
+    assert!(huge.upgrade().is_some());
+    let latest = add("last", 16);
+    assert!(huge.upgrade().is_none());
+    trim_caches(false);
+    assert!(latest.upgrade().is_none());
+}
+
+#[test]
 fn external_preview_survives_failed_render_close_and_lru_eviction_without_reading_edits() {
     let root = tempfile::tempdir().unwrap();
     let original = b"%PDF-original";

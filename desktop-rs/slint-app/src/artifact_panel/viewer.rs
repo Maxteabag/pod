@@ -10,7 +10,7 @@ use super::canvas::{CanvasKey, clear_canvas_versions, init_canvas_content};
 use super::citations::sync_aux_tabs;
 use super::pdf::{open_image_file, open_pdf, show_inline_summary};
 use super::{
-    CURRENT_CANVAS_KEY, CURRENT_EXTERNAL_PATH,
+    CURRENT_CANVAS_KEY,
     CURRENT_ID, CURRENT_IS_HTML, CURRENT_MESSAGE, LIST_FINGERPRINT, LIST_IDS, LIST_SESSION,
     MessageContext, PANEL_BOUNDS, PINNED_SOURCES, PanelRoute, clear_pdf_bridge, is_pdf_artifact,
     panel_route_for_artifact, schedule_bounds_settle, session_artifacts, sync_chat_artifacts, sync_webview,
@@ -422,7 +422,6 @@ pub(super) fn show_list(app: &App, window: &AppWindow, session: &str) {
     begin_direct_view(app);
     CURRENT_ID.with(|c| c.borrow_mut().clear());
     CURRENT_IS_HTML.with(|h| h.set(false));
-    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     let name = if session.is_empty() {
         String::new()
@@ -617,7 +616,6 @@ pub(crate) fn show_sourced_report(
     };
     CURRENT_ID.with(|c| *c.borrow_mut() = artifact_id.to_owned());
     CURRENT_IS_HTML.with(|h| h.set(html));
-    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
     let source = SharedString::from(raw_source);
     let mut network_access_info = String::new();
     let mut binding = None;
@@ -713,7 +711,6 @@ pub fn show_block(
     begin_direct_view(app);
     CURRENT_ID.with(|c| c.borrow_mut().clear());
     CURRENT_IS_HTML.with(|h| h.set(false));
-    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     let is_code = block.kind == "code";
     let bridge = window.global::<ArtifactPanelBridge>();
@@ -884,7 +881,6 @@ fn reset_closed_panel(window: &AppWindow) {
     crate::model_sync::clear_model_rc(&report.get_block_view_body(), |m| report.set_block_view_body(m));
     CURRENT_ID.with(|c| c.borrow_mut().clear());
     CURRENT_IS_HTML.with(|h| h.set(false));
-    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     PINNED_SOURCES.with(|s| *s.borrow_mut() = None);
     LIST_FINGERPRINT.with(|fp| fp.borrow_mut().clear());

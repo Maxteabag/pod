@@ -1,6 +1,6 @@
 //! Inline PDF progressive rendering, image file decoding, and inline artifact summaries.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use clarp_engine::{Engine, MediaPairing, TranscriptImageReply, TranscriptImageRequest};
@@ -199,6 +199,18 @@ struct Cached {
     preview: Preview,
 }
 
+impl Cached {
+    // Keep the active original available for the opener even when a single
+    // file exceeds the budget. Older files compete by retained buffer size.
+    fn remember(&self, budget: usize) {
+        cache(self.selection.kind).with_borrow_mut(|entries| {
+            let key = &self.selection.id;
+            entries.insert(key.clone(), self.clone());
+            entries.evict_to_budget(budget, key, |item| item.bytes.capacity(), |_| true);
+        });
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Stage {
     Downloading,
@@ -287,7 +299,6 @@ fn open_inline(app: &App, window: &AppWindow, artifact_id: &str, kind: Kind) {
     if !same {
         cancel_open();
         retire();
-        CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
         clear_pdf_bridge(&bridge);
         crate::model_sync::clear_model_rc(&bridge.get_images(), |m| bridge.set_images(m));
         bridge.set_image_index(0);
@@ -664,7 +675,6 @@ pub(super) fn validate(app: &App, bridge: &ArtifactPanelBridge<'_>) {
             if kind == Kind::Pdf {
                 super::reader::reset(bridge);
             }
-            CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
             clear_pdf_bridge(bridge);
             crate::model_sync::clear_model_rc(&bridge.get_images(), |m| bridge.set_images(m));
             bridge.set_can_open_external(false);
@@ -850,10 +860,7 @@ fn post(
                     preview: decoded.into_preview(),
                 };
                 if stage == Stage::Ready {
-                    cache(entry.selection.kind).with(|c| {
-                        c.borrow_mut()
-                            .insert(entry.selection.id.clone(), entry.clone())
-                    });
+                    entry.remember(crate::artifacts_view::PICTURES_MAX_BYTES);
                 }
                 display(&bridge, &entry, stage);
             }
@@ -933,7 +940,6 @@ pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Valu
     if *app.overlay.borrow() != "report" {
         crate::commands::open_overlay(app, window, "report");
     }
-    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
     show_report(
         app,
         window,

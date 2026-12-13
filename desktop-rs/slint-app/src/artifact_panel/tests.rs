@@ -2,6 +2,7 @@ use super::pdf::{TempDirGuard, decode_pdf_pngs, natural_page_number, render_pdf_
 use super::zoom::{ZOOM_MAX, ZOOM_MIN};
 use super::*;
 use serde_json::json;
+use std::path::PathBuf;
 
 #[test]
 fn detects_pdf_and_image_file_artifacts() {

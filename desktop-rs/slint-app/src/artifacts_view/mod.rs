@@ -50,7 +50,7 @@ pub(crate) use navigation::work_target;
 pub use pictures::{pictures_landed, with_images};
 #[cfg(feature = "e2e")]
 pub(crate) use pictures::evict_reusable_pictures;
-pub(crate) use pictures::{give_back_freed_memory, trim_caches, viewport_changed as picture_viewport_changed};
+pub(crate) use pictures::{PICTURES_MAX_BYTES, give_back_freed_memory, trim_caches, viewport_changed as picture_viewport_changed};
 
 use browser::opens_in_browser;
 use navigation::{SEEK, card_shown, hint_clicked};
