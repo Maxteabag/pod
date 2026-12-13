@@ -456,7 +456,30 @@ pub(crate) async fn decide(
     {
         *hold_ms = 0;
     }
+    // An accepted actor command can outlive the HTTP connection. Its
+    // preparation and completion must have the same lifetime, including
+    // a refusal and its share of the outstanding action count.
+    let app = app.clone();
+    tokio::spawn(async move { finish_action(&app, &owner, decision_id, want, on_behalf).await })
+        .await
+        .map_err(|_| {
+            refused(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "decision action interrupted",
+            )
+        })?
+}
+
+async fn finish_action(
+    app: &App,
+    member: &Member,
+    decision_id: String,
+    want: Want,
+    on_behalf: Option<String>,
+) -> Result<Value, ApiError> {
     let undo = matches!(want, Want::Undo { .. });
+    let resolving = matches!(want, Want::Resolve { .. });
+    let withdrawing = matches!(want, Want::Withdraw { .. });
     // Capture the intended recipients before the agent commits. If the
     // process stops between the two databases, startup checks the agent's
     // actual decision before sending any of the prepared dismissals.
@@ -475,7 +498,7 @@ pub(crate) async fn decide(
         // Too late is a conflict like the others: `{"error": "too_late"}`.
         return Ok(json!({ "artifact": done.artifact, "undone": done.changed }));
     }
-    if action != "resolve" {
+    if !resolving {
         // A card withdrawn or dismissed asks nothing any more: what the Host kept of it goes.
         crate::bound_privacy::let_go(app, &decision_id, done.changed).await;
     } else {
@@ -492,7 +515,7 @@ pub(crate) async fn decide(
     // A dismissal failure cannot suppress the effect of an answer that
     // already committed. A repeat of that answer will be unchanged.
     indexed?;
-    Ok(if action == "withdraw" {
+    Ok(if withdrawing {
         json!({ "artifact": done.artifact, "changed": done.changed })
     } else {
         json!({

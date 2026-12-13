@@ -319,6 +319,16 @@ impl Pending {
         {
             return Ok(());
         }
+        // Count every completed action on the original owner, even if the
+        // actor could not reopen its book for this caller. Only the last
+        // completion may reconcile the book or start recovery.
+        if step == Step::AfterAction
+            && let Some(previous) = self.cards.get_mut(id)
+            && previous.agent_id == agent_id
+            && previous.shares_preparation(step)
+        {
+            return Ok(());
+        }
         let directory = fleet.directory.borrow().clone();
         let Some(member) = directory.by_id(agent_id) else {
             return Ok(());
@@ -342,10 +352,8 @@ impl Pending {
             if step == Step::Asked {
                 return Ok(());
             }
-            if previous.shares_preparation(step) {
-                if step == Step::BeforeAction {
-                    self.cancel_recovery(id);
-                }
+            if step == Step::BeforeAction && previous.shares_preparation(step) {
+                self.cancel_recovery(id);
                 return Ok(());
             }
         }
