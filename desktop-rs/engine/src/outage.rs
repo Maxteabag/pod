@@ -383,9 +383,26 @@ impl Engine {
     }
 
     /// A `/log` request for `session` is sent: it gets the next number.
-    pub(crate) fn log_request_sent(&mut self, session: &str, older: bool) {
+    pub(crate) fn log_request_sent(&mut self, session: &str, mode: &str) -> String {
         self.outage.log_seq += 1;
-        self.outage.log_sent.insert(session.to_owned(), (self.outage.log_seq, older));
+        let number = self.outage.log_seq;
+        self.outage
+            .log_sent
+            .insert(session.to_owned(), (number, mode == "older"));
+        format!("history:{number}:log-{mode}:{session}")
+    }
+
+    /// The HTTP client can enqueue an answer just before a reconnect drops
+    /// the request. Match the original number again when draining that queue.
+    pub(crate) fn current_reply_tag<'a>(&self, tag: &'a str) -> Option<&'a str> {
+        let Some(history) = tag.strip_prefix("history:") else {
+            return Some(tag);
+        };
+        let (raw, original) = history.split_once(':')?;
+        let number = raw.parse::<u64>().ok()?;
+        let (_, session) = original.strip_prefix("log-")?.split_once(':')?;
+        let (expected, _) = self.outage.log_sent.get(session)?;
+        (*expected == number).then_some(original)
     }
 
     /// A `/log` answer for `session` was applied and nothing more is queued

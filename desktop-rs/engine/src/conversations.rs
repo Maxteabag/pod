@@ -293,8 +293,8 @@ impl Engine {
         let limit = limit.max(1).to_string();
         let mut query = vec![("session", session), ("limit", limit.as_str()), ("include_automated", "0"), ("before", before.as_str())];
         query.extend(self.coordination_query(session, false));
-        self.log_request_sent(session, true);
-        self.api.get(&format!("log-older:{session}"), "/log", &query);
+        let tag = self.log_request_sent(session, "older");
+        self.api.get(&tag, "/log", &query);
     }
 
     pub(crate) fn begin_log_request(&mut self, session: &str, mode: &str) -> bool {
@@ -335,10 +335,9 @@ impl Engine {
         }
         self.ensure_conversation(&session);
         self.with_conversation(&session, |c| c.set_loading(true));
-        let tag = format!("{}{session}", if replace { "log-replace:" } else { "log-tail:" });
         let mut query = vec![("session", session.as_str()), ("limit", "100"), ("include_automated", "0")];
         query.extend(self.coordination_query(&session, false));
-        self.log_request_sent(&session, false);
+        let tag = self.log_request_sent(&session, if replace { "replace" } else { "tail" });
         self.api.get(&tag, "/log", &query);
     }
 
@@ -361,8 +360,8 @@ impl Engine {
         let after = self.conversations.get(&session).map_or(0, |c| c.latest_revision()).to_string();
         let mut query = vec![("session", session.as_str()), ("limit", "100"), ("include_automated", "0"), ("after_revision", after.as_str())];
         query.extend(self.coordination_query(&session, true));
-        self.log_request_sent(&session, false);
-        self.api.get(&format!("log-delta:{session}"), "/log", &query);
+        let tag = self.log_request_sent(&session, "delta");
+        self.api.get(&tag, "/log", &query);
     }
 
     pub(crate) fn apply_log(&mut self, session: &str, object: &Object, kind: LoadKind) {
