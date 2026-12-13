@@ -606,7 +606,8 @@ export component Pane inherits Rectangle {
           // An idle keyboard composer folds to just its hint, or zero height
           // without hints. Keep the editor mounted so Insert still focuses it.
           property <bool> folded: Look.keyboard-focus && !composer.editor-focused && composer.draft == "" && root.pane.read-only-host == "";
-          property <length> natural: !self.available ? 0px : self.folded ? Frame.top : Look.keyboard-focus ? (composer.preferred-height + Frame.top + Frame.bottom) : (composer.preferred-height + Grid.u5);
+          property <length> card-width: Look.reading-lane(transcript.width);
+          property <length> natural: !self.available ? 0px : self.folded ? Grid.u8 : Look.keyboard-focus ? (composer.preferred-height + Frame.top + Frame.bottom) : (composer.preferred-height + Grid.u5);
           // After a send it shrinks from its height then, with a spring.
           height: root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
           clip: root.boxing || self.folded;

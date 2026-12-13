@@ -1,5 +1,4 @@
 import { ScrollView } from "std-widgets.slint";
-import { TooltipArea } from "tooltip.slint";
 import { ChromeText } from "theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
@@ -329,22 +328,25 @@ export component Composer inherits FocusScope {
             min-width: 0px;
             editing: editor.has-focus;
             VerticalLayout {
-                padding-left: Look.keyboard-focus ? Space.tight : Design.frame-pad;
-                padding-right: Look.keyboard-focus ? Space.tight : Design.frame-pad;
-                padding-top: Look.keyboard-focus ? Space.pin : Design.frame-pad;
-                padding-bottom: Look.keyboard-focus ? Space.pin : Design.frame-pad;
+                padding-left: Design.clearance;
+                padding-right: Design.clearance;
+                padding-top: Design.clearance;
+                padding-bottom: Design.clearance;
                 spacing: Design.gap;
-                if root.attachments.length > 0: HorizontalLayout {
-                    padding-left: Look.keyboard-focus ? 0px : Space.small;
-                    padding-right: Look.keyboard-focus ? 0px : Space.small;
-                    padding-top: Look.keyboard-focus ? 0px : Space.tight;
-                    padding-bottom: Look.keyboard-focus ? 0px : Space.pin;
-                    spacing: Space.normal;
-                    alignment: start;
-                    cross-axis-alignment: center;
-                    for item in root.attachments: AttachmentChip {
-                        item: item;
-                        remove => { root.remove-attachment(item.id); }
+                // Keep the last Remove button reachable even in a narrow split.
+                if root.attachments.length > 0: ScrollView {
+                    min-width: 0px;
+                    height: files.preferred-height + (files.preferred-width > self.width ? Grid.u10 : 0px);
+                    vertical-scrollbar-policy: always-off;
+                    content-width: Math.max(self.visible-width, files.preferred-width);
+                    content-height: files.preferred-height;
+                    files := HorizontalLayout {
+                        spacing: Space.normal;
+                        alignment: start;
+                        for item in root.attachments: AttachmentChip {
+                            item: item;
+                            remove => { root.remove-attachment(item.id); }
+                        }
                     }
                 }
                 HorizontalLayout {
@@ -422,17 +424,22 @@ export component Composer inherits FocusScope {
                                     border-radius: Design.fine;
                                     background: Palette.warning;
                                 }
-                                // Share the model label's line metrics and the full action height.
-                                ChromeLabel {
+                                Rectangle {
                                     height: root.action-size;
-                                    width: Math.min(self.preferred-width, Math.max(Grid.u48, root.width * 0.34));
-                                    text: root.meter;
-                                    color: root.meter-warn ? Palette.warning : Palette.faint;
-                                    font-size: ChromeText.note;
-                                    font-weight: root.meter-warn ? 500 : 400;
-                                    accessible-role: text;
-                                    accessible-id: "composer-meter:" + root.pane-id;
-                                    accessible-label: root.meter;
+                                    width: Math.min(meter-lbl.preferred-width, Math.max(Grid.u48, root.width * 0.34));
+                                    meter-lbl := Text {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        text: root.meter;
+                                        color: root.meter-warn ? Palette.warning : Palette.faint;
+                                        font-size: ChromeText.note;
+                                        font-weight: root.meter-warn ? 500 : 400;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        accessible-role: text;
+                                        accessible-id: "composer-meter:" + root.pane-id;
+                                        accessible-label: root.meter;
+                                    }
                                 }
                             }
                             if !root.typing && root.effective-model-pill != "" && (root.tiered || root.width >= Grid.u195): Chip {
