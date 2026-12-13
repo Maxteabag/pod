@@ -865,7 +865,7 @@ def wait_until(check_ready, description, timeout=30):
     raise AssertionError("timeout waiting for " + description)
 
 
-def interrupted_action(binary, root, owner, relay, after):
+def interrupted_action(binary, root, owner, relay, after, fail_recovery=False):
     """Kill the Host on either side of the agent commit, before the HTTP receipt."""
     from unread_push_loopback import launch
     from unread_push_fcm import Fcm
@@ -942,8 +942,24 @@ def interrupted_action(binary, root, owner, relay, after):
             emit("approval-crash", committed=after, prepared=not legacy, acknowledged=False, early_clears=0)
         worker.join(10)
         check(outcome, ["disconnected"], "request interrupted by process exit")
+        if fail_recovery:
+            # Force the first local commit at startup to fail. No submission
+            # can be made until both the ownership and clear writes commit.
+            with contextlib.closing(sqlite3.connect(root / "data" / "fleet.db")) as db:
+                db.execute("""CREATE TRIGGER fail_recovery BEFORE INSERT ON kv WHEN NEW.tbl='push-clear'
+                              BEGIN SELECT RAISE(ABORT, 'fixture dismissal unavailable'); END""")
+                db.commit()
         with launch(binary, root, owner, relay) as host, contextlib.closing(
                 sqlite3.connect((root / "data" / "fleet.db").as_uri() + "?mode=ro", uri=True)) as db:
+            if fail_recovery:
+                wait_until(lambda: b"fixture dismissal unavailable" in (root / "host.log").read_bytes(),
+                           "failure of the first recovered transaction")
+                require(pending_owner(db, card).get("closing"), "lost preparation during storage failure")
+                check((apple_clears(), android_clears()), ([], []), "submitted before recovery write")
+                with contextlib.closing(sqlite3.connect(root / "data" / "fleet.db")) as writable:
+                    writable.execute("DROP TRIGGER fail_recovery")
+                    writable.commit()
+                emit("approval-store-restored", prepared=True, early_submissions=0)
             if after:
                 # Only both providers receiving this exact dismissal counts.
                 try:
@@ -953,7 +969,8 @@ def interrupted_action(binary, root, owner, relay, after):
                          indexed=pending_owner(db, card) is not None)
                 check(pending_owner(db, card), None, "finished owner retired")
             else:
-                wait_until(lambda: not (pending_owner(db, card) or {}).get("closing"), "uncommitted action released")
+                wait_until(lambda: (row := pending_owner(db, card)) is not None and not row.get("closing"),
+                           "uncommitted action released without retiring the owner")
                 check(host.request(path)["artifact"]["decision"]["status"], "pending", "open after crash")
                 check((apple_clears(), android_clears()), ([], []), "recovery closed an unanswered question")
                 emit("approval-recovery", committed=False, apple=0, android=0, indexed=True)
@@ -968,6 +985,73 @@ def interrupted_action(binary, root, owner, relay, after):
             check((len(apple_clears()), len(android_clears())), (1, 1), "duplicate question dismissal")
             check(relay.check_unique(), 1, "question replayed after closure")
             emit("approval-finished", automatic=after, restarts=2, targeted=2, duplicates=0)
+
+
+def interrupted_undo(binary, root, owner, relay):
+    """Interrupt Undo after its commit. A warmed book must not conceal a missing index."""
+    from unread_push_loopback import launch
+    outcome = []
+
+    def undo():
+        try:
+            host.request("/decisions/" + card + "/undo", {"expected_revision": held["revision"]})
+        except OSError:
+            outcome.append("disconnected")
+        except Exception as error:
+            outcome.append(type(error).__name__)
+        else:
+            outcome.append("acknowledged")
+
+    with contextlib.ExitStack() as locks, launch(binary, root, owner, relay) as host:
+        phone = Client(host.port, host.pair("Apple"))
+        target = grant(relay, "a" * 64, 1)
+        phone.register("a" * 64, target)
+        agent = host.request("/agents", {"backend": "scripted", "name": "Reed"})
+        session = agent["session"]
+        card = ask(host, session, "take-back")
+        notice = relay.accepted_for(target, "decision_id", card)
+        path = "/artifacts/" + notice["artifact_id"]
+        host.request("/agent-archive", {"session": session, "archived": True})
+        reply = host.request("/decisions/" + card + "/resolve", {
+            "choice": "rejected", "expected_revision": notice["revision"], "undo_ms": 8000,
+        })
+        held = reply["artifact"]["decision"]
+        until = held["undo_until"]
+        relay.match(target, lambda p: p.get("kind") == "read" and p.get("decision_id") == card)
+        fleet = locks.enter_context(contextlib.closing(sqlite3.connect(root / "data" / "fleet.db")))
+        log = root / "data" / "agents" / agent["agent_id"] / "log.db"
+        require(log.is_file(), "missing agent database")
+        actor = locks.enter_context(contextlib.closing(sqlite3.connect(log)))
+        actor.execute("BEGIN IMMEDIATE")
+        worker = threading.Thread(target=undo, daemon=True)
+        worker.start()
+        wait_until(lambda: bool((pending_owner(fleet, card) or {}).get("closing")), "Undo prepared", 4)
+        fleet.execute("BEGIN IMMEDIATE")
+        actor.rollback()
+        wait_until(lambda: host.request(path)["artifact"]["decision"]["status"] == "pending",
+                   "reopened while the writer is held", 4)
+        require(worker.is_alive() and time.time() * 1000 < until, "Undo window missed")
+        emit("undo-crash", reopened=True, acknowledged=False)
+    worker.join(10)
+    check(outcome, ["disconnected"], "Undo interrupted before acknowledgement")
+    time.sleep(max(0, until / 1000 - time.time()) + .1)
+    with launch(binary, root, owner, relay), contextlib.closing(
+            sqlite3.connect((root / "data" / "fleet.db").as_uri() + "?mode=ro", uri=True)) as db:
+        wait_until(lambda: not (pending_owner(db, card) or {}).get("closing"), "reconcile interrupted Undo")
+        row = pending_owner(db, card)
+        retained = bool(row and not row["held"])
+    # The first recovery can warm the agent view even if it lost the
+    # lookup. Stop again without fetching the transcript or the roster.
+    with launch(binary, root, owner, relay) as host:
+        opened = host.request(path, expected=(200, 404)).get("artifact")
+        emit("undo-recovery", indexed=retained, opened=bool(opened), restarts=2)
+        require(retained and opened, "reopened question vanished after its former hold elapsed")
+        check(opened["decision"]["status"], "pending", "Undo did not survive")
+        check(opened["decision"]["revision"], held["revision"] + 1, "reopened revision")
+        require(host.row(session).get("archived_at") is not None, "Undo restored the archive")
+        check(sum(item["payload"].get("kind") == "read" and item["payload"].get("decision_id") == card
+                  for _, item in relay.accepted.events), 1, "another clear for the reopened question")
+        withdraw(host, session, card)
 
 
 def card_expiry(binary, root, owner, relay):

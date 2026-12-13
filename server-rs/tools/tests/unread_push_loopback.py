@@ -635,7 +635,7 @@ def main():
     parser.add_argument("--race", choices=("archive", "archive-click", "claims", "epochs", "helpers", "handoff", "portrait", "choices", "grouping",
                                             "actions", "covered", "exchange", "cold-card", "connector-card", "generations", "atomic-read",
                                             "clear-restart", "android-clear", "card-clear", "card-before", "card-after",
-                                            "card-expiry", "deleted-clear", "replaced-read", "pairing"),
+                                            "card-expiry", "card-undo", "card-recover", "deleted-clear", "replaced-read", "pairing"),
                         help="Run one isolated dispatch regression")
     parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--multi-host", action="store_true", help="Pair one simulated phone to two Hosts")
@@ -730,7 +730,8 @@ def run_once(args, binary):
                         return paired_archive(args.desktop.resolve(), host, relay)
                 from unread_push_delays import (archive_recovery, epoch_retries, helper_snooze, store_recovery,
                                                 covered_refusal, cold_card, connector_card, intervening_restarts,
-                                                read_transaction, clear_restart, card_clear_restart, interrupted_action, card_expiry)
+                                                read_transaction, clear_restart, card_clear_restart, interrupted_action,
+                                                interrupted_undo, card_expiry)
                 from unread_push_fcm import (choice_budget, clear_restart as android_clear, deleted_clear, exchange_race,
                                              grouping_budget, portrait_budget, replaced_read, transport_handoff)
                 from unread_push_clients import notification_actions, pairing_claim
@@ -738,6 +739,8 @@ def run_once(args, binary):
                          "connector-card": connector_card, "card-expiry": card_expiry,
                          "card-before": lambda *args: interrupted_action(*args, after=False),
                          "card-after": lambda *args: interrupted_action(*args, after=True),
+                         "card-recover": lambda *args: interrupted_action(*args, after=True, fail_recovery=True),
+                         "card-undo": interrupted_undo,
                          "actions": notification_actions, "pairing": pairing_claim, "generations": intervening_restarts,
                          "archive": archive_recovery, "epochs": epoch_retries, "claims": store_recovery,
                          "atomic-read": read_transaction, "clear-restart": clear_restart, "android-clear": android_clear,
