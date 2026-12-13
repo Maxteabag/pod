@@ -391,13 +391,6 @@ fn appearance() -> Vec<Setting> {
             |app, _, on| preference(app, "appearance/workspaceBar", on, false),
         )
         .default("on"),
-        Setting::toggle(
-            entry::SHORTCUT_BAR,
-            "APPEARANCE",
-            |app| clarp_core::prefs::flag(app.engine.borrow().settings(), "shortcutbar"),
-            |app, window, on| crate::look::set_pref(app, window, "shortcutbar", if on { "on" } else { "off" }),
-        )
-        .reset_preference(),
         Setting::stored_toggle(
             entry::MINIMAL_UI,
             "APPEARANCE",
@@ -668,6 +661,13 @@ fn keyboard() -> Vec<Setting> {
             |_| presenter::interaction_mode_choices(),
             |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "interactionmode"),
             |app, window, value| crate::look::set_pref(app, window, "interactionmode", value),
+        )
+        .reset_preference(),
+        Setting::toggle(
+            entry::SHORTCUT_BAR,
+            "KEYBOARD",
+            |app| clarp_core::prefs::flag(app.engine.borrow().settings(), "shortcutbar"),
+            |app, window, on| crate::look::set_pref(app, window, "shortcutbar", if on { "on" } else { "off" }),
         )
         .reset_preference(),
         Setting::choice(

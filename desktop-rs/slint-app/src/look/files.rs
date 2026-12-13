@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use clarp_core::prefs::{self, Spec};
 use clarp_core::tr;
+use serde_json::Value;
 use slint::ComponentHandle;
 
 use super::*;
