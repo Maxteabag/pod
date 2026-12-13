@@ -58,6 +58,11 @@ host_args=(); [ "$name" = startup ] && host_args=(--roster 100)
 [ "$name" = chrome ] && export CLARP_HEADLESS_SIZE="${CLARP_HEADLESS_SIZE:-1280x600@1.25}"
 [ "$name" = frame-budget ] && { host_args=(--roster 180); export CLARP_HEADLESS_SIZE=1600x1000@1.5; }
 cp slint-app/docs/screens/markdown-paper.png "$scratch/photo.png"
+# Exercise ordinary preset discovery in this check's disposable config.
+if [[ "$name" == visual-matrix && -n "${CLARP_TEST_THEME_FILE:-}" ]]; then
+    theme_dir="$scratch/c/MaxTeaBag/ClarpSlint/themes"
+    mkdir -p "$theme_dir" && cp -- "$CLARP_TEST_THEME_FILE" "$theme_dir/fixture.json" || exit 1
+fi
 # The "microphone": a second of tone, never the user's device.
 /usr/bin/python3 -c "import math,struct,wave,sys; w=wave.open(sys.argv[1],'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(b''.join(struct.pack('<h',int(8000*math.sin(i/8))) for i in range(16000))); w.close()" "$scratch/voice.wav"
 mkdir -p "$scratch/home" && mkdir -m 700 "$scratch/run"
