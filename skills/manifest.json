@@ -16,6 +16,7 @@
     {"id": "pod-artifacts", "pack": "artifacts", "default_enabled": false, "description": "Shared secure artifact transport used by enabled artifact skills"},
     {"id": "pod-decisions", "pack": "core", "description": "Ask a native question or request explicit approval, with attention priority"},
     {"id": "pod-html-forms", "pack": "artifacts", "default_enabled": false, "description": "Publish interactive HTML plans with native drafts and direct answer submission"},
+    {"id": "pod-native-artifacts", "pack": "artifacts", "default_enabled": false, "description": "Create and live-update native artifacts, save reusable layouts and share types with Pod Org"},
     {"id": "pod-native-forms", "pack": "artifacts", "default_enabled": false, "description": "Ask structured questions the app answers as a native form"},
     {"id": "pod-documents", "pack": "artifacts", "default_enabled": false, "description": "Create HTML planning forms and explicitly requested PDFs"},
     {"id": "pod-research", "pack": "artifacts", "default_enabled": false, "description": "Publish sourced research briefs"},

@@ -142,6 +142,10 @@ impl Engine {
         if let Some(peer) = self.owner_ref(artifact_id) {
             return peer.map_or(Hydration::Unknown, |(engine, _)| engine.artifact_hydration(artifact_id));
         }
+        self.local_hydration(artifact_id)
+    }
+
+    pub(crate) fn local_hydration(&self, artifact_id: &str) -> Hydration {
         let s = &self.artifact_summary;
         if s.gone.contains(artifact_id) {
             return Hydration::Gone;
@@ -179,10 +183,22 @@ impl Engine {
         if let Some(peer) = self.owner_mut(artifact_id) {
             return peer.map_or(Hydration::Unknown, |(engine, _)| engine.need_artifact(artifact_id));
         }
+        self.need_local_artifact(artifact_id)
+    }
+
+    pub fn need_selected_artifact(&mut self, session: &str, id: &str) -> Hydration {
+        match self.peer_mut(session) {
+            Some(Some((peer, _))) => peer.need_local_artifact(id),
+            Some(None) => Hydration::Unknown,
+            None => self.need_local_artifact(id),
+        }
+    }
+
+    fn need_local_artifact(&mut self, artifact_id: &str) -> Hydration {
         if artifact_id.is_empty() {
             return Hydration::Unknown;
         }
-        let state = self.artifact_hydration(artifact_id);
+        let state = self.local_hydration(artifact_id);
         if matches!(state, Hydration::Ready | Hydration::Gone | Hydration::Unknown) {
             return state;
         }
@@ -191,12 +207,24 @@ impl Engine {
             self.changes.push(Change::Updates);
         }
         self.reconcile_artifacts();
-        self.artifact_hydration(artifact_id)
+        self.local_hydration(artifact_id)
     }
 
     /// The view that needed it is done with it.
     pub fn release_artifact(&mut self, artifact_id: &str) {
         on_peer!(self.owner_mut(artifact_id), |engine, _local| engine.release_artifact(artifact_id));
+        self.release_local_artifact(artifact_id);
+    }
+
+    pub fn release_selected_artifact(&mut self, session: &str, id: &str) {
+        match self.peer_mut(session) {
+            Some(Some((peer, _))) => peer.release_local_artifact(id),
+            Some(None) => {},
+            None => self.release_local_artifact(id),
+        }
+    }
+
+    fn release_local_artifact(&mut self, artifact_id: &str) {
         self.artifact_summary.wanted.remove(artifact_id);
         if self.artifact_summary.unpinned.remove(artifact_id).is_some() {
             self.reconcile_artifacts();
@@ -206,15 +234,33 @@ impl Engine {
     /// The report viewer shows this artifact (None: closed). Its body is
     /// kept whole: read now, and again when its marker changes.
     pub fn set_artifact_in_view(&mut self, artifact_id: Option<&str>) {
+        self.set_report_in_view(artifact_id, None);
+    }
+
+    /// A merged list's selection is a qualified session plus an ID. Route
+    /// the body request and its release on the same connection as the row.
+    pub fn set_report_in_view(&mut self, id: Option<&str>, session: Option<&str>) {
+        let peer_id = match session {
+            Some(session) => clarp_core::all_hosts::split(session).map(|(host, _)| host.to_owned()),
+            None => id.and_then(|id| self.owner_ref(id).flatten()).map(|(peer, _)| peer.server_id.clone()),
+        };
+        for peer in &mut self.peers.list {
+            let on_peer = peer_id.as_deref() == Some(peer.server_id.as_str());
+            peer.engine.set_local_in_view(if on_peer { id } else { None });
+        }
+        self.set_local_in_view(if peer_id.is_none() { id } else { None });
+    }
+
+    fn set_local_in_view(&mut self, artifact_id: Option<&str>) {
         let next = artifact_id.filter(|id| !id.is_empty()).map(str::to_owned);
         if self.artifact_summary.in_view == next {
             return;
         }
         if let Some(previous) = std::mem::replace(&mut self.artifact_summary.in_view, next.clone()) {
-            self.release_artifact(&previous);
+            self.release_local_artifact(&previous);
         }
         if let Some(id) = next {
-            self.need_artifact(&id);
+            self.need_local_artifact(&id);
         }
     }
 
@@ -570,6 +616,9 @@ impl Engine {
     /// whose cache this is (another Host or credential empties it).
     pub(crate) fn artifact_summary_server_info(&mut self, info: &Object) {
         let scope = summary::scope(&json::string(info, "server_id"), &self.base_url, &self.token);
+        if !self.artifact_summary.scope.is_empty() && self.artifact_summary.scope != scope {
+            self.reset_native_host();
+        }
         let s = &mut self.artifact_summary;
         s.advertised = summary::advertised(info);
         s.refused = false;

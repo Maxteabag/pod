@@ -3,7 +3,7 @@
 //! background and what agents produced. Loaded on demand, a moment after the
 //! event stream connects, and again whenever the Host says one changed.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use clarp_core::jobs::JobTracker;
@@ -77,6 +77,17 @@ struct FeedState {
     throttle: Option<Throttle>,
 }
 
+struct ItemRead {
+    tag: String,
+    again: bool,
+}
+
+/// A lost receipt leaves only the original Host scope. Reconcile by GET.
+struct Discard {
+    scope: String,
+    tag: Option<String>,
+}
+
 #[derive(Default)]
 pub(crate) struct Updates {
     attention_items: Vec<Value>,
@@ -89,10 +100,14 @@ pub(crate) struct Updates {
     intervals: Intervals,
     /// The Host refused `representation=flat-v1` (400): ask in full.
     plain_artifacts: bool,
-    /// Artifact ids being read one by one, and those that changed again
-    /// meanwhile (read once more).
-    items_pending: HashSet<String>,
-    items_owed: HashSet<String>,
+    /// One read per local artifact. A removal retires its exact request,
+    /// even if a new event starts another read for the same ID.
+    items_pending: HashMap<String, ItemRead>,
+    discards: HashMap<String, Discard>,
+    reload_library: bool,
+    /// Keep the previous rows read-only until server-info has identified
+    /// the connection that would receive their commands.
+    pub(crate) identifying: bool,
     /// Items read while the whole list was in flight: the list may predate
     /// them, so they are applied again on top of it.
     item_overrides: std::collections::HashMap<String, Option<Value>>,
@@ -132,6 +147,27 @@ pub(crate) struct Updates {
 }
 
 impl Updates {
+    fn take_item<'a>(&mut self, tag: &'a str) -> Option<(&'a str, bool)> {
+        let (_, id) = tag.strip_prefix("artifact-item:")?.split_once(':')?;
+        if self.items_pending.get(id)?.tag != tag {
+            return None;
+        }
+        Some((id, self.items_pending.remove(id)?.again))
+    }
+
+    fn discard_pending(&self, id: &str) -> bool {
+        self.discards.get(id).is_some_and(|discard| discard.tag.is_some())
+    }
+
+    fn take_discard<'a>(&mut self, tag: &'a str) -> Option<&'a str> {
+        let (_, id) = tag.strip_prefix("artifact-discard:")?.split_once(':')?;
+        if self.discards.get(id)?.tag.as_deref() != Some(tag) {
+            return None;
+        }
+        self.discards.remove(id);
+        Some(id)
+    }
+
     fn put_artifact_status(&mut self, key: String, value: (String, StatusTone)) {
         if self.artifact_status.insert(key.clone(), value).is_none() {
             self.artifact_status_order.push_back(key);
@@ -193,6 +229,17 @@ impl Updates {
         self.artifact_bytes_total = self.artifact_bytes_total.saturating_sub(value.as_ref().map_or(0, Vec::len));
         self.artifact_bytes_order.retain(|k| k != key);
         Some(value)
+    }
+
+    pub(crate) fn forget_artifacts(&mut self) {
+        self.artifacts.clear();
+        self.artifact_cap = 0;
+        self.discards.clear();
+        self.artifact_status.clear();
+        self.artifact_status_order.clear();
+        self.items_pending.clear();
+        self.item_overrides.clear();
+        self.data_version += 1;
     }
 
     pub(crate) fn clear_transient_caches(&mut self) {
@@ -373,6 +420,44 @@ impl Engine {
         })
     }
 
+    /// A library row carries its qualified session. Two Hosts may issue the
+    /// same artifact ID, so never fall back to another Host after selection.
+    pub fn library_artifact(&self, id: &str, session: &str) -> Option<&Value> {
+        self.update_artifacts()
+            .iter()
+            .find(|row| row["artifact_id"] == id && row["session"].as_str().unwrap_or_default() == session)
+    }
+
+    fn artifact_host(&self, session: &str) -> Option<&Engine> {
+        match self.peer_ref(session) {
+            None => Some(self),
+            Some(peer) => peer.map(|(engine, _)| engine),
+        }
+    }
+
+    pub fn artifact_host_scope(&self, session: &str) -> Option<String> {
+        self.artifact_host(session).filter(|owner| !owner.updates.identifying).map(Engine::native_scope)
+    }
+
+    /// A report can share its ID with a native artifact or another report
+    /// on a paired Host. Resolve all three inputs on the selected Host.
+    pub fn selected_report_row(&self, session: &str, id: &str) -> Option<(&Value, crate::Hydration, &str)> {
+        let (owner, local) = match self.peer_ref(session) {
+            Some(peer) => peer?,
+            None => (self, session),
+        };
+        let row = owner.updates.artifacts().iter()
+            .find(|a| a["artifact_id"] == id && a["session"].as_str().unwrap_or_default() == local)
+            .or_else(|| owner.publication_row(id, local))?;
+        Some((row, owner.local_hydration(id), &owner.base_url))
+    }
+
+    pub fn library_artifact_status(&self, session: &str, id: &str) -> &str {
+        self.artifact_host(session)
+            .and_then(|owner| owner.updates.artifact_status.get(id))
+            .map_or("", |(text, _)| text.as_str())
+    }
+
     /// An artifact by its id: one of the Updates (every listed Host's),
     /// else one an agent's publications listed.
     pub fn artifact_by_id(&self, artifact_id: &str) -> Option<Value> {
@@ -388,9 +473,13 @@ impl Engine {
         clarp_core::jobs::job_progress(job)
     }
 
-    /// A resolve or cancel is in flight: `kind` is `decision` or `job`.
+    /// A resolve, cancel or discard is in flight. Lists that know the
+    /// publishing session use `library_discard_pending` for discards.
     pub fn update_action_pending(&self, kind: &str, id: &str) -> bool {
         on_peer!(self.owner_ref(id), |engine, _local| engine.update_action_pending(kind, id));
+        if kind == "artifact-discard" {
+            return self.updates.discard_pending(id);
+        }
         self.updates.pending_actions.contains(&format!("{kind}:{id}"))
     }
 
@@ -438,6 +527,19 @@ impl Engine {
 
     fn set_artifact_status_in(&mut self, artifact_id: &str, status: &str, tone: StatusTone) {
         on_peer!(self.owner_mut(artifact_id), |engine, _local| engine.set_artifact_status_in(artifact_id, status, tone));
+        self.set_local_artifact_status(artifact_id, status, tone);
+    }
+
+    pub fn set_selected_artifact_status(&mut self, session: &str, id: &str, status: &str, failed: bool) {
+        let tone = if failed { StatusTone::Danger } else { StatusTone::Plain };
+        match self.peer_mut(session) {
+            Some(Some((peer, _))) => peer.set_local_artifact_status(id, status, tone),
+            Some(None) => {},
+            None => self.set_local_artifact_status(id, status, tone),
+        }
+    }
+
+    fn set_local_artifact_status(&mut self, artifact_id: &str, status: &str, tone: StatusTone) {
         self.updates.put_artifact_status(artifact_id.to_owned(), (status.to_owned(), tone));
         self.changes.push(Change::Updates);
     }
@@ -502,6 +604,68 @@ impl Engine {
         }
     }
 
+    /// set_endpoint abandons the requests, so no reply will release these
+    /// slots. Keep list generations monotonic for replies already queued.
+    pub(crate) fn suspend_updates(&mut self) {
+        let automatic = self.needs_artifacts_and_attention_feed();
+        let updates = &mut self.updates;
+        let artifacts = &updates.feeds[Feed::Artifacts as usize];
+        updates.identifying |= self.server_info_loaded;
+        updates.reload_library |= artifacts.pending
+            || (!automatic && artifacts.generation > 0)
+            || !updates.items_pending.is_empty()
+            || !updates.discards.is_empty();
+        if updates.feeds.iter().any(|state| state.pending) || updates.reload_library || !updates.artifacts.is_empty() {
+            self.changes.push(Change::Updates);
+        }
+        for state in &mut updates.feeds {
+            state.pending = false;
+            state.owed = Owed::Nothing;
+            state.throttle = None;
+        }
+        updates.items_pending.clear();
+        updates.item_overrides.clear();
+        updates.plain_artifacts = false;
+        let interrupted: Vec<_> = updates.discards.iter_mut()
+            .filter_map(|(id, discard)| discard.tag.take().map(|_| id.clone()))
+            .collect();
+        for id in interrupted {
+            updates.put_artifact_status(id, (
+                tr!("Connection interrupted. Check the result before retrying."), StatusTone::Danger,
+            ));
+        }
+    }
+
+    /// Called after server-info has established the Host and credential.
+    /// An older publication can be outside the entire recent-artifacts list.
+    pub(crate) fn resume_updates(&mut self) {
+        self.updates.identifying = false;
+        if self.updates.reload_library {
+            self.request_library();
+        }
+        if self.updates.discards.is_empty() {
+            return;
+        }
+        let scope = self.native_scope();
+        self.updates.discards.retain(|_, discard| discard.scope == scope);
+        let ids: Vec<_> = self.updates.discards.keys().cloned().collect();
+        for id in ids {
+            self.check_interrupted_discard(&id);
+        }
+    }
+
+    /// An open canvas does its own read. If it closes before the answer,
+    /// finish the check on the same Host through the ordinary item reader.
+    pub(crate) fn check_interrupted_discard(&mut self, id: &str) {
+        if !self.updates.identifying
+            && self.updates.discards.get(id).is_some_and(|d| d.tag.is_none() && d.scope == self.native_scope())
+            && !self.updates.items_pending.contains_key(id)
+            && !self.native_canvas.as_ref().is_some_and(|c| c.id == id && c.loading())
+        {
+            self.fetch_local_artifact(id);
+        }
+    }
+
     // ---- commands --------------------------------------------------------
 
     /// Answers an artifact's decision (iOS `submitDecision`): `action` is
@@ -538,17 +702,40 @@ impl Engine {
             }
             return;
         }
-        let key = format!("artifact-discard:{artifact_id}");
-        if artifact_id.is_empty() || self.updates.pending_actions.contains(&key) {
+        self.discard_local_artifact(artifact_id, expected_updated_at);
+    }
+
+    pub fn library_discard_pending(&self, session: &str, id: &str) -> bool {
+        self.artifact_host(session)
+            .is_some_and(|owner| owner.updates.discard_pending(id))
+    }
+
+    pub fn discard_library_artifact(&mut self, session: &str, id: &str, expected_updated_at: i64) {
+        if self.library_artifact(id, session).is_none() && self.publication_row(id, session).is_none() {
             return;
         }
-        self.updates.pending_actions.insert(key);
+        if let Some(peer) = self.peer_mut(session) {
+            if let Some((engine, _)) = peer {
+                engine.discard_local_artifact(id, expected_updated_at);
+            }
+            return;
+        }
+        self.discard_local_artifact(id, expected_updated_at);
+    }
+
+    fn discard_local_artifact(&mut self, artifact_id: &str, expected_updated_at: i64) {
+        if artifact_id.is_empty() || self.updates.identifying || self.updates.discard_pending(artifact_id) {
+            return;
+        }
+        let tag = format!("artifact-discard:{}:{artifact_id}", uuid::Uuid::new_v4().simple());
+        let discard = Discard { scope: self.native_scope(), tag: Some(tag.clone()) };
+        self.updates.discards.insert(artifact_id.to_owned(), discard);
         // i18n: card status while its deletion goes to the Host
         self.updates.put_artifact_status(artifact_id.to_owned(), (tr!("Deleting…"), StatusTone::Plain));
         self.changes.push(Change::Updates);
         let path = format!("/artifacts/{}/discard", clarp_core::endpoint::percent_encode_segment(artifact_id));
         self.api.post_json(
-            &format!("artifact-discard:{artifact_id}"),
+            &tag,
             &path,
             json!({ "expected_updated_at": expected_updated_at }),
             None,
@@ -611,6 +798,10 @@ impl Engine {
             self.load_updates();
             return;
         }
+        self.request_library();
+    }
+
+    fn request_library(&mut self) {
         self.updates.error.clear();
         let state = self.updates.feed(Feed::Artifacts);
         if state.pending {
@@ -647,21 +838,31 @@ impl Engine {
     /// named it, or (with a summary list) its content is needed to open it.
     pub fn fetch_artifact(&mut self, artifact_id: &str) {
         on_peer!(self.owner_mut(artifact_id), |engine, _local| engine.fetch_artifact(artifact_id));
-        if artifact_id.is_empty() || !self.needs_artifacts_and_attention_feed() {
+        self.fetch_local_artifact(artifact_id);
+    }
+
+    /// An event and its trailing read belong to the connection that received it.
+    pub(crate) fn fetch_local_artifact(&mut self, artifact_id: &str) {
+        let checking_discard = self.updates.discards.get(artifact_id).is_some_and(|d| d.tag.is_none());
+        if artifact_id.is_empty()
+            || (!checking_discard && !self.needs_artifacts_and_attention_feed()
+                && !self.holds_publication_artifact(artifact_id))
+        {
             return;
         }
         // A summary list's big form: its next list says what changed.
-        if self.artifact_summary_defers(artifact_id) {
+        if !checking_discard && self.artifact_summary_defers(artifact_id) {
             self.request_list(Feed::Artifacts, false);
             return;
         }
-        if self.updates.items_pending.contains(artifact_id) {
-            self.updates.items_owed.insert(artifact_id.to_owned());
+        if let Some(read) = self.updates.items_pending.get_mut(artifact_id) {
+            read.again = true;
             return;
         }
-        self.updates.items_pending.insert(artifact_id.to_owned());
+        let tag = format!("artifact-item:{}:{artifact_id}", uuid::Uuid::new_v4().simple());
         let path = update_feeds::artifact_item_path(artifact_id, !self.updates.plain_artifacts);
-        self.api.get_with_timeout(&format!("artifact-item:{artifact_id}"), &path, UPDATES_TIMEOUT);
+        self.api.get_with_timeout(&tag, &path, UPDATES_TIMEOUT);
+        self.updates.items_pending.insert(artifact_id.to_owned(), ItemRead { tag, again: false });
     }
 
     /// `user`: now, past the interval; otherwise an event's, at most once
@@ -710,6 +911,11 @@ impl Engine {
         };
         self.changes.push(Change::Updates);
         if feed == Feed::Artifacts {
+            // A discarded reply may have populated the HTTP cache before
+            // this engine saw its body. A 304 cannot recover that body.
+            if std::mem::take(&mut self.updates.reload_library) {
+                self.api.clear_conditional_etag(&path);
+            }
             self.api.get_if_modified_with_timeout(&tag, &path, UPDATES_TIMEOUT);
         } else {
             self.api.get_with_timeout(&tag, &path, UPDATES_TIMEOUT);
@@ -727,5 +933,7 @@ impl Engine {
 }
 
 mod handlers;
+#[cfg(test)]
+mod native_ui_tests;
 #[cfg(test)]
 mod tests;

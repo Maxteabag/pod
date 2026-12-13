@@ -24,6 +24,8 @@ on:
     branches: [main]
     paths:
       - "server-rs/**"
+      - "contract/pod-ui-v1/**"
+      - "scripts/pod-ctl"
       - "skills/**"
       - ".github/workflows/host-release.yml"
   workflow_dispatch:
@@ -153,6 +155,7 @@ jobs:
             server-rs/tools/transcription-download.py \
             server-rs/tools/voice-metrics.py \
             scripts/clarp-media-publish.py \
+            scripts/pod-ctl \
             static/avatars \
             static/janitor-avatars
           (cd assets && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS)

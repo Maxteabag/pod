@@ -296,6 +296,7 @@ pub(crate) fn resolve_external_open_action(input: &ExternalOpenInput<'_>) -> Ext
 pub fn open_external(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     let mode = bridge.get_mode().to_string();
+    if mode == "native_ui" { return; }
     let kind = bridge.get_kind().to_string();
     let title = bridge.get_title().to_string();
     let browser = bridge.get_browser();
@@ -319,9 +320,13 @@ pub fn open_external(app: &App, window: &AppWindow) {
         }
     };
 
-    let artifact = (!artifact_id.is_empty())
-        .then(|| find_artifact(app, &artifact_id))
-        .flatten();
+    let artifact = if artifact_id.is_empty() {
+        None
+    } else if crate::updates_view::current_report() == artifact_id {
+        crate::updates_view::current_report_row(app, &artifact_id)
+    } else {
+        find_artifact(app, &artifact_id)
+    };
     let artifact_type = artifact
         .as_ref()
         .and_then(|a| a.get("type"))

@@ -25,6 +25,9 @@ Supported types: `document`, `research`, `code_change`, `data`, `audio`,
 `video`, `file`, `release`, `directory`, and
 `workflow_run`. Plans are created by the task skill automatically.
 
+For `native_ui` on Host 247 and compatible Desktop or iOS builds, use
+`pod-native-artifacts`. It covers fleeting layouts, live data and shared types.
+
 When the user's explicit authorization is required, create a decision instead of
 asking Yes/No only in prose:
 

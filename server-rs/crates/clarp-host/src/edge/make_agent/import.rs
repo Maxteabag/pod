@@ -68,6 +68,13 @@ pub(in crate::edge) async fn import_agent(
     crate::admin::movable(&request.agent)
         .map_err(|why| ApiError::new(StatusCode::CONFLICT, why))?;
     let field = |name: &str| request.agent[name].as_str().unwrap_or("").to_string();
+    let agent_id = field("agent_id");
+    let claims = request
+        .library
+        .iter()
+        .filter_map(|item| item.artifact["artifact_id"].as_str())
+        .map(|id| crate::library::claims::reserve(&app, id, &agent_id))
+        .collect::<Result<Vec<_>, _>>()?;
     let backend_session = Some(field("backend_session_id")).filter(|session| !session.is_empty());
     let mut avatar_not_carried = None;
     let avatar = match clarp_kernel::personas::picture(request.picture.as_deref().unwrap_or("")) {
@@ -222,7 +229,15 @@ pub(in crate::edge) async fn import_agent(
         Some(id) => Ok(Err(format!(
             "another agent on this Host has an artifact with the id {id}"
         ))),
-        None => member.agent.take_library(library).await,
+        None => {
+            let target = member.clone();
+            tokio::spawn(async move {
+                let _claims = claims;
+                target.agent.take_library(library).await
+            })
+            .await
+            .unwrap_or_else(|_| Ok(Err("library import interrupted".to_owned())))
+        }
     };
     let taken = match taken {
         Ok(Ok(artifacts)) => match member.agent.take_plans(request.from, plans).await {

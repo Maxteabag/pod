@@ -175,6 +175,9 @@ impl Engine {
             self.queue_server_info(object);
             self.send_while_working_server_info(object);
             self.artifact_summary_server_info(object);
+            self.reconnect_native();
+            self.resume_updates();
+            self.resume_publications();
             self.transcription_server_info(object);
             self.loaded_skills_server_info(object);
             self.live_rewatch();

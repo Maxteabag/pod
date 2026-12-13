@@ -762,6 +762,7 @@ dependencies = [
  "org-desk",
  "org-mcp",
  "org-rooms",
+ "pod-ui-v1",
  "regex",
  "reqwest",
  "ring",
@@ -803,6 +804,16 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "pod-ui-v1"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "url",
 ]
 
 [[package]]

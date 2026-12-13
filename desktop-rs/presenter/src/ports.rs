@@ -67,6 +67,7 @@ pub trait UpdatesDataPort {
     fn update_artifacts(&self) -> &[Value];
     fn story_groups(&self) -> Vec<AgentStoryGroup>;
     fn update_action_pending(&self, kind: &str, id: &str) -> bool;
+    fn library_discard_pending(&self, session: &str, id: &str) -> bool;
     fn background_job_progress(&self, job: &Object) -> f64;
     fn artifact_is_viewable_report(&self, artifact: &Object) -> bool;
     fn updates_loading(&self) -> bool;
@@ -204,7 +205,8 @@ pub trait PublicationsDataPort {
     fn chat_name(&self, session: &str) -> String;
     fn publications_state(&self, session: &str) -> PublicationsState;
     fn publications(&self, session: &str) -> &[Publication];
-    fn artifact_status(&self, artifact_id: &str) -> &str;
+    fn library_artifact_status(&self, session: &str, id: &str) -> &str;
+    fn library_discard_pending(&self, session: &str, id: &str) -> bool;
     fn publication_image(&self, session: &str, asset_id: &str) -> Option<&str>;
 }
 

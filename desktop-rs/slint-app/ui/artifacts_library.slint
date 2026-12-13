@@ -45,9 +45,9 @@ export global ArtifactsLibraryBridge {
     callback refresh();
     callback set-filter(string);
     callback set-query(string);
-    callback open-artifact(string);
+    callback open-artifact(string, string);
     callback open-chat(string);
-    callback delete-artifact(string);
+    callback delete-artifact(string, string);
     callback cancel-delete-artifact();
 }
 
@@ -386,7 +386,7 @@ export component ArtifactsLibrary inherits Rectangle {
                     ? root.selected-index
                     : 0;
                 if (ArtifactsLibraryBridge.items[idx].can-open) {
-                    ArtifactsLibraryBridge.open-artifact(ArtifactsLibraryBridge.items[idx].id);
+                    ArtifactsLibraryBridge.open-artifact(ArtifactsLibraryBridge.items[idx].id, ArtifactsLibraryBridge.items[idx].session);
                     return accept;
                 }
             }
@@ -395,7 +395,7 @@ export component ArtifactsLibrary inherits Rectangle {
                 && root.selected-index < ArtifactsLibraryBridge.items.length)
             {
                 if (ArtifactsLibraryBridge.items[root.selected-index].can-delete) {
-                    ArtifactsLibraryBridge.delete-artifact(ArtifactsLibraryBridge.items[root.selected-index].id);
+                    ArtifactsLibraryBridge.delete-artifact(ArtifactsLibraryBridge.items[root.selected-index].id, ArtifactsLibraryBridge.items[root.selected-index].session);
                     return accept;
                 }
             }
@@ -696,10 +696,10 @@ export component ArtifactsLibrary inherits Rectangle {
                     selected: idx == root.selected-index;
                     open(id) => {
                         root.selected-index = idx;
-                        ArtifactsLibraryBridge.open-artifact(id);
+                        ArtifactsLibraryBridge.open-artifact(id, item.session);
                     }
                     chat(session) => { ArtifactsLibraryBridge.open-chat(session); }
-                    delete(id) => { ArtifactsLibraryBridge.delete-artifact(id); }
+                    delete(id) => { ArtifactsLibraryBridge.delete-artifact(id, item.session); }
                     cancel-delete => { ArtifactsLibraryBridge.cancel-delete-artifact(); }
                 }
             }
