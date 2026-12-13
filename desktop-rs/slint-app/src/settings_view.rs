@@ -654,14 +654,22 @@ pub fn choices(app: &App, id: &str) -> Vec<(String, String, String, bool)> {
         .collect()
 }
 
+// These controls already refresh through Preferences. A forced conversation
+// update would reproject every pane even when all clocks are hidden.
+fn finish_setting(app: &Rc<App>, window: &AppWindow, id: &str) {
+    if !matches!(id, "timestamps" | "timeformat") {
+        crate::pump_now(app);
+        show(app, window);
+    }
+}
+
 /// Chooses `value` for the choice `id` (the switcher's picker).
 pub fn pick(app: &Rc<App>, window: &AppWindow, id: &str, value: &str) {
     match crate::catalogue::setting(id) {
         Some(setting) if setting.apply(app, window, value) => {}
         _ => eprintln!("clarp-slint: {id} has no choice {value}"),
     }
-    crate::pump_now(app);
-    show(app, window);
+    finish_setting(app, window, id);
 }
 
 /// Space/Enter or click (delta 0), or Left/Right on a row.
@@ -695,8 +703,7 @@ pub fn change(app: &Rc<App>, window: &AppWindow, id: &str, delta: i32) {
         // Left/Right (a number steps from where it is).
         _ => setting.change(app, window, delta),
     }
-    crate::pump_now(app);
-    show(app, window);
+    finish_setting(app, window, id);
 }
 
 /// Delete on a row: the setting goes back to its default.
@@ -705,9 +712,12 @@ pub fn reset(app: &Rc<App>, window: &AppWindow, id: &str, whole_section: bool) {
     if whole_section {
         let scope = scope_for(setting.id(), setting.section);
         crate::catalogue::reset_section_in_scope(app, window, setting.section, scope);
-    } else if !setting.reset(app, window) {
+        crate::pump_now(app);
+        show(app, window);
+        return;
+    }
+    if !setting.reset(app, window) {
         eprintln!("clarp-slint: {id} has no default to go back to");
     }
-    crate::pump_now(app);
-    show(app, window);
+    finish_setting(app, window, id);
 }

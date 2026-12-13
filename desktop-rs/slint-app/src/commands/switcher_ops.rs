@@ -434,7 +434,7 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
     show_hints(app, window);
 }
 
-pub(super) fn apply_setting(app: &App, window: &AppWindow, action: &str) {
+pub(super) fn apply_setting(app: &Rc<App>, window: &AppWindow, action: &str) {
     let setting = action.trim_start_matches("setting:");
     if let Some(mode) = setting.strip_prefix("activity:").and_then(|m| m.parse::<i32>().ok()) {
         app.engine.borrow_mut().set_activity_mode(mode);
@@ -450,25 +450,19 @@ pub(super) fn apply_setting(app: &App, window: &AppWindow, action: &str) {
                 let value = app.engine.borrow().shared_filesystem();
                 app.engine.borrow_mut().set_shared_filesystem(!value);
             }
-            "timestampsVisible" | "workspaceBarVisible" => {
-                let (key, value) = {
-                    let mut prefs = app.prefs.borrow_mut();
-                    if setting == "timestampsVisible" {
-                        prefs.timestamps = !prefs.timestamps;
-                        ("conversation/timestampsVisible", prefs.timestamps)
-                    } else {
-                        prefs.workspace_bar = !prefs.workspace_bar;
-                        ("appearance/workspaceBar", prefs.workspace_bar)
-                    }
-                };
-                app.engine.borrow_mut().settings_mut().set(key, value);
+            "timestampsVisible" => {
+                crate::look::step_setting(app, window, "timestamps", 1);
+            }
+            "workspaceBarVisible" => {
+                let value = !app.prefs.borrow().workspace_bar;
+                app.prefs.borrow_mut().workspace_bar = value;
+                app.engine.borrow_mut().settings_mut().set("appearance/workspaceBar", value);
                 app.rebuild_transcripts();
                 app.refresh(&[Change::Panes, Change::Preferences]);
             }
             other => eprintln!("clarp-slint: unknown setting {other}"),
         }
     }
-    let _ = window;
 }
 
 // ---- dialogs -----------------------------------------------------------------

@@ -43,30 +43,19 @@ fn store(app: &App, key: &str, value: impl Into<Value>) {
     app.engine.borrow_mut().settings_mut().set(key, value);
 }
 
-/// Timestamps and the workspace bar live in the app's preferences too.
-fn preference(app: &Rc<App>, key: &str, on: bool, timestamps: bool) {
-    {
-        let mut prefs = app.prefs.borrow_mut();
-        if timestamps {
-            prefs.timestamps = on;
-        } else {
-            prefs.workspace_bar = on;
-        }
-    }
-    store(app, key, on);
-    app.rebuild_transcripts();
-    app.refresh(&[Change::Panes, Change::Preferences]);
-}
-
 fn chats() -> Vec<Setting> {
     vec![
         Setting::toggle(
             entry::TIMESTAMPS,
             "CHATS",
             |app| app.prefs.borrow().timestamps,
-            |app, _, on| preference(app, "conversation/timestampsVisible", on, true),
+            |app, _, on| {
+                // A toggle is an explicit choice across themes. Delete restores inheritance.
+                store(app, "conversation/timestampsVisible", on);
+                app.refresh(&[Change::Preferences]);
+            },
         )
-        .default("off"),
+        .reset_preference(),
         Setting::toggle(
             entry::SHOW_WHEN_READY,
             "CHATS",
@@ -388,7 +377,12 @@ fn appearance() -> Vec<Setting> {
             entry::WORKSPACE_BAR,
             "APPEARANCE",
             |app| app.prefs.borrow().workspace_bar,
-            |app, _, on| preference(app, "appearance/workspaceBar", on, false),
+            |app, _, on| {
+                app.prefs.borrow_mut().workspace_bar = on;
+                store(app, "appearance/workspaceBar", on);
+                app.rebuild_transcripts();
+                app.refresh(&[Change::Panes, Change::Preferences]);
+            },
         )
         .default("on"),
         Setting::stored_toggle(
