@@ -24,6 +24,14 @@ impl Box2 {
             self.3 + gap * 2.,
         )
     }
+    /// A cursor index alone is insufficient in a virtual list. Its label
+    /// must exist and fit inside the visible area after mapping to the window.
+    pub fn shows(self, label: Option<Self>, scale: f32) -> bool {
+        scale.is_finite()
+            && scale > 0.
+            && label.is_some_and(|b| b.2 > 0. && b.3 > 0. && self.inset(b) >= -0.51 / scale)
+    }
+
     fn inset(self, child: Self) -> f32 {
         (child.0 - self.0)
             .min(child.1 - self.1)
@@ -233,6 +241,15 @@ pub fn ink_ratio(pixels: impl Iterator<Item = crate::color::Rgb>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn virtual_selection_needs_a_visible_label() {
+        let viewport = Box2(8., 150., 310., 160.);
+        assert!(!viewport.shows(None, 2.));
+        assert!(!viewport.shows(Some(Box2(20., 300., 250., 20.)), 2.));
+        assert!(!viewport.shows(Some(Box2(20., 149.5, 250., 20.)), 2.));
+        assert!(viewport.shows(Some(Box2(20., 290., 250., 20.)), 2.));
+    }
 
     #[test]
     fn a_mixed_palette_does_not_pass_the_intermediate_frame_gate() {

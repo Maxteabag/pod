@@ -416,6 +416,7 @@ export component Settings inherits Rectangle {
                 font-size: ChromeText.hint;
             }
             list := ListView {
+                accessible-id: "settings-list";
                 vertical-stretch: 1;
                 for row[index] in root.rows: Rectangle {
                     // A setting with a description takes a second line.
@@ -492,7 +493,7 @@ export component Settings inherits Rectangle {
                             spacing: Space.pin;
                             HorizontalLayout {
                                 spacing: Space.normal;
-                                Text { font-size: ChromeText.key; font-weight: 500; text: row.label; color: Palette.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-label: row.label; }
+                                Text { font-size: ChromeText.key; font-weight: 500; text: row.label; color: Palette.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-label: row.label; accessible-id: "setting-label:" + row.id; }
                                 if root.query != "" && row.scope-label != "": Rectangle {
                                     y: (parent.height - self.height) / 2;
                                     height: Grid.u9;

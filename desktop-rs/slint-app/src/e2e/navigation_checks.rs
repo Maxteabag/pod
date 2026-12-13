@@ -497,12 +497,20 @@ pub(super) fn sidebar_check(out: String) {
             match theme.as_str() {
                 "paper" => {
                     check(!spinners(true).is_empty(), "the spinner turns in the light theme");
+                    if !std::path::Path::new(&out5).join("sidebar-first-paper.png").is_file() {
+                        return false;
+                    }
                     transition::record(window, &out5, "sidebar-02b-compact-work-light", &app.active_id());
+                    transition::first(&out5, "night", &app.active_id());
                     app.engine.borrow_mut().set_reading_theme("night");
                     crate::pump();
                     false
                 }
                 "night" if elapsed > Duration::from_millis(1200) => {
+                    if !std::path::Path::new(&out5).join("sidebar-first-night.png").is_file() {
+                        return false;
+                    }
+                    headless::after_draw(None);
                     transition::record(window, &out5, "sidebar-02c-compact-work-dark", &app.active_id());
                     check(compact_marks().len() == 2, "the marks stay in the light and the dark theme");
                     check(!spinners(true).is_empty(), "and the spinner turns in the dark theme too");
@@ -515,6 +523,7 @@ pub(super) fn sidebar_check(out: String) {
                 "night" => false,
                 _ => {
                     THEME_BEFORE.with(|t| *t.borrow_mut() = theme);
+                    transition::first(&out5, "paper", &app.active_id());
                     app.engine.borrow_mut().set_reading_theme("paper");
                     crate::pump();
                     false

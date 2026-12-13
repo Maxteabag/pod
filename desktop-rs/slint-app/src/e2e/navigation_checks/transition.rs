@@ -37,3 +37,18 @@ pub(super) fn record(window: &crate::AppWindow, out: &str, name: &str, pane: &st
         measure(&id, area);
     }
 }
+
+/// The first actual paint, independent of startup delay or timer latency.
+pub(super) fn first(out: &str, theme: &str, pane: &str) {
+    let file = format!("sidebar-first-{theme}");
+    let folder = out.to_owned();
+    let id = pane.to_owned();
+    let captured = std::cell::Cell::new(false);
+    crate::headless::after_draw(Some(Box::new(move || {
+        if !captured.replace(true)
+            && let Some(window) = crate::window()
+        {
+            record(&window, &folder, &file, &id);
+        }
+    })));
+}
