@@ -206,6 +206,10 @@ pub(in crate::e2e) fn settings_check(out: String) {
             // The list ends in Advanced keyboard after the key reference.
             headless::press(Key::End);
             check(current(w) == KEYBOARD, &format!("End selects Advanced keyboard, got {}", current(w)));
+            headless::press(Key::UpArrow);
+            check(!current(w).is_empty() && current(w) != KEYBOARD, "Up crosses the reference rows above Advanced keyboard");
+            headless::press(Key::DownArrow);
+            check(current(w) == KEYBOARD, "Down crosses the reference rows to Advanced keyboard");
             if current(w) == KEYBOARD {
                 headless::press(" ");
             }

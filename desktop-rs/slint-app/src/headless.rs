@@ -432,13 +432,29 @@ pub fn press(key: impl Into<SharedString>) {
 
 /// `key` with `modifiers` held (e.g. Control, Shift), as a keyboard sends it.
 pub fn press_with(modifiers: &[slint::platform::Key], key: impl Into<SharedString>) {
-    let Some(window) = window() else { return };
-    for modifier in modifiers {
-        window.dispatch_event(WindowEvent::KeyPressed { text: (*modifier).into() });
+    use crate::platform::keyboard::Modifiers;
+    use slint::platform::Key;
+
+    // Mirror winit's ModifiersChanged after each event. With just the key,
+    // a long paint between modifier and shortcut looks like a lost release.
+    // The held-key checks use hold/release to exercise that case separately.
+    fn report(keys: &[Key]) {
+        modifiers_changed(Modifiers {
+            control: keys.iter().any(|k| matches!(k, Key::Control | Key::ControlR)),
+            shift: keys.iter().any(|k| matches!(k, Key::Shift | Key::ShiftR)),
+            alt: keys.iter().any(|k| matches!(k, Key::Alt)),
+            meta: keys.iter().any(|k| matches!(k, Key::Meta | Key::MetaR)),
+        });
+    }
+
+    for (i, modifier) in modifiers.iter().enumerate() {
+        hold(*modifier);
+        report(&modifiers[..=i]);
     }
     press(key);
-    for modifier in modifiers.iter().rev() {
-        window.dispatch_event(WindowEvent::KeyReleased { text: (*modifier).into() });
+    for (i, modifier) in modifiers.iter().enumerate().rev() {
+        release(*modifier);
+        report(&modifiers[..i]);
     }
 }
 
