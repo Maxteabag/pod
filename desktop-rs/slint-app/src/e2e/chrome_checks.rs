@@ -109,6 +109,28 @@ pub(super) fn workspace_chrome(out: String) {
         })),
         ("hints restored", Box::new(|_, window, _| {
             check(window.get_shortcuts_visible(), "Ctrl+Shift+K restores keyboard hints");
+            headless::press_with(&[Key::Control], "t");
+            let panes = window.get_panes();
+            check(
+                panes.row_count() == 2
+                    && panes.iter().any(|p| !p.shown && p.session == "rachel" && p.artifact_count == 2)
+                    && panes.iter().any(|p| p.shown && p.active && p.session.is_empty()),
+                "focusing a new tab preserves the hidden chat and its count",
+            );
+            window.invoke_chat_chosen("mike".into());
+            true
+        })),
+        ("empty chat in second workspace", Box::new(|_, _, _| {
+            if view().session != "mike" { return false; }
+            counts(0);
+            headless::press_with(&[Key::Control, Key::Shift], Key::Backtab);
+            true
+        })),
+        ("original workspace", Box::new(|_, window, _| {
+            if view().session != "rachel" { return false; }
+            counts(2);
+            check(window.get_panes().iter().any(|p| !p.shown && p.session == "mike" && p.artifact_count == 0),
+                "returning keeps the other workspace's chat header independent");
             true
         })),
     ]);
