@@ -9,7 +9,7 @@ fn fleet_brief_distinguishes_decisions_helpers_and_provider_state() {
         let mut row = json!({"agent_id":format!("id-{n}"), "session":format!("s-{n}"),
             "persona": format!("Agent {n}"), "busy":n<50, "latest_state": if n<50 {"working"} else {"idle"},
             "unread":n==99, "last_message":"never copy this", "cwd":"/private/path"});
-        if n >= 10 && n < 50 {
+        if (10..50).contains(&n) {
             row["role"] = json!("helper");
             row["parent_agent_id"] = json!(format!("id-{}", n % 10));
         }
