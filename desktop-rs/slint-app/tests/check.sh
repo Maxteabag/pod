@@ -264,7 +264,7 @@ fi
 passes=(once); [ "$name" = startup ] && passes=(cold warm)
 # Restart with the same scratch settings to verify the saved bindings,
 # font or Studio theme. Most checks keep settings in memory.
-settings=off; case $name in keymap|fonts|theme-studio) passes=(once restart); settings="$scratch/settings.json" ;; esac
+settings=off; case $name in keymap|fonts|theme-studio|keyboard-hints) passes=(once restart); settings="$scratch/settings.json" ;; esac
 # The voice check first verifies playback, then records a synthetic note.
 # New installations start muted. Opt this throwaway profile into playback.
 if [ "$name" = voice ]; then

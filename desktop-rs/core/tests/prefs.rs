@@ -686,3 +686,30 @@ fn resetting_chat_clocks_restores_stream_defaults_across_restarts() {
     }
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }
+
+#[test]
+fn keyboard_hints_survive_restart_and_reset_independently_of_standard_shortcuts() {
+    let path = scratch("keyboard-hints");
+    let spec = prefs::find("keyboardhints").expect("Keyboard mode has its own hints setting");
+    for standard in [false, true] {
+        let mut settings = Settings::at(&path);
+        settings.set("appearance/shortcutsVisible", standard);
+        prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
+        assert!(prefs::flag(&settings, spec.name));
+        prefs::set_text(&mut settings, spec.name, "off").unwrap();
+
+        let mut again = Settings::at(&path);
+        assert!(prefs::keyboard_focus(&again));
+        assert!(!prefs::flag(&again, spec.name));
+        prefs::set_text(&mut again, "interactionmode", "standard").unwrap();
+        assert_eq!(prefs::flag(&again, "shortcutbar"), standard);
+        prefs::set_text(&mut again, "interactionmode", "keyboard").unwrap();
+        assert!(!prefs::flag(&again, spec.name));
+        let theme = prefs::theme_of(&again);
+        prefs::reset(&mut again, spec, &theme);
+        assert!(again.get(spec.key).is_none());
+        assert!(prefs::flag(&again, spec.name));
+        assert_eq!(again.get("appearance/shortcutsVisible"), Some(&json!(standard)));
+    }
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}

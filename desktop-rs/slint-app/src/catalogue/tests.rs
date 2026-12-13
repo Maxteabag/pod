@@ -301,3 +301,17 @@ fn registered_settings_split_cleanly_between_client_and_host_and_cross_scope_sea
         "searching 'voice' must find Host voice-provider"
     );
 }
+
+#[test]
+fn keyboard_hints_are_a_searchable_client_toggle_in_keyboard_settings() {
+    use clarp_presenter::settings_layout::{SettingPlacement, SettingScope, placement_for, scope_for};
+
+    let hints = setting("keyboardhints").expect("Show keyboard mode hints");
+    assert_eq!(hints.section, "KEYBOARD");
+    assert_eq!(scope_for(hints.id(), hints.section), SettingScope::Client);
+    assert_eq!(placement_for(hints.id(), hints.section), SettingPlacement::Primary);
+    assert_eq!(hints.kind(), "toggle");
+    assert!(hints.reset_to.is_some());
+    top3("keyboard hints", hints.id());
+    top3("minimalistic keyboard mode", hints.id());
+}
