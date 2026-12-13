@@ -545,7 +545,7 @@ async fn a_delete_while_the_host_stops_is_answered_and_the_next_start_removes_th
     );
     // A third start moves nothing again.
     drop(fleet);
-    let fleet = place.start();
+    let fleet = place.restart();
     assert_eq!(helper_state(&fleet).as_deref(), Some("abandoned"));
     assert_eq!(place.engine.opened(HELD), 2);
     // And the other agent is as it was.
