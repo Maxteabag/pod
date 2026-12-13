@@ -139,6 +139,7 @@ export component FittedTableRow inherits HorizontalLayout {
     in property <bool> measuring;
     in property <length> body-size;
     in property <brush> body-color;
+    in property <string> body-family: Palette.body-family;
     in property <int> reader-line: -1;
     in property <int> reader-request;
     in property <int> reader-probe;
@@ -185,7 +186,7 @@ export component FittedTableRow inherits HorizontalLayout {
             text: cell;
             default-color: root.data-row.header ? Palette.chrome-text : root.body-color;
             default-font-size: root.body-size * 0.95;
-            default-font-family: Palette.body-family;
+            default-font-family: root.body-family;
             link-color: Palette.link;
             link-clicked(url) => { root.link-clicked(url); }
         }
@@ -637,33 +638,21 @@ export component Block inherits VerticalLayout {
                         x: 0px;
                         y: 0px;
                         width: table-view.width;
-                        for table-row in root.block.rows: HorizontalLayout {
-                            spacing: 0px;
-                            alignment: start;
-                            for cell[column] in table-row.cells: cell-box := Rectangle {
-                                // Its width from table_fit.rs: 0 out of view.
-                                property <length> size: column < table-box.sizes.length ? table-box.sizes[column] * Grid.pixel : 0px;
-                                horizontal-stretch: 0;
-                                min-width: self.size;
-                                max-width: self.size;
-                                preferred-width: self.size;
-                                border-width: self.size > 0px ? Grid.pixel : 0px;
-                                border-color: Palette.rule;
-                                accessible-role: text;
-                                accessible-id: !root.measuring && table-row.header ? "table-head:" + column : "";
-                                background: table-row.header ? Palette.raised : column == 0 && table-box.wide ? Palette.window : transparent;
-                                if cell-box.size > 0px: VerticalLayout {
-                                    padding: Space.small;
-                                    StyledText {
-                                        text: cell;
-                                        default-color: table-row.header ? Palette.chrome-text : root.body-color;
-                                        default-font-size: root.body-size * 0.95;
-                                        default-font-family: root.body-family;
-                                        link-color: Palette.link;
-                                        link-clicked(url) => { root.link-clicked(url); }
-                                    }
-                                }
-                            }
+                        for table-row[row-index] in root.block.rows: FittedTableRow {
+                            data-row: table-row;
+                            row-index: row-index;
+                            sizes: table-box.sizes;
+                            wide: table-box.wide;
+                            measuring: root.measuring;
+                            body-size: root.body-size;
+                            body-color: root.body-color;
+                            body-family: root.body-family;
+                            reader-line: root.reader-line;
+                            reader-request: root.reader-request;
+                            reader-probe: root.reader-probe;
+                            reader-mounted(line) => { root.reader-mounted(line); }
+                            reader-placed(line, top, h) => { root.reader-placed(line, top, h); }
+                            link-clicked(url) => { root.link-clicked(url); }
                         }
                     }
                 }

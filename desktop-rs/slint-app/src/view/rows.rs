@@ -395,6 +395,12 @@ pub(crate) struct RowCache {
     image_host: Option<String>,
     /// Travels with stashed rows. A format change only replaces their stamps.
     clock: Option<(bool, &'static str)>,
+    image_session: String,
+    image_agent: String,
+    image_pairing: Option<clarp_engine::MediaPairing>,
+    pub(crate) image_revision: u64,
+    /// Indices in the final (spliced) model, never copies of the pictures.
+    pub(crate) image_rows: Vec<usize>,
     /// Live item rows (docs/live-items.md): key → the entry's signature
     /// (revision, status, revealed text, …) and the row built from it.
     live: std::collections::HashMap<String, (String, MessageRow)>,
@@ -470,7 +476,6 @@ impl RowCache {
         }
         let clock = crate::look::clock_key();
         let reformat = self.clock.replace(clock) != Some(clock);
-        let pictures = crate::artifacts_view::pictures_landed();
         let mut kept = std::collections::HashMap::with_capacity(presented.len());
         let rows = presented
             .iter()

@@ -328,6 +328,9 @@ impl Platform for Headless {
             let since = LAST_DRAWN.with(Cell::get).map(|at| at.elapsed());
             let mut early = interval.zip(since).and_then(|(interval, since)| interval.checked_sub(since)).filter(|left| !left.is_zero());
             if early.is_none() {
+                if display_clock && interval.is_some() {
+                    origin.get_or_insert_with(std::time::Instant::now);
+                }
                 let finish_palette = crate::view::finish_palette_frame();
                 let drew = self.window.draw_if_needed(|renderer| {
                     FRAME.with(|frame| {
