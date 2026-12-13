@@ -53,9 +53,9 @@ export component Field inherits Rectangle {
         accessible-role: none;
     }
     Rectangle {
-        x: root.search-icon ? Grid.u15 : Grid.optical11;
+        x: root.search-icon ? Grid.u15 : Design.input-inset;
         y: 0px;
-        width: Math.max(0px, parent.width - (root.search-icon ? Grid.optical41 : Grid.u11) - (root.show-clear ? Grid.u12 : 0px));
+        width: Math.max(0px, parent.width - self.x - Design.input-inset - (root.show-clear ? Grid.u12 : 0px));
         height: parent.height;
         clip: true;
         if root.text == "" && inner.preedit-text == "": Text {
@@ -161,10 +161,17 @@ export component PlainEditor inherits Rectangle {
     in property <length> font-size <=> input.font-size;
     in property <string> font-family <=> input.font-family;
     in property <TextWrap> wrap <=> input.wrap;
-    // Vertically center single-line text and placeholder inside the pill
-    // (Standard mode) and apply clean top/bottom inset for multiline text.
+    // Center a single typed line in the composer. Multiline sources start at the top.
     in property <bool> center-single-line: false;
     in property <length> vertical-pad: 0px;
+    // A font's ascent includes headroom above ordinary capital letters.
+    // Share the optical center between a hint and the first typed line.
+    property <length> cap: input.font-metrics.cap-height > 0px
+        ? input.font-metrics.cap-height : input.font-size * 0.75;
+    pure function line-y(available: length, line: length) -> length {
+        let rise = Math.clamp((input.font-metrics.ascent - root.cap) / 2, 0px, Grid.optical1_5);
+        return Math.max(0px, (available - line) / 2 - rise);
+    }
     out property <bool> has-focus: input.has-focus;
     // The text's own height: the composer grows with it.
     out property <length> text-height: input.preferred-height;
@@ -187,7 +194,7 @@ export component PlainEditor inherits Rectangle {
         content-height: max(self.height, input.preferred-height);
         input := TextInput {
             x: 0px;
-            y: root.center-single-line && self.preferred-height < scroll.height ? (scroll.height - self.preferred-height) / 2 : 0px;
+            y: root.center-single-line ? root.line-y(scroll.height, self.preferred-height) : 0px;
             width: scroll.width;
             single-line: false;
             wrap: word-wrap;
@@ -207,12 +214,13 @@ export component PlainEditor inherits Rectangle {
             }
         }
     }
+    // A hint has one line, independent of the scroll offset and multiline padding.
     if root.text == "" && input.preedit-text == "": Text {
-        x: 0px;
-        y: root.center-single-line ? 0px : root.vertical-pad;
-        width: root.width;
-        height: root.center-single-line ? root.height : max(0px, root.height - 2 * root.vertical-pad);
-        vertical-alignment: root.center-single-line ? center : top;
+        x: scroll.x;
+        y: root.line-y(root.height, self.height);
+        width: scroll.width;
+        height: Math.min(root.height, self.preferred-height);
+        vertical-alignment: center;
         text: root.placeholder-text;
         font-size: input.font-size;
         font-family: input.font-family;
