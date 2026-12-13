@@ -239,11 +239,13 @@ roster_release = threading.Event()
 roster_release.set()
 one_snapshot = threading.Event()
 # A response can be delayed independently of the roster and event stream.
+notification_gate_lock = threading.Lock()
 notification_release = threading.Event()
 notification_release.set()
 notification_route = ""
 notification_once = False
 notification_session = ""
+notification_truncate = False
 notification_expired = False
 notification_settings = {
     "events": [{"id": i, "message_key": f"notify.event.{i}", "default": d, "on": d} for i, d in NOTIFY_EVENTS],
@@ -1859,13 +1861,28 @@ class Handler(BaseHTTPRequestHandler):
         global notification_route
         url = urlparse(self.path)
         path = url.path
-        if (path == notification_route and not notification_release.is_set()
-                and (not notification_session or parse_qs(url.query).get("session") == [notification_session])):
-            if notification_once:
+        with notification_gate_lock:
+            gate = notification_release
+            held = (path == notification_route and not gate.is_set()
+                    and (not notification_session or parse_qs(url.query).get("session") == [notification_session]))
+            truncate = held and notification_truncate
+            if held and notification_once:
                 notification_route = ""
+        if held:
             record({"method": "HELD", "path": path})
-            if not notification_release.wait(30):
+            if not gate.wait(30):
                 return self.reply(503, {"error": "fixture held notification response"})
+            if truncate:
+                # Status and headers arrived before the interrupted body.
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data[:-1])
+                self.close_connection = True
+                record({"method": "TRUNCATED", "path": path, "status": status})
+                return
         return self.reply(status, body)
 
     def in_outage(self):
@@ -3103,15 +3120,24 @@ class Handler(BaseHTTPRequestHandler):
             live_step(session, {"event": event}, set(body.get("skip", [])))
             return self.reply(200, {"ok": True})
         if url.path == "/__control/hold-notification-response":
-            global notification_route, notification_expired, notification_once, notification_session
-            notification_route = body.get("path", "")
-            notification_once = bool(body.get("once", False))
-            notification_session = body.get("session", "")
-            notification_expired = bool(body.get("expired", False))
-            if notification_route:
-                notification_release.clear()
-            else:
-                notification_release.set()
+            global notification_route, notification_expired, notification_once, notification_session, notification_release
+            global notification_truncate
+            with notification_gate_lock:
+                previous = notification_release
+                if body.get("rearm"):
+                    # Hold the next response before the previous one can wake the client.
+                    notification_release = threading.Event()
+                notification_route = body.get("path", "")
+                notification_once = bool(body.get("once", False))
+                notification_truncate = bool(body.get("truncate", False))
+                notification_session = body.get("session", "")
+                notification_expired = bool(body.get("expired", False))
+                if notification_route:
+                    notification_release.clear()
+                else:
+                    notification_release.set()
+                if previous is not notification_release:
+                    previous.set()
             return self.reply(200, {"ok": True})
         if url.path == "/__control/hold-roster":
             if body.get("hold"):
