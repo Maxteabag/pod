@@ -95,7 +95,7 @@ fn a_legacy_receipt_during_reconnect_covers_the_same_alert_before_and_after_the_
             "session":"mike","agent_id":"a2","preview":"Pending","notification_id":"first",
             "order_epoch":"legacy","event_at_ms":9,"event_seq":2});
         if !downgrade {
-            assert_eq!(popups(&mut d, &host, &[alert.clone()]).len(), 1);
+            assert_eq!(popups(&mut d, &host, std::slice::from_ref(&alert)).len(), 1);
             assert!(d.engine.roster().find("mike").unwrap().unread);
         }
         host.control(
@@ -129,7 +129,7 @@ fn a_legacy_receipt_during_reconnect_covers_the_same_alert_before_and_after_the_
                 .any(|c| matches!(c,Change::Notification(p) if p.session=="mike"))
         );
         alert["notification_id"] = json!("fresh-event-id");
-        assert!(popups(&mut d, &host, &[alert.clone()]).is_empty());
+        assert!(popups(&mut d, &host, std::slice::from_ref(&alert)).is_empty());
         alert["event_seq"] = json!(4);
         alert["notification_id"] = json!("later");
         assert_eq!(popups(&mut d, &host, &[alert]).len(), 1);
@@ -277,7 +277,7 @@ fn closing_a_deferred_question_blocks_the_first_popup_and_its_replay() {
         host.requests("GET", "/agents/snapshot").len() > before
     });
     let mut pending = current("early", 9);
-    assert!(popups(&mut d, &host, &[pending.clone()]).is_empty());
+    assert!(popups(&mut d, &host, std::slice::from_ref(&pending)).is_empty());
     let mut closed = item;
     closed["decision"]["status"] = json!("cancelled");
     closed["decision"]["revision"] = json!(4);
