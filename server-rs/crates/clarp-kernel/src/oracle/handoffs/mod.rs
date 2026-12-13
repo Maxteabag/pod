@@ -527,7 +527,8 @@ impl Work<'_> {
                     && previous.outward()
                     && previous.oracle == oracle
                     && (previous.inherited_pause()
-                        || (previous.is("cancelled", "superseded")
+                        || ((previous.is("cancelled", "superseded")
+                            || previous.is("failed", "prepare_timeout"))
                             && previous.oracle_audio.as_deref() == Some("paused")))
                     && self.call_of(previous).is_some_and(|call| !call.held)
             });

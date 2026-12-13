@@ -17,6 +17,10 @@ fn id(generation: i64) -> String {
 }
 
 fn offer(desk: &mut Desk, generation: i64) {
+    offer_at(desk, generation, generation);
+}
+
+fn offer_at(desk: &mut Desk, generation: i64, now: i64) {
     let agent = |_: &str| {
         Ok(Agent {
             session: "agent".into(),
@@ -29,12 +33,12 @@ fn offer(desk: &mut Desk, generation: i64) {
         &json!("agent"),
         agent,
         &id(generation),
-        generation,
+        now,
     );
     assert_eq!(answer, Ok(("phone".into(), id(generation))));
     assert!(controls(&effects).is_empty());
     assert_eq!(
-        desk.snapshot("phone", generation)["handoff"]["generation"],
+        desk.snapshot("phone", now)["handoff"]["generation"],
         generation
     );
 }
@@ -296,6 +300,52 @@ fn an_old_preparation_deadline_cannot_resume_a_call_during_a_newer_return() {
             .all(|e| !matches!(e, Effect::Call(_, ToCall::Resume | ToCall::Failed { .. })))
     );
     assert!(desk.calls["phone"].held);
+}
+
+#[test]
+fn a_replacement_after_prepare_timeout_still_needs_local_capture_proof() {
+    for timed_out in [false, true] {
+        let mut desk = preparing();
+        let released = desk.expire("phone", &id(1), 2, 10_002);
+        assert_eq!(
+            controls(&released),
+            [Effect::Call("first".into(), ToCall::Resume)]
+        );
+        assert_eq!(
+            desk.snapshot("phone", 10_003)["handoff"]["oracle_call"],
+            "unknown"
+        );
+        assert!(!desk.calls["phone"].held);
+        offer_at(&mut desk, 2, 10_004);
+        assert_eq!(
+            desk.snapshot("phone", 10_005)["handoff"]["oracle_call"],
+            "unknown"
+        );
+        let failure = if timed_out {
+            desk.expire("phone", &id(2), 1, 20_004)
+        } else {
+            let (answer, effects) = desk.ack("phone", &phase(2, "failed"), 10_006);
+            assert!(answer.is_ok());
+            effects
+        };
+        assert!(controls(&failure).is_empty());
+        let current = desk.snapshot("phone", 20_005);
+        assert_eq!(current["handoff"]["inherited_pause"], true);
+        assert_eq!(current["handoff"]["oracle_call"], "unknown");
+        let (stale, effects) = desk.ack("phone", &phase(1, "rolled_back"), 20_006);
+        assert!(stale.is_err() && effects.is_empty());
+        let (proof, effects) = desk.ack("phone", &phase(2, "rolled_back"), 20_007);
+        assert!(proof.is_ok());
+        assert!(controls(&effects).is_empty());
+        let settled = desk.snapshot("phone", 20_008);
+        assert_eq!(settled["handoff"]["oracle_call"], "running");
+        assert!(settled["handoff"].get("inherited_pause").is_none());
+        offer_at(&mut desk, 3, 20_009);
+        assert_eq!(
+            desk.snapshot("phone", 20_010)["handoff"]["oracle_call"],
+            "running"
+        );
+    }
 }
 
 #[test]
