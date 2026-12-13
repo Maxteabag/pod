@@ -366,7 +366,7 @@ dialog[open] {display:flex;flex-direction:column}
           </div>
           <div>
             <p>APCA measures lightness contrast in text and background order. The magnitude of Lc describes contrast strength.</p>
-            <p>The smallest step in OKLab lightness (ΔL) describes how closely adjacent surfaces match. Borderless layouts must keep at least 0.035 between adjacent surfaces, including the extremes of their gradients and textures. A hairline or framed layout can use a smaller step.</p>
+            <p>The signed OKLab lightness step (ΔL) compares adjacent surfaces at their extremes. A negative value means the ranges overlap. Borderless panels must keep ΔL at or above 0.035 and the adjacent ratio at or below 1.5∶1. Hairlines and frames can separate overlapping ranges.</p>
           </div>
         </div>
       </div>
@@ -376,7 +376,7 @@ dialog[open] {display:flex;flex-direction:column}
       <div class="split heading">
         <div><div class="eyebrow">03 &nbsp; / &nbsp; Performance</div><h2 id="timing-title">Frame timing</h2></div>
         <div>
-          <p>For each activity, 95% of the sampled frames took at most the reported p95 time. Idle CPU shows the share of one CPU used at rest.</p>
+          <p>Frame rate counts software draws. Input paints count separate scroll responses that repainted the transcript. Input delay includes scheduling. The p95 time covers 95% of samples. Idle CPU is a share of one core.</p>
           <p class="small" id="scale-note"></p>
         </div>
       </div>
@@ -402,7 +402,7 @@ dialog[open] {display:flex;flex-direction:column}
           <article>
             <h3>Desktop renderer</h3>
             <p>Rust supplies the palette and layout choices to Slint. <code>Palette</code> holds colors and font families. <code>Design</code> supplies the shapes and spacing that shared controls use.</p>
-            <p>Each window holds two cached backdrops. A scroll reuses the canvas and sidebar images. The renderer applies translucency to the panel fills and keeps type opaque.</p>
+            <p>Each window holds two cached backdrops. A scroll reuses the canvas and sidebar images. Glass panels tint their backgrounds and keep the type opaque. The optional window opacity control then fades the complete scene.</p>
           </article>
         </div>
         <article id="fonts">
@@ -689,7 +689,7 @@ const measures = [
   ['gradientSpan', 'Gradient span', 4, ''],
   ['maxTextureRatio', 'Highest texture ratio', 4, '∶1'],
   ['minStep', 'Smallest step ΔL', 4, ''],
-  ['maxLift', 'Maximum lift', 4, '']
+  ['maxLift', 'Largest adjacent ratio', 4, '∶1']
 ];
 function proof() {
   const list = $('values');
@@ -846,7 +846,7 @@ function observations() {
 }
 function timing() {
   const reference = 1000 / 60;
-  const times = runs.flatMap(run => [run.scrollP95, run.typeP95]).filter(Number.isFinite);
+  const times = runs.flatMap(run => [run.scrollP95, run.typeP95, run.inputP95]).filter(Number.isFinite);
   const limit = Math.ceil(Math.max(20, ...times));
   if (times.length) {
     $('scale-note').textContent = 'Bars run from 0 to ' + limit + ' ms. The mark shows one frame at 60 Hz (16.67 ms). Each verdict comes from its run.';
@@ -863,7 +863,8 @@ function timing() {
     else add(title, 'span', 'No verdict', 'status');
     const metrics = add(article, 'dl', undefined, 'metrics');
     for (const [key, label, unit] of [
-      ['fps', 'Frame rate', ' fps'], ['idle', 'Idle CPU', '%'],
+      ['fps', 'Frame rate', ' fps'], ['responses', 'Input paints', ' / s'],
+      ['idle', 'Idle CPU', '%'], ['inputP95', 'Input delay p95', ' ms'],
       ['scrollP95', 'Scrolling p95', ' ms'], ['typeP95', 'Typing p95', ' ms']
     ]) {
       const value = run[key];

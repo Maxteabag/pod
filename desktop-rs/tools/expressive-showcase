@@ -106,10 +106,15 @@ def metrics(path):
         for key in keys:
             value = value.get(key) if isinstance(value, dict) else None
         return round(value, 3) if isinstance(value, (int, float)) else None
-    errors = [f"{case} · {entry['error']}" for case, entry in run["runs"].items() if entry.get("error")]
+    errors = []
+    for case, entry in run["runs"].items():
+        details = values.get(case, {}).get("errors") or [entry.get("error")]
+        errors.extend(f"{case} · {reason}" for reason in details if reason)
     return dict(name=run.get("definition", {}).get("label", run["theme"]), passed=run["passed"],
                 fps=sample("scroll", "active", "wallFps"),
                 idle=sample("idle", "active", "processCpuPercent"),
+                responses=sample("scroll", "inputPaintFps"),
+                inputP95=sample("scroll", "scheduledToPaintMs", "p95"),
                 scrollP95=sample("scroll", "active", "renderMs", "p95"),
                 typeP95=sample("typing", "active", "renderMs", "p95"),
                 detail=" · ".join([run["requestedSize"], "software renderer",
