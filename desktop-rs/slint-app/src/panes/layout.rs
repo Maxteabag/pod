@@ -214,7 +214,7 @@ impl App {
         apply(&mut panes[index]);
         let view = self.pane_view(&panes[index]);
         panes[index].view = view.clone();
-        self.panes.set_row_data(index, view);
+        self.publish_pane(index, view);
     }
 
     /// An empty pane has a composer only while starting a new chat.
@@ -260,7 +260,7 @@ impl App {
                 pane.to_latest += 1;
                 let view = self.pane_view(pane);
                 pane.view = view.clone();
-                self.panes.set_row_data(index, view);
+                self.publish_pane(index, view);
             }
         }
     }
@@ -279,7 +279,7 @@ impl App {
             pane.stopped += 1;
             let view = self.pane_view(pane);
             pane.view = view.clone();
-            self.panes.set_row_data(index, view);
+            self.publish_pane(index, view);
         }
     }
     /// Scrolls the active transcript by `delta` px (down for positive).
@@ -319,7 +319,7 @@ impl App {
 
     /// Marks message `message_id` of `session` in the active pane and
     /// brings it into view; false while the pane does not show it (yet).
-    pub fn reveal_message(&self, session: &str, message_id: &str) -> bool {
+    pub fn reveal_message(&self, session: &str, message_id: &str, branch: Option<&clarp_core::branches::Source>) -> bool {
         let Some(index) = self.active_index() else { return false };
         let mut panes = self.pane_state.borrow_mut();
         let pane = &mut panes[index];
@@ -328,6 +328,13 @@ impl App {
         }
         let Some(at) = pane.shown.iter().position(|s| s.0.message.id == message_id || s.3 == message_id) else { return false };
         let Some(row) = pane.messages.row_data(at) else { return false };
+        if let Some(source) = branch
+            && (row.id != source.message_id.as_str()
+                || row.branch_revision.parse::<i64>().ok() != Some(source.message_revision))
+        {
+            return false;
+        }
+        pane.branch_mark = branch.cloned();
         pane.marked = (session.to_owned(), row.id.to_string());
         // The old tail report no longer describes the viewport. The
         // transcript reports a fresh follow state after positioning.
@@ -336,7 +343,7 @@ impl App {
         pane.reveal_index = at as i32;
         let view = self.pane_view(pane);
         pane.view = view.clone();
-        self.panes.set_row_data(index, view);
+        self.publish_pane(index, view);
         true
     }
 
@@ -344,6 +351,7 @@ impl App {
     pub fn clear_marked(&self, id: &str) {
         self.change_pane(id, |pane| {
             let had = !pane.marked.1.is_empty();
+            pane.branch_mark = None;
             pane.marked = (String::new(), String::new());
             had
         });
@@ -361,7 +369,7 @@ impl App {
         let result = change(&mut panes[index]);
         let view = self.pane_view(&panes[index]);
         panes[index].view = view.clone();
-        self.panes.set_row_data(index, view);
+        self.publish_pane(index, view);
         Some(result)
     }
 
@@ -372,7 +380,7 @@ impl App {
         if change(&mut panes[index]) {
             let view = self.pane_view(&panes[index]);
             panes[index].view = view.clone();
-            self.panes.set_row_data(index, view);
+            self.publish_pane(index, view);
         }
     }
 
@@ -408,7 +416,7 @@ impl App {
         let view = self.pane_view(&panes[index]);
         panes[index].view = view.clone();
         if index < self.panes.row_count() {
-            self.panes.set_row_data(index, view);
+            self.publish_pane(index, view);
         }
     }
 
@@ -427,7 +435,7 @@ impl App {
             let view = self.pane_view(&panes[index]);
             panes[index].view = view.clone();
             if index < self.panes.row_count() {
-                self.panes.set_row_data(index, view);
+                self.publish_pane(index, view);
             }
         }
         Report { offset: report.offset, top: report.top, ..old } != report
@@ -479,7 +487,7 @@ impl App {
             pane.draft_set += 1;
             let view = self.pane_view(pane);
             pane.view = view.clone();
-            self.panes.set_row_data(index, view);
+            self.publish_pane(index, view);
         }
     }
 

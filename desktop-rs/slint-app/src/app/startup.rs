@@ -244,6 +244,7 @@ pub(crate) fn run() {
         busy_chat_indices: RefCell::new(Vec::new()),
         sidebar: RefCell::new(clarp_core::sidebar::Sidebar::default()),
         unfolded: RefCell::new(std::collections::HashSet::new()),
+        folded_selection: RefCell::default(),
         recent: RefCell::new(Vec::new()),
         previewing: std::cell::Cell::new(false),
         list_frozen: std::cell::Cell::new(false),

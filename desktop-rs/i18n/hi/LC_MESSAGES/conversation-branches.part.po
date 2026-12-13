@@ -1,0 +1,251 @@
+#. conversations for this agent, with its name
+msgid "Chats with {}"
+msgstr "{} के साथ चैट"
+
+#. what switching saved chats does
+msgid "Choose a previous conversation or start fresh with this agent."
+msgstr "इस एजेंट से पिछली बातचीत चुनें या नई शुरुआत करें।"
+
+#. Settings > Chats > Chat view, 1-line summary in Ctrl+K search
+msgid "Choose how much of the same chat to show. Switching views keeps the agent and history."
+msgstr "इसी चैट में कितना दिखे, चुनें। व्यू बदलने पर एजेंट और इतिहास वही रहते हैं।"
+
+#. shorter version of compare side by side
+msgid "Compare"
+msgstr "तुलना करें"
+
+#. open a related conversation in an adjacent pane
+msgid "Compare side by side"
+msgstr "साथ-साथ तुलना करें"
+
+#. Settings > Chats > Chat view, 1-line description of Conversation mode
+msgid "Conversation shows replies and progress. When enabled, a busy agent can answer through a temporary fork."
+msgstr "बातचीत में जवाब और प्रगति दिखती है। सुविधा चालू होने पर व्यस्त एजेंट अस्थायी फ़ोर्क से जवाब दे सकता है।"
+
+#. saved chat picker, the same agent now has the chosen conversation
+msgid "Conversation switched."
+msgstr "बातचीत बदल गई।"
+
+#. copy a front desk summary to the clipboard
+msgid "Copy brief"
+msgstr "सारांश कॉपी करें"
+
+#. clipboard summary leaves message text private
+msgid "Copy fleet counts, decision owners and warnings without chat text."
+msgstr "चैट के टेक्स्ट के बिना गिनती, फ़ैसला माँगने वाले एजेंट और चेतावनियाँ कॉपी करें।"
+
+#. chat, after an uncertain or refused fork
+msgid "Could not confirm the fork. Check the chat list before trying again."
+msgstr "फ़ोर्क की पुष्टि नहीं हुई। फिर कोशिश करने से पहले चैट सूची देखें।"
+
+#. copying a fleet summary to the clipboard failed
+msgid "Could not copy the brief. {}"
+msgstr "सारांश कॉपी नहीं हुआ। {}"
+
+#. the Host did not return a matching history
+msgid "Could not load this agent’s conversations."
+msgstr "इस एजेंट की बातचीत लोड नहीं हुईं।"
+
+#. active conversation excerpt in a contact's history
+msgid "Current · {}"
+msgstr "मौजूदा · {}"
+
+#. agent needs an answer on a pending card
+msgid "Decision pending"
+msgstr "फ़ैसला लंबित है"
+
+#. decisions counted by card and messages by queued item
+msgid "Decisions {0} · Queued {1} · Offline {2}"
+msgstr "फ़ैसले {0} · कतार में {1} · ऑफ़लाइन {2}"
+
+#. history picker, no messages yet
+msgid "Empty conversation"
+msgstr "खाली बातचीत"
+
+#. the new chat contains recent text only
+msgid "Fork created with shortened history. The original chat is unchanged."
+msgstr "छोटे इतिहास के साथ फ़ोर्क बना। मूल चैट नहीं बदली है।"
+
+#. copy this chat through a specific message
+msgid "Fork from here"
+msgstr "यहाँ से फ़ोर्क करें"
+
+#. whether choosing the action keeps the same agent
+msgid "Fork from here · new agent"
+msgstr "यहाँ से फ़ोर्क करें · नया एजेंट"
+
+#. a fork still holds its copy after the source was removed or changed
+msgid "Fork · Source unavailable"
+msgstr "फ़ोर्क · स्रोत उपलब्ध नहीं"
+
+#. branch link to an independent chat
+msgid "Fork → {}"
+msgstr "फ़ोर्क → {}"
+
+#. branch link to the original agent
+msgid "Forked from {}"
+msgstr "{} से फ़ोर्क किया गया"
+
+#. current chat's pending fork
+msgid "Forking…"
+msgstr "फ़ोर्क हो रहा है…"
+
+#. heading of a copied fleet summary with a local timestamp
+msgid "Front desk · {}"
+msgstr "फ़्रंट डेस्क · {}"
+
+#. expand or collapse helpers under an agent in the chat list
+msgid "Hide helpers"
+msgstr "सहायक छिपाएँ"
+
+#. loading the active contact's list of conversations
+msgid "Loading conversations…"
+msgstr "बातचीत लोड हो रही हैं…"
+
+#. difference between two views of the same chat
+msgid "Same chat · messages and tool activity"
+msgstr "यही चैट · संदेश और टूल गतिविधि"
+
+#. history picker, number of messages followed by an excerpt
+msgid "Messages {0} · {1}"
+msgstr "संदेश {0} · {1}"
+
+#. what is copied and what is shared
+msgid "New agent · recent text · same folder"
+msgstr "नया एजेंट · हाल का टेक्स्ट · वही फ़ोल्डर"
+
+#. cycle through related chats
+msgid "Next related chat"
+msgstr "अगली संबंधित चैट"
+
+#. empty list in the saved conversations picker
+msgid "No saved conversations yet"
+msgstr "अभी कोई बातचीत सहेजी नहीं गई है"
+
+#. no workers are stalled or have low quota
+msgid "No stalls or quota warnings"
+msgstr "कोई रुकावट या कोटा चेतावनी नहीं है"
+
+#. explains why forking will not start any work
+msgid "Create an agent with recent text through the selected or latest message. It waits for you and shares this folder."
+msgstr "चुने हुए या आखिरी संदेश तक के हाल के टेक्स्ट से नया एजेंट बनाएँ। वह आपके निर्देश का इंतज़ार करेगा और इसी फ़ोल्डर का उपयोग करेगा।"
+
+#. local preference for desktop notifications
+msgid "Popups · Decisions only"
+msgstr "सूचनाएँ · सिर्फ़ फ़ैसले"
+
+#. local preference for desktop notifications
+msgid "Popups · Follow settings"
+msgstr "सूचनाएँ · सेटिंग के अनुसार"
+
+#. chat list, provider warns the limit is close
+msgid "Quota low"
+msgstr "कोटा कम है"
+
+#. chat list, provider has no remaining quota
+msgid "Quota reached"
+msgstr "कोटा पूरा हुआ"
+
+#. difference between two views of the same chat
+msgid "Same chat · replies and progress"
+msgstr "यही चैट · जवाब और प्रगति"
+
+#. conversations of the same agent, separate from switching detail
+msgid "Saved chats"
+msgstr "सहेजी गई चैट"
+
+#. whether choosing the action keeps the same agent
+msgid "Saved chats · same agent"
+msgstr "सहेजी गई चैट · वही एजेंट"
+
+#. Settings > Chats > Chat view, 1-line description of Session mode
+msgid "Session shows tools and agent messages in this chat. Automatic forks are off."
+msgstr "सेशन में इस चैट के टूल और एजेंट के संदेश दिखते हैं। अपने आप फ़ोर्क होना बंद है।"
+
+#. switches the same chat between replies and detailed work
+msgid "Show Conversation with replies"
+msgstr "जवाबों के साथ बातचीत दिखाएँ"
+
+#. switches the same chat between replies and detailed work
+msgid "Show Session with tool activity"
+msgstr "टूल गतिविधि के साथ सेशन दिखाएँ"
+
+#. expand or collapse helpers under an agent in the chat list
+msgid "Show helpers"
+msgstr "सहायक दिखाएँ"
+
+#. the watch filter includes helpers hidden under a parent
+msgid "Show stalls and quota warnings, including folded helpers."
+msgstr "छिपे सहायकों समेत सभी की रुकावटें और कोटा चेतावनियाँ दिखाएँ।"
+
+#. copied brief warning
+msgid "Some information may be out of date."
+msgstr "कुछ जानकारी पुरानी हो सकती है।"
+
+#. chat list, a turn has stopped responding
+msgid "Stalled"
+msgstr "अटका हुआ"
+
+#. opens a confirmation before saving this chat and starting a new one
+msgid "Start a new conversation"
+msgstr "नई बातचीत शुरू करें"
+
+#. confirm switching to another conversation with this agent
+msgid "Switch conversation"
+msgstr "बातचीत बदलें"
+
+#. response uncertain or busy, do not repeat a switch
+msgid "Switch unconfirmed. Reopen the list to check."
+msgstr "बदलाव की पुष्टि नहीं हुई। जाँच के लिए सूची फिर खोलें।"
+
+#. the Host is saving the current chat before switching
+msgid "Switching conversations…"
+msgstr "बातचीत बदली जा रही है…"
+
+#. cannot switch a busy or changed chat from history
+msgid "This chat is busy or changed. Reopen saved chats when it is idle."
+msgstr "चैट व्यस्त है या बदल गई है। खाली होने पर सहेजी गई चैट फिर खोलें।"
+
+#. switching a saved conversation affects every device for the same agent
+msgid "This switches the same agent on all devices. The current messages go into saved conversations."
+msgstr "सभी डिवाइस पर इसी एजेंट की बातचीत बदल जाएगी। मौजूदा संदेश सहेजे जाएँगे।"
+
+#. fork on a pending, offline or unavailable message
+msgid "Wait for a saved message in this chat before forking."
+msgstr "फ़ोर्क करने से पहले चैट में संदेश सहेजे जाने तक इंतज़ार करें।"
+
+#. shows workers that stalled or have quota warnings
+msgid "Watch"
+msgstr "निगरानी"
+
+#. command palette, filter the fleet by operational issues
+msgid "Watch stalled and limited agents"
+msgstr "रुकावट और कोटा देखें"
+
+#. live worker count includes its busy helpers, with unread chats counted separately
+msgid "Total active {0} · Helpers {1} · Unread {2}"
+msgstr "कुल सक्रिय {0} · सहायक {1} · अपठित {2}"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main working"
+msgstr "अस्थायी फ़ोर्क · मुख्य सेशन सक्रिय"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main with another agent"
+msgstr "अस्थायी फ़ोर्क · मुख्य सेशन दूसरे एजेंट के साथ"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main with {}"
+msgstr "अस्थायी फ़ोर्क · मुख्य सेशन {} के साथ"
+
+#. last source message included in the selected fork
+msgid "Fork point"
+msgstr "फ़ोर्क बिंदु"
+
+#. a source link could not find the exact message
+msgid "Source opened. The fork point is unavailable in this view."
+msgstr "मूल चैट खुल गई है। इस दृश्य में फ़ोर्क बिंदु उपलब्ध नहीं है।"
+
+#. chat list, number of independent forks from this conversation
+msgid "Forks · {}"
+msgstr "फ़ोर्क · {}"

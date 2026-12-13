@@ -1,7 +1,7 @@
 //! File opens on the two background portrait workers can fail while
 //! a large roster is using all the available sockets.
 
-use std::io::{self, Write};
+use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -33,15 +33,7 @@ impl PortraitFiles {
     /// Other sessions may see the file before this worker reports the
     /// result. Only publish a complete PNG, even on a shared URL.
     pub fn save(&mut self, path: &Path, png: &[u8]) -> io::Result<()> {
-        let temporary = path.with_file_name(format!(".portrait-{}.tmp", uuid::Uuid::new_v4()));
-        let mut file = self.open(|| std::fs::File::create_new(&temporary))?;
-        let result = file.write_all(png);
-        drop(file);
-        if let Err(e) = result.and_then(|()| std::fs::rename(&temporary, path)) {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(e);
-        }
-        Ok(())
+        self.open(|| clarp_core::media::cache_portrait(path, png))
     }
 }
 

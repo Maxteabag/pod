@@ -16,6 +16,7 @@ import { HostDownCard, HostDownPanel, HostDownBridge } from "../host_down.slint"
 import { ArtifactPanelBridge, ArtifactSidePanel } from "../artifact_panel.slint";
 import { DraftMirror, ChatChoice, ChatMenu, ChatMenuItem, PaneView, SplitView, WorkspaceTab } from "models.slint";
 import { InstantCanvas } from "instant_canvas.slint";
+import { BranchStrip } from "branch_strip.slint";
 import { PaneHeader } from "pane_header.slint";
 
 
@@ -40,7 +41,9 @@ export component Pane inherits Rectangle {
     property <length> pane-top: Look.keyboard-focus ? Frame.top : 0px;
     property <length> pane-side: Look.keyboard-focus ? Frame.side : 0px;
     property <length> pane-bottom: Look.keyboard-focus ? Frame.bottom : 0px;
-    property <length> header-height: (root.agent-header ? Look.header-height : 0px) + root.down-height;
+    property <length> branch-height: root.agent-header && (root.pane.branches-offered || root.pane.history-offered) ? Design.target : 0px;
+    property <int> related: root.pane.branch-index < root.pane.branch-links.length ? root.pane.branch-index : 0;
+    property <length> header-height: (root.agent-header ? Look.header-height : 0px) + root.down-height + root.branch-height;
     // The Host-down panel under the header (and its gap).
     property <length> down-height: root.pane.down-shown && !HostDownBridge.device-offline ? down-card.preferred-height + Grid.u6 : 0px;
     pure function join-info(a: string, b: string) -> string {
@@ -154,11 +157,28 @@ export component Pane inherits Rectangle {
     // Focus moves once the pane is live: a new pane's composer, or one just
     // enabled by its chat, cannot take the keyboard in the same update.
     property <string> pending-focus;
+    // A requested focus change is already reflected in the pane tree.
+    // Its delayed notification must not activate the editor again after
+    // the reader has jumped to a different chat.
+    property <bool> requested-editor;
+    property <bool> requested-transcript;
     Timer {
         interval: 1ms;
         running: root.pending-focus != "";
         triggered => {
-            if (root.pending-focus == "composer") { composer.focus(); } else { transcript.focus(); }
+            // A jump can already have selected the other pane before this
+            // deferred request runs. Never let the old editor steal it back.
+            if (root.pane.active && root.pane.shown) {
+                if (root.pending-focus == "composer" && !root.composer-focused) {
+                    root.requested-editor = true;
+                    composer.focus();
+                    if (!root.composer-focused) { root.requested-editor = false; }
+                } else if (root.pending-focus == "transcript" && !root.transcript-focused) {
+                    root.requested-transcript = true;
+                    transcript.focus();
+                    if (!root.transcript-focused) { root.requested-transcript = false; }
+                }
+            }
             root.pending-focus = "";
         }
     }
@@ -336,8 +356,16 @@ export component Pane inherits Rectangle {
     changed offset => { root.report(); }
     property <int> top-row: transcript.top-row;
     changed top-row => { root.report(); }
-    changed transcript-focused => { root.report(); if (self.transcript-focused) { root.activate(); } }
-    changed composer-focused => { root.report(); if (self.composer-focused) { root.activate(); } }
+    changed transcript-focused => {
+        root.report();
+        if (self.transcript-focused && !root.requested-transcript) { root.activate(); }
+        root.requested-transcript = false;
+    }
+    changed composer-focused => {
+        root.report();
+        if (self.composer-focused && !root.requested-editor) { root.activate(); }
+        root.requested-editor = false;
+    }
 
     // Persona selector popover for the Instant New Chat Canvas (declared at
     // Pane root so Slint never places a PopupWindow inside a conditional).
@@ -418,6 +446,11 @@ export component Pane inherits Rectangle {
             width: parent.width - 2 * root.pane-side;
             height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
             rows: root.pane.messages;
+            branches-offered: root.pane.branches-offered;
+            branch-ready: root.pane.branch-ready;
+            branch-cut: root.pane.branch-links.length > 0 ? root.pane.branch-links[root.related].cut : "";
+            cut-revision: root.pane.branch-links.length > 0 ? root.pane.branch-links[root.related].cut-revision : "";
+            fork-from(id, revision) => { ChatMenu.fork-from(root.pane.id, id, revision); }
             pane-id: root.pane.id;
             backend: root.pane.backend;
             pane-shown: root.pane.shown;
@@ -463,11 +496,18 @@ export component Pane inherits Rectangle {
             x: root.pane-side;
             y: root.pane-top;
             width: parent.width - 2 * root.pane-side;
-            height: root.header-height - root.down-height;
+            height: Look.header-height;
             background: root.background;
             pane: root.pane;
             header-info: root.header-info;
             toggle-sidebar => { root.toggle-sidebar(); }
+          }
+          if root.branch-height > 0px: BranchStrip {
+            x: root.pane-side;
+            y: root.pane-top + Look.header-height;
+            width: parent.width - 2 * root.pane-side;
+            height: root.branch-height;
+            pane: root.pane;
           }
           // The find bar, at the top right of the chat (under its header).
           if FindBridge.open && FindBridge.pane == root.pane.id: FindBar {
@@ -532,7 +572,7 @@ export component Pane inherits Rectangle {
           }
           // Transparent full-pane dismiss backdrop so clicking outside the ...
           // chat menu closes it immediately and never clicks through to the chat.
-          if ChatMenu.open == root.pane.id: TouchArea {
+          if ChatMenu.open == root.pane.id && ChatMenu.submenu != "history": TouchArea {
             x: 0;
             y: 0;
             width: parent.width;
@@ -542,7 +582,7 @@ export component Pane inherits Rectangle {
                 ChatMenu.submenu = "";
             }
           }
-          if ChatMenu.open == root.pane.id: ChatMenuPopup {
+          if ChatMenu.open == root.pane.id && ChatMenu.submenu != "history": ChatMenuPopup {
             width: Math.min(Grid.u144, Math.max(Grid.u90, parent.width - Grid.u8));
             x: Math.max(Grid.u4, parent.width - self.width - Grid.u6);
             y: Look.keyboard-focus ? Grid.u8 : root.pane-top + root.header-height + Grid.u2;

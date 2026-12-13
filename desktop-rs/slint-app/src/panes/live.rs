@@ -87,7 +87,7 @@ impl App {
                 pane.view.live_stop_key = key.into();
                 let view = self.pane_view(pane);
                 pane.view = view.clone();
-                self.panes.set_row_data(index, view);
+                self.publish_pane(index, view);
             }
         }
         drop(panes);
@@ -330,10 +330,6 @@ impl App {
             }
             if full_conv || (live_only && !self.try_fast_live_update(pane)) {
                 self.messages(pane);
-                let engine = self.engine.borrow();
-                let chat = engine.conversation(&session);
-                pane.view.loading_messages = chat.is_some_and(|c| c.loading());
-                pane.view.messages_failed = chat.is_some_and(|c| !c.loading() && !c.error().is_empty());
             }
             // A portrait made since: the header's avatar takes it.
             if avatar_only {
@@ -350,6 +346,34 @@ impl App {
                 pane.view = view;
             }
             if composer || everything || changes.contains(&Change::HostDown) { crate::host_down_view::pane(&self.engine.borrow(), &mut pane.view, &session); }
+            if full_conv || live_only || composer || changes.contains(&Change::Connection) {
+                let engine = self.engine.borrow();
+                pane.view.branch_ready = engine.branch_ready(&session);
+                pane.view.history_offered = engine.history_offered(&session);
+                // A fork can be waiting for its first viewport read before
+                // it even has a chat model. Use the ordinary loading and
+                // retry UI throughout, never an empty chat suggestion.
+                let chat = engine.conversation(&session);
+                let waiting = pane.messages.row_count() == 0
+                    && engine.roster().find(&session).is_some_and(|agent| agent.branch_from.is_some())
+                    && engine.log_waiting(&session);
+                pane.view.loading_messages = waiting || chat.is_some_and(|c| c.loading());
+                pane.view.messages_failed = !pane.view.loading_messages && chat.is_some_and(|c| c.history_failed());
+                // A search ring created by a jump is tied to the same row
+                // as the persistent fork marker. A new chat or reused ID
+                // must not inherit the highlight or its keyboard action.
+                if let Some(mark) = &pane.branch_mark
+                    && (pane.marked.0 != session
+                        || !engine.showing_branch_point(&pane.id, &session, mark)
+                        || engine.conversation(&session).is_none_or(|chat| {
+                            chat.conversation_id() != mark.conversation_id
+                                || clarp_core::branches::exact(chat.rows(), &mark.message_id, mark.message_revision).is_none()
+                        }))
+                {
+                    pane.branch_mark = None;
+                    pane.marked = Default::default();
+                }
+            }
             pane.view = self.pane_view(pane);
         }
         let running = panes.iter().any(|p| p.view.shown && crate::live_view::ticking(&self.engine.borrow(), &p.session));
@@ -379,6 +403,7 @@ impl App {
                 self.panes.push(view);
             }
         }
+        crate::chat_menu::sync_history(self, window);
         if let Some(window) = crate::window() && crate::artifact_panel::is_open(&window) {
             crate::artifact_panel::sync_aux_tabs(self, &window);
             if layout_changed {

@@ -118,6 +118,7 @@ export component TipButton inherits Rectangle {
     callback context();
     // Override corner radius when hovered/pressed (kept 0px while transparent).
     in property <length> corner-radius: Look.r-chip;
+    out property <bool> hovered: touch.has-hover;
     property <bool> lit: root.enabled && (touch.pressed || touch.has-hover);
     width: Grid.u16;
     height: Grid.u16;

@@ -17,6 +17,7 @@ pub(super) enum Ask {
     Create {
         request: CreateAgentRequest,
         forked: Option<String>,
+        branch: Option<Box<crate::session_history::branches::Branch>>,
         /// The contact the request asked for in place of a name of its own, chosen in this
         /// turn ([`ContactAsked`]).
         contact: Option<ContactAsked>,

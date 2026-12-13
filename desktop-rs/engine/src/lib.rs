@@ -22,11 +22,13 @@ macro_rules! on_peer {
 
 mod avatars;
 pub use avatars::PortraitFiles;
+mod branches;
 mod peers;
 pub mod blocks;
 mod composer;
 mod connection;
 mod chat_view;
+pub mod chat_history;
 mod coordination;
 mod dashboards;
 pub mod lanes;
@@ -208,8 +210,8 @@ pub enum Change {
 }
 
 enum Message {
-    Reply(ApiReply),
-    Sse(SseSignal),
+    Reply(u64, ApiReply),
+    Sse(u64, SseSignal),
     Credential { base: String, token: String },
     SnapshotDue,
     PortraitRetry(String),
@@ -421,7 +423,6 @@ pub struct Engine {
     archived_dirty: bool,
     archived_generation: u64,
     archived_next_cursor: Option<String>,
-    archived_raw: Vec<Value>,
     rooms: Vec<Value>,
     rooms_in_flight: bool,
     rooms_dirty: bool,
@@ -464,6 +465,8 @@ pub struct Engine {
     lanes: lanes::Lanes,
     transits: transit::Transits,
     chat_view: chat_view::ChatView,
+    branches: branches::Branches,
+    history: chat_history::History,
     /// One agent's change patched or read alone (issue 841).
     roster_rows: roster_rows::RosterRows,
     transcript_cache: Option<clarp_core::transcript_cache::TranscriptCache>,
@@ -579,10 +582,15 @@ impl Engine {
             }
         };
         let reply_post = post(sender.clone(), wake.clone());
-        let api = ApiClient::new(runtime.handle().clone(), move |reply| reply_post(Message::Reply(reply)));
+        let api = ApiClient::with_generation(runtime.handle().clone(), move |generation, reply| {
+            reply_post(Message::Reply(generation, reply))
+        });
         let sse_post = post(sender.clone(), wake.clone());
+        // The stream delivers under its run lock and is stopped before
+        // every API endpoint change. Both can use the same mailbox fence.
+        let endpoint = api.clone();
         let sse = SseClient::new(runtime.handle().clone(), clarp_core::endpoint::SseTiming::default(), move |signal| {
-            sse_post(Message::Sse(signal))
+            sse_post(Message::Sse(endpoint.generation(), signal))
         });
         let muted = config.settings.boolean("audio/muted", true);
         let workspace_store = config.workspace_store.clone();
@@ -646,7 +654,6 @@ impl Engine {
             archived_dirty: false,
             archived_generation: 0,
             archived_next_cursor: None,
-            archived_raw: Vec::new(),
             rooms: Vec::new(),
             rooms_in_flight: false,
             rooms_dirty: false,
@@ -678,6 +685,8 @@ impl Engine {
             lanes: lanes::Lanes::default(),
             transits: transit::Transits::default(),
             chat_view: chat_view::ChatView::default(),
+            branches: branches::Branches::default(),
+            history: chat_history::History::default(),
             roster_rows: roster_rows::RosterRows::default(),
             transcript_cache: config.transcript_cache.clone().map(clarp_core::transcript_cache::TranscriptCache::new),
             cache_save_due: HashSet::new(),

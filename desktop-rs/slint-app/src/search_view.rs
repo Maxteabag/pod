@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use clarp_core::message_search::Source;
 use clarp_engine::Engine;
 use clarp_engine::search::SearchResults;
+use slint::Model;
 
 use crate::switcher::Item;
 use crate::{App, pump_now};
@@ -315,6 +316,9 @@ pub fn found(engine: &mut Engine, query: &str) -> Found {
 struct Jump {
     session: String,
     id: String,
+    branch: Option<clarp_core::branches::Source>,
+    branch_pane: Option<String>,
+    branch_before: Option<String>,
     /// Target timestamp in Unix epoch ms (when known from search/find), so
     /// backward paging stops once older pages pass it instead of walking the
     /// whole chat history.
@@ -449,11 +453,29 @@ pub fn split(target: &str) -> Option<(&str, &str)> {
 /// Brings message `id` of the open chat `session` into view and marks it,
 /// reading older pages until it is loaded.
 pub fn reveal(app: &Rc<App>, session: &str, id: &str) {
-    let epoch_ms = app.engine.borrow().search_hit_epoch_ms(session, id);
+    start_reveal(app, session, id, None);
+}
+
+/// A branch jump may page through normal chat history, but must not
+/// reveal a different revision, change visibility or follow a reused route.
+pub fn reveal_branch(app: &Rc<App>, session: &str, source: clarp_core::branches::Source) {
+    let id = source.message_id.clone();
+    start_reveal(app, session, &id, Some(source));
+}
+
+fn start_reveal(app: &Rc<App>, session: &str, id: &str, branch: Option<clarp_core::branches::Source>) {
+    let epoch_ms = if branch.is_none() {
+        app.engine.borrow().search_hit_epoch_ms(session, id)
+    } else {
+        None
+    };
     JUMP.with(|j| {
         *j.borrow_mut() = Some(Jump {
             session: session.to_owned(),
             id: id.to_owned(),
+            branch_pane: branch.as_ref().map(|_| app.active_id().to_string()),
+            branch,
+            branch_before: None,
             epoch_ms,
             started: Instant::now(),
             pages: 0,
@@ -478,12 +500,29 @@ pub fn reveal(app: &Rc<App>, session: &str, id: &str) {
     TIMER.with(|t| *t.borrow_mut() = Some(timer));
 }
 
+fn jump_failed(app: &Rc<App>, jump: &Jump) {
+    set_jump_state(app, JumpState::Failed);
+    if jump.branch.is_some() && app.active_session() == jump.session {
+        // i18n: chat, a link opened the source but its exact message was not found
+        app.engine.borrow_mut().report_error(&clarp_core::tr!("Source opened. The fork point is unavailable in this view."));
+        pump_now(app);
+    }
+}
+
 /// One look at the jump: false once it is done (or given up).
 fn step(app: &Rc<App>) -> bool {
     let Some(jump) = JUMP.with(|j| j.borrow().clone()) else { return false };
+    if let (Some(cut), Some(pane)) = (&jump.branch, &jump.branch_pane)
+        && (app.active_id() != pane.as_str() || app.active_session() != jump.session
+            || !app.engine.borrow().showing_branch_point(pane, &jump.session, cut))
+    {
+        // A page may still arrive, but its old pane no longer owns the jump.
+        set_jump_state(app, JumpState::Idle);
+        return false;
+    }
     if jump.started.elapsed() > Duration::from_secs(60) {
         eprintln!("clarp-slint: message search: {} in {} did not show in time", jump.id, jump.session);
-        set_jump_state(app, JumpState::Failed);
+        jump_failed(app, &jump);
         return false;
     }
     if app.engine.borrow().selected_session() != jump.session {
@@ -491,7 +530,7 @@ fn step(app: &Rc<App>) -> bool {
         return false;
     }
     if app.active_session() != jump.session {
-        return true;
+        return jump.branch.is_none();
     }
     let (loading, held, more, oldest_epoch_ms, coordination_hidden) = {
         let engine = app.engine.borrow();
@@ -502,7 +541,7 @@ fn step(app: &Rc<App>) -> bool {
                 .filter(|m| m.revision > 0)
                 .find_map(|m| clarp_core::time_format::epoch_ms(&m.timestamp))
         });
-        let hidden = engine.chat_hidden_coordination(&jump.session)
+        let hidden = jump.branch.is_none() && engine.chat_hidden_coordination(&jump.session)
             && !engine.coordination_visit(&jump.session)
             && conversation.is_some_and(|c| {
                 clarp_core::coordination::hides(clarp_core::coordination::read_visibility(c.coordination()))
@@ -518,7 +557,32 @@ fn step(app: &Rc<App>) -> bool {
     if loading {
         return true;
     }
-    if app.reveal_message(&jump.session, &jump.id) {
+    if let Some(source) = &jump.branch {
+        let valid = {
+            let engine = app.engine.borrow();
+            engine.roster().find(&jump.session).is_some_and(|row| source.refers_to(row))
+                && engine.conversation(&jump.session).is_some_and(|chat| {
+                    if chat.conversation_id() != source.conversation_id { return false; }
+                    let mut rows = chat.rows().iter().filter(|row| row.id == jump.id);
+                    match rows.next() {
+                        Some(row) => source.matches(row) && rows.next().is_none(),
+                        None => !held,
+                    }
+                })
+        };
+        if !valid {
+            jump_failed(app, &jump);
+            return false;
+        }
+    }
+    let drawn = jump.branch.as_ref().is_none_or(|source| {
+        held && app.active_messages().is_some_and(|rows| {
+            let mut matches = rows.iter().filter(|row| row.id == jump.id.as_str());
+            matches.next().is_some_and(|row| row.branch_revision.parse::<i64>().ok() == Some(source.message_revision))
+                && matches.next().is_none()
+        })
+    });
+    if drawn && app.reveal_message(&jump.session, &jump.id, jump.branch.as_ref()) {
         set_jump_state(app, JumpState::Idle);
         return false;
     }
@@ -535,10 +599,27 @@ fn step(app: &Rc<App>) -> bool {
             return true;
         }
         eprintln!("clarp-slint: message search: {} in {} is hidden in the current view", jump.id, jump.session);
-        set_jump_state(app, JumpState::Failed);
+        jump_failed(app, &jump);
         return false;
     }
-    match decide_older(jump.epoch_ms, oldest_epoch_ms, more, jump.pages, coordination_hidden, jump.tried_coordination) {
+    // The search page limit is for speculative hits. A stored fork point
+    // has an explicit destination. Continue only while older rows arrive,
+    // retaining the overall deadline and the reader's visibility setting.
+    let next = if jump.branch.is_some() {
+        let cursor = app.engine.borrow().conversation(&jump.session)
+            .and_then(|chat| chat.rows().first().map(|row| row.id.clone()));
+        if more && cursor.is_some() && cursor != jump.branch_before {
+            JUMP.with(|j| {
+                if let Some(held) = j.borrow_mut().as_mut() { held.branch_before = cursor; }
+            });
+            OlderDecision::LoadOlder
+        } else {
+            OlderDecision::GiveUp
+        }
+    } else {
+        decide_older(jump.epoch_ms, oldest_epoch_ms, more, jump.pages, coordination_hidden, jump.tried_coordination)
+    };
+    match next {
         OlderDecision::LoadOlder => {
             app.engine.borrow_mut().load_older_page(&jump.session, JUMP_PAGE);
             JUMP.with(|j| {
@@ -565,7 +646,7 @@ fn step(app: &Rc<App>) -> bool {
         }
         OlderDecision::GiveUp => {
             eprintln!("clarp-slint: message search: {} is no longer in {}", jump.id, jump.session);
-            set_jump_state(app, JumpState::Failed);
+            jump_failed(app, &jump);
             false
         }
     }

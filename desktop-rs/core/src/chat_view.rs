@@ -41,9 +41,9 @@ pub const CLEAN_KEY: &str = "conversation/cleanChat";
 
 pub const TITLE: &str = "Chat view";
 pub const CLEAN_TITLE: &str = TITLE;
-pub const SESSION_DETAIL: &str = "One backend session with full tool activity & agent messages (never forks).";
-pub const CONVERSATION_DETAIL: &str = "Clean replies & progress; hides tool clutter and forks busy agents to reply immediately.";
-pub const SETTING_DETAIL: &str = "Choose Session (full tool activity) or Conversation (clean replies & forks).";
+pub const SESSION_DETAIL: &str = "Session shows tools and agent messages in this chat. Automatic forks are off.";
+pub const CONVERSATION_DETAIL: &str = "Conversation shows replies and progress. When enabled, a busy agent can answer through a temporary fork.";
+pub const SETTING_DETAIL: &str = "Choose how much of the same chat to show. Switching views keeps the agent and history.";
 pub const CLEAN_DETAIL: &str = SETTING_DETAIL;
 pub const SHOW_WORK: &str = "Show work";
 pub const HIDE_WORK: &str = "Hide work";
@@ -109,17 +109,17 @@ pub fn clean_title() -> String {
 
 pub fn session_detail() -> String {
     // i18n: Settings > Chats > Chat view, 1-line description of Session mode
-    tr!("One backend session with full tool activity & agent messages (never forks).")
+    tr!("Session shows tools and agent messages in this chat. Automatic forks are off.")
 }
 
 pub fn conversation_detail() -> String {
     // i18n: Settings > Chats > Chat view, 1-line description of Conversation mode
-    tr!("Clean replies & progress; hides tool clutter and forks busy agents to reply immediately.")
+    tr!("Conversation shows replies and progress. When enabled, a busy agent can answer through a temporary fork.")
 }
 
 pub fn clean_detail() -> String {
     // i18n: Settings > Chats > Chat view, 1-line summary in Ctrl+K search
-    tr!("Choose Session (full tool activity) or Conversation (clean replies & forks).")
+    tr!("Choose how much of the same chat to show. Switching views keeps the agent and history.")
 }
 
 /// The quiet line after a write the Host refused.
@@ -356,7 +356,7 @@ pub fn tool_words(name: &str) -> String {
 }
 
 /// The agent's own turn beside a fork's (`main_turn`), while it runs:
-/// "Also working with Bella · Running a command" (iOS
+/// "Temporary fork · Main with Bella · Running a command" (iOS
 /// `secondaryLine`): who it works with (`name`, when the turn is between
 /// agents; else "another agent") and the kind of its step, never its
 /// text. None when it is not running.
@@ -367,13 +367,13 @@ pub fn main_turn_line(main: &Object, name: &str) -> Option<String> {
     }
     let mut line = if text(main, "audience") != "agents" {
         // i18n: Running box, second line: the agent's own turn also runs while a fork answers
-        tr!("Also working")
+        tr!("Temporary fork · Main working")
     } else if name.trim().is_empty() {
         // i18n: Running box, second line: the agent's own turn also runs, with an unnamed agent
-        tr!("Also working with another agent")
+        tr!("Temporary fork · Main with another agent")
     } else {
         // i18n: Running box, second line: the agent's own turn also runs; {} is the other agent's name
-        tr!("Also working with {}", name.trim())
+        tr!("Temporary fork · Main with {}", name.trim())
     };
     let activity = main.get("activity").and_then(Value::as_object);
     let state = activity.map(|a| text(a, "state")).unwrap_or_default();

@@ -96,6 +96,7 @@ fn withheld_walk_redacts_bound_objects_strips_carried_and_keeps_metadata() {
                 "pending_decision_ids": ["d1", "d2"],
                 "pending_decision_count": 2,
                 "reference_id": "secret-ref",
+                "branch_from": {"agent_id":"u1","message_id":"source-of-a-bound-chat"},
                 "rows": [{"text": "carried row"}],
                 "rows_latest": 99
             },
@@ -103,6 +104,7 @@ fn withheld_walk_redacts_bound_objects_strips_carried_and_keeps_metadata() {
                 "agent_id": "u1",
                 "session": "public",
                 "persona": "Public",
+                "branch_from": {"agent_id":"b1","message_id":"cut-in-a-bound-chat"},
                 "last_message": "hello world"
             }
         ]
@@ -121,9 +123,11 @@ fn withheld_walk_redacts_bound_objects_strips_carried_and_keeps_metadata() {
     assert_eq!(b["pending_decision_count"], json!(0));
     assert!(b.get("rows").is_none());
     assert!(b.get("rows_latest").is_none());
+    assert!(b.get("branch_from").is_none());
 
     let u = &payload["agents"][1];
     assert_eq!(u["last_message"], json!("hello world"));
+    assert!(u.get("branch_from").is_none());
     assert!(u.get("words_withheld").is_none());
 }
 

@@ -40,6 +40,13 @@ pub struct AgentRecord {
     pub mcp_servers: Option<Vec<String>>,
     /// Changes when the agent starts a new conversation: clients then drop what they cached.
     pub conversation_id: String,
+    /// A conversation edge, independent of helper ownership.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_from: Option<crate::session_history::branches::Source>,
+    /// A consumed creation request outlives the active conversation. This
+    /// private key prevents a delayed retry creating a second top-level agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_request_id: Option<String>,
     pub created_at_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted_at_ms: Option<i64>,
@@ -451,7 +458,7 @@ pub enum Amend {
     /// voices of Cartesia's this Host has listed, what a minted contact's is picked from first).
     ContactAuto(VoiceCatalogue),
     /// Updates the contact's active `conversation_id` when rotating to a new or restored session.
-    ConversationId(String),
+    ConversationId(String, Option<crate::session_history::branches::Source>),
 }
 
 /// Why an agent was not changed.

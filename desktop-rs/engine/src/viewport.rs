@@ -37,8 +37,8 @@ pub(crate) const PREVIEWS: &str = "events_chat_previews";
 const TAG: &str = "events-live:";
 
 /// The fields a preview may carry: the snapshot's preview projection.
-const PREVIEW_FIELDS: [&str; 9] = [
-    "conversation_id", "head_revision", "last_message_id", "last_message", "busy", "latest_state", "latest_state_ts", "status_text",
+const PREVIEW_FIELDS: [&str; 10] = [
+    "conversation_id", "head_revision", "last_message_id", "last_message", "last_message_preview", "busy", "latest_state", "latest_state_ts", "status_text",
     "last_activity",
 ];
 
@@ -143,6 +143,12 @@ pub(crate) fn promoted(before: Option<&Sets>, next: &Sets) -> Vec<String> {
 pub(crate) fn preview_fields(fields: &Object, row: Option<&clarp_core::protocol::Agent>) -> Object {
     let mut kept: Object = fields.iter().filter(|(k, _)| PREVIEW_FIELDS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
     let Some(row) = row else { return kept };
+    let changed_chat = kept.get("conversation_id").and_then(Value::as_str)
+        .is_some_and(|id| !id.is_empty() && !row.conversation_id.is_empty() && id != row.conversation_id);
+    if changed_chat {
+        // Agent::patch resets the old turn and preview before applying this.
+        return kept;
+    }
     let state_ts = kept.get("latest_state_ts").and_then(Value::as_i64);
     if state_ts.is_some_and(|ts| ts < row.latest_state_timestamp) {
         for key in ["latest_state_ts", "latest_state", "busy", "status_text"] {
@@ -152,7 +158,7 @@ pub(crate) fn preview_fields(fields: &Object, row: Option<&clarp_core::protocol:
     let conversation = kept.get("conversation_id").and_then(Value::as_str).unwrap_or(&row.conversation_id);
     let head = kept.get("head_revision").and_then(Value::as_i64);
     if conversation == row.conversation_id && head.is_some_and(|h| h < row.head_revision) {
-        for key in ["head_revision", "last_message", "last_message_id"] {
+        for key in ["head_revision", "last_message", "last_message_preview", "last_message_id"] {
             kept.remove(key);
         }
     }

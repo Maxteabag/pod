@@ -37,6 +37,7 @@ pub mod settings_layout;
 pub mod settings_search;
 pub mod stories;
 pub mod teams;
+pub mod fleet_brief;
 pub mod triage;
 pub mod unasked;
 pub mod updates;

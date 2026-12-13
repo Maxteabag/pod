@@ -32,6 +32,7 @@ pub struct Agent {
     pub last_message_preview: Option<Object>,
     pub last_completed_message: String,
     pub conversation_id: String,
+    pub branch_from: Option<crate::branches::Source>,
     pub voice_id: String,
     // Helper hierarchy; an older Host sends none of these, which leaves every
     // agent a top-level peer exactly as before.
@@ -143,6 +144,7 @@ impl Default for Agent {
             last_message_preview: None,
             last_completed_message: String::new(),
             conversation_id: String::new(),
+            branch_from: None,
             voice_id: String::new(),
             parent_agent_id: String::new(),
             role: "agent".into(),
@@ -223,6 +225,7 @@ impl Agent {
             last_message_preview: object.get("last_message_preview").and_then(Value::as_object).cloned(),
             last_completed_message: crate::decision_receipt::preview_line(str_ref("last_completed_message")),
             conversation_id: s("conversation_id"),
+            branch_from: crate::branches::Source::decode(object),
             voice_id: s("voice_id"),
             parent_agent_id: s("parent_agent_id"),
             role: if role.is_empty() { "agent".into() } else { role },
@@ -296,6 +299,32 @@ impl Agent {
     /// keeps its value. The session is the row's key and never changes; a
     /// field this desktop does not read is passed over.
     pub fn patch(&mut self, fields: &Object) {
+        if fields.get("conversation_id").and_then(Value::as_str)
+            .is_some_and(|id| !id.is_empty() && !self.conversation_id.is_empty() && id != self.conversation_id)
+        {
+            // A preview can be the first evidence of a fresh chat. Its
+            // empty head and turn clock must start independently.
+            self.head_revision = 0;
+            self.latest_state_timestamp = 0;
+            self.latest_state.clear();
+            self.status_text.clear();
+            self.last_completed_message.clear();
+            self.last_message.clear();
+            self.last_message_preview = None;
+            self.busy = false;
+            self.working_with.clear();
+            self.working_audience.clear();
+            self.turn_started_at = None;
+            self.stalled_action = None;
+            self.stalled_since = None;
+        }
+        if fields.contains_key("last_message") && !fields.contains_key("last_message_preview") {
+            // A newer plain preview replaces the previous message's parts.
+            self.last_message_preview = None;
+        }
+        if fields.contains_key("branch_from") || fields.get("conversation_id").is_some_and(|v| v != &self.conversation_id) {
+            self.branch_from = crate::branches::Source::decode(fields);
+        }
         if fields.get("model").is_some_and(|v| v != &self.model)
             || fields.get("backend").is_some_and(|v| v != &self.backend)
         {

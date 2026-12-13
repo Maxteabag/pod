@@ -71,7 +71,7 @@ impl Engine {
         on_peer!(self.peer_mut(session), |engine, local| engine.open_log(local));
         self.ensure_conversation(session);
         let empty = self.conversations.get(session).is_none_or(|c| c.is_empty() && c.latest_revision() == 0);
-        if empty && let Some(cache) = &self.transcript_cache {
+        if empty && !self.roster_rows.withheld.contains(session) && let Some(cache) = &self.transcript_cache {
             let snapshot = cache.load(&self.cache_key, session);
             if !snapshot.is_empty() && self.with_conversation(session, |c| c.restore_cache_snapshot(&snapshot)).unwrap_or(false) {
                 self.order_check.insert(session.to_owned());
@@ -88,7 +88,7 @@ impl Engine {
     /// A chat's rows changed from the Host: cache them a moment later, at
     /// most once per cooldown. Skips scheduling when nothing durable changed.
     pub(crate) fn schedule_cache_save(&mut self, session: &str) {
-        if self.transcript_cache.is_none() || session.is_empty() || !self.coordination_cacheable(session) {
+        if self.transcript_cache.is_none() || session.is_empty() || self.roster_rows.withheld.contains(session) || !self.coordination_cacheable(session) {
             return;
         }
         let Some(conversation) = self.conversations.get(session) else { return };
@@ -111,7 +111,7 @@ impl Engine {
             return;
         }
         self.cache_save_due.remove(session);
-        if !self.coordination_cacheable(session) {
+        if self.roster_rows.withheld.contains(session) || !self.coordination_cacheable(session) {
             return;
         }
         let (Some(cache), Some(conversation)) = (self.transcript_cache.clone(), self.conversations.get(session)) else { return };
@@ -125,9 +125,9 @@ impl Engine {
         let data = conversation.cache_data();
         self.cache_saved_version.insert(session.to_owned(), version);
         self.cache_saved_at.insert(session.to_owned(), Instant::now());
-        let (base, session) = (self.cache_key.clone(), session.to_owned());
+        let save = cache.prepare_chat_save(self.cache_key.clone(), session.to_owned(), data);
         self.runtime.spawn_blocking(move || {
-            if let Err(error) = cache.save_cache_data(&base, &session, &data) {
+            if let Err(error) = save() {
                 eprintln!("clarp-engine: transcript cache: {error}");
             }
         });
@@ -377,6 +377,16 @@ impl Engine {
             return;
         }
         self.with_conversation(session, |c| c.apply_log(object, kind));
+        // A failed read reports both a chat error and a Host banner. A
+        // successful retry retires that exact banner, never another chat's
+        // failure or an unrelated action that happened while it loaded.
+        if self.error_source.strip_prefix("log-")
+            .and_then(|source| source.split_once(':'))
+            .is_some_and(|(_, failed)| failed == session)
+            && self.conversations.get(session).is_some_and(|c| !c.history_failed())
+        {
+            self.clear_error();
+        }
         if kind == LoadKind::Delta {
             self.mutate_roster(|r| r.apply_log_delta(session, object));
         }

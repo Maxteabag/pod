@@ -343,11 +343,12 @@ impl Fleet {
                 Ask::Create {
                     request,
                     forked,
+                    branch,
                     contact,
                     catalogue,
                     answer,
                 } => {
-                    let _ = answer.send(Ok(self.create(request, forked, contact, &catalogue)));
+                    let _ = answer.send(Ok(self.create(request, forked, contact, &catalogue, branch.as_deref())));
                 }
                 Ask::StartAgain {
                     replaces,

@@ -137,7 +137,24 @@ impl FleetHandle {
         self.ask(|answer| Ask::Create {
             request,
             forked,
+            branch: None,
             contact,
+            catalogue,
+            answer,
+        })
+        .await
+    }
+
+    pub(crate) async fn branch(
+        &self,
+        branch: crate::session_history::branches::Branch,
+        catalogue: VoiceCatalogue,
+    ) -> Result<Result<AgentRecord, NotMade>, Unavailable> {
+        self.ask(|answer| Ask::Create {
+            request: branch.request(),
+            branch: Some(Box::new(branch)),
+            forked: None,
+            contact: None,
             catalogue,
             answer,
         })

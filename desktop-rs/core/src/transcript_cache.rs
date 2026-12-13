@@ -4,7 +4,9 @@
 //! restores into another Host's chat. Every entry is refetched when missing,
 //! so writes are an atomic replace, not a synced save.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::Value;
@@ -15,6 +17,52 @@ use crate::json::Object;
 use crate::protocol::Message;
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+// Register on the caller's thread, before queuing the write. A permission
+// change or a newer save can then retire an older worker even if that
+// worker hasn't started. Hold the lock only for publication and removal.
+static PENDING: LazyLock<Mutex<HashMap<PathBuf, (String, u64)>>> = LazyLock::new(Mutex::default);
+
+struct Pending {
+    path: PathBuf,
+    id: u64,
+}
+
+impl Pending {
+    fn new(path: PathBuf, host: &str) -> Self {
+        let id = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        PENDING.lock().expect("cache writes").insert(path.clone(), (host.to_owned(), id));
+        Self { path, id }
+    }
+
+    fn publish(&self, temporary: &Path) -> std::io::Result<()> {
+        let pending = PENDING.lock().expect("cache writes");
+        if pending.get(&self.path).is_some_and(|(_, id)| *id == self.id) {
+            std::fs::rename(temporary, &self.path)
+        } else {
+            std::fs::remove_file(temporary)
+        }
+    }
+
+    fn invalidate(path: &Path) {
+        let mut pending = PENDING.lock().expect("cache writes");
+        pending.remove(path);
+        if let Err(error) = std::fs::remove_file(path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("TranscriptCache: could not remove {}: {error}", path.display());
+        }
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        let mut pending = PENDING.lock().expect("cache writes");
+        if pending.get(&self.path).is_some_and(|(_, id)| *id == self.id) {
+            pending.remove(&self.path);
+        }
+    }
+}
 
 fn next_temp_suffix(kind: &str) -> String {
     let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -98,6 +146,7 @@ impl TranscriptCache {
         if base_url.is_empty() || session.is_empty() || snapshot.is_empty() {
             return Err("nothing to cache".into());
         }
+        let write = Pending::new(self.path_for(base_url, session), base_url);
         std::fs::create_dir_all(&self.root).map_err(|e| format!("{}: {e}", self.root.display()))?;
         let mut bytes = Vec::with_capacity(256);
         bytes.extend_from_slice(br#"{"schema":1,"base_url":"#);
@@ -110,13 +159,22 @@ impl TranscriptCache {
         if bytes.len() as u64 > MAX_CACHE_BYTES {
             return Err("transcript too large to cache".into());
         }
-        let path = self.path_for(base_url, session);
-        self.write_atomic(&path, "json", &bytes)
+        self.write_atomic(&write, "json", &bytes)
     }
 
     /// Streams durable [`CacheData`] directly into JSON bytes without
     /// constructing an intermediate `serde_json::Value` tree per message.
     pub fn save_cache_data(&self, base_url: &str, session: &str, data: &CacheData) -> Result<(), String> {
+        let write = Pending::new(self.path_for(base_url, session), base_url);
+        self.write_chat(&write, base_url, session, data)
+    }
+
+    pub fn prepare_chat_save(self, host: String, session: String, data: CacheData) -> impl FnOnce() -> Result<(), String> {
+        let write = Pending::new(self.path_for(&host, &session), &host);
+        move || self.write_chat(&write, &host, &session, &data)
+    }
+
+    fn write_chat(&self, write: &Pending, base_url: &str, session: &str, data: &CacheData) -> Result<(), String> {
         if base_url.is_empty() || session.is_empty() {
             return Err("nothing to cache".into());
         }
@@ -151,18 +209,18 @@ impl TranscriptCache {
         if bytes.len() as u64 > MAX_CACHE_BYTES {
             return Err("transcript too large to cache".into());
         }
-        let path = self.path_for(base_url, session);
-        self.write_atomic(&path, "json", &bytes)
+        self.write_atomic(write, "json", &bytes)
     }
 
-    fn write_atomic(&self, path: &Path, kind: &str, bytes: &[u8]) -> Result<(), String> {
+    fn write_atomic(&self, write: &Pending, kind: &str, bytes: &[u8]) -> Result<(), String> {
         #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
+        let path = &write.path;
         let temporary = path.with_extension(next_temp_suffix(kind));
         let written = std::fs::write(&temporary, bytes);
         #[cfg(unix)]
         let written = written.and_then(|()| std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)));
-        let written = written.and_then(|()| std::fs::rename(&temporary, path));
+        let written = written.and_then(|()| write.publish(&temporary));
         if let Err(error) = written {
             if let Err(cleanup) = std::fs::remove_file(&temporary)
                 && cleanup.kind() != std::io::ErrorKind::NotFound
@@ -177,6 +235,8 @@ impl TranscriptCache {
     /// Removes everything cached for `base_url`: every chat and its agent
     /// list. Forgetting a Host's sign-in leaves none of its words on disk.
     pub fn forget_host(&self, base_url: &str) {
+        PENDING.lock().expect("cache writes")
+            .retain(|path, (host, _)| host.as_str() != base_url || path.parent() != Some(self.root.as_path()));
         let sessions = self.all(base_url).unwrap_or_else(|error| {
             eprintln!("TranscriptCache: could not list {base_url}: {error}");
             Vec::new()
@@ -184,21 +244,15 @@ impl TranscriptCache {
         for (session, _) in sessions {
             self.remove(base_url, &session);
         }
-        let roster = self.roster_path_for(base_url);
-        if let Err(error) = std::fs::remove_file(&roster)
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            eprintln!("TranscriptCache: could not remove {}: {error}", roster.display());
-        }
+        self.remove_roster(base_url);
+    }
+
+    pub fn remove_roster(&self, base_url: &str) {
+        Pending::invalidate(&self.roster_path_for(base_url));
     }
 
     pub fn remove(&self, base_url: &str, session: &str) {
-        let path = self.path_for(base_url, session);
-        if let Err(error) = std::fs::remove_file(&path)
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            eprintln!("TranscriptCache: could not remove {}: {error}", path.display());
-        }
+        Pending::invalidate(&self.path_for(base_url, session));
     }
 
     fn roster_path_for(&self, base_url: &str) -> PathBuf {
@@ -229,6 +283,16 @@ impl TranscriptCache {
     }
 
     pub fn save_roster(&self, base_url: &str, snapshot: &Object) -> Result<(), String> {
+        let write = Pending::new(self.roster_path_for(base_url), base_url);
+        self.write_roster(&write, base_url, snapshot)
+    }
+
+    pub fn prepare_roster_save(self, host: String, snapshot: Object) -> impl FnOnce() -> Result<(), String> {
+        let write = Pending::new(self.roster_path_for(&host), &host);
+        move || self.write_roster(&write, &host, &snapshot)
+    }
+
+    fn write_roster(&self, write: &Pending, base_url: &str, snapshot: &Object) -> Result<(), String> {
         if base_url.is_empty() || snapshot.is_empty() {
             return Err("nothing to cache".into());
         }
@@ -242,8 +306,7 @@ impl TranscriptCache {
         if bytes.len() as u64 > MAX_CACHE_BYTES {
             return Err("roster snapshot too large to cache".into());
         }
-        let path = self.roster_path_for(base_url);
-        self.write_atomic(&path, "roster", &bytes)
+        self.write_atomic(write, "roster", &bytes)
     }
 }
 
@@ -338,6 +401,10 @@ mod tests {
         cache.save_cache_data("http://127.0.0.1:7682", "rachel", &conversation.cache_data()).unwrap();
         let loaded = cache.load("http://127.0.0.1:7682", "rachel");
         assert_eq!(loaded, expected);
+        let save = cache.clone().prepare_chat_save("http://127.0.0.1:7682".into(), "rachel".into(), conversation.cache_data());
+        cache.remove("http://127.0.0.1:7682", "rachel");
+        save().unwrap();
+        assert!(cache.load("http://127.0.0.1:7682", "rachel").is_empty(), "retired write restored deleted words");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
