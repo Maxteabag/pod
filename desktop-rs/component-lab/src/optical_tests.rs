@@ -109,3 +109,41 @@ fn balanced_outer_bounds_cannot_hide_drift_within_the_card() {
         assert!(!passes("kit-card", &image), "{name}");
     }
 }
+
+#[test]
+fn a_raised_caption_cannot_supply_its_own_background_sample() {
+    let mut image = pill();
+    paint(&mut image, [16, 16, 158, 48], 40);
+    // The previous single sample in the top middle fell inside this word.
+    paint(&mut image, [26, 16, 148, 36], 230);
+    assert!(!passes("kit-chip-solid", &image));
+}
+
+#[test]
+fn the_working_row_needs_its_title_between_the_icon_and_meta() {
+    let mut image = RgbaImage::new(500, 80);
+    paint(&mut image, [10, 10, 490, 70], 40);
+    paint(&mut image, [30, 32, 46, 48], 230);
+    paint(&mut image, [422, 28, 470, 52], 230);
+    for story in ["working-pill", "working-pill-shimmer"] {
+        paint(&mut image, [74, 30, 200, 50], 230);
+        assert!(passes(story, &image));
+        paint(&mut image, [74, 30, 200, 50], 40);
+        assert!(!passes(story, &image));
+    }
+}
+
+#[test]
+fn each_dot_must_survive_in_the_transparent_typing_indicator() {
+    let mut image = RgbaImage::new(256, 80);
+    paint(&mut image, [20, 28, 59, 52], 230);
+    for x in [128, 152, 176] {
+        paint(&mut image, [x, 34, x + 12, 46], 180);
+    }
+    assert!(passes("typing-indicator", &image));
+    for x in [128, 152, 176] {
+        let mut clipped = image.clone();
+        paint(&mut clipped, [x, 34, x + 12, 46], 0);
+        assert!(!passes("typing-indicator", &clipped), "missing dot at {x}");
+    }
+}
