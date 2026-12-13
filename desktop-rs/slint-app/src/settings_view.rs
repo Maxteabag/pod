@@ -502,6 +502,26 @@ pub fn filter(rows: Vec<SettingRow>, query: &str) -> Vec<SettingRow> {
     scored.into_iter().map(|(.., row)| row).collect()
 }
 
+/// Skip every intervening section and help line. Some categories have
+/// more than a screenful of reference text between two controls.
+pub fn next(rows: &impl Model<Data = SettingRow>, from: i32, step: i32) -> i32 {
+    let direction = step.signum();
+    if direction == 0 {
+        return from;
+    }
+    let mut cursor = from;
+    while let Some(at) = cursor.checked_add(direction)
+        && let Ok(index) = usize::try_from(at)
+        && let Some(row) = rows.row_data(index)
+    {
+        if actionable(&row) {
+            return at;
+        }
+        cursor = at;
+    }
+    from
+}
+
 fn actionable(row: &SettingRow) -> bool {
     row.kind != "section" && row.kind != "info"
 }
@@ -720,4 +740,33 @@ pub fn reset(app: &Rc<App>, window: &AppWindow, id: &str, whole_section: bool) {
         eprintln!("clarp-slint: {id} has no default to go back to");
     }
     finish_setting(app, window, id);
+}
+
+#[cfg(test)]
+mod navigation {
+    use super::*;
+
+    #[test]
+    fn keys_cross_long_reference_sections_in_both_directions() {
+        let rows = slint::VecModel::from(
+            (0..13)
+                .map(|i| SettingRow {
+                    kind: match i {
+                        0 => "toggle",
+                        12 => "disclosure",
+                        1 => "section",
+                        _ => "info",
+                    }
+                    .into(),
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(next(&rows, -1, 1), 0);
+        assert_eq!(next(&rows, 0, 1), 12);
+        assert_eq!(next(&rows, 12, -1), 0);
+        assert_eq!(next(&rows, 13, -1), 12);
+        assert_eq!(next(&rows, 12, 1), 12);
+        assert_eq!(next(&rows, 0, -1), 0);
+    }
 }

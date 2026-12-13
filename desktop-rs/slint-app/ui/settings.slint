@@ -102,12 +102,7 @@ export component Settings inherits Rectangle {
         return index >= 0 && index < root.rows.length && root.rows[index].kind != "section" && root.rows[index].kind != "info";
     }
     // The next row that does something, from `index` in `step`s.
-    function next(index: int, step: int) -> int {
-        if (root.actionable(index + step)) { return index + step; }
-        if (root.actionable(index + 2 * step)) { return index + 2 * step; }
-        if (root.actionable(index + 3 * step)) { return index + 3 * step; }
-        return index;
-    }
+    pure callback next(int, int) -> int;
 
     keys := FocusScope {
         width: parent.width;

@@ -244,6 +244,7 @@ export component AppWindow inherits Window {
     out property <bool> settings-focused: settings.list-focused;
     public function focus-settings() { settings.focus-list(); }
     callback setting-changed(string, int);
+    pure callback next-setting(int, int) -> int;
     in-out property <string> settings-query;
     in-out property <string> settings-scope: "client";
     in property <string> settings-host-label;
@@ -521,6 +522,7 @@ export component AppWindow inherits Window {
                             rows: root.setting-rows;
                             current: root.setting-current;
                             moved(index) => { root.setting-current = index; }
+                            next(index, step) => { return root.next-setting(index, step); }
                             activated(id) => { root.setting-changed(id, 0); }
                             adjusted(id, delta) => { root.setting-changed(id, delta); }
                             query: root.settings-query;
