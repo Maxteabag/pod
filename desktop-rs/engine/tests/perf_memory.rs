@@ -1111,8 +1111,20 @@ fn reconnect_reloads_an_interrupted_roster_instead_of_reusing_its_validator() {
     d.until("initial active roster", |e| {
         e.connected() && e.snapshot_without_archived() && e.roster().agents().len() == 1
     });
-    d.settle(Duration::from_millis(750));
-    let count = host.requests("/agents/snapshot").len();
+    // Capability discovery can schedule a second, active-only snapshot.
+    // Pump through that read and a quiet throttle interval before freezing
+    // the UI. A delayed SnapshotDue cannot fire while the pump is frozen.
+    let mut quiet_since = Instant::now();
+    let mut count = 0;
+    d.until("active-only roster settled", |engine| {
+        let reads = host.requests("/agents/snapshot");
+        if reads.len() != count || engine.roster_freshness() != clarp_engine::roster_freshness::State::Fresh {
+            count = reads.len();
+            quiet_since = Instant::now();
+        }
+        reads.iter().any(|r| r.target == "/agents/snapshot?include_archived=false" && r.status == 200)
+            && quiet_since.elapsed() >= clarp_engine::SNAPSHOT_MIN_INTERVAL
+    });
     {
         let mut state = host.state.lock().unwrap();
         state.snapshot_etag = "W/\"snap-v2\"".into();

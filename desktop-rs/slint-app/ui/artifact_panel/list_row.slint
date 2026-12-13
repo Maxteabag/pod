@@ -1,0 +1,82 @@
+import { Design } from "../design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { PanelArtifactItem, ArtifactPanelBridge } from "models.slint";
+
+export component ArtifactListRow inherits VerticalLayout {
+    in property <PanelArtifactItem> entry;
+    in property <int> row-index;
+    callback activate();
+
+    padding-left: Space.medium;
+    padding-right: Space.medium;
+    padding-top: Space.small;
+    padding-bottom: Space.pin;
+    Rectangle {
+        property <bool> is-selected: root.row-index == ArtifactPanelBridge.selected-index;
+        border-radius: Look.r-control;
+        border-width: (root.entry.active || self.is-selected) ? Grid.u1 : Grid.pixel;
+        border-color: (root.entry.active || self.is-selected) ? Palette.accent : item-touch.has-hover ? Palette.muted : Palette.rule;
+        background: item-touch.pressed ? Palette.control : (item-touch.has-hover || self.is-selected) ? Palette.hover : Palette.raised;
+        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        accessible-role: list-item;
+        accessible-id: "panel-artifact:" + root.entry.id;
+        accessible-label: root.entry.title;
+        accessible-item-selectable: true;
+        accessible-item-selected: self.is-selected;
+        accessible-action-default => {
+            root.activate();
+        }
+        item-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.activate();
+            }
+        }
+        VerticalLayout {
+            padding: Space.room;
+            spacing: Space.tight;
+            HorizontalLayout {
+                spacing: Space.normal;
+                Rectangle {
+                    height: Grid.u9;
+                    width: kind-lbl.preferred-width + Grid.u5;
+                    border-radius: Design.fine;
+                    background: Palette.accent.with-alpha(0.14);
+                    kind-lbl := Text {
+                        text: root.entry.kind;
+                        color: Palette.accent;
+                        font-size: ChromeText.micro;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    text: root.entry.title;
+                    color: Palette.chrome-text;
+                    font-size: ChromeText.label;
+                    font-weight: 600;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                if root.entry.stamp != "": Text {
+                    text: root.entry.stamp;
+                    color: Palette.faint;
+                    font-size: ChromeText.micro;
+                    vertical-alignment: center;
+                }
+            }
+            if root.entry.summary != "": Text {
+                text: root.entry.summary;
+                color: Palette.muted;
+                font-size: ChromeText.note;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: Grid.u18;
+            }
+        }
+    }
+}

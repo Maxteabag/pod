@@ -465,7 +465,11 @@ mod tests {
 
     #[test]
     fn shortcut_hints_differ_for_player_image_viewer_and_list() {
-        assert_eq!(shortcut_hints(true, false).len(), 6);
+        let player = shortcut_hints(true, false);
+        assert_eq!(
+            player.iter().map(|(key, _)| *key).collect::<Vec<_>>(),
+            ["Space", "←/→", "J/L", "M", "S", "P", "F", "Esc"]
+        );
         assert_eq!(shortcut_hints(false, true).len(), 2);
         assert_eq!(shortcut_hints(false, false).len(), 6);
     }

@@ -450,6 +450,10 @@ fn same_address_reconnect_waits_for_identity_and_retires_another_hosts_rows() {
     app.reset_artifact_summary();
     assert_blocked(&mut app, "old");
     identify(&mut app, "primary");
+    // The publication fixture supplied the artifacts page only. Its pending
+    // media page must resume exactly once after this same Host is verified.
+    let resumed = requests(&app);
+    assert!(matches!(resumed.as_slice(), [tag] if tag.starts_with("publications-media:")), "{resumed:?}");
     assert_eq!(
         app.artifact_row("old").unwrap()["content"],
         "<h1>primary</h1>"
