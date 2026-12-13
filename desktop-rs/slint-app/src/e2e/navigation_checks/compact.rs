@@ -169,9 +169,15 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
             && badge.is_none_or(|b| b.3 > 0.0 && within(&b, &mike)),
             &format!("{mode}/{density}: Mike is next in the queue, badge {badge:?}, row {mike:?}"));
         if processes {
-            // Retain the original fixture's compact height ceiling. Other
-            // densities use their own measured idle height for comparison.
-            check(row.3 <= 40.0, &format!("default compact row is at most 40px: {row:?}"));
+            // The default fixture still tops out at 40px. Airier presets
+            // need room for the declared line box and target. The active
+            // work marks must fit without making this idle row any taller.
+            let design = w.global::<crate::Design>();
+            let cap = (24.0 * design.get_ui_leading() + design.get_gap())
+                .max(design.get_target())
+                .max(40.0);
+            check(row.3 <= cap + 0.001 && row.3 >= design.get_target(),
+                &format!("compact row fits the {cap:.2}px type and target budget: {row:?}"));
             shot(&out, "sidebar-02-compact");
         }
         start_work(processes);
