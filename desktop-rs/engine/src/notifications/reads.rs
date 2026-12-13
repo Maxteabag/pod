@@ -152,12 +152,21 @@ impl Engine {
         }
     }
 
+    pub(super) fn notification_host(&self) -> &str {
+        if self.server_id.is_empty() && self.notifications.identified_scope == Some(self.api.scope()) {
+            &self.notifications.storage_host
+        } else {
+            &self.server_id
+        }
+    }
+
     /// SSE and HTTP belong to the authenticated connection. An optional
     /// identity claim can confirm that scope, but cannot choose another one.
     pub(super) fn notification_host_matches(&self, event: &Object) -> bool {
-        !self.server_id.is_empty()
-            && event.get("server_instance_id").is_none_or(|id| id.as_str() == Some(self.server_id.as_str()))
-            && event.get("server_id").is_none_or(|id| id.as_str() == Some(self.server_id.as_str()))
+        let host = self.notification_host();
+        !host.is_empty()
+            && event.get("server_instance_id").is_none_or(|id| id.as_str() == Some(host))
+            && event.get("server_id").is_none_or(|id| id.as_str() == Some(host))
     }
 
     pub(crate) fn accept_chat_focus(&self, session: &str, event: &Object) -> bool {
@@ -185,7 +194,7 @@ impl Engine {
     }
 
     pub(crate) fn chat_read_event(&mut self, session: &str, event: &Object) {
-        let host = self.server_id.clone();
+        let host = self.notification_host().to_owned();
         if session.is_empty() || !self.notification_host_matches(event) {
             return;
         }
