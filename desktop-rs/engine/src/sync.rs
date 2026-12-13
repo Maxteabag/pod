@@ -65,7 +65,9 @@ impl Engine {
                     self.changes.push(Change::Panes);
                 }
             }
-        } else if self.selected.is_empty() && !self.restored_session.is_empty() && !self.waiting_for_session_choice && !self.peer {
+        } else if self.selected.is_empty() && !self.restored_session.is_empty() && !self.waiting_for_session_choice
+            && !self.peer && self.cache_readable(&self.restored_session)
+        {
             let cached = cache.load(&self.cache_key, &self.restored_session);
             if !cached.is_empty() {
                 let first = self.restored_session.clone();
@@ -88,6 +90,9 @@ impl Engine {
         }
         for session in sessions.into_iter().filter(|s| !clarp_core::all_hosts::is_peer_session(s)) {
             self.ensure_conversation(&session);
+            if !self.cache_readable(&session) {
+                continue;
+            }
             let cached = cache.load(&self.cache_key, &session);
             if !cached.is_empty() {
                 self.with_conversation(&session, |c| c.restore_cache_snapshot(&cached));
@@ -434,17 +439,7 @@ impl Engine {
                 self.changes.push(Change::Archive);
             }
         }
-        if let Some(writer) = self.cache_writer()
-            && (!self.roster_saved || roster_changed || archive_changed)
-        {
-            self.roster_saved = true;
-            let snapshot = object.clone();
-            self.runtime.spawn_blocking(move || {
-                if let Err(error) = writer.save_roster(&snapshot) {
-                    eprintln!("clarp-engine: roster cache: {error}");
-                }
-            });
-        }
+        self.cache_roster(object, roster_changed || archive_changed);
         self.schedule_agent_conversations();
         self.coordination_reloads();
         self.transit_snapshot();

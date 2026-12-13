@@ -38,7 +38,7 @@ impl Engine {
     }
 
     pub(crate) fn handle_not_modified(&mut self, tag: &str) {
-        if self.panels_not_modified(tag) {
+        if self.retired_cache_reply(tag) || self.panels_not_modified(tag) {
             return;
         }
         if let Some(generation) = tag.strip_prefix("snapshot:") {
@@ -67,6 +67,9 @@ impl Engine {
 
     pub(crate) fn handle_json(&mut self, tag: &str, object: &Object) {
         let Some(tag) = self.current_connection_tag(tag) else { return };
+        if self.retired_cache_reply(tag) {
+            return;
+        }
         // An answer from a popup the Host holds: the popup offers Undo.
         self.notification_answer_json(tag, object);
         if self.form_events_json(tag, object) {
@@ -130,8 +133,11 @@ impl Engine {
             self.changes.push(Change::ServerInfo);
             // A Host that answered is kept for switching back to it.
             let before = clarp_core::hosts::list(&self.settings);
+            let previous_id = before.iter().find(|host| host.url == self.base_url).map_or("", |host| host.server_id.as_str());
+            let id = json::string(object, "server_id");
+            let cache_identity_changed = self.identify_transcript_cache(previous_id, id.trim());
             clarp_core::hosts::remember(&mut self.settings, &self.base_url, &self.server_name);
-            clarp_core::hosts::set_identity(&mut self.settings, &self.base_url, "", &json::string(object, "server_id"));
+            clarp_core::hosts::set_identity(&mut self.settings, &self.base_url, "", &id);
             if clarp_core::hosts::list(&self.settings) != before {
                 self.changes.push(Change::Hosts);
             }
@@ -146,8 +152,8 @@ impl Engine {
             let without_archived = features_have(SNAPSHOT_WITHOUT_ARCHIVED_FEATURE);
             let stall_offered = clarp_core::stall::offered_by(object);
             let availability_offered = clarp_core::availability::offered_by(object);
-            let snapshot_features_changed = without_archived != self.snapshot_without_archived
-                || (stall_offered && !self.stall_feature_offered)
+            let snapshot_path_changed = without_archived != self.snapshot_without_archived;
+            let snapshot_features_changed = (stall_offered && !self.stall_feature_offered)
                 || (availability_offered && !self.availability_feature_offered);
             let enabled_active_only = without_archived && !self.snapshot_without_archived;
             self.snapshot_without_archived = without_archived;
@@ -164,12 +170,11 @@ impl Engine {
                 self.archived_dirty = true;
                 self.archived_next_cursor = None;
             }
-            if snapshot_features_changed {
+            if snapshot_path_changed || ((snapshot_features_changed || cache_identity_changed) && !self.retiring_snapshot()) {
                 self.api.clear_conditional_etag(SNAPSHOT_PATH);
                 self.api.clear_conditional_etag(SNAPSHOT_ACTIVE_ONLY_PATH);
-                // Discard any pre-feature-detection snapshot still in flight so
-                // an older full snapshot cannot race ahead and populate archived
-                // rows after `snapshot_without_archived` turns on.
+                // An earlier snapshot cannot populate a replacement Host's
+                // cache or restore archives after active-only snapshots turn on.
                 self.snapshot_in_flight = false;
                 self.snapshot_generation += 1;
                 self.snapshot_last = None;
@@ -265,6 +270,9 @@ impl Engine {
 
     pub(crate) fn handle_failure(&mut self, tag: &str, message: &str, status: u16) {
         let Some(tag) = self.current_connection_tag(tag) else { return };
+        if self.retired_cache_reply(tag) {
+            return;
+        }
         let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
         eprintln!("Engine: {tag} failed: {detail}");
         self.stop_failure(tag);
