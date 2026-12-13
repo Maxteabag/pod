@@ -19,6 +19,11 @@ export component PaneHeader inherits Rectangle {
     property <bool> menu-in-header: !Look.keyboard-focus || !Look.keyboard-hints;
     property <length> menu-width: root.menu-in-header ? Grid.u21 : Grid.u4;
     property <length> actions-width: self.menu-width + header-artifacts.width + (self.show-skills-pill ? header-skills.width + Grid.u3 : 0px) + Grid.u6;
+    // Reserve space before eliding the name. The two gaps consume
+    // 16 px, of which the action gutter already leaves 12 px.
+    property <length> name-space: Math.max(0px, root.width - header-name.x - root.actions-width);
+    property <length> meter-reserve: Look.keyboard-focus && !Look.keyboard-hints && root.pane.meter != ""
+        ? Math.min(root.name-space * 0.55, Math.max(Grid.u32, ChromeText.note * 7)) : 0px;
     // A single stationary tinted layer. Scrolling never samples a
     // blurred copy of the transcript or paints through the top rim.
     if Design.glass && !Look.keyboard-focus: Rectangle {
@@ -96,7 +101,7 @@ export component PaneHeader inherits Rectangle {
       x: header-avatar.x + header-avatar.width + Grid.u4;
       y: (parent.height - (root.header-info == "" ? self.height : Look.header-stack)) / 2;
       height: Look.header-title-height;
-      width: Math.min(self.preferred-width, Math.max(0px, parent.width - self.x - root.actions-width));
+      width: Math.min(self.preferred-width, root.name-space - root.meter-reserve);
       text: root.pane.name;
       color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
       animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -117,7 +122,12 @@ export component PaneHeader inherits Rectangle {
       y: header-name.y;
       width: Math.max(0px, header-artifacts.x - self.x - Space.normal);
       height: header-name.height;
-      text: root.pane.meter;
+      // When the warning comes from account quota, never substitute a
+      // healthy context percentage. Hover and accessibility keep the full text.
+      property <bool> quota-warning: root.pane.meter-warn && root.pane.meter-level < 80;
+      text: self.width >= 14 * self.font-size ? root.pane.meter
+          : self.quota-warning || (root.pane.meter-warn && self.width < 3 * self.font-size) ? "!"
+          : root.pane.meter-level >= 0 ? root.pane.meter-level + "%" : root.pane.meter;
       color: root.pane.meter-warn ? Palette.warning : Palette.faint;
       font-size: ChromeText.note;
       vertical-alignment: center;
@@ -125,6 +135,7 @@ export component PaneHeader inherits Rectangle {
       accessible-role: text;
       accessible-id: "composer-meter:" + root.pane.id;
       accessible-label: root.pane.meter;
+      TooltipArea { tip: root.pane.meter; tip-align: "start"; tip-below: true; }
     }
     // Quiet Org Policy indicator chip in the chat header (only when a
     // restrictive org policy such as confidential_local is active).
