@@ -85,7 +85,8 @@ fn images(window: &crate::AppWindow, id: &str) -> Vec<crate::MessageImage> {
 /// paths. Check the displayed pixels as well as the requested tile size.
 fn host_pixels(image: &crate::MessageImage, width: u32, rgba: [u8; 4]) -> bool {
     image.image.size().width == width && image.image.to_rgba8().is_some_and(|pixels| {
-        !pixels.as_bytes().is_empty() && pixels.as_bytes().chunks_exact(4).all(|pixel| pixel == rgba)
+        let (samples, remainder) = pixels.as_bytes().as_chunks::<4>();
+        !samples.is_empty() && remainder.is_empty() && samples.iter().all(|&pixel| pixel == rgba)
     })
 }
 
