@@ -58,6 +58,8 @@ impl Engine {
         self.avatars.change_host();
         self.api.clear_endpoint();
         self.token.clear();
+        self.cache_save_due.clear();
+        self.cache_saved_at.clear();
         self.base_url = normalized.clone();
         self.cache_key = normalized.clone();
         self.notifications = Default::default();
@@ -262,15 +264,7 @@ impl Engine {
         // The Host's chats and agent list cached on this computer go with
         // its sign-in, including any peer-engine cache kept under its
         // server id (`clarp-server:<id>`, issue #955).
-        let mut server_ids: Vec<String> = Vec::new();
-        if !self.server_id.is_empty() {
-            server_ids.push(self.server_id.clone());
-        }
-        for saved in clarp_core::hosts::list(&self.settings) {
-            if saved.url == self.base_url && !saved.server_id.is_empty() && !server_ids.contains(&saved.server_id) {
-                server_ids.push(saved.server_id);
-            }
-        }
+        let server_ids = self.known_server_ids();
         if let Some(cache) = &self.transcript_cache {
             cache.forget_host(&self.base_url);
             if !self.cache_key.is_empty() && self.cache_key != self.base_url {
@@ -294,6 +288,19 @@ impl Engine {
         self.set_connection_state("offline");
         self.set_error("");
         self.set_has_stored_credential(false);
+    }
+
+    pub(super) fn known_server_ids(&self) -> Vec<String> {
+        let mut ids = Vec::new();
+        if !self.server_id.is_empty() {
+            ids.push(self.server_id.clone());
+        }
+        for saved in clarp_core::hosts::list(&self.settings) {
+            if saved.url == self.base_url && !saved.server_id.is_empty() && !ids.contains(&saved.server_id) {
+                ids.push(saved.server_id);
+            }
+        }
+        ids
     }
 
     fn set_has_stored_credential(&mut self, stored: bool) {

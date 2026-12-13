@@ -83,8 +83,9 @@ fn images(window: &crate::AppWindow, id: &str) -> Vec<crate::MessageImage> {
 
 /// The two fixture Hosts serve different solid colours under the same
 /// paths. Check the displayed pixels as well as the requested tile size.
-fn host_pixels(image: &crate::MessageImage, width: u32, rgba: [u8; 4]) -> bool {
-    image.image.size().width == width && image.image.to_rgba8().is_some_and(|pixels| {
+fn host_pixels(image: &crate::MessageImage, expected: (u32, u32), rgba: [u8; 4]) -> bool {
+    let size = image.image.size();
+    (size.width, size.height) == expected && image.image.to_rgba8().is_some_and(|pixels| {
         let (samples, remainder) = pixels.as_bytes().as_chunks::<4>();
         !samples.is_empty() && remainder.is_empty() && samples.iter().all(|&pixel| pixel == rgba)
     })
@@ -249,7 +250,7 @@ pub fn all_hosts_check(out: String) {
             if !loaded.first().is_some_and(|image| image.loaded) {
                 return false;
             }
-            check(host_pixels(&loaded[0], 280, [200, 80, 40, 255]), "the primary chat receives the primary's pixels");
+            check(host_pixels(&loaded[0], (280, 240), [200, 80, 40, 255]), "the primary chat receives the primary's pixels");
             check(peer_requests("GET", PRIMARY_FIRST).is_empty(), "the peer is not asked for the primary's image");
             let primary = app.engine.borrow().base_url().to_owned();
             let body = format!("```clarp-gallery\n![Peer photo](clarp-media://asset/all-hosts-primary-first)\n![Peer absolute]({}{PEER_FIRST})\n```\n\n![Foreign]({primary}/media/all-hosts-cross-origin)", peer_url());
@@ -266,9 +267,9 @@ pub fn all_hosts_check(out: String) {
                 return false;
             }
             // The 420 px source is decoded at the gallery's 400 px cap.
-            check(loaded.len() == 3 && loaded[..2].iter().all(|image| host_pixels(image, 400, [40, 120, 200, 255])),
+            check(loaded.len() == 3 && loaded[..2].iter().all(|image| host_pixels(image, (400, 229), [40, 120, 200, 255])),
                 &format!("the peer's native and same-origin tiles have its own pixels at the gallery cap: {:?}",
-                    loaded[..2].iter().map(|i| i.image.size().width).collect::<Vec<_>>()));
+                    loaded[..2].iter().map(|i| (i.image.size().width, i.image.size().height)).collect::<Vec<_>>()));
             let blocks = super::rows(window).into_iter().find(|row| row.id == "peer-warms-image").map(|row| row.blocks);
             let gallery = blocks.as_ref().into_iter().flat_map(|blocks| blocks.iter())
                 .filter(|block| block.gallery && block.kind == "images").collect::<Vec<_>>();
@@ -288,7 +289,7 @@ pub fn all_hosts_check(out: String) {
             if !loaded.first().is_some_and(|image| image.loaded) {
                 return false;
             }
-            check(host_pixels(&loaded[0], 280, [200, 80, 40, 255]), "the peer's cached image cannot satisfy the primary's request");
+            check(host_pixels(&loaded[0], (280, 240), [200, 80, 40, 255]), "the peer's cached image cannot satisfy the primary's request");
             for path in [PRIMARY_FIRST, PEER_FIRST] {
                 let primary = super::requests("GET", path);
                 let peer = peer_requests("GET", path);

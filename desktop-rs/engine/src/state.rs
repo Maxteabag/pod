@@ -161,8 +161,7 @@ impl Engine {
             return;
         }
         self.archived_generation += 1;
-        self.roster_rows.masked_archive.clear();
-        self.roster_rows.updated_during_archive.clear();
+        self.roster_rows.archive_started();
         self.archived_loading = true;
         self.archived_dirty = false;
         self.archived_next_cursor = None;
@@ -178,8 +177,7 @@ impl Engine {
             return;
         };
         self.archived_generation += 1;
-        self.roster_rows.masked_archive.clear();
-        self.roster_rows.updated_during_archive.clear();
+        self.roster_rows.archive_started();
         self.archived_loading = true;
         let path = format!(
             "/agents/archived?limit={ARCHIVED_PAGE_LIMIT}&cursor={}",
