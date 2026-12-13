@@ -556,6 +556,7 @@ pub fn summary(
     // The start of the turn that runs: what an app counts the running turn from. At rest
     // there is no such turn, however the last one ended.
     let turn_started_at = live.map_or(0, |live| live.started_at_ms);
+    let (context_tokens, context_window) = context_meter(record, status);
     let mut row = json!({
         "agent_id": record.agent_id,
         "session": record.session,
@@ -625,15 +626,8 @@ pub fn summary(
         "activity": activity(record, status),
         "live_activity": live_activity,
         "compacting": kind == AgentStateKind::Compacting,
-        "context_tokens": status.context_tokens,
-        "context_window": effective_context_window(
-            &record.backend,
-            if record.model.is_empty() {
-                status.answered_by.as_deref().unwrap_or("")
-            } else {
-                record.model.as_str()
-            },
-        ),
+        "context_tokens": context_tokens,
+        "context_window": context_window,
         // What the user's last compaction did, from numbers: null until the first
         // (compaction_outcome).
         "last_compaction": status.last_compaction,
@@ -652,6 +646,22 @@ pub fn summary(
         row["helper_chat"] = json!(true);
     }
     row
+}
+
+/// Old turn logs and boot views can hold a cumulative charge as the gauge.
+/// Omit impossible readings until a request supplies a new measurement.
+pub(crate) fn context_meter(record: &AgentRecord, status: &Status) -> (Option<u64>, Option<u64>) {
+    let model = if record.model.is_empty() {
+        status.answered_by.as_deref().unwrap_or("")
+    } else {
+        record.model.as_str()
+    };
+    let window = effective_context_window(&record.backend, model);
+    let held = status.context_tokens.filter(|&tokens| {
+        !matches!(record.backend.as_str(), "codex" | "opencode" | "grok")
+            || window.is_none_or(|size| tokens <= size)
+    });
+    (held, window)
 }
 
 /// Resolves the live context window for `(backend, model)`, honoring Codex's configured

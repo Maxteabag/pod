@@ -23,6 +23,7 @@ pub struct TurnSpool {
     thread: String,
     turn: String,
     total: Option<(u64, u64)>,
+    context: Option<u64>,
     /// The ids of steered words Codex accepted for this turn.
     steered: BTreeSet<String>,
     /// The ids whose reading is in the spool.
@@ -59,6 +60,7 @@ impl TurnSpool {
             thread,
             turn,
             total: None,
+            context: None,
             steered: BTreeSet::new(),
             read: BTreeSet::new(),
             last_out: now_ms,
@@ -153,7 +155,9 @@ impl TurnSpool {
                 }
             }
             "thread/tokenUsage/updated" => {
-                let total = &params["tokenUsage"]["total"];
+                let usage = &params["tokenUsage"];
+                self.context = usage["last"]["totalTokens"].as_u64().or(self.context);
+                let total = &usage["total"];
                 self.total = total["inputTokens"]
                     .as_u64()
                     .zip(total["outputTokens"].as_u64())
@@ -190,7 +194,11 @@ impl TurnSpool {
                 let usage = self
                     .total
                     .map(|(input, output)| json!({"input_tokens": input, "output_tokens": output}));
-                self.output(json!({"type": "turn.completed", "usage": usage}), now_ms)?;
+                let mut event = json!({"type": "turn.completed", "usage": usage});
+                if let Some(tokens) = self.context {
+                    event["context_tokens"] = json!(tokens);
+                }
+                self.output(event, now_ms)?;
                 self.exit(Some(0), None, now_ms)
             }
             Some("interrupted") => self.exit(None, Some(nix::libc::SIGINT), now_ms),
@@ -252,6 +260,38 @@ fn normalize_item(raw: &Value) -> Option<Value> {
 mod tests {
     use super::*;
     use clarp_spool::SpoolReader;
+
+    #[test]
+    fn completion_keeps_the_last_request_separate_from_thread_usage() {
+        let path = std::env::temp_dir().join(format!("clarp-turn-usage-{}", std::process::id()));
+        let mut spool = TurnSpool::begin(&path, "thread".into(), "turn".into(), 1, 0).unwrap();
+        for (turn, held) in [("turn", 218_437), ("turn", 20_025), ("other", 99)] {
+            let update = json!({"threadId":"thread","turnId":turn,"tokenUsage":{
+                "total":{"inputTokens":405_000_000,"outputTokens":900_000},
+                "last":{"totalTokens":held}
+            }});
+            spool
+                .notification("thread/tokenUsage/updated", &update, 1)
+                .unwrap();
+        }
+        let end = json!({"threadId":"thread","turn":{"id":"turn","status":"completed"}});
+        assert!(spool.notification("turn/completed", &end, 2).unwrap());
+        let completion = SpoolReader::new(path.clone())
+            .read_from(0)
+            .unwrap()
+            .records
+            .into_iter()
+            .find_map(|record| match record.entry {
+                Entry::Out(line) if line.contains("turn.completed") => {
+                    Some(serde_json::from_str::<Value>(&line).unwrap())
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(completion["context_tokens"], 20_025);
+        assert_eq!(completion["usage"]["input_tokens"], 405_000_000);
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn a_long_reply_says_it_is_still_written_at_most_every_thirty_seconds() {
