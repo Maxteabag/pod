@@ -1204,6 +1204,33 @@ checks the Host's item binding. These procedures measure the local
 protocol handling and scheduling. They give no estimate of relative
 model speed. Use one study flag at a time.
 
+### Norwegian, English and mixed-language sockets
+
+Use the same private VM directory as above. Keep the local multilingual
+decoder in `stt` and its preinstalled model under `asr`. With the original
+automatic 48 kHz capture, the worker takes 192 positive timing clips in
+seeded order. Each clip uses the same automatic acoustic boundary on
+both paths. The order alternates within the input language. The
+recognizer starts after an eligible close, with up to one second of
+pre-roll and the entire measured ending. The same rule-based response
+uses Norwegian synthesis when the recognizer detects Norwegian (`no`)
+and English otherwise. Both replies are sent in 40 ms intervals.
+
+```sh
+HF_HUB_OFFLINE=1 env/bin/python socket_languages.py run natural captures ./acoustic \
+    "$PWD/socket-worker" bin/clarp-host peers "$image" "$PWD/socket-clock" stt/bin/python > languages.jsonl
+env/bin/python socket_languages.py audit natural captures ./acoustic languages.jsonl
+```
+
+The pilot covers nine clips, or `--limit 18` individual attempts. Use
+`--offset 18` for the rest after checking that complete prefix. Audit
+only whole pairs in order. This run measures end-of-utterance recognition
+and local protocol time. The English streaming experiment uses a
+different decoder that can begin processing earlier. Both mixed prompts
+are outside the response rules' command set. Use the exact-text and
+timing results for these prompts. The `supported` field marks each group
+that has defined command classes.
+
 ### Resume and check a paired measurement
 
 The coordinator's `--offset` and `--limit` count individual trials, including
