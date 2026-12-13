@@ -108,14 +108,14 @@ impl App {
             let mut laps = perf::Laps::new();
             if portraits_only {
                 if chats_changed {
-                    self.refresh_portraits(&window, &self.chats);
+                    self.refresh_portraits(&window, &self.chats, avatar_view::List::Chats);
                     laps.lap("portraits");
                 }
                 if rooms_changed {
-                    self.refresh_portraits(&window, &self.rooms);
+                    self.refresh_portraits(&window, &self.rooms, avatar_view::List::Rooms);
                 }
                 if archived_changed {
-                    self.refresh_portraits(&window, &self.archived);
+                    self.refresh_portraits(&window, &self.archived, avatar_view::List::Archive);
                 }
             } else {
                 if chats_changed {
@@ -124,7 +124,7 @@ impl App {
                     if !patched_in_place {
                         let chats = self.chat_rows(&self.engine.borrow(), &window);
                         laps.lap("chat rows");
-                        let chats = self.with_portraits(&window, chats);
+                        let chats = self.with_portraits(&window, chats, avatar_view::List::Chats);
                         laps.lap("portraits");
                         let sidebar_held =
                             self.list_frozen.get() || window.get_sidebar_list_held();
@@ -195,7 +195,7 @@ impl App {
                         window.set_unread_rooms(unread_rooms);
                     }
                     let rooms =
-                        self.frozen_order(&self.rooms, self.with_portraits(&window, rooms));
+                        self.frozen_order(&self.rooms, self.with_portraits(&window, rooms, avatar_view::List::Rooms));
                     sync_rows(&self.rooms, rooms);
                 }
                 if archived_changed {
@@ -216,7 +216,7 @@ impl App {
                         window.set_archived_count(archived_count);
                     }
                     let archived =
-                        self.frozen_order(&self.archived, self.with_portraits(&window, archived));
+                        self.frozen_order(&self.archived, self.with_portraits(&window, archived, avatar_view::List::Archive));
                     sync_rows(&self.archived, archived);
                 }
             }
@@ -225,7 +225,7 @@ impl App {
             if chats_changed {
                 perf::rebuilt(
                     started,
-                    format!("{} rows; {}", self.chats.row_count(), change_names(changes)),
+                    || format!("{} rows; {}", self.chats.row_count(), change_names(changes)),
                 );
                 self.startup_milestones();
             }

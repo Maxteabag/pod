@@ -28,6 +28,7 @@ impl Engine {
         match reply {
             ApiReply::Json { tag, object } => self.handle_json(&tag, &object),
             ApiReply::NotModified { tag } => self.handle_not_modified(&tag),
+            ApiReply::PortraitSocketUnavailable { tag, .. } => self.portrait_socket_unavailable(tag),
             ApiReply::Failed { tag, message, status } => self.handle_failure(&tag, &message, status),
             ApiReply::Bytes { tag, bytes, .. } if tag.starts_with("transcript-image:") => {
                 self.transcript_image_bytes(&tag, bytes);

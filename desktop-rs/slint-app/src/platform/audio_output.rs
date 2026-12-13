@@ -149,7 +149,14 @@ fn speaker_thread(inbox: std::sync::mpsc::Receiver<Command>, device: bool) {
     // (23 Nov 2026). It closes after IDLE_CLOSE and opens again for the next clip.
     let mut idle_since: Option<std::time::Instant> = None;
     loop {
-        match inbox.recv_timeout(Duration::from_millis(50)) {
+        // Only an open sink can finish a clip or reach its idle deadline.
+        // A new command or sender disconnect wakes either kind of wait.
+        let next = if output.is_some() {
+            inbox.recv_timeout(Duration::from_millis(50))
+        } else {
+            inbox.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        };
+        match next {
             Ok(Command::Play { playback, rate, events }) => {
                 if let Some((_, player)) = &output {
                     player.clear();
@@ -291,5 +298,48 @@ impl AudioOutput for Silent {
     }
     fn resume(&mut self) {
         self.paused.store(false, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn idle_speaker_handles_repeated_commands_and_disconnect() {
+        let (tx, rx) = mpsc::channel();
+        let (events, received) = mpsc::channel();
+        let (exit, finished) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            speaker_thread(rx, false);
+            exit.send(()).unwrap();
+        });
+        for _ in 0..2 {
+            tx.send(Command::Stop).unwrap();
+            tx.send(Command::Pause).unwrap();
+            tx.send(Command::Resume).unwrap();
+            tx.send(Command::Seek(Duration::ZERO)).unwrap();
+            let events = events.clone();
+            tx.send(Command::Play {
+                playback: Playback::Pcm {
+                    bytes: vec![0; 32],
+                    sample_rate: 24_000,
+                    channels: 1,
+                    encoding: "pcm_s16le".into(),
+                },
+                rate: 1.0,
+                events: Arc::new(move |event| events.send(event).unwrap()),
+            }).unwrap();
+            assert_eq!(received.recv_timeout(Duration::from_secs(5)), Ok(OutputEvent::Started));
+            assert_eq!(
+                received.recv_timeout(Duration::from_secs(5)),
+                Ok(OutputEvent::Ended { result: Ok(()), missing_backend: false })
+            );
+        }
+        drop(tx);
+        finished.recv_timeout(Duration::from_secs(5)).expect("speaker stops on disconnect");
+        worker.join().unwrap();
+        assert!(received.try_recv().is_err());
     }
 }

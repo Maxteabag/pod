@@ -11,7 +11,7 @@ use clarp_core::{
 };
 use clarp_net::{
     org::OrgHttpClient,
-    org_console::{Failure, Revocation, RevocationReceipt},
+    org_console::{Failure, GroupDirectory, Revocation, RevocationReceipt},
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
@@ -21,6 +21,8 @@ struct Data {
     members: Vec<Member>,
     invites: Vec<Invitation>,
     budgets: Vec<Budget>,
+    groups: Vec<String>,
+    budget_etag: Option<String>,
     usage: Vec<Usage>,
     targets: Vec<Target>,
     pending: Option<Operation>,
@@ -90,6 +92,7 @@ pub(super) fn reset(w: &AppWindow) {
     c.set_query("".into());
     c.set_people(Default::default());
     c.set_caps(Default::default());
+    c.set_budget_writable(false);
     c.set_total("".into());
     c.set_usage(Default::default());
     c.set_target_index(-1);
@@ -142,12 +145,17 @@ enum Operation {
     Revoke(String),
     Change(String, Change),
     RevokeAccess(String, Revocation),
-    Save(Target, f64, Enforcement),
+    Save(Target, f64, Enforcement, Option<String>),
 }
 
 enum Reply {
     Members(Vec<Member>, Vec<Invitation>),
-    Spending(Vec<Member>, Vec<Budget>, Vec<Usage>),
+    Spending {
+        members: Vec<Member>,
+        budgets: Vec<Budget>,
+        groups: Option<GroupDirectory>,
+        usage: Vec<Usage>,
+    },
     Created(OrgInviteCreated, String),
     Revoked(String),
     Changed(Member),
@@ -175,8 +183,24 @@ impl Operation {
                 if matches!(self, Self::Members) {
                     Ok(Reply::Members(members, client.invitations().await?))
                 } else {
-                    let caps = client.budgets().await?;
-                    Ok(Reply::Spending(members, caps, client.usage().await?))
+                    // Capture the revision before reading caps. An intervening
+                    // write can then only cause a conflict, never a stale overwrite.
+                    let (groups, usage) = futures_util::future::join(
+                        client.group_directory(&cfg.org_id),
+                        client.usage(),
+                    )
+                    .await;
+                    if matches!(groups, Err(Failure::Denied))
+                        || matches!(usage, Err(Failure::Denied))
+                    {
+                        return Err(Failure::Denied);
+                    }
+                    Ok(Reply::Spending {
+                        members,
+                        budgets: client.budgets().await?,
+                        groups: groups.ok(),
+                        usage: usage?,
+                    })
                 }
             }
             Self::Create(invite) => {
@@ -192,8 +216,8 @@ impl Operation {
                 client.revoke_invitation(&id).await?;
                 Ok(Reply::Revoked(id))
             }
-            Self::Save(target, amount, mode) => client
-                .put_budget(&target, amount, mode)
+            Self::Save(target, amount, mode, etag) => client
+                .put_budget_if_current(&target, amount, mode, etag.as_deref())
                 .await
                 .map(Reply::Saved),
         }
@@ -202,6 +226,11 @@ impl Operation {
 
 pub(super) fn select(w: &AppWindow) {
     let c = w.global::<OrgConsole>();
+    // Refresh can arrive during the read following a write. Keep its
+    // receipt. A real tab change is handled by complete() after that read.
+    if c.get_loading() {
+        return;
+    }
     c.set_question("".into());
     c.set_confirm_label("".into());
     c.set_notice("".into());
@@ -236,6 +265,10 @@ fn run(w: &AppWindow, op: Operation) {
     let generation = epoch();
     c.set_loading(true);
     c.set_error("".into());
+    // A failed reload must not reactivate an old editor with no revision.
+    if matches!(op, Operation::Spending) {
+        c.set_budget_writable(false);
+    }
     // Keep the revocation receipt visible during the automatic directory read.
     if !matches!(op, Operation::Members) {
         c.set_access_notice("".into());
@@ -262,11 +295,17 @@ fn complete(generation: u64, tab: &str, creating: bool, reply: Result<Reply, Fai
     c.set_loading(false);
     DATA.with_borrow_mut(|d| d.task = None);
     let changed_tab = b.get_active_tab() != tab;
+    let prior_notice = c.get_notice();
     let reload = match reply {
         Ok(reply) => apply(&w, reply),
         Err(Failure::Denied) => {
             denied(&w);
             return;
+        }
+        Err(Failure::BudgetConflict) => {
+            // i18n: Usage and budgets, another administrator changed settings before this save
+            c.set_notice(tr!("Budget not saved. Review the latest limits and try again.").into());
+            Some(Operation::Spending)
         }
         Err(_) => {
             c.set_notice("".into());
@@ -281,13 +320,18 @@ fn complete(generation: u64, tab: &str, creating: bool, reply: Result<Reply, Fai
                 tr!("Request failed. Reload to check the latest data.")
             };
             c.set_error(message.into());
-            false
+            None
         }
     };
+    // The error row takes precedence over notices. Keep the outcome of
+    // the preceding PUT visible even if the follow-up GET also fails.
+    if tab == "budgets" && !prior_notice.is_empty() && !c.get_error().is_empty() {
+        c.set_error(format!("{prior_notice}\n{}", c.get_error()).into());
+    }
     if changed_tab {
         select(&w);
-    } else if reload {
-        run(&w, Operation::Members);
+    } else if let Some(read) = reload {
+        run(&w, read);
     }
 }
 
@@ -312,7 +356,7 @@ fn invalidate_access(w: &AppWindow, id: &str) {
     w.global::<OrgConsole>().set_people(Default::default());
 }
 
-fn apply(w: &AppWindow, reply: Reply) -> bool {
+fn apply(w: &AppWindow, reply: Reply) -> Option<Operation> {
     let c = w.global::<OrgConsole>();
     let b = w.global::<OrgBridge>();
     match reply {
@@ -329,10 +373,27 @@ fn apply(w: &AppWindow, reply: Reply) -> bool {
             }
             rows::people(w);
         }
-        Reply::Spending(members, caps, usage) => {
+        Reply::Spending {
+            members,
+            budgets,
+            groups,
+            usage,
+        } => {
+            c.set_budget_writable(groups.is_some());
+            if groups.is_none() {
+                // i18n: Usage and budgets, directory unavailable but usage and caps are still visible
+                c.set_error(tr!("Some groups may be missing. Reload to edit budgets.").into());
+            }
             DATA.with_borrow_mut(|d| {
                 d.members = members;
-                d.budgets = caps;
+                d.budgets = budgets;
+                if let Some(directory) = groups {
+                    d.groups = directory.slugs;
+                    d.budget_etag = directory.etag;
+                } else {
+                    d.groups.clear();
+                    d.budget_etag = None;
+                }
                 d.usage = usage;
             });
             rows::spending(w);
@@ -347,7 +408,7 @@ fn apply(w: &AppWindow, reply: Reply) -> bool {
             clear_invite(&b, &c);
             b.set_created_invite_code(created.code.into());
             b.set_created_invite_url(created.join_url.into());
-            return true;
+            return Some(Operation::Members);
         }
         Reply::AccessRevoked(id, action, receipt) => {
             invalidate_access(w, &id);
@@ -361,14 +422,14 @@ fn apply(w: &AppWindow, reply: Reply) -> bool {
             };
             c.set_notice("".into());
             c.set_access_notice(notice.into());
-            return true;
+            return Some(Operation::Members);
         }
         Reply::Changed(member) => {
             // i18n: Members, confirmation that the account update succeeded
             c.set_notice(tr!("Member updated").into());
             if !member.active {
                 invalidate_access(w, &member.person.id);
-                return true;
+                return Some(Operation::Members);
             }
             DATA.with_borrow_mut(|d| {
                 if let Some(old) = d
@@ -402,9 +463,14 @@ fn apply(w: &AppWindow, reply: Reply) -> bool {
             rows::spending(w);
             // i18n: Usage and budgets, confirms the monthly limit was saved
             c.set_notice(tr!("Budget saved").into());
+            // A successful PUT advances the revision. Refresh it together with
+            // the budget list, keeping the old guard if the read fails.
+            if DATA.with_borrow(|d| d.budget_etag.is_some()) {
+                return Some(Operation::Spending);
+            }
         }
     }
-    false
+    None
 }
 
 pub(super) fn wire(w: &AppWindow) {

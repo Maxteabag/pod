@@ -207,6 +207,7 @@ pub(super) fn spending(w: &AppWindow) {
             })
             .collect();
         let mut targets = BTreeSet::new();
+        targets.extend(d.groups.iter().cloned().map(Target::Group));
         for m in &d.members {
             targets.insert(Target::User(m.person.id.clone()));
             targets.extend(m.person.groups.iter().cloned().map(Target::Group));

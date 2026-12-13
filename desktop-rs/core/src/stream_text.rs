@@ -36,6 +36,9 @@ pub fn next_reveal(shown: usize, text: &str) -> usize {
     if shown >= text.len() {
         return text.len();
     }
+    // The same live row can replace an earlier prefix with different
+    // UTF-8 text. Align the previous byte count before slicing that word.
+    let shown = text.floor_char_boundary(shown);
     let pending = text.len() - shown;
     let mut target = shown + (pending.div_ceil(6)).max(4);
     if target >= text.len() {

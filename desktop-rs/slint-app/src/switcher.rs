@@ -40,9 +40,21 @@ pub struct Item {
     pub entry: &'static str,
 }
 
+impl Kind {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Agent => "Agent",
+            Self::Command => "Command",
+            Self::Contact => "Contact",
+            Self::Message => "Message",
+            Self::Host => "Host",
+        }
+    }
+}
+
 impl Item {
     pub fn key_of(&self) -> String {
-        format!("{:?}:{}", self.kind, self.target)
+        [self.kind.name(), ":", self.target.as_str()].concat()
     }
 
     pub fn message(target: String, label: String, snippet: String) -> Self {
@@ -488,11 +500,13 @@ pub fn results(engine: &Engine, query: &str, toggles: Toggles, contacts_only: bo
 
 /// The row to select after a rebuild: the one selected before, else the first.
 pub fn keep_selection(results: &[Item], selected_key: &str) -> i32 {
-    match results.iter().position(|item| item.key_of() == selected_key) {
-        Some(index) => index as i32,
-        None if results.is_empty() => -1,
-        None => 0,
+    if results.is_empty() {
+        return -1;
     }
+    // Split once. A target may itself be a Host URL or a compound key.
+    // Rebuilding a large list must not allocate a formatted ID per row.
+    let Some((kind, target)) = selected_key.split_once(':') else { return 0 };
+    results.iter().position(|item| item.target == target && item.kind.name() == kind).unwrap_or(0) as i32
 }
 
 #[cfg(test)]
@@ -623,6 +637,25 @@ mod tests {
         assert_eq!(keep_selection(&[b.clone(), a.clone()], &b.key_of()), 0, "the row moved; the selection follows it");
         assert_eq!(keep_selection(&[a], "Agent:gone"), 0);
         assert_eq!(keep_selection(&[], "x"), -1);
+    }
+
+    #[test]
+    fn selection_distinguishes_kinds_and_preserves_the_whole_target() {
+        let mut items = Vec::new();
+        let target = "https://example.invalid:8443/team:Ø";
+        for kind in [Kind::Command, Kind::Agent, Kind::Contact, Kind::Message, Kind::Host] {
+            let row = Item { kind, target: target.into(), ..command("new", "") };
+            assert_eq!(row.key_of(), format!("{:?}:{target}", row.kind));
+            items.push(row);
+        }
+        for (i, row) in items.iter().enumerate() {
+            assert_eq!(keep_selection(&items, &row.key_of()), i as i32);
+        }
+        items.push(items[2].clone());
+        assert_eq!(keep_selection(&items, &items[2].key_of()), 2);
+        assert_eq!(keep_selection(&items, "Host:https"), 0);
+        assert_eq!(keep_selection(&items, ""), 0);
+        assert_eq!(keep_selection(&[], ""), -1);
     }
 
     #[test]

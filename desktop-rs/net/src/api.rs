@@ -20,7 +20,9 @@ use clarp_core::tr;
 
 mod execute;
 mod media_range;
+mod portrait_pressure;
 pub use media_range::{MediaRange, MediaReadError};
+pub use portrait_pressure::descriptor_exhausted;
 
 const JSON_ACCEPT: &str = "application/json";
 const MEDIA_ACCEPT: &str = "image/png,image/jpeg,image/webp,image/gif,image/*";
@@ -51,6 +53,8 @@ pub const MEDIA_READ_TIMEOUT: Duration = Duration::from_secs(30);
 pub enum ApiReply {
     Json { tag: String, object: Object },
     NotModified { tag: String },
+    /// A portrait request could not allocate a local socket.
+    PortraitSocketUnavailable { tag: String, message: String },
     Bytes { tag: String, bytes: Vec<u8>, content_type: String },
     Failed { tag: String, message: String, status: u16 },
 }
@@ -632,6 +636,9 @@ impl ApiClient {
                 headers.insert(IF_NONE_MATCH, etag);
             }
             let response = match self.media.get(url.clone()).headers(headers).send().await {
+                Err(error) if error.is_connect() && descriptor_exhausted(&error) => {
+                    return ApiReply::PortraitSocketUnavailable { tag: String::new(), message: error.to_string() };
+                }
                 Err(error) => return ApiReply::Failed { tag: String::new(), message: error.to_string(), status: 0 },
                 Ok(response) => response,
             };
@@ -760,8 +767,16 @@ impl ApiClient {
             } else {
                 reply.as_ref().expect("reply present").clone()
             };
+            // A single byte fetch may have both portrait and attachment
+            // waiters. Preserve the ordinary error for every other caller.
+            if !tag.starts_with("avatar:")
+                && let ApiReply::PortraitSocketUnavailable { message, .. } = item
+            {
+                item = ApiReply::Failed { tag: String::new(), message, status: 0 };
+            }
             match &mut item {
-                ApiReply::Json { tag: t, .. }
+                ApiReply::PortraitSocketUnavailable { tag: t, .. }
+                | ApiReply::Json { tag: t, .. }
                 | ApiReply::NotModified { tag: t }
                 | ApiReply::Bytes { tag: t, .. }
                 | ApiReply::Failed { tag: t, .. } => *t = tag,
