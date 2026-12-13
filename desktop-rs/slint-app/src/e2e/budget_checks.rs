@@ -9,6 +9,8 @@
 //! the running row shimmering (Reduce Motion off and on), scrolling and
 //! typing over it, and the same fleet drawn whole every frame. Then one
 //! full frame's cost. The table goes to `budget.md` beside the shots.
+//! With CLARP_BUDGET_THEME set, run only the single-chat theme probe in
+//! `budget_checks/theme.rs`, which records `theme-budget.json` instead.
 //!
 //! The budget, in ms and also in the run's own full frames (a runner twice
 //! as fast draws a full frame in half the time, so the ratio holds where
@@ -29,6 +31,8 @@ use slint::platform::Key;
 
 use super::{Stage, check, control, quiet, report, run_stages};
 use crate::headless::{self, Pacing};
+
+mod theme;
 
 /// Busy CPU budget (ms of UI thread per second), typing's frame budget
 /// (ms, p95), and the budgets in full frames (ms/s over one full frame).
@@ -243,6 +247,9 @@ fn scenario(
 }
 
 pub fn frame_budget_check(out: String) {
+    if let Some(id) = std::env::var_os("CLARP_BUDGET_THEME") {
+        return theme::run(out, id);
+    }
     let rows: Rc<RefCell<Vec<Row>>> = Rc::default();
     let full: Rc<RefCell<Vec<f64>>> = Rc::default();
     let (rows1, rows2, rows3, rows4, rows5, rows6, rows7, rows8) =
