@@ -26,6 +26,14 @@ fn all_dense_controls_follow_the_shared_layout_contract() {
 fn defective_layouts_fail_even_if_documented_in_comments() {
     for (source, fault) in [
         (
+            r#"ListSwitch { accessible-id: "list-rooms"; label: @tr("Agent conversations"); }"#,
+            "compact rooms",
+        ),
+        (
+            "HorizontalLayout { if root.unread > 0: Text { text: root.unread; } Text { text: root.count; } }",
+            "duplicate counts",
+        ),
+        (
             "background: root.multi-pane ? Palette.window : transparent;",
             "split backdrop",
         ),

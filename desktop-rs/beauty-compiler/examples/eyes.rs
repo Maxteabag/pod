@@ -113,6 +113,9 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
         if let Some(b) = f.item("sidebar-new-chat") {
             crop("header", Box2(b.0 - 12., 0., b.2 + 74., f.header + 62.));
         }
+        if let Some(b) = f.item("list-rooms") {
+            crop("rooms", b.pad(4.));
+        }
         if let Some(b) = f.item("row-Rachel") {
             crop("sidebar", b.pad(6.));
         }
