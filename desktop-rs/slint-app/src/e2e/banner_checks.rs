@@ -24,13 +24,27 @@ pub fn banner_check(out: String) {
     let (out2, out3) = (out.clone(), out.clone());
     let initial_requests = Rc::new(Cell::new(0));
     let start = initial_requests.clone();
+    let mut observed = None;
     let stages: Vec<Stage> = vec![
-        ("ready", Box::new(move |app, _window, _| {
-            let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty());
-            if !open {
+        ("ready", Box::new(move |app, window, _| {
+            // Do not spend the injected failure on the initial delta or
+            // send F5 before there is a focused chat to handle the key.
+            let engine = app.engine.borrow();
+            let ready = window.get_surface() == "chats" && engine.connection_state() == "live"
+                && engine.selected_session() == "rachel" && app.active_report().composer_focused
+                && engine.conversation("rachel").is_some_and(|c| !c.loading() && !c.rows().is_empty());
+            drop(engine);
+            if !ready {
+                observed = None;
                 return false;
             }
-            start.set(super::requests("GET", "/log").len());
+            let calls = super::requests("GET", "/log").len();
+            let frame = headless::frames_drawn();
+            if observed.replace((calls, frame)).is_none_or(|(n, last)| n != calls || last == frame) {
+                headless::full_frame();
+                return false;
+            }
+            start.set(calls);
             check(fail_next_log(504), "the Host's next transcript fetch times out at the gateway");
             headless::press(Key::F5);
             true
