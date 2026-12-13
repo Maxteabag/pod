@@ -13,6 +13,7 @@ import {
 import { QueueStrip } from "composer/queue_strip.slint";
 import { ComposerPlusMenuBody, ComposerModelMenuBody } from "composer/popovers.slint";
 import { ComposerNotices } from "composer/notices.slint";
+import { TooltipArea } from "tooltip.slint";
 
 export {
     Attachment, MentionRow, MentionBridge, WaitingTurn, ComposerKeys,
@@ -510,8 +511,6 @@ export component Composer inherits FocusScope {
                                     animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                 }
                                 stop-touch := TooltipArea {
-                                    anchor-top: frame.absolute-position.y;
-                                    end: true;
                                     // i18n: Message composer, tooltip for interrupting the current turn, the optional value is a keyboard shortcut
                                     tip: ComposerKeys.stop == "" ? @tr("Stop") : @tr("Stop · {}", ComposerKeys.stop);
                                     mouse-cursor: pointer;
@@ -537,15 +536,11 @@ export component Composer inherits FocusScope {
                                     colorize: Palette.accent-text;
                                 }
                                 send-touch := TooltipArea {
-                                    anchor-top: frame.absolute-position.y;
-                                    end: true;
                                     // i18n: composer, hover tooltip on the Standard-mode Send button
                                     tip: root.busy ? @tr("Send · right-click to steer or queue") : @tr("Send");
                                     mouse-cursor: pointer;
                                     clicked => { root.submit(false); }
-                                    pointer-event(event) => {
-                                        if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { root.open-send-choices(); }
-                                    }
+                                    context => { root.open-send-choices(); }
                                 }
                             }
                         }
