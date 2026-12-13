@@ -375,7 +375,6 @@ fn unavailable(bridge: &ArtifactPanelBridge<'_>, kind: Kind) {
     match kind {
         Kind::Pdf => {
             bridge.set_pdf_status(SharedString::new());
-            // i18n: PDF viewer, error when the selected Host cannot supply the document
             bridge
                 // i18n: PDF preview error when the connected Host cannot provide the file.
                 .set_pdf_error(clarp_core::tr!("PDF file is not available from this Host.").into());
