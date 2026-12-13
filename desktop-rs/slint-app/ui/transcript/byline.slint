@@ -1,0 +1,85 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { ChatText, Palette } from "../theme.slint";
+
+// i18n-screen: chat
+
+// Only the position changes between the gutter, byline and footer. The
+// model supplies the reader's timestamp or an empty string when hidden.
+export component MessageTime inherits Text {
+    in property <string> row-id;
+    accessible-role: text;
+    accessible-id: root.row-id == "" ? "" : "status:" + root.row-id;
+    accessible-label: self.text;
+    color: Palette.faint;
+    font-family: Palette.code-family;
+    font-size: ChatText.note;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// The byline gets a bounded rectangle from TranscriptRow. Its length never
+// determines how wide the prose is or how the row wraps in a narrow pane.
+export component MessageByline inherits Rectangle {
+    in property <string> row-id;
+    in property <string> author;
+    in property <string> stamp;
+    in property <length> clock-width;
+    in property <length> action-clearance;
+    in property <bool> outgoing;
+    in property <bool> stacked;
+    property <length> line: root.stacked && root.stamp != "" ? root.height / 2 : root.height;
+    property <length> gap: Space.normal * ChatText.scale;
+    property <length> clock-room: root.stamp == "" || root.stacked ? 0px : root.clock-width + root.gap;
+    property <bool> dot: !root.outgoing && ((Design.tactile && Design.slot)
+        || (Design.editorial && (Design.borderless || !Design.ruled)));
+    property <length> dot-room: root.dot ? Grid.u7 * ChatText.scale : 0px;
+    property <length> inset: Design.tactile ? Space.small * ChatText.scale : 0px;
+    property <length> title-width: Math.min(Math.max(0px, root.width - root.clock-room - root.action-clearance),
+        author-text.preferred-width + root.dot-room + 2 * root.inset);
+    clip: true;
+    if Design.tactile: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.title-width;
+        height: root.line;
+        background: Palette.control.with-alpha(Design.surface-opacity);
+        border-radius: Design.chip;
+        border-width: Design.borderless ? 0px : Grid.pixel;
+        border-color: Palette.rule;
+    }
+    if root.dot: Rectangle {
+        x: root.inset;
+        y: (root.line - self.height) / 2;
+        width: Grid.u3 * ChatText.scale;
+        height: self.width;
+        border-radius: Design.tactile ? Design.fine : self.width / 2;
+        background: Palette.accent;
+    }
+    author-text := Text {
+        x: root.inset + root.dot-room;
+        y: parent.height - root.line;
+        width: Math.max(0px, root.title-width - self.x - root.inset);
+        height: root.line;
+        text: root.author;
+        color: Design.editorial ? Palette.muted : Palette.chrome-text;
+        font-family: Design.tactile ? Palette.code-family : Palette.chrome-family;
+        font-size: root.stacked ? ChatText.note : Design.tactile ? ChatText.detail : ChatText.label;
+        font-weight: Design.editorial ? 500 : Design.weight;
+        letter-spacing: Design.tracking * ChatText.scale;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: text;
+        accessible-id: root.row-id == "" ? "" : "author:" + root.row-id;
+        accessible-label: self.text;
+    }
+    if root.stamp != "": MessageTime {
+        x: root.stacked ? 0px : Design.tactile ? parent.width - self.width : root.title-width + root.gap;
+        y: 0px;
+        width: Math.min(parent.width, root.clock-width);
+        height: root.line;
+        text: root.stamp;
+        row-id: root.row-id;
+        horizontal-alignment: Design.tactile ? right : left;
+    }
+}
