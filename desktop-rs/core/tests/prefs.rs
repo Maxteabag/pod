@@ -662,3 +662,27 @@ fn timestamps_follow_the_stream_only_when_unset() {
     prefs::reset(&mut settings, stamps, "cyber-terminal");
     assert!(prefs::flag(&settings, "timestamps"));
 }
+
+#[test]
+fn resetting_chat_clocks_restores_stream_defaults_across_restarts() {
+    let path = scratch("clock-reset");
+    let mut settings = Settings::at(&path);
+    prefs::set_text(&mut settings, "readingtheme", "teenage-tactile").unwrap();
+    prefs::set_text(&mut settings, "timestamps", "off").unwrap();
+    prefs::set_text(&mut settings, "timeformat", "24h").unwrap();
+    let mut again = Settings::at(&path);
+    assert!(!prefs::flag(&again, "timestamps"));
+    assert_eq!(prefs::choice_of(&again, "timeformat"), "24h");
+    prefs::reset_section(&mut again, prefs::CHAT, "teenage-tactile");
+
+    let mut reset = Settings::at(&path);
+    assert!(reset.get("conversation/timestampsVisible").is_none());
+    assert!(reset.get("conversation/clock").is_none());
+    assert_eq!(prefs::choice_of(&reset, "timeformat"), "12h");
+    assert!(prefs::flag(&reset, "timestamps"));
+    for (theme, expected) in [("studio-dark", false), ("teenage-tactile", true)] {
+        prefs::set_text(&mut reset, "readingtheme", theme).unwrap();
+        assert_eq!(prefs::flag(&Settings::at(&path), "timestamps"), expected);
+    }
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
