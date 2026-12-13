@@ -25,6 +25,8 @@ impl Hub {
             explore_group: None,
             account_wait: None,
             provider_retry: None,
+            show_startup: false,
+            startup: None,
             grows: false,
             pending: None,
             last_words: None,
@@ -121,6 +123,12 @@ impl Hub {
         Some((snapshot, out))
     }
 
+    /// Whether this backend reports its startup steps before the prompt.
+    pub fn with_startup(mut self, enabled: bool) -> Self {
+        self.show_startup = enabled;
+        self
+    }
+
     // --- turns ---
 
     /// A turn begins. A turn that never settled is ended first, interrupted. The same turn
@@ -142,7 +150,7 @@ impl Hub {
             let epoch = self.epoch.clone();
             let agent_id = self.agent_id.clone();
             let grows = self.grows;
-            *self = Self::new(&epoch, &agent_id, session);
+            *self = Self::new(&epoch, &agent_id, session).with_startup(self.show_startup);
             self.grows = grows;
             self.view.apply_snapshot(&json!({
                 "epoch": self.epoch, "lseq": 0, "activity": idle(), "turn": null, "items": [],
@@ -168,6 +176,7 @@ impl Hub {
         self.explore_group = None;
         self.account_wait = None;
         self.provider_retry = None;
+        self.startup = self.show_startup.then_some("starting");
         let started = started_at_ms.filter(|at| *at != 0).unwrap_or(now);
         let turn = json!({
             "turn_id": turn_id, "status": "running", "started_at_ms": started,

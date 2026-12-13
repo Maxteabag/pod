@@ -204,7 +204,10 @@ impl Worker {
                 let (turn, attempt) = (order.turn, order.attempt);
                 let starting = self.launches.begin(turn, &order.socket);
                 // The turn's tool is started anew, with no lane: counted for the apps.
-                self.setup.cold_starts.started(&self.setup.record.backend);
+                let cold_starts = self.setup.cold_starts.clone();
+                if self.setup.record.backend != "agy-acp" {
+                    cold_starts.started(&self.setup.record.backend);
+                }
                 // A lane left from when chat turns ran on it, or from before the agent moved to
                 // another tool, holds the thread: it leaves first, once idle.
                 let lane = self.lane();
@@ -223,6 +226,16 @@ impl Worker {
                     (self.setup.record.backend == "claude").then(|| self.claude_lane());
                 let claude_run = (self.setup.record.backend == "claude")
                     .then(|| self.setup.profile.run_dir.clone());
+                let agy = (self.setup.record.backend == "agy-acp").then(|| crate::lane::agy::Start {
+                    run: self.setup.profile.run_dir.clone(),
+                    agent: self.setup.record.agent_id.clone(),
+                    epoch: self.setup.hub.epoch().to_owned(),
+                    conversation: self.setup.record.conversation_id.clone(),
+                    guidance: clarp_kernel::told::at_head(
+                        &self.setup.record.persona, &self.setup.record.session, None,
+                    ),
+                    login_lock: self.setup.pool().and_then(|pool| pool.login_lock()).map(std::path::Path::to_owned),
+                });
                 let claude_agent_id = self.setup.record.agent_id.clone();
                 let binding = self.setup.record.binding();
                 std::thread::Builder::new()
@@ -293,6 +306,16 @@ impl Worker {
                                 let fit = crate::lane::claude::fits(&order, &mcp)?;
                                 Some((start, order.clone(), fit, mcp))
                             });
+                        if let Some(agy) = agy {
+                            match agy.prepare(&launcher, &mut order) {
+                                Ok(true) => {}
+                                Ok(false) => cold_starts.started("agy-acp"),
+                                Err(error) => {
+                                    tell(&tx, turn, attempt, Told::Failed(error.to_string()));
+                                    return;
+                                }
+                            }
+                        }
                         if let Some(pool) = pool {
                             pool.guard_turn(&mut order);
                         }

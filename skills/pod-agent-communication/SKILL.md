@@ -121,7 +121,9 @@ compaction.
 
 Otherwise, a message from the user, or a front desk's relay of the user's words, that
 reaches an agent while its turn runs is read into that turn where the agent's
-tool can take it: Claude Code on the Rust Host, and Codex on a Rust Host whose
+tool can take it. Claude Code and Antigravity over ACP can take a message
+during a turn. ACP steering works whether or not a process is kept between
+turns (`agy_acp_chat_lane`, Host contract 249). Codex can take one on a Rust Host whose
 owner turned the `codex_chat_lane` setting on (off by default; see
 `pod-server-admin`). Elsewhere, and for every other message between agents,
 it waits and runs as the agent's next turn. The user's messages always reach

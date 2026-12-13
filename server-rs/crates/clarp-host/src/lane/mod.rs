@@ -21,6 +21,7 @@
 //! The lane process's side of the same lifecycle is the shim's `lane_*` modules. What holds
 //! with a lane and without one is `server-rs/docs/lanes.md`.
 
+pub(crate) mod agy;
 pub(crate) mod claude;
 pub(crate) mod codex;
 pub(crate) mod gateway;
@@ -53,12 +54,13 @@ pub(crate) enum Tool {
     Codex,
     Claude,
     Muse,
+    Agy,
     /// OpenCode's `serve`, for agents of `opencode` and of `deepseek` (issue 763).
     OpenCode,
 }
 
 impl Tool {
-    pub(crate) const ALL: [Self; 4] = [Self::Codex, Self::Claude, Self::Muse, Self::OpenCode];
+    pub(crate) const ALL: [Self; 5] = [Self::Codex, Self::Claude, Self::Muse, Self::OpenCode, Self::Agy];
 
     /// The tool of an agent's backend, where that tool has a lane.
     pub(crate) fn of(backend: &str) -> Option<Self> {
@@ -66,6 +68,7 @@ impl Tool {
             "codex" => Some(Self::Codex),
             "claude" => Some(Self::Claude),
             "muse" => Some(Self::Muse),
+            "agy-acp" => Some(Self::Agy),
             "opencode" | "deepseek" => Some(Self::OpenCode),
             _ => None,
         }
@@ -77,6 +80,7 @@ impl Tool {
             Self::Codex => "codex_chat_lane",
             Self::Claude => "claude_chat_lane",
             Self::Muse => "muse_chat_lane",
+            Self::Agy => "agy_acp_chat_lane",
             Self::OpenCode => "opencode_chat_lane",
         }
     }
@@ -87,6 +91,7 @@ impl Tool {
             Self::Codex => "-cxg.sock",
             Self::Claude => "-cll.sock",
             Self::Muse => "-mus.sock",
+            Self::Agy => "-agy.sock",
             Self::OpenCode => clarp_shim::opencode_lane::SOCKET_SUFFIX,
         }
     }
@@ -97,6 +102,7 @@ impl Tool {
             Self::Codex => "codex",
             Self::Claude => "claude",
             Self::Muse => "muse",
+            Self::Agy => "agy-acp",
             Self::OpenCode => "opencode",
         }
     }
@@ -107,6 +113,7 @@ impl Tool {
             Self::Codex => "Codex",
             Self::Claude => "Claude",
             Self::Muse => "Muse",
+            Self::Agy => "Antigravity ACP",
             Self::OpenCode => "OpenCode",
         }
     }
@@ -125,6 +132,7 @@ impl Tool {
             Self::Muse => 300 * MIB,
             // An `opencode serve` after a turn or two: 571-590 MiB of PSS (issue 763).
             Self::OpenCode => 590 * MIB,
+            Self::Agy => 590 * MIB,
         }
     }
 }
@@ -278,6 +286,7 @@ impl Room {
 /// codex_chat_lane = true        # Codex chat turns run on the agent's lane (default false)
 /// claude_chat_lane = true       # Claude chat turns run on a kept Claude Code (default false)
 /// muse_chat_lane = true         # Muse chat turns run on the agent's lane (default false)
+/// agy_acp_chat_lane = true      # keep the agent's ACP transport between turns (default false)
 /// opencode_chat_lane = true     # OpenCode and DeepSeek chat turns run on the agent's kept
 ///                               # `opencode serve` (default false)
 /// codex_lane_idle_minutes = 15  # a lane with no turn and no goal leaves after this long
@@ -363,10 +372,12 @@ impl Settings {
     }
 
     /// Idle eviction timeout for `tool`: uses the explicitly configured `codex_lane_idle_minutes`
-    /// when present, otherwise 3 minutes for Codex (heavy app-server) and 15 minutes for others.
+    /// when present, otherwise 2 minutes for ACP, 3 for Codex and 15 for others.
     pub(crate) fn idle_ms_for(&self, tool: Tool) -> u64 {
         if self.idle_configured {
             self.idle_ms
+        } else if tool == Tool::Agy {
+            120_000
         } else if tool == Tool::Codex {
             CODEX_IDLE_DEFAULT_MINUTES.saturating_mul(60_000)
         } else {

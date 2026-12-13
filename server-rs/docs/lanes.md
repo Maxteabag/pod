@@ -48,6 +48,7 @@ unless switched on:
 ```toml
 codex_chat_lane = true        # Codex chat turns run on lanes (default false)
 claude_chat_lane = true       # Claude chat turns after the first run on a kept Claude Code (default false)
+agy_acp_chat_lane = true      # ACP can keep the agent's initialized transport (default false)
 muse_chat_lane = true         # Muse chat turns run on lanes (default false)
 opencode_chat_lane = true     # OpenCode and DeepSeek chat turns run on lanes (default false)
 codex_lane_idle_minutes = 15  # a lane with no turn and no work that may continue leaves after this
@@ -476,6 +477,31 @@ two drivers then share. Named here so that nothing is forgotten:
 
 Every driver runs its claims in the lane process, as Codex does. No kept process is lent to a
 separate per-turn driver.
+
+## Antigravity over ACP
+
+With `agy_acp_chat_lane` enabled, the per-attempt driver can use a private
+`<agent>-agy.sock` under the Host run directory. The lane owns one ACP
+process. The driver still owns prompts, permission decisions, steering, Stop,
+and all output to that attempt's spool. Only a completed prompt with no open
+tools or requests can release a reusable connection. The next matching claim
+can skip initialize, session open and configuration. The lane gives each
+request a unique id and routes the matching reply back to the claiming driver.
+The turn identity exists only during the claim and changes for every attempt.
+
+The lane compares Host generation, agent, native conversation, program, cwd,
+launch environment, profile and settings, model, effort, instructions and
+idle configuration. A change retires the old connection. Bound profiles,
+forks, retries, slash commands including compaction and gated opening turns
+use their normal launch. If there is no room, the driver starts cold. A
+driver never replays a prompt after writing it to a connection.
+
+Stop or cancellation, a lost driver or provider, and protocol errors close the
+transport. Idle expiry defaults to two minutes. An explicit
+`codex_lane_idle_minutes` overrides it. The shared memory budget uses 590 MiB
+as a provisional estimate until the first process measurement. The owner can
+turn the switch off without restarting the Host. The next cold launch waits
+for the previous owner to release the conversation.
 
 ## OpenCode's lane
 

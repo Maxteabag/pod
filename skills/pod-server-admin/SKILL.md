@@ -338,6 +338,21 @@ identity from `CLARP_PROVIDER_TURN_FILE` (`<run>/<agent>-turn.token`), which the
 lane rewrites at each turn. The apps do not yet advertise Codex steering
 (`supports_steer`).
 
+## Antigravity over ACP on a lane (Rust Host)
+
+From Host contract 249 (`agy_acp_startup`), the owner can opt in with
+`agy_acp_chat_lane = true` in the Host configuration or the matching boolean
+on `POST /lane-settings`. It is off by default. Read the switch and
+`live.tools["agy-acp"]` with `GET /lane-settings`. The owner's switch is
+independent of the app's ability to show startup progress. Desktop and iOS
+use the live activity headline or its optional `startup_phase`.
+
+An eligible follow-up from the same agent can reuse the running ACP process.
+Stop, cancellation, errors, a changed binding or launch configuration and
+idle expiry retire it. It leaves after two idle minutes unless the owner sets
+`codex_lane_idle_minutes`. Managed profile turns and compaction still start
+cold. Setting the switch to false returns the next turn to cold launch.
+
 ## Claude chat turns on a kept process (Rust Host)
 
 The owner switched the Claude lane on for both of his Rust Hosts on 25 Nov 2026. On a Rust Host
@@ -402,7 +417,7 @@ curl -s -H "Authorization: Bearer $CLARP_AUTH_TOKEN" "$CLARP_SERVER_URL/lane-set
 ```
 
 It answers each tool's switch (`codex_chat_lane`, `claude_chat_lane`, `muse_chat_lane`,
-`opencode_chat_lane`), `most`, `memory_mb`,
+`opencode_chat_lane`, `agy_acp_chat_lane`), `most`, `memory_mb`,
 `idle_minutes`, their `ranges`, and `held`: the lanes that run now, in total and per tool
 (`lanes`, `busy`, `memory_mb`), from each lane's own memory reading, with `unanswered` for lanes
 that did not answer within about two seconds. Reading it starts no lane.

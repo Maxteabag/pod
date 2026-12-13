@@ -199,7 +199,19 @@ impl Hub {
             return activity;
         }
         activity["state"] = json!("thinking");
-        activity["headline"] = json!("Thinking");
+        if let Some(stage) = self.startup {
+            activity["startup_phase"] = json!(stage);
+            activity["headline"] = json!(match stage {
+                "resuming" => "Resuming",
+                "opening" => "Opening session",
+                "initializing" => "Initializing",
+                "prompt" => "Waiting for response",
+                "reusing" => "Continuing session",
+                _ => "Starting",
+            });
+        } else {
+            activity["headline"] = json!("Thinking");
+        }
         activity["since_ms"] = json!(previous_since(prev_activity, "thinking", now));
         activity
 }
