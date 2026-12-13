@@ -30,7 +30,7 @@ component FooterIconButton inherits Rectangle {
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.tip;
-    accessible-action-default => { root.clicked(); }
+    accessible-action-default => { touch.dismiss(); root.clicked(); }
 
     if root.icon-key != "more": RailIcon {
         icon-key: root.icon-key;

@@ -56,10 +56,14 @@ export component TooltipArea inherits TouchArea {
         }
     }
 
+    // Accessible activation can run without a pointer-down event.
+    public function dismiss() {
+        root.blocked = root.has-hover;
+        TooltipState.dismiss();
+    }
     pointer-event(event) => {
         if (event.kind == PointerEventKind.down) {
-            root.blocked = true;
-            TooltipState.dismiss();
+            root.dismiss();
             if (event.button == PointerEventButton.right) { root.context(); }
         }
     }
@@ -78,8 +82,8 @@ export component TooltipArea inherits TouchArea {
         || self.width != TooltipState.anchor.width || self.height != TooltipState.anchor.height);
     changed displaced => { if (self.displaced) { TooltipState.dismiss(); } }
 
-    property <int> probe: self.owns ? TooltipState.probe : -1;
-    changed probe => { if (self.owns) { TooltipState.confirmed = self.probe; } }
+    property <int> probe: self.owns && self.has-hover && self.enabled ? TooltipState.probe : -1;
+    changed probe => { if (self.probe >= 0) { TooltipState.confirmed = self.probe; } }
 }
 
 // The accessible bounds match the painted card.
@@ -94,7 +98,6 @@ export component TooltipOverlay inherits Rectangle {
     property <length> pad-y: Math.min(Space.tight + Design.stroke, self.viewport-height / 8);
 
     width: Math.min(caption.preferred-width + 2 * self.pad-x, Grid.u180, self.viewport-width - 2 * self.edge);
-    height: Math.min(Math.max(Grid.u12, caption.preferred-height + 2 * self.pad-y), self.viewport-height - 2 * self.edge);
 
     // Rail hints prefer the right, then the left. With no room on either
     // side, use the same above/below placement as other controls.
@@ -109,6 +112,12 @@ export component TooltipOverlay inherits Rectangle {
 
     property <length> above: self.anchor.y - self.gap - self.edge;
     property <length> below: self.viewport-height - self.edge - self.anchor.y - self.anchor.height - self.gap;
+    // A long translation can be taller than either side. Keep the control
+    // exposed wherever a line fits. The accessible label stays complete.
+    property <length> room: self.right-fits || self.left-fits
+        ? self.viewport-height : Math.max(Grid.u12, self.above, self.below);
+    height: Math.min(Math.max(Grid.u12, caption.preferred-height + 2 * self.pad-y),
+        self.room, self.viewport-height - 2 * self.edge);
     property <bool> use-below: self.anchor.below
         ? self.below >= self.height || self.below >= self.above
         : self.above < self.height && self.below > self.above;
@@ -120,7 +129,7 @@ export component TooltipOverlay inherits Rectangle {
     accessible-role: text;
     accessible-id: "tooltip-overlay";
     accessible-label: TooltipState.text;
-    background: Palette.raised;
+    background: Palette.raised.with-alpha(1);
     border-color: Palette.border;
     border-width: Design.stroke;
     border-radius: Design.chip;

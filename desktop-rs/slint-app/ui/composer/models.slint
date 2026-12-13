@@ -130,7 +130,7 @@ export component TipButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.label;
     accessible-description: root.tip == root.label ? "" : root.tip;
-    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    accessible-action-default => { if (root.enabled) { touch.dismiss(); root.clicked(); } }
     Image {
         source: root.icon;
         x: root.caption == "" ? (root.width - self.width) / 2 : Grid.u3;

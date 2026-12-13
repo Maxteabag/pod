@@ -62,8 +62,7 @@ component RailButton inherits Rectangle {
     }
     accessible-role: button;
     accessible-label: root.tip;
-    accessible-value: root.badge > 0 ? "" + root.badge : "";
-    accessible-action-default => { root.clicked(); }
+    accessible-action-default => { touch.dismiss(); root.clicked(); }
     touch := TooltipArea {
         tip: root.tip;
         tip-beside: true;
@@ -161,7 +160,7 @@ export component NavRail inherits Rectangle {
             accessible-id: "rail-new-chat";
             // i18n: navigation rail on the left, tooltip of the prominent + button that starts a new chat/agent
             accessible-label: @tr("New chat (Ctrl+N)");
-            accessible-action-default => { root.new-agent(); }
+            accessible-action-default => { rail-new-touch.dismiss(); root.new-agent(); }
             Image {
                 source: @image-url("icons/plus.svg");
                 width: Grid.u8;
