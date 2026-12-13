@@ -1,5 +1,5 @@
-//! HTML forms in the browser. The desktop has no web view, so an agent's
-//! form is served from a loopback page with the iOS answer bridge
+//! HTML forms in the browser or an embedded web view. A form is served
+//! from a loopback page with the same answer bridge
 //! (`window.clarpForm`), its drafts and answers posted back to this page
 //! instead of a WebKit message handler. Answers go to the Host from the
 //! app, with its token; the page never sees the token or the Host.
@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -24,46 +24,31 @@ use clarp_core::tr;
 
 /// The largest request body a page may post.
 const MAX_BODY: usize = 1 << 20;
-/// Maximum HTML form pages kept in loopback memory (LRU-evicted).
-const MAX_SERVED_FORMS: usize = 32;
 
-fn next_form_tick() -> u64 {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static CLOCK: AtomicU64 = AtomicU64::new(1);
-    CLOCK.fetch_add(1, Ordering::Relaxed)
-}
-
-struct Form {
-    artifact_id: String,
-    version: Value,
-    html: String,
-    connect_origins: Vec<String>,
-    interactive: bool,
-    owner_origin: String,
-    /// The latest draft the page saved, restored when it opens again.
-    draft: Value,
-    /// Where its events are queued; None on a Host without them.
-    events: Option<Events>,
-    last_used: u64,
-}
+mod registry;
+pub(crate) use registry::{FormContext, cached_url, reconcile, serve};
 
 /// A form's event journal, and the Host its events belong to.
-#[derive(Clone)]
 pub struct Events {
     pub store: clarp_engine::FormEventStore,
     pub key: String,
     pub origin: String,
 }
 
-fn lock_events(store: &clarp_engine::FormEventStore) -> std::sync::MutexGuard<'_, clarp_engine::FormEvents> {
-    store.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+// One per successful open. Requests share the enclosing Arc<Form>, so
+// eviction releases the page only after its last loopback request ends.
+impl Drop for Events {
+    fn drop(&mut self) {
+        clarp_engine::FormEvents::release_page(&self.store, &self.key);
+    }
 }
 
 /// The engine sends what the page queued (it is on disk either way).
-fn events_changed(key: String) {
+fn events_changed(events: &Events) {
+    let (store, origin, key) = (events.store.clone(), events.origin.clone(), events.key.clone());
     let handed = slint::invoke_from_event_loop(move || {
         if let Some(app) = crate::app() {
-            app.engine.borrow_mut().form_events_changed(&key);
+            app.engine.borrow_mut().scoped_form_events_changed(&store, &origin, &key);
             crate::pump_now(&app);
         }
     });
@@ -72,10 +57,11 @@ fn events_changed(key: String) {
     }
 }
 
-fn show_status(artifact: String, status: String) {
+fn show_status(form: Arc<registry::Form>, status: String) {
     let handed = slint::invoke_from_event_loop(move || {
         if let Some(app) = crate::app() {
-            app.engine.borrow_mut().set_artifact_status(&artifact, &status);
+            if !form.current(&app.engine.borrow()) { return; }
+            app.engine.borrow_mut().set_artifact_status(&form.artifact_id, &status);
             crate::pump_now(&app);
         }
     });
@@ -84,12 +70,6 @@ fn show_status(artifact: String, status: String) {
     }
 }
 
-fn forms() -> &'static Mutex<HashMap<String, Form>> {
-    static FORMS: OnceLock<Mutex<HashMap<String, Form>>> = OnceLock::new();
-    FORMS.get_or_init(Mutex::default)
-}
-
-/// The loopback port, once the listener runs.
 fn port() -> Result<u16, String> {
     static PORT: OnceLock<Result<u16, String>> = OnceLock::new();
     PORT.get_or_init(|| {
@@ -114,35 +94,6 @@ fn port() -> Result<u16, String> {
         Ok(port)
     })
     .clone()
-}
-
-/// The page for `artifact_id`'s form, kept for the window's life: opening
-/// it again returns the same page with its draft.
-pub fn serve(artifact_id: &str, version: Value, html: &str, events: Option<Events>, network: &Value, interactive: bool, owner_origin: &str) -> Result<String, String> {
-    let port = port()?;
-    let connect_origins = validated_origins(network);
-    let mut forms = forms().lock().map_err(|_| "the form list is poisoned".to_owned())?;
-    let token = match forms.iter().find(|(_, f)| f.artifact_id == artifact_id && f.version == version && f.connect_origins == connect_origins && f.interactive == interactive && f.owner_origin == owner_origin).map(|(t, _)| t.clone()) {
-        Some(token) => {
-            let form = forms.get_mut(&token).expect("found above");
-            form.version = version;
-            form.html = html.to_owned();
-            form.events = events;
-            form.last_used = next_form_tick();
-            token
-        }
-        None => {
-            if forms.len() >= MAX_SERVED_FORMS
-                && let Some(victim) = forms.iter().min_by_key(|(_, f)| f.last_used).map(|(k, _)| k.clone())
-            {
-                forms.remove(&victim);
-            }
-            let token = uuid::Uuid::new_v4().simple().to_string();
-            forms.insert(token.clone(), Form { artifact_id: artifact_id.to_owned(), version, html: html.to_owned(), draft: json!({}), events, connect_origins, interactive, owner_origin: owner_origin.to_owned(), last_used: next_form_tick() });
-            token
-        }
-    };
-    Ok(format!("http://127.0.0.1:{port}/form/{token}"))
 }
 
 struct Request {
@@ -178,26 +129,44 @@ fn read_request(stream: &TcpStream) -> Result<Request, String> {
 }
 
 fn respond(stream: &TcpStream, status: u16, content_type: &str, body: &str) {
-    respond_with(stream, status, content_type, "", body);
+    respond_with(stream, status, content_type, "", ["", body, ""]);
 }
 
 /// `extra`: more header lines, each ending in CRLF.
-fn respond_with(mut stream: &TcpStream, status: u16, content_type: &str, extra: &str, body: &str) {
+fn respond_with(mut stream: &TcpStream, status: u16, content_type: &str, extra: &str, body: [&str; 3]) {
     let reason = match status {
         200 => "OK",
         202 => "Accepted",
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
+        409 => "Conflict",
         _ => "Error",
     };
     let head = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n{extra}Connection: close\r\n\r\n",
-        body.len()
+        body.iter().map(|s| s.len()).sum::<usize>()
     );
-    if let Err(error) = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(body.as_bytes())) {
+    if let Err(error) = write_page(&mut stream, &head, body.map(str::as_bytes)) {
         eprintln!("clarp-slint: a form page went away: {error}");
     }
+}
+
+/// Send the original UTF-8 page between its policy and controls. Partial writes
+/// can split any segment, including the HTTP headers.
+pub(crate) fn write_page(mut out: impl Write, head: &str, body: [&[u8]; 3]) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind, IoSlice};
+    let mut parts = [head.as_bytes(), body[0], body[1], body[2]].map(IoSlice::new);
+    let mut remaining = parts.as_mut_slice();
+    while remaining.iter().any(|s| !s.is_empty()) {
+        match out.write_vectored(remaining) {
+            Ok(0) => return Err(Error::from(ErrorKind::WriteZero)),
+            Ok(n) => IoSlice::advance_slices(&mut remaining, n),
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
 }
 
 fn handle(stream: TcpStream, port: u16) {
@@ -220,34 +189,37 @@ fn handle(stream: TcpStream, port: u16) {
     let path = request.path.split('?').next().unwrap_or_default();
     let Some(rest) = path.strip_prefix("/form/") else { return respond(&stream, 404, "text/plain", "not found") };
     let (token, action) = rest.split_once('/').unwrap_or((rest, ""));
-    let Ok(mut forms) = forms().lock() else { return respond(&stream, 500, "text/plain", "form list unavailable") };
-    let Some(form) = forms.get_mut(token) else { return respond(&stream, 404, "text/plain", "not found") };
-    if request.method == "POST" && !form.interactive {
+    let Some(form) = registry::lookup(token) else { return respond(&stream, 404, "text/plain", "not found") };
+    if request.method == "POST" && !form.context.interactive {
         return respond(&stream, 403, "text/plain", "read-only report");
     }
+    if !form.active() { return expired(&stream); }
     match (request.method.as_str(), action) {
         ("GET", "") => {
-            let page = page(&form.html, &form.draft, form.events.is_some(), &form.connect_origins, &format!("http://{own}"), form.interactive);
-            let interactive = form.interactive;
-            drop(forms);
-            // A report's policy also as a header, which its HTML cannot reach.
-            let extra = if interactive { String::new() } else { format!("Content-Security-Policy: {REPORT_POLICY}\r\n") };
-            respond_with(&stream, 200, "text/html; charset=utf-8", &extra, &page);
+            let mime = "text/html; charset=utf-8";
+            if form.context.interactive {
+                let draft = form.draft.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let (before, after) = form_frame(&draft, form.events.is_some(), &form.context.origins, &format!("http://{own}"));
+                if !form.active() { return expired(&stream); }
+                respond_with(&stream, 200, mime, "", [&before, &form.html, &after]);
+            } else {
+                let extra = format!("Content-Security-Policy: {REPORT_POLICY}\r\n");
+                respond_with(&stream, 200, mime, &extra, [report_prefix(), &form.html, ""]);
+            }
         }
         ("POST", "log") => {
-            let Some(events) = form.events.clone() else {
-                drop(forms);
+            let Some(events) = &form.events else {
                 return respond(&stream, 400, "application/json", &json!({"error": "This Host does not keep form events."}).to_string());
             };
-            drop(forms);
             let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
             let (Some(event_id), Some(event)) = (body["request_id"].as_str(), body.get("event")) else {
                 return respond(&stream, 400, "application/json", r#"{"error":"a log needs a request_id and an event"}"#);
             };
-            let logged = lock_events(&events.store).log(&events.key, event, event_id, &events.origin);
+            if !form.active() { return expired(&stream); }
+            let logged = clarp_engine::FormEvents::log_to(&events.store, &events.key, event, event_id, &events.origin);
             match logged {
                 Ok(()) => {
-                    events_changed(events.key);
+                    events_changed(events);
                     respond(&stream, 200, "application/json", &json!({"event_id": event_id, "queued": true, "synced": false}).to_string());
                 }
                 Err(error) => {
@@ -261,42 +233,59 @@ fn handle(stream: TcpStream, port: u16) {
                 Ok(value @ Value::Object(_)) => value,
                 _ => return respond(&stream, 400, "application/json", r#"{"error":"answers must be a JSON object"}"#),
             };
-            form.draft = answers.clone();
-            if let Some(events) = form.events.clone() {
-                // A draft array the Host follows is imported as events.
-                match lock_events(&events.store).draft(&events.key, &answers, &events.origin) {
-                    Ok(0) => {}
-                    Ok(_) => events_changed(events.key),
-                    Err(error) => {
-                        eprintln!("clarp-slint: a form's draft events were not queued: {error}");
-                        // i18n: form card status: the form's event recording failed; {} is the error
-                        show_status(form.artifact_id.clone(), tr!("Event log: {}", error));
+            {
+                // Serialize this form's saves only. A slow journal must not
+                // hold the registry used to open unrelated pages.
+                let mut draft = form.draft.lock().unwrap_or_else(|e| e.into_inner());
+                if !form.active() { drop(draft); return expired(&stream); }
+                *draft = Arc::new(answers.clone());
+                if let Some(events) = &form.events {
+                    let imported = clarp_engine::FormEvents::draft_to(&events.store, &events.key, &answers, &events.origin);
+                    match imported {
+                        Ok(0) => {}
+                        Ok(_) => events_changed(events),
+                        Err(error) => {
+                            eprintln!("clarp-slint: a form's draft events were not queued: {error}");
+                            // i18n: form card status: the form's event recording failed; {} is the error
+                            show_status(form.clone(), tr!("Event log: {}", error));
+                        }
                     }
                 }
             }
             if action == "submit" {
-                let (artifact, version) = (form.artifact_id.clone(), form.version.clone());
-                drop(forms);
-                let handed = slint::invoke_from_event_loop(move || {
-                    if let Some(app) = crate::app() {
-                        app.engine.borrow_mut().submit_html_form(&artifact, version, answers);
-                        crate::pump_now(&app);
-                    }
-                });
-                if let Err(error) = handed {
-                    eprintln!("clarp-slint: dropped a form's answers: {error}");
-                    return respond(&stream, 500, "application/json", r#"{"error":"the app is closing"}"#);
-                }
-                return respond(&stream, 202, "application/json", r#"{"ok":true,"status":"sending"}"#);
+                return submit(&stream, form, answers);
             }
-            drop(forms);
             respond(&stream, 200, "application/json", r#"{"ok":true}"#);
         }
-        _ => {
-            drop(forms);
-            respond(&stream, 404, "text/plain", "not found");
-        }
+        _ => respond(&stream, 404, "text/plain", "not found"),
     }
+}
+
+fn expired(stream: &TcpStream) {
+    respond(stream, 409, "application/json", r#"{"error":"This form changed. Reopen it before sending answers."}"#);
+}
+
+fn submit(stream: &TcpStream, form: Arc<registry::Form>, answers: Value) {
+    // A queued closure alone is not acceptance. Only this request worker
+    // waits, without holding any page, event-log or registry mutex.
+    let (accepted, response) = std::sync::mpsc::channel();
+    let scheduled = slint::invoke_from_event_loop(move || {
+        let Some(app) = crate::app() else { return; };
+        if !form.current(&app.engine.borrow()) {
+            let _ = accepted.send(false);
+            return;
+        }
+        app.engine.borrow_mut().submit_html_form(&form.artifact_id, form.context.version.clone(), answers);
+        let _ = accepted.send(true);
+        crate::pump_now(&app);
+    });
+    if scheduled.is_ok() && let Ok(sent) = response.recv() {
+        if sent {
+            return respond(stream, 202, "application/json", r#"{"ok":true,"status":"sending"}"#);
+        }
+        return expired(stream);
+    }
+    respond(stream, 500, "application/json", r#"{"error":"the app is closing"}"#);
 }
 
 /// The form with iOS's policy (no network but this page, no frames, no
@@ -350,27 +339,36 @@ form-action 'none'; base-uri 'none'; object-src 'none'";
 /// A report: its HTML under REPORT_POLICY, without a bridge. A link that
 /// leaves the page opens in a new tab, so the report stays; one to a place
 /// in it (#section) moves within it.
-fn report_page(html: &str) -> String {
-    let links = "<script>document.addEventListener('click', (e) => {\
+fn report_prefix() -> &'static str {
+    static PREFIX: OnceLock<String> = OnceLock::new();
+    PREFIX.get_or_init(|| {
+        let links = "<script>document.addEventListener('click', (e) => {\
 const a = e.target.closest && e.target.closest('a[href]'); if (!a) return;\
 const u = new URL(a.href, location.href); if (u.origin === location.origin && u.pathname === location.pathname) return;\
 if (!a.target) a.target = '_blank'; a.rel = 'noopener noreferrer';}, true);</script>";
-    format!(
-        "<!doctype html><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">\
+        format!(
+            "<!doctype html><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">\
 <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-<meta http-equiv=\"Content-Security-Policy\" content=\"{REPORT_POLICY}\">{links}{html}"
-    )
+<meta http-equiv=\"Content-Security-Policy\" content=\"{REPORT_POLICY}\">{links}"
+        )
+    })
 }
 
+#[cfg(test)]
 fn page(html: &str, draft: &Value, event_log: bool, origins: &[String], internal_origin: &str, interactive: bool) -> String {
     if !interactive {
-        return report_page(html);
+        return format!("{}{html}", report_prefix());
     }
+    let (start, end) = form_frame(draft, event_log, origins, internal_origin);
+    format!("{start}{html}{end}")
+}
+
+fn form_frame(draft: &Value, event_log: bool, origins: &[String], internal_origin: &str) -> (String, String) {
     // Inside a script, "</" could close it early.
     let saved = draft.to_string().replace("</", "<\\/");
     let network = json!(origins).to_string();
     let mut sources = origins.to_vec();
-    if interactive { sources.insert(0, internal_origin.to_owned()); }
+    sources.insert(0, internal_origin.to_owned());
     let connect = if sources.is_empty() { "'none'".to_owned() } else { sources.join(" ") };
     let policy = format!("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src {connect}; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'");
     // i18n: an opened form or report page, small box in its corner: title of the list of web addresses it may reach (noun)
@@ -393,7 +391,10 @@ fn page(html: &str, draft: &Value, event_log: bool, origins: &[String], internal
   }}
   const say = (text) => {{ const s = document.getElementById('clarp-status'); if (s) s.textContent = text; }};
   const post = (type, answers) => fetch(location.pathname + '/' + type, {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify(answers)}})
-    .then((r) => {{ if (type === 'submit') say(r.ok ? 'Sent to Pod. The chat shows whether the agent got them.' : 'Pod did not take the answers.'); }})
+    .then((r) => {{
+      if (!r.ok) say(type === 'submit' ? 'Pod did not take the answers. Reopen this form.' : 'Draft not saved. Reopen this form before leaving.');
+      else if (type === 'submit') say('Sent to Pod. The chat shows whether the agent got them.');
+    }})
     .catch(() => say('Pod is not running.'));
   function uuid() {{
     const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -422,7 +423,7 @@ fn page(html: &str, draft: &Value, event_log: bool, origins: &[String], internal
   }}
   window.clarpForm = {{capabilities: {{eventLog: {event_log}, network: {network}}}, collect, getDraft: () => saved, log,
     setAnswers: (answers) => {{ custom = answers; saved = answers; post('draft', answers); }},
-    submit: (answers) => {{ if (answers !== undefined) custom = answers; post('draft', collect()); post('submit', collect()); }}}};
+    submit: (answers) => {{ if (answers !== undefined) custom = answers; post('submit', collect()); }}}};
   document.addEventListener('DOMContentLoaded', () => {{
     for (const e of document.querySelectorAll('[name]')) if (Object.hasOwn(saved, e.name)) {{
       if (e.type === 'checkbox') e.checked = !!saved[e.name]; else if (e.type === 'radio') e.checked = e.value === saved[e.name]; else e.value = saved[e.name];
@@ -439,15 +440,51 @@ fn page(html: &str, draft: &Value, event_log: bool, origins: &[String], internal
 <button type=\"button\" onclick=\"window.clarpForm.submit()\" style=\"font:inherit;padding:6px 14px\">Send answers</button>\
 <span id=\"clarp-status\">Drafts are kept by Pod until you send.</span>{network_info}</div><div style=\"height:56px\"></div>"
     );
-    format!(
+    let start = format!(
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-<meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\"><script>{bridge}</script>{html}{bar}"
-    )
+<meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\"><script>{bridge}</script>"
+    );
+    (start, bar)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_socket_writes_keep_the_entire_page_and_policy() {
+        struct Short { bytes: Vec<u8>, interrupted: bool }
+        impl Write for Short {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                if !self.interrupted {
+                    self.interrupted = true;
+                    return Err(std::io::ErrorKind::Interrupted.into());
+                }
+                let accepted = bytes.len().min(7);
+                self.bytes.extend_from_slice(&bytes[..accepted]);
+                Ok(accepted)
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let mut output = Short { bytes: Vec::new(), interrupted: false };
+        let html = "<main>🗂 Å</main>";
+        let draft = json!({"answer":"</script> 🍋"});
+        let origin = "http://127.0.0.1:1234";
+        for interactive in [false, true] {
+            output.bytes.clear();
+            let (start, end) = if interactive {
+                form_frame(&draft, true, &[], origin)
+            } else {
+                (report_prefix().to_owned(), String::new())
+            };
+            write_page(&mut output, "headers", [start.as_bytes(), html.as_bytes(), end.as_bytes()]).unwrap();
+            let expected = page(html, &draft, true, &[], origin, interactive);
+            assert_eq!(output.bytes, format!("headers{expected}").as_bytes());
+        }
+        output.bytes.clear();
+        write_page(&mut output, "header", [b"", b"", b""]).unwrap();
+        assert_eq!(output.bytes, b"header");
+    }
 
     #[test]
     fn a_draft_cannot_close_the_bridge_script() {

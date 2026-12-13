@@ -98,14 +98,117 @@ export component CopyIcon inherits Rectangle {
     }
 }
 
+// Instantiated only on the selected report line. A virtual list can create
+// this item during layout, before it has positioned the containing block.
+component ReaderMark inherits Rectangle {
+    in property <int> request;
+    in property <int> probe;
+    callback mounted();
+    callback placed(length, length);
+    // A table row can be mounted before its wrapped cells finish sizing.
+    // Track geometry only until the current jump has reached the viewport.
+    property <bool> seeking: root.request != 0 && root.request == root.probe;
+    // A relative scroll is consumed once per measured placement. Separate
+    // probe, position and size callbacks can each see the same old geometry
+    // before ListView lays out the first scroll, overshooting by a full jump.
+    property <{jump: int, top: length, size: length}> placement: {
+        jump: root.seeking ? root.request : 0,
+        top: root.seeking ? root.absolute-position.y : 0px,
+        size: root.seeking ? root.height : 0px,
+    };
+    init => { root.mounted(); }
+    changed request => { if (root.request != 0) { root.mounted(); } }
+    changed placement => {
+        if (root.placement.jump != 0 && root.placement.size > 0px) {
+            root.placed(root.placement.top, root.placement.size);
+        }
+    }
+    x: Grid.u1;
+    width: Grid.optical3;
+    background: Palette.accent;
+    accessible-role: text;
+}
+
+// A report with a single fitted table can recycle rows directly in its
+// ListView. Chat, wide tables and mixed reports use the same cells intact.
+export component FittedTableRow inherits HorizontalLayout {
+    in property <TableRow> data-row;
+    in property <int> row-index;
+    in property <[float]> sizes;
+    in property <bool> wide;
+    in property <bool> measuring;
+    in property <length> body-size;
+    in property <brush> body-color;
+    in property <int> reader-line: -1;
+    in property <int> reader-request;
+    in property <int> reader-probe;
+    callback reader-mounted(int);
+    callback reader-placed(int, length, length);
+    callback link-clicked(string);
+
+    spacing: 0px;
+    alignment: start;
+    for cell[column] in root.data-row.cells: cell-box := Rectangle {
+        // Its width from table_fit.rs: 0 out of view.
+        property <length> size: column < root.sizes.length ? root.sizes[column] * Grid.pixel : 0px;
+        horizontal-stretch: 0;
+        min-width: self.size;
+        max-width: self.size;
+        preferred-width: self.size;
+        // A conditional child contributes no intrinsic
+        // height to this rectangle. Measure the visible
+        // text at its fitted width so the row and the
+        // enclosing ListView see every wrapped line.
+        min-height: self.size > 0px
+            ? Math.max(root.body-size, cell-text.preferred-height) + Grid.u6
+            : 0px;
+        border-width: self.size > 0px ? Grid.pixel : 0px;
+        border-color: Palette.rule;
+        accessible-role: text;
+        accessible-id: !root.measuring && root.data-row.header ? "table-head:" + column : "";
+        background: root.data-row.header ? Palette.raised : column == 0 && root.wide ? Palette.window : transparent;
+        if column == 0 && root.reader-line == root.row-index: ReaderMark {
+            y: 0px;
+            height: cell-box.height;
+            accessible-id: "reader-table:" + root.row-index;
+            request: root.reader-request;
+            probe: root.reader-probe;
+            mounted => { root.reader-mounted(root.row-index); }
+            placed(top, h) => { root.reader-placed(root.row-index, top, h); }
+        }
+        cell-text := StyledText {
+            visible: cell-box.size > 0px;
+            x: Grid.u3;
+            y: Grid.u3;
+            width: Math.max(0px, cell-box.size - Grid.u6);
+            height: Math.max(0px, cell-box.height - Grid.u6);
+            text: cell;
+            default-color: root.data-row.header ? Palette.chrome-text : root.body-color;
+            default-font-size: root.body-size * 0.95;
+            default-font-family: Palette.body-family;
+            link-color: Palette.link;
+            link-clicked(url) => { root.link-clicked(url); }
+        }
+    }
+}
+
 export component Block inherits VerticalLayout {
     in property <MessageBlock> block;
+    in property <string> pane-id;
+    in property <bool> pane-active;
+    in property <int> picture-anchor;
+    in property <int> reader-line: -1;
+    in property <int> reader-lines;
+    in property <int> reader-request;
+    in property <int> reader-probe;
+    callback reader-mounted(int);
+    callback reader-placed(int, length, length);
     // The chat's visible band (an image block in the chat reports where it
     // is, like a card, so J/K reach it).
     in property <length> view-top;
     in property <length> view-bottom;
     in property <bool> measuring;
-    property <bool> selected: root.block.key != "" && ArtifactBridge.cursor == root.block.key;
+    property <bool> selected: root.pane-active && root.block.key != "" && ArtifactBridge.cursor == root.block.key;
     in property <length> body-size;
     in property <brush> body-color;
     // A click on a code block's header/Expand, or a wide table's expand icon,
@@ -349,6 +452,15 @@ export component Block inherits VerticalLayout {
             selection-foreground-color: Palette.selected-text;
             accessible-id: "code-input";
         }
+        if root.reader-line >= 0: ReaderMark {
+            height: code-text.height / Math.max(1, root.reader-lines);
+            y: code-text.y + root.reader-line * self.height;
+            accessible-id: "reader-code:" + root.reader-line;
+            request: root.reader-request;
+            probe: root.reader-probe;
+            mounted => { root.reader-mounted(root.reader-line); }
+            placed(top, h) => { root.reader-placed(root.reader-line, top, h); }
+        }
         for mark in root.block.code-marks: Rectangle {
             x: code-text.x + prefix.preferred-width - sentinel.preferred-width;
             y: code-text.y + (mark.line-index + 1) * matched.preferred-height - Grid.u1;
@@ -507,33 +619,20 @@ export component Block inherits VerticalLayout {
                         x: 0px;
                         y: 0px;
                         width: table-view.width;
-                        for table-row in root.block.rows: HorizontalLayout {
-                            spacing: 0px;
-                            alignment: start;
-                            for cell[column] in table-row.cells: cell-box := Rectangle {
-                                // Its width from table_fit.rs: 0 out of view.
-                                property <length> size: column < table-box.sizes.length ? table-box.sizes[column] * Grid.pixel : 0px;
-                                horizontal-stretch: 0;
-                                min-width: self.size;
-                                max-width: self.size;
-                                preferred-width: self.size;
-                                border-width: self.size > 0px ? Grid.pixel : 0px;
-                                border-color: Palette.rule;
-                                accessible-role: text;
-                                accessible-id: !root.measuring && table-row.header ? "table-head:" + column : "";
-                                background: table-row.header ? Palette.raised : column == 0 && table-box.wide ? Palette.window : transparent;
-                                if cell-box.size > 0px: VerticalLayout {
-                                    padding: Space.small;
-                                    StyledText {
-                                        text: cell;
-                                        default-color: table-row.header ? Palette.chrome-text : root.body-color;
-                                        default-font-size: root.body-size * 0.95;
-                                        default-font-family: Palette.body-family;
-                                        link-color: Palette.link;
-                                        link-clicked(url) => { root.link-clicked(url); }
-                                    }
-                                }
-                            }
+                        for table-row[row-index] in root.block.rows: FittedTableRow {
+                            data-row: table-row;
+                            row-index: row-index;
+                            sizes: table-box.sizes;
+                            wide: table-box.wide;
+                            measuring: root.measuring;
+                            body-size: root.body-size;
+                            body-color: root.body-color;
+                            reader-line: root.reader-line;
+                            reader-request: root.reader-request;
+                            reader-probe: root.reader-probe;
+                            reader-mounted(line) => { root.reader-mounted(line); }
+                            reader-placed(line, top, h) => { root.reader-placed(line, top, h); }
+                            link-clicked(url) => { root.link-clicked(url); }
                         }
                     }
                 }
@@ -633,9 +732,23 @@ export component Block inherits VerticalLayout {
     if root.block.kind == "images": images := HorizontalLayout {
         spacing: Space.small;
         alignment: start;
+        // Report transitions only. The list can recycle this widget for
+        // another row without moving it.
+        property <int> ticket: root.measuring ? 0 : root.block.image-ticket;
+        property <bool> in-view: self.ticket != 0 && self.absolute-position.y < root.view-bottom
+            && self.absolute-position.y + self.height > root.view-top;
+        // Dropping a virtualized row need not send a final leave event.
+        // Scope its report to the top row of this viewport.
+        property <int> visible-at: self.in-view ? root.picture-anchor : -1;
+        function report-image() {
+            if (self.ticket != 0) { ArtifactBridge.image-visible(self.ticket, self.visible-at); }
+        }
+        init => { self.report-image(); }
+        changed ticket => { self.report-image(); }
+        changed visible-at => { self.report-image(); }
         Timer {
             interval: 150ms;
-            running: root.block.key != "" && !root.measuring && ArtifactBridge.tracking-cards && ChatLook.window-shown;
+            running: root.pane-active && root.block.key != "" && !root.measuring && ArtifactBridge.tracking-cards && ChatLook.window-shown;
             triggered => { ArtifactBridge.card-shown(root.block.key, images.absolute-position.x, images.absolute-position.y, images.width, images.height, root.view-top, root.view-bottom); }
         }
         for picture[index] in root.block.images: Rectangle {
@@ -650,6 +763,7 @@ export component Block inherits VerticalLayout {
             background: Palette.sunken;
             accessible-role: image;
             accessible-label: picture.alt;
+            accessible-id: root.measuring ? "" : "photo:" + root.pane-id + ":" + root.block.key + ":" + index;
             // The keyboard's tile (a single image is its own).
             property <bool> on-tile: root.selected && (!root.block.gallery || ArtifactBridge.tile == index);
             border-width: self.on-tile ? Grid.u1 : 0px;
@@ -663,7 +777,7 @@ export component Block inherits VerticalLayout {
             // A click enlarges it, as Enter does.
             if root.block.key != "": TouchArea {
                 mouse-cursor: pointer;
-                clicked => { ArtifactBridge.image-clicked(root.block.key, index); }
+                clicked => { ArtifactBridge.image-clicked(root.pane-id, root.block.key, root.block.image-ticket, index); }
             }
             // Its keys only while they work: the chat has the keyboard.
             if self.on-tile && Focus.mode == "pane": Rectangle {
@@ -685,7 +799,7 @@ export component Block inherits VerticalLayout {
                             // i18n: chat, image in a message, keyboard hint beside the key O (verb): shows the image large; keep it short, the tile is narrow
                             : @tr("Enlarge");
                         emphasised: true;
-                        clicked => { ArtifactBridge.image-clicked(root.block.key, index); }
+                        clicked => { ArtifactBridge.image-clicked(root.pane-id, root.block.key, root.block.image-ticket, index); }
                     }
                     if root.block.gallery: KeyHint { key: "←/→"; label: ""; emphasised: true; }
                 }

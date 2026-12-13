@@ -29,6 +29,7 @@ pub trait AudioOutput: Send {
     fn resume(&mut self);
     /// Moves the clip playing to `to` (a no-op where nothing plays).
     fn seek(&mut self, _to: Duration) {}
+    fn set_rate(&mut self, _rate: f64) {}
 }
 
 fn missing_backend() -> String {
@@ -91,6 +92,7 @@ enum Command {
     Pause,
     Resume,
     Seek(Duration),
+    Speed(f64),
 }
 
 /// The default output device, on a thread of its own (the device stream is
@@ -131,6 +133,9 @@ impl AudioOutput for Speakers {
     }
     fn seek(&mut self, to: Duration) {
         self.send(Command::Seek(to));
+    }
+    fn set_rate(&mut self, rate: f64) {
+        self.send(Command::Speed(rate));
     }
 }
 
@@ -206,6 +211,11 @@ fn speaker_thread(inbox: std::sync::mpsc::Receiver<Command>, device: bool) {
             Ok(Command::Resume) => {
                 if let Some((_, player)) = &output {
                     player.play();
+                }
+            }
+            Ok(Command::Speed(rate)) => {
+                if let Some((_, player)) = &output {
+                    player.set_speed(rate as f32);
                 }
             }
             Ok(Command::Seek(to)) => {

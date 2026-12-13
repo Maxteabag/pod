@@ -8,6 +8,7 @@ description = "Qt-free protocol, sync and text logic for the Clarp Rust desktop 
 beauty-compiler = { path = "../beauty-compiler" }
 serde_json = "1"
 fancy-regex = "0.14"
+regex = "1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }

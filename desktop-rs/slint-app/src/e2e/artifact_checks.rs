@@ -182,6 +182,35 @@ fn fetch(method: &str, url: &str, body: &str, host: Option<&str>) -> Result<(u16
     Ok((status, reply.split_once("\r\n\r\n").map(|(_, b)| b.to_owned()).unwrap_or_default()))
 }
 
+// Form submission waits for the engine's actual acceptance. The network
+// client runs on its own thread so the Slint event loop stays responsive.
+thread_local! {
+    static SUBMISSION: std::cell::RefCell<Option<std::thread::JoinHandle<Result<u16, String>>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn submit_answers(url: &str, body: &'static str) {
+    let submit = format!("{url}/submit");
+    SUBMISSION.with(|slot| {
+        let old = slot.borrow_mut().replace(std::thread::spawn(move || {
+            fetch("POST", &submit, body, None).map(|(status, _)| status)
+        }));
+        assert!(old.is_none(), "the preceding submission has not finished");
+    });
+}
+
+fn submission_accepted() -> bool {
+    SUBMISSION.with(|slot| {
+        if slot.borrow().as_ref().is_some_and(|request| !request.is_finished()) { return false; }
+        if let Some(request) = slot.borrow_mut().take() {
+            let status = request.join().expect("form client");
+            check(status == Ok(202), &format!("the engine accepted the submitted answers: {status:?}"));
+        }
+        true
+    })
+}
+
+
 /// The one selected card's id ("" for none, "many" for more than one).
 fn selected(window: &crate::AppWindow) -> String {
     let chosen: Vec<String> = cards(window).into_iter().filter(|(_, a)| a.selected).map(|(_, a)| a.id.to_string()).collect();
@@ -267,12 +296,12 @@ fn html_form_stages(out: &str) -> Vec<Stage> {
             check(guessed.as_ref().is_ok_and(|(status, _)| *status == 404), &format!("a guessed page is not found: {:?}", guessed.map(|(s, _)| s)));
             let draft = fetch("POST", &format!("{url}/draft"), r#"{"destination":"Troms"}"#, None);
             check(draft.as_ref().is_ok_and(|(status, _)| *status == 200), &format!("the page saves a draft: {:?}", draft.map(|(s, _)| s)));
-            let sent = fetch("POST", &format!("{url}/submit"), r#"{"destination":"Tromsø","nights":3,"train":true}"#, None);
-            check(sent.as_ref().is_ok_and(|(status, _)| *status == 202), &format!("the page hands its answers over: {:?}", sent));
+            submit_answers(&url, r#"{"destination":"Tromsø","nights":3,"train":true}"#);
             *form_url.borrow_mut() = url;
             true
         })),
         ("answers reach the Host", Box::new(|_, window, elapsed| {
+            if !submission_accepted() { return false; }
             let submitted = posts("/artifacts/form-trip/submit");
             let accepted = card(window, "form-trip").is_some_and(|c| c.status_text == "Answers accepted");
             if (submitted.is_empty() || !accepted) && elapsed < Duration::from_secs(3) {
@@ -322,12 +351,12 @@ fn html_form_stages(out: &str) -> Vec<Stage> {
             window.global::<ArtifactBridge>().invoke_open("form-stale".into());
             check(opened().len() == before + 1 && opened().last().is_some_and(|u| u.contains("/form/") && *u != *form_url2.borrow()), "another form gets its own page");
             if let Some(url) = opened().last() {
-                let sent = fetch("POST", &format!("{url}/submit"), r#"{"dish":"soup"}"#, None);
-                check(sent.as_ref().is_ok_and(|(status, _)| *status == 202), "its answers are handed over");
+                submit_answers(&url, r#"{"dish":"soup"}"#);
             }
             true
         })),
         ("stale answers refused", Box::new(move |_, window, elapsed| {
+            if !submission_accepted() { return false; }
             let status = card(window, "form-stale").map(|c| c.status_text.to_string()).unwrap_or_default();
             if !status.starts_with("Not sent") && elapsed < Duration::from_secs(3) {
                 return false;
@@ -573,11 +602,11 @@ fn scroll_stages(out: &str) -> Vec<Stage> {
             check(control("/__control/artifact-update", &added).is_ok(), "and adds one");
             window.global::<ArtifactBridge>().invoke_open("form-trip-all".into());
             let url = opened().last().cloned().unwrap_or_default();
-            let sent = fetch("POST", &format!("{url}/submit"), r#"{"destination":"Oslo"}"#, None);
-            check(sent.is_ok_and(|(status, _)| status == 202), "a form's answers go out while the reader is up");
+            submit_answers(&url, r#"{"destination":"Oslo"}"#);
             true
         })),
         ("reader stays put", Box::new(move |app, window, elapsed| {
+            if !submission_accepted() { return false; }
             let settled = card(window, "dec-deploy-all").is_some_and(|c| c.resolved == "Approved")
                 && card(window, "plan-ship-all").is_some_and(|c| c.current == "Write the release notes")
                 && card(window, "plan-last-all").is_some_and(|c| c.progress_count == "2/2" && c.current.is_empty())

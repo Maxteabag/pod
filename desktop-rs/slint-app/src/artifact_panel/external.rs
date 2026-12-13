@@ -3,16 +3,21 @@
 //! code, JSON, CSV, text, and file artifacts materialize or locate a validated
 //! local cache file with the proper extension and open in the OS default viewer.
 
+use std::cell::RefCell;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
 
+use clarp_engine::Engine;
 use serde_json::Value;
-use slint::ComponentHandle;
+use slint::{ComponentHandle, SharedString};
 
 use crate::{App, AppWindow, ArtifactPanelBridge};
 
 use super::{
-    CURRENT_CANVAS_KEY, CURRENT_DRAFT_TEXT, CURRENT_EXTERNAL_PATH, CURRENT_ID, CURRENT_IS_HTML,
-    find_artifact, show_save_toast,
+    CURRENT_CANVAS_KEY, CURRENT_ID, CURRENT_IS_HTML, CURRENT_MESSAGE,
+    canvas::CanvasKey, show_save_toast,
+    viewer::{self, ReportOpen, host_action},
 };
 
 /// Safe, non-executable viewer extensions allowed when materializing inline
@@ -30,17 +35,11 @@ pub(crate) enum ExternalOpenAction {
     OpenHtmlInBrowser {
         artifact_id: String,
     },
-    OpenCachedFile {
-        path: PathBuf,
-    },
+    OpenPreview,
     OpenHostArtifact {
         artifact_id: String,
     },
-    MaterializeAndOpen {
-        artifact_id: String,
-        file_name: String,
-        content: String,
-    },
+    MaterializeAndOpen,
     None,
 }
 
@@ -52,15 +51,8 @@ pub(crate) struct ExternalOpenInput<'a> {
     pub artifact_type: Option<&'a str>,
     pub is_html: bool,
     pub browser: bool,
-    pub cached_path: Option<&'a Path>,
     pub mode: &'a str,
-    pub kind: &'a str,
-    pub title: &'a str,
-    pub language: &'a str,
-    pub file_name: Option<&'a str>,
-    pub mime_type: Option<&'a str>,
     pub content: &'a str,
-    pub canvas_key: &'a str,
 }
 
 /// Maps an artifact's mode, kind, language, MIME type, filename, and content
@@ -75,7 +67,7 @@ pub(crate) fn extension_for_artifact(
     content: &str,
 ) -> &'static str {
     let trimmed = content.trim_start();
-    let looks_svg = trimmed.len() >= 4 && trimmed[..4].eq_ignore_ascii_case("<svg");
+    let looks_svg = trimmed.get(..4).is_some_and(|tag| tag.eq_ignore_ascii_case("<svg"));
 
     if let Some(name) = file_name
         && let Some(ext) = Path::new(name).extension().and_then(|e| e.to_str())
@@ -151,7 +143,9 @@ pub(crate) fn build_external_filename(title: &str, existing_file_name: Option<&s
         .unwrap_or("artifact");
     let base = clarp_core::links::safe_cache_filename(raw, "artifact");
     let suffix = format!(".{ext}");
-    if base.len() > suffix.len() && base[base.len() - suffix.len()..].eq_ignore_ascii_case(&suffix) {
+    if base.len() > suffix.len()
+        && base.as_bytes()[base.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
+    {
         return base;
     }
     // Strip an existing extension only if it is already in the safe allowlist or matches
@@ -196,58 +190,64 @@ pub(crate) fn synthetic_panel_id(canvas_key: &str, title: &str) -> String {
     format!("panel-{cleaned}")
 }
 
-/// Writes `bytes` to a traversal-safe file inside `<cache_root>/artifacts/<sha256(id)>/<file_name>`.
-pub(crate) fn materialize_external_file(
+/// A cancelled handoff owns only its staging file. In particular it cannot
+/// unlink a previous, successful open of the very same bytes.
+pub(super) struct StagedCopy {
+    temporary: tempfile::TempPath,
+    pub path: PathBuf,
+}
+
+impl StagedCopy {
+    pub(super) fn write(
+        root: &Path,
+        owner: &str,
+        id: &str,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<Self, String> {
+        let path = clarp_core::links::artifact_copy_path(root, owner, id, name, bytes)?;
+        let folder = path.parent().ok_or("invalid cache path")?;
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        let mut file = tempfile::NamedTempFile::new_in(folder).map_err(|e| e.to_string())?;
+        file.write_all(bytes).map_err(|e| e.to_string())?;
+        Ok(Self {
+            temporary: file.into_temp_path(),
+            path,
+        })
+    }
+
+    // Publish only a complete, closed file, in one same-directory rename.
+    pub(super) fn publish(self) -> Result<PathBuf, String> {
+        self.temporary
+            .persist(&self.path)
+            .map_err(|e| e.error.to_string())?;
+        Ok(self.path)
+    }
+}
+
+#[cfg(test)]
+pub(super) fn materialize_external_file(
     cache_root: &Path,
     artifact_id: &str,
     file_name: &str,
     bytes: &[u8],
 ) -> Result<PathBuf, String> {
-    clarp_core::links::validate_artifact_id(artifact_id)?;
-    let path = clarp_core::links::safe_cache_file_path(
-        cache_root,
-        "artifacts",
-        artifact_id,
-        file_name,
-        "artifact.txt",
-    )?;
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    Ok(path)
-}
-
-/// Writes downloaded binary artifact bytes (e.g. an inline image file) into the
-/// validated artifact cache directory for instant external opening.
-pub(crate) fn write_cached_bytes(
-    artifact_id: &str,
-    file_name: &str,
-    fallback_name: &str,
-    bytes: &[u8],
-) -> Result<PathBuf, String> {
-    let root = clarp_core::media::cache_dir().unwrap_or_else(std::env::temp_dir);
-    let safe_name = if file_name.trim().is_empty() {
-        fallback_name
-    } else {
-        file_name
-    };
-    materialize_external_file(&root, artifact_id, safe_name, bytes)
+    StagedCopy::write(cache_root, "artifacts", artifact_id, file_name, bytes)?.publish()
 }
 
 /// Pure dispatch decision for `open_external`.
 pub(crate) fn resolve_external_open_action(input: &ExternalOpenInput<'_>) -> ExternalOpenAction {
-    if input.mode == "list" {
+    if matches!(input.mode, "list" | "native_ui") || input.artifact_type == Some("native_ui") {
         return ExternalOpenAction::None;
     }
-    if (input.is_html || input.browser) && !input.artifact_id.is_empty() {
+    if matches!(input.mode, "pdf" | "image") {
+        return ExternalOpenAction::OpenPreview;
+    }
+    if (input.is_html || input.browser || input.artifact_type == Some("html_form"))
+        && !input.artifact_id.is_empty()
+    {
         return ExternalOpenAction::OpenHtmlInBrowser {
             artifact_id: input.artifact_id.to_owned(),
-        };
-    }
-    if let Some(path) = input.cached_path.filter(|p| p.exists()) {
-        return ExternalOpenAction::OpenCachedFile {
-            path: path.to_path_buf(),
         };
     }
     if !input.artifact_id.is_empty()
@@ -261,26 +261,7 @@ pub(crate) fn resolve_external_open_action(input: &ExternalOpenInput<'_>) -> Ext
         };
     }
     if !input.content.is_empty() {
-        let ext = extension_for_artifact(
-            input.mode,
-            input.kind,
-            input.language,
-            input.file_name,
-            input.mime_type,
-            input.is_html,
-            input.content,
-        );
-        let file_name = build_external_filename(input.title, input.file_name, ext);
-        let id = if !input.artifact_id.is_empty() {
-            input.artifact_id.to_owned()
-        } else {
-            synthetic_panel_id(input.canvas_key, input.title)
-        };
-        return ExternalOpenAction::MaterializeAndOpen {
-            artifact_id: id,
-            file_name,
-            content: input.content.to_owned(),
-        };
+        return ExternalOpenAction::MaterializeAndOpen;
     }
     if !input.artifact_id.is_empty() {
         return ExternalOpenAction::OpenHostArtifact {
@@ -290,116 +271,308 @@ pub(crate) fn resolve_external_open_action(input: &ExternalOpenInput<'_>) -> Ext
     ExternalOpenAction::None
 }
 
-/// Opens the currently displayed side-panel artifact outside Clarp:
-/// - HTML reports / `html_form` / rich HTML -> OS default web browser window
-/// - PDF, image, markdown, code, JSON, CSV, text, or file -> OS default viewer
+pub(super) fn unavailable(window: &AppWindow) {
+    // i18n: Artifact panel, the displayed page is no longer available
+    show_save_toast(window, &clarp_core::tr!("Could not open this artifact"));
+}
+
+fn open_host_page(app: &App, window: &AppWindow, id: &str) -> bool {
+    let opened = crate::artifacts_view::open_report_in_browser(app, id);
+    if !opened {
+        unavailable(window);
+    }
+    opened
+}
+
+/// Shared by the panel shortcut and the global browser command. Never
+/// dispatch an unrelated selected card while inspecting a local snapshot.
+pub(crate) fn open_panel_browser(app: &App, window: &AppWindow) -> bool {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if bridge.get_mode() == "native_ui" {
+        return false;
+    }
+    let id = CURRENT_ID.with(|c| c.borrow().clone());
+    if !super::can_refresh_report(window, &id)
+        || host_action(app, &id, &bridge) != ReportOpen::Page
+    {
+        unavailable(window);
+        return false;
+    }
+    open_host_page(app, window, &id)
+}
+
+/// The export property already selects the draft, including an empty draft.
+/// Keep Slint's shared strings all the way to the worker. Even recognizing SVG
+/// can otherwise walk a document's worth of leading whitespace on the UI thread.
+#[derive(Default)]
+pub(super) struct DisplayedCopy {
+    pub mode: SharedString,
+    pub title: SharedString,
+    pub kind: SharedString,
+    pub language: SharedString,
+    pub content: SharedString,
+    pub is_html: bool,
+    pub file_name: Option<String>,
+    pub mime_type: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CopySource {
+    Local,
+    // Includes a version chosen from history as well as an unsaved draft.
+    EditedReport,
+    LiveReport,
+}
+
+impl DisplayedCopy {
+    pub fn name(&self, source: CopySource) -> String {
+        if source == CopySource::EditedReport {
+            return build_external_filename(&self.title, None, "md");
+        }
+        let ext = extension_for_artifact(
+            &self.mode,
+            &self.kind,
+            &self.language,
+            self.file_name.as_deref(),
+            self.mime_type.as_deref(),
+            self.is_html,
+            &self.content,
+        );
+        // Metadata alone must not turn a Host document into an executable page.
+        let ext = if source == CopySource::LiveReport && matches!(ext, "html" | "htm" | "svg") {
+            "txt"
+        } else {
+            ext
+        };
+        build_external_filename(&self.title, self.file_name.as_deref(), ext)
+    }
+}
+
+// Only the displayed revision holds a strong reference. A -> B -> A is a new
+// visit, but typing, changing tabs and another click leave earlier clicks valid.
+thread_local! {
+    static VISIT: RefCell<Option<Arc<()>>> = const { RefCell::new(None) };
+}
+
+pub(super) fn retire() {
+    VISIT.with_borrow_mut(Option::take);
+}
+
+pub(super) struct CopyTicket {
+    visit: Weak<()>,
+    key: CanvasKey,
+    id: String,
+    source: CopySource,
+    report_marker: Option<String>,
+}
+
+fn local_current(engine: &Engine, key: &CanvasKey) -> bool {
+    CURRENT_MESSAGE.with_borrow(|message| match message {
+        Some(ctx) => {
+            viewer::message_current(engine, key, ctx)
+                && engine.transcript_image_pairing(&ctx.session) == key.pairing
+        }
+        // A standalone block or document needs no selected chat or Host.
+        None => key.pairing.is_none(),
+    })
+}
+
+impl CopyTicket {
+    pub fn capture(engine: &Engine, id: String, source: CopySource) -> Option<Self> {
+        let key = CURRENT_CANVAS_KEY.with_borrow(Clone::clone)?;
+        let report_marker = if id.is_empty() {
+            local_current(engine, &key).then_some(())?;
+            None
+        } else {
+            // host_action already checked the live content on this UI turn.
+            Some(viewer::report_copy_marker(engine, &id, &key, false)?)
+        };
+        let visit =
+            VISIT.with_borrow_mut(|slot| Arc::downgrade(slot.get_or_insert_with(Arc::default)));
+        Some(Self {
+            visit,
+            key,
+            id,
+            source,
+            report_marker,
+        })
+    }
+
+    pub fn current(&self, engine: &Engine) -> bool {
+        if self.visit.strong_count() == 0
+            || !CURRENT_ID.with_borrow(|id| *id == self.id)
+            || !CURRENT_CANVAS_KEY.with_borrow(|key| key.as_ref() == Some(&self.key))
+        {
+            return false;
+        }
+        let Some(marker) = &self.report_marker else {
+            return local_current(engine, &self.key);
+        };
+        let live = self.source == CopySource::LiveReport;
+        viewer::report_copy_marker(engine, &self.id, &self.key, live).as_ref() == Some(marker)
+    }
+
+    pub fn stage(&self, root: &Path, copy: &DisplayedCopy) -> Result<StagedCopy, String> {
+        use std::collections::hash_map::RandomState;
+        use std::hash::BuildHasher;
+        use std::sync::LazyLock;
+
+        // Re-pairing can preserve every field of the canvas scope. Tag the
+        // cache owner with a process-local hash of the opaque pairing too.
+        static PAIRINGS: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+        let owner = match &self.key.pairing {
+            Some(pairing) => format!("{}:{:x}", self.key.scope, PAIRINGS.hash_one(pairing)),
+            None => self.key.scope.clone(),
+        };
+        let id = synthetic_panel_id(&self.key.scope, &copy.title);
+        StagedCopy::write(
+            root,
+            &owner,
+            &id,
+            &copy.name(self.source),
+            copy.content.as_bytes(),
+        )
+    }
+
+    /// Check authority and hand the finished path to the opener in one UI turn.
+    pub fn handoff(
+        &self,
+        engine: &Engine,
+        staged: Result<StagedCopy, String>,
+        open: impl FnOnce(&Path) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        if !self.current(engine) {
+            return Ok(false);
+        }
+        let path = staged?.publish()?;
+        open(&path)?;
+        Ok(true)
+    }
+}
+
+/// Opens the currently displayed side-panel artifact outside Clarp.
 pub fn open_external(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
-    let mode = bridge.get_mode().to_string();
-    if mode == "native_ui" { return; }
-    let kind = bridge.get_kind().to_string();
-    let title = bridge.get_title().to_string();
-    let browser = bridge.get_browser();
-    let language = bridge.get_code_block().language.to_string();
-
-    let artifact_id = CURRENT_ID.with(|c| c.borrow().clone());
-    let is_html = CURRENT_IS_HTML.with(|h| h.get());
-    let cached_path = CURRENT_EXTERNAL_PATH.with(|p| p.borrow().clone());
-    let canvas_key = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone());
-    let content = {
-        let draft = CURRENT_DRAFT_TEXT.with(|d| d.borrow().clone());
-        if !draft.is_empty() {
-            draft
-        } else {
-            let src = bridge.get_source_text().to_string();
-            if !src.is_empty() {
-                src
-            } else {
-                bridge.get_copy_text().to_string()
-            }
+    if !bridge.get_open() {
+        return;
+    }
+    let mode = bridge.get_mode();
+    if matches!(mode.as_str(), "list" | "native_ui") {
+        return;
+    }
+    if matches!(mode.as_str(), "pdf" | "image") {
+        super::pdf::validate(app, &bridge);
+        if !bridge.get_can_open_external() {
+            return;
         }
-    };
+    }
 
-    let artifact = if artifact_id.is_empty() {
-        None
-    } else if crate::updates_view::current_report() == artifact_id {
-        crate::updates_view::current_report_row(app, &artifact_id)
+    let artifact_id = CURRENT_ID.with_borrow(Clone::clone);
+    let source = if mode == "report" && !artifact_id.is_empty() {
+        match host_action(app, &artifact_id, &bridge) {
+            ReportOpen::Page => {
+                open_host_page(app, window, &artifact_id);
+                return;
+            }
+            ReportOpen::Unavailable => {
+                unavailable(window);
+                return;
+            }
+            ReportOpen::LocalCopy => CopySource::EditedReport,
+            ReportOpen::Host => CopySource::LiveReport,
+        }
     } else {
-        find_artifact(app, &artifact_id)
+        CopySource::Local
     };
-    let artifact_type = artifact
-        .as_ref()
-        .and_then(|a| a.get("type"))
-        .and_then(Value::as_str);
-    let file_name = artifact
-        .as_ref()
-        .and_then(|a| a.get("file_name"))
-        .and_then(Value::as_str);
-    let mime_type = artifact
-        .as_ref()
-        .and_then(|a| a.get("mime_type"))
-        .and_then(Value::as_str);
 
-    let action = resolve_external_open_action(&ExternalOpenInput {
-        artifact_id: &artifact_id,
-        artifact_type,
-        is_html,
-        browser,
-        cached_path: cached_path.as_deref(),
-        mode: &mode,
-        kind: &kind,
-        title: &title,
-        language: &language,
-        file_name,
-        mime_type,
-        content: &content,
-        canvas_key: &canvas_key,
-    });
+    let mut copy = DisplayedCopy {
+        mode,
+        title: bridge.get_title(),
+        kind: bridge.get_kind(),
+        language: bridge.get_code_block().language,
+        content: bridge.get_export_text(),
+        is_html: CURRENT_IS_HTML.with(|h| h.get()),
+        ..Default::default()
+    };
+    let action = if source == CopySource::EditedReport {
+        // An edit or historical selection never inherits a live URL or file.
+        ExternalOpenAction::MaterializeAndOpen
+    } else {
+        let engine = app.engine.borrow();
+        let artifact = (!artifact_id.is_empty())
+            .then(|| crate::artifacts_view::panel_row(&engine, &artifact_id))
+            .flatten();
+        let field = |key: &str| artifact.as_ref()?.get(key).and_then(Value::as_str);
+        let action = resolve_external_open_action(&ExternalOpenInput {
+            artifact_id: &artifact_id,
+            artifact_type: field("type"),
+            is_html: copy.is_html,
+            browser: bridge.get_browser(),
+            mode: &copy.mode,
+            content: &copy.content,
+        });
+        if action == ExternalOpenAction::MaterializeAndOpen {
+            copy.file_name = field("file_name").map(str::to_owned);
+            copy.mime_type = field("mime_type").map(str::to_owned);
+        }
+        action
+    };
 
     match action {
         ExternalOpenAction::OpenHtmlInBrowser { artifact_id } => {
-            if crate::artifacts_view::open_in_browser(app, &artifact_id) {
-                return;
-            }
-            // Fallback for HTML content not backed by a chat artifact (e.g. org artifact).
-            if !content.is_empty() {
-                let ext = extension_for_artifact(&mode, &kind, &language, file_name, mime_type, true, &content);
-                let out_name = build_external_filename(&title, file_name, ext);
-                open_materialized(window, &artifact_id, &out_name, content.as_bytes());
-            }
+            open_host_page(app, window, &artifact_id);
         }
-        ExternalOpenAction::OpenCachedFile { path } => {
-            if let Err(err) = crate::platform::opener::open_path(&path) {
-                eprintln!("clarp-slint: could not open cached artifact externally: {err}");
-            }
-        }
+        ExternalOpenAction::OpenPreview => super::pdf::open_external(app, window),
         ExternalOpenAction::OpenHostArtifact { artifact_id } => {
             crate::artifacts_view::open_artifact_externally(app, &artifact_id);
         }
-        ExternalOpenAction::MaterializeAndOpen {
-            artifact_id,
-            file_name,
-            content,
-        } => {
-            open_materialized(window, &artifact_id, &file_name, content.as_bytes());
+        ExternalOpenAction::MaterializeAndOpen => {
+            if copy.content.is_empty() || !bridge.get_can_open_external() {
+                return;
+            }
+            let ticket = CopyTicket::capture(&app.engine.borrow(), artifact_id, source);
+            match ticket {
+                Some(ticket) => open_materialized(window, ticket, copy),
+                None => unavailable(window),
+            }
         }
         ExternalOpenAction::None => {}
     }
 }
 
-fn open_materialized(window: &AppWindow, artifact_id: &str, file_name: &str, bytes: &[u8]) {
-    let root = clarp_core::media::cache_dir().unwrap_or_else(std::env::temp_dir);
-    match materialize_external_file(&root, artifact_id, file_name, bytes) {
-        Ok(path) => {
-            if let Err(err) = crate::platform::opener::open_path(&path) {
-                eprintln!("clarp-slint: could not open materialized artifact: {err}");
-            } else {
-                // i18n: artifact side panel toast after opening an artifact in an external app
-                show_save_toast(window, &clarp_core::tr!("Opened externally"));
+fn open_materialized(window: &AppWindow, ticket: CopyTicket, copy: DisplayedCopy) {
+    let window = window.as_weak();
+    crate::platform::runtime::handle().spawn_blocking(move || {
+        if ticket.visit.strong_count() == 0 {
+            return;
+        }
+        let root = clarp_core::media::cache_dir().unwrap_or_else(std::env::temp_dir);
+        let result = ticket.stage(&root, &copy);
+        drop(copy);
+        if ticket.visit.strong_count() == 0 {
+            return;
+        }
+        let _ = slint::invoke_from_event_loop(move || {
+            let (Some(app), Some(window)) = (crate::app(), window.upgrade()) else {
+                return;
+            };
+            let bridge = window.global::<ArtifactPanelBridge>();
+            if !bridge.get_open() || !bridge.get_can_open_external() {
+                return;
             }
-        }
-        Err(err) => {
-            eprintln!("clarp-slint: could not prepare artifact for external open: {err}");
-        }
-    }
+            let opened = ticket.handoff(
+                &app.engine.borrow(),
+                result,
+                crate::platform::opener::open_path,
+            );
+            match opened {
+                Ok(true) => {
+                    // i18n: artifact side panel toast after opening an artifact in an external app
+                    show_save_toast(&window, &clarp_core::tr!("Opened externally"));
+                }
+                Ok(false) => {}
+                Err(err) => eprintln!("clarp-slint: could not open materialized artifact: {err}"),
+            }
+        });
+    });
 }

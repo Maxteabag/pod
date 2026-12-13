@@ -593,7 +593,9 @@ pub fn markdown_with_explicit_autolinks(markdown: &str) -> String {
     output.join("\n")
 }
 
+mod report_find;
 mod reports;
+pub use report_find::ReportFind;
 pub use reports::*;
 
 #[cfg(test)]

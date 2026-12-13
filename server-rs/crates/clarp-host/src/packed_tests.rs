@@ -123,6 +123,51 @@ fn encoding(response: &Response) -> Option<&str> {
 }
 
 #[tokio::test]
+async fn immutable_detail_hashes_only_when_compressed_and_reuses_the_exact_key() {
+    let original = medium_json();
+    let slot = DeferredDigest::default();
+    let memo = slot.clone();
+    let body = Bytes::copy_from_slice(original.as_bytes());
+    let service = Router::new()
+        .route(
+            "/detail",
+            get(move || {
+                let memo = memo.clone();
+                let body = body.clone();
+                async move {
+                    let mut response =
+                        ([(header::CONTENT_TYPE, "application/json")], body).into_response();
+                    response.extensions_mut().insert(memo);
+                    response
+                }
+            }),
+        )
+        .layer(axum::middleware::from_fn(layer));
+    for (i, accept) in ["identity", "gzip", "gzip", "identity"].iter().enumerate() {
+        let request = Request::builder()
+            .uri("/detail")
+            .header(header::ACCEPT_ENCODING, *accept)
+            .body(Body::empty())
+            .unwrap();
+        let response = service.clone().oneshot(request).await.unwrap();
+        let compressed = *accept == "gzip";
+        assert_eq!(encoding(&response), compressed.then_some("gzip"));
+        let data = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        if compressed {
+            assert_eq!(decoded(&data), original.as_bytes());
+        } else {
+            assert_eq!(data.as_ref(), original.as_bytes());
+        }
+        assert_eq!(
+            slot.ready(),
+            (i > 0).then(|| body_exact_digest(original.as_bytes()))
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_large_json_answer_is_gzipped_when_asked_and_decodes_to_the_plain_one() {
     let (plain_response, plain) = fetch("/big", None).await;
     assert_eq!(encoding(&plain_response), None);

@@ -37,7 +37,7 @@ impl Engine {
             return;
         }
         let Some(cache) = self.transcript_cache.clone() else { return };
-        let snapshot = cache.load_roster(&self.cache_key);
+        let snapshot = if self.cached_roster_readable() { cache.load_roster(&self.cache_key) } else { Object::new() };
         if !snapshot.is_empty() && self.roster.agents().is_empty() {
             self.mutate_roster(|r| r.apply_snapshot(&snapshot));
             self.changes.push(Change::Roster);
@@ -65,7 +65,9 @@ impl Engine {
                     self.changes.push(Change::Panes);
                 }
             }
-        } else if self.selected.is_empty() && !self.restored_session.is_empty() && !self.waiting_for_session_choice && !self.peer {
+        } else if self.selected.is_empty() && !self.restored_session.is_empty() && !self.waiting_for_session_choice
+            && !self.peer && self.cache_readable(&self.restored_session)
+        {
             let cached = cache.load(&self.cache_key, &self.restored_session);
             if !cached.is_empty() {
                 let first = self.restored_session.clone();
@@ -88,26 +90,26 @@ impl Engine {
         }
         for session in sessions.into_iter().filter(|s| !clarp_core::all_hosts::is_peer_session(s)) {
             self.ensure_conversation(&session);
+            if !self.cache_readable(&session) {
+                continue;
+            }
             let cached = cache.load(&self.cache_key, &session);
             if !cached.is_empty() {
-                self.with_conversation(&session, |c| c.restore_cache_snapshot(&cached));
+                self.restore_cached_log(&session, &cached);
             }
         }
     }
 
     pub(crate) fn credential_looked_up(&mut self, server: &str, token: String) {
-        if normalized_base_url(server) != self.base_url {
+        if normalized_base_url(server) != self.base_url || self.removal_pending(&self.base_url) {
             return;
         }
         let stored = !token.is_empty();
         if self.token.is_empty() {
             self.token = if token.is_empty() { default_token(&self.base_url) } else { token };
         }
-        if stored != self.has_stored_credential {
-            self.has_stored_credential = stored;
-            self.changes.push(Change::Connection);
-        }
-        self.reconnect();
+        self.set_has_stored_credential(stored);
+        self.connect_endpoint();
     }
 
     /// Overrides SSE watchdog and reconnect backoff timing (tests).
@@ -115,7 +117,24 @@ impl Engine {
         self.sse.set_timing(timing);
     }
 
+    pub(crate) fn request_server_info(&self) {
+        let tag = format!("server-info:{}", self.api.media_generation());
+        self.api.get(&tag, "/server-info", &[]);
+    }
+
     pub fn reconnect(&mut self) {
+        // A late Host probe can request a reconnect after Forget. Only a
+        // deliberate new lookup may connect without a token in that case.
+        if self.token.is_empty()
+            && self.credential_removals.contains_key(&self.base_url)
+            && (self.removal_pending(&self.base_url) || self.api.resolve("/server-info").is_none())
+        {
+            return;
+        }
+        self.connect_endpoint();
+    }
+
+    fn connect_endpoint(&mut self) {
         self.host_down.started = true;
         self.rooms_unsupported = false;
         let endpoint = match Url::parse(&self.base_url) {
@@ -126,6 +145,9 @@ impl Engine {
                 return;
             }
         };
+        // A completed HTTP read can already have advanced its validator
+        // while the matching roster is still waiting in the engine queue.
+        let interrupted_snapshot = self.snapshot_in_flight;
         self.sse.stop();
         self.sse.set_endpoint(endpoint.clone(), &self.token);
         self.reset_transient_state();
@@ -142,11 +164,15 @@ impl Engine {
         self.reset_roster_rows();
         self.reset_host_status();
         self.reset_loaded_skills();
-        // set_endpoint discards the in-flight byte waiters, even on
-        // same-Host reconnect. Let those portraits be requested again.
-        self.avatars.abandon_requests();
         self.api.set_endpoint(endpoint, &self.token);
-        self.avatars.connected();
+        if interrupted_snapshot {
+            // The previous generation can no longer publish a validator.
+            // A fully applied roster keeps its ordinary reconnect hit.
+            self.api.clear_conditional_etag(SNAPSHOT_PATH);
+            self.api.clear_conditional_etag(SNAPSHOT_ACTIVE_ONLY_PATH);
+        }
+        self.enable_cache_saves();
+        self.await_avatar_identity();
         self.changes.push(Change::Endpoint);
         self.set_error("");
         self.set_connecting(true);
@@ -155,7 +181,7 @@ impl Engine {
             self.set_connection_state("connecting");
         }
         self.outage_reconnecting();
-        self.api.get("server-info", "/server-info", &[]);
+        self.request_server_info();
         self.force_snapshot();
         if self.restored_from_cache && !self.selected.is_empty() && !clarp_core::all_hosts::is_peer_session(&self.selected) {
             let selected = self.selected.clone();
@@ -178,6 +204,29 @@ impl Engine {
         }
     }
 
+    pub(crate) fn abandon_snapshot(&mut self) {
+        self.roster_saved = false;
+        self.snapshot_generation += 1;
+        self.snapshot_in_flight = false;
+        self.snapshot_scheduled = false;
+        self.snapshot_dirty = false;
+        self.snapshot_retry = 0;
+        self.freshness.abandoned();
+        self.changes.push(Change::RosterFreshness);
+    }
+
+    /// Replies from the previous endpoint will be dropped before dispatch.
+    /// Release their UI waiters and retire the outstanding room refresh.
+    pub(crate) fn release_pending_reads(&mut self) {
+        self.rooms_in_flight = false;
+        self.rooms_dirty = false;
+        self.rooms_refresh += 1;
+        self.pending_log_mode.clear();
+        for session in std::mem::take(&mut self.log_in_flight) {
+            self.with_conversation(&session, |c| c.set_loading(false));
+        }
+    }
+
     pub(crate) fn reset_transient_state(&mut self) {
         self.reset_transcript_images();
         self.suspend_updates();
@@ -185,20 +234,11 @@ impl Engine {
         self.suspend_native();
         self.presentation_cache.clear();
         self.roster_loaded = false;
-        self.roster_saved = false;
-        self.snapshot_generation += 1;
-        self.snapshot_in_flight = false;
-        self.snapshot_dirty = false;
-        self.snapshot_retry = 0;
+        self.abandon_snapshot();
         self.archived_loading = false;
         self.archived_dirty = true;
         self.archived_generation += 1;
-        self.freshness.abandoned();
-        self.changes.push(Change::RosterFreshness);
-        self.pending_log_mode.clear();
-        for session in std::mem::take(&mut self.log_in_flight) {
-            self.with_conversation(&session, |c| c.set_loading(false));
-        }
+        self.release_pending_reads();
         self.send_in_flight.clear();
         for (session, queued) in std::mem::take(&mut self.pending_sends) {
             for pending in queued {
@@ -224,6 +264,9 @@ impl Engine {
             if value == "live" {
                 self.live_epoch += 1;
                 self.media_back_online();
+            } else if value == "unauthorized" {
+                // An explicit refusal ends even the saved roster's access.
+                self.set_avatar_scope(None, false);
             }
         }
     }
@@ -290,7 +333,7 @@ impl Engine {
         if let Some(elapsed) = self.snapshot_last.map(|t| t.elapsed()).filter(|e| *e < SNAPSHOT_MIN_INTERVAL) {
             if !self.snapshot_scheduled {
                 self.snapshot_scheduled = true;
-                self.after(SNAPSHOT_MIN_INTERVAL - elapsed, Message::SnapshotDue);
+                self.after(SNAPSHOT_MIN_INTERVAL - elapsed, Message::SnapshotDue(self.api.media_generation()));
             }
             return;
         }
@@ -312,7 +355,7 @@ impl Engine {
         self.freshness.succeeded(std::time::SystemTime::now());
         self.changes.push(Change::RosterFreshness);
         if std::mem::take(&mut self.snapshot_dirty) {
-            self.after(Duration::from_millis(100), Message::SnapshotDue);
+            self.after(Duration::from_millis(100), Message::SnapshotDue(self.api.media_generation()));
         }
     }
 
@@ -417,18 +460,7 @@ impl Engine {
                 self.changes.push(Change::Archive);
             }
         }
-        if (!self.roster_saved || roster_changed || archive_changed)
-            && let Some(cache) = self.transcript_cache.clone()
-        {
-            self.roster_saved = true;
-            let key = self.cache_key.clone();
-            let snapshot = object.clone();
-            self.runtime.spawn_blocking(move || {
-                if let Err(error) = cache.save_roster(&key, &snapshot) {
-                    eprintln!("clarp-engine: roster cache: {error}");
-                }
-            });
-        }
+        self.cache_roster(object, roster_changed || archive_changed);
         self.schedule_agent_conversations();
         self.coordination_reloads();
         self.transit_snapshot();
@@ -445,6 +477,16 @@ impl Engine {
                 .filter(|s| self.roster.find(s).is_some() || s.starts_with("pair:") || self.reads_peer_session(s))
                 .or_else(|| self.roster.first_session().map(str::to_owned));
             match first {
+                Some(first) if !self.waiting_for_session_choice && self.panes.tree.active_is_artifact() => {
+                    // Opening a report can beat the initial roster. Selecting
+                    // here would replace the reader and mark the chat read.
+                    // Let ordinary pane focus perform that selection later.
+                    let previous = std::mem::take(&mut self.selected);
+                    if !previous.is_empty() { self.changes.push(Change::Selection); }
+                    if !self.panes.tree.zoomed_pane_id().is_empty() || self.panes.tree.visible_sessions().contains(&previous.as_str()) {
+                        self.with_panes(|p| p.fill_reader_companion(&previous, &first));
+                    }
+                }
                 Some(first) if !self.waiting_for_session_choice => self.select(&first),
                 _ if !self.selected.is_empty() => {
                     self.selected.clear();

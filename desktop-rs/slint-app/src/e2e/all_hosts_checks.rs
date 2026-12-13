@@ -256,8 +256,12 @@ pub fn all_hosts_check(out: String) {
             if loaded.len() < 3 || !loaded.iter().take(2).all(|image| image.loaded) {
                 return false;
             }
-            check(loaded.len() == 3 && loaded[..2].iter().all(|image| image.image.size().width == 420),
-                "the peer's native and same-origin absolute references display its own pixels");
+            check(loaded.len() == 3 && loaded[..2].iter().all(|image| {
+                // The peer's 420 px source appears at the gallery cap.
+                image.image.size().width == 400 && image.image.to_rgba8().is_some_and(|pixels| {
+                    pixels.as_slice().first().is_some_and(|p| p.b > p.r)
+                })
+            }), "the peer's native and same-origin tiles display its own blue pixels");
             let blocks = super::rows(window).into_iter().find(|row| row.id == "peer-warms-image").map(|row| row.blocks);
             let gallery = blocks.as_ref().into_iter().flat_map(|blocks| blocks.iter())
                 .filter(|block| block.gallery && block.kind == "images").collect::<Vec<_>>();

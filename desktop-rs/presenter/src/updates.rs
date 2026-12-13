@@ -125,18 +125,157 @@ pub fn updates_listed(values: &[Value]) -> impl Iterator<Item = &Object> {
         .filter(|artifact| text(artifact, "type") != "workflow_run")
 }
 
+/// Byte offsets refer to the original source even when the target needs unescaping.
+pub(crate) struct MarkdownDestination<'a> {
+    pub title: &'a str,
+    pub raw: &'a str,
+    pub covered: (usize, usize),
+    pub target: std::borrow::Cow<'a, str>,
+}
+
+fn unescape_destination(raw: &str) -> std::borrow::Cow<'_, str> {
+    let Some(first) = raw.find('\\') else {
+        return raw.into();
+    };
+    let mut target = String::with_capacity(raw.len());
+    target.push_str(&raw[..first]);
+    let mut chars = raw[first..].chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\'
+            && let Some(escaped) = chars.next_if(|&c| matches!(c, '(' | ')' | '\\'))
+        {
+            target.push(escaped);
+        } else {
+            target.push(c);
+        }
+    }
+    target.into()
+}
+
+/// Reports accept a bare ]( across lines. Citations require a label opener
+/// and also accept file targets. The caller supplies one line for citations.
+pub(crate) fn markdown_destinations(
+    text: &str,
+    citations: bool,
+) -> impl Iterator<Item = MarkdownDestination<'_>> {
+    let supported = move |url: &str| {
+        url.starts_with("https://")
+            || url.starts_with("http://")
+            || (citations && url.starts_with("file://"))
+    };
+    let bytes = text.as_bytes();
+    let mut search = 0;
+    let mut label_from = 0;
+    let mut overlap = None;
+    std::iter::from_fn(move || {
+        loop {
+            let at = search + text[search..].find(']')?;
+            search = at + 1;
+            if bytes.get(search) != Some(&b'(') {
+                continue;
+            }
+            let start = at + 2;
+            let covered_from = overlap.take().unwrap_or(start);
+            let label = &text[label_from..at];
+            label_from = start;
+            let title = if citations {
+                let Some((_, title)) = label.split_once('[') else {
+                    continue;
+                };
+                title
+            } else {
+                ""
+            };
+            let accepted = supported(text[start..].trim_start());
+            // Advance even on failure. A fresh link inside an unfinished target
+            // owns its own close. Never hash or copy every suffix up to that close.
+            let mut escaped = false;
+            let mut depth = 0usize;
+            let mut close = None;
+            search = text.len();
+            let mut i = start;
+            while i < bytes.len() {
+                match bytes[i] {
+                    b'\\' => {
+                        escaped = true;
+                        i += 1;
+                    }
+                    b'(' => depth += 1,
+                    b')' if depth == 0 => {
+                        close = Some(i);
+                        search = i + 1;
+                        break;
+                    }
+                    b')' => {
+                        // Keep the legacy first close only if balancing fails.
+                        close.get_or_insert(i);
+                        depth -= 1;
+                    }
+                    b']' if bytes.get(i + 1) == Some(&b'(') => {
+                        if !accepted || supported(text[i + 2..].trim_start()) {
+                            // A contiguous prefix such as https://a/[x is not a
+                            // second bare citation if the inner link succeeds.
+                            if citations
+                                && accepted
+                                && close.is_none()
+                                && !text[start..i].contains(char::is_whitespace)
+                            {
+                                overlap = Some(covered_from);
+                            }
+                            search = i;
+                            break;
+                        }
+                        // Literal ]( inside a URL can still balance. If it
+                        // doesn't, recover the next title after this opener.
+                        label_from = i + 2;
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            let Some(end) = close else { continue };
+            label_from = label_from.max(end + 1);
+            if accepted {
+                let raw = text[start..end].trim();
+                return Some(MarkdownDestination {
+                    title,
+                    raw,
+                    covered: (covered_from, end),
+                    target: if escaped {
+                        unescape_destination(raw)
+                    } else {
+                        raw.into()
+                    },
+                });
+            }
+        }
+    })
+}
+
 /// The web links of a Markdown body, in order, once each.
 pub fn extract_markdown_links(markdown: &str) -> Vec<String> {
+    // Small reports need no hash table. Once promoted, keep the set for
+    // membership only and retain first-seen order in the vector.
+    const SMALL: usize = 32;
     let mut found: Vec<String> = Vec::new();
-    for (at, _) in markdown.match_indices("](") {
-        let rest = &markdown[at + 2..];
-        let Some(end) = rest.find(')') else { continue };
-        let url = rest[..end].trim();
-        if (url.starts_with("https://") || url.starts_with("http://"))
-            && !found.iter().any(|f| f == url)
-        {
-            found.push(url.to_owned());
+    let mut first = [""; SMALL];
+    let mut seen = None;
+    for link in markdown_destinations(markdown, false) {
+        let url = link.target;
+        if found.len() < SMALL {
+            if found.iter().any(|s| s == url.as_ref()) {
+                continue;
+            }
+            first[found.len()] = link.raw;
+        } else {
+            let seen = seen.get_or_insert_with(|| {
+                std::collections::HashSet::from(first.map(unescape_destination))
+            });
+            if !seen.insert(url.clone()) {
+                continue;
+            }
         }
+        found.push(url.into_owned());
     }
     found
 }
@@ -328,13 +467,16 @@ pub fn html_markdown(html: &str) -> String {
                 .to_owned(),
         }
     }
-    fn decode(text: &str) -> String {
-        let mut out = String::new();
+    fn decode(text: &str) -> std::borrow::Cow<'_, str> {
+        if !text.as_bytes().contains(&b'&') { return std::borrow::Cow::Borrowed(text); }
+        let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(at) = rest.find('&') {
             out.push_str(&rest[..at]);
             let tail = &rest[at..];
-            let end = tail.find(';').filter(|&e| e <= 10);
+            // An unescaped ampersand must not rescan the rest of the
+            // page for a terminator outside the entity length limit.
+            let end = tail.as_bytes().iter().take(11).position(|&b| b == b';');
             let entity = end.map(|e| &tail[1..e]).unwrap_or_default();
             let decoded = match entity {
                 "amp" => Some('&'),
@@ -361,7 +503,8 @@ pub fn html_markdown(html: &str) -> String {
                 }
             }
         }
-        out + rest
+        out.push_str(rest);
+        std::borrow::Cow::Owned(out)
     }
     let mut out = String::new();
     let mut rest = html;
@@ -378,12 +521,16 @@ pub fn html_markdown(html: &str) -> String {
             if pre {
                 out.push_str(&text);
             } else {
-                let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                if !collapsed.is_empty() {
+                let mut words = text.split_whitespace();
+                if let Some(first) = words.next() {
                     if text.starts_with(char::is_whitespace) && !out.ends_with(char::is_whitespace) {
                         out.push(' ');
                     }
-                    out.push_str(&collapsed);
+                    out.push_str(first);
+                    for word in words {
+                        out.push(' ');
+                        out.push_str(word);
+                    }
                     if text.ends_with(char::is_whitespace) {
                         out.push(' ');
                     }
@@ -443,13 +590,20 @@ pub fn html_markdown(html: &str) -> String {
             }
             "a" => {
                 if let Some(href) = links.pop().filter(|h| !h.is_empty()) {
-                    out.push_str(&format!("]({href})"));
+                    out.push_str("](");
+                    for c in href.chars() {
+                        if matches!(c, '(' | ')' | '\\') {
+                            out.push('\\');
+                        }
+                        out.push(c);
+                    }
+                    out.push(')');
                 }
             }
             _ => {}
         }
     }
-    let mut tidy = String::new();
+    let mut tidy = String::with_capacity(out.len());
     let mut blank = true;
     let mut fenced = false;
     for line in out.lines() {
@@ -468,5 +622,34 @@ pub fn html_markdown(html: &str) -> String {
         tidy.push_str(line);
         tidy.push('\n');
     }
-    tidy.trim_end().to_owned()
+    tidy.truncate(tidy.trim_end().len());
+    tidy
+}
+
+#[cfg(test)]
+mod tests {
+    use super::markdown_destinations;
+    use std::borrow::Cow;
+
+    #[test]
+    fn destination_ranges_are_disjoint_even_before_deduplication() {
+        let unit = r"🎵[bad](https://a/[内](https://b/ø(尾))[dup](https://b/ø\(尾\))";
+        let text = unit.repeat(512);
+        for citations in [false, true] {
+            let mut next = 0;
+            let mut count = 0;
+            for link in markdown_destinations(&text, citations) {
+                let (start, end) = link.covered;
+                assert!(next <= start && start < end);
+                assert!(text[start..end].ends_with(link.raw));
+                assert_eq!(text.as_bytes()[end], b')');
+                assert_eq!(link.target, "https://b/ø(尾)");
+                assert_eq!(matches!(link.target, Cow::Borrowed(_)), count % 2 == 0);
+                count += 1;
+                next = end + 1;
+            }
+            assert_eq!(count, 1024);
+            assert_eq!(next, text.len());
+        }
+    }
 }

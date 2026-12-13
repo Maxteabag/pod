@@ -31,7 +31,7 @@ print(max(120, 60 + 15 * count))
 PY
         ) || exit 1
         ;;
-    artifacts|artifact-open|scroll-jump|live|row-overlap|frame-budget) limit=300 ;;
+    web-timings|artifacts|artifact-open|scroll-jump|live|row-overlap|frame-budget) limit=300 ;;
     artifact-keys|scrollbar) limit=600 ;;
     *) limit=120 ;;
 esac
@@ -61,13 +61,83 @@ cp slint-app/docs/screens/markdown-paper.png "$scratch/photo.png"
 mkdir -p "$scratch/home" && mkdir -m 700 "$scratch/run"
 # The video is long enough for a five-second seek without hitting EOF.
 # A separate audio clip gives us time to observe playback and pause it.
-if [[ "$name" == playback || "$name" == playback-audio ]]; then
+if [ "$name" = card-playback ]; then export CLARP_TEST_CARD_PLAYBACK=1 CLARP_TEST_SILENT_CLIP_MS=10000 CLARP_HEADLESS_SIZE=1280x1100; fi
+if [ "$name" = playback-fallback ]; then export CLARP_NO_LIBMPV=1 CLARP_TEST_SILENT_CLIP_MS=10000; fi
+if [ "$name" = audio-timings ]; then
+    host=""
+    export CLARP_LANGUAGE=en CLARP_HEADLESS_SIZE=1280x800 CLARP_BUDGET_CLOCK=display
+    export CLARP_TEST_AUDIO="$scratch/audio.mp3"
+    # Leave quiet regions at both seek targets so the thumb is isolated.
+    ffmpeg -loglevel error -y -f lavfi -i sine=frequency=660:sample_rate=48000 -t 6 \
+        -af "volume='between(t,2,4)':eval=frame" "$CLARP_TEST_AUDIO" || exit 1
+    cp "$CLARP_TEST_AUDIO" "$out/audio-fixture.mp3" || exit 1
+fi
+if [ "$name" = hd-timings ]; then
+    host=""
+    # Stage one independently verified clip, identical across paired builds.
+    # Run tests/hd_fixture.py on the worker. It also checks existing files.
+    [[ ${CLARP_HD_CLIP:-} = /* && ${CLARP_CHECK_PROFILE:-} = release ]] || {
+        echo "FAIL hd-timings needs CLARP_HD_CLIP=/absolute/clip.mp4 and CLARP_CHECK_PROFILE=release" >&2
+        exit 1
+    }
+    export CLARP_LANGUAGE=en CLARP_HEADLESS_SIZE=1280x800 CLARP_BUDGET_CLOCK=display
+    export CLARP_TEST_VIDEO="$scratch/clip.mp4"
+    unset CLARP_TEST_VIDEO_SOUND_FILE
+    cp -- "$CLARP_HD_CLIP" "$CLARP_TEST_VIDEO" || exit 1
+    cp -- "$CLARP_HD_CLIP.json" "$CLARP_TEST_VIDEO.json" || exit 1
+fi
+if [ "$name" = scrub-timings ]; then
+    host="" # The cleanup trap is already active if fixture generation fails.
+    # Burn a nine-bit picture number into testsrc2. Each bit has a white
+    # edge in exactly one of two rows, readable even after letterboxing.
+    export CLARP_LANGUAGE=en CLARP_HEADLESS_SIZE=1280x800 CLARP_BUDGET_CLOCK=display
+    export CLARP_TEST_VIDEO="$scratch/clip.mp4"
+    stamp="drawbox=x=0:y=96:w=320:h=48:c=black:t=fill"
+    for bit in {0..8}; do
+        x=$((48 + 28 * bit))
+        mask=$((1 << bit))
+        stamp+=",drawbox=x=$x:y=96:w=14:h=24:c=white:t=fill:enable='bitand(n,$mask)'"
+        stamp+=",drawbox=x=$x:y=120:w=14:h=24:c=white:t=fill:enable='eq(bitand(n,$mask),0)'"
+    done
+    ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=320x240:rate=25 -f lavfi -i sine=frequency=440:sample_rate=48000 \
+        -t 12 -vf "$stamp" -c:v libx264 -threads:v 1 -pix_fmt yuv420p -g 50 -sc_threshold 0 -b:v 210k -maxrate 240k -bufsize 240k \
+        -c:a aac -b:a 48k -movflags +faststart "$CLARP_TEST_VIDEO" || exit 1
+    # Decode the muxed file independently. Certify the pixel-to-PTS map
+    # and actual keyframes before the app starts or any samples are timed.
+    /usr/bin/python3 - "$CLARP_TEST_VIDEO" <<'PY' || exit 1
+import hashlib, json, pathlib, subprocess, sys
+clip = pathlib.Path(sys.argv[1])
+frames = json.loads(subprocess.check_output([
+    "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_entries",
+    "frame=best_effort_timestamp_time,key_frame", "-of", "json", clip]))["frames"]
+pixels = subprocess.check_output([
+    "ffmpeg", "-v", "error", "-i", clip, "-vf", "crop=320:48:0:96",
+    "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+size = clip.stat().st_size
+if size > 512 * 1024 or len(frames) != 300 or len(pixels) != 300 * 320 * 48:
+    sys.exit("FAIL scrub fixture must be a single slab with 300 decoded frames")
+for n, frame in enumerate(frames):
+    if float(frame["best_effort_timestamp_time"]) != n / 25 or frame["key_frame"] != int(n % 50 == 0):
+        sys.exit(f"FAIL scrub fixture PTS or keyframe at frame {n}")
+    for bit in range(9):
+        x = 48 + bit * 28
+        for row, high in [(12, bool(n & (1 << bit))), (36, not (n & (1 << bit)))]:
+            at = (n * 48 + row) * 320 + x
+            if pixels[at - 6] > 64 or abs(pixels[at + 6] - 255 * high) > 64:
+                sys.exit(f"FAIL scrub fixture barcode at frame {n} bit {bit} row {row}")
+print("perf scrub_fixture", json.dumps({"frames": len(frames), "fps": 25, "gop": 50,
+      "bytes": size, "sha256": hashlib.sha256(clip.read_bytes()).hexdigest()}))
+PY
+    cp "$CLARP_TEST_VIDEO" "$out/scrub-fixture.mp4" || exit 1
+fi
+if [[ "$name" == playback || "$name" == playback-audio || "$name" == playback-fallback || "$name" == playback-timings || "$name" == playback-floating || "$name" == card-playback ]]; then
     ffmpeg -loglevel error -y -f lavfi -i sine=frequency=660:sample_rate=48000 -t 6 "$scratch/audio.mp3" || exit 1
     export CLARP_TEST_AUDIO="$scratch/audio.mp3"
-    if [ "$name" = playback ]; then
+    if [[ "$name" == playback || "$name" == playback-timings || "$name" == playback-floating || "$name" == card-playback ]]; then
         ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=320x240:rate=25 -f lavfi -i sine=frequency=440:sample_rate=48000 \
             -t 12 -c:v libx264 -profile:v high -pix_fmt yuv420p -c:a aac -b:a 96k -movflags +faststart "$scratch/clip.mp4" || exit 1
-        export CLARP_TEST_VIDEO="$scratch/clip.mp4" CLARP_TEST_VIDEO_SOUND_FILE="$out/playback-sound.wav"
+        export CLARP_TEST_VIDEO="$scratch/clip.mp4"
+        if [ "$name" = playback ]; then export CLARP_TEST_VIDEO_SOUND_FILE="$out/playback-sound.wav"; fi
     fi
 fi
 # The terminal launcher an agent terminal needs (and a CLI); never run,
@@ -115,9 +185,19 @@ PY
 #!/bin/sh
 for url; do :; done
 page="$CLARP_TEST_BROWSER_LOG.page$$"
-/usr/bin/python3 -c 'import sys, urllib.request as u
-r = u.build_opener(u.ProxyHandler({})).open(sys.argv[1], timeout=5)
-open(sys.argv[2], "w").write("HTTP/1.1 %d\r\n%s\r\n%s" % (r.status, r.headers, r.read().decode()))' "$url" "$page"
+# Keep the original HTTP framing. Printing a parsed header collection
+# converts CRLF to LF and can hide a malformed response.
+/usr/bin/python3 - "$url" "$page" <<'PY' || exit 1
+import shutil, socket, sys, urllib.parse
+u = urllib.parse.urlsplit(sys.argv[1])
+if u.scheme != "http" or u.hostname != "127.0.0.1" or u.port is None:
+    raise SystemExit("Expected the private report server")
+path = urllib.parse.urlunsplit(("", "", u.path, u.query, ""))
+with socket.create_connection((u.hostname, u.port), timeout=5) as sock:
+    sock.sendall(f"GET {path} HTTP/1.1\r\nHost: {u.netloc}\r\nConnection: close\r\n\r\n".encode("ascii"))
+    with sock.makefile("rb") as response, open(sys.argv[2], "wb") as out:
+        shutil.copyfileobj(response, out)
+PY
 # A page that reaches the third-party web is also rendered by a real,
 # headless Chrome (its own profile), *.example.com pointing at the fake web.
 if grep -q 'chart.js?from=' "$page" && [ -n "$CLARP_TEST_CHROME" ]; then
@@ -152,8 +232,9 @@ if [ ! -s "$scratch/port" ]; then
     echo "FAIL fake Host did not publish its listening port" >&2
     exit 1
 fi
-# A second paired Host, read beside the first.
-if [[ "$name" = all-hosts || "$name" = native-ui-peers ]]; then
+# all-hosts: a second paired Host, read beside the first.
+[ "$name" = inline-photos ] && export CLARP_TEST_INLINE_PHOTOS=1
+if [[ "$name" == all-hosts || "$name" == card-playback || "$name" == native-ui-peers || "$name" == inline-photos ]]; then
     /usr/bin/python3 tests/fake_host.py --port-file "$scratch/peer-port" --log "$scratch/peer.log" --peer &
     third_party=$!
     for _ in $(seq 50); do [ -s "$scratch/peer-port" ] && break; sleep 0.1; done
@@ -164,6 +245,13 @@ fi
 # CLARP_CHECK_PROFILE=release runs the release build.
 # CLARP_CHECK_WRAP runs the app under a command (perf record ... --).
 wrap=(); [ -n "${CLARP_CHECK_WRAP:-}" ] && read -ra wrap <<< "$CLARP_CHECK_WRAP"
+# A real native child needs a parent on a display. The outer env below
+# removes both inherited displays before xvfb-run creates the private one.
+if [ "$name" = web-timings ]; then
+    export CLARP_TEST_PRIVATE_X11=1 GDK_BACKEND=x11 WINIT_UNIX_BACKEND=x11
+    export SLINT_BACKEND=winit-software XDG_SESSION_TYPE=x11
+    wrap=(xvfb-run -a --server-args="-screen 0 1280x800x24 -nolisten tcp" "${wrap[@]}")
+fi
 passes=(once); [ "$name" = startup ] && passes=(cold warm)
 # Restart with the same scratch settings to verify the saved bindings,
 # font or Studio theme. Most checks keep settings in memory.

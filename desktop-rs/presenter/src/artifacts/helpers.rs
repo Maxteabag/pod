@@ -13,6 +13,15 @@ pub fn text(value: &Value, key: &str) -> String {
     }
 }
 
+/// Borrow large bodies and patches while keeping the number-to-text fallback.
+pub(super) fn body_text<'a>(artifact: &'a Value, key: &str) -> std::borrow::Cow<'a, str> {
+    match artifact.get(key) {
+        Some(Value::String(s)) => std::borrow::Cow::Borrowed(s),
+        Some(Value::Number(n)) => std::borrow::Cow::Owned(n.to_string()),
+        _ => std::borrow::Cow::Borrowed(""),
+    }
+}
+
 pub fn number(value: &Value, key: &str) -> i64 {
     value
         .get(key)
@@ -149,7 +158,7 @@ pub fn is_report(artifact: &Value) -> bool {
     if artifact.get("read_only").and_then(Value::as_bool) == Some(true) {
         return true;
     }
-    let schema = artifact.get("answer_schema").cloned().unwrap_or(Value::Null);
+    let schema = artifact.get("answer_schema").unwrap_or(&Value::Null);
     let fields = schema
         .get("properties")
         .and_then(Value::as_object)
@@ -160,34 +169,53 @@ pub fn is_report(artifact: &Value) -> bool {
 
 /// A body's first lines as plain text: blocks separated by " · ", code omitted.
 pub fn preview_text(markdown: &str) -> String {
-    let mut blocks: Vec<String> = Vec::new();
-    let (mut current, mut fenced) = (Vec::new(), false);
-    for line in markdown.lines() {
+    preview_prefix(markdown, usize::MAX)
+}
+
+/// Finish each Markdown block before clipping. A link or emphasis can span
+/// lines, and the separator itself may straddle the card's character limit.
+pub(super) fn preview_prefix(markdown: &str, mut remaining: usize) -> String {
+    let mut fenced = false;
+    let visible = markdown.lines().filter(|line| {
         if line.trim_start().starts_with("```") {
             fenced = !fenced;
-            continue;
+            return false;
         }
-        if fenced {
-            continue;
-        }
-        let starts = line.trim_start().starts_with('#')
-            || line.trim_start().starts_with("- ")
-            || line.trim_start().starts_with("* ");
-        if line.trim().is_empty() || starts {
-            blocks.push(current.join("\n"));
+        !fenced
+    });
+    let mut out = String::new();
+    let mut current = Vec::<&str>::new();
+    for line in visible.chain(std::iter::once("")) {
+        let trimmed = line.trim_start();
+        let starts = trimmed.starts_with('#') || trimmed.starts_with("- ") || trimmed.starts_with("* ");
+        if (trimmed.is_empty() || starts) && !current.is_empty() {
+            let plain = match current.as_slice() {
+                [single] => clarp_core::text::plain_preview_text(single),
+                lines => clarp_core::text::plain_preview_text(&lines.join("\n")),
+            };
             current.clear();
+            if !plain.is_empty() {
+                let separator = if out.is_empty() { "" } else { " · " };
+                for part in [separator, plain.as_str()] {
+                    if part.len() > remaining
+                        && let Some((end, _)) = part.char_indices().nth(remaining)
+                    {
+                        out.push_str(&part[..end]);
+                        return out;
+                    }
+                    out.push_str(part);
+                    remaining -= part.chars().count();
+                    if remaining == 0 {
+                        return out;
+                    }
+                }
+            }
         }
-        if !line.trim().is_empty() {
+        if !trimmed.is_empty() {
             current.push(line);
         }
     }
-    blocks.push(current.join("\n"));
-    blocks
-        .iter()
-        .map(|b| clarp_core::text::plain_preview_text(b))
-        .filter(|b| !b.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ")
+    out
 }
 
 /// Scalar table cell formatting: true -> Yes, false -> No, null -> —.
@@ -205,6 +233,11 @@ pub fn scalar(value: &Value) -> String {
 
 /// A data artifact's columns and rows as text, when it has columns.
 pub fn table(artifact: &Value) -> Option<(Vec<String>, Vec<Vec<String>>)> {
+    table_prefix(artifact, usize::MAX)
+}
+
+/// Format only the rows the caller will show. Row counts use the full array.
+pub(super) fn table_prefix(artifact: &Value, limit: usize) -> Option<(Vec<String>, Vec<Vec<String>>)> {
     let columns: Vec<String> = artifact.get("columns")?.as_array()?.iter().map(scalar).collect();
     if columns.is_empty() {
         return None;
@@ -214,6 +247,7 @@ pub fn table(artifact: &Value) -> Option<(Vec<String>, Vec<Vec<String>>)> {
         .and_then(Value::as_array)
         .map(|rows| {
             rows.iter()
+                .take(limit)
                 .map(|r| {
                     r.as_array()
                         .map(|cells| cells.iter().map(scalar).collect())
