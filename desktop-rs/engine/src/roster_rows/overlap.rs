@@ -171,20 +171,27 @@ fn a_fresh_snapshot_or_reconnect_retires_delayed_rows_and_their_updates() {
         helper_done(&mut e);
         if reconnect {
             e.reset_roster_rows();
-        } else {
-            e.roster_rows.snapshot_received(&e.roster, false);
         }
+        // The helper updated state at 100. A snapshot without a timestamp
+        // is older than that state and must not replace it.
         let current = event(
-            json!({"session":"p","agent_id":"p1","conversation_id":"one","status_text":"Fresh"}),
+            json!({"session":"p","agent_id":"p1","conversation_id":"one","status_text":"Fresh",
+                   "latest_state_ts":101,"avatar_symbol":"current"}),
         );
         e.roster.apply_snapshot(&event(json!({"agents":[current]})));
+        if !reconnect {
+            e.roster_rows.snapshot_received(&e.roster, false);
+        }
+        assert_eq!(e.roster.find("p").unwrap().status_text, "Fresh");
         e.roster_rows_json(
             "agent-row:p",
             &event(
-                json!({"session":"p","agent_id":"p1","conversation_id":"one","status_text":"Old"}),
+                json!({"session":"p","agent_id":"p1","conversation_id":"one","status_text":"Old",
+                       "latest_state_ts":100,"avatar_symbol":"obsolete"}),
             ),
         );
         assert_eq!(e.roster.find("p").unwrap().status_text, "Fresh");
+        assert_eq!(e.roster.find("p").unwrap().avatar_symbol, "current");
         assert!(!e.roster_rows.in_flight.contains_key("p"));
     }
 }
