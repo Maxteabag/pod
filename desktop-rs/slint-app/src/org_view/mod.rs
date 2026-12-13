@@ -156,6 +156,12 @@ pub(crate) fn connector_client(window: &AppWindow) -> Option<clarp_net::connecto
     client.connectors()
 }
 
+pub(crate) fn refresh_connector_warnings(window: &AppWindow) {
+    if window.global::<OrgBridge>().get_active_tab() == "connectors" {
+        console::refresh_warnings(window);
+    }
+}
+
 fn sync_config_to_bridge(window: &AppWindow, cfg: &OrgConfig) {
     console::reset(window);
     let bridge = window.global::<OrgBridge>();

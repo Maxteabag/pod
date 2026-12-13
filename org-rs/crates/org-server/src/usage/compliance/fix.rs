@@ -6,6 +6,7 @@ pub(super) enum Fix {
     DisableRawModels,
     EnableManagedMode,
     RequireLocalStt,
+    RequireConnectorApproval(String),
     ApproveTools {
         id: String,
         approvals: Vec<String>,
@@ -19,6 +20,11 @@ pub(super) enum Fix {
 impl Fix {
     pub fn apply(&self, conn: &Connection, actor: &str, now: i64) -> Result<(), ApiError> {
         let changed = match self {
+            Self::RequireConnectorApproval(id) => {
+                pod_oauth::require_write_approval(conn, actor, id)
+                    .map_err(|_| ApiError::conflict("connector_changed", "reload connector policy"))?;
+                1
+            }
             Self::DisableRawModels | Self::EnableManagedMode => {
                 let (path, value) = match self {
                     Self::DisableRawModels => ("$.allow_raw_models", "false"),

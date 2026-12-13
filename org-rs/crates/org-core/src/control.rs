@@ -30,13 +30,7 @@ pub(crate) fn install(conn: &Connection) -> Result<(), ApiError> {
         "mcp_servers",
         "raw_model_grants",
     ] {
-        for action in ["INSERT", "UPDATE", "DELETE"] {
-            conn.execute_batch(&format!(
-                "CREATE TRIGGER IF NOT EXISTS control_{table}_{action}
-                AFTER {action} ON {table} BEGIN
-                UPDATE control_generation SET revision=revision+1 WHERE singleton=1; END;"
-            ))?;
-        }
+        track_table(conn, table)?;
     }
     // Policy settings are stored alongside unrelated operational metadata.
     for (action, row) in [("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")] {
@@ -47,6 +41,22 @@ pub(crate) fn install(conn: &Connection) -> Result<(), ApiError> {
         ))?;
     }
     Ok(())
+}
+
+fn track_table(conn: &Connection, table: &str) -> Result<(), ApiError> {
+    for action in ["INSERT", "UPDATE", "DELETE"] {
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER IF NOT EXISTS control_{table}_{action}
+            AFTER {action} ON {table} BEGIN
+            UPDATE control_generation SET revision=revision+1 WHERE singleton=1; END;"
+        ))?;
+    }
+    Ok(())
+}
+
+/// The broker creates its schema after the base Org database opens.
+pub(crate) fn track_catalog(conn: &Connection) -> Result<(), ApiError> {
+    track_table(conn, "connector_catalog")
 }
 
 pub fn revision(conn: &Connection) -> Result<(i64, String), ApiError> {

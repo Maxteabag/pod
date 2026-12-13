@@ -47,7 +47,7 @@ pub(super) fn inspect(
             out,
         )?;
     }
-    tools(conn, p, out)?;
+    tools(conn, p, now, out)?;
     budgets(conn, p, now, out)?;
     Ok(())
 }
@@ -384,7 +384,7 @@ fn policies(
     Ok(())
 }
 
-fn tools(conn: &Connection, p: &Profile, out: &mut Vec<Finding>) -> Result<(), ApiError> {
+fn tools(conn: &Connection, p: &Profile, now: i64, out: &mut Vec<Finding>) -> Result<(), ApiError> {
     let mut refs = clauses(
         p,
         &[
@@ -459,6 +459,53 @@ fn tools(conn: &Connection, p: &Profile, out: &mut Vec<Finding>) -> Result<(), A
             finding = finding.with_fix(Fix::ApproveTools { id, approvals });
         }
         out.push(finding);
+    }
+    // The catalog is shared configuration. Never export member grants,
+    // tokens, requested arguments or sign-in details. A policy save retires
+    // pending work, so withdraw the fix until it has settled.
+    let mut catalog = conn.prepare(
+        "SELECT c.id,c.config,
+            EXISTS(SELECT 1 FROM connector_pending WHERE id=c.id AND expires>?1)
+            OR EXISTS(SELECT 1 FROM connector_approvals WHERE server_id=c.id
+                AND status IN ('pending','approved') AND expires_at>?2)
+         FROM connector_catalog c ORDER BY c.id",
+    )?;
+    let mut connectors = catalog.query((now / 1000, now))?;
+    while let Some(row) = connectors.next()? {
+        active += 1;
+        let id: String = row.get(0)?;
+        let config: pod_oauth::ConnectorConfig = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        if !transport_refs.is_empty() {
+            let https = secure(&config.url) && config.issuer.as_deref().is_none_or(secure);
+            out.push(Finding::technical(
+                format!("connectors.{id}.https"),
+                json!(https),
+                json!(true),
+                Some(https),
+                &transport_refs,
+                "Use trusted HTTPS endpoints for the connector and its issuer.",
+            ));
+        }
+        if !refs.is_empty() {
+            let required = config.require_approval_for_writes;
+            let pending: bool = row.get(2)?;
+            let mut finding = Finding::technical(
+                format!("connectors.{id}.require_approval_for_writes"),
+                json!(required),
+                json!(true),
+                Some(required),
+                &refs,
+                if pending {
+                    "Finish pending sign-ins and approvals before changing the connector write policy."
+                } else {
+                    "Require approval before writes. Review the connector's declared read-only tools separately."
+                },
+            );
+            if !pending && config.id == id {
+                finding = finding.with_fix(Fix::RequireConnectorApproval(id));
+            }
+            out.push(finding);
+        }
     }
     if active == 0 && p.custom_rules.require_tool_write_approval == Some(true) {
         out.push(Finding::technical(

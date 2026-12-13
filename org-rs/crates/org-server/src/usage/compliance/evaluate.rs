@@ -64,6 +64,7 @@ impl Finding {
 
     pub fn protect_identifier(&mut self, keys: Option<&[String]>) {
         let dynamic = self.setting_key.starts_with("groups.")
+            || self.setting_key.starts_with("connectors.")
             || self.setting_key.starts_with("mcps.")
             || self.setting_key.starts_with("managed_hosts.")
             || self.setting_key.starts_with("skills.")
