@@ -505,8 +505,10 @@ export component FloatingPlayer inherits Window {
     min-height: Grid.u80;
     preferred-width: Grid.u222;
     preferred-height: PlaybackBridge.kind == "audio" ? Grid.u88 : Grid.u145;
-    background: Defaults.media-black;
+    in property <float> window-opacity: 1;
+    background: root.window-opacity < 1 ? transparent : Defaults.media-black;
     player := MediaPlayer {
+        opacity: root.window-opacity;
         floating: true;
         fills-window: PlaybackBridge.fullscreen;
     }

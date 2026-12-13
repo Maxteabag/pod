@@ -70,11 +70,20 @@ pub(crate) fn description(app: &App) -> String {
     )
 }
 
-/// The preview manager shows the default palette, independent of the
-/// selected chat theme, and must honour its contrast bound too.
-pub(crate) fn preview(settings: &Settings) -> f32 {
+/// Separate windows use the default palette for their own chrome.
+pub(crate) fn auxiliary(level: f32) -> f32 {
     let floor = reading_theme::minimum_opacity(reading_theme::default_theme_id());
-    f32::from(effective(settings).max(floor)) / 100.
+    level.max(f32::from(floor) / 100.)
+}
+
+pub(crate) fn preview(settings: &Settings) -> f32 {
+    auxiliary(f32::from(effective(settings)) / 100.)
+}
+
+pub(crate) fn auxiliary_blur(window: &slint::Window, enabled: bool) {
+    if CAPABLE.get() {
+        window.with_winit_window(|w| w.set_blur(enabled));
+    }
 }
 
 pub(crate) fn apply(window: &AppWindow, settings: &Settings) {
@@ -90,6 +99,7 @@ pub(crate) fn apply(window: &AppWindow, settings: &Settings) {
     let level = f32::from(percent) / 100.;
     if window.get_window_opacity() != level {
         window.set_window_opacity(level);
+        crate::playback::set_window_opacity(level);
         native(window);
     }
 }

@@ -79,8 +79,30 @@ pub(super) fn overlays(source: &PlaybackBridge<'_>) {
     }
 }
 
+/// Only preference changes touch the window effect. Video frames and
+/// clock updates continue to use the existing surface and decoder.
+pub(crate) fn set_window_opacity(level: f32) {
+    if let Some(pip) = window() {
+        let was = pip.get_window_opacity();
+        let next = crate::opacity::auxiliary(level);
+        if next != was {
+            pip.set_window_opacity(next);
+            if (was < 1.) != (next < 1.) {
+                crate::opacity::auxiliary_blur(pip.window(), next < 1.);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "e2e")]
+pub(crate) fn level() -> Option<f32> {
+    window().map(|pip| pip.get_window_opacity())
+}
+
 fn create(main: &AppWindow, generation: u64) -> Result<FloatingPlayer, slint::PlatformError> {
     let pip = FloatingPlayer::new()?;
+    let opacity = crate::opacity::auxiliary(main.get_window_opacity());
+    pip.set_window_opacity(opacity);
     let source = main.global::<PlaybackBridge>();
     let target = pip.global::<PlaybackBridge>();
     super::wire(&target);
@@ -110,6 +132,9 @@ fn create(main: &AppWindow, generation: u64) -> Result<FloatingPlayer, slint::Pl
         CloseRequestResponse::HideWindow
     });
     pip.show()?;
+    if opacity < 1. {
+        crate::opacity::auxiliary_blur(pip.window(), true);
+    }
     Ok(pip)
 }
 
