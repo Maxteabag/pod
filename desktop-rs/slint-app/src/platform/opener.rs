@@ -11,7 +11,45 @@
 
 use std::path::Path;
 #[cfg(unix)]
-use std::process::Command;
+use std::process::{Command, Stdio};
+
+/// Opens a sign-in URL in the system browser without logging the URL or falling
+/// back to the clipboard. Returns whether the OS launcher accepted the request.
+pub fn open_browser_silent(target: &str) -> bool {
+    if !clarp_core::links::is_safe_opener_target(target) {
+        return false;
+    }
+    let target = target.trim();
+    #[cfg(windows)]
+    {
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        let wide: Vec<_> = target.encode_utf16().chain([0]).collect();
+        // SAFETY: one validated, NUL-terminated target passed directly to the
+        // system association without a shell command or extra parameters.
+        let result = unsafe {
+            ShellExecuteW(
+                null_mut(),
+                windows_sys::core::w!("open"),
+                wide.as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        result as isize > 32
+    }
+    #[cfg(unix)]
+    {
+        Command::new(super::OPENER)
+            .arg(target)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+}
 
 /// Opens a validated local filesystem path in the OS default viewer.
 /// Under debug/e2e test runs with `CLARP_TEST_OPEN_URL` set, appends `file://<path>`
