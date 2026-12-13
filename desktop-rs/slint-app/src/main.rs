@@ -16,6 +16,7 @@
 
 mod agent_terminal;
 mod app;
+mod opacity;
 mod catalogue;
 mod chat_menu;
 mod commands;

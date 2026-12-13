@@ -1,0 +1,19 @@
+#. Appearance, whole-window opacity
+msgid "Window opacity"
+msgstr "Opacidad de la ventana"
+
+#. Appearance, whole-window opacity
+msgid "Let the desktop show through. The theme limits transparency for readability."
+msgstr "Deja ver el escritorio. El tema limita la transparencia para mantener la legibilidad."
+
+#. Appearance, whole-window opacity
+msgid "Window transparency needs a compositor and a compatible renderer."
+msgstr "La transparencia de la ventana requiere un compositor y un motor gráfico compatible."
+
+#. Appearance, whole-window opacity
+msgid "Reset custom colors to enable window transparency."
+msgstr "Restablece los colores personalizados para activar la transparencia de la ventana."
+
+#. Appearance, whole-window opacity
+msgid "This theme needs at least {}% opacity for readable text."
+msgstr "Este tema necesita al menos un {} % de opacidad para que el texto sea legible."

@@ -146,8 +146,9 @@ pub(crate) fn run() {
     };
     #[cfg(not(feature = "e2e"))]
     let scale = 1.0_f32;
+    crate::opacity::init(headless);
     if options.preview_versions {
-        preview_view::run_manager();
+        preview_view::run_manager(&settings);
     }
     // On Linux, wry's child WebView (WebKitGTK) embeds into X11 windows and
     // cannot embed into a raw winit Wayland surface.
