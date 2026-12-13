@@ -49,12 +49,23 @@ pub fn rust(root: &Path, out: &Path) {
     );
     for theme in &themes {
         let g = theme.grammar;
+        let gradient = match g.backdrop_gradient {
+            Some(x) => format!(
+                "Some(Gradient {{kind: GradientKind::{:?}, stops: {:?}}})",
+                x.kind, x.stops
+            ),
+            None => "None".to_string(),
+        };
         writeln!(code, "{:?} => Grammar {{ material: Material::{:?}, rhythm: Rhythm::{:?}, stream: Stream::{:?}, chrome: Chrome::{:?}, avatar: Avatar::{:?},
             weight: {}, tracking: {:?}, stroke: {}, inset: {}, inner: {}, duration: {}, damping: {:?},
-            ratio: {:?}, leading: {:?}, ui_leading: {:?}, target: {} }},",
+            ratio: {:?}, leading: {:?}, ui_leading: {:?}, target: {},
+            panel_chrome: PanelChrome::{:?}, composer_style: ComposerStyle::{:?},
+            sidebar_style: SidebarStyle::{:?}, display_face: DisplayFace::{:?},
+            texture: Texture::{:?}, surface_opacity: {:?}, backdrop_gradient: {gradient} }},",
             theme.spec["id"].as_str().unwrap(), g.material, g.rhythm, g.stream, g.chrome, g.avatar,
             g.weight, g.tracking, g.stroke, g.inset, g.inner, g.duration, g.damping,
-            g.ratio, g.leading, g.ui_leading, g.target).unwrap();
+            g.ratio, g.leading, g.ui_leading, g.target, g.panel_chrome, g.composer_style,
+            g.sidebar_style, g.display_face, g.texture, g.surface_opacity).unwrap();
     }
     code.push_str("_ => return None,\n}) }\n");
     code.push_str("use beauty_compiler::paint::Paint;\npub fn colors(id: &str) -> Option<Paint> { Some(match id {\n");
@@ -96,7 +107,11 @@ pub fn slint(root: &Path, out: &Path) {
         ("count-surface", default.paint.count_surface),
         ("count-text", default.paint.count_text),
     ] {
-        writeln!(code, "    out property <color> {role}: #{r:02x}{g:02x}{b:02x};").unwrap();
+        writeln!(
+            code,
+            "    out property <color> {role}: #{r:02x}{g:02x}{b:02x};"
+        )
+        .unwrap();
     }
     // Neutral matte and content colours for photographs, video and PDF pages.
     code.push_str(

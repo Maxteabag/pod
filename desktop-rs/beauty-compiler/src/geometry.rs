@@ -17,7 +17,12 @@ impl Box2 {
         self.1 + self.3 / 2.
     }
     pub fn pad(self, gap: f32) -> Self {
-        Self(self.0 - gap, self.1 - gap, self.2 + gap * 2., self.3 + gap * 2.)
+        Self(
+            self.0 - gap,
+            self.1 - gap,
+            self.2 + gap * 2.,
+            self.3 + gap * 2.,
+        )
     }
     fn inset(self, child: Self) -> f32 {
         (child.0 - self.0)
@@ -48,7 +53,10 @@ impl Frame {
         } else {
             id.to_owned()
         };
-        self.items.get(&key).copied().filter(|b| b.2 > 0. && b.3 > 0.)
+        self.items
+            .get(&key)
+            .copied()
+            .filter(|b| b.2 > 0. && b.3 > 0.)
     }
 
     pub fn faults(&self, width: f32, height: f32) -> Vec<String> {
@@ -68,7 +76,10 @@ impl Frame {
             if let Some(picker) = require("model-picker")
                 && picker.3 > height * 0.60 + epsilon
             {
-                errors.push(format!("model picker height {:.1} exceeds 60% of {height}", picker.3));
+                errors.push(format!(
+                    "model picker height {:.1} exceeds 60% of {height}",
+                    picker.3
+                ));
             }
             return errors;
         }
@@ -79,10 +90,16 @@ impl Frame {
         let surface = require("composer-surface:");
         let lane = require("row:trip-end");
         let new_chat = require("sidebar-new-chat");
-        let search = (self.layout != "compact").then(|| require("sidebar-search-box")).flatten();
+        let search = (self.layout != "compact")
+            .then(|| require("sidebar-search-box"))
+            .flatten();
         let avatar = require("sidebar-avatar:rachel");
         let row = require("row-Rachel");
-        let action = require(if self.scene == "composer" { "composer-send" } else { "composer-stop" });
+        let action = require(if self.scene == "composer" {
+            "composer-send"
+        } else {
+            "composer-stop"
+        });
         let attach = require("composer-attach");
         if self.scene == "workspace" {
             let meter = require("composer-meter:");
@@ -102,7 +119,9 @@ impl Frame {
                 if let Some(inner) = child {
                     let gap = outer.inset(inner) - self.stroke;
                     if gap < 4. - epsilon {
-                        errors.push(format!("{name} clearance {gap:.2}px after stroke, needs 4px"));
+                        errors.push(format!(
+                            "{name} clearance {gap:.2}px after stroke, needs 4px"
+                        ));
                     }
                 }
             }
@@ -110,14 +129,18 @@ impl Frame {
                 let left = (outer.0 - column.0).abs();
                 let right = (outer.right() - column.right()).abs();
                 if left.max(right) > 1. + epsilon {
-                    errors.push(format!("column alignment differs by {left:.2}px left and {right:.2}px right"));
+                    errors.push(format!(
+                        "column alignment differs by {left:.2}px left and {right:.2}px right"
+                    ));
                 }
             }
         }
         if let (Some(a), Some(r)) = (avatar, row) {
             let gap = r.inset(a.pad(3.));
             if gap < 2. - epsilon {
-                errors.push(format!("Story ring clearance {gap:.2}px inside clipped row, needs 2px"));
+                errors.push(format!(
+                    "Story ring clearance {gap:.2}px inside clipped row, needs 2px"
+                ));
             }
         }
         if let Some(button) = new_chat {
@@ -129,7 +152,9 @@ impl Frame {
         if let Some(field) = search {
             let gap = field.1 - self.header;
             if gap < 4. - epsilon {
-                errors.push(format!("search clearance {gap:.2}px below divider, needs 4px"));
+                errors.push(format!(
+                    "search clearance {gap:.2}px below divider, needs 4px"
+                ));
             }
         }
         errors
@@ -170,7 +195,10 @@ mod tests {
                 _ => rect.2 += shift,
             }
             let previous = f.items.insert(item.into(), rect).unwrap();
-            assert!(f.faults(1360., 850.).iter().any(|m| m.contains(label)), "{label}");
+            assert!(
+                f.faults(1360., 850.).iter().any(|m| m.contains(label)),
+                "{label}"
+            );
             f.items.insert(item.into(), previous);
         }
     }

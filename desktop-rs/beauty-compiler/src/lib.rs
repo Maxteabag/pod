@@ -9,6 +9,7 @@ pub mod paint;
 #[cfg(feature = "slint-audit")]
 pub mod purity;
 pub mod readability;
+pub mod surfaces;
 
 use grammar::Grammar;
 use serde_json::{Map, Value};
@@ -20,6 +21,7 @@ pub struct Verified {
     pub spec: Object,
     pub grammar: Grammar,
     pub paint: paint::Paint,
+    pub surfaces: surfaces::Proof,
 }
 
 impl Verified {
@@ -28,13 +30,14 @@ impl Verified {
         let text = t["text"].as_str().unwrap();
         let window = t["window"].as_str().unwrap();
         format!(
-            "Text on canvas   Lc {:.1}   ·   {:.2}:1\nCorners   {} + {} = {} px   ·   {} ms",
+            "Text on canvas   Lc {:.1}   ·   {:.2}:1\nCorners   {} + {} = {} px   ·   {} ms\n{}",
             readability::apca(text, window).abs(),
             readability::contrast(text, window),
             self.grammar.inner,
             self.grammar.inset,
             t["radius"],
-            self.grammar.duration
+            self.grammar.duration,
+            self.surfaces.summary(&self.grammar)
         )
     }
 }
@@ -67,7 +70,9 @@ pub fn validate(mut spec: Object) -> Result<Verified, String> {
         }
     }
     let grammar = check(&spec).map_err(|e| format!("theme ‘{id}’ · {e}"))?;
+    let surfaces = surfaces::proof(&spec, &grammar).map_err(|e| format!("theme ‘{id}’ · {e}"))?;
     Ok(Verified {
+        surfaces,
         grammar,
         paint: paint::Paint::compile(&spec).map_err(|e| format!("theme ‘{id}’ · {e}"))?,
         spec,
@@ -126,9 +131,7 @@ fn check(t: &Object) -> Result<Grammar, String> {
     {
         return Err("fontPixelSize must be 15..=18".into());
     }
-    let grammar: Grammar =
-        serde_json::from_value(t.get("grammar").ok_or("missing grammar")?.clone())
-            .map_err(|e| format!("grammar · {e}"))?;
+    let grammar = Grammar::parse(t.get("grammar").ok_or("missing grammar")?)?;
     grammar.validate(
         t.get("radius")
             .and_then(Value::as_u64)

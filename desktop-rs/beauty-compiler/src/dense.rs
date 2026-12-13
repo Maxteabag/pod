@@ -13,7 +13,14 @@ fn binding(node: &SyntaxNode, key: &str) -> String {
     node.children()
         .find(|n| n.kind() == K::Binding && n.child_text(K::Identifier).as_deref() == Some(key))
         .and_then(|n| n.child_node(K::BindingExpression))
-        .map(|n| n.text().to_string().trim().trim_end_matches(';').trim().to_owned())
+        .map(|n| {
+            n.text()
+                .to_string()
+                .trim()
+                .trim_end_matches(';')
+                .trim()
+                .to_owned()
+        })
         .unwrap_or_default()
 }
 
@@ -39,15 +46,24 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                 if (body.contains("tip") || body.contains("Tip") || body.contains("tooltip"))
                     && (body.contains("drop-shadow") || body.contains("preferred-width"))
                 {
-                    reject(problems, "tooltip layer · publish hover hints to the root TooltipOverlay");
+                    reject(
+                        problems,
+                        "tooltip layer · publish hover hints to the root TooltipOverlay",
+                    );
                 }
             }
             K::RepeatedElement if expression(&node).contains("MentionBridge.model-labels") => {
                 if !parents(&node).any(|p| {
-                    matches!(element(&p).as_str(), "ScrollView" | "ListView" | "Flickable")
-                        && (!binding(&p, "max-height").is_empty() || !binding(&p, "height").is_empty())
+                    matches!(
+                        element(&p).as_str(),
+                        "ScrollView" | "ListView" | "Flickable"
+                    ) && (!binding(&p, "max-height").is_empty()
+                        || !binding(&p, "height").is_empty())
                 }) {
-                    reject(problems, "model picker · keep all choices in a height-bounded scroll viewport");
+                    reject(
+                        problems,
+                        "model picker · keep all choices in a height-bounded scroll viewport",
+                    );
                 }
             }
             K::Element => {
@@ -58,44 +74,82 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                             || binding(&parent, "y").contains("parent.height - self.height")
                     });
                     if !centered {
-                        reject(problems, "meter baseline · center the meter box on the model control");
+                        reject(
+                            problems,
+                            "meter baseline · center the meter box on the model control",
+                        );
                     }
                 }
                 let color = binding(&node, "color");
                 if color.contains("Palette.success")
                     && (color.contains("chat.busy") || color.contains("self.glow"))
                 {
-                    reject(problems, "busy hue · reserve success for outcomes and use the workspace accent for work");
+                    reject(
+                        problems,
+                        "busy hue · reserve success for outcomes and use the workspace accent for work",
+                    );
                 }
                 if element(&node) == "ComposerSurface" {
-                    let layout = node.descendants().find(|n| n.kind() == K::Element && element(n) == "VerticalLayout");
+                    let layout = node
+                        .descendants()
+                        .find(|n| n.kind() == K::Element && element(n) == "VerticalLayout");
                     if !layout.is_some_and(|layout| {
                         ["top", "right", "bottom", "left"].iter().all(|side| {
                             let value = binding(&layout, &format!("padding-{side}"));
-                            value.contains("Design.clearance") || binding(&layout, "padding") == "Design.clearance"
+                            value.contains("Design.clearance")
+                                || binding(&layout, "padding") == "Design.clearance"
                         })
                     }) {
-                        reject(problems, "action clearance · composer padding must include the stroke and a positive air gap on all sides");
+                        reject(
+                            problems,
+                            "action clearance · composer padding must include the stroke and a positive air gap on all sides",
+                        );
                     }
                 }
-                if id.starts_with("\"sidebar-avatar:") && !binding(&node, "y").contains("ring-room") {
-                    reject(problems, "Story ring · reserve ring-room above and below each avatar in the clipped row");
+                if id.starts_with("\"sidebar-avatar:") && !binding(&node, "y").contains("ring-room")
+                {
+                    reject(
+                        problems,
+                        "Story ring · reserve ring-room above and below each avatar in the clipped row",
+                    );
                 }
-                if id == "\"sidebar-search-box\"" && parents(&node).next().is_some_and(|layout| {
-                    binding(&layout, "padding-top").is_empty() && binding(&node, "y").is_empty()
-                }) {
-                    reject(problems, "search clearance · leave space after the header divider");
+                if id == "\"sidebar-search-box\""
+                    && parents(&node).next().is_some_and(|layout| {
+                        binding(&layout, "padding-top").is_empty() && binding(&node, "y").is_empty()
+                    })
+                {
+                    reject(
+                        problems,
+                        "search clearance · leave space after the header divider",
+                    );
                 }
             }
             K::PropertyDeclaration => {
-                let Some(id) = node.child_node(K::DeclaredIdentifier) else { continue };
-                let Some(expr) = node.child_node(K::BindingExpression) else { continue };
+                let Some(id) = node.child_node(K::DeclaredIdentifier) else {
+                    continue;
+                };
+                let Some(expr) = node.child_node(K::BindingExpression) else {
+                    continue;
+                };
                 let value = expr.text().to_string();
                 match id.text().to_string().trim() {
-                    "header-height" if value.contains("self.header-target") && !value.contains("Design.header-air") =>
-                        reject(problems, "header clearance · reserve Design.header-air on both sides of the target"),
-                    "card-width" if value.contains("Look.measure") && !value.contains("reading-lane") =>
-                        reject(problems, "column alignment · use the same reading-lane as the transcript"),
+                    "header-height"
+                        if value.contains("self.header-target")
+                            && !value.contains("Design.header-air") =>
+                    {
+                        reject(
+                            problems,
+                            "header clearance · reserve Design.header-air on both sides of the target",
+                        )
+                    }
+                    "card-width"
+                        if value.contains("Look.measure") && !value.contains("reading-lane") =>
+                    {
+                        reject(
+                            problems,
+                            "column alignment · use the same reading-lane as the transcript",
+                        )
+                    }
                     _ => {}
                 }
             }

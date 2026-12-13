@@ -14,9 +14,39 @@ macro_rules! vocabulary {
 }
 vocabulary!(Material: Flat => "flat", Lifted => "lifted", Recessed => "recessed", Glass => "glass");
 vocabulary!(Rhythm: Compact => "compact", Regular => "regular", Airy => "airy");
-vocabulary!(Stream: Log => "log", Editorial => "editorial", Bubble => "bubble");
+vocabulary!(Stream: Log => "log", Editorial => "editorial", Bubble => "bubble", Tactile => "tactile");
 vocabulary!(Avatar: Round => "round", Soft => "soft", Tile => "tile");
 vocabulary!(Chrome: Sans => "sans", Serif => "serif", Mono => "mono");
+
+vocabulary!(PanelChrome: Borderless => "borderless", Hairline => "hairline", Framed => "framed");
+vocabulary!(ComposerStyle: Floating => "floating", Docked => "docked", Sheet => "sheet");
+vocabulary!(SidebarStyle: Floating => "floating", Ruled => "ruled", Slot => "slot");
+vocabulary!(DisplayFace: Sans => "sans", Serif => "serif", Grotesque => "grotesque", Mono => "mono");
+vocabulary!(Texture: None => "none", PaperGrain => "paper-grain", DotGrid => "dot-grid",
+    Linen => "linen", FineNoise => "fine-noise", AmbientGlow => "ambient-glow");
+vocabulary!(GradientKind: Linear => "linear", Radial => "radial");
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Gradient {
+    pub kind: GradientKind,
+    #[serde(deserialize_with = "stops")]
+    pub stops: [crate::color::Rgb; 3],
+}
+
+fn stops<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[crate::color::Rgb; 3], D::Error> {
+    use serde::de::Error;
+    let colors = <[String; 3]>::deserialize(d)?;
+    let mut result = [[0; 3]; 3];
+    for (i, hex) in colors.iter().enumerate() {
+        result[i] = crate::color::parse_rgb(hex).ok_or_else(|| {
+            D::Error::custom(format!(
+                "backdropGradient.stops[{i}] must be opaque #RRGGBB"
+            ))
+        })?;
+    }
+    Ok(result)
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -37,9 +67,65 @@ pub struct Grammar {
     pub leading: f64,
     pub ui_leading: f64,
     pub target: u8,
+    pub panel_chrome: PanelChrome,
+    pub composer_style: ComposerStyle,
+    pub sidebar_style: SidebarStyle,
+    pub display_face: DisplayFace,
+    pub texture: Texture,
+    pub surface_opacity: f64,
+    pub backdrop_gradient: Option<Gradient>,
+}
+
+impl DisplayFace {
+    pub const fn family(self) -> &'static str {
+        match self {
+            Self::Sans => "Figtree",
+            Self::Grotesque => "Space Grotesk",
+            Self::Mono => "IBM Plex Mono",
+            Self::Serif => "Instrument Serif",
+        }
+    }
 }
 
 impl Grammar {
+    /// Fill only new fields, preserving the exact source document in Studio.
+    /// V1 presets keep their declared stroke and text hierarchy.
+    pub(crate) fn parse(input: &serde_json::Value) -> Result<Self, String> {
+        let mut value = input.clone();
+        let fields = value.as_object_mut().ok_or("grammar must be an object")?;
+        let stroke = fields.get("stroke").and_then(|n| n.as_u64());
+        let mode = match stroke {
+            Some(0) => "borderless",
+            Some(2) => "framed",
+            _ => "hairline",
+        };
+        let face = match fields.get("chrome").and_then(|v| v.as_str()) {
+            Some("mono") => "mono",
+            Some("serif") => "serif",
+            _ => "sans",
+        };
+        for (key, default) in [
+            ("panelChrome", mode),
+            ("sidebarStyle", "floating"),
+            ("composerStyle", "floating"),
+            ("texture", "none"),
+            ("displayFace", face),
+        ] {
+            fields.entry(key).or_insert_with(|| default.into());
+        }
+        fields.entry("surfaceOpacity").or_insert_with(|| 1.0.into());
+        serde_json::from_value(value).map_err(|e| format!("grammar · {e}"))
+    }
+
+    pub fn clearance(self) -> u8 {
+        self.inset.max((self.stroke + 4).next_multiple_of(2))
+    }
+
+    /// Measured outer radius follows the actual control inset.
+    pub fn composer_radius(self) -> u8 {
+        self.inner + self.clearance()
+    }
+
     pub fn duration_ms(self, reduced: bool) -> u16 {
         if reduced { 0 } else { self.duration }
     }
@@ -54,6 +140,7 @@ impl Grammar {
         let spacing = match self.stream {
             Stream::Log => 0.5,
             Stream::Bubble => 0.85,
+            Stream::Tactile => 1.0,
             Stream::Editorial => 1.15,
         };
         density * spacing
@@ -63,7 +150,8 @@ impl Grammar {
         for (key, value, min, max) in [
             ("weight", f64::from(self.weight), 500., 800.),
             ("tracking", self.tracking, -0.5, 1.),
-            ("stroke", f64::from(self.stroke), 1., 2.),
+            ("stroke", f64::from(self.stroke), 0., 2.),
+            ("surfaceOpacity", self.surface_opacity, 0.70, 1.),
             ("duration", f64::from(self.duration), 80., 400.),
             ("damping", self.damping, 0.8, 1.2),
             ("ratio", self.ratio, 1.125, 1.333),
@@ -85,12 +173,29 @@ impl Grammar {
                 ));
             }
         }
+        let expected = match self.panel_chrome {
+            PanelChrome::Borderless => 0,
+            PanelChrome::Hairline => 1,
+            PanelChrome::Framed => 2,
+        };
+        if self.stroke != expected {
+            return Err(format!(
+                "grammar.panelChrome {} requires stroke {expected}, got {}",
+                self.panel_chrome.token(),
+                self.stroke
+            ));
+        }
         let outer = self.inner + self.inset;
         if radius != u64::from(outer) {
             return Err(format!(
                 "radius {radius}px must equal inner {} + inset {} = {outer}px",
                 self.inner, self.inset
             ));
+        }
+        if self.clearance() < self.stroke + 4
+            || self.composer_radius() - self.inner != self.clearance()
+        {
+            return Err("composer radius must leave four clear pixels after the frame".into());
         }
         self.prove_row()
     }
