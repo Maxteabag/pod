@@ -568,7 +568,11 @@ fn take_state(generation: u64, mut state: mpv::State) {
                 let paused_now = state.paused && !was_paused;
                 let moved = (state.position - playing.last_persisted_pos).abs() >= 3.0;
                 with_checkpoints(|store| {
-                    let changed = store.record(&playing.artifact, state.position, duration, now_ms());
+                    let changed = if settled {
+                        store.record_seek(&playing.artifact, state.position, duration, now_ms())
+                    } else {
+                        store.record(&playing.artifact, state.position, duration, now_ms())
+                    };
                     if changed && (settled || paused_now || moved) {
                         store.persist();
                         playing.last_persisted_pos = state.position;
