@@ -375,6 +375,35 @@ def archive_races(ui, host, bridge, desk, create, reply, page_first=False):
     emit("archive-replacement", unchanged_total=new_count, new_unread=1, extra_reads=0,
          streams=bridge.streams)
 
+    if page_first:
+        # Only a deliberate new visit may take ownership of the replacement.
+        # It must also start without the previous visit's in-memory transcript.
+        ui.tap("Return to Chats")
+        ui.labels("after-retirement", ["Cedar", "Tools"], ["Return to Chats"])
+        ui.tap("Tools")
+        ui.labels("archive-tools", ["Archived chats"])
+        ui.tap("Archived chats")
+        ui.labels("replacement-row", ["Archived", "Aspen", "Read the archive again"])
+        with bridge.delay("/log", "birch") as current:
+            ui.tap("Aspen")
+            current.expect(200)
+            loading = ui.labels("reopen-aspen", ["Open Aspen profile"], ["Conversation unavailable"], timeout=15)
+            ui.save("reopen-before-tail")
+            inherited = any("reply birch-unread" in label for label, _, _ in loading)
+            emit("archive-reopen", old_reply=inherited, reads_before_display=len(bridge.reads)-1)
+            require(not inherited, "a fresh visit showed the previous owner's cached reply")
+            assert_cursor(desk.row("birch"), 1, 0)
+            check(len(bridge.reads), 1, "opening the replacement read a held response")
+        ui.labels("replacement-displayed", ["Open Aspen profile", "reply another-owner"],
+                  ["reply birch-unread", "Open Linden profile"])
+        ui.save("reopen-after-tail")
+        wait("replacement read receipt", lambda: desk.row("birch")["chat_cursor"]["read_through"] == 1)
+        check([row[1:] for row in bridge.reads],
+              [("birch", 1, birch["agent_id"]), ("birch", 1, next_owner["agent_id"])],
+              "one displayed read per owner")
+        require(desk.row("birch").get("archived_at") is not None, "new visit restored the replacement")
+        emit("archive-reopened", replies=2, owners=2, automatic_reads=2, restored=False)
+
 
 def exercise(stage, adb, shell, out):
     require(stage in ("roster", "archive", "page-first"), "unrecognized roster scenario")
