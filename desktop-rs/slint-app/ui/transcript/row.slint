@@ -86,10 +86,12 @@ export component TranscriptRow inherits HorizontalLayout {
     // Hover actions appear in a sleek floating pill when hovered;
     // exclude activity, system, live, error, receipt, and pure tool-call fold rows.
     property <bool> has-icons: root.message.author != "activity" && root.message.author != "system" && root.message.author != "live" && root.message.author != "error" && root.message.receipt.key == "" && root.message.blocks.length > 0;
-    property <bool> editorial-system: !Look.keyboard-focus && root.message.author == "system" && root.message.blocks.length == 1 && root.message.blocks[0].kind == "prose" && root.message.artifacts.length == 0 && root.message.receipt.key == "" && root.message.prompt.key == "";
+    property <bool> editorial-system: !Look.keyboard-focus && !Design.borderless && !Design.log
+        && root.message.author == "system" && root.message.blocks.length == 1 && root.message.blocks[0].kind == "prose"
+        && root.message.artifacts.length == 0 && root.message.receipt.key == "" && root.message.prompt.key == "";
     property <length> icon-room: root.message.work-key != "" && root.message.author != "user" ? Grid.u14 * ChatText.scale : 0px;
     property <bool> icons-left: root.message.author == "user";
-    property <bool> padded: root.outgoing || (root.reply-body && Design.bubbles);
+    property <bool> padded: root.outgoing || root.reply-body;
     property <length> inset: (root.message.receipt.key != "" ? 0px
         : root.message.prompt.key != "" && !root.message.prompt.expanded ? Grid.optical5
         : root.padded ? Design.message-y : Grid.u1) * ChatText.scale;
@@ -110,6 +112,7 @@ export component TranscriptRow inherits HorizontalLayout {
         accessible-id: root.measuring ? "" : "row:" + root.message.id;
         outgoing: root.outgoing;
         reply: root.reply-body;
+        rule-start: root.side-pad;
         highlighted: root.marked;
         min-width: root.outgoing && !Design.log ? 0px : root.envelope;
         max-width: root.envelope;
