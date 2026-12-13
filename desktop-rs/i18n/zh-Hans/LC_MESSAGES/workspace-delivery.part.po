@@ -1,0 +1,23 @@
+#. Chat delivery. Waiting for the workspace to start.
+msgid "Waking workspace…"
+msgstr "正在唤醒工作区…"
+
+#. Chat delivery. The organization saved a message before Host delivery.
+msgid "Queued at edge"
+msgstr "已在边缘服务器排队"
+
+#. Chat delivery. The workspace has yet to confirm the send.
+msgid "Waiting for workspace confirmation…"
+msgstr "正在等待工作区确认…"
+
+#. Chat delivery. Host accepted the buffered chat turn.
+msgid "Delivered to agent"
+msgstr "已送达智能体"
+
+#. Chat delivery. The workspace has not confirmed message delivery.
+msgid "Delivery unconfirmed"
+msgstr "送达状态未确认"
+
+#. Chat delivery. The workspace accepted this turn into its queue.
+msgid "Queued on workspace"
+msgstr "已在工作区排队"
