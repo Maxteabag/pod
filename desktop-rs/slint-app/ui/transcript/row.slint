@@ -8,6 +8,7 @@ import { KeyHint } from "../kit/chips.slint";
 import { AgentAvatar } from "../avatar.slint";
 import { MessageRow, MessageBlock, ToolRow, LiveRow, ReceiptRow, PromptRow, ErrorCard, CitationChip } from "models.slint";
 import { Block, BlockBridge } from "blocks.slint";
+import { MessageByline, MessageTime } from "byline.slint";
 import { BackendIcons, ToolCard, DecisionReceipt, PlanPreflightControls, LiveItem, PromptLine, TurnErrorCard } from "cards.slint";
 
 // i18n-screen: chat
@@ -21,6 +22,7 @@ export component TranscriptRow inherits HorizontalLayout {
     in property <bool> pane-active;
     in property <int> picture-anchor;
     in property <string> backend;
+    in property <string> agent-name;
     // The chat's width, and its visible band (cards and images report
     // where they are against it).
     in property <length> list-width;
@@ -59,16 +61,17 @@ export component TranscriptRow inherits HorizontalLayout {
     out property <length> bubble-y: root.flying ? bubble.absolute-position.y : 0px;
     out property <length> bubble-width: root.flying ? bubble.width : 0px;
     out property <length> bubble-height: root.flying ? bubble.height : 0px;
+    // The flight lands on the whole row. Its copy of the text also needs
+    // the actual byline, timestamp column and action clearance of that row.
+    out property <{left: length, top: length, right: length}> bubble-insets: {
+        left: root.flying ? root.left-pad : 0px,
+        top: root.flying ? root.top-pad : 0px,
+        right: root.flying ? root.right-pad : 0px,
+    };
     callback link-clicked(string);
     callback toggle-activity(string, string);
     callback copy-message(string);
     callback select-message(string);
-    // The widest the message's content is drawn. Slint measures a
-    // repeated or conditional layout in a row (opened tool calls, a
-    // card) at its preferred width when it sizes the row, so one
-    // whose text wraps prefers the width it is drawn at: measured at
-    // its one-line width, its height came out lines short and the
-    // next row was drawn over it.
     // The reading lane already excludes both outer margins. Its edges
     // align with the composer even in split panes and at chat zoom.
     property <length> lane: Look.reading-lane(root.list-width);
@@ -78,30 +81,69 @@ export component TranscriptRow inherits HorizontalLayout {
     property <bool> outgoing: root.message.author == "user" && root.message.receipt.key == "";
     property <bool> reply-body: root.message.author == "assistant" && root.message.receipt.key == ""
         && root.message.blocks.length > 0 && root.message.work-box == "";
-    // A log aligns prompts at the start, leaving room for their copy action.
-    property <length> action-gutter: root.outgoing && Design.log ? Grid.u14 * ChatText.scale : 0px;
-    property <length> available: Math.max(Grid.pixel, root.lane - root.action-gutter);
-    property <length> envelope: root.outgoing && !Design.log ? root.available * Look.bubble-share : root.available;
-    property <length> content-width: Math.max(Grid.pixel, root.envelope - 2 * root.side-pad - root.icon-room);
-    // Hover actions appear in a sleek floating pill when hovered;
-    // exclude activity, system, live, error, receipt, and pure tool-call fold rows.
-    property <bool> has-icons: root.message.author != "activity" && root.message.author != "system" && root.message.author != "live" && root.message.author != "error" && root.message.receipt.key == "" && root.message.blocks.length > 0;
+    property <bool> folded: root.message.prompt.key != "" && !root.message.prompt.expanded;
+    property <bool> delivery: (root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped || root.message.edge-status != "";
+    property <bool> stamped: root.message.stamp != "" && !root.delivery && !root.folded;
+    property <bool> has-icons: root.message.author != "activity" && root.message.author != "system"
+        && root.message.author != "live" && root.message.author != "error"
+        && root.message.receipt.key == "" && root.message.blocks.length > 0;
     property <bool> editorial-system: !Look.keyboard-focus && !Design.borderless && !Design.log
         && root.message.author == "system" && root.message.blocks.length == 1 && root.message.blocks[0].kind == "prose"
         && root.message.artifacts.length == 0 && root.message.receipt.key == "" && root.message.prompt.key == "";
-    property <length> icon-room: root.message.work-key != "" && root.message.author != "user" ? Grid.u14 * ChatText.scale : 0px;
-    property <bool> icons-left: root.message.author == "user";
+    // Only outgoing bubbles hug the text on the right. Their copy button
+    // fits in the outer margin or the remaining lane. Other streams keep
+    // the same two edges for both authors and place Copy inside the lane.
+    property <bool> align-end: root.outgoing && Design.bubbles;
+    property <length> action-size: Grid.u12 * ChatText.scale;
+    property <length> action-slot: Grid.u14 * ChatText.scale;
+    property <length> envelope: !root.align-end ? root.lane
+        : Math.max(Grid.pixel, Math.min(root.lane * Look.bubble-share,
+            root.lane - (root.has-icons ? Math.max(0px, root.action-slot - root.gutter) : 0px)));
+    // An agent prompt already identifies its sender. Receipts, opened work
+    // and tool-only rows also carry their own labels.
     property <bool> padded: root.outgoing || root.reply-body;
+    property <bool> authored: root.padded && root.message.prompt.key == "" && root.message.work-box == "";
+    property <bool> byline: root.authored && (Design.editorial || Design.tactile || (Design.bubbles && Design.glass));
+    property <bool> side-byline: root.byline && Design.editorial && Design.ruled && !Design.borderless
+        && root.lane >= Grid.u210 * ChatText.scale;
+    property <bool> inside-copy: root.outgoing && root.has-icons && !root.align-end;
+    property <length> icon-room: (root.message.work-key != "" && root.message.author != "user")
+        || (root.inside-copy && !root.byline) ? root.action-slot : 0px;
+    property <bool> log-clock: Design.log && root.authored && root.stamped && root.lane >= Grid.u95 * ChatText.scale;
+    // HH:MM in the code face is 3 em. Keep some air before the prose.
+    property <length> clock-width: Grid.u20 * ChatText.scale;
+    property <length> margin: root.side-byline ? Math.min(root.lane * 0.215, Grid.u70 * ChatText.scale)
+        : root.log-clock ? root.clock-width + Space.room * ChatText.scale : 0px;
+    property <length> byline-line: (root.side-byline ? Grid.u9 : Design.tactile ? Grid.u11 : Grid.u10) * ChatText.scale;
+    property <length> byline-height: root.side-byline && root.stamped ? 2 * root.byline-line : root.byline-line;
     property <length> inset: (root.message.receipt.key != "" ? 0px
-        : root.message.prompt.key != "" && !root.message.prompt.expanded ? Grid.optical5
+        : root.folded ? Grid.optical5
         : root.padded ? Design.message-y : Grid.u1) * ChatText.scale;
-    property <length> side-pad: root.padded ? Design.message-x * ChatText.scale : root.inset;
+    property <length> side-pad: root.padded ? Math.min(Design.message-x * ChatText.scale, root.envelope / 8) : root.inset;
+    property <length> left-pad: root.side-pad + root.margin;
+    property <length> right-pad: root.side-pad + root.icon-room;
+    property <length> top-pad: root.inset + (root.byline && !root.side-byline
+        ? root.byline-height + Space.tight * ChatText.scale : 0px);
+    // Slint measures repeated and conditional layouts at their preferred
+    // width. Give wrapping cards the width they will actually be drawn at.
+    property <length> content-width: Math.max(Grid.pixel, root.envelope - root.left-pad - root.right-pad);
+    property <bool> panel-actions: root.message.can-open-panel || root.message.artifacts.length > 0;
+    property <length> action-clearance: root.inside-copy ? root.action-slot : root.reply-body && !root.side-byline
+        ? Math.min(root.content-width / 2, Grid.u1 + 2 * Space.tight
+            + (root.panel-actions ? 3 * root.action-size + 2 * Space.pin : root.action-size)) : 0px;
+    property <length> author-room: (Design.tactile ? Grid.u35 : Grid.u22) * ChatText.scale;
+    property <length> timed-room: root.author-room + root.clock-width + Space.normal * ChatText.scale;
+    property <bool> byline-clock: root.byline && root.stamped
+        && (root.side-byline || root.content-width - root.action-clearance >= root.timed-room);
+    // A display's clock stays flush right. Hover controls appear before
+    // it, without moving the stamp when a reply gains more actions.
+    property <length> readout: Design.tactile && root.byline-clock ? root.clock-width + Space.normal * ChatText.scale : 0px;
     property <length> half-gap: Look.message-spacing * Look.zoom / 2;
-    padding-left: root.gutter + root.action-gutter;
+    padding-left: root.gutter;
     padding-right: root.gutter;
     padding-top: root.half-gap;
     padding-bottom: root.half-gap;
-    alignment: root.outgoing && !Design.log ? end : stretch;
+    alignment: root.align-end ? end : stretch;
     bubble := MessageBubble {
         // Hidden outright while in flight; a fade is the only time a row
         // is drawn through a layer.
@@ -112,10 +154,13 @@ export component TranscriptRow inherits HorizontalLayout {
         accessible-id: root.measuring ? "" : "row:" + root.message.id;
         outgoing: root.outgoing;
         reply: root.reply-body;
-        rule-start: root.side-pad;
+        rule-start: root.left-pad;
         highlighted: root.marked;
-        min-width: root.outgoing && !Design.log ? 0px : root.envelope;
+        min-width: !root.align-end ? root.envelope : !root.byline ? 0px
+            : Math.min(root.envelope, 2 * root.side-pad + (root.byline-clock ? root.timed-room : root.author-room));
         max-width: root.envelope;
+        min-height: Math.max(root.outgoing && root.has-icons ? root.action-size : 0px,
+            root.side-byline || root.log-clock ? root.byline-height + 2 * root.inset : 0px);
         // A right-click on a finished turn's reply opens or folds its work
         // (Conversation view, #702), as a long press does on the phone.
         // Opened work (#727): each row of the box draws its band, the box's
@@ -145,6 +190,34 @@ export component TranscriptRow inherits HorizontalLayout {
                 }
             }
         }
+        if root.byline: MessageByline {
+            x: root.side-pad;
+            y: root.inset;
+            width: root.side-byline ? root.margin - Space.medium * ChatText.scale
+                : Math.max(0px, parent.width - root.left-pad - root.right-pad);
+            height: root.byline-height;
+            row-id: root.measuring ? "" : root.message.id;
+            outgoing: root.outgoing;
+            stacked: root.side-byline;
+            stamp: root.byline-clock ? root.message.stamp : "";
+            clock-width: root.clock-width;
+            action-clearance: root.action-clearance;
+            author: root.outgoing
+                // i18n: chat, byline for the reader's own messages (pronoun)
+                ? @tr("select text" => "You")
+                : root.agent-name != "" ? root.agent-name
+                // i18n: chat, byline for a reply when the agent has no name (noun)
+                : @tr("Agent");
+        }
+        if root.log-clock: MessageTime {
+            x: root.side-pad;
+            y: root.inset;
+            width: root.clock-width;
+            height: root.byline-line;
+            text: root.message.stamp;
+            row-id: root.measuring ? "" : root.message.id;
+            horizontal-alignment: right;
+        }
         // Vim mode's cursor: the row its jumps, search, y and zo act on.
         if root.vim-selected: Rectangle {
             x: -Grid.u5;
@@ -157,7 +230,7 @@ export component TranscriptRow inherits HorizontalLayout {
         // Conversation view (#702): Show work on a finished turn's reply;
         // always mounted for accessibility, icon drawn when open or hovered.
         if root.message.work-key != "": Rectangle {
-            x: root.icons-left ? -Grid.u14 * ChatText.scale : parent.width - Grid.u13 * ChatText.scale;
+            x: root.message.author == "user" ? -root.action-slot : parent.width - Grid.u13 * ChatText.scale;
             y: 0px;
             width: Grid.u12 * ChatText.scale;
             height: Grid.u12 * ChatText.scale;
@@ -177,18 +250,19 @@ export component TranscriptRow inherits HorizontalLayout {
             }
             work-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactBridge.open(root.message.work-key); } }
         }
-        // Quiet hover-only copy icon tucked cleanly outside the left of a user bubble
-        // when no timestamp row is shown inside, keeping user bubbles tight and symmetric.
-        if root.message.author == "user" && root.has-icons && !root.measuring && root.message.stamp == "": user-copy := Rectangle {
-            property <bool> bright: hover.has-hover || user-copy-touch.has-hover || root.copied || root.vim-selected;
-            property <bool> active: self.bright;
-            x: -Grid.u13 * ChatText.scale;
-            y: (parent.height - self.height) / 2;
-            width: Grid.u11 * ChatText.scale;
-            height: Grid.u11 * ChatText.scale;
+        // One stable target, independent of where (or whether) the clock
+        // is shown. It never participates in the measured text layout.
+        if root.outgoing && root.has-icons && !root.measuring: user-copy := Rectangle {
+            property <bool> active: hover.has-hover || user-copy-touch.has-hover || root.copied || root.vim-selected;
+            x: root.align-end ? -root.action-slot : root.side-byline ? root.left-pad - Space.medium * ChatText.scale - self.width
+                : parent.width - self.width - root.side-pad - root.readout;
+            y: root.align-end ? (parent.height - self.height) / 2
+                : Math.clamp(root.inset + (root.byline-line - self.height) / 2, 0px, Math.max(0px, parent.height - self.height));
+            width: root.action-size;
+            height: root.action-size;
             border-radius: user-copy-touch.has-hover ? Design.chip : 0px;
             opacity: self.active ? 1 : 0;
-            background: user-copy-touch.has-hover ? Palette.hover : transparent;
+            background: user-copy-touch.pressed ? Palette.control : user-copy-touch.has-hover ? Palette.hover : transparent;
             accessible-role: button;
             accessible-id: "msg-copy:" + root.message.id;
             // i18n: chat, accessibility label of a message's copy icon (an action: copies the message text)
@@ -204,7 +278,10 @@ export component TranscriptRow inherits HorizontalLayout {
                 colorize: root.copied ? Palette.success : user-copy-touch.has-hover ? Palette.accent : Palette.muted;
             }
             user-copy-touch := TouchArea {
-                enabled: user-copy.active;
+                // The space between a right-aligned bubble and its icon
+                // belongs to the target too, so hover survives crossing it.
+                x: 0px;
+                width: root.align-end ? root.action-slot : parent.width;
                 mouse-cursor: pointer;
                 clicked => {
                     root.copy-message(root.message.id);
@@ -213,11 +290,10 @@ export component TranscriptRow inherits HorizontalLayout {
             }
         }
         VerticalLayout {
-            // A folded prompt is one line in a slim bubble; user bubbles get clean horizontal breathing room.
-            padding-top: root.inset;
+            padding-top: root.top-pad;
             padding-bottom: root.inset;
-            padding-left: root.side-pad;
-            padding-right: root.side-pad + root.icon-room;
+            padding-left: root.left-pad;
+            padding-right: root.right-pad;
             spacing: Look.paragraph-spacing * Look.zoom * Design.leading / 1.45 * Design.density;
             if root.message.receipt.key != "": DecisionReceipt {
                 receipt: root.message.receipt;
@@ -409,7 +485,7 @@ export component TranscriptRow inherits HorizontalLayout {
             // A send is drawn as it will stay: "Sending…" only once it has
             // been unsent for the grace period, a failure at once; either
             // fades in. Otherwise the time, when timestamps are on.
-            if ((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped || root.message.edge-status != "") && (root.message.prompt.key == "" || root.message.prompt.expanded): RevealText {
+            if root.delivery && !root.folded: RevealText {
                 text: root.message.failed
                     // i18n: Chat, delivery failed or the workspace receipt is unavailable
                     ? (root.message.edge-status == "edge_unconfirmed" ? @tr("Delivery unconfirmed") : @tr("Not delivered"))
@@ -435,7 +511,7 @@ export component TranscriptRow inherits HorizontalLayout {
                 accessible-id: root.measuring ? "" : "status:" + root.message.id;
                 accessible-label: self.text;
             }
-            if root.message.failed && root.message.failure != "" && (root.message.prompt.key == "" || root.message.prompt.expanded): Text {
+            if root.message.failed && root.message.failure != "" && !root.folded: Text {
                 text: root.message.failure;
                 color: Palette.danger;
                 font-size: ChatText.note;
@@ -445,62 +521,22 @@ export component TranscriptRow inherits HorizontalLayout {
                 accessible-id: root.measuring ? "" : "failure:" + root.message.id;
                 accessible-label: self.text;
             }
-            if !((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped || root.message.edge-status != "") && root.message.stamp != "" && (root.message.prompt.key == "" || root.message.prompt.expanded): HorizontalLayout {
-                spacing: Space.tight;
-                alignment: root.message.author == "user" ? end : start;
-                Text {
-                    text: root.message.stamp;
-                    color: Palette.faint;
-                    font-size: ChatText.note;
-                    vertical-alignment: center;
-                    accessible-role: text;
-                    accessible-id: root.measuring ? "" : "status:" + root.message.id;
-                    accessible-label: self.text;
-                }
-                if root.message.author == "user" && root.has-icons && !root.measuring: action-strip := HorizontalLayout {
-                    property <bool> bright: hover.has-hover || copy-touch.has-hover || root.copied || root.vim-selected;
-                    opacity: self.bright ? 1 : 0;
-                    spacing: Space.tight;
-                    Rectangle {
-                        width: Grid.u12 * ChatText.scale;
-                        height: Grid.u12 * ChatText.scale;
-                        border-radius: copy-touch.pressed || copy-touch.has-hover ? Look.r-chip : 0px;
-                        background: copy-touch.pressed ? Palette.control : copy-touch.has-hover ? Palette.hover : transparent;
-                        accessible-role: button;
-                        accessible-id: "msg-copy:" + root.message.id;
-                        // i18n: chat, accessibility label of a message's copy icon (an action: copies the message text)
-                        accessible-label: root.copied ? @tr("Copied") : @tr("Copy message");
-                        accessible-action-default => {
-                            root.copy-message(root.message.id);
-                            root.copied = true;
-                        }
-                        Image {
-                            source: root.copied ? @image-url("../icons/check.svg") : @image-url("../icons/copy.svg");
-                            width: Grid.optical13 * ChatText.scale;
-                            height: Grid.optical13 * ChatText.scale;
-                            colorize: root.copied ? Palette.success : copy-touch.has-hover ? Palette.accent : Palette.muted;
-                        }
-                        copy-touch := TouchArea {
-                            enabled: action-strip.bright;
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.copy-message(root.message.id);
-                                root.copied = true;
-                            }
-                        }
-                    }
-                }
+            // Narrow panes move the stamp out of the text column. This
+            // fallback also covers regular cards and non-message rows.
+            if root.stamped && !root.byline-clock && !root.log-clock: MessageTime {
+                text: root.message.stamp;
+                row-id: root.measuring ? "" : root.message.id;
+                horizontal-alignment: root.align-end ? right : left;
             }
         }
         // Hover-only floating action pill for assistant messages (rendered on top in z-order;
         // zero permanent icon clutter and zero wasted vertical gap between messages;
         // Expand & Save only on substantive replies).
-        if root.message.author != "user" && root.has-icons && !root.measuring && !((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped || root.message.edge-status != "") && (root.message.prompt.key == "" || root.message.prompt.expanded): floating-actions := Panel {
-            property <bool> has-panel-actions: root.message.can-open-panel || root.message.artifacts.length > 0;
+        if root.message.author != "user" && root.has-icons && !root.measuring && !root.delivery && !root.folded: floating-actions := Panel {
             property <bool> panel-hover: false;
             property <bool> save-hover: false;
             property <bool> active: hover.has-hover || float-copy-touch.has-hover || self.panel-hover || self.save-hover || root.copied || root.saved-artifact || root.vim-selected;
-            x: parent.width - self.width - root.icon-room - Grid.u1;
+            x: parent.width - self.width - root.icon-room - (root.readout > 0px ? root.side-pad + root.readout : Grid.u1);
             y: 0px;
             width: float-row.preferred-width;
             height: Grid.u13 * ChatText.scale;
@@ -543,7 +579,7 @@ export component TranscriptRow inherits HorizontalLayout {
                     }
                 }
                 // Open long / code / artifact messages in the right-hand side panel.
-                if floating-actions.has-panel-actions: Rectangle {
+                if root.panel-actions: Rectangle {
                     width: Grid.u12 * ChatText.scale;
                     height: Grid.u12 * ChatText.scale;
                     y: (parent.height - self.height) / 2;
@@ -569,7 +605,7 @@ export component TranscriptRow inherits HorizontalLayout {
                     }
                 }
                 // Quick "Save as artifact" action only on substantive assistant answers.
-                if floating-actions.has-panel-actions: Rectangle {
+                if root.panel-actions: Rectangle {
                     width: Grid.u12 * ChatText.scale;
                     height: Grid.u12 * ChatText.scale;
                     y: (parent.height - self.height) / 2;
