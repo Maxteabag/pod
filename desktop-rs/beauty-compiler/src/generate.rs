@@ -198,6 +198,7 @@ pub fn prepare(ui: &Path) -> std::path::PathBuf {
         );
     }
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    crate::label_ink::generate(ui, &entry, &out);
     slint(Path::new("../core/src"), &out);
     out
 }
