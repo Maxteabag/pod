@@ -191,3 +191,24 @@ async fn backwards_sweep_reclaims_the_short_tail_for_a_whole_slab() {
     assert_eq!(cache.total_bytes, 3 * CHUNK as usize);
     assert!((0..3).all(|slab| cache.contains(&scope, slab)));
 }
+
+#[test]
+fn preview_pause_replies_ignore_unticketed_writes_and_older_results() {
+    let mut state = State { seek_reply: 5, ..Default::default() };
+    for (ticket, error, expected) in [
+        (0, -1, (0, false)),
+        (6, -1, (6, true)),
+        (0, 0, (6, true)),
+        (7, 0, (7, false)),
+        (6, -1, (7, false)),
+    ] {
+        state.pause_result(&RawEvent {
+            event_id: EVENT_SET_PROPERTY_REPLY,
+            error,
+            reply_userdata: ticket,
+            data: std::ptr::null_mut(),
+        });
+        assert_eq!((state.pause_reply, state.pause_rejected), expected);
+        assert_eq!((state.seek_reply, state.seek_rejected), (5, false));
+    }
+}
