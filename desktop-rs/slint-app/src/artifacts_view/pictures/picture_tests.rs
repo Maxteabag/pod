@@ -200,11 +200,11 @@ fn rapid_gallery_steps_bound_reads_and_prioritize_the_selected_slot() {
     }).collect();
     schedule(&mut engine, demand(0), true);
     assert!(PENDING.with_borrow(|jobs| jobs.contains_key(&keys[0])));
-    for index in 1..keys.len() {
+    for (index, selected) in keys.iter().enumerate().skip(1) {
         schedule(&mut engine, demand(index), true);
         assert!(PENDING.with_borrow(HashMap::len) <= INLINE_JOBS + 1);
-        assert!(PENDING.with_borrow(|jobs| jobs.contains_key(&keys[index]))
-            || WAITING.with_borrow(|queue| queue.front().is_some_and(|(key, _)| *key == keys[index])));
+        assert!(PENDING.with_borrow(|jobs| jobs.contains_key(selected))
+            || WAITING.with_borrow(|queue| queue.front().is_some_and(|(key, _)| key == selected)));
     }
     schedule(&mut engine, HashMap::new(), true);
     assert!(PENDING.with_borrow(HashMap::is_empty));

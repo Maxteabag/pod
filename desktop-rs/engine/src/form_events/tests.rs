@@ -199,7 +199,7 @@ fn one_policy_request_per_open_burst_and_no_stale_success_or_failure() {
             _ => None,
         })
         .collect();
-    assert_eq!(requests, [first.clone()]);
+    assert_eq!(requests.as_slice(), std::slice::from_ref(&first));
     assert!(app.form_events_failure(&first, "offline", 503));
     app.open_form_events(FORM, &json!(3)).unwrap();
     let second = policy_tag(&store, &key);
@@ -852,7 +852,7 @@ fn check_shared_writer(layout: usize) {
         .unwrap();
     let scan = journal::candidates(&root.0, &origin);
     assert!(scan.complete);
-    assert_eq!(scan.keys, [key.clone()]);
+    assert_eq!(scan.keys.as_slice(), std::slice::from_ref(&key));
     let page_key = journal::location(&root.0, &origin, &form).unwrap();
     assert_eq!(page_key, key);
     let owner = shared(root.0.clone(), &origin);

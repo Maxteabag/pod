@@ -545,7 +545,7 @@ mod tests {
                 let mut forward = 0;
                 for tenth in TENTHS {
                     let to = clip.target(tenth);
-                    assert!(to != from && to < fps * 6 && to % gop != 0);
+                    assert!(to != from && to < fps * 6 && !to.is_multiple_of(gop));
                     assert_eq!(clip.pts(to).fract(), 0.);
                     forward += usize::from(to > from);
                     from = to;
