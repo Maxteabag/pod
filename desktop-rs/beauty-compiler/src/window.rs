@@ -320,3 +320,104 @@ fn segment(a: Rgb, b: Rgb, check: &impl Fn(Bounds) -> Option<bool>) -> Option<bo
     }
     visit(0, 256, &at, check)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WHITE: Rgb = [255; 3];
+    const BLACK: Rgb = [0; 3];
+
+    #[test]
+    fn even_black_and_white_need_independent_desktop_pixels() {
+        // At 85% linear over white gives #6e for black. Keeping white
+        // unchanged would pass. The adjacent glyph over black falls to #ed.
+        assert_eq!(fade(BLACK, 216, true, true), [110; 3]);
+        assert_eq!(fade(WHITE, 216, false, true), [237; 3]);
+        assert!(color::contrast(WHITE, [110; 3]) > 4.5);
+        assert!(color::contrast([237; 3], [110; 3]) < 4.5);
+        for (ink, surface) in [(BLACK, WHITE), (WHITE, BLACK)] {
+            let bg = Bounds::solid(surface);
+            assert!(!readable(ink, bg, 216, BODY));
+            assert!(readable(ink, bg, 219, BODY));
+            assert!(readable(ink, bg, 216, CONTENT));
+            // At zero the adversarial pair reverses completely.
+            assert!(!readable(ink, bg, 0, CONTENT));
+        }
+    }
+
+    #[test]
+    fn neither_metric_nor_compositor_can_be_dropped() {
+        // Encoded sRGB alone fails this 90% secondary pair.
+        assert!(color::contrast([140; 3], [243; 3]) > 3.);
+        assert!(color::contrast([132; 3], [229; 3]) < 3.);
+        assert!(!readable([117; 3], Bounds::solid(WHITE), 229, CONTENT));
+
+        // At 95% linear, WCAG alone would pass the first pair and
+        // APCA alone would pass the second.
+        assert!(color::contrast([193; 3], [64; 3]) > 4.5);
+        assert!(color::apca([193; 3], [64; 3]).abs() < 60.);
+        assert!(!readable([198; 3], Bounds::solid(BLACK), 242, BODY));
+        assert!(color::contrast([116; 3], [249; 3]) < 4.5);
+        assert!(color::apca([116; 3], [249; 3]) > 60.);
+        assert!(!readable([100; 3], Bounds::solid(WHITE), 242, BODY));
+    }
+
+    #[test]
+    fn gradient_interior_matters_but_unreachable_channel_combinations_do_not() {
+        let (a, b) = ([255, 255, 10], [200, 255, 255]);
+        let passes = |alpha| move |bg| Some(readable([112; 3], bg, alpha, CONTENT));
+        for stop in [a, b] {
+            assert_eq!(passes(232)(Bounds::solid(stop)), Some(true));
+        }
+        assert_eq!(segment(a, b, &passes(232)), Some(false));
+        assert_eq!(passes(234)(Bounds::span(a, b)), Some(false));
+        assert_eq!(segment(a, b, &passes(234)), Some(true));
+    }
+
+    #[test]
+    fn texture_and_glass_are_inside_the_window_fade() {
+        let white = Bounds::solid(WHITE);
+        assert!(readable([131; 3], white, 242, CONTENT));
+        assert!(!readable([131; 3], white.textured(true), 242, CONTENT));
+        let dark = Bounds::solid([50; 3]);
+        assert!(readable([183; 3], dark, 242, CONTENT));
+        assert!(!readable([183; 3], dark.textured(false), 242, CONTENT));
+
+        let glass = white.layer(BLACK, 0.70, true);
+        assert_eq!(glass.lo, [76; 3]);
+        assert_eq!(glass.hi, [150; 3]);
+        assert!(readable([200; 3], white.layer(BLACK, 0.70, false), 242, CONTENT));
+        assert!(!readable([200; 3], glass, 242, CONTENT));
+    }
+
+    #[test]
+    fn every_preset_has_a_translucent_interval_and_fails_one_step_below() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/src");
+        for theme in crate::generate::catalog(&root) {
+            let floor = minimum(&theme);
+            let id = &theme.spec["id"];
+            assert!((86..100).contains(&floor), "{id} at {floor}%");
+            assert_eq!(Check::new(&theme, floor - 1).passes(), Some(false), "{id}");
+            for percent in floor..=100 {
+                assert_eq!(Check::new(&theme, percent).passes(), Some(true), "{id} at {percent}%");
+            }
+        }
+    }
+
+    #[test]
+    fn unusable_inputs_disable_fading() {
+        let catalog = include_str!("../../core/src/reading_themes.json");
+        let themes: Vec<crate::Object> = serde_json::from_str(catalog).unwrap();
+        let mut theme = crate::validate(themes.into_iter().next().unwrap()).unwrap();
+        assert!(minimum(&theme) < 100);
+        let mut invalid = theme.clone();
+        invalid.grammar.surface_opacity = f64::NAN;
+        assert_eq!(minimum(&invalid), 100);
+        invalid = theme.clone();
+        invalid.paint.count_text = invalid.paint.count_surface;
+        assert_eq!(minimum(&invalid), 100);
+        theme.spec.remove("link");
+        assert_eq!(minimum(&theme), 100);
+    }
+}
