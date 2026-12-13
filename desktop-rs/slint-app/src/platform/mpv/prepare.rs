@@ -52,6 +52,8 @@ pub(super) fn acquire(
         let start = start_at.filter(|s| s.is_finite() && *s > 0.0);
         let positioned = start.is_none_or(|s| empty.set("start", &format!("{s:.3}")) >= 0);
         if positioned && (!autoplay || empty.set("pause", "no") >= 0) {
+            #[cfg(feature = "e2e")]
+            crate::e2e::audio_timing::used_prepared_decoder();
             return Ok(empty);
         }
     }

@@ -29,6 +29,8 @@ struct Delivery {
 
 struct Trial {
     opened: Instant,
+    returned: Option<Instant>,
+    prepared: bool,
     delivery: Option<Delivery>,
     painted: Option<Instant>,
 }
@@ -36,6 +38,14 @@ struct Trial {
 thread_local! {
     static FIRST: RefCell<Option<Vec<usize>>> = const { RefCell::new(None) };
     static ACTIVE: RefCell<Option<Trial>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn used_prepared_decoder() {
+    ACTIVE.with_borrow_mut(|slot| {
+        if let Some(t) = slot {
+            t.prepared = true;
+        }
+    });
 }
 
 pub(crate) fn published(
@@ -102,7 +112,7 @@ fn trial(stages: &mut Vec<Stage>, case: &'static str, index: usize, out: &str) {
         Box::new(move |app, window, _| {
             headless::after_draw(Some(Box::new(drawn)));
             ACTIVE.with_borrow_mut(|slot| {
-                *slot = Some(Trial { opened: Instant::now(), delivery: None, painted: None })
+                *slot = Some(Trial { opened: Instant::now(), returned: None, prepared: false, delivery: None, painted: None })
             });
             let mut request = clip();
             if case == "replacement" {
@@ -110,6 +120,8 @@ fn trial(stages: &mut Vec<Stage>, case: &'static str, index: usize, out: &str) {
                 request.path.push_str("?revision=2");
             }
             playback::open(app, request);
+            let returned = Instant::now();
+            ACTIVE.with_borrow_mut(|slot| slot.as_mut().unwrap().returned = Some(returned));
             window.global::<PublicationsBridge>().set_playing(true);
             check(empty(window), "no waveform before the new player loads");
             true
@@ -169,6 +181,7 @@ fn trial(stages: &mut Vec<Stage>, case: &'static str, index: usize, out: &str) {
                     "case": case, "index": index, "generation": d.generation, "bytes": d.bytes,
                     "reused": d.reused, "gets": total, "lit_pixels": counts,
                     "mask_bytes": mask.as_bytes().len(), "cache_pixel_bytes": d.cache_pixel_bytes,
+                    "prepared": t.prepared, "dispatch_ms": ms(t.returned.unwrap() - t.opened),
                     "open_to_resident_ms": ms(d.resident - t.opened),
                     "resident_to_bridge_ms": ms(d.bridge - d.resident),
                     "open_to_bridge_ms": ms(d.bridge - t.opened),
@@ -194,7 +207,7 @@ fn trial(stages: &mut Vec<Stage>, case: &'static str, index: usize, out: &str) {
                 _ => 1,
             };
             check(total == expected, "one MP3 GET per resource and client lifetime");
-            check(d.reused == matches!(case, "warm" | "rewarmed"), "only repeat opens reuse");
+            check(d.reused == matches!(case, "warm" | "rewarmed" | "gallery_reuse"), "only repeat opens reuse");
             check(d.cache_pixel_bytes == mask.as_bytes().len(), "one mask in the playback pool");
             if index <= 1 {
                 shot(&dir, case);
@@ -296,6 +309,28 @@ pub(super) fn run(out: String) {
             }),
         ));
         trial(&mut stages, "warm", index, &out);
+    }
+    // Unlike a direct close, returning to the gallery prepares an empty
+    // decoder. Alternate keeping and dropping only the image in each pair.
+    // A miss still runs the full decoder and repopulates the single slot.
+    for round in 0..8 {
+        for order in 0..2 {
+            let reuse = (round + order) % 2 == 1;
+            stages.push((
+                "return to gallery",
+                Box::new(move |app, window, _| {
+                    let gallery = window.global::<PublicationsBridge>();
+                    check(gallery.get_playing() && crate::publications_view::is_open(app), "gallery owns the player");
+                    gallery.invoke_close_player();
+                    check(!gallery.get_playing() && !playback::active() && empty(window), "gallery closed only the player");
+                    if !reuse {
+                        playback::discard_waveform();
+                    }
+                    true
+                }),
+            ));
+            trial(&mut stages, if reuse { "gallery_reuse" } else { "gallery_decode" }, round + 1, &out);
+        }
     }
     seek(&mut stages, "forward", 5. / 6., &out);
     seek(&mut stages, "rewind", 1. / 6., &out);

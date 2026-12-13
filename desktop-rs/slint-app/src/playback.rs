@@ -28,6 +28,8 @@ pub use seek::{seek_by, seek_to};
 pub use seek::settled as seek_settled;
 mod client;
 pub use client::{prepare, release_idle};
+#[cfg(feature = "e2e")]
+pub(crate) use client::discard_waveform;
 mod waveform;
 mod floating;
 pub use floating::{check_route, restore_if_same};
