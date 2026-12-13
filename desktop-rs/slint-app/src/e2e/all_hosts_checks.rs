@@ -21,16 +21,16 @@ use slint::platform::Key;
 use super::{Stage, app_now, check, posts, run_stages, shot, view};
 use crate::headless;
 
-const NOVA: &str = "@fake-host-2/nova";
+pub(super) const NOVA: &str = "@fake-host-2/nova";
 const PRIMARY_FIRST: &str = "/media/all-hosts-primary-first";
 const PEER_FIRST: &str = "/media/all-hosts-peer-first";
 
-fn peer_url() -> String {
+pub(super) fn peer_url() -> String {
     std::env::var("CLARP_TEST_PEER_URL").unwrap_or_default()
 }
 
 /// The peer fake Host's requests (`CLARP_TEST_PEER_LOG`) for `method` and `path`.
-fn peer_requests(method: &str, path: &str) -> Vec<Value> {
+pub(super) fn peer_requests(method: &str, path: &str) -> Vec<Value> {
     let Some(log) = std::env::var_os("CLARP_TEST_PEER_LOG") else { return Vec::new() };
     std::fs::read_to_string(log)
         .unwrap_or_default()
@@ -41,7 +41,7 @@ fn peer_requests(method: &str, path: &str) -> Vec<Value> {
 }
 
 /// A test control posted to the peer fake Host.
-fn peer_control(path: &str, body: &Value) -> Result<(), String> {
+pub(super) fn peer_control(path: &str, body: &Value) -> Result<(), String> {
     use std::io::{Read, Write};
     let base = peer_url();
     let host = base.strip_prefix("http://").ok_or_else(|| format!("not a loopback Host: {base}"))?.trim_end_matches('/').to_owned();

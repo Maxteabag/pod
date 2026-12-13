@@ -1,3 +1,4 @@
+import { DashMetricTile } from "../dashboards/models.slint";
 import { Palette } from "../theme.slint";
 
 // One answer a decision or question offers.
@@ -126,6 +127,7 @@ export struct FormRow {
 // One artifact card in the chat (iOS ArtifactCard): what every type shows
 // inline, and the state its controls are in.
 export struct ArtifactItem {
+    native-metrics: [DashMetricTile],
     id: string,
     // The Host's type (countdown, document, ...), and as shown.
     kind: string,

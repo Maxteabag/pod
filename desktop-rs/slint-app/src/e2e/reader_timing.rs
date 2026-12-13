@@ -92,7 +92,7 @@ fn open(stages: &mut Vec<Stage>, id: &'static str, visit: usize, out: &str, hz: 
             s.first = headless::frames_drawn() as usize;
             s.at = perf::now();
             let start = perf::thread_cpu();
-            updates_view::open_report(app, window, id);
+            updates_view::open_report(app, window, id, "rachel");
             s.cpu = perf::ms(perf::thread_cpu().saturating_sub(start));
             s.prepared = perf::ms(perf::now().saturating_sub(s.at));
             let rendered = begin.clone();

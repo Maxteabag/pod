@@ -11,15 +11,15 @@ use clarp_presenter::updates::{
     self as presenter, ReportCacheKey, ReportFingerprint, extract_markdown_links, report_cache_key,
 };
 use serde_json::Value;
-use slint::{ComponentHandle, ModelRc};
+use slint::{ComponentHandle, Model, ModelRc};
 
 pub use clarp_presenter::updates::html_markdown;
 
-use crate::artifacts_view::DeleteConfirmation;
 use crate::{
     App, AppWindow, ArtifactView, AttentionView, JobView, MessageBlock, StoryBubble,
     UpdatesBridge, commands, pump_now,
 };
+use crate::artifacts_library_view::{ArtifactList, DeleteTarget};
 use clarp_core::tr;
 
 // i18n-screen: updates
@@ -39,11 +39,14 @@ struct MountedReport {
 
 /// Compare the borrowed raw page before converting or allocating its text.
 /// A header-only grant or version change still refreshes the mounted page.
-fn form_context(app: &App, id: &str, mounted: bool) -> (Option<FormContext>, bool) {
-    let engine = app.engine.borrow();
-    let Some(row) = engine.artifact_row(id) else { return (None, false) };
-    if row.get("type").and_then(Value::as_str) != Some("html_form") { return (None, false); }
-    let Some(context) = FormContext::for_artifact(&engine, id, &row) else { return (None, false) };
+fn form_context(engine: &clarp_engine::Engine, id: &str, session: &str, mounted: bool) -> Option<(FormContext, bool)> {
+    // Read-only reports can share an ID across Hosts. page_context still
+    // requires a unique submit and journal owner for an interactive form.
+    let row = crate::artifacts_view::scoped_row(engine, id, session)?;
+    if row["type"] != "html_form" || row["session"].as_str().unwrap_or_default() != session {
+        return None;
+    }
+    let context = crate::artifacts_view::page_context(engine, id, &row)?;
     let unchanged = mounted && LAST_REPORT.with(|last| {
         let last = last.borrow();
         let Some(last) = last.as_ref() else { return false };
@@ -53,13 +56,21 @@ fn form_context(app: &App, id: &str, mounted: bool) -> (Option<FormContext>, boo
             && row.get("summary").and_then(Value::as_str) == Some(saved.summary.as_str())
             && row.get("content").and_then(Value::as_str) == Some(saved.raw_source.as_str())
     });
-    (Some(context), unchanged)
+    Some((context, unchanged))
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct ReportTarget {
+    id: String,
+    session: String,
+    scope: String,
+    pairing: Option<clarp_engine::MediaPairing>,
 }
 
 thread_local! {
-    static REPORT: RefCell<String> = const { RefCell::new(String::new()) };
+    static REPORT: RefCell<Option<ReportTarget>> = const { RefCell::new(None) };
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
-    static ARMED_DELETE: RefCell<DeleteConfirmation> = RefCell::default();
+    static ARMED_DELETE: RefCell<Option<DeleteTarget>> = const { RefCell::new(None) };
     static LAST_REPORT: RefCell<Option<Rc<MountedReport>>> = const { RefCell::new(None) };
     static REPORT_BLOCKS_CACHE: RefCell<crate::model_sync::LruCache<ReportCacheKey, CachedReportBody>> =
         RefCell::new(crate::model_sync::LruCache::new(REPORT_CACHE_CAP));
@@ -68,7 +79,7 @@ thread_local! {
 
 /// Drops cached parsed report blocks when no report is open and the window is hidden or occluded.
 pub(crate) fn trim_caches() {
-    if REPORT.with(|r| r.borrow().is_empty()) {
+    if REPORT.with_borrow(Option::is_none) {
         REPORT_BLOCKS_CACHE.with(|cache| cache.borrow_mut().clear());
     }
 }
@@ -104,9 +115,9 @@ pub fn wire(window: &AppWindow) {
             crate::processes_view::open_job(&app, &window, &id, false);
         }
     });
-    bridge.on_open_report(|id| {
+    bridge.on_open_report(|id, session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            open_report(&app, &window, &id);
+            open_update(&app, &window, &id, &session);
         }
     });
     bridge.on_open_chat(|session| {
@@ -114,9 +125,9 @@ pub fn wire(window: &AppWindow) {
             open_chat(&app, &window, &session);
         }
     });
-    bridge.on_delete_artifact(|id| {
+    bridge.on_delete_artifact(|id, session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            delete_artifact(&app, &window, &id);
+            delete_artifact(&app, &window, &id, &session);
         }
     });
     bridge.on_cancel_delete_artifact(|| {
@@ -130,8 +141,9 @@ pub fn clear_if_hidden(window: &AppWindow) {
     if window.get_surface() == "updates" {
         return;
     }
-    ARMED_DELETE.with_borrow_mut(DeleteConfirmation::cancel);
+    ARMED_DELETE.with_borrow_mut(|armed| *armed = None);
     let bridge = window.global::<UpdatesBridge>();
+    bridge.set_selected_artifact(-1);
     crate::model_sync::clear_model_rc(&bridge.get_stories(), |m| bridge.set_stories(m));
     crate::model_sync::clear_model_rc(&bridge.get_attention(), |m| bridge.set_attention(m));
     crate::model_sync::clear_model_rc(&bridge.get_jobs(), |m| bridge.set_jobs(m));
@@ -147,11 +159,10 @@ pub fn show(app: &App, window: &AppWindow) {
         clear_if_hidden(window);
         return;
     }
-    let armed = ARMED_DELETE.with_borrow(|a| a.id().map(str::to_owned));
-    let vm = {
+    let vm = ARMED_DELETE.with_borrow_mut(|armed| {
         let engine = app.engine.borrow();
-        presenter::project_updates_surface(&*engine, armed.as_deref())
-    };
+        presenter::project_updates_surface(&*engine, DeleteTarget::armed_row(armed, &engine))
+    });
     let stories: Vec<StoryBubble> = vm
         .stories
         .into_iter()
@@ -220,9 +231,18 @@ pub fn show(app: &App, window: &AppWindow) {
         bridge.set_attention(m)
     });
     crate::model_sync::sync_model_rc(&bridge.get_jobs(), jobs, |m| bridge.set_jobs(m));
+    // Live updates can reorder one Host's rows while a key is being pressed.
+    let selected = bridge.get_selected_artifact();
+    let index = usize::try_from(selected).ok()
+        .and_then(|i| bridge.get_artifacts().row_data(i))
+        .and_then(|row| artifacts.iter().position(|a| a.id == row.id && a.session == row.session))
+        .map_or(-1, |i| i as i32);
     crate::model_sync::sync_model_rc(&bridge.get_artifacts(), artifacts, |m| {
         bridge.set_artifacts(m)
     });
+    if index != selected {
+        bridge.set_selected_artifact(index);
+    }
     if bridge.get_loading() != vm.loading {
         bridge.set_loading(vm.loading);
     }
@@ -286,7 +306,7 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
 }
 
 pub fn open_chat(app: &Rc<App>, window: &AppWindow, session: &str) {
-    ARMED_DELETE.with_borrow_mut(DeleteConfirmation::cancel);
+    ARMED_DELETE.with_borrow_mut(|armed| *armed = None);
     if session.is_empty() {
         return;
     }
@@ -303,19 +323,18 @@ pub fn open_chat(app: &Rc<App>, window: &AppWindow, session: &str) {
     crate::motion::sync(app, window);
 }
 
-pub fn delete_artifact(app: &Rc<App>, window: &AppWindow, artifact_id: &str) {
-    if artifact_id.is_empty() {
-        return;
-    }
-    let armed = ARMED_DELETE.with_borrow_mut(|a| a.click(&mut app.engine.borrow_mut(), artifact_id));
+fn delete_artifact(app: &Rc<App>, window: &AppWindow, artifact_id: &str, session: &str) {
+    ARMED_DELETE.with_borrow_mut(|armed| {
+        DeleteTarget::press(armed, &mut app.engine.borrow_mut(), ArtifactList::Updates, artifact_id, session);
+    });
     show(app, window);
-    if !armed {
+    if ARMED_DELETE.with_borrow(Option::is_none) {
         pump_now(app);
     }
 }
 
 pub fn cancel_delete_artifact(app: &App, window: &AppWindow) {
-    ARMED_DELETE.with_borrow_mut(DeleteConfirmation::cancel);
+    ARMED_DELETE.with_borrow_mut(|armed| *armed = None);
     show(app, window);
 }
 
@@ -331,17 +350,43 @@ pub fn next_attention(app: &Rc<App>, window: &AppWindow) {
 
 // ---- the report viewer ------------------------------------------------------
 
-pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str) {
-    crate::artifacts_view::cancel_pending_open(app);
-    if app.engine.borrow().form_owner(artifact_id).is_none() {
-        crate::artifacts_view::unavailable(app);
-        return;
+fn open_update(app: &App, window: &AppWindow, id: &str, session: &str) {
+    let native = {
+        let engine = app.engine.borrow();
+        let Some(row) = engine.library_artifact(id, session) else { return };
+        (row["type"] == "native_ui").then(|| row.clone())
+    };
+    if let Some(row) = native {
+        crate::artifact_panel::open_artifact_row(app, window, id, row);
+    } else {
+        open_report(app, window, id, session);
     }
-    REPORT.with(|r| *r.borrow_mut() = artifact_id.to_owned());
+}
+
+pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str, session: &str) {
+    crate::artifacts_view::cancel_pending_open(app);
+    let target = {
+        let engine = app.engine.borrow();
+        let Some(scope) = engine.artifact_host_scope(session) else { return };
+        ReportTarget {
+            id: artifact_id.to_owned(),
+            session: session.to_owned(),
+            scope,
+            pairing: engine.media_pairing_for(session),
+        }
+    };
+    REPORT.with_borrow_mut(|r| {
+        if r.as_ref() != Some(&target) {
+            // Another Host can have an identical title, body and ID. It
+            // still needs its own revision history and list navigation.
+            LAST_REPORT.with_borrow_mut(|last| *last = None);
+        }
+        *r = Some(target);
+    });
     commands::open_overlay(app, window, "report");
     app.engine
         .borrow_mut()
-        .set_artifact_in_view(Some(artifact_id));
+        .set_report_in_view(Some(artifact_id), Some(session));
     let started = std::time::Instant::now();
     show_report(app, window);
     eprintln!(
@@ -353,12 +398,32 @@ pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str) {
 }
 
 pub fn current_report() -> String {
-    REPORT.with(|r| r.borrow().clone())
+    REPORT.with_borrow(|r| r.as_ref().map(|v| v.id.clone()).unwrap_or_default())
+}
+
+pub(crate) fn current_report_session(id: &str) -> Option<String> {
+    REPORT.with_borrow(|r| r.as_ref().filter(|t| t.id == id).map(|t| t.session.clone()))
+}
+
+/// Keep the panel metadata, body and external reader on the same connection.
+pub(crate) fn current_report_row(app: &App, id: &str) -> Option<Value> {
+    REPORT.with_borrow(|r| {
+        let target = r.as_ref().filter(|t| t.id == id)?;
+        let engine = app.engine.borrow();
+        if engine.artifact_host_scope(&target.session)? != target.scope
+            || engine.media_pairing_for(&target.session) != target.pairing
+        {
+            return None;
+        }
+        let mut row = engine.selected_report_row(&target.session, id)?.0.clone();
+        row["session"] = Value::from(target.session.as_str());
+        Some(row)
+    })
 }
 
 pub fn clear_current_report() {
     REPORT_LINKS.with(|links| links.borrow_mut().clear());
-    REPORT.with(|r| r.borrow_mut().clear());
+    REPORT.with_borrow_mut(|r| *r = None);
     LAST_REPORT.with(|r| *r.borrow_mut() = None);
 }
 
@@ -373,17 +438,53 @@ pub fn open_report_link(index: i32) {
 }
 
 fn show_report(app: &App, window: &AppWindow) {
-    let id = REPORT.with(|r| r.borrow().clone());
-    if !report_body_in(app, window, &id) {
-        return;
-    }
+    let Some(target) = REPORT.with_borrow(Clone::clone) else { return };
+    let id = target.id;
     let mounted = crate::artifact_panel::report_is_current(app, window, &id);
-    let (form, unchanged) = form_context(app, &id, mounted);
-    if unchanged { return; }
-    let mut report = crate::artifacts_view::detail(app, &id)
-        .or_else(|| crate::artifacts_view::html_report(app, &id))
-        .or_else(|| app.engine.borrow().report_for_artifact(&id))
-        .unwrap_or_default();
+    let (mut report, form) = {
+        let engine = app.engine.borrow();
+        let selected = engine.artifact_host_scope(&target.session)
+            .filter(|scope| scope == &target.scope && engine.media_pairing_for(&target.session) == target.pairing)
+            .and_then(|_| engine.selected_report_row(&target.session, &id));
+        let Some((row, hydration, origin)) = selected else {
+            drop(engine);
+            commands::close_overlay(app, window);
+            return;
+        };
+        if hydration == clarp_engine::Hydration::Gone {
+            drop(engine);
+            commands::close_overlay(app, window);
+            return;
+        }
+        let missing_form = row["type"] == "html_form"
+            && row.get("content").is_none() && row.get("content_omitted").is_some();
+        let missing_plan = clarp_core::artifact_summary::plan_marker(row).is_some()
+            && clarp_core::artifact_summary::plan_object(row).is_none();
+        if missing_form || missing_plan {
+            let title = row["title"].as_str().unwrap_or_default().to_owned();
+            drop(engine);
+            show_pending_report(app, window, &id, &title, missing_plan, &hydration);
+            return;
+        }
+        let form = if row["type"] == "html_form" {
+            match form_context(&engine, &id, &target.session, mounted) {
+                Some((_, true)) => return,
+                Some((context, false)) => Some(context),
+                None => {
+                    drop(engine);
+                    commands::close_overlay(app, window);
+                    crate::artifacts_view::unavailable(app);
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let report = crate::artifacts_view::html_report(row, &id)
+            .or_else(|| crate::artifacts_view::report_detail(row, &id, hydration, origin))
+            .unwrap_or_default();
+        (report, form)
+    };
     let html_flag = json::boolean(&report, "isHtml");
     let take_text = |v: Option<Value>| match v {
         Some(Value::String(text)) => text,
@@ -483,26 +584,10 @@ fn show_report(app: &App, window: &AppWindow) {
     );
 }
 
-fn report_body_in(app: &App, window: &AppWindow, id: &str) -> bool {
+fn show_pending_report(
+    app: &App, window: &AppWindow, id: &str, title: &str, missing_plan: bool, state: &clarp_engine::Hydration,
+) {
     use clarp_engine::Hydration;
-    let state = app.engine.borrow().artifact_hydration(id);
-    if state == Hydration::Gone {
-        commands::close_overlay(app, window);
-        return false;
-    }
-    let (title, missing_plan) = {
-        let engine = app.engine.borrow();
-        let Some(item) = engine.artifact_row(id) else { return false };
-        let row = item.as_ref();
-        let missing_form = row.get("type").and_then(Value::as_str) == Some("html_form")
-            && row.get("content").is_none()
-            && row.get("content_omitted").is_some();
-        let missing_plan = clarp_core::artifact_summary::plan_marker(row).is_some()
-            && clarp_core::artifact_summary::plan_object(row).is_none();
-        if !missing_form && !missing_plan { return true; }
-        (row.get("title").and_then(Value::as_str).unwrap_or_default().to_owned(), missing_plan)
-    };
-    let title = title.as_str();
     let said = match state {
         // i18n: artifact card status: its full content did not load; {} is why
         Hydration::Failed(why) => tr!("Not loaded: {}", why),
@@ -533,7 +618,6 @@ fn report_body_in(app: &App, window: &AppWindow, id: &str) -> bool {
         empty_blocks,
         "",
     );
-    false
 }
 
 #[cfg(test)]

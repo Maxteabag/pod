@@ -771,3 +771,68 @@ fn a_helper_bound_otherwise_than_its_maker_is_not_read_through_the_makers_line()
     assert_eq!(status, 200, "{one}");
     assert_eq!(one, pats);
 }
+
+#[test]
+fn native_ui_bound_maker_can_publish_and_edit_while_another_reader_sees_no_data() {
+    let place = Place::new("native-bound");
+    let codex = place.root.join("codex");
+    program(&codex, CODEX);
+    let host = place.start_in(
+        "native-owner-token",
+        &["--launcher", "direct"],
+        &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
+    );
+    assert_eq!(host.get("/peers"), json!([]));
+    let private = bound_agent(&host, "Vault", &own_home(&place, "private-home"));
+    let other = host.new_agent("Visitor");
+    for who in [&private, &other] {
+        host.send(who, "begin", "first");
+        wait_for("first turn", || host.state(who) == "done");
+    }
+    let maker = first_turn_token(&place, &agent_id(&host, &private));
+    let outsider = first_turn_token(&place, &agent_id(&host, &other));
+    let args = [
+        "pod-agent-artifacts",
+        "create-ui",
+        &private,
+        "Private",
+        r#"{"blocks":[{"type":"metrics","items":[{"label":"Reading","value":"{{value}}"}]}],"data":{"value":870241,"private_id":"hidden-ledger"}}"#,
+    ];
+    let (exit, stdout, stderr) = tool_as(&host, &place.root, &maker, &args);
+    assert_eq!(exit, 0, "{stdout} {stderr}");
+    let created: Value = serde_json::from_str(&stdout).unwrap();
+    let id = created["artifact"]["artifact_id"].as_str().unwrap();
+    let edit = [
+        "pod-agent-artifacts",
+        "update-ui",
+        id,
+        r#"{"value":870242}"#,
+    ];
+    assert_ne!(tool_as(&host, &place.root, &outsider, &edit).0, 0);
+    assert_eq!(tool_as(&host, &place.root, &maker, &edit).0, 0);
+    host.post(&format!("/artifacts/{id}/pin"), json!({"pinned":true}));
+    let headers = [("X-Clarp-Turn", outsider.as_str())];
+    for path in [
+        "/artifacts",
+        "/artifacts?full=1",
+        "/artifacts?representation=flat-v1",
+        "/artifacts?representation=summary-v1",
+        "/pinned-artifacts",
+        "/attention/inbox",
+    ] {
+        let (status, body) = read_as(&host, &headers, path);
+        assert_eq!(status, 200, "{path}");
+        let raw = body.to_string();
+        assert!(
+            !raw.contains("870242")
+                && !raw.contains("hidden-ledger")
+                && !raw.contains("private_id"),
+            "{path}"
+        );
+    }
+    assert_eq!(read_as(&host, &headers, &format!("/artifacts/{id}")).0, 403);
+    assert_eq!(
+        host.get(&format!("/artifacts/{id}"))["artifact"]["payload"]["data"]["value"],
+        870242
+    );
+}

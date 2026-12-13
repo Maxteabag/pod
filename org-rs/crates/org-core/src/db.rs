@@ -192,6 +192,11 @@ CREATE TABLE IF NOT EXISTS mcp_approvals (
     created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS artifact_types (
+    type_id TEXT PRIMARY KEY NOT NULL,
+    definition_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS artifacts (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,

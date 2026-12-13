@@ -201,6 +201,7 @@ fn badge_text(artifact: &Value) -> std::borrow::Cow<'static, str> {
         "research" => "RESEARCH".into(),
         "code_change" => "DIFF".into(),
         "data" => "TABLE".into(),
+        "native_ui" => "NATIVE".into(),
         "release" => "RELEASE".into(),
         "file" => "FILE".into(),
         "media" | "image" => "IMAGE".into(),

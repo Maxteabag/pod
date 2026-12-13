@@ -231,7 +231,7 @@ fn external_copies(host: bool) -> Stage {
                 if app.engine.borrow().artifact_row("doc1").is_none() {
                     return false;
                 }
-                crate::updates_view::open_report(app, window, "doc1");
+                crate::updates_view::open_report(app, window, "doc1", "rachel");
             } else {
                 let block = crate::MessageBlock {
                     kind: "code".into(),

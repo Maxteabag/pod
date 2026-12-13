@@ -229,6 +229,7 @@ pub(super) fn project_card(
                 item.media_text = tr!("Audio unavailable");
             }
         }
+        "native_ui" => fill_native_preview(&mut item, artifact),
         "data" => fill_data_fields(&mut item, artifact),
         "code_change" => {
             let repository = text(artifact, "repository");
@@ -460,6 +461,75 @@ fn fill_decision_fields(item: &mut ArtifactCardVm, artifact: &Value) {
     if decision.get("delivery_pending").and_then(Value::as_bool) == Some(true) {
         // i18n: decision card: the answer is kept and will reach the agent when it runs
         item.delivery = tr!("Saved. Waiting to deliver to the agent.");
+    }
+}
+
+/// A read-only sample of the first visible content. Hidden tabs, folded
+/// groups and action payloads stay out of the transcript.
+fn fill_native_preview(item: &mut ArtifactCardVm, row: &Value) {
+    use clarp_core::dashboards::{NativeDashboardBlock as Block, native_artifact};
+    use crate::dashboards::{DashMetricTileVm, format_number};
+
+    fn sample(item: &mut ArtifactCardVm, blocks: &[Block]) -> bool {
+        for block in blocks {
+            match block {
+                Block::Group { kind, group, expanded, items } => {
+                    if kind == "collapsible" && !expanded { continue; }
+                    if sample(item, &group.blocks) { return true; }
+                    for child in items {
+                        if sample(item, &child.blocks) { return true; }
+                        if kind == "tabs" { break; }
+                    }
+                    continue;
+                }
+                Block::Metrics { items, .. } => {
+                    item.native_metrics = items.iter().take(3).map(|m| DashMetricTileVm {
+                        label: m.label.clone(), value: m.value.clone(), delta: m.delta.clone(),
+                        tone: m.tone.as_str().to_owned(),
+                    }).collect();
+                }
+                Block::Table { headers, rows, .. } => {
+                    item.head = clipped_cells(headers, |more| format!("+{more}"));
+                    if let Some(first) = rows.first() {
+                        item.first_row = clipped_cells(first, |_| "…".into());
+                    }
+                    item.rows_count = tr!("{n} row" | "{n} rows" % rows.len());
+                }
+                Block::List { items } | Block::Timeline { items } => {
+                    item.preview = items.iter().take(3).map(|r|
+                        format!("{}  {}", r.title, r.value)).collect::<Vec<_>>().join("
+");
+                }
+                Block::Text { body, .. } | Block::Card { body, .. } => {
+                    item.preview = body.chars().take(240).collect();
+                }
+                Block::Progress { items } => {
+                    item.preview = items.iter().take(2).map(|p|
+                        format!("{}  {:.0}%", p.label, p.ratio()*100.)).collect::<Vec<_>>().join(" · ");
+                }
+                Block::Chart { title, items, .. } => {
+                    if let Some(last) = items.last() {
+                        item.preview = format!("{title}  {}  {}", last.label, format_number(last.value));
+                    }
+                }
+                Block::Pills { items } => {
+                    item.preview = items.iter().take(4).map(|p| p.label.as_str()).collect::<Vec<_>>().join(" · ");
+                }
+                _ => continue,
+            }
+            return true;
+        }
+        false
+    }
+
+    item.action = tr!("Open canvas");
+    let Some(artifact) = native_artifact(row) else { return };
+    if let Some(h) = &artifact.spec.header {
+        item.badge = h.badge.clone();
+        if !h.title.is_empty() && h.title != item.title { item.summary = h.title.clone(); }
+    }
+    for section in &artifact.spec.sections {
+        if sample(item, &section.blocks) { break; }
     }
 }
 

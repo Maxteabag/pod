@@ -114,7 +114,17 @@ impl Worker {
             if self.artifacts_told.get(&artifact.artifact_id) != Some(&state) {
                 self.artifacts_told
                     .insert(artifact.artifact_id.clone(), state);
-                let changed = wire::artifact_updated(record, &artifact.artifact_id);
+                let mut changed = wire::artifact_updated(record, &artifact.artifact_id);
+                if artifact.kind == clarp_artifacts::native_ui::KIND {
+                    changed["type"] = serde_json::json!("artifact_updated");
+                    changed["artifact_type"] = serde_json::json!(artifact.kind);
+                    changed["revision"] = artifact.payload.get("revision").cloned().unwrap_or_default();
+                    // A discard keeps the last content revision. It must
+                    // still invalidate a viewer already at that revision.
+                    if let Some(deleted) = artifact.deleted_at {
+                        changed["deleted_at"] = serde_json::json!(deleted);
+                    }
+                }
                 self.setup.hub.publish(changed, now);
                 news = true;
             }

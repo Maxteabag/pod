@@ -98,6 +98,8 @@ pub struct Publication {
     pub file_name: String,
     /// Milliseconds since the epoch.
     pub created_at: i64,
+    /// The artifact's discard precondition, independent of the media date.
+    pub updated_at: i64,
     /// The agent's session as this engine's Host knows it.
     pub session: String,
     pub artifact_id: String,
@@ -186,16 +188,20 @@ pub(super) struct Book {
 #[derive(Default)]
 pub(crate) struct Publications {
     books: HashMap<String, Book>,
-    resume: HashSet<String>,
     generation: u64,
     /// tag -> (session, generation)
     requests: HashMap<String, (String, u64)>,
     /// tag -> (session, asset id)
     images: HashMap<String, (String, String)>,
+    /// Only books with reads interrupted by an endpoint change.
+    resume: HashSet<String>,
 }
 
 impl Publications {
     pub(crate) fn retire_reads(&mut self) {
+        if self.requests.is_empty() && self.images.is_empty() {
+            return;
+        }
         self.requests.clear();
         self.resume.extend(self.images.drain().map(|(_, (session, _))| session));
         for (session, book) in &mut self.books {
@@ -305,6 +311,7 @@ fn from_media(row: &Value) -> Option<Publication> {
         mime_type: mime.to_owned(),
         file_name: name.to_owned(),
         created_at: number(row, "created_at"),
+        updated_at: 0,
         session: text(row, "session").to_owned(),
         artifact_id: String::new(),
         asset_id: id.to_owned(),
@@ -334,6 +341,7 @@ fn from_artifact(row: &Value) -> Option<Publication> {
         mime_type: mime.to_owned(),
         file_name: file_name.to_owned(),
         created_at: number(row, "created_at"),
+        updated_at: number(row, "updated_at"),
         session: text(row, "session").to_owned(),
         artifact_id: id.to_owned(),
         media_url: if asset.is_empty() { String::new() } else { media_url_of(row, &asset) },
@@ -440,10 +448,18 @@ impl Engine {
 
     /// Resolve against the book that supplied the tile, never an arbitrary
     /// other session holding a publication under the same bare id.
-    pub fn publication_artifact(&self, session: &str, id: &str) -> Option<&Value> {
-        on_peer!(self.peer_ref(session), |engine, local| engine.publication_artifact(local, id));
-        self.publications.books.get(session)?.artifacts.rows.iter()
+    pub fn publication_row(&self, session: &str, id: &str) -> Option<&Value> {
+        let owner = self.artifact_host(session)?;
+        let local = clarp_core::all_hosts::split(session).map_or(session, |(_, local)| local);
+        owner.publications.books.get(local)?.artifacts.rows.iter()
             .find(|row| text(row, "artifact_id") == id)
+    }
+
+    /// Return an owned selection with the publishing session qualified for the UI.
+    pub fn publication_artifact(&self, id: &str, session: &str) -> Option<Value> {
+        let mut row = self.publication_row(session, id)?.clone();
+        row["session"] = Value::from(session);
+        Some(row)
     }
 
     pub(crate) fn local_publication_artifact(&self, id: &str) -> Option<&Value> {
@@ -453,6 +469,16 @@ impl Engine {
 
     pub(crate) fn holds_publication_artifact(&self, id: &str) -> bool {
         self.local_publication_artifact(id).is_some()
+    }
+
+    /// The list can stay mounted behind the live reader. Its next discard
+    /// must confirm the revision just displayed, including after an action.
+    pub(crate) fn update_native_publication(&mut self, id: &str, detail: &Value) {
+        let Some(book) = self.publications.books.get_mut(text(detail, "session")) else { return };
+        if book.update_native(id, detail) {
+            book.rebuild();
+            self.changes.push(Change::Publications);
+        }
     }
 
     /// Drops a deleted artifact immediately from every open publications book.
@@ -480,6 +506,21 @@ impl Engine {
     }
 
     // ---- commands --------------------------------------------------------
+
+    pub(crate) fn suspend_publications(&mut self) {
+        self.publications.retire_reads();
+    }
+
+    pub(crate) fn resume_publications(&mut self) {
+        if self.publications.resume.is_empty() {
+            return;
+        }
+        for session in std::mem::take(&mut self.publications.resume) {
+            self.request_publications(&session);
+            self.fetch_publication_images(&session);
+        }
+        self.changes.push(Change::Publications);
+    }
 
     /// Reads the agent's newest publications again, from the top, as the
     /// agent the roster has under `session` now.
@@ -566,13 +607,6 @@ impl Engine {
         self.changes.push(Change::Publications);
     }
 
-    pub(crate) fn resume_publication_reads(&mut self) {
-        for session in std::mem::take(&mut self.publications.resume) {
-            self.request_publications(&session);
-            self.fetch_publication_images(&session);
-        }
-    }
-
     fn request_publications(&mut self, session: &str) {
         if !self.artifact_identity_ready() {
             self.publications.resume.insert(session.to_owned());
@@ -653,6 +687,18 @@ impl Engine {
         let Some((session, media)) = self.page_book(tag) else { return true };
         if let Some(book) = self.publications.books.get_mut(&session) {
             book.apply(media, object);
+            if !media {
+                // A page in flight may arrive after a newer detail reply.
+                let mut changed = false;
+                for item in self.updates.artifacts() {
+                    if text(item, "session") == session && text(item, "type") == "native_ui" {
+                        changed |= book.update_native(text(item, "artifact_id"), item);
+                    }
+                }
+                if changed {
+                    book.rebuild();
+                }
+            }
         }
         self.changes.push(Change::Publications);
         self.fetch_publication_images(&session);

@@ -194,6 +194,9 @@ impl Engine {
 
     pub(crate) fn reset_transient_state(&mut self) {
         self.reset_transcript_images();
+        self.suspend_updates();
+        self.suspend_publications();
+        self.suspend_native();
         self.presentation_cache.clear();
         self.roster_loaded = false;
         self.roster_saved = false;

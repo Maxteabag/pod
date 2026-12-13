@@ -125,7 +125,7 @@ impl Engine {
         self.media_card_current(card) && self.media_owner(&card.session).is_some_and(|owner| {
             owner.updates.media.as_ref().is_some_and(|w| w.pending.is_none())
                 && !owner.updates.items_pending.contains_key(&card.id)
-                && self.publication_artifact(&card.session, &card.id)
+                && self.publication_row(&card.session, &card.id)
                     .is_none_or(|row| owner.matches_media(card, row))
         })
     }

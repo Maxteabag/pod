@@ -22,6 +22,14 @@ export component HintRow inherits Rectangle {
     HorizontalLayout {
         alignment: start;
         spacing: Space.normal;
+        if !root.live && root.artifact.kind == "native_ui": Text {
+            text: root.artifact.action + "  →";
+            color: Palette.link;
+            font-size: ChatText.detail;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
         for hint in root.live || root.decision ? root.artifact.hints : root.none: KeyHint {
             chat: true;
             key: root.live ? hint.key : "";

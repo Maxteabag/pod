@@ -283,42 +283,93 @@ pub(super) fn relative_ok(path: &str) -> bool {
     !path.is_empty() && !path.starts_with('/') && !path.starts_with('~') && std::path::Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_)))
 }
 
-/// Opens a directory artifact's folder in the file manager when this
-/// desktop shares the Host's files (iOS opens its own file explorer at
-/// "@root/path"); else the card says where it is on the Host.
-pub(super) fn open_directory(app: &App, artifact: &Value) {
-    let id = text(artifact, "artifact_id");
-    let relative = text(artifact, "relative_path");
-    if !relative_ok(&relative) {
-        return;
-    }
-    let session = text(artifact, "session");
-    let base = match text(artifact, "root").as_str() {
-        "home" => clarp_core::dirs::home(),
-        _ => app.engine.borrow().roster().find(&session).map(|a| std::path::PathBuf::from(&a.working_directory)).filter(|p| !p.as_os_str().is_empty()),
-    };
-    let shared = app.engine.borrow().shared_filesystem();
-    // Resolved, it must still be under its root: a link inside the folder
-    // does not lead out of it.
-    let root = base.as_ref().and_then(|b| std::fs::canonicalize(b).ok());
-    let local = base
-        .as_ref()
-        .map(|b| b.join(&relative))
-        .filter(|_| shared)
-        .and_then(|p| std::fs::canonicalize(p).ok())
-        .filter(|p| p.is_dir() && root.as_ref().is_some_and(|r| p.starts_with(r)));
-    let Some(folder) = local else {
-        // i18n: folder card status, in place of the agent's working folder in a path ("On the Host: the agent's folder/docs")
-        let root = if text(artifact, "root") == "home" { "~".to_owned() } else { tr!("the agent's folder") };
-        // i18n: folder card status: the folder is only on the Host; {0} is its root ("~" or the agent's folder), {1} the path under it
-        app.engine.borrow_mut().set_artifact_status(&id, &tr!("On the Host: {0}/{1}", root, relative));
-        return;
-    };
-    match url::Url::from_file_path(&folder) {
-        Ok(url) => {
-            crate::profile_view::open_file_url(url.as_str());
-            app.engine.borrow_mut().set_artifact_status(&id, "");
+#[derive(PartialEq, Eq)]
+struct Folder {
+    scope: String,
+    pairing: Option<MediaPairing>,
+    root: Option<PathBuf>,
+}
+
+impl Folder {
+    fn selected(engine: &Engine, row: &Value) -> Option<Self> {
+        let id = row["artifact_id"].as_str()?;
+        if row["type"] != "directory" || !can_use_id(engine, id, row) {
+            return None;
         }
-        Err(()) => eprintln!("clarp-slint: cannot open {}", folder.display()),
+        let owner = engine.form_owner(id)?;
+        let root = if !owner.shared_filesystem() {
+            None
+        } else if row["root"] == "home" {
+            clarp_core::dirs::home()
+        } else {
+            let session = row["session"].as_str().unwrap_or_default();
+            let local = clarp_core::all_hosts::split(session).map_or(session, |(_, local)| local);
+            owner.roster().find(local).map(|a| PathBuf::from(&a.working_directory)).filter(|p| p.is_absolute())
+        };
+        Some(Self { scope: owner.native_scope(), pairing: owner.media_pairing_for(""), root })
     }
+}
+
+fn local_folder(base: &std::path::Path, relative: &str) -> Option<url::Url> {
+    if !base.is_absolute() || !relative_ok(relative) { return None; }
+    let root = std::fs::canonicalize(base).ok()?;
+    let folder = std::fs::canonicalize(base.join(relative)).ok()?;
+    if !folder.starts_with(root) || !folder.is_dir() { return None; }
+    url::Url::from_file_path(folder).ok()
+}
+
+fn remote_folder(app: &App, row: &Value) {
+    let id = text(row, "artifact_id");
+    let relative = text(row, "relative_path");
+    // i18n: folder card status, in place of the agent's working folder in a path ("On the Host: the agent's folder/docs")
+    let root = if row["root"] == "home" { "~".to_owned() } else { tr!("the agent's folder") };
+    // i18n: folder card status: the folder is only on the Host; {0} is its root ("~" or the agent's folder), {1} the path under it
+    app.engine.borrow_mut().set_artifact_status(&id, &tr!("On the Host: {0}/{1}", root, relative));
+}
+
+/// Only the publishing Host can authorize local path resolution. A slow
+/// filesystem must not block the event loop or publish after a re-pair.
+pub(super) fn open_directory(app: &App, artifact: &Value) {
+    let relative = text(artifact, "relative_path");
+    if !relative_ok(&relative) { return; }
+    let Some(source) = Folder::selected(&app.engine.borrow(), artifact) else { return };
+    let Some(root) = source.root.clone() else {
+        remote_folder(app, artifact);
+        return;
+    };
+    let row = artifact.clone();
+    crate::platform::runtime::handle().spawn_blocking(move || {
+        let local = local_folder(&root, &relative);
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(app) = crate::app() else { return };
+            if Folder::selected(&app.engine.borrow(), &row).as_ref() != Some(&source) {
+                return;
+            }
+            if let Some(url) = local {
+                crate::profile_view::open_file_url(url.as_str());
+                app.engine.borrow_mut().set_artifact_status(&text(&row, "artifact_id"), "");
+            } else {
+                remote_folder(&app, &row);
+            }
+        });
+    });
+}
+
+#[cfg(test)]
+#[test]
+fn folder_resolution_rejects_a_sibling_a_file_and_an_escaping_link() {
+    let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let root = dir.join("root");
+    std::fs::create_dir_all(root.join("documents")).unwrap();
+    std::fs::create_dir(dir.join("elsewhere")).unwrap();
+    std::fs::write(root.join("summary"), b"sample").unwrap();
+    assert!(local_folder(&root, "documents").is_some());
+    assert!(local_folder(&root, "../elsewhere").is_none());
+    assert!(local_folder(&root, "summary").is_none());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(dir.join("elsewhere"), root.join("linked")).unwrap();
+        assert!(local_folder(&root, "linked").is_none());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

@@ -180,7 +180,32 @@ pub struct NativeActionItem {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct NativeGroup {
+    pub id: String,
+    pub title: String,
+    pub blocks: Vec<NativeDashboardBlock>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum NativeDashboardBlock {
+    Header(NativeDashboardHeader),
+    Group {
+        kind: String,
+        group: NativeGroup,
+        expanded: bool,
+        items: Vec<NativeGroup>,
+    },
+    Filter {
+        id: String,
+        placeholder: String,
+    },
+    Text {
+        kind: String,
+        body: String,
+    },
+    Timeline {
+        items: Vec<NativeListItem>,
+    },
     Metrics {
         columns: u8,
         items: Vec<NativeMetric>,
@@ -203,6 +228,10 @@ pub enum NativeDashboardBlock {
         items: Vec<NativeActionItem>,
     },
     Table {
+        id: String,
+        dense: bool,
+        sortable: bool,
+        filterable: bool,
         headers: Vec<String>,
         rows: Vec<Vec<String>>,
     },
@@ -343,7 +372,58 @@ fn parse_action(value: &Value) -> Option<NativeDashboardAction> {
     })
 }
 
+fn header(obj: &Object) -> NativeDashboardHeader {
+    NativeDashboardHeader {
+        title: json::string(obj, "title"),
+        subtitle: json::string(obj, "subtitle"),
+        badge: json::string(obj, "badge"),
+        badge_tone: DashboardTone::parse(&json::string(obj, "badge_tone")),
+    }
+}
+
+fn parse_group(obj: &Object) -> NativeGroup {
+    NativeGroup {
+        id: json::string(obj, "id"),
+        title: json::string(obj, "title"),
+        blocks: obj
+            .get("blocks")
+            .and_then(Value::as_array)
+            .map(|blocks| blocks.iter().filter_map(parse_block).collect())
+            .unwrap_or_default(),
+    }
+}
+
+// Keep legacy leaves intact and use a heading group for optional block titles.
 fn parse_block(value: &Value) -> Option<NativeDashboardBlock> {
+    let block = parse_content(value)?;
+    let title = value
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if title.is_empty()
+        || matches!(
+            block,
+            NativeDashboardBlock::Group { .. }
+                | NativeDashboardBlock::Header(_)
+                | NativeDashboardBlock::Card { .. }
+                | NativeDashboardBlock::Chart { .. }
+        )
+    {
+        return Some(block);
+    }
+    Some(NativeDashboardBlock::Group {
+        kind: "heading".into(),
+        group: NativeGroup {
+            id: String::new(),
+            title: title.to_owned(),
+            blocks: vec![block],
+        },
+        expanded: true,
+        items: vec![],
+    })
+}
+
+fn parse_content(value: &Value) -> Option<NativeDashboardBlock> {
     let obj = value.as_object()?;
     let raw_type = json::string(obj, "type").to_ascii_lowercase();
     let kind = if raw_type.is_empty() {
@@ -353,6 +433,37 @@ fn parse_block(value: &Value) -> Option<NativeDashboardBlock> {
     };
 
     match kind {
+        "header" => Some(NativeDashboardBlock::Header(header(obj))),
+        "tabs" | "collapsible" | "split" | "columns" => Some(NativeDashboardBlock::Group {
+            kind: kind.to_owned(),
+            group: parse_group(obj),
+            expanded: obj
+                .get("expanded")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            items: obj
+                .get("items")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_object)
+                        .map(parse_group)
+                        .collect()
+                })
+                .unwrap_or_default(),
+        }),
+        "filter_bar" => Some(NativeDashboardBlock::Filter {
+            id: json::string(obj, "id"),
+            placeholder: json::string(obj, "placeholder"),
+        }),
+        "code" | "diff" | "markdown" => Some(NativeDashboardBlock::Text {
+            kind: kind.to_owned(),
+            body: obj
+                .get("body")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        }),
         "metrics" | "kpi" | "stats" => {
             let items: Vec<NativeMetric> = obj
                 .get("items")
@@ -418,11 +529,11 @@ fn parse_block(value: &Value) -> Option<NativeDashboardBlock> {
                 .unwrap_or_default();
             (!items.is_empty()).then_some(NativeDashboardBlock::Chart {
                 title: json::string(obj, "title"),
-                style: json::string(obj, "style"),
+                style: opt_string(obj, "style").unwrap_or_else(|| kind.to_owned()),
                 items,
             })
         }
-        "list" | "rows" | "kv" | "key_value" => {
+        "list" | "rows" | "kv" | "key_value" | "timeline" => {
             let items: Vec<NativeListItem> = obj
                 .get("items")
                 .and_then(Value::as_array)
@@ -452,7 +563,11 @@ fn parse_block(value: &Value) -> Option<NativeDashboardBlock> {
                         .collect()
                 })
                 .unwrap_or_default();
-            (!items.is_empty()).then_some(NativeDashboardBlock::List { items })
+            (!items.is_empty()).then_some(if kind == "timeline" {
+                NativeDashboardBlock::Timeline { items }
+            } else {
+                NativeDashboardBlock::List { items }
+            })
         }
         "pills" | "tags" | "status" => {
             let items: Vec<NativePill> = obj
@@ -521,7 +636,17 @@ fn parse_block(value: &Value) -> Option<NativeDashboardBlock> {
             if headers.is_empty() && rows.is_empty() {
                 None
             } else {
-                Some(NativeDashboardBlock::Table { headers, rows })
+                Some(NativeDashboardBlock::Table {
+                    id: json::string(obj, "id"),
+                    dense: json::truthy(obj.get("dense")),
+                    sortable: obj.get("sortable").and_then(Value::as_bool).unwrap_or(true),
+                    filterable: obj
+                        .get("filterable")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true),
+                    headers,
+                    rows,
+                })
             }
         }
         "divider" => Some(NativeDashboardBlock::Divider),
@@ -552,15 +677,7 @@ fn parse_block(value: &Value) -> Option<NativeDashboardBlock> {
 /// Parses a `NativeDashboardSpec` JSON value (also accepting shorthand top-level `blocks`/`sections`).
 pub fn parse_native_spec(value: &Value) -> Option<NativeDashboardSpec> {
     let obj = value.as_object()?;
-    let header = obj
-        .get("header")
-        .and_then(Value::as_object)
-        .map(|h| NativeDashboardHeader {
-            title: json::string(h, "title"),
-            subtitle: json::string(h, "subtitle"),
-            badge: json::string(h, "badge"),
-            badge_tone: DashboardTone::parse(&json::string(h, "badge_tone")),
-        });
+    let header = obj.get("header").and_then(Value::as_object).map(header);
 
     let mut sections: Vec<NativeDashboardSection> = Vec::new();
     if let Some(top_blocks) = obj.get("blocks").and_then(Value::as_array) {
@@ -596,13 +713,78 @@ pub fn parse_native_spec(value: &Value) -> Option<NativeDashboardSpec> {
     (!spec.is_empty()).then_some(spec)
 }
 
+fn parse_desktop_spec(value: &Value) -> Option<NativeDashboardSpec> {
+    value
+        .get("desktop_layout")
+        .and_then(parse_native_spec)
+        .or_else(|| parse_native_spec(value))
+}
+
+/// Only Host-bound fields are renderable. The reusable definition and raw
+/// instance parameters never participate in rendering or action dispatch.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NativeArtifact {
+    pub id: String,
+    pub title: String,
+    pub revision: u64,
+    pub spec: NativeDashboardSpec,
+    pub type_id: String,
+    pub portable_digest: String,
+    pub has_action_command: bool,
+    pub has_command: bool,
+    pub refresh_interval_sec: u64,
+}
+
+pub fn native_payload(row: &Value) -> Option<&Value> {
+    if row.get("type")?.as_str()? != "native_ui" {
+        return None;
+    }
+    let payload = row.get("payload").filter(|v| v.is_object()).unwrap_or(row);
+    (payload.get("schema")?.as_str()? == "pod_ui_v1").then_some(payload)
+}
+
+pub fn native_artifact(row: &Value) -> Option<NativeArtifact> {
+    let payload = native_payload(row)?.as_object()?;
+    // An empty reading is an authoritative revision. An empty desktop
+    // override also replaces every control in the base layout.
+    let layout = payload
+        .get("desktop_layout")
+        .or_else(|| payload.get("spec"))?;
+    let spec = parse_native_spec(layout).or_else(|| {
+        (layout["blocks"].is_array() || layout["sections"].is_array())
+            .then(NativeDashboardSpec::default)
+    })?;
+    Some(NativeArtifact {
+        id: opt_string(row.as_object()?, "artifact_id")?,
+        title: json::string(row.as_object()?, "title"),
+        revision: payload.get("revision")?.as_u64()?,
+        spec,
+        type_id: json::string(payload, "type_id"),
+        portable_digest: if payload.get("source").and_then(Value::as_str) == Some("local") {
+            json::string(payload, "portable_digest")
+        } else {
+            String::new()
+        },
+        has_action_command: json::truthy(payload.get("has_action_command")),
+        has_command: json::truthy(payload.get("has_command")),
+        refresh_interval_sec: payload
+            .get("refresh_interval_sec")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+    })
+}
+
 /// Leniently parses `GET /dashboards/{id}`.
 pub fn parse_detail(object: &Object) -> Option<DashboardDetail> {
     let summary = parse_summary_obj(object)?;
-    let html = object.get("html").and_then(Value::as_str).map(str::to_owned);
+    let html = object
+        .get("html")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     let spec = object
-        .get("spec")
+        .get("desktop_layout")
         .and_then(parse_native_spec)
+        .or_else(|| object.get("spec").and_then(parse_desktop_spec))
         .or_else(|| object.get("render_spec").and_then(parse_native_spec));
     Some(DashboardDetail {
         summary,
@@ -670,6 +852,62 @@ mod tests {
     }
 
     #[test]
+    fn native_ui_empty_reading_replaces_controls_without_losing_the_generator() {
+        let mut row = json!({"artifact_id":"a","type":"native_ui","payload":{
+            "schema":"pod_ui_v1","revision":1,"has_command":true,"refresh_interval_sec":5,
+            "spec":{"blocks":[{"type":"list","items":[]}]}
+        }});
+        let first = native_artifact(&row).unwrap();
+        assert!(first.spec.is_empty() && first.has_command);
+        assert_eq!(first.refresh_interval_sec, 5);
+        row["payload"]["spec"]["blocks"][0]["items"] = json!([
+            {"title":"Details","action":{"type":"open_chat","session":"demo"}}
+        ]);
+        row["payload"]["revision"] = json!(2);
+        assert!(!native_artifact(&row).unwrap().spec.is_empty());
+        row["payload"]["desktop_layout"] = json!({"blocks":[{"type":"list","items":[]}]});
+        row["payload"]["revision"] = json!(3);
+        let empty = native_artifact(&row).unwrap();
+        assert_eq!(empty.revision, 3);
+        assert!(empty.spec.is_empty());
+        row["payload"]["desktop_layout"] = json!({"sections":[]});
+        assert!(native_artifact(&row).unwrap().spec.is_empty());
+        row["payload"]["desktop_layout"] = json!({"unexpected":true});
+        assert!(native_artifact(&row).is_none());
+    }
+
+    #[test]
+    fn native_ui_gallery_parses_on_both_dashboard_and_artifact_paths() {
+        let raw: Value = serde_json::from_str(include_str!(
+            "../../../contract/fixtures/pod-ui-gallery.json"
+        ))
+        .unwrap();
+        let narrow = parse_native_spec(&raw["spec"]).unwrap();
+        assert_eq!(narrow.sections.len(), 3);
+        assert_eq!(
+            narrow
+                .sections
+                .iter()
+                .map(|s| s.blocks.len())
+                .collect::<Vec<_>>(),
+            [3, 4, 6]
+        );
+        let detail = json!({"id":"lab","kind":"native","spec":raw["spec"]});
+        assert_eq!(
+            parse_detail(detail.as_object().unwrap())
+                .unwrap()
+                .spec
+                .unwrap(),
+            narrow
+        );
+        let wide = parse_native_spec(&raw["desktop_layout"]).unwrap();
+        let item = json!({"artifact_id":"item","type":"native_ui","payload":{
+            "schema":"pod_ui_v1","revision":5,"spec":raw["spec"],"desktop_layout":raw["desktop_layout"]}});
+        assert_eq!(native_artifact(&item).unwrap().spec, wide);
+        assert_eq!(wide.sections[0].blocks.len(), 2);
+    }
+
+    #[test]
     fn parses_full_native_dashboard_spec_all_blocks() {
         let raw = json!({
             "id": "fleet-health",
@@ -717,7 +955,10 @@ mod tests {
         assert_eq!(detail.summary.id, "fleet-health");
         let spec = detail.spec.expect("has native spec");
         assert_eq!(spec.header.as_ref().unwrap().badge, "Healthy");
-        assert_eq!(spec.header.as_ref().unwrap().badge_tone, DashboardTone::Good);
+        assert_eq!(
+            spec.header.as_ref().unwrap().badge_tone,
+            DashboardTone::Good
+        );
         assert_eq!(spec.sections.len(), 2);
         assert_eq!(spec.sections[0].blocks.len(), 1);
         assert_eq!(spec.sections[1].blocks.len(), 8);

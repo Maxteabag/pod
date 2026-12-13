@@ -32,6 +32,27 @@ impl Book {
         self.items = merge(&self.media.rows, &self.artifacts.rows, self.horizon());
     }
 
+    pub(super) fn update_native(&mut self, id: &str, detail: &Value) -> bool {
+        if !self.artifacts.seen.contains(id) {
+            return false;
+        }
+        let Some(row) = self.artifacts.rows.iter_mut().find(|r| text(r, "artifact_id") == id) else {
+            return false;
+        };
+        if text(row, "type") != "native_ui" || number(detail, "updated_at") <= number(row, "updated_at") {
+            return false;
+        }
+        let mut latest = detail.clone();
+        update_feeds::flatten(&mut latest);
+        for key in ["created_at", "session", "agent_id", "title", "summary"] {
+            if latest.get(key).is_none() && let Some(value) = row.get(key) {
+                latest[key] = value.clone();
+            }
+        }
+        *row = latest;
+        true
+    }
+
     pub(super) fn of_kind(&self) -> usize {
         self.items.iter().filter(|item| self.kind.is_none_or(|kind| item.kind == kind)).count()
     }

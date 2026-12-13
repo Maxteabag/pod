@@ -27,7 +27,7 @@ pub(crate) fn publication_key(
     }
     let id = &item.artifact_id;
     if !id.is_empty() {
-        let row = engine.publication_artifact(session, id)?;
+        let row = engine.publication_row(session, id)?;
         if row["session"] != local || !std::ptr::eq(engine.form_owner(id)?, owner) {
             return None;
         }

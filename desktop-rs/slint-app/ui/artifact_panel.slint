@@ -1,5 +1,7 @@
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
+import { NativeCanvas } from "dashboards/canvas.slint";
+import { NativeBridge } from "dashboards/models.slint";
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Palette, Look, ChatText, ChromeText, ChatLook } from "theme.slint";
 import { FittedTableRow, TableFit } from "transcript/blocks.slint";
@@ -228,6 +230,15 @@ export component ArtifactSidePanel inherits Rectangle {
             if (!root.on-canvas || ArtifactPanelBridge.editing) {
                 return reject;
             }
+            if (ArtifactPanelBridge.mode == "native_ui") {
+                if (event.text == Key.DownArrow || event.text == Key.UpArrow || event.text == Key.PageDown
+                    || event.text == Key.PageUp || event.text == Key.Home || event.text == Key.End) {
+                    NativeBridge.scroll-delta = event.text == Key.DownArrow ? 0.12 : event.text == Key.UpArrow ? -0.12
+                        : event.text == Key.PageDown ? 0.9 : event.text == Key.PageUp ? -0.9 : event.text == Key.Home ? -100000 : 100000;
+                    NativeBridge.scroll-request += 1;
+                    return accept;
+                }
+            }
             if (ArtifactPanelBridge.mode == "list") {
                 if (event.text == Key.UpArrow) {
                     if (ArtifactPanelBridge.items.length > 0) {
@@ -376,6 +387,8 @@ export component ArtifactSidePanel inherits Rectangle {
         // =====================================================================
         // TAB 1: CANVAS BODY
         // =====================================================================
+
+        if root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "native_ui": NativeCanvas { }
 
         // 1a. Chat Artifacts List view
         list-container := Rectangle {
