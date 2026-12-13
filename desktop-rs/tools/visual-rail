@@ -35,11 +35,11 @@ for _ in $(seq 300);do
 done
 if test -z "$win"; then tail -12 "$out/app.log"; exit 2;fi
 xdotool windowmove "$win" 0 0 windowsize "$win" 2720 1700 windowfocus "$win"
-sleep 2
+sleep 4
 xdotool getwindowgeometry "$win" |tee "$out/window"
 shot() {
  xdotool mousemove --sync --window "$win" "$2" "$3"
- sleep 2
+ sleep 4
  ffmpeg -nostdin -v error -f x11grab -video_size 2720x1700 -draw_mouse 0 -i "$DISPLAY" -frames:v 1 -threads 1 "$out/$1.png"
 }
 shot off 1032 615
