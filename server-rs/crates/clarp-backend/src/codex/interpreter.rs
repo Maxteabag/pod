@@ -359,12 +359,13 @@ impl CodexInterpreter {
             "turn.completed" => {
                 self.completed = true;
                 // The model that answered: what the rollout's context of the turn says.
-                let model = self
+                let (model, context) = self
                     .sessions
                     .as_deref()
                     .zip(self.thread.as_deref())
                     .and_then(|(sessions, thread)| crate::past::codex_rollout(sessions, thread))
-                    .and_then(|rollout| crate::past::codex_turn_model(&rollout));
+                    .and_then(|rollout| crate::past::codex_turn(&rollout))
+                    .unwrap_or_default();
                 if let Some(model) = model {
                     out.push(Signal::Model(model));
                 }
@@ -379,9 +380,11 @@ impl CodexInterpreter {
                         tokens_in,
                         tokens_out,
                     });
-                    if tokens_in > 0 {
-                        out.push(Signal::Context { tokens: tokens_in });
-                    }
+                }
+                // The app-server lane can report the last request directly. Exec's usage
+                // alone cannot tell us how full the conversation is, even for small totals.
+                if let Some(tokens) = event["context_tokens"].as_u64().or(context) {
+                    out.push(Signal::Context { tokens });
                 }
                 // The answer is whole when nothing went wrong on the way, the turn was not
                 // halted for its provider, and none of its calls still runs.

@@ -598,7 +598,7 @@ fn opencodes_own_compaction_is_told_as_a_compaction_and_never_as_a_reply() {
         part(json!({"id": "t2", "messageID": "m-ans", "type": "text", "text": "The answer."})),
         part(
             json!({"id": "f2", "messageID": "m-ans", "type": "step-finish", "reason": "stop",
-            "cost": 0.02, "tokens": {"input": 100, "output": 10}}),
+            "cost": 0.02, "tokens": {"input": 100, "output": 10, "cache": {"read": 50, "write": 5}}}),
         ),
     ];
     let mut interpreter = by_id("opencode").unwrap().interpreter(1, "compacted");
@@ -630,6 +630,11 @@ fn opencodes_own_compaction_is_told_as_a_compaction_and_never_as_a_reply() {
         })
         .collect();
     assert_eq!(replies, ["The answer."]);
+    assert!(signals.contains(&Signal::Usage {
+        tokens_in: 9_100,
+        tokens_out: 410
+    }));
+    assert!(signals.contains(&Signal::Context { tokens: 155 }));
     let shown_summary = signals.iter().any(|signal| match signal {
         Signal::Live(live) => live.text.contains("Summarize"),
         Signal::Glimpse(Glimpse::Message { text, .. }) => text.contains("Summarize"),
