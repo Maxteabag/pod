@@ -47,6 +47,124 @@ fn stored(generation: u64, result: Result<(), String>) -> Message {
     Message::CredentialStored { base: A.into(), generation, result }
 }
 
+fn log_tail(session: &str, host: &str) -> ApiReply {
+    let body = json!({
+        "conversation_id": host,
+        "latest_revision": 7,
+        "turns": [{"id": host, "role": "assistant", "text": host}]
+    });
+    ApiReply::Json { tag: format!("log-tail:{session}"), object: Arc::new(body.as_object().unwrap().clone()) }
+}
+
+#[test]
+fn queued_log_replies_cannot_settle_another_hosts_load_or_save_its_transcript() {
+    for old in [
+        log_tail("x", "alpha"),
+        ApiReply::Failed { tag: "log-tail:x".into(), message: "denied".into(), status: 403 },
+        ApiReply::Failed { tag: "log-tail:x".into(), message: "gateway".into(), status: 502 },
+    ] {
+        let mut app = engine(runtime(), A);
+        let root = std::env::temp_dir().join(format!("clarp-queued-log-{}", uuid::Uuid::new_v4()));
+        let disk = clarp_core::transcript_cache::TranscriptCache::new(&root);
+        app.transcript_cache = Some(disk.clone());
+        app.request_tail("x", false);
+        let scope = app.api.reply_scope();
+        app.sender.send(Message::Reply(scope.clone(), old)).unwrap();
+        app.sender.send(Message::Reply(scope, log_tail("only-on-a", "alpha"))).unwrap();
+
+        app.connect_to_server(B, "beta-token");
+        let saved = json!({
+            "conversation_id":"beta", "latest_revision":3,
+            "turns":[{"id":"b1","role":"assistant","text":"beta"}]
+        });
+        disk.save(B, "x", saved.as_object().unwrap()).unwrap();
+        app.ensure_conversation("x");
+        assert_eq!(app.with_conversation("x", |c| c.restore_cache_snapshot(&disk.load(B, "x"))), Some(true));
+        app.request_tail("x", false);
+        app.request_delta("x");
+        let pending = app.outage.log_sent["x"];
+        app.set_error("B notice");
+        app.changes.clear();
+
+        let changes = app.pump();
+        let chat = &app.conversations["x"];
+        assert_eq!(chat.rows().len(), 1);
+        assert_eq!(chat.rows()[0].id, "b1");
+        assert_eq!(chat.latest_revision(), 3);
+        assert!(chat.loading() && chat.error().is_empty());
+        assert!(!app.conversations.contains_key("only-on-a"));
+        assert!(app.log_in_flight.contains("x"));
+        assert_eq!(app.pending_log_mode["x"], "delta");
+        assert_eq!(app.outage.log_sent["x"], pending);
+        assert!(!app.outage_active() && app.outage.log_retry.is_empty());
+        assert_eq!(app.error(), "B notice");
+        assert!(!changes.iter().any(|c| matches!(c, Change::Conversation(_) | Change::Error)));
+        assert!(app.cache_save_due.is_empty() && app.cache_saved_version.is_empty());
+        assert_eq!(&disk.load(B, "x"), saved.as_object().unwrap());
+        assert!(disk.load(B, "only-on-a").is_empty());
+
+        // B's answer still belongs to x even after selection moves on.
+        app.selected = "another".into();
+        app.sender.send(Message::Reply(app.api.reply_scope(), log_tail("x", "beta"))).unwrap();
+        app.pump();
+        assert_eq!(app.conversations["x"].latest_revision(), 7);
+        assert!(!app.conversations["x"].loading());
+        assert_eq!(app.cache_save_due.len(), 1);
+        assert!(!app.pending_log_mode.contains_key("x"));
+        assert_ne!(app.outage.log_sent["x"], pending, "the queued delta started");
+        app.sender.send(Message::Reply(app.api.reply_scope(), ApiReply::Failed {
+            tag: "log-delta:x".into(), message: "B refused".into(), status: 403,
+        })).unwrap();
+        app.pump();
+        assert!(!app.log_in_flight.contains("x"));
+        assert!(app.conversations["x"].error().contains("B refused"));
+        drop(app);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn queued_replies_require_the_issuing_client_before_observers_and_not_modified() {
+    let rt = runtime();
+    let other = engine(rt.clone(), A);
+    let mut app = engine(rt, B);
+    assert_eq!(other.api.media_generation(), app.api.media_generation());
+    app.snapshot_in_flight = true;
+    app.snapshot_applied = true;
+    let snapshot = ApiReply::NotModified { tag: format!("snapshot:{}", app.snapshot_generation) };
+    let catalog = ApiReply::Json { tag: "model-catalog".into(), object: Arc::default() };
+    for reply in [catalog.clone(), snapshot.clone(), log_tail("x", "alpha")] {
+        app.sender.send(Message::Reply(other.api.reply_scope(), reply)).unwrap();
+    }
+    let changes = app.pump();
+    assert!(app.model_catalog_pending() && !changes.contains(&Change::Launch));
+    assert!(app.snapshot_in_flight && app.snapshot_not_modified_count() == 0);
+    assert!(!app.conversations.contains_key("x"));
+
+    for reply in [catalog, snapshot] {
+        app.sender.send(Message::Reply(app.api.clone().reply_scope(), reply)).unwrap();
+    }
+    app.pump();
+    assert!(app.model_catalog_loaded());
+    assert!(!app.snapshot_in_flight && app.snapshot_not_modified_count() == 1);
+}
+
+#[test]
+fn queued_replies_recheck_after_a_reconnect_in_the_same_pump() {
+    let mut app = engine(runtime(), A);
+    app.connect_to_server(A, "");
+    let generation = app.api.media_generation();
+    app.sender.send(Message::Credential { base: A.into(), token: "replacement".into(), generation }).unwrap();
+    // The real sink queues this failure synchronously, behind the reconnect.
+    assert!(app.api.resolve("/agent-model-options").is_none());
+    app.api.get("model-catalog", "/agent-model-options", &[]);
+    app.sender.send(Message::Reply(app.api.reply_scope(), log_tail("x", "alpha"))).unwrap();
+    app.pump();
+    assert_ne!(app.api.media_generation(), generation);
+    assert!(app.model_catalog_pending() && app.error().is_empty());
+    assert!(!app.conversations.contains_key("x"));
+}
+
 #[test]
 fn blank_connect_cannot_race_forget_and_failure_offers_retry() {
     let mut app = engine(runtime(), A);
@@ -122,9 +240,9 @@ fn explicit_pairing_owns_the_route_before_old_writes_report() {
         let pairing = app.api.media_generation();
         app.reconnect();
         assert_eq!(app.connection_state(), "pairing");
-        app.sender.send(Message::Reply(ApiReply::Json {
+        app.sender.send(Message::Reply(app.api.reply_scope(), ApiReply::Json {
             tag: format!("pairing:{pairing}"),
-            object: json!({"device":{"token":"replacement"}}).as_object().unwrap().clone(),
+            object: Arc::new(json!({"device":{"token":"replacement"}}).as_object().unwrap().clone()),
         })).unwrap();
         app.pump();
         let current = app.api.media_generation();

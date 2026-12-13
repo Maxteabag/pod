@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::Duration;
 
 use clarp_core::endpoint::{error_message, normalize_base, redirect_is_no_less_safe, resolve, same_origin};
@@ -51,13 +51,31 @@ pub const MEDIA_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ApiReply {
-    Json { tag: String, object: Object },
+    /// Shared with the conditional cache and any other waiters for this GET.
+    Json { tag: String, object: Arc<Object> },
     NotModified { tag: String },
     /// A portrait request could not allocate a local socket.
     PortraitSocketUnavailable { tag: String, message: String },
     Bytes { tag: String, bytes: Vec<u8>, content_type: String },
     Failed { tag: String, message: String, status: u16 },
 }
+
+/// The client and endpoint installation that issued a queued request.
+/// Clones share an identity. Two independent clients can have the same
+/// generation, even for different Hosts.
+#[derive(Debug, Clone)]
+pub struct ReplyScope {
+    client: Weak<AtomicU64>,
+    generation: u64,
+}
+
+impl PartialEq for ReplyScope {
+    fn eq(&self, other: &Self) -> bool {
+        self.generation == other.generation && self.client.ptr_eq(&other.client)
+    }
+}
+
+impl Eq for ReplyScope {}
 
 #[derive(Default)]
 struct Endpoint {
@@ -69,6 +87,19 @@ struct Endpoint {
 struct CachedBytes {
     bytes: Vec<u8>,
     content_type: String,
+}
+
+#[derive(Clone)]
+struct CachedJson<V> {
+    issued: u64,
+    body: V,
+}
+
+type JsonCache<V> = Arc<Mutex<EtagCache<CachedJson<V>>>>;
+
+struct JsonRead {
+    issued: u64,
+    validator: Option<HeaderValue>,
 }
 
 struct CachedEntry<V> {
@@ -153,7 +184,7 @@ impl<V: Clone> EtagCache<V> {
     }
 }
 
-type Sink = Arc<dyn Fn(ApiReply) + Send + Sync>;
+type Sink = Arc<dyn Fn(ReplyScope, ApiReply) + Send + Sync>;
 type JsonInFlightKey = (u64, String, Option<Duration>, bool);
 type BytesInFlightKey = (u64, String);
 
@@ -245,8 +276,8 @@ pub struct ApiClient {
     runtime: Handle,
     sink: Sink,
     traffic: Arc<Mutex<BTreeMap<&'static str, Traffic>>>,
-    json_etag: Arc<Mutex<EtagCache<Object>>>,
-    conditional_etags: Arc<Mutex<EtagCache<()>>>,
+    json_etag: JsonCache<Arc<Object>>,
+    conditional_etags: JsonCache<()>,
     bytes_etag: Arc<Mutex<EtagCache<CachedBytes>>>,
     in_flight_json: Arc<Mutex<HashMap<JsonInFlightKey, Vec<String>>>>,
     in_flight_bytes: Arc<Mutex<HashMap<BytesInFlightKey, ByteRead>>>,
@@ -259,7 +290,14 @@ enum Body {
 }
 
 impl ApiClient {
+    /// For immediate consumption. Queueing callers use [`Self::new_scoped`].
     pub fn new(runtime: Handle, sink: impl Fn(ApiReply) + Send + Sync + 'static) -> Self {
+        Self::new_scoped(runtime, move |_, reply| sink(reply))
+    }
+
+    /// Queue the scope with each reply and compare it with [`Self::reply_scope`]
+    /// when draining the queue, before applying any part of the reply.
+    pub fn new_scoped(runtime: Handle, sink: impl Fn(ReplyScope, ApiReply) + Send + Sync + 'static) -> Self {
         let api = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(CONNECT_TIMEOUT)
@@ -339,24 +377,32 @@ impl ApiClient {
         }
     }
 
+    /// The currently installed endpoint, without retaining this client or its bearer.
+    pub fn reply_scope(&self) -> ReplyScope {
+        ReplyScope { client: Arc::downgrade(&self.generation), generation: self.media_generation() }
+    }
+
     pub fn set_endpoint(&self, base: Url, token: &str) {
         let normalized = normalize_base(base);
         let auth_header = (!token.is_empty())
             .then(|| HeaderValue::from_str(&format!("Bearer {token}")).ok())
             .flatten();
-        let changed = {
-            let mut endpoint = self.endpoint.write().expect("endpoint lock");
-            let same = endpoint.base.as_ref() == Some(&normalized) && endpoint.auth_header == auth_header;
-            endpoint.base = Some(normalized);
-            endpoint.auth_header = auth_header;
-            // A generation cannot become visible with the old credential.
-            self.generation.fetch_add(1, Ordering::SeqCst);
-            self.cancel_byte_reads();
-            if !same {
-                self.bytes_etag.lock().expect("etag lock").clear();
-            }
-            !same
-        };
+        let mut endpoint = self.endpoint.write().expect("endpoint lock");
+        let same = endpoint.base.as_ref() == Some(&normalized) && endpoint.auth_header == auth_header;
+        endpoint.base = Some(normalized);
+        endpoint.auth_header = auth_header;
+        // A generation cannot become visible with the old credential.
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.cancel_byte_reads();
+        if !same {
+            self.bytes_etag.lock().expect("etag lock").clear();
+        }
+        self.reset_json(!same);
+    }
+
+    // Under the endpoint write lock, before a new request can read a
+    // previous credential's validator or register its own waiters.
+    fn reset_json(&self, changed: bool) {
         if changed {
             self.json_etag.lock().expect("etag lock").clear();
             self.conditional_etags.lock().expect("etag lock").clear();
@@ -375,19 +421,13 @@ impl ApiClient {
     }
 
     pub fn get(&self, tag: &str, path: &str, query: &[(&str, &str)]) {
-        let url = self.resolve(path).map(|mut url| {
-            if !query.is_empty() {
-                url.query_pairs_mut().clear().extend_pairs(query);
-            }
-            url
-        });
-        self.send_json(tag, Method::GET, url, Body::None, None, false);
+        self.send_json(tag, Method::GET, path, query, Body::None, None, false);
     }
 
     /// A GET that fails with a timeout once `timeout` passes without the
     /// whole reply (body included).
     pub fn get_with_timeout(&self, tag: &str, path: &str, timeout: Duration) {
-        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout), false);
+        self.send_json(tag, Method::GET, path, &[], Body::None, Some(timeout), false);
     }
 
     /// A conditional GET that stores only the response's `ETag` (never a
@@ -395,13 +435,14 @@ impl ApiClient {
     /// 304 so callers that already hold the applied state skip JSON decoding
     /// and state diffing altogether.
     pub fn get_if_modified_with_timeout(&self, tag: &str, path: &str, timeout: Duration) {
-        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout), true);
+        self.send_json(tag, Method::GET, path, &[], Body::None, Some(timeout), true);
     }
 
     /// Drops the stored conditional `ETag` for `path`, forcing the next
     /// conditional GET to fetch a full `200 OK` body.
     pub fn clear_conditional_etag(&self, path: &str) {
-        if let Some(url) = self.resolve(path) {
+        let endpoint = self.endpoint.read().expect("endpoint lock");
+        if let Some(url) = endpoint.base.as_ref().and_then(|base| resolve(base, path)) {
             self.conditional_etags.lock().expect("etag lock").remove(url.as_str());
         }
     }
@@ -412,7 +453,7 @@ impl ApiClient {
     }
 
     pub fn post_json(&self, tag: &str, path: &str, body: Value, timeout: Option<Duration>) {
-        self.send_json(tag, Method::POST, self.resolve(path), Body::Json(body), timeout, false);
+        self.send_json(tag, Method::POST, path, &[], Body::Json(body), timeout, false);
     }
 
     /// Creates a new artifact on the Host (`POST /artifacts`).
@@ -499,23 +540,23 @@ impl ApiClient {
     }
 
     pub fn put_json(&self, tag: &str, path: &str, body: Value) {
-        self.send_json(tag, Method::PUT, self.resolve(path), Body::Json(body), None, false);
+        self.send_json(tag, Method::PUT, path, &[], Body::Json(body), None, false);
     }
 
     pub fn delete(&self, tag: &str, path: &str) {
-        self.send_json(tag, Method::DELETE, self.resolve(path), Body::None, None, false);
+        self.send_json(tag, Method::DELETE, path, &[], Body::None, None, false);
     }
 
     /// A DELETE that says which run it means (a background job's
     /// `expected_generation`).
     pub fn delete_json(&self, tag: &str, path: &str, body: Value) {
-        self.send_json(tag, Method::DELETE, self.resolve(path), Body::Json(body), None, false);
+        self.send_json(tag, Method::DELETE, path, &[], Body::Json(body), None, false);
     }
 
     pub fn post_bytes(&self, tag: &str, path: &str, body: Vec<u8>, content_type: &str, headers: &[(&str, &str)]) {
         let headers = headers.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
         let body = Body::Bytes { body, content_type: content_type.to_owned(), headers };
-        self.send_json(tag, Method::POST, self.resolve(path), body, None, false);
+        self.send_json(tag, Method::POST, path, &[], body, None, false);
     }
 
     fn cancel_byte_reads(&self) {
@@ -548,7 +589,7 @@ impl ApiClient {
         };
         let Some(url) = url else {
             drop(endpoint);
-            (self.sink)(ApiReply::Failed { tag, message: "Refusing cross-origin authenticated media".into(), status: 0 });
+            self.deliver(generation, ApiReply::Failed { tag, message: "Refusing cross-origin authenticated media".into(), status: 0 });
             return;
         };
         let cache_key = url.as_str().to_owned();
@@ -747,7 +788,7 @@ impl ApiClient {
 
     fn deliver(&self, generation: u64, reply: ApiReply) {
         if generation == self.generation.load(Ordering::SeqCst) {
-            (self.sink)(reply);
+            (self.sink)(ReplyScope { client: Arc::downgrade(&self.generation), generation }, reply);
         }
     }
 
@@ -781,7 +822,7 @@ impl ApiClient {
                 | ApiReply::Bytes { tag: t, .. }
                 | ApiReply::Failed { tag: t, .. } => *t = tag,
             }
-            (self.sink)(item);
+            self.deliver(generation, item);
         }
     }
 
@@ -794,21 +835,29 @@ impl ApiClient {
         }
     }
 
-    fn send_json(&self, tag: &str, method: Method, url: Option<Url>, body: Body, timeout: Option<Duration>, tag_only: bool) {
+    #[allow(clippy::too_many_arguments)]
+    fn send_json(
+        &self, tag: &str, method: Method, path: &str, query: &[(&str, &str)],
+        body: Body, timeout: Option<Duration>, tag_only: bool,
+    ) {
         let tag = tag.to_owned();
-        let Some(url) = url else {
+        // Resolve and register against one installation. A concurrent
+        // re-pair must never combine the old URL with a new bearer.
+        let endpoint = self.endpoint.read().expect("endpoint lock");
+        let generation = self.media_generation();
+        let Some(mut url) = endpoint.base.as_ref().and_then(|base| resolve(base, path)) else {
+            drop(endpoint);
             // i18n: error banner: no Host address is saved on this computer
-            (self.sink)(ApiReply::Failed { tag, message: tr!("No Host endpoint is configured"), status: 0 });
+            self.deliver(generation, ApiReply::Failed { tag, message: tr!("No Host endpoint is configured"), status: 0 });
             return;
         };
-        let generation = self.generation.load(Ordering::SeqCst);
-        let (_, auth) = self.snapshot();
+        if !query.is_empty() {
+            url.query_pairs_mut().clear().extend_pairs(query);
+        }
         let is_get = method == Method::GET;
-        let route = is_get.then(|| traffic_route(&url)).flatten();
         let timeout = timeout.filter(|t| !t.is_zero());
-        let cache_key = is_get.then(|| url.as_str().to_owned());
         let coalescing_key = (is_get && is_coalesceable_get(&url))
-            .then(|| (generation, cache_key.clone().expect("GET has cache key"), timeout, tag_only));
+            .then(|| (generation, url.as_str().to_owned(), timeout, tag_only));
         if let Some(ref key) = coalescing_key {
             let mut in_flight = self.in_flight_json.lock().expect("in-flight lock");
             if let Some(waiters) = in_flight.get_mut(key) {
@@ -817,18 +866,13 @@ impl ApiClient {
             }
             in_flight.insert(key.clone(), vec![tag.clone()]);
         }
-        let cached_etag = cache_key.as_deref().and_then(|key| {
-            if tag_only {
-                self.conditional_etags.lock().expect("etag lock").etag(key)
-            } else {
-                self.json_etag.lock().expect("etag lock").etag(key)
-            }
-        });
+        let auth = endpoint.auth_header.clone();
+        let read = is_get.then(|| self.begin_json_read(url.as_str(), tag_only));
+        drop(endpoint);
         let this = self.clone();
         self.runtime.spawn(async move {
-            let reply = if is_get {
-                let key = cache_key.as_deref().expect("GET has cache key");
-                this.execute_get_json(&tag, url, auth, key, cached_etag, route, timeout, tag_only).await
+            let reply = if let Some(read) = read {
+                this.execute_get_json(&tag, url, auth, generation, read, timeout, tag_only).await
             } else {
                 this.execute_mutate_json(&tag, method, url, auth, body, timeout).await
             };
@@ -903,6 +947,9 @@ fn queue_chip_error(body: &[u8], fallback: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod json_scope;
 
 #[cfg(test)]
 mod picture_pairing_tests {

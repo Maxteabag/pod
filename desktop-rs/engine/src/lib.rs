@@ -84,7 +84,7 @@ use clarp_core::features::DesktopFeatureRegistry;
 use clarp_core::json::Object;
 use clarp_core::roster::Roster;
 use clarp_core::settings::{Settings, normalized_base_url};
-use clarp_net::{ApiClient, ApiReply, SseClient, SseSignal};
+use clarp_net::{ApiClient, ApiReply, ReplyScope, SseClient, SseSignal};
 use serde_json::Value;
 
 /// A send not confirmed by `/log` within this window is marked failed.
@@ -207,7 +207,7 @@ pub enum Change {
 }
 
 enum Message {
-    Reply(ApiReply),
+    Reply(ReplyScope, ApiReply),
     Sse(SseSignal),
     Credential { base: String, token: String, generation: u64 },
     SnapshotDue,
@@ -597,7 +597,9 @@ impl Engine {
             }
         };
         let reply_post = post(sender.clone(), wake.clone());
-        let api = ApiClient::new(runtime.handle().clone(), move |reply| reply_post(Message::Reply(reply)));
+        let api = ApiClient::new_scoped(runtime.handle().clone(), move |scope, reply| {
+            reply_post(Message::Reply(scope, reply))
+        });
         let sse_post = post(sender.clone(), wake.clone());
         let sse = SseClient::new(runtime.handle().clone(), clarp_core::endpoint::SseTiming::default(), move |signal| {
             sse_post(Message::Sse(signal))
