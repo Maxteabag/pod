@@ -211,6 +211,13 @@ export component Block inherits VerticalLayout {
     property <bool> selected: root.pane-active && root.block.key != "" && ArtifactBridge.cursor == root.block.key;
     in property <length> body-size;
     in property <brush> body-color;
+    // Reports share Block but keep their own reading face. The transcript
+    // supplies the same families to measured, selectable and rich text.
+    in property <string> body-family: Palette.body-family;
+    in property <string> heading-family: root.body-family;
+    in property <int> heading-weight: 700;
+    property <length> heading-size: root.body-size * (root.block.level <= 1 ? Look.heading-scale
+        : root.block.level == 2 ? 1 + (Look.heading-scale - 1) * 0.625 : 1 + (Look.heading-scale - 1) * 0.25);
     // A click on a code block's header/Expand, or a wide table's expand icon,
     // opens it in the side panel (off in a viewer that already shows it).
     in property <bool> viewer: true;
@@ -277,7 +284,7 @@ export component Block inherits VerticalLayout {
     if !root.editorial-system && root.block.kind == "prose" && root.measuring && root.block.plain: Text {
         text: root.block.text;
         wrap: word-wrap;
-        font-family: Palette.body-family;
+        font-family: root.body-family;
         font-size: root.body-size;
         line-height-factor: root.body-size * Design.leading / Math.max(Grid.pixel, self.font-metrics.ascent - self.font-metrics.descent);
         color: root.body-color;
@@ -286,7 +293,7 @@ export component Block inherits VerticalLayout {
         text: root.block.styled;
         default-color: root.body-color;
         default-font-size: root.body-size;
-        default-font-family: Palette.body-family;
+        default-font-family: root.body-family;
         link-color: Palette.link;
         link-clicked(url) => { root.link-clicked(url); }
     }
@@ -296,18 +303,28 @@ export component Block inherits VerticalLayout {
         text-cursor-width: 0px;
         single-line: false;
         wrap: word-wrap;
-        font-family: Palette.body-family;
+        font-family: root.body-family;
         font-size: root.body-size;
         line-height-factor: root.body-size * Design.leading / Math.max(Grid.pixel, self.font-metrics.ascent - self.font-metrics.descent);
         color: root.body-color;
         selection-background-color: Palette.selection;
         selection-foreground-color: Palette.selected-text;
     }
-    if root.block.kind == "heading" && !root.direct-prose: StyledText {
+    // The Markdown for a heading includes bold markup. A plain display
+    // heading can be regular weight, so measure its actual selectable face.
+    if root.block.kind == "heading" && root.measuring && root.block.plain: Text {
+        text: root.block.text;
+        wrap: word-wrap;
+        font-family: root.heading-family;
+        font-size: root.heading-size;
+        font-weight: root.heading-weight;
+        color: Palette.chrome-text;
+    }
+    if root.block.kind == "heading" && !root.direct-prose && !root.block.plain: StyledText {
         text: root.block.styled;
         default-color: Palette.chrome-text;
-        default-font-size: root.body-size * (root.block.level <= 1 ? Look.heading-scale : root.block.level == 2 ? 1 + (Look.heading-scale - 1) * 0.625 : 1 + (Look.heading-scale - 1) * 0.25);
-        default-font-family: Palette.body-family;
+        default-font-size: root.heading-size;
+        default-font-family: root.heading-family;
         link-color: Palette.link;
         link-clicked(url) => { root.link-clicked(url); }
     }
@@ -317,9 +334,9 @@ export component Block inherits VerticalLayout {
         text-cursor-width: 0px;
         single-line: false;
         wrap: word-wrap;
-        font-family: Palette.body-family;
-        font-size: root.body-size * (root.block.level <= 1 ? Look.heading-scale : root.block.level == 2 ? 1 + (Look.heading-scale - 1) * 0.625 : 1 + (Look.heading-scale - 1) * 0.25);
-        font-weight: 700;
+        font-family: root.heading-family;
+        font-size: root.heading-size;
+        font-weight: root.heading-weight;
         color: Palette.chrome-text;
         selection-background-color: Palette.selection;
         selection-foreground-color: Palette.selected-text;
@@ -399,7 +416,7 @@ export component Block inherits VerticalLayout {
             text: code-box.name;
             color: Palette.muted;
             font-size: ChatText.label;
-            font-family: Palette.body-family;
+            font-family: root.body-family;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -503,7 +520,7 @@ export component Block inherits VerticalLayout {
             text: root.block.styled;
             default-color: Palette.muted;
             default-font-size: root.body-size;
-            default-font-family: Palette.body-family;
+            default-font-family: root.body-family;
             link-color: Palette.link;
             link-clicked(url) => { root.link-clicked(url); }
         }
@@ -516,7 +533,7 @@ export component Block inherits VerticalLayout {
             text-cursor-width: 0px;
             single-line: false;
             wrap: word-wrap;
-            font-family: Palette.body-family;
+            font-family: root.body-family;
             font-size: root.body-size;
             color: Palette.muted;
             selection-background-color: Palette.selection;
@@ -619,20 +636,33 @@ export component Block inherits VerticalLayout {
                         x: 0px;
                         y: 0px;
                         width: table-view.width;
-                        for table-row[row-index] in root.block.rows: FittedTableRow {
-                            data-row: table-row;
-                            row-index: row-index;
-                            sizes: table-box.sizes;
-                            wide: table-box.wide;
-                            measuring: root.measuring;
-                            body-size: root.body-size;
-                            body-color: root.body-color;
-                            reader-line: root.reader-line;
-                            reader-request: root.reader-request;
-                            reader-probe: root.reader-probe;
-                            reader-mounted(line) => { root.reader-mounted(line); }
-                            reader-placed(line, top, h) => { root.reader-placed(line, top, h); }
-                            link-clicked(url) => { root.link-clicked(url); }
+                        for table-row in root.block.rows: HorizontalLayout {
+                            spacing: 0px;
+                            alignment: start;
+                            for cell[column] in table-row.cells: cell-box := Rectangle {
+                                // Its width from table_fit.rs: 0 out of view.
+                                property <length> size: column < table-box.sizes.length ? table-box.sizes[column] * Grid.pixel : 0px;
+                                horizontal-stretch: 0;
+                                min-width: self.size;
+                                max-width: self.size;
+                                preferred-width: self.size;
+                                border-width: self.size > 0px ? Grid.pixel : 0px;
+                                border-color: Palette.rule;
+                                accessible-role: text;
+                                accessible-id: !root.measuring && table-row.header ? "table-head:" + column : "";
+                                background: table-row.header ? Palette.raised : column == 0 && table-box.wide ? Palette.window : transparent;
+                                if cell-box.size > 0px: VerticalLayout {
+                                    padding: Space.small;
+                                    StyledText {
+                                        text: cell;
+                                        default-color: table-row.header ? Palette.chrome-text : root.body-color;
+                                        default-font-size: root.body-size * 0.95;
+                                        default-font-family: root.body-family;
+                                        link-color: Palette.link;
+                                        link-clicked(url) => { root.link-clicked(url); }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -69,16 +69,18 @@ export component TranscriptRow inherits HorizontalLayout {
     // whose text wraps prefers the width it is drawn at: measured at
     // its one-line width, its height came out lines short and the
     // next row was drawn over it.
-    // The measure (Settings → Line length) narrows and centers every row's lane,
-    // aligning transcript prose, bubbles, and disclosures with the centered composer.
-    property <length> column-width: Look.column-width(root.list-width);
-    property <length> gutter: (root.list-width - root.column-width) / 2;
+    // The reading lane already excludes both outer margins. Its edges
+    // align with the composer even in split panes and at chat zoom.
+    property <length> lane: Look.reading-lane(root.list-width);
+    property <length> gutter: Math.max(0px, (root.list-width - root.lane) / 2);
+    property <bool> fixed-pitch: Design.log || Design.tactile;
+    property <string> body-family: root.fixed-pitch ? Palette.code-family : Palette.body-family;
     property <bool> outgoing: root.message.author == "user" && root.message.receipt.key == "";
     property <bool> reply-body: root.message.author == "assistant" && root.message.receipt.key == ""
         && root.message.blocks.length > 0 && root.message.work-box == "";
     // A log aligns prompts at the start, leaving room for their copy action.
     property <length> action-gutter: root.outgoing && Design.log ? Grid.u14 * ChatText.scale : 0px;
-    property <length> available: Math.max(Grid.pixel, root.column-width - root.action-gutter);
+    property <length> available: Math.max(Grid.pixel, root.lane - root.action-gutter);
     property <length> envelope: root.outgoing && !Design.log ? root.available * Look.bubble-share : root.available;
     property <length> content-width: Math.max(Grid.pixel, root.envelope - 2 * root.side-pad - root.icon-room);
     // Hover actions appear in a sleek floating pill when hovered;
@@ -109,6 +111,7 @@ export component TranscriptRow inherits HorizontalLayout {
         outgoing: root.outgoing;
         reply: root.reply-body;
         highlighted: root.marked;
+        min-width: root.outgoing && !Design.log ? 0px : root.envelope;
         max-width: root.envelope;
         // A right-click on a finished turn's reply opens or folds its work
         // (Conversation view, #702), as a long press does on the phone.
@@ -249,7 +252,7 @@ export component TranscriptRow inherits HorizontalLayout {
                 text: root.message.spoken;
                 color: Palette.muted;
                 font-size: ChatText.label;
-                font-family: Palette.body-family;
+                font-family: root.body-family;
                 wrap: word-wrap;
                 accessible-role: text;
                 accessible-id: root.measuring ? "" : "spoken:" + root.message.id;
@@ -271,6 +274,10 @@ export component TranscriptRow inherits HorizontalLayout {
                 selectable: root.inline-select;
                 editorial-system: root.editorial-system;
                 max-pill-width: Math.max(Grid.u40, content-width - Grid.u24 * ChatText.scale);
+                body-family: root.body-family;
+                heading-family: root.fixed-pitch ? Palette.code-family : Palette.display-family;
+                heading-weight: root.fixed-pitch || Design.display-face == "mono" ? 600
+                    : Design.display-face == "serif" ? 400 : 700;
                 body-size: root.message.author == "activity" || root.message.author == "system" ? ChatText.label : ChatText.body;
                 body-color: root.message.author == "activity" || root.message.author == "system" ? Palette.muted : Palette.text;
                 link-clicked(url) => { root.link-clicked(url); }
