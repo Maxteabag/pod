@@ -18,8 +18,8 @@ use clarp_kernel::notify_events::{CHANGED, Event, KEY, Settings};
 use serde_json::{Value, json};
 
 use crate::edge::{ApiError, App, Principal};
+use crate::fleet::chat_cursor::{Expected, Receipt};
 use crate::fleet::{AgentRecord, Directory};
-use crate::pusher::Read;
 
 /// The event a new kind of notification is told by when its alert is off (a failed turn the
 /// owner switched off): the chat is marked unread, and an app pops up nothing. An app from
@@ -35,18 +35,27 @@ pub(crate) fn settings(directory: &Directory) -> Settings {
 /// a desk. A helper reports to the agent that made it and pages nobody, as a muted agent.
 /// The ring switch for every agent is held where a ring is placed, so a ring that is placed
 /// is not held by it here.
-pub(crate) fn alerts(directory: &Directory, event: Event, record: &AgentRecord) -> bool {
-    let muted = event != Event::Call && (record.muted || record.is_helper());
+pub(crate) fn alerts(directory: &Directory, event: Event, record: &AgentRecord, now: i64) -> bool {
+    let muted = event != Event::Call
+        && (record.muted || record.is_helper() || record.active_snoozed_until(now).is_some());
     settings(directory).alerts(event, &record.agent_id, muted, true)
 }
 
 /// The same, where the agent's thread may not reach the fleet's settings: then the catalog's
 /// default decides.
-pub(crate) fn alerts_in(directory: Option<&Directory>, event: Event, record: &AgentRecord) -> bool {
+pub(crate) fn alerts_in(
+    directory: Option<&Directory>,
+    event: Event,
+    record: &AgentRecord,
+    now: i64,
+) -> bool {
     match directory {
-        Some(directory) => alerts(directory, event, record),
+        Some(directory) => {
+            let current = directory.by_id(&record.agent_id).map_or(record, |m| &m.record);
+            alerts(directory, event, current, now)
+        }
         None => {
-            let muted = record.muted || record.is_helper();
+            let muted = record.muted || record.is_helper() || record.active_snoozed_until(now).is_some();
             Settings::default().alerts(event, &record.agent_id, muted, true)
         }
     }
@@ -199,6 +208,19 @@ pub(crate) async fn next_version(app: &App) -> Result<(), crate::agent::Unavaila
     app.fleet.set(vec![(KEY.to_string(), kept.kept())]).await
 }
 
+pub(crate) fn action_owner(
+    asked: &serde_json::Map<String, Value>,
+) -> Result<Option<&str>, ApiError> {
+    match asked.get("if_agent_id") {
+        None => Ok(None),
+        Some(Value::String(id)) if !id.trim().is_empty() => Ok(Some(id)),
+        _ => Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid notification target",
+        )),
+    }
+}
+
 /// `POST /chat-read` with `{session}`: the chat is read, on every device. Its selection and
 /// focus stay as they are. Answers `{ok, session, agent_id, at_ms}`, what the apps are told.
 pub(crate) async fn chat_read(
@@ -214,22 +236,36 @@ pub(crate) async fn chat_read(
     if session.is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "session required"));
     }
-    let directory = app.fleet.directory();
-    let Some(member) = directory.named(session) else {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such session"));
+    let expected = match (
+        asked.get("if_latest"),
+        asked.get("agent_id"),
+        asked.get("if_agent_id"),
+    ) {
+        (None, None, None) => None,
+        (None, None, Some(Value::String(id))) if !id.trim().is_empty() => Some(Expected {
+            agent_id: id.clone(),
+            latest: None,
+        }),
+        (Some(latest), Some(Value::String(id)), None) if !id.trim().is_empty() => {
+            Some(Expected {
+                agent_id: id.clone(),
+                latest: Some(latest.as_u64().ok_or_else(|| {
+                    ApiError::new(StatusCode::BAD_REQUEST, "invalid chat cursor")
+                })?),
+            })
+        }
+        _ => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid chat cursor",
+            ));
+        }
     };
-    let record = &member.record;
-    let now = app.clock.now_ms();
-    let order = crate::pusher::observe_order(app.clock.as_ref());
-    let mut told = chat_read_event(record, now);
-    crate::pusher::stamp_order_boundary(order, &mut told);
-    app.hub.publish(told.clone(), now);
-    app.pusher.read(Read {
-        order,
-        session: record.session.clone(),
-        decision_id: String::new(),
-    });
-    let mut answer = told;
+    let mut answer = match app.fleet.chat_read(session.to_owned(), expected).await? {
+        Receipt::Unknown => return Err(ApiError::new(StatusCode::NOT_FOUND, "no such session")),
+        Receipt::Changed => return Err(ApiError::new(StatusCode::CONFLICT, "chat_cursor_changed")),
+        Receipt::Read(event) => event,
+    };
     answer["ok"] = json!(true);
     if let Some(fields) = answer.as_object_mut() {
         fields.remove("type");

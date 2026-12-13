@@ -51,8 +51,18 @@ impl Fleet {
         };
         let edits_mcp = matches!(change, Amend::McpServers(_));
         match change {
-            Amend::Mute(muted) => record.muted = muted,
+            Amend::Mute(muted, owner) => {
+                if owner.is_some_and(|id| id != record.agent_id) {
+                    return Ok(Err(NotAmended::Unknown));
+                }
+                record.muted = muted;
+            }
             Amend::Snooze(until) => record.snoozed_until = until,
+            Amend::ExpireSnooze(until) => {
+                if record.snoozed_until == Some(until) && until <= self.now_ms() {
+                    record.snoozed_until = None;
+                }
+            }
             Amend::Heartbeat(on) => record.heartbeat_enabled = on,
             Amend::Rename(name) => {
                 if let Some(owner) = self.owner_of_name(&name, &record.agent_id) {
@@ -528,11 +538,14 @@ impl Fleet {
             return;
         };
         let settings = Settings::stored(self.settings.get(KEY).map(String::as_str));
-        let muted = maker.muted || maker.is_helper() || maker.is_quiet();
+        let now = self.now_ms();
+        let muted = maker.muted
+            || maker.is_helper()
+            || maker.is_quiet()
+            || maker.active_snoozed_until(now).is_some();
         if !settings.alerts(Event::HelperReport, &maker.agent_id, muted, true) {
             return;
         }
-        let now = self.now_ms();
         let body = Loc::new(
             "notify.body.helper_reported",
             &[crate::pusher::display_name(helper)],

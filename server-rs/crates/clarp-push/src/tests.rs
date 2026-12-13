@@ -2,8 +2,8 @@ use serde_json::json;
 
 use crate::{
     BADGE_COALESCE_MS, BADGE_SPACING_MS, BADGE_SYNC_COLLAPSE_ID, BADGE_WINDOW_MS, BadgeWakePolicy,
-    Counted, DeliveryClass, Order, PushPriority, PushType, Rang, Read, Reads, RingAlerts,
-    bound_answered_loc_key, classify_apns_status, decision_still_waits, display_name,
+    ChatCursor, Counted, DeliveryClass, Order, PushPriority, PushType, Rang, Read, Reads,
+    RingAlerts, bound_answered_loc_key, classify_apns_status, decision_still_waits, display_name,
     failed_extra_fields, frame_meta, is_live_ring_eligible_row, preview_for_agent,
     retry_backoff_ms, token_preview, validate_device_token,
 };
@@ -41,16 +41,18 @@ fn reads_dedup_tracks_session_boundaries_and_one_shot_decisions_separately() {
         order: Order::new(1_000, 1),
         session: "alpha".into(),
         decision_id: String::new(),
+        ..Read::default()
     };
     let r2 = Read {
         order: Order::new(2_000, 2),
         session: "alpha".into(),
         decision_id: String::new(),
+        ..Read::default()
     };
     assert!(reads.due(&r1));
     assert!(!reads.due(&r1));
-    assert!(reads.opened_since("alpha", Order::new(1_000, 1)));
-    assert!(!reads.opened_since("alpha", Order::new(1_500, 2)));
+    assert!(reads.opened_since("alpha", "", Order::new(1_000, 1)));
+    assert!(!reads.opened_since("alpha", "", Order::new(1_500, 2)));
     assert!(reads.due(&r2));
     assert!(!reads.due(&r1));
 
@@ -58,10 +60,40 @@ fn reads_dedup_tracks_session_boundaries_and_one_shot_decisions_separately() {
         order: Order::new(3_000, 3),
         session: "beta".into(),
         decision_id: "dec-1".into(),
+        ..Read::default()
     };
     assert!(reads.due(&d1));
     assert!(!reads.due(&d1));
-    assert!(!reads.opened_since("beta", Order::new(0, 1)));
+    assert!(!reads.opened_since("beta", "", Order::new(0, 1)));
+}
+
+#[test]
+fn clearing_a_reused_session_does_not_cancel_the_original_owners_retry() {
+    let read = |agent: &str, seq| Read {
+        session: "elm".into(),
+        agent_id: agent.into(),
+        order: Order::new(1_000, seq),
+        ..Read::default()
+    };
+    let mut reads = Reads::default();
+    let a = read("previous", 1);
+    let b = read("replacement", 2);
+    assert!(reads.due(&a));
+    assert!(reads.due(&b));
+    assert!(reads.due(&read("", 3)));
+    assert!(!reads.superseded(&a));
+    assert!(!reads.superseded(&b));
+    assert!(!reads.opened_since("elm", "previous", b.order));
+    assert!(reads.opened_since("elm", "replacement", b.order));
+    assert!(reads.due(&read("previous", 4)));
+    assert!(reads.superseded(&a));
+    assert!(!reads.superseded(&b));
+    for mut card in [a, b] {
+        card.decision_id = "same-card".into();
+        assert!(reads.due(&card));
+        assert!(!reads.due(&card));
+        assert!(!reads.superseded(&card));
+    }
 }
 
 #[test]
@@ -149,7 +181,10 @@ fn framing_meta_bound_previews_and_failed_extra_fields() {
 
     assert_eq!(display_name("", "sess-1"), "sess-1");
     assert_eq!(display_name("Ada", "sess-1"), "Ada");
-    assert_eq!(preview_for_agent(true, "Ada", "sess-1", "secret"), "Ada answered");
+    assert_eq!(
+        preview_for_agent(true, "Ada", "sess-1", "secret"),
+        "Ada answered"
+    );
     assert_eq!(preview_for_agent(false, "Ada", "sess-1", "hello"), "hello");
     assert_eq!(
         bound_answered_loc_key(true, "Ada", "sess-1"),
@@ -202,11 +237,46 @@ fn device_token_validation_live_ring_eligibility_and_apns_retry_policy() {
         classify_apns_status(400, "BadDeviceToken"),
         DeliveryClass::DeadToken
     );
-    assert_eq!(classify_apns_status(429, "TooManyRequests"), DeliveryClass::Retryable);
-    assert_eq!(classify_apns_status(503, "ServiceUnavailable"), DeliveryClass::Retryable);
-    assert_eq!(classify_apns_status(400, "PayloadTooLarge"), DeliveryClass::PermanentRefusal);
+    assert_eq!(
+        classify_apns_status(429, "TooManyRequests"),
+        DeliveryClass::Retryable
+    );
+    assert_eq!(
+        classify_apns_status(503, "ServiceUnavailable"),
+        DeliveryClass::Retryable
+    );
+    assert_eq!(
+        classify_apns_status(400, "PayloadTooLarge"),
+        DeliveryClass::PermanentRefusal
+    );
 
     assert_eq!(retry_backoff_ms(0), 1_000);
     assert_eq!(retry_backoff_ms(3), 8_000);
     assert_eq!(retry_backoff_ms(10), 32_000);
+}
+
+#[test]
+fn a_durable_cursor_never_reads_past_the_latest_or_invents_a_missing_counter() {
+    let cursor = ChatCursor {
+        latest: 7,
+        read_through: 5,
+    };
+    let serialized = json!(cursor);
+    assert_eq!(serialized, json!({"latest": 7, "read_through": 5}));
+    assert_eq!(
+        serde_json::from_value::<ChatCursor>(serialized).unwrap(),
+        cursor
+    );
+    for invalid in [
+        json!({"latest": 5, "read_through": 7}),
+        json!({"latest": -1, "read_through": 0}),
+        json!({"latest": 1, "read_through": true}),
+        json!({"latest": "1", "read_through": 0}),
+        json!({"latest": 4}),
+    ] {
+        assert!(
+            serde_json::from_value::<ChatCursor>(invalid.clone()).is_err(),
+            "{invalid}"
+        );
+    }
 }

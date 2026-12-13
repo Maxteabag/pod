@@ -16,10 +16,14 @@ impl Engine {
     // ---- selection and conversations ------------------------------------
 
     pub fn select(&mut self, session: &str) {
+        self.open_session(session, false);
+    }
+
+    pub(crate) fn open_session(&mut self, session: &str, restoring: bool) {
         if session.is_empty() {
             return;
         }
-        if self.select_on_peer(session) {
+        if self.select_on_peer(session, restoring) {
             return;
         }
         self.waiting_for_session_choice = false;
@@ -30,10 +34,11 @@ impl Engine {
             // The chat left takes its "not spoken" banner with it.
             self.with_conversation(&left, |c| c.set_voice_error(""));
         }
-        // /select causes a Host focus event with the authoritative read boundary.
-        // Also clear local unread immediately so opening a chat always clears
-        // stale-epoch or positionless unread badges right away.
-        self.clear_local_unread(session);
+        // A new Host can focus the conversation without acknowledging
+        // a reply the user has not seen. The visible transcript owns that read.
+        if !restoring && self.server_info_loaded && !self.notification_features_stale() && self.chat_cursor_unread(session).is_none() {
+            self.clear_local_unread(session);
+        }
         if changed {
             self.ensure_conversation(session);
             self.changes.push(Change::Selection);
@@ -54,7 +59,7 @@ impl Engine {
         }
         let janitor = self.roster.find(session).is_some_and(|a| a.janitor);
         if !janitor {
-            self.api.post_json(&format!("select:{session}"), "/select", json!({"session": session}), None);
+            self.focus_chat(session, !restoring);
         }
         self.open_log(session);
         self.request_recoverable_clips(session);
@@ -385,8 +390,16 @@ impl Engine {
         } else if kind != LoadKind::Delta {
             self.order_check.remove(session);
         }
-        if kind != LoadKind::Older {
-            self.catching_up.remove(session);
+        if kind != LoadKind::Older
+            && self.catching_up.remove(session)
+            && self.has_chat_cursors()
+            && self.selected == session
+            && self.selected_chat_unread()
+        {
+            // A cache hit can settle with an empty delta and no row changes.
+            // A verified archive may have no active row. Let the UI check
+            // whether the loaded end is actually visible in either case.
+            self.changes.push(Change::Roster);
         }
         self.continue_pending_log_request(session);
         self.viewport_log_settled(session);

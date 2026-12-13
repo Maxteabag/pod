@@ -370,6 +370,9 @@ impl App {
         }
         whole.lap("switcher");
         self.voice(changes);
+        if self.engine.borrow().selected_chat_unread() {
+            super::events::check_visible_read();
+        }
         if plan.settings_page {
             settings_view::show(self, &window);
         }

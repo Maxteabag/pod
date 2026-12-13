@@ -66,6 +66,55 @@ pub fn data(payload: &Value, context: &Value, collapse: &str, now_ms: i64) -> Op
             && !k.starts_with("gcm")
     });
     let mut data = Value::Object(data);
+    // Measure the final string map. Options and localization arguments
+    // are JSON inside strings here and can cost more than on the Apple path.
+    if data["kind"] == "user-notification" && python::compact(&data).len() > DATA_BYTES {
+        let fields = data.as_object_mut()?;
+        for key in ["avatar_url", "avatar_custom", "preview_parts"] {
+            fields.remove(key);
+        }
+        // The phone groups by session when no thread is provided. A long
+        // route repeated here can crowd out the buttons or the entire card.
+        if data
+            .get("thread_id")
+            .is_some_and(|id| Some(id) == data.get("session"))
+            && python::compact(&data).len() > DATA_BYTES
+        {
+            data.as_object_mut()?.remove("thread_id");
+        }
+        // Prefer a shorter preview to losing a complete set of choices.
+        // If even a one-character preview won't fit, open the whole card
+        // instead of changing a button label or a revision.
+        let fixed = |value: &Value| {
+            let size = python::compact(value).len();
+            let Some(body) = value.get("body") else {
+                return size;
+            };
+            size.saturating_sub(body.to_string().len().saturating_sub("\"…\"".len()))
+        };
+        if fixed(&data) > DATA_BYTES {
+            let fields = data.as_object_mut()?;
+            for key in [
+                "title_loc_key",
+                "title_loc_args",
+                "body_loc_key",
+                "body_loc_args",
+            ] {
+                fields.remove(key);
+            }
+            // A subtitle may be the only visible text. Let the ordinary
+            // UTF-8 clipping below keep it unless a card needs that space.
+            if fields.contains_key("options") {
+                fields.remove("subtitle");
+            }
+        }
+        if fixed(&data) > DATA_BYTES && data.get("options").is_some() {
+            let fields = data.as_object_mut()?;
+            for key in ["options", "response_type", "category"] {
+                fields.remove(key);
+            }
+        }
+    }
     for key in ["body", "opening_line", "subtitle", "title", "reason"] {
         let size = python::compact(&data).len();
         if size <= DATA_BYTES {
@@ -292,6 +341,94 @@ mod tests {
     use super::*;
     use crate::notify_events::Loc;
     use crate::push::{self, Told};
+
+    #[test]
+    fn a_long_portrait_cannot_discard_a_decision_or_change_a_button() {
+        let mut payload = json!({
+            "aps":{"alert":{"body":"Choose one"},"category":"decision-choice-2"},
+            "kind":"user-notification","session":"oak","agent_id":"a1",
+            "server_instance_id":"h","notification_id":"decision-5","decision_id":"5",
+            "response_type":"single_choice","revision":7,
+            "avatar_url":format!("https://example.invalid/{}", "a".repeat(8192)),
+            "options":[{"id":"x","label":"Keep 🪴"},{"id":"y","label":"Skip"}]
+        });
+        let sent = data(&payload, &json!({}), "decision-5", 17).unwrap();
+        assert!(sent.get("avatar_url").is_none());
+        assert_eq!(sent["body"], "Choose one");
+        assert_eq!(sent["revision"], "7");
+        assert_eq!(sent["category"], "decision-choice-2");
+        assert_eq!(
+            serde_json::from_str::<Value>(sent["options"].as_str().unwrap()).unwrap(),
+            payload["options"]
+        );
+        payload["options"][0]["label"] = json!("🌿".repeat(2048));
+        let card = data(&payload, &json!({}), "decision-5", 17).unwrap();
+        assert!(python::compact(&card).len() <= DATA_BYTES);
+        for key in ["options", "response_type", "category"] {
+            assert!(card.get(key).is_none());
+        }
+        for key in [
+            "session",
+            "agent_id",
+            "server_instance_id",
+            "notification_id",
+            "decision_id",
+            "revision",
+        ] {
+            assert_eq!(sent[key], card[key]);
+        }
+        payload["agent_id"] = json!("x".repeat(5000));
+        assert!(data(&payload, &json!({}), "decision-5", 17).is_none());
+    }
+
+    #[test]
+    fn the_exact_session_survives_an_over_budget_duplicate_grouping_key() {
+        let session = "界".repeat(700);
+        let mut payload = json!({
+            "kind":"user-notification","session":session,"agent_id":"a1",
+            "decision_id":"d1","response_type":"approval","revision":3,
+            "options":[{"id":"accepted","label":"Yes"},{"id":"rejected","label":"No"}],
+            "aps":{"thread-id":session,"alert":{"body":"Continue?"},"category":"decision-approval"}
+        });
+        let sent = data(&payload, &Value::Null, "decision-d1", 17).unwrap();
+        assert!(sent.get("thread_id").is_none());
+        assert_eq!(sent["session"], session);
+        assert_eq!(sent["category"], "decision-approval");
+        assert_eq!(sent["body"], "Continue?");
+        assert_eq!(
+            serde_json::from_str::<Value>(sent["options"].as_str().unwrap()).unwrap(),
+            payload["options"]
+        );
+        payload["aps"]["thread-id"] = json!("distinct");
+        let retained = data(&payload, &Value::Null, "decision-d1", 17).unwrap();
+        assert_eq!(retained["thread_id"], "distinct");
+    }
+
+    #[test]
+    fn subtitle_only_alert_keeps_a_readable_prefix_and_its_full_destination() {
+        let title = "🌿\n\"".repeat(800);
+        let payload = json!({
+            "kind":"user-notification","session":"oak","agent_id":"a1",
+            "server_instance_id":"one","notification_id":"n-1",
+            "aps":{"alert":{"subtitle":title}},
+            "chat_cursor":{"latest":7,"read_through":4}
+        });
+        let sent = data(&payload, &Value::Null, "n-1", 17).unwrap();
+        let prefix = sent["subtitle"]
+            .as_str()
+            .unwrap()
+            .strip_suffix('…')
+            .unwrap();
+        assert!(!prefix.is_empty() && title.starts_with(prefix));
+        assert!(python::compact(&sent).len() <= DATA_BYTES);
+        assert_eq!(sent["agent_id"], "a1");
+        assert_eq!(sent["session"], "oak");
+        assert_eq!(sent["server_instance_id"], "one");
+        assert_eq!(
+            serde_json::from_str::<Value>(sent["chat_cursor"].as_str().unwrap()).unwrap(),
+            payload["chat_cursor"]
+        );
+    }
 
     #[test]
     fn android_data_carries_the_event_its_row_and_the_keys_as_strings() {

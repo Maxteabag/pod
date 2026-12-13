@@ -222,6 +222,7 @@ from live_projection import LiveView  # noqa: E402
 
 live_features = False
 notification_events_offered = True
+chat_read_cursor = False
 # Notifications per event (feature notification_events): the owner's
 # document, as GET/POST /notification-settings answer it.
 NOTIFY_EVENTS = [("reply", True), ("needs_you", True), ("failed", True), ("update", True),
@@ -230,6 +231,20 @@ NOTIFY_EVENTS = [("reply", True), ("needs_you", True), ("failed", True), ("updat
 held_answers = {}
 chat_read_receipts = []
 chat_read_release = threading.Event()
+chat_features_release = threading.Event()
+chat_features_release.set()
+events_release = threading.Event()
+events_release.set()
+roster_release = threading.Event()
+roster_release.set()
+one_snapshot = threading.Event()
+# A response can be delayed independently of the roster and event stream.
+notification_release = threading.Event()
+notification_release.set()
+notification_route = ""
+notification_once = False
+notification_session = ""
+notification_expired = False
 notification_settings = {
     "events": [{"id": i, "message_key": f"notify.event.{i}", "default": d, "on": d} for i, d in NOTIFY_EVENTS],
     "agents": {},
@@ -255,7 +270,7 @@ send_while_working = {"on": False, "value": "steer", "fallback": None}
 # One agent's change in its roster event (feature roster_fields, Rust Host
 # contract 182) and the read of one row, GET /agents/<session> (agent_row,
 # 183): off until /__control/roster-rows turns them on.
-roster_rows = {"fields": False, "row": False}
+roster_rows = {"fields": False, "row": False, "active_only": False}
 # The kinds whose events carry `fields`, and those an app reads one row for.
 ROSTER_CARRIED = ("helper-state", "mute-changed", "chat_view", "agent-transit", "availability")
 # A stalled turn (feature stalled_turn, Host contract 149): on, as a current
@@ -1837,6 +1852,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def notification_reply(self, status, body):
+        global notification_route
+        url = urlparse(self.path)
+        path = url.path
+        if (path == notification_route and not notification_release.is_set()
+                and (not notification_session or parse_qs(url.query).get("session") == [notification_session])):
+            if notification_once:
+                notification_route = ""
+            record({"method": "HELD", "path": path})
+            if not notification_release.wait(30):
+                return self.reply(503, {"error": "fixture held notification response"})
+        return self.reply(status, body)
+
     def in_outage(self):
         # An outage looks like a dead Host: the connection closes unanswered.
         if time.time() < outage_until:
@@ -1862,6 +1890,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path.startswith("/terminal/"):
             return serve_terminal(self, unquote(url.path[len("/terminal/"):]))
         if url.path == "/server-info":
+            if not chat_features_release.wait(30):
+                return self.reply(503, {"error": "fixture held server-info"})
             # As the real Host and contract/schemas/server-info.json have it:
             # feature flags under capabilities.features.
             features = ["live_items", "tool_explanation_setting"] if live_features else []
@@ -1870,6 +1900,8 @@ class Handler(BaseHTTPRequestHandler):
             features.append("html_form_events")
             if notification_events_offered:
                 features.append("notification_events")
+                if chat_read_cursor:
+                    features.extend(["chat_read_cursor", "notification_action_target"])
             features.append("decision_undo")
             if turn_summaries:
                 features.append("log_turn_summary")
@@ -1909,6 +1941,8 @@ class Handler(BaseHTTPRequestHandler):
                 features.append("roster_fields")
             if roster_rows["row"]:
                 features.append("agent_row")
+            if roster_rows["active_only"]:
+                features.append("snapshot_without_archived")
             if lanes["on"]:
                 features.append("lane_settings")
                 if lanes_auto["on"]:
@@ -1940,6 +1974,11 @@ class Handler(BaseHTTPRequestHandler):
                 info["modules"] = list(module_manifest["modules"])
             return self.reply(200, info)
         if url.path == "/agents/snapshot":
+            if not roster_release.wait(30):
+                return self.reply(503, {"error": "fixture held roster snapshot"})
+            if one_snapshot.is_set():
+                one_snapshot.clear()
+                roster_release.clear()
             if snapshot_delay[1] > 0:
                 snapshot_delay[1] -= 1
                 time.sleep(snapshot_delay[0])
@@ -1951,7 +1990,19 @@ class Handler(BaseHTTPRequestHandler):
                 snapshot = {"agents": agents, "personas": personas,
                             "tool_explanations": tool_explanation_settings,
                             "available_mcp_servers": [{"name": "github", "description": "GitHub"}]}
-                return self.reply(200, snapshot)
+                if roster_rows["active_only"] and query.get("include_archived") == "false":
+                    snapshot["agents"] = [a for a in agents if a.get("archived_at") is None]
+                    snapshot["archived_count"] = len(agents) - len(snapshot["agents"])
+                    return self.reply(200, snapshot)
+                if url.path != notification_route or notification_release.is_set():
+                    return self.reply(200, snapshot)
+                captured = copy.deepcopy(snapshot)
+            # Another click can read a different list while this reply waits.
+            return self.notification_reply(200, captured)
+        if url.path == "/agents/archived" and roster_rows["active_only"]:
+            with state_lock:
+                page = [a for a in agents if a.get("archived_at") is not None]
+                return self.reply(200, {"agents": page, "total": len(page), "next_cursor": None})
         if url.path.startswith("/agents/") and roster_rows["row"] and url.path.count("/") == 2:
             # One agent's row, exactly as the snapshot has it.
             session = unquote(url.path[len("/agents/"):])
@@ -1959,7 +2010,8 @@ class Handler(BaseHTTPRequestHandler):
                 row = next((a for a in agents if a["session"] == session), None)
                 if row is None:
                     return self.reply(404, {"error": "agent_not_found", "message": f"No agent session: {session}"})
-                return self.reply(200, copy.deepcopy(row))
+                captured = copy.deepcopy(row)
+            return self.notification_reply(200, captured)
         if url.path == "/teams":
             with state_lock:
                 return self.reply(200, {"teams": teams})
@@ -2259,7 +2311,7 @@ class Handler(BaseHTTPRequestHandler):
                 answer["coordination"] = echo
                 if hidden_after and not query.get("before"):
                     answer["hidden_after"] = hidden_after
-            return self.reply(200, answer)
+            return self.notification_reply(200, answer)
         if url.path == "/search":
             if not message_search["on"]:
                 return self.reply(404, {"error": "not found"})
@@ -2283,6 +2335,8 @@ class Handler(BaseHTTPRequestHandler):
             record({"method": "GET", "path": url.path})
             return self.reply(200, lane_settings_answer())
         if url.path == "/events":
+            if not events_release.wait(30):
+                return self.reply(503, {"error": "fixture held stream open"})
             inbox = queue.Queue()
             # `live=` (blank) asks for status ops only; no parameter, none.
             params = parse_qs(url.query, keep_blank_values=True)
@@ -2648,6 +2702,7 @@ class Handler(BaseHTTPRequestHandler):
             # at the next /server-info).
             roster_rows["fields"] = bool(body.get("fields", True))
             roster_rows["row"] = bool(body.get("row", True))
+            roster_rows["active_only"] = bool(body.get("active_only", False))
             return self.reply(200, {"ok": True})
         if url.path == "/__control/roster-event":
             # Test control: one agent's change ({session, kind, set, parent:
@@ -2665,13 +2720,20 @@ class Handler(BaseHTTPRequestHandler):
                     time.sleep(interval)
             threading.Thread(target=burst, daemon=True).start()
             return self.reply(200, {"ok": True})
+        if url.path == "/__control/remove-agent":
+            with state_lock:
+                agents[:] = [a for a in agents if a["session"] != body["session"]]
+            if body.get("announce", True):
+                broadcast({"type": "agent-roster", "session": body["session"], "kind": "deleted"})
+            return self.reply(200, {"ok": True})
         if url.path == "/__control/agent":
             # Test control: change an agent's fields, then announce it.
             with state_lock:
                 for agent in agents:
                     if agent["session"] == body.get("session"):
                         agent.update(body.get("set", {}))
-            broadcast({"type": "agent-roster", "session": body.get("session"), "kind": "updated"})
+            if body.get("announce", True):
+                broadcast({"type": "agent-roster", "session": body.get("session"), "kind": "updated"})
             return self.reply(200, {"ok": True})
         if url.path == "/__control/rooms-gone":
             global rooms_gone
@@ -2973,6 +3035,39 @@ class Handler(BaseHTTPRequestHandler):
                 event.setdefault("type", "live")
                 event.setdefault("conv", "conv-1")
             live_step(session, {"event": event}, set(body.get("skip", [])))
+            return self.reply(200, {"ok": True})
+        if url.path == "/__control/hold-notification-response":
+            global notification_route, notification_expired, notification_once, notification_session
+            notification_route = body.get("path", "")
+            notification_once = bool(body.get("once", False))
+            notification_session = body.get("session", "")
+            notification_expired = bool(body.get("expired", False))
+            if notification_route:
+                notification_release.clear()
+            else:
+                notification_release.set()
+            return self.reply(200, {"ok": True})
+        if url.path == "/__control/hold-roster":
+            if body.get("hold"):
+                roster_release.clear()
+            else:
+                if body.get("once"):
+                    one_snapshot.set()
+                roster_release.set()
+            return self.reply(200, {"ok": True})
+        if url.path == "/__control/hold-events":
+            if body.get("hold"):
+                events_release.clear()
+            else:
+                events_release.set()
+            return self.reply(200, {"ok": True})
+        if url.path == "/__control/chat-read-feature":
+            global chat_read_cursor
+            chat_read_cursor = bool(body["enabled"])
+            if body.get("hold"):
+                chat_features_release.clear()
+            else:
+                chat_features_release.set()
             return self.reply(200, {"ok": True})
         if url.path == "/__control/release-chat-read":
             chat_read_release.set()
@@ -3286,6 +3381,13 @@ class Handler(BaseHTTPRequestHandler):
                 document = json.loads(json.dumps(notification_settings))
             broadcast({"type": "notification-settings-changed", **document})
             return self.reply(200, document)
+        if url.path == "/agent-mute" and "if_agent_id" in body:
+            with state_lock:
+                row = next((a for a in agents if a["session"] == body["session"]), None)
+                if row is None or row["agent_id"] != body["if_agent_id"]:
+                    return self.reply(409, {"error": "agent changed"})
+                row["muted"] = body["muted"]
+            return self.reply(200, {"ok": True})
         if url.path == "/chat-read":
             session = body.get("session", "")
             agent_id = next((a["agent_id"] for a in agents if a["session"] == session), "")
@@ -3295,10 +3397,14 @@ class Handler(BaseHTTPRequestHandler):
             if ordered is None:
                 broadcast({"type": "chat-read", **receipt})
             else:
+                if (status := ordered.pop("fail", None)) is not None:
+                    return self.reply(status, {"error": "synthetic read failure"})
                 if ordered.pop("hold", False) and not chat_read_release.wait(15):
                     return self.reply(503, {"error": "fixture did not release chat-read"})
                 receipt.update(ordered)
-            return self.reply(200, {"ok": True, **receipt})
+            self.reply(200, {"ok": True, **receipt})
+            record({"method": "RESPONSE", "path": url.path, "status": 200, "at": time.time()})
+            return
         if url.path == "/tool-explanations/settings":
             for key in ("enabled", "detail_level"):
                 if key in body:
@@ -3385,8 +3491,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(409, {"error": "contact is busy"})
             return self.reply(200, {"ok": True, "session": body.get("session")})
         if url.path.startswith("/decisions/") and url.path.endswith("/undo"):
-            # decision_undo: pending again while held, else too late.
-            record({"method": "POST", "path": url.path, "body": body})
+            # The common POST handler has already logged the request.
+            # Pending again while held, else too late.
             decision = url.path.split("/")[2]
             with state_lock:
                 held = held_answers.pop(decision, None)
@@ -3394,7 +3500,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(409, {"error": "too_late"})
                 attention.append(held[1])
             broadcast({"type": "attention-updated"})
-            return self.reply(200, {"undone": True, "artifact": {"decision": {"decision_id": decision, "revision": held[0] + 1, "status": "pending"}}})
+            return self.notification_reply(200, {"undone": True, "artifact": {"decision": {"decision_id": decision, "revision": held[0] + 1, "status": "pending"}}})
         if url.path.startswith("/decisions/") and (url.path.endswith("/resolve") or url.path.endswith("/dismiss")):
             # A resolved decision leaves the attention list; an artifact's
             # decision takes the answer, unless the user saw an older one.
@@ -3435,7 +3541,9 @@ class Handler(BaseHTTPRequestHandler):
             if decision in held_answers:
                 answer["artifact"] = {"decision": {"decision_id": decision, "revision": held_answers[decision][0],
                                                    "undoable": True, "undo_until": int(time.time() * 1000) + body["undo_ms"]}}
-            return self.reply(200, answer)
+                if notification_expired:
+                    answer["artifact"]["decision"]["undo_until"] = 1
+            return self.notification_reply(200, answer)
         if url.path.startswith("/artifacts/") and url.path.endswith("/submit"):
             # A form's answers: a receipt echoing the submission, or 409
             # when the form changed since it was opened.
@@ -3680,10 +3788,12 @@ def main():
     parser.add_argument("--roster", type=int, default=0)
     parser.add_argument("--peer", action="store_true")
     parser.add_argument("--without-notification-events", action="store_true")
+    parser.add_argument("--chat-read-cursor", action="store_true")
     parser.add_argument("--timed-row", action="store_true", help="show an ongoing turn for elapsed-time layout review")
     parser.add_argument("--rich", action="store_true")
     args = parser.parse_args()
-    global notification_events_offered
+    global notification_events_offered, chat_read_cursor
+    chat_read_cursor = args.chat_read_cursor
     notification_events_offered = not args.without_notification_events
     log_path = args.log
     if args.peer:

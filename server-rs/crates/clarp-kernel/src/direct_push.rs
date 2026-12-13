@@ -79,15 +79,21 @@ pub fn request(provider_token: &str, bundle_id: &str, device_token: &str, push: 
         ("apns-topic", topic),
         ("apns-push-type", push.push_type.to_string()),
         ("apns-priority", push.priority.to_string()),
-        ("apns-collapse-id", collapse_id),
+        ("apns-collapse-id", crate::push::collapse_id_on_the_wire(&collapse_id).to_owned()),
     ];
     if let Some(until) = push.expiration {
         headers.push(("apns-expiration", until.to_string()));
     }
+    let mut body = python::dumps_ascii(push.payload);
+    // Unicode escapes can triple an emoji-heavy alert. Send the same JSON as
+    // compact UTF-8 when the ordinary wire encoding crosses the APNs limit.
+    if push.push_type == "alert" && body.len() > 4096 {
+        body = push.payload.to_string();
+    }
     Request {
         path: format!("/3/device/{device_token}"),
         headers,
-        body: python::dumps_ascii(push.payload),
+        body,
     }
 }
 
@@ -213,5 +219,29 @@ impl Tries {
             }
             _ => Next::Done,
         }
+    }
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+
+    #[test]
+    fn a_unicode_decision_fits_the_wire_without_losing_its_text_or_route() {
+        let payload = json!({"aps":{"alert":{"body":"🎵".repeat(500)}}, "decision_id":"test"});
+        let id = "å".repeat(55);
+        let push = Push {
+            payload: &payload,
+            push_type: "alert",
+            priority: "10",
+            collapse_id: &id,
+            expiration: None,
+        };
+        let sent = request("synthetic", "test", "fixture", &push);
+        assert!(sent.body.len() <= 4096);
+        assert_eq!(serde_json::from_str::<Value>(&sent.body).ok(), Some(payload));
+        assert!(sent.headers.iter().any(|(name, value)| {
+            *name == "apns-collapse-id" && value.len() == 64 && id.starts_with(value)
+        }));
     }
 }

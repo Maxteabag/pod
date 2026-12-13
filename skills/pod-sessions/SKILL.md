@@ -24,6 +24,33 @@ Supporting clients word these parts in the user's language. A null part means
 the Host has no preview to show to that reader. On an older Host, use the
 snapshot row's `last_message` when available.
 
+## Check unread state
+
+On Hosts advertising `chat_read_cursor` (contract 250), an agent row may have
+`chat_cursor.latest` and `chat_cursor.read_through`. The difference is the
+number of unread notices in that chat. Compare only within the same Host
+and agent ID. A muted chat, a snoozed chat or a helper gets no new marks.
+A missing cursor gives no count. Never infer it from `busy` or the preview.
+When present, `chat_cursor_message_id` identifies the reply or failure notice
+to display. Check that the row has reached `chat_cursor_message_revision`
+when supplied. A draft can have the same ID as the finished answer.
+Use `POST /select` with `session` and `read: false` to focus without marking
+a chat read on a Host with this feature. Earlier Hosts read on selection.
+
+Only mark a chat read at the user's request. With full access, use
+`POST /chat-read` with the observed `session`, `agent_id` and `if_latest`
+set to `chat_cursor.latest`. For an explicit Mark Read action on a notification,
+use `session` and `if_agent_id` with its original agent ID to acknowledge
+the whole chat. Never combine the two guards. A 409 means the chat has changed.
+Refresh before acting and preserve the new messages. Older Hosts have no guarded read.
+The Host exposes this to connected clients independently of app version.
+
+On Hosts advertising `notification_action_target` (contract 250), use the
+same notification's `session` and `if_agent_id` on a requested reply
+(`POST /send`), mute (`POST /agent-mute`) or retry (`POST /turn-retry`).
+A 409 or 404 can mean that the original agent no longer owns this chat.
+Do not retry the action on a replacement.
+
 ## Find a past conversation by what was said
 
 On a Rust Host that lists feature `message_search` in `GET /server-info`

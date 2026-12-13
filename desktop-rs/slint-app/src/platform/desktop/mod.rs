@@ -158,7 +158,7 @@ pub fn start() {
 
 
 #[allow(unused_imports)]
-pub use notifications::{CHOICE, FAILURE, Note, act_on, action_invoked, close_read, notify, test_daemon, window_focused};
+pub use notifications::{CHOICE, FAILURE, Note, act_on, action_invoked, close_read, notify, resume_notification_clicks, test_daemon, window_focused};
 #[allow(unused_imports)]
 pub use scale::{last_pointer_pos, mark_xwayland, set_ui_scale, sync_monitor_scale};
 #[allow(unused_imports)]
@@ -296,6 +296,7 @@ fn watch_window() {
                     later(|| {
                         if let Some(app) = crate::app() {
                             crate::host_down_view::window_focused(&app);
+                            crate::app::events::check_visible_read();
                         }
                     });
                 }
@@ -310,6 +311,7 @@ fn watch_window() {
                         crate::motion::sync_now();
                     }
                     if shown {
+                        crate::app::events::check_visible_read();
                         cancel_unfocused_trim();
                         crate::note_window_active();
                     } else {

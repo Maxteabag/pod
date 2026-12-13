@@ -170,7 +170,7 @@ impl Engine {
 
     /// Opens a peer's chat: this engine selects it (panes, Ctrl+R), its own
     /// Host opens it. False for the primary's chats.
-    pub(crate) fn select_on_peer(&mut self, session: &str) -> bool {
+    pub(crate) fn select_on_peer(&mut self, session: &str, restoring: bool) -> bool {
         let Some((server_id, local)) = all_hosts::split(session) else {
             // A primary chat: no peer has a chat open any more.
             for peer in &mut self.peers.list {
@@ -188,7 +188,7 @@ impl Engine {
         }
         for peer in &mut self.peers.list {
             if peer.server_id == server_id {
-                peer.engine.select(local);
+                peer.engine.open_session(local, restoring);
             } else {
                 peer.engine.selected.clear();
             }
@@ -566,7 +566,7 @@ impl Engine {
         if let Some((id, local)) = all_hosts::split(&selected)
             && id == server_id
         {
-            engine.select(local);
+            engine.open_session(local, true);
         }
     }
 

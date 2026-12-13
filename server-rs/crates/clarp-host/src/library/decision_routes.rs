@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// Only the immutable agent id is needed to reopen an archived decision.
+/// The agent's book remains authoritative for ownership, state and revision.
+const DECISION_OWNER: &str = "decision-owner";
+pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
+    DECISION_OWNER,
+    crate::kept::Key::Plain,
+    crate::kept::text,
+)];
+
 pub(super) async fn create_decision(
     State(app): State<App>,
     body: axum::body::Bytes,
@@ -33,7 +42,18 @@ pub(crate) async fn asked_of(
     let asked = ask_agent(member, Want::Request(Box::new(ask_of(data))))
         .await?
         .artifact;
-    push_request(app, &asked);
+    if let Some(id) = asked["decision"]["decision_id"].as_str()
+        && asked["decision"]["status"] == "pending"
+    {
+        app.fleet
+            .keep_said(
+                DECISION_OWNER,
+                id.to_owned(),
+                Some(member.record.agent_id.as_bytes().to_vec()),
+            )
+            .await;
+    }
+    push_request(app, &asked).await;
     Ok(asked)
 }
 
@@ -65,28 +85,46 @@ pub(super) fn ask_of(data: &Map<String, Value>) -> Ask {
 /// Tells the phones of a request that was just made. A request is the one thing an agent
 /// cannot finish without its user, and an agent that asks in the middle of a turn goes on
 /// working: without this the request would sit unseen until the user opened that chat.
-pub(super) fn push_request(app: &App, artifact: &Value) {
+async fn push_request(app: &App, artifact: &Value) {
+    let now = app.clock.now_ms();
+    let Some((mut told, mut asked)) = decision_notice(&app.fleet.directory(), artifact, now) else {
+        return;
+    };
+    asked.order = crate::pusher::observe_order(app.clock.as_ref());
+    crate::pusher::stamp_order_event(asked.order, &mut told);
+    app.hub.publish(told, now);
+    app.pusher.offer_decision(app, asked).await;
+}
+
+/// Build from current settings and privacy both on creation and on recovery.
+/// Only the initial announcement publishes an SSE event.
+pub(crate) fn decision_notice(
+    directory: &Directory,
+    artifact: &Value,
+    now: i64,
+) -> Option<(Value, Requested)> {
     let decision = &artifact["decision"];
     let text = |value: &Value| value.as_str().unwrap_or("").to_string();
     let decision_id = text(&decision["decision_id"]);
     if decision_id.is_empty() || decision["status"].as_str().unwrap_or("pending") != "pending" {
-        return;
+        return None;
     }
     // An agent the user muted pages nobody, also when it asks. The request waits in the
     // inbox like any other. A quiet agent (a janitor: the Quota keeper's card) pages nobody
     // either, as the Python Host's push of a request is suppressed for it (`quiet-agent`).
-    let directory = app.fleet.directory();
     let asker = artifact["agent_id"].as_str().unwrap_or("");
     let muted = directory
         .members
         .iter()
-        .any(|member| member.record.agent_id == asker && member.record.muted);
+        .any(|member| member.record.agent_id == asker
+            && (member.record.muted || member.record.is_helper()
+                || member.record.active_snoozed_until(now).is_some()));
     let quiet = directory
         .janitors
         .iter()
         .any(|janitor| janitor.record.agent_id == asker && janitor.record.is_quiet());
     if muted || quiet {
-        return;
+        return None;
     }
     // A push goes through the phone maker's service: of an agent bound to a model provider of
     // its own it says that it asks, not what.
@@ -130,8 +168,8 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
     // The owner's choice of questions (`needs_you`). Where it is on, the apps are told at
     // once, so a desk shows it while the phones wait (`crate::pusher::ESCALATE_AFTER`).
     let event = clarp_kernel::notify_events::Event::NeedsYou;
-    if !crate::notify_settings::settings(&directory).alerts(event, asker, false, true) {
-        return;
+    if !crate::notify_settings::settings(directory).alerts(event, asker, false, true) {
+        return None;
     }
     let session = text(&artifact["session"]);
     let persona = or(text(&artifact["agent_name"]), "Clarp".to_string());
@@ -161,7 +199,7 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
         "preview": question,
         "cause_message_id": "",
         "source_message_id": "",
-        "done_ts": app.clock.now_ms(),
+        "done_ts": now,
         "badge": false,
         "unread": false,
         "push": true,
@@ -176,12 +214,7 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
         told["body_loc_key"] = serde_json::json!(loc.key);
         told["body_loc_args"] = serde_json::json!(loc.args);
     }
-    let now = app.clock.now_ms();
-    let order = crate::pusher::observe_order(app.clock.as_ref());
-    crate::pusher::stamp_order_event(order, &mut told);
-    app.hub.publish(told, now);
-    app.pusher.requested(Requested {
-        order,
+    let asked = Requested {
         agent_id: asker.to_string(),
         response_type,
         options,
@@ -201,7 +234,8 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
         revision: decision["revision"].as_i64().unwrap_or(1),
         expires_at: decision["expires_at"].as_i64(),
         ..Requested::default()
-    });
+    };
+    Some((told, asked))
 }
 
 /// The two answers of an approval, as a notification's buttons: the card's own words for yes
@@ -212,12 +246,14 @@ pub(super) fn approval_options(yes: &str, no: &str) -> Vec<Value> {
 
 /// A request ended (answered, dismissed, withdrawn): its notification is taken down on every
 /// phone, wherever it was answered.
-pub(super) fn push_ended(app: &App, member: &crate::fleet::Member, decision_id: &str) {
-    app.pusher.read(crate::pusher::Read {
+async fn push_ended(app: &App, member: &crate::fleet::Member, decision_id: &str) {
+    app.pusher.close_decision(app, crate::pusher::Read {
         order: Default::default(),
         session: member.record.session.clone(),
+        agent_id: member.record.agent_id.clone(),
         decision_id: decision_id.to_string(),
-    });
+        ..Default::default()
+    }).await;
 }
 
 /// `POST /decisions/<id>/resolve`, `/dismiss` and `/withdraw`.
@@ -274,8 +310,12 @@ pub(crate) async fn decide(
     } else {
         None
     };
+    let reader = is_agent_token.then(|| match &tool_caller {
+        Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
+        None => crate::bound_privacy::Reader::Unknown,
+    });
     if action == "match" {
-        return spoken(app, &decision_id, data);
+        return spoken(app, &decision_id, data, reader.as_ref()).await;
     }
     let mut want = match action {
         "undo" => {
@@ -392,21 +432,8 @@ pub(crate) async fn decide(
         } => on_behalf_session.clone(),
         _ => None,
     };
-    let fleet = Fleet::holding(app, &decision_id);
-    let Some(member) = fleet.asker(&decision_id) else {
-        return Err(refused(StatusCode::CONFLICT, "decision not found"));
-    };
-    // Authorize the same holder and decision id that the actor will use. A second
-    // lookup could apply privacy to a different request or find no holder at all.
-    if is_agent_token {
-        let reader = match &tool_caller {
-            Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
-            None => crate::bound_privacy::Reader::Unknown,
-        };
-        if !crate::bound_privacy::may_read(&reader, &member.record) {
-            return Err(crate::bound_privacy::words_refused(&member.record.persona));
-        }
-    }
+    let (owner, _) = decision_holder(app, &decision_id, reader.as_ref()).await?;
+    let member = &owner;
     // The message the answer becomes is spoken only where something on this Host could speak
     // the agent, as a send is (issue 802).
     if let Want::Resolve {
@@ -429,9 +456,15 @@ pub(crate) async fn decide(
         let done = ask_agent(member, want).await?;
         return Ok(json!({ "artifact": done.artifact, "undone": done.changed }));
     }
+    let can_undo = matches!(&want, Want::Resolve { hold_ms, .. } if *hold_ms > 0);
     let done = ask_agent(member, want).await?;
     if done.changed {
-        push_ended(app, member, &decision_id);
+        push_ended(app, member, &decision_id).await;
+        if !can_undo {
+            app.fleet
+                .keep_said(DECISION_OWNER, decision_id.clone(), None)
+                .await;
+        }
     }
     if action != "resolve" {
         // A card withdrawn or dismissed asks nothing any more: what the Host kept of it goes.
@@ -458,23 +491,61 @@ pub(crate) async fn decide(
     })
 }
 
-/// `POST /decisions/<id>/match` `{text, commands}`: what a spoken answer to the request means.
-/// Changes nothing.
-pub(super) fn spoken(app: &App, decision_id: &str, data: &Map<String, Value>) -> Result<Value, ApiError> {
+/// A delivered card no longer has a timer to load its agent on restart.
+/// The text match and the eventual action must both see the real book.
+async fn decision_holder(
+    app: &App,
+    decision_id: &str,
+    reader: Option<&crate::bound_privacy::Reader>,
+) -> Result<(Arc<Member>, Arc<View>), ApiError> {
+    let mut fleet = Fleet::holding(app, decision_id);
+    if fleet.asker(decision_id).is_none()
+        && let Some(id) = app.fleet.kept(DECISION_OWNER, decision_id.to_owned()).await?
+        && let Ok(owner) = std::str::from_utf8(&id)
+    {
+        // Open only the indexed agent, without restoring it to the roster.
+        let directory = app.fleet.directory();
+        if let Some(member) = directory.by_id(owner)
+            && member.agent.books_if_loaded().is_none()
+        {
+            let _ = member.agent.queue().await?;
+        }
+        fleet = Fleet::holding(app, decision_id);
+    }
+    let Some((member, view)) = fleet.asker(decision_id) else {
+        return Err(refused(StatusCode::CONFLICT, "decision not found"));
+    };
+    // Authorize the exact holder whose decision is about to be used.
+    if let Some(reader) = reader
+        && !crate::bound_privacy::may_read(reader, &member.record)
+    {
+        return Err(crate::bound_privacy::words_refused(&member.record.persona));
+    }
+    Ok((member.clone(), view.clone()))
+}
+
+/// Match the supplied words without answering the decision.
+async fn spoken(
+    app: &App,
+    decision_id: &str,
+    data: &Map<String, Value>,
+    reader: Option<&crate::bound_privacy::Reader>,
+) -> Result<Value, ApiError> {
     let Some(text) = data.get("text").and_then(Value::as_str) else {
         return Err(refused(StatusCode::BAD_REQUEST, "text must be a string"));
     };
     let commands = clarp_kernel::artifacts::voice_match::Commands::of(data.get("commands"));
-    let fleet = Fleet::holding(app, decision_id);
-    let decision = fleet.0.iter().find_map(|(_, view)| {
-        let artifact = view.books.artifacts.of_decision(decision_id)?;
-        artifact.decision.clone()
-    });
+    let (_, view) = decision_holder(app, decision_id, reader).await?;
+    let decision = view
+        .books
+        .artifacts
+        .of_decision(decision_id)
+        .and_then(|artifact| artifact.decision.as_ref());
     let Some(decision) = decision else {
         return Err(refused(StatusCode::CONFLICT, "decision not found"));
     };
     Ok(clarp_kernel::artifacts::voice_match::voice_match(
-        &decision, text, &commands,
+        decision, text, &commands,
     ))
 }
 

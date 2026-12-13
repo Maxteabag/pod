@@ -96,7 +96,7 @@ fn notification_parts(reply: &str, kind: Option<&str>, preview: &str) -> Value {
 }
 
 /// What of an agent decides whether the user is told of what it says. A helper reports to the
-/// agent that made it: what it says is marked unread and pages nobody, as if it were muted. A
+/// agent that made it and contributes no unread marks, as if it were muted. A
 /// quiet agent (a janitor) tells nobody, whatever began its turn. No setting treats automation
 /// specially on this Host yet.
 fn capabilities(record: &AgentRecord) -> notify::Capabilities {
@@ -111,7 +111,7 @@ fn capabilities(record: &AgentRecord) -> notify::Capabilities {
 /// Host's `classify_note` and `event_payload`): a notification of its own, keyed by the note's
 /// row, at the note's millisecond. `Err` with the reason when the rule tells nobody (a quiet
 /// agent). The turn the note was left in does not silence it: the note is the agent's explicit
-/// act addressed to the user. Mute and the helper rule take only the push, as for a reply.
+/// act addressed to the user. A muted chat or a helper gets no unread mark.
 pub fn note_notification(
     record: &AgentRecord,
     message_id: &str,
@@ -135,8 +135,8 @@ pub fn note_notification(
             "cause_message_id": "",
             "origin": coordination::NOTE_ORIGIN,
             "push": push,
-            "badge": true,
-            "unread": true,
+            "badge": !muted,
+            "unread": !muted,
             "muted": muted,
             "preview": visible_preview(text),
             "preview_parts": notification_parts(text, None, ""),
@@ -234,8 +234,8 @@ pub fn failed_notification(
         "title": title.english(),
         "preview": error["text"]["en"],
         "done_ts": ended.ended_at_ms,
-        "badge": true,
-        "unread": true,
+        "badge": !record.muted,
+        "unread": !record.muted,
         "push": !record.muted,
         "muted": record.muted,
     });
@@ -355,8 +355,8 @@ pub fn user_notification(
         "preview": preview.unwrap_or_default(),
         "preview_parts": parts,
         "done_ts": done_ms,
-        "badge": true,
-        "unread": true,
+        "badge": !muted,
+        "unread": !muted,
         "push": push,
         "muted": muted,
     }))

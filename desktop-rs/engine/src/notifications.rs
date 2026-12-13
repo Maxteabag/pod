@@ -18,6 +18,13 @@ use crate::{Change, Engine};
 use clarp_core::notify_events::{AlertOrder, ReadTarget};
 use std::collections::HashMap;
 
+mod cursors;
+mod reconnect;
+mod pending;
+mod decisions;
+mod routes;
+pub use routes::ClickState;
+
 const SETTINGS_TAG: &str = "notification-settings";
 const UNDO_TAG: &str = "notify-undo:";
 /// The Host feature that holds an answer so it can be taken back.
@@ -35,15 +42,44 @@ const SETTINGS_PATH: &str = "/notification-settings";
 #[derive(PartialEq, Eq, Hash)]
 struct UnreadSource {
     host: String,
+    agent_id: String,
     decision: String,
     epoch: Option<String>,
 }
 
+// Keep the legacy tuples for unscoped Hosts. An added owner must never
+// turn into a wildcard when an older desktop reads the same cache.
+fn with_owner(mut row: Value, owner: &str) -> Value {
+    if !owner.is_empty()
+        && let Some(parts) = row.as_array_mut()
+    {
+        parts.push(json!(owner));
+    }
+    row
+}
+
+fn split_owner(mut row: Value, legacy_len: usize) -> Option<(String, Value)> {
+    let fields = row.as_array_mut()?;
+    let owner = match fields.len() {
+        n if n == legacy_len => String::new(),
+        n if n == legacy_len + 1 => fields.pop()?.as_str()?.to_owned(),
+        _ => return None,
+    };
+    Some((owner, row))
+}
+
 #[derive(Default)]
 pub(crate) struct Notifications {
+    cursors: cursors::Book,
+    routes: routes::Routes,
+    generation: u64,
+    refresh: Option<u64>,
+    probing: bool,
+    attempts: u32,
+    action_targets: bool,
     storage_host: String,
-    // One high-water mark per Host, chat and process generation.
-    boundaries: HashMap<(String, String, String), (u64, u64)>,
+    // One high-water mark per Host, session, process generation and owner.
+    boundaries: HashMap<(String, String, String, String), (u64, u64)>,
     // Unread contributors per chat. Keep only the maximum within each
     // Host/decision/generation; unordered alerts survive chat reads.
     unread: HashMap<String, HashMap<UnreadSource, Option<(u64, u64)>>>,
@@ -53,15 +89,24 @@ pub(crate) struct Notifications {
     settings: Option<Settings>,
     /// The last notification ids that popped up (or were dropped).
     recent: Recent,
+    // Session and decision, separately from the per-chat reply counter.
+    decisions: decisions::Notices,
+    pending: std::collections::VecDeque<pending::Pending>,
     /// The Host lists `decision_undo`.
     undo: bool,
     /// Questions that popped up, newest last, to show again after Undo.
     questions: Vec<Popup>,
+    /// Only the currently displayed question may be replaced by Undo
+    /// feedback. Replies and new questions retire that permission.
+    last_question: HashMap<String, String>,
     /// Failed turns that popped up, newest last, for their button.
     failures: Vec<Popup>,
     /// Answers sent from a popup, by decision id: the answer's words, and
     /// the revision Undo names once the Host has held it.
     answers: std::collections::HashMap<String, (String, Option<i64>)>,
+    /// A successful answer can beat the new stream's Host verification.
+    /// Keep only its revision and the original Host deadline.
+    pending_undo: HashMap<String, (i64, i64)>,
 }
 
 /// One desktop popup: who, what, and what its buttons do.
@@ -158,12 +203,48 @@ impl Engine {
 
     /// A popup action addresses the Host that originally displayed the alert.
     pub fn mark_popup_read(&mut self, session: &str, host: &str) {
-        on_peer!(self.peer_mut(session), |engine, local| engine.mark_popup_read(local, host));
-        if !self.notifications.offered || session.is_empty() || self.server_id.is_empty() || (!host.is_empty() && host != self.server_id) {
+        on_peer!(self.peer_mut(session), |engine, local| engine
+            .mark_popup_read(local, host));
+        let agent = self
+            .roster
+            .find(session)
+            .map(|row| row.agent_id.clone())
+            .unwrap_or_default();
+        self.mark_notification_read(session, host, &agent);
+    }
+
+    /// On a delayed button press, use the identity captured at display
+    /// time. Another agent can now own the same session name.
+    pub fn mark_notification_read(&mut self, session: &str, host: &str, agent: &str) {
+        on_peer!(self.peer_mut(session), |engine, local| engine
+            .mark_notification_read(local, host, agent));
+        if !self.server_info_loaded
+            || self.notification_features_stale()
+            || session.is_empty()
+            || self.server_id.is_empty()
+            || (!host.is_empty() && host != self.server_id)
+            || (!agent.is_empty()
+                && self
+                    .roster
+                    .find(session)
+                    .is_some_and(|r| r.agent_id != agent))
+        {
             return;
         }
-        let tag = format!("chat-read:{}", json!([self.server_id, session]));
-        self.api.post_json(&tag, "/chat-read", json!({"session": session}), None);
+        let mut body = json!({"session": session});
+        let guard = if self.has_chat_cursors() {
+            if agent.is_empty() {
+                return;
+            }
+            body["if_agent_id"] = json!(agent);
+            agent
+        } else if self.notifications.offered {
+            ""
+        } else {
+            return;
+        };
+        let tag = format!("chat-read:{}", json!([self.server_id, session, guard]));
+        self.api.post_json(&tag, "/chat-read", body, None);
     }
 
     /// Answers a question from a popup's button, at the newest revision the
@@ -171,8 +252,15 @@ impl Engine {
     /// the caller opens the chat at it instead.
     pub fn answer_from_notification(&mut self, decision_id: &str, response_type: &str, option: &str) -> bool {
         on_peer!(self.owner_mut(decision_id), |engine, _local| engine.answer_from_notification(decision_id, response_type, option));
+        self.answer_local_notification(decision_id, None, response_type, option)
+    }
+
+    fn answer_local_notification(&mut self, decision_id: &str, displayed: Option<i64>, response_type: &str, option: &str) -> bool {
         if response_type == ANSWERED {
-            return option == UNDO && self.undo_from_notification(decision_id);
+            let held = self.notifications.answers.get(decision_id).and_then(|(_, revision)| *revision);
+            return (displayed.is_none() || displayed == held)
+                && option == UNDO
+                && self.undo_from_notification(decision_id);
         }
         let undo_ms = self.notifications.undo.then_some(UNDO_MS);
         let words = self
@@ -188,6 +276,9 @@ impl Engine {
         let listed = self.attention_items().iter().filter_map(Value::as_object).find(|item| json::string(item, "decision_id") == decision_id).map(|item| json::integer(item, "revision"));
         let pushed = self.notifications.questions.iter().rev().find(|q| q.notification.decision_id == decision_id).and_then(|q| q.notification.revision);
         let Some(revision) = listed.max(pushed).filter(|r| *r > 0) else { return false };
+        if displayed.is_some_and(|shown| shown != revision) {
+            return false;
+        }
         match response_type {
             "approval" => {
                 let choice = match option {
@@ -228,7 +319,11 @@ impl Engine {
         let Some(failure) = popup.notification.failure.as_ref().filter(|f| f.retries()) else { return false };
         let error = failure.turn_error(message_id, &popup.body);
         let Some(action) = error.actions.first().cloned() else { return false };
-        self.turn_retry(session, &error, &action);
+        if !self.notification_target_matches(session, &popup.notification.host, &popup.notification.agent_id) {
+            return false;
+        }
+        let owner = self.notifications.action_targets.then_some(popup.notification.agent_id.as_str());
+        self.turn_retry_for(session, &error, &action, owner);
         true
     }
 
@@ -252,19 +347,60 @@ impl Engine {
     /// chat's popup says what was answered and offers Undo. Looks only:
     /// Updates handles the reply too.
     pub(crate) fn notification_answer_json(&mut self, tag: &str, object: &Object) {
-        let Some(decision_id) = Self::answered_decision(tag) else { return };
-        let Some((words, _)) = self.notifications.answers.get(decision_id).cloned() else { return };
-        let decision = object.get("artifact").and_then(|a| a.get("decision")).and_then(Value::as_object);
+        let Some(decision_id) = Self::answered_decision(tag) else {
+            return;
+        };
+        if !self.notifications.answers.contains_key(decision_id) {
+            return;
+        }
+        let decision = object
+            .get("artifact")
+            .and_then(|a| a.get("decision"))
+            .and_then(Value::as_object);
         let held = decision.filter(|d| d.get("undoable").and_then(Value::as_bool) == Some(true));
-        let (Some(held), Some(question)) = (held, self.question(decision_id)) else {
+        let Some(held) = held.filter(|d| {
+            d.get("decision_id")
+                .and_then(Value::as_str)
+                .is_none_or(|id| id == decision_id)
+        }) else {
             self.notifications.answers.remove(decision_id);
             return;
         };
         let revision = json::integer(held, "revision");
+        let until = held.get("undo_until").and_then(Value::as_i64);
+        if self.notification_features_stale() {
+            if let Some(until) = until {
+                self.notifications
+                    .pending_undo
+                    .insert(decision_id.into(), (revision, until));
+            } else {
+                self.notifications.answers.remove(decision_id);
+            }
+            return;
+        }
+        self.offer_undo(decision_id, revision, until);
+    }
+
+    fn offer_undo(&mut self, decision_id: &str, revision: i64, until: Option<i64>) {
+        let Some((words, _)) = self.notifications.answers.get(decision_id).cloned() else {
+            return;
+        };
+        let Some(question) = self.question(decision_id) else {
+            self.notifications.answers.remove(decision_id);
+            return;
+        };
+        let now = chrono::Utc::now()
+            .timestamp_millis()
+            .saturating_add(self.host_clock_offset_ms(&question.session));
+        if revision <= 0 || until.is_some_and(|end| end <= now) || !self.can_redisplay(&question) {
+            self.notifications.answers.remove(decision_id);
+            return;
+        }
         self.notifications.answers.insert(decision_id.to_owned(), (words.clone(), Some(revision)));
         let mut notification = question.notification.clone();
         notification.event = ANSWERED.into();
         notification.response_type = ANSWERED.into();
+        notification.revision = Some(revision);
         notification.notification_id.clear();
         notification.options = vec![Choice { id: UNDO.into(), label: notify_events::text("notify.action.undo") }];
         let body = notify_events::you_answered(&words);
@@ -273,7 +409,17 @@ impl Engine {
 
     /// A question that popped up is on this card.
     pub(crate) fn question_popup_on(&self, artifact_id: &str) -> bool {
-        !artifact_id.is_empty() && self.notifications.questions.iter().any(|q| q.notification.artifact_id == artifact_id)
+        !artifact_id.is_empty()
+            && (self
+                .notifications
+                .questions
+                .iter()
+                .any(|q| q.notification.artifact_id == artifact_id)
+                || self
+                    .notifications
+                    .pending
+                    .iter()
+                    .any(|pending| pending.question_on(artifact_id)))
     }
 
     /// The card of a question that popped up was read again (Updates reads
@@ -290,6 +436,15 @@ impl Engine {
             return;
         }
         let said = json::string(decision, "decision_id");
+        let queued: Vec<_> = self
+            .notifications
+            .pending
+            .iter()
+            .filter_map(|p| p.closed(artifact_id, &said))
+            .collect();
+        for (session, id) in queued {
+            self.apply_read(&session, self.server_id.clone(), ReadTarget::Decision(id));
+        }
         let ended: Vec<Popup> = self
             .notifications
             .questions
@@ -309,16 +464,35 @@ impl Engine {
         self.notifications.questions.iter().rev().find(|q| q.notification.decision_id == decision_id).cloned()
     }
 
+    fn can_redisplay(&self, popup: &Popup) -> bool {
+        let owner = &popup.notification;
+        self.notifications.last_question.get(&popup.session) == Some(&owner.decision_id)
+            && self.notification_target_matches(&popup.session, &owner.host, &owner.agent_id)
+    }
+
     fn undo_answered(&mut self, decision_id: &str, object: &Object) {
         self.notifications.answers.remove(decision_id);
         if object.get("undone").and_then(Value::as_bool) != Some(true) {
             return;
         }
-        // Pending again: the question as it popped up, its answers back.
-        if let Some(mut question) = self.question(decision_id) {
-            question.notification.notification_id.clear();
-            question.selected = false;
-            self.changes.push(Change::Notification(question));
+        // The undo creates a new pending revision. The original buttons
+        // must stay stale, including before the attention refresh arrives.
+        if let Some(decision) = object.get("artifact").and_then(|a| a.get("decision")).and_then(Value::as_object)
+            && json::string(decision, "decision_id") == decision_id
+            && json::string(decision, "status") == "pending"
+            && let Some(revision) = decision.get("revision").and_then(Value::as_i64)
+            && revision > 0
+            && let Some(question) = self.notifications.questions.iter_mut().rev()
+                .find(|q| q.notification.decision_id == decision_id)
+            && question.notification.revision.is_none_or(|previous| revision > previous)
+        {
+            question.notification.revision = Some(revision);
+            let mut popup = question.clone();
+            if self.can_redisplay(&popup) {
+                popup.notification.notification_id.clear();
+                popup.selected = false;
+                self.changes.push(Change::Notification(popup));
+            }
         }
         self.load_updates();
     }
@@ -326,6 +500,10 @@ impl Engine {
     fn undo_too_late(&mut self, decision_id: &str) {
         self.notifications.answers.remove(decision_id);
         let Some(mut question) = self.question(decision_id) else { return };
+        if !self.can_redisplay(&question) {
+            return;
+        }
+        self.notifications.last_question.remove(&question.session);
         question.notification.options.clear();
         question.notification.decision_id.clear();
         question.notification.event = ANSWERED.into();
@@ -348,6 +526,12 @@ impl Engine {
 
     /// `/server-info` answered: whether the Host keeps settings per event.
     pub(crate) fn notifications_server_info(&mut self, info: &Object) {
+        self.notifications.refresh = None;
+        self.notifications.probing = false;
+        self.notifications.attempts = 0;
+        self.notifications.action_targets = info.get("capabilities")
+            .and_then(|c| c.get("features")).and_then(Value::as_array)
+            .is_some_and(|features| features.iter().any(|v| v == "notification_action_target"));
         self.restore_notification_reads();
         let offered = self.module_enabled(clarp_core::modules::ClarpModule::Notifications)
             && info
@@ -357,6 +541,35 @@ impl Engine {
                 .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(notify_events::FEATURE)));
         let was = (self.notifications.offered, self.notifications.settings.is_some());
         self.notifications.offered = offered;
+        let cursors = info
+            .get("capabilities")
+            .and_then(|c| c.get("features"))
+            .and_then(Value::as_array)
+            .is_some_and(|f| f.iter().any(|v| v == cursors::FEATURE));
+        self.configure_chat_cursors(cursors);
+        // The first stream can open successfully on a newer Host than
+        // the initial HTTP handshake reached. A legacy focus can read
+        // unseen work, so verify legacy semantics on the live connection.
+        if !self.connected() && !cursors {
+            self.invalidate_notification_features();
+        }
+        self.resume_notifications(None);
+        if !self.notification_features_stale() {
+            for (decision, (revision, until)) in
+                std::mem::take(&mut self.notifications.pending_undo)
+            {
+                self.offer_undo(&decision, revision, Some(until));
+            }
+        }
+        if !self.notification_features_stale()
+            && let Some((session, explicit)) = self.notifications.cursors.pending_selection.take()
+            && session == self.selected
+        {
+            if explicit && !cursors {
+                self.clear_local_unread(&session);
+            }
+            self.focus_chat(&session, explicit);
+        }
         self.notifications.undo = info
             .get("capabilities")
             .and_then(|c| c.get("features"))
@@ -384,20 +597,54 @@ impl Engine {
             return;
         }
         self.notifications.storage_host = self.server_id.clone();
+        self.notifications.routes.reset();
         self.notifications.boundaries.clear();
+        self.notifications.last_question.clear();
+        self.notifications.questions.clear();
+        self.notifications.failures.clear();
+        self.notifications.answers.clear();
+        self.notifications.pending_undo.clear();
+        self.notifications.cursors.clear();
+        self.notifications.recent = Recent::default();
+        self.notifications.decisions = decisions::Notices::default();
+        self.notifications.pending.clear();
         self.notifications.unread.clear();
         let Some(cache) = self.notification_cache() else { return };
         let saved = cache.load(&self.server_id, "reads");
-        let boundaries = saved.get("boundaries").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-        for row in boundaries {
-            if let Ok((host, session, epoch, position)) = serde_json::from_value(row.clone()) {
-                self.notifications.boundaries.insert((host, session, epoch), position);
+        self.notifications.cursors.restore(&saved);
+        let history = cache.load(&self.server_id, "decision-notices");
+        if history.contains_key("decision_notices") {
+            self.notifications.decisions.restore(&history);
+        } else if saved.contains_key("decision_notices") {
+            self.notifications.decisions.restore(&saved);
+            self.save_decision_notices();
+        }
+        for entry in json::array(&saved, "boundaries") {
+            if let Some((owner, row)) = split_owner(entry, 4)
+                && let Ok((host, session, epoch, position)) = serde_json::from_value(row)
+            {
+                self.notifications
+                    .boundaries
+                    .insert((host, session, epoch, owner), position);
             }
         }
-        let unread = saved.get("unread").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-        for row in unread {
-            if let Ok((session, host, decision, epoch, position)) = serde_json::from_value(row.clone()) {
-                self.notifications.unread.entry(session).or_default().insert(UnreadSource { host, decision, epoch }, position);
+        for entry in json::array(&saved, "unread") {
+            if let Some((agent_id, row)) = split_owner(entry, 5)
+                && let Ok((session, host, decision, epoch, position)) = serde_json::from_value(row)
+            {
+                self.notifications
+                    .unread
+                    .entry(session)
+                    .or_default()
+                    .insert(
+                        UnreadSource {
+                            host,
+                            agent_id,
+                            decision,
+                            epoch,
+                        },
+                        position,
+                    );
             }
         }
         self.restore_notification_badges();
@@ -409,13 +656,30 @@ impl Engine {
         if state.storage_host.is_empty() {
             return;
         }
-        let boundaries: Vec<_> = state.boundaries.iter().map(|((host, session, epoch), pos)| (host, session, epoch, pos)).collect();
-        let unread: Vec<_> = state.unread.iter().flat_map(|(session, entries)| {
-            entries.iter().map(move |(source, pos)| (session, &source.host, &source.decision, &source.epoch, pos))
-        }).collect();
+        let boundaries = state
+            .boundaries
+            .iter()
+            .map(|((host, session, epoch, agent), pos)| {
+                with_owner(json!([host, session, epoch, pos]), agent)
+            })
+            .collect();
+        let unread = state
+            .unread
+            .iter()
+            .flat_map(|(session, entries)| {
+                entries.iter().map(move |(source, pos)| {
+                    with_owner(
+                        json!([session, source.host, source.decision, source.epoch, pos]),
+                        &source.agent_id,
+                    )
+                })
+            })
+            .collect();
         let mut snapshot = Object::new();
-        snapshot.insert("boundaries".into(), json!(boundaries));
-        snapshot.insert("unread".into(), json!(unread));
+        snapshot.insert("boundaries".into(), Value::Array(boundaries));
+        snapshot.insert("unread".into(), Value::Array(unread));
+        snapshot.insert("chat_cursors".into(), state.cursors.save());
+        snapshot.insert("waiting_chat_reads".into(), state.cursors.save_waiting());
         if let Err(error) = cache.save(&state.storage_host, "reads", &snapshot) {
             eprintln!("Engine: saving notification reads: {error}");
         }
@@ -425,10 +689,12 @@ impl Engine {
         if let Some(cache) = self.notification_cache() {
             if !self.notifications.storage_host.is_empty() {
                 cache.remove(&self.notifications.storage_host, "reads");
+                cache.remove(&self.notifications.storage_host, "decision-notices");
             }
             for host in extra_hosts {
                 if !host.is_empty() && host != &self.notifications.storage_host {
                     cache.remove(host, "reads");
+                    cache.remove(host, "decision-notices");
                 }
             }
         }
@@ -436,8 +702,14 @@ impl Engine {
     }
 
     pub(crate) fn restore_notification_badges(&mut self) {
-        for session in self.notifications.unread.keys() {
-            self.roster.mark_unread(session);
+        for (session, entries) in &self.notifications.unread {
+            if self.roster.find(session).is_some_and(|agent| {
+                entries
+                    .keys()
+                    .any(|source| source.agent_id.is_empty() || source.agent_id == agent.agent_id)
+            }) {
+                self.roster.mark_unread(session);
+            }
         }
         if self.roster.take_changed() {
             self.changes.push(Change::Roster);
@@ -446,6 +718,14 @@ impl Engine {
 
     /// Replies for the notification routes; true when it was one.
     pub(crate) fn notifications_json(&mut self, tag: &str, object: &Object) -> bool {
+        if let Some(suffix) = tag.strip_prefix(routes::TAG) {
+            self.finish_owner_lookup(suffix, Ok(object));
+            return true;
+        }
+        if let Some(generation) = tag.strip_prefix(reconnect::TAG) {
+            self.accept_notification_features(generation, object);
+            return true;
+        }
         if tag == SETTINGS_TAG {
             self.take_notification_settings(object);
             return true;
@@ -454,11 +734,21 @@ impl Engine {
             self.undo_answered(decision_id, object);
             return true;
         }
+        if let Some(scope) = tag.strip_prefix(cursors::READ_TAG) {
+            self.visible_read_response(scope, object);
+            return true;
+        }
         if let Some(scope) = tag.strip_prefix("chat-read:") {
-            if let Ok((host, session)) = serde_json::from_str::<(String, String)>(scope)
+            if let Ok((host, session, guard)) =
+                serde_json::from_str::<(String, String, String)>(scope)
                 && host == self.server_id
                 && object.get("ok").and_then(Value::as_bool) == Some(true)
                 && object.get("session").and_then(Value::as_str) == Some(session.as_str())
+                && (guard.is_empty()
+                    || (json::string(object, "agent_id") == guard
+                        && !object.contains_key("decision_id")
+                        && self.accepts_cursor_events()
+                        && object.contains_key("chat_cursor")))
             {
                 self.chat_read_event(&session, object);
             }
@@ -467,7 +757,15 @@ impl Engine {
         false
     }
 
-    pub(crate) fn notifications_failure(&mut self, tag: &str, detail: &str) -> bool {
+    pub(crate) fn notifications_failure(&mut self, tag: &str, detail: &str, status: u16) -> bool {
+        if let Some(suffix) = tag.strip_prefix(routes::TAG) {
+            self.finish_owner_lookup(suffix, Err(status));
+            return true;
+        }
+        if let Some(generation) = tag.strip_prefix(reconnect::TAG) {
+            self.failed_notification_features(generation);
+            return true;
+        }
         if tag == SETTINGS_TAG {
             // The Host kept what it had: read it again and say why.
             eprintln!("Engine: notification settings failed: {detail}");
@@ -480,6 +778,10 @@ impl Engine {
         if let Some(decision_id) = tag.strip_prefix(UNDO_TAG) {
             eprintln!("Engine: undo of {decision_id} failed: {detail}");
             self.undo_too_late(decision_id);
+            return true;
+        }
+        if let Some(scope) = tag.strip_prefix(cursors::READ_TAG) {
+            self.visible_read_failed(scope, status);
             return true;
         }
         if let Some(session) = tag.strip_prefix("chat-read:") {
@@ -516,6 +818,14 @@ impl Engine {
     fn notification_host_matches(&self, event: &Object) -> bool {
         !self.server_id.is_empty()
             && event.get("server_instance_id").is_none_or(|id| id.as_str() == Some(self.server_id.as_str()))
+            && event.get("server_id").is_none_or(|id| id.as_str() == Some(self.server_id.as_str()))
+    }
+
+    pub(crate) fn accept_chat_focus(&self, session: &str, event: &Object) -> bool {
+        let id = json::string(event, "agent_id");
+        (!(event.contains_key("server_instance_id") || event.contains_key("server_id"))
+            || self.notification_host_matches(event))
+            && (id.is_empty() || self.roster.find(session).is_some_and(|r| r.agent_id == id))
     }
 
     /// Clears local unread state for a chat the user just opened on this Host
@@ -537,65 +847,193 @@ impl Engine {
 
     pub(crate) fn chat_read_event(&mut self, session: &str, event: &Object) {
         let host = self.server_id.clone();
-        if !self.notifications.offered || session.is_empty() || !self.notification_host_matches(event) {
+        if session.is_empty() || !self.notification_host_matches(event) {
             return;
         }
         let decision = json::string(event, "decision_id");
+        if decision.is_empty()
+            && self.accepts_cursor_events()
+            && event.contains_key("chat_cursor")
+            && !self.accept_cursor_read(session, event)
+        {
+            return;
+        }
+        if !self.notifications.offered && !self.has_chat_cursors() {
+            return;
+        }
         let target = if !decision.is_empty() {
             ReadTarget::Decision(decision)
         } else {
-            let Some(order) = AlertOrder::parse(event, "read_through_ms", "read_through_seq") else { return };
+            let Some(mut order) = AlertOrder::parse(event, "read_through_ms", "read_through_seq")
+            else {
+                return;
+            };
+            // A legacy read may carry an agent id even while capability
+            // negotiation is in flight. Its boundary is session-scoped.
+            if !self.accepts_cursor_events()
+                || (self.notification_features_stale() && !event.contains_key("chat_cursor"))
+            {
+                order.agent_id.clear();
+            }
             ReadTarget::Through(order)
         };
         self.apply_read(session, host, target);
+    }
+
+    /// The Host can replay a large quiet history. Cursor changes should
+    /// not serialize and write all those question ids on the UI thread.
+    fn save_decision_notices(&self) {
+        let Some(cache) = self.notification_cache() else { return };
+        let host = &self.notifications.storage_host;
+        if host.is_empty() {
+            return;
+        }
+        let snapshot = Object::from_iter([("decision_notices".into(), self.notifications.decisions.save())]);
+        if let Err(error) = cache.save(host, "decision-notices", &snapshot) {
+            eprintln!("Engine: saving decision notices: {error}");
+        }
+    }
+
+    fn remember_decision(&mut self, session: &str, decision: &str) -> bool {
+        let fresh = self.notifications.decisions.remember(session, decision);
+        if fresh {
+            self.save_decision_notices();
+        }
+        fresh
     }
 
     fn apply_read(&mut self, session: &str, host: String, target: ReadTarget) {
         if host.is_empty() {
             return;
         }
+        if let ReadTarget::Decision(id) = &target {
+            self.remember_decision(session, id);
+            if self.notifications.last_question.get(session) == Some(id) {
+                self.notifications.last_question.remove(session);
+            }
+        }
         if let ReadTarget::Through(order) = &target {
-            let scope = (host.clone(), session.into(), order.epoch.clone());
-            if self.notifications.boundaries.get(&scope).is_some_and(|saved| *saved >= order.position) {
+            let scope = (
+                host.clone(),
+                session.into(),
+                order.epoch.clone(),
+                order.agent_id.clone(),
+            );
+            if self
+                .notifications
+                .boundaries
+                .get(&scope)
+                .is_some_and(|saved| *saved >= order.position)
+            {
                 return;
             }
             self.notifications.boundaries.insert(scope, order.position);
+            if self
+                .notifications
+                .last_question
+                .get(session)
+                .and_then(|id| self.question(id))
+                .is_some_and(|q| {
+                    target.covers(q.notification.order.as_ref(), &q.notification.decision_id)
+                })
+            {
+                self.notifications.last_question.remove(session);
+            }
         }
         if let Some(unread) = self.notifications.unread.get_mut(session) {
             unread.retain(|source, position| {
-                source.host != host || match &target {
-                    ReadTarget::Decision(id) => source.decision != *id,
-                    ReadTarget::Through(end) => source.epoch.as_ref() != Some(&end.epoch) || !position.is_some_and(|p| p <= end.position),
-                }
+                source.host != host
+                    || match &target {
+                        ReadTarget::Decision(id) => source.decision != *id,
+                        ReadTarget::Through(end) => {
+                            (!end.agent_id.is_empty() && source.agent_id != end.agent_id)
+                                || source.epoch.as_ref() != Some(&end.epoch)
+                                || !position.is_some_and(|p| p <= end.position)
+                        }
+                    }
+            });
+            let cleared = self.roster.find(session).is_some_and(|agent| {
+                !unread.keys().any(|source| {
+                    source.agent_id.is_empty() || source.agent_id == agent.agent_id
+                })
             });
             if unread.is_empty() {
                 self.notifications.unread.remove(session);
+            }
+            if cleared {
                 self.mutate_roster(|r| r.clear_unread(session));
             }
         }
+        self.restore_cursor_badge(session);
         self.save_notification_reads();
         self.changes.push(Change::NotificationRead(session.into(), host, target));
     }
 
     pub(crate) fn notification_event(&mut self, event: &Object) {
         let mut incoming = Incoming::parse(event);
+        if self.accepts_cursor_events() {
+            if !self.notification_host_matches(event) || self.defer_notification(event, &incoming) {
+                return;
+            }
+            if (self.has_chat_cursors() || event.contains_key("chat_cursor"))
+                && (!incoming.decision_id.is_empty()
+                    || matches!(
+                        incoming.event.as_str(),
+                        "job_done" | "helper_report" | "account" | "call"
+                    ))
+            {
+                incoming.unread = Some(false);
+            }
+        }
         if self.notification_host_matches(event) {
             incoming.host = self.server_id.clone();
         }
-        if !self.notifications.offered || incoming.host.is_empty() {
+        if (!self.notifications.offered && !self.has_chat_cursors()) || incoming.host.is_empty() {
             incoming.order = None;
         }
         let session = incoming.session.clone();
-        if let Some(order) = &incoming.order {
-            let scope = (incoming.host.clone(), session.clone(), order.epoch.clone());
-            if self.notifications.boundaries.get(&scope).is_some_and(|end| order.position <= *end) {
+        let owned = self.has_chat_cursors()
+            || (self.accepts_cursor_events()
+                && (event.contains_key("chat_cursor") || !incoming.decision_id.is_empty()));
+        if let Some(order) = &mut incoming.order {
+            if !owned {
+                order.agent_id.clear();
+            }
+            let scope = (
+                incoming.host.clone(),
+                session.clone(),
+                order.epoch.clone(),
+                order.agent_id.clone(),
+            );
+            if self
+                .notifications
+                .boundaries
+                .get(&scope)
+                .is_some_and(|end| order.position <= *end)
+            {
                 return;
             }
         }
+        let cursor = if incoming.unread == Some(true) && incoming.decision_id.is_empty() {
+            self.merge_chat_cursor(event)
+        } else {
+            None
+        };
+        if cursor == Some(true) {
+            return;
+        }
         let selected = session == self.selected;
-        if !selected && incoming.unread != Some(false) && !session.is_empty() && !self.roster.find(&session).is_some_and(|a| a.quiet) {
+        if cursor.is_none() && !selected && incoming.unread != Some(false) && !session.is_empty()
+            && self.chat_cursor_unread(&session).is_none()
+            && !self.roster.find(&session).is_some_and(|a| a.quiet || (self.has_chat_cursors() && (a.muted || a.role == "helper")))
+        {
             let key = UnreadSource {
                 host: incoming.host.clone(),
+                agent_id: if owned {
+                    incoming.agent_id.clone()
+                } else {
+                    String::new()
+                },
                 decision: incoming.decision_id.clone(),
                 epoch: incoming.order.as_ref().map(|o| o.epoch.clone()),
             };
@@ -622,7 +1060,31 @@ impl Engine {
         if event.get("type").and_then(Value::as_str) == Some("chat-unread") || !incoming.alerts(quiet) || (selected && !self.notifications.offered) {
             return;
         }
-        if !self.notifications.recent.first_time(&incoming.notification_id) {
+        if !incoming.decision_id.is_empty() && !incoming.host.is_empty() {
+            if !self.remember_decision(&session, &incoming.decision_id) {
+                return;
+            }
+            // The terminal Updates response can even predate the SSE replay.
+            if !incoming.artifact_id.is_empty()
+                && self.updates.artifacts().iter().any(|item| {
+                    item.get("artifact_id").and_then(Value::as_str)
+                        == Some(incoming.artifact_id.as_str())
+                        && item.get("decision").is_some_and(|card| {
+                            card.get("decision_id").and_then(Value::as_str)
+                                == Some(incoming.decision_id.as_str())
+                                && card
+                                    .get("status")
+                                    .and_then(Value::as_str)
+                                    .is_some_and(|status| !status.is_empty() && status != "pending")
+                        })
+                })
+            {
+                return;
+            }
+        }
+        // Cursor-bearing replies already have a persisted per-agent
+        // position. The legacy id alone can repeat in the same millisecond.
+        if cursor.is_none() && !self.notifications.recent.first_time(&incoming.notification_id) {
             return;
         }
         // Words are made here, as the popup is shown: in the app's language now.
@@ -654,7 +1116,21 @@ impl Engine {
             let words = notify_events::text(&key);
             body = if words == key { notify_events::text("notify.body.done") } else { words };
         }
-        let popup = Popup { title, body, session, notification: incoming, selected };
+        // Reusing a session name does not replace the mounted transcript.
+        // Until the replacement's log lands its first alert still matters.
+        let selected = selected
+            && (!self.has_chat_cursors()
+                || incoming.agent_id.is_empty()
+                || self
+                    .transcript_identity(&session)
+                    .is_some_and(|(_, owner, _)| owner == incoming.agent_id));
+        let popup = Popup {
+            title,
+            body,
+            session,
+            notification: incoming,
+            selected,
+        };
         if popup.notification.failure.is_some() {
             let failures = &mut self.notifications.failures;
             failures.push(popup.clone());
@@ -662,11 +1138,23 @@ impl Engine {
             failures.drain(..extra);
         }
         if !popup.notification.decision_id.is_empty() {
+            self.notifications.last_question.insert(
+                popup.session.clone(),
+                popup.notification.decision_id.clone(),
+            );
             let questions = &mut self.notifications.questions;
             questions.retain(|q| q.session != popup.session || q.notification.host != popup.notification.host || q.notification.decision_id != popup.notification.decision_id);
             questions.push(popup.clone());
             let extra = questions.len().saturating_sub(QUESTIONS_KEPT);
-            questions.drain(..extra);
+            for expired in questions.drain(..extra) {
+                if self.notifications.last_question.get(&expired.session)
+                    == Some(&expired.notification.decision_id)
+                {
+                    self.notifications.last_question.remove(&expired.session);
+                }
+            }
+        } else {
+            self.notifications.last_question.remove(&popup.session);
         }
         self.changes.push(Change::Notification(popup));
     }

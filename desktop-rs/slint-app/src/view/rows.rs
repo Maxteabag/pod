@@ -66,6 +66,7 @@ pub(crate) fn sync_rows(
     shown: &mut Vec<Shown>,
     fresh: Vec<Shown>,
     rows: Vec<MessageRow>,
+    reformat: bool,
     mut on_in_place_nested: impl FnMut(&str),
 ) -> (usize, usize, usize) {
     use slint::Model;
@@ -76,7 +77,9 @@ pub(crate) fn sync_rows(
     let mut updated = 0;
     for index in (0..prefix).chain(fresh.len() - suffix..fresh.len()) {
         let old = if index < prefix { index } else { index + shown.len() - fresh.len() };
-        if shown[old] != fresh[index] {
+        // Language and timestamp settings can change the rendered row
+        // while the underlying message and its revision stay the same.
+        if reformat || shown[old] != fresh[index] {
             updated += 1;
             let mut next = rows[index].take().expect("each row is used once");
             let mut skip_outer = false;

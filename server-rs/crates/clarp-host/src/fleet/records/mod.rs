@@ -45,7 +45,7 @@ pub struct AgentRecord {
     pub deleted_at_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub ledger_retired: bool,
-    /// The user muted it: what it says is marked unread and pages nobody.
+    /// A muted chat receives its replies without new alerts or unread marks.
     #[serde(default, skip_serializing_if = "is_false")]
     pub muted: bool,
     /// Epoch ms until which the owner snoozed this chat across every app (feature `chat_snooze`).
@@ -378,9 +378,11 @@ fn is_zero(value: &i64) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Amend {
     /// Whether what it says pages the user.
-    Mute(bool),
+    Mute(bool, Option<String>),
     /// Snooze this chat across every app until an epoch-ms deadline, or clear it (`None`).
     Snooze(Option<i64>),
+    /// Only clear the deadline observed by the expiry timer.
+    ExpireSnooze(i64),
     /// Whether it is woken by the heartbeat.
     Heartbeat(bool),
     /// Its name as a person reads it, as [`roster::display_name`] keeps one. Its session

@@ -17,7 +17,7 @@ use super::{Rect, Stage, check, explorer_row, labelled, rect, report, run_stages
 use crate::headless;
 
 /// The explorer's list, as drawn. The triage chips above it are a list
-/// too (`explorer-scopes`), a one-line strip the rows never scroll in.
+/// too (`explorer-scopes`), a fixed bar the rows never scroll in.
 fn explorer_list() -> Option<Rect> {
     use i_slint_backend_testing::{AccessibleRole, ElementQuery};
     let window = crate::window()?;

@@ -160,7 +160,7 @@ impl Engine {
         if self.restored_from_cache && !self.selected.is_empty() && !clarp_core::all_hosts::is_peer_session(&self.selected) {
             let selected = self.selected.clone();
             if !selected.starts_with("pair:") && !self.roster.find(&selected).is_some_and(|a| a.janitor) {
-                self.api.post_json(&format!("select:{selected}"), "/select", json!({"session": selected}), None);
+                self.focus_chat(&selected, false);
             }
             self.open_log(&selected);
             self.request_recoverable_clips(&selected);
@@ -179,6 +179,7 @@ impl Engine {
     }
 
     pub(crate) fn reset_transient_state(&mut self) {
+        self.reset_visible_read_attempts();
         self.reset_transcript_images();
         self.suspend_updates();
         self.suspend_publications();
@@ -356,6 +357,7 @@ impl Engine {
     }
 
     pub(crate) fn apply_snapshot(&mut self, object: &Object) {
+        let incoming = self.snapshot_generation;
         self.snapshot_applied = true;
         self.restored_from_cache = false;
         if self.live.enabled {
@@ -364,6 +366,7 @@ impl Engine {
         let changes_before = self.changes.len();
         self.mutate_roster(|r| r.apply_snapshot(object));
         self.restore_notification_badges();
+        self.snapshot_chat_cursors(object);
         let roster_changed = self.changes.len() > changes_before;
         if !self.roster_loaded {
             self.roster_loaded = true;
@@ -436,8 +439,11 @@ impl Engine {
         if self.lifecycle_snapshot(object) {
             return;
         }
-        let selected_known =
-            self.roster.find(&self.selected).is_some() || self.selected.starts_with("pair:") || self.reads_peer_session(&self.selected);
+        self.prune_notification_routes(incoming);
+        let selected_known = self.roster.find(&self.selected).is_some()
+            || self.verified_route(&self.selected).is_some()
+            || self.selected.starts_with("pair:")
+            || self.reads_peer_session(&self.selected);
         if (self.selected.is_empty() || !selected_known) && !self.peer {
             // A restored layout reopens its active chat when it still exists.
             let restored = std::mem::take(&mut self.restored_session);
@@ -445,7 +451,7 @@ impl Engine {
                 .filter(|s| self.roster.find(s).is_some() || s.starts_with("pair:") || self.reads_peer_session(s))
                 .or_else(|| self.roster.first_session().map(str::to_owned));
             match first {
-                Some(first) if !self.waiting_for_session_choice => self.select(&first),
+                Some(first) if !self.waiting_for_session_choice => self.open_session(&first, true),
                 _ if !self.selected.is_empty() => {
                     self.selected.clear();
                     self.changes.push(Change::Selection);
@@ -465,7 +471,7 @@ impl Engine {
             .filter_map(|(session, conversation)| {
                 let agent = self.roster.find(session)?;
                 if !conversation.conversation_id().is_empty()
-                    && !agent.conversation_id.is_empty()
+                    && (!agent.conversation_id.is_empty() || self.has_chat_cursors())
                     && conversation.conversation_id() != agent.conversation_id
                 {
                     Some((session.clone(), true))

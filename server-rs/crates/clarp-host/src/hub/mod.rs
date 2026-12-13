@@ -78,6 +78,7 @@ pub struct Resumed {
 /// Extracts the UTF-8 JSON slice inside a pre-framed SSE `data: <json>\n\n` buffer.
 pub struct Hub {
     pub capture: Option<Arc<crate::diagnostics::Capture>>,
+    pub(crate) chat_events: crate::fleet::chat_cursor::Publisher,
     recent: Mutex<Recent>,
     live: broadcast::Sender<Arc<Published>>,
     /// What agents' turns show as they run, for the connections that asked for it.
@@ -137,6 +138,7 @@ impl Hub {
         let seconds = u64::try_from(now_ms / 1_000).unwrap_or(0);
         Self {
             capture: None,
+            chat_events: Default::default(),
             carried: crate::carried::Reads::default(),
             streams: Arc::default(),
             shown,

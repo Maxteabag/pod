@@ -3,12 +3,24 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+fn present_agent_id<'de, D: serde::Deserializer<'de>>(data: D) -> Result<Option<String>, D::Error> {
+    // A malformed guard, including null, must never become a plain send.
+    String::deserialize(data).map(Some)
+}
+
 /// `POST /send`: a message for an agent.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct SendRequest {
     /// The agent it is for. Left out: the Host's default.
     #[serde(default)]
     pub session: String,
+    /// Immutable owner of a notification that supplied this reply target.
+    #[serde(
+        default,
+        deserialize_with = "present_agent_id",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub if_agent_id: Option<String>,
     #[serde(default)]
     pub text: String,
     /// The idempotency key. The message is filed as `u-` and this id; a repeated request with the

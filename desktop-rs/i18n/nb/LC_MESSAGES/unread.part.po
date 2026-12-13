@@ -1,0 +1,21 @@
+#. Accessibility description of a chat row with unread messages
+msgid "Unread messages"
+msgstr "Uleste meldinger"
+
+#. Accessibility description of the agent conversation counter
+msgid "{n} unread conversation"
+msgid_plural "{n} unread conversations"
+msgstr[0] "{n} ulest samtale"
+msgstr[1] "{n} uleste samtaler"
+
+#. Notification action interrupted by a change of Host or chat identity
+msgid "Pod could not verify this chat. Open the chat and try again."
+msgstr "Pod kunne ikke bekrefte denne chatten. Åpne chatten og prøv igjen."
+
+#. Navigation rail, accessible name of the new chat keyboard shortcut
+msgid "New chat (Ctrl+N)"
+msgstr "Ny samtale (Ctrl+N)"
+
+#. Chat list, search field placeholder and accessible name
+msgid "Search chats…"
+msgstr "Søk i chatter…"

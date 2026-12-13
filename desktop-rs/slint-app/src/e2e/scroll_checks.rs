@@ -370,7 +370,14 @@ fn wheel_steps(state: Rc<RefCell<State>>, label: &'static str, delta: f32, count
         if let Some(session) = stream {
             upsert(session, json!([{"id": format!("{session}-{}", label.replace(' ', "-")), "role": "assistant", "kind": "live", "text": streamed(st.step)}]));
         }
-        st.anchor = middle_row();
+        // A row crossing the top stays drawn when moved down by an
+        // upward notch. A row starting near the middle can disappear
+        // when the previous row is taller than half the viewport.
+        st.anchor = if delta > 0.0 { geometry().anchor() } else { middle_row() };
+        if st.anchor.is_none() {
+            st.still += 1;
+            st.target.push_str("no row before wheel input; ");
+        }
         wheel(delta);
         st.step += 1;
         false

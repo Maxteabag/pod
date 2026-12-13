@@ -6,7 +6,6 @@
 
 use std::time::Duration;
 
-use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::edge::App;
@@ -30,22 +29,20 @@ pub fn run(app: &App) {
                     None => std::future::pending::<()>().await,
                 }
             };
+            // A reply clears its snooze on the fleet writer. Keep the same
+            // timer across unrelated traffic, including busy live streams.
+            let changed = async {
+                loop {
+                    match events.recv().await {
+                        Ok(published) if !published.json.contains("\"snooze-changed\"") => {}
+                        Ok(_) | Err(RecvError::Lagged(_)) => return true,
+                        Err(RecvError::Closed) => return false,
+                    }
+                }
+            };
             tokio::select! {
-                () = wait => {
-                    expire_due(&app).await;
-                }
-                received = events.recv() => match received {
-                    Ok(published) => {
-                        if published.json.contains("\"user-notification\"") {
-                            maybe_wake_on_message(&app, &published.json).await;
-                        }
-                        // `snooze-changed` falls through to recompute `next_ms` on next iteration.
-                    }
-                    Err(RecvError::Lagged(_)) => {
-                        expire_due(&app).await;
-                    }
-                    Err(RecvError::Closed) => break,
-                }
+                () = wait => expire_due(&app).await,
+                open = changed => if !open { break },
             }
         }
     });
@@ -63,56 +60,21 @@ fn next_expiry(app: &App) -> Option<i64> {
 
 async fn expire_due(app: &App) {
     let now = app.clock.now_ms();
-    let due: Vec<String> = {
+    let due: Vec<_> = {
         let directory = app.fleet.directory();
         directory
             .members
             .iter()
             .filter(|m| !m.record.is_oracle_internal)
-            .filter(|m| m.record.snoozed_until.is_some_and(|until| until <= now))
-            .map(|m| m.record.agent_id.clone())
+            .filter_map(|m| {
+                m.record
+                    .snoozed_until
+                    .filter(|until| *until <= now)
+                    .map(|until| (m.record.session.clone(), until))
+            })
             .collect()
     };
-    for agent_id in due {
-        let _ = app.fleet.amend(agent_id, Amend::Snooze(None)).await;
-    }
-}
-
-async fn maybe_wake_on_message(app: &App, raw: &str) {
-    let Ok(event) = serde_json::from_str::<Value>(raw) else {
-        return;
-    };
-    if event["type"] != "user-notification" {
-        return;
-    }
-    if matches!(
-        event.get("event").and_then(Value::as_str),
-        Some("failed" | "job_done" | "helper_report" | "account" | "call")
-    ) {
-        return;
-    }
-    let key = event
-        .get("agent_id")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            event
-                .get("session")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-        });
-    let Some(key) = key else {
-        return;
-    };
-    let snoozed_id = {
-        let directory = app.fleet.directory();
-        directory
-            .by_id(key)
-            .or_else(|| directory.by_session(key).map(std::sync::Arc::as_ref))
-            .filter(|m| m.record.snoozed_until.is_some())
-            .map(|m| m.record.agent_id.clone())
-    };
-    if let Some(agent_id) = snoozed_id {
-        let _ = app.fleet.amend(agent_id, Amend::Snooze(None)).await;
+    for (session, until) in due {
+        let _ = app.fleet.amend(session, Amend::ExpireSnooze(until)).await;
     }
 }

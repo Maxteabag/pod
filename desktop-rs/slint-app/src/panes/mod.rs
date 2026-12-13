@@ -135,11 +135,15 @@ const NARRATED_ROWS: usize = 40;
 pub(crate) struct StashedChat {
     rows: RowCache,
     heights: crate::scroll_book::SavedHeights,
+    identity: Option<(String, String, String)>,
 }
 
 pub struct PaneState {
     pub id: String,
     pub session: String,
+    // A roster can already name the replacement while this pane still
+    // contains rows for the original agent.
+    presented_chat: Option<(String, String, String)>,
     pub messages: Rc<VecModel<MessageRow>>,
     shown: Vec<Shown>,
     /// Built rows reused while their source is unchanged.
@@ -176,7 +180,7 @@ pub struct PaneState {
     pub mention_dismissed: Option<usize>,
     /// One more than where the cursor goes with the next `draft_set`.
     draft_cursor: i32,
-    /// What `scroll_amount` counts: px (""), "pages" or a "row" to go to.
+    /// Pixels, pages, a row to go to or a reading row to preserve on reflow.
     scroll_kind: &'static str,
     view: PaneView,
     /// Each reply's artifact cards, updated in place: a card is never
@@ -207,6 +211,12 @@ pub struct PaneState {
 }
 
 impl PaneState {
+    fn presented_identity(&self) -> Option<(&str, &str, &str)> {
+        self.presented_chat
+            .as_ref()
+            .map(|(host, agent, log)| (host.as_str(), agent.as_str(), log.as_str()))
+    }
+
     pub fn is_shown(&self) -> bool {
         self.view.shown
     }
@@ -217,6 +227,7 @@ impl PaneState {
         Self {
             id: id.to_owned(),
             session: String::new(),
+            presented_chat: None,
             view: PaneView {
                 id: id.into(),
                 messages: ModelRc::from(messages.clone()),

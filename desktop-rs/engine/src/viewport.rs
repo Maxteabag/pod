@@ -345,6 +345,7 @@ impl Engine {
         self.outage_stream_replaced();
         self.viewport_query();
         if self.sse.running() {
+            self.invalidate_notification_features();
             self.sse.resubscribe();
         }
         true
