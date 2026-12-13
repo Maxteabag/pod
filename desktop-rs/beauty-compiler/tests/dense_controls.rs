@@ -26,6 +26,38 @@ fn all_dense_controls_follow_the_shared_layout_contract() {
 fn defective_layouts_fail_even_if_documented_in_comments() {
     for (source, fault) in [
         (
+            "Rectangle { height: Grid.pixel; background: Palette.chrome-text.with-alpha(0.16); }",
+            "header rim",
+        ),
+        (
+            "PopupWindow { height: Math.min(Design.viewport-height, picker.menu-height); }",
+            "whole picker rows",
+        ),
+        (
+            "SectionHeader { visible: parent.width >= self.x + self.preferred-width; }",
+            "compact caption",
+        ),
+        (
+            "Rectangle { x: root.spot ? Space.pin : 0px; opacity: root.active ? 1 : 0; }",
+            "duplicate signal",
+        ),
+        (
+            "background: Palette.raised.with-alpha(Design.surface-opacity);",
+            "surface alpha",
+        ),
+        (
+            "background: Palette.window.with-alpha(root.dim-alpha);",
+            "inactive pane",
+        ),
+        (
+            "property <length> composer-inline-room: Math.max(0px, root.width - Design.gap);",
+            "draft reachability",
+        ),
+        (
+            "property <length> composer-span: root.width;",
+            "narrow editor",
+        ),
+        (
             r#"ScopePill { accessible-id: "scope-needs-you"; }"#,
             "triage labels",
         ),

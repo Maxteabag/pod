@@ -106,6 +106,57 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                     );
                 }
                 let background = binding(&node, "background");
+                if background.split(".with-alpha(").skip(1).any(|arg| {
+                    arg.split(')')
+                        .next()
+                        .is_some_and(|a| a.contains("Design.surface-opacity"))
+                }) {
+                    reject(
+                        problems,
+                        "surface alpha · multiply the original alpha instead of replacing it",
+                    );
+                }
+                if background.contains("dim-alpha") {
+                    reject(
+                        problems,
+                        "inactive pane · keep the focus cue outside text and its backing",
+                    );
+                }
+                let height = binding(&node, "height");
+                if matches!(height.as_str(), "Grid.device" | "Grid.pixel")
+                    && binding(&node, "y").is_empty()
+                    && (background.contains("@linear-gradient(")
+                        || background.contains("Palette.chrome-text.with-alpha(0.16)"))
+                {
+                    reject(
+                        problems,
+                        "header rim · pin the hairline to an edge, outside the title",
+                    );
+                }
+                if height.contains("picker.menu-height")
+                    && height.contains("Design.viewport-height")
+                {
+                    reject(
+                        problems,
+                        "whole picker rows · constrain keyboard reveals to a multiple of the model stride",
+                    );
+                }
+                if element(&node) == "SectionHeader"
+                    && binding(&node, "visible").contains("self.x + self.preferred-width")
+                {
+                    reject(
+                        problems,
+                        "compact caption · allow a text-only label before collapsing to an icon",
+                    );
+                }
+                if binding(&node, "x").starts_with("root.spot ?")
+                    && !binding(&node, "opacity").contains("root.working")
+                {
+                    reject(
+                        problems,
+                        "duplicate signal · separate the active cue from the work light",
+                    );
+                }
                 if background.contains("multi-pane") && background.contains("Palette.window") {
                     reject(
                         problems,
@@ -202,6 +253,28 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                 };
                 let value = expr.text().to_string();
                 match id.text().to_string().trim() {
+                    "composer-inline-room" if !value.contains("root.editor-reserve") => reject(
+                        problems,
+                        "draft reachability · reserve the editor before fitting actions and readouts",
+                    ),
+                    "composer-span"
+                        if !node.parent().is_some_and(|element| {
+                            element.children().any(|p| {
+                                p.kind() == K::PropertyDeclaration
+                                    && p.child_node(K::DeclaredIdentifier).is_some_and(|n| {
+                                        n.text().to_string().trim() == "stack-actions"
+                                    })
+                                    && p.child_node(K::BindingExpression).is_some_and(|expr| {
+                                        expr.text().to_string().contains("editor-reserve")
+                                    })
+                            })
+                        }) =>
+                    {
+                        reject(
+                            problems,
+                            "narrow editor · move actions below the draft when the inline layout no longer fits",
+                        )
+                    }
                     "body-family" if value.contains("Palette.code-family") => reject(
                         problems,
                         "reading type · do not replace the chosen prose family with the code preference",
