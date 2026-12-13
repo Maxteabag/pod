@@ -1102,3 +1102,35 @@ fn inactive_conversations_evict_lru_protecting_open_panes_and_rehydrate_seamless
         d.engine.loaded_conversation_count()
     );
 }
+
+#[test]
+fn reconnect_reloads_an_interrupted_roster_instead_of_reusing_its_validator() {
+    let host = MockHost::start();
+    let mut d = MiniDriver::new(&host.base);
+    d.engine.start();
+    d.until("initial active roster", |e| {
+        e.connected() && e.snapshot_without_archived() && e.roster().agents().len() == 1
+    });
+    d.settle(Duration::from_millis(750));
+    let count = host.requests("/agents/snapshot").len();
+    {
+        let mut state = host.state.lock().unwrap();
+        state.snapshot_etag = "W/\"snap-v2\"".into();
+        state.extra_agents = 3;
+    }
+    // The HTTP client sees the new response but the UI never pumps it.
+    d.engine.refresh_agents();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while host.requests("/agents/snapshot").len() == count {
+        assert!(Instant::now() < deadline, "no second snapshot request");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let start = host.requests("/agents/snapshot").len();
+    assert_eq!(d.engine.roster().agents().len(), 1);
+    d.engine.reconnect();
+    d.until("new generation applies the latest roster", |e| {
+        e.connected() && e.roster().agents().len() == 3
+    });
+    let reads = host.requests("/agents/snapshot");
+    assert!(reads[start..].iter().any(|r| r.status == 200 && r.if_none_match.is_none()), "{reads:?}");
+}

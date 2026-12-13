@@ -140,6 +140,9 @@ impl Engine {
                 return;
             }
         };
+        // A completed HTTP read can already have advanced its validator
+        // while the matching roster is still waiting in the engine queue.
+        let interrupted_snapshot = self.snapshot_in_flight;
         self.sse.stop();
         self.sse.set_endpoint(endpoint.clone(), &self.token);
         self.reset_transient_state();
@@ -157,6 +160,12 @@ impl Engine {
         self.reset_host_status();
         self.reset_loaded_skills();
         self.api.set_endpoint(endpoint, &self.token);
+        if interrupted_snapshot {
+            // The previous generation can no longer publish a validator.
+            // A fully applied roster keeps its ordinary reconnect hit.
+            self.api.clear_conditional_etag(SNAPSHOT_PATH);
+            self.api.clear_conditional_etag(SNAPSHOT_ACTIVE_ONLY_PATH);
+        }
         self.enable_cache_saves();
         self.await_avatar_identity();
         self.changes.push(Change::Endpoint);
@@ -201,6 +210,18 @@ impl Engine {
         self.changes.push(Change::RosterFreshness);
     }
 
+    /// Replies from the previous endpoint will be dropped before dispatch.
+    /// Release their UI waiters and retire the outstanding room refresh.
+    pub(crate) fn release_pending_reads(&mut self) {
+        self.rooms_in_flight = false;
+        self.rooms_dirty = false;
+        self.rooms_refresh += 1;
+        self.pending_log_mode.clear();
+        for session in std::mem::take(&mut self.log_in_flight) {
+            self.with_conversation(&session, |c| c.set_loading(false));
+        }
+    }
+
     pub(crate) fn reset_transient_state(&mut self) {
         self.reset_transcript_images();
         self.suspend_updates();
@@ -212,10 +233,7 @@ impl Engine {
         self.archived_loading = false;
         self.archived_dirty = true;
         self.archived_generation += 1;
-        self.pending_log_mode.clear();
-        for session in std::mem::take(&mut self.log_in_flight) {
-            self.with_conversation(&session, |c| c.set_loading(false));
-        }
+        self.release_pending_reads();
         self.send_in_flight.clear();
         for (session, queued) in std::mem::take(&mut self.pending_sends) {
             for pending in queued {

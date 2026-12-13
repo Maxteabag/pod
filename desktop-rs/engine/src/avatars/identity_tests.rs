@@ -254,3 +254,27 @@ fn changing_the_portrait_url_releases_its_share_of_a_blocked_inline_read() {
         }).await.expect("no obsolete avatar kept the old transfer alive");
     });
 }
+
+#[test]
+fn explicit_refusal_retires_the_current_portrait_scope() {
+    for via_stream in [false, true] {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut app = engine(&root, "fixture");
+        app.reconnect();
+        identify(&mut app, "first-server");
+        app.roster.apply_snapshot(rows(FACE).as_object().unwrap());
+        let _ = request(&mut app, "row");
+        let revision = app.avatar_revision();
+        if via_stream {
+            app.handle_sse(clarp_net::SseSignal::Rejected { status: 401, message: "expired".into() });
+        } else {
+            let tag = format!("server-info:{}", app.api.media_generation());
+            app.handle_failure(&tag, "not permitted", 403);
+        }
+        assert!(app.avatars.scope.is_none());
+        assert!(app.avatars.requests.by_session.is_empty());
+        assert!(app.avatar_revision() > revision);
+        assert!(app.avatar_source("row").is_none());
+        if root.is_dir() { std::fs::remove_dir_all(root).unwrap(); }
+    }
+}

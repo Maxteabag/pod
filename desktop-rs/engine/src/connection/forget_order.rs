@@ -171,6 +171,28 @@ fn queued_replies_recheck_after_a_reconnect_in_the_same_pump() {
 }
 
 #[test]
+fn endpoint_retirement_releases_unanswered_room_and_log_reads() {
+    let mut app = idle_engine(A);
+    app.load_agent_conversations();
+    app.load_agent_conversations();
+    app.schedule_agent_conversations();
+    let old = app.rooms_refresh;
+    assert!(app.rooms_in_flight && app.rooms_dirty);
+    app.log_in_flight.insert("x".into());
+    app.with_conversation("x", |c| c.set_loading(true));
+    app.forget_credential();
+    assert_ne!(app.rooms_refresh, old);
+    assert!(!app.rooms_in_flight && !app.rooms_dirty);
+    assert!(app.log_in_flight.is_empty() && app.pending_log_mode.is_empty());
+    app.connect_to_server(B, "new");
+    app.sender.send(Message::RoomsDue(old)).unwrap();
+    app.pump();
+    assert!(!app.rooms_dirty);
+    app.load_agent_conversations();
+    assert!(app.rooms_in_flight);
+}
+
+#[test]
 fn blank_connect_cannot_race_forget_and_failure_offers_retry() {
     let mut app = engine(runtime(), A);
     app.artifact_summary_server_info(json!({"server_id":"alpha"}).as_object().unwrap());

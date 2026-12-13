@@ -346,6 +346,9 @@ impl Engine {
         // No HTTP status: the Host was unreachable. Reconnecting answers it.
         self.error_is_transport = status == 0;
         if tag == "server-info" || tag == "pairing" {
+            if matches!(status, 401 | 403) {
+                self.set_avatar_scope(None, false);
+            }
             self.set_connecting(false);
             self.set_connection_state(if status == 401 { "unauthorized" } else { "offline" });
         } else if tag.starts_with("log-") {
