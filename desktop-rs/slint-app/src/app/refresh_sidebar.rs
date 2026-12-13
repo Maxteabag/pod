@@ -291,6 +291,11 @@ impl App {
                 let ring = story_rings.get(&row.session).copied().unwrap_or_default();
                 chat.story_unseen = ring.has_unseen();
                 chat.story_seen = ring.has_seen_only();
+                #[cfg(feature = "e2e")]
+                if crate::e2e::dense_fixture() {
+                    chat.story_unseen = row.session == "rachel";
+                    chat.story_seen = row.session == "mike";
+                }
                 chat.folded = !is_unfolded(&row.session);
                 chat.snoozed = snoozes
                     .get(&row.session)

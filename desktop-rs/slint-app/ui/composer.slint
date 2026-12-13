@@ -322,9 +322,9 @@ export component Composer inherits FocusScope {
           }
         }
         // The outer radius follows the inset around the controls.
-        frame := ComposerSurface {
+        ComposerSurface {
             accessible-role: groupbox;
-            accessible-id: "composer-frame:" + root.pane-id;
+            accessible-id: "composer-surface:" + root.pane-id;
             min-width: 0px;
             editing: editor.has-focus;
             VerticalLayout {

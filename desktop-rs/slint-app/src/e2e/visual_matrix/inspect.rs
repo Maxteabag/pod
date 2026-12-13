@@ -498,3 +498,26 @@ pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
         ),
     );
 }
+
+/// Record raw geometry separately from the gate so rejected frames survive.
+pub(super) fn dense(case: &Case, scene: &str, app: &App, w: &AppWindow) {
+    let mut tree = Tree::default();
+    tree.visit(ItemRc::new_root(WindowInner::from_pub(w.window()).component()));
+    let mut items: BTreeMap<String, Rect> = tree.ids.iter()
+        .map(|(name, item)| (name.clone(), bounds(item)))
+        .collect();
+    for name in ["Rachel", "Mike"] {
+        if let Some(rect) = explorer_row(name) {
+            items.insert(format!("row-{name}"), rect);
+        }
+    }
+    let look = w.global::<crate::Look>();
+    let report = json!({
+        "scene":scene, "theme":case.theme, "layout":case.layout, "scale":case.scale,
+        "deviceScale":w.window().scale_factor(), "items":items, "pane":app.active_id().to_string(),
+        "stroke":w.global::<crate::Design>().get_stroke(), "header":look.get_header_height(),
+        "frame":headless::frames_drawn(),
+    });
+    headless::save_frame(&format!("{}/{scene}.png", case.out)).unwrap();
+    fs::write(format!("{}/{scene}.json", case.out), report.to_string()).unwrap();
+}

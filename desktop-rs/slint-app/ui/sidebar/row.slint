@@ -244,8 +244,9 @@ export component Row inherits SelectableRow {
         // An unseen Story takes priority over an optional attention queue
         // accent. A seen Story alone uses the border colour.
         AgentAvatar {
-            size: root.avatar-size;
-            y: (root.top-height - self.height) / 2;
+            accessible-id: "sidebar-avatar:" + root.chat.session;
+            size: root.compact ? AvatarArt.compact : AvatarArt.row;
+            y: (root.top-height - self.height) / 2 + Look.density-pad;
             portrait: root.chat.portrait;
             name: root.chat.name;
             initial: root.chat.initial;
