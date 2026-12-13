@@ -109,11 +109,21 @@ impl Engine {
     pub(crate) fn prune_notification_routes(&mut self) {
         let questions = &self.notifications.last_question;
         let answers = &self.notifications.answers;
+        let checks = &self.notifications.routes.lookups;
         self.notifications.routes.verified.retain(|session, row| {
             let answering = questions
                 .get(session)
                 .is_some_and(|id| answers.contains_key(id));
-            if session != &self.selected && !answering {
+            // A later click, for example Mute, can trigger a roster
+            // refresh before an earlier Mark Read verifies the same
+            // archived chat. Neither action needs to select it.
+            let waiting = checks.values().any(|lookup| {
+                lookup.newer_verified
+                    && lookup.session == *session
+                    && lookup.agent == row.agent_id
+                    && !matches!(lookup.result, Some(Err(())))
+            });
+            if session != &self.selected && !answering && !waiting {
                 return false;
             }
             if let Some(active) = self.roster.find(session) {
