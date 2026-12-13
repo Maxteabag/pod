@@ -31,6 +31,18 @@ Only the scrim accepts alpha. The outer radius equals inner radius plus inset.
 Passive counts derive neutral colors from sunken, raised and mutedText.
 Only attention feeds use the accent pair. No count fields are accepted.
 
+On desktop versions with the expressive grammar, set optional fields inside
+`grammar`. Use `panelChrome` of `borderless`, `hairline` or `framed`
+with `stroke` 0, 1 or 2 respectively. The `tactile` stream adds a recessed
+readout. Choose `composerStyle` from floating, docked and sheet, and
+`sidebarStyle` from floating, ruled and slot. The bundled display faces are
+sans, serif, grotesque and mono. The optional `backdropGradient` takes a
+`kind` of linear or radial and three opaque hex colors in `stops`.
+`texture` can be none, paper-grain, dot-grid, linen, fine-noise or
+ambient-glow. Keep `surfaceOpacity` within 0.70–1.0. Check the Studio
+readout for worst-case contrast. Older files can omit these fields.
+The binary prints the included font notices with `--font-licenses`.
+
 The editor validates a draft before applying it. Report the diagnostic and
 adjust the source if validation fails. A preview is not a saved change.
 Applying replaces the local custom slot. The button states when it will also
