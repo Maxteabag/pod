@@ -179,6 +179,8 @@ impl App {
         apply(&mut panes[index]);
         let view = self.pane_view(&panes[index]);
         panes[index].view = view.clone();
+        // The mounted pane may report focus as the new row is published.
+        drop(panes);
         self.panes.set_row_data(index, view);
     }
 
