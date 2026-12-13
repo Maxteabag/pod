@@ -289,7 +289,7 @@ their original PNG pixels.
 
 ## The window and keyboard
 
-In Settings → Appearance, select **Window opacity**. Click the value or
+In Settings → Appearance, drag **Window opacity**. In any window size, click its value or
 press Enter to see the percentages available for this theme. The arrows
 change it in one-point steps. Delete restores 100%. Ctrl+K also finds
 the setting. The value applies to the main window as one image, including
