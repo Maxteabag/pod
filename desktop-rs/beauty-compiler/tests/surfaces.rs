@@ -221,6 +221,42 @@ fn the_import_gate_rejects_excessive_total_luminance_travel() {
     );
 }
 
+#[test]
+fn one_custom_document_can_combine_borderless_glass_wash_and_glow() {
+    let mut spec = fixture().spec;
+    for (role, byte) in [
+        ("sunken", 2),
+        ("window", 15),
+        ("raised", 34),
+        ("control", 48),
+        ("text", 247),
+    ] {
+        spec.insert(role.into(), hex([byte; 3]));
+    }
+    spec.insert("selection".into(), json!("#745242"));
+    let grammar = spec.get_mut("grammar").unwrap();
+    grammar["material"] = json!("glass");
+    grammar["stroke"] = json!(0);
+    grammar["surfaceOpacity"] = json!(0.9);
+    grammar["texture"] = json!("ambient-glow");
+    grammar["backdropGradient"] =
+        json!({"kind":"radial", "stops":["#0f0f0f", "#111111", "#101010"]});
+    let imported = beauty_compiler::parse(&serde_json::to_string(&spec).unwrap()).unwrap();
+    assert_eq!(imported.grammar.panel_chrome, PanelChrome::Borderless);
+    let p = proof(&imported.spec, &imported.grammar).unwrap();
+    assert!((0.035..0.04).contains(&p.min_step));
+    assert!(p.max_texture_ratio > 1. && p.gradient_span > 0.);
+
+    // At 4 the rail's brightest glow reaches 8. Against 15 the gap is
+    // 0.03401, although both opaque tokens and the gradient still pass.
+    spec.insert("sunken".into(), hex([4; 3]));
+    let error = validate(spec).unwrap_err();
+    assert!(
+        error.contains("borderless") && error.contains("sunken"),
+        "{error}"
+    );
+}
+
 const GOLD: Rgb = [255, 255, 10];
 const ICE: Rgb = [200, 255, 255];
 const LINK: Rgb = [112; 3];
@@ -299,6 +335,22 @@ fn translucent_surfaces_must_pass_over_both_actual_backdrops() {
 }
 
 #[test]
+fn nested_controls_include_separately_rounded_premultiplied_terms() {
+    // At 70% the ideal single rounding passes by 0.00356. With alpha
+    // byte 178, independently flooring the two terms fails by 0.00586.
+    assert!(contrast(LINK, [217, 255, 201]) > 4.5);
+    assert!(contrast(LINK, [216, 255, 200]) < 4.5);
+    for layer in ["raised", "bubble"] {
+        let (mut spec, mut g) = bright();
+        spec.insert("control".into(), hex(ICE));
+        g.surface_opacity = 0.70;
+        surfaces::validate(&spec, &g).unwrap();
+        spec.insert(layer.into(), hex([255, 255, 75]));
+        rejects(&spec, &g, &["link", "control", layer, "#d8ffc8", "4.5:1"]);
+    }
+}
+
+#[test]
 fn malformed_alpha_or_ink_never_turns_into_a_fallback() {
     let (mut spec, g) = neutral(false);
     for opacity in [0.6999, 1.0001, f64::INFINITY, f64::NAN] {
@@ -331,6 +383,7 @@ fn borderless_steps_are_directed_and_stricter_on_every_edge_in_both_modes() {
         g.stroke = 0;
         let p = proof(&spec, &g).unwrap();
         assert!(p.min_step >= 0.035 && p.max_lift <= 1.5);
+        assert_eq!(json!(p)["minStep"], json!(p.min_step));
         assert!(summary(&spec, &g).unwrap().contains("ΔL"));
         let lower = if light { [255, 242, 229] } else { [12, 24, 36] };
         for (i, [a, b]) in [

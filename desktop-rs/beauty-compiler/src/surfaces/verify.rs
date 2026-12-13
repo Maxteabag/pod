@@ -15,7 +15,8 @@ const MAX_LIFT: f64 = 1.5;
 /// The contrast minima cover ink painted directly on the surfaces. Tinted
 /// selections and cursors are checked separately at their own tiers. The
 /// step is directed and only mandatory for borderless panels. Span is WCAG Y.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Proof {
     pub min_text_ratio: f64,
     pub min_text_lc: f64,
@@ -224,20 +225,28 @@ impl Proof {
             // Both WCAG Y and the APCA background response increase with
             // every channel. Use each metric's own extrema. If foreground
             // lies inside an interval, the bound must include zero contrast.
-            let lo = tone(bg.lo);
-            let hi = tone(bg.hi);
+            let measure = |c| (tone(c), color::apca(ink, c));
+            let (lo, dark) = measure(bg.lo);
+            let (hi, bright) = if bg.lo == bg.hi {
+                (lo, dark)
+            } else {
+                measure(bg.hi)
+            };
             let ratio = (lo / fg).max(fg / hi).max(1.);
-            let dark = color::apca(ink, bg.lo);
-            let bright = color::apca(ink, bg.hi);
             let lc = dark.max(-bright).max(0.);
             if ratio < ratio_floor || lc < lc_floor {
                 let mut context = bg.describe(panel.role);
                 if let Some((top, alpha)) = tint {
                     context = format!("{top}@{alpha}/{context}");
                 }
+                let hex = |[r, g, b]: Rgb| format!("#{r:02x}{g:02x}{b:02x}");
+                let mut bytes = hex(bg.lo);
+                if bg.lo != bg.hi {
+                    bytes.push_str(&format!("..{}", hex(bg.hi)));
+                }
                 return Err(format!(
-                    "{role} on {context} {:?}..{:?} gives WCAG {ratio:.5}:1 and APCA |Lc| {lc:.5}, needs {ratio_floor}:1 and |Lc| {lc_floor}",
-                    bg.lo, bg.hi
+                    "{role} ({}) on {context} ({bytes}) gives WCAG {ratio:.5}:1 and APCA |Lc| {lc:.5}, needs {ratio_floor}:1 and |Lc| {lc_floor}",
+                    hex(ink)
                 ));
             }
             if tint.is_none() {
