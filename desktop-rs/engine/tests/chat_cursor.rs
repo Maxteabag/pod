@@ -379,7 +379,7 @@ fn a_saved_popup_does_not_repeat_before_the_next_roster_and_a_new_position_still
     {
         let mut d = Driver::with_transcript_cache(&host.base, &cache);
         d.connect();
-        deliver(&mut d, &host, &[first.clone()]);
+        deliver(&mut d, &host, std::slice::from_ref(&first));
         assert_eq!(
             popups(&d),
             0,
