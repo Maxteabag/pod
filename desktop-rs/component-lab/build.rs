@@ -4,8 +4,12 @@ use std::path::PathBuf;
 fn main() {
     println!("cargo:rerun-if-changed=../slint-app/ui");
     println!("cargo:rerun-if-changed=../i18n");
+    beauty_compiler::purity::audit(std::path::Path::new("ui"));
     let mut libs = HashMap::new();
-    libs.insert("beauty".into(), beauty_compiler::generate::prepare(std::path::Path::new("../slint-app/ui")));
+    libs.insert(
+        "beauty".into(),
+        beauty_compiler::generate::prepare(std::path::Path::new("../slint-app/ui")),
+    );
     libs.insert("clarp-ui".into(), PathBuf::from("../slint-app/ui"));
     let config = slint_build::CompilerConfiguration::new()
         .with_style("fluent".into())
