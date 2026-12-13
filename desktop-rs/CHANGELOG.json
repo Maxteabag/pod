@@ -1,0 +1,97 @@
+{
+  "anchor": "9532a6122b6c7b7a813704369504dad12ca15c72",
+  "entries": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-13",
+      "highlights": [
+        {
+          "en": "Open interactive reports in Pod, save a layout as a reusable type and share it with your organization.",
+          "nb": "Åpne interaktive rapporter i Pod, lagre et oppsett som en gjenbrukbar type og del det med organisasjonen.",
+          "es": "Abre informes interactivos en Pod, guarda un diseño como tipo reutilizable y compártelo con tu organización.",
+          "fr": "Ouvrez des rapports interactifs dans Pod, enregistrez une présentation comme type réutilisable et partagez-la avec votre organisation.",
+          "hi": "Pod में इंटरैक्टिव रिपोर्ट खोलें, लेआउट को दोबारा इस्तेमाल करने योग्य प्रकार के रूप में सहेजें और अपने संगठन से साझा करें।",
+          "zh-Hans": "在 Pod 中打开交互式报告，将布局保存为可重复使用的类型，并与组织共享。"
+        },
+        {
+          "en": "Connect MCP tools with OAuth 2.1 and review changes before an agent writes to your account.",
+          "nb": "Koble til MCP-verktøy med OAuth 2.1 og se gjennom endringer før en agent skriver til kontoen din.",
+          "es": "Conecta herramientas MCP con OAuth 2.1 y revisa los cambios antes de que un agente modifique tu cuenta.",
+          "fr": "Connectez des outils MCP avec OAuth 2.1 et vérifiez les changements avant qu’un agent ne modifie votre compte.",
+          "hi": "OAuth 2.1 से MCP टूल जोड़ें और एजेंट के आपके खाते में बदलाव करने से पहले उनकी समीक्षा करें।",
+          "zh-Hans": "通过 OAuth 2.1 连接 MCP 工具，在智能体写入账户前审核更改。"
+        },
+        {
+          "en": "Set a budget before a group has members. If someone else edits it, Pod asks you to reload before saving.",
+          "nb": "Angi et budsjett før gruppen får medlemmer. Hvis noen andre endrer det, ber Pod deg laste inn på nytt før du lagrer.",
+          "es": "Asigna un presupuesto a un grupo vacío. Si alguien lo modifica, Pod te pide que vuelvas a cargarlo antes de guardar.",
+          "fr": "Fixez un budget pour un groupe vide. Si quelqu’un le modifie, Pod vous demande de le recharger avant d’enregistrer.",
+          "hi": "खाली समूह का बजट तय करें। अगर कोई और इसे बदलता है, तो Pod सहेजने से पहले दोबारा लोड करने को कहता है।",
+          "zh-Hans": "可为空群组设置预算。如果他人修改了预算，Pod 会提示你重新加载后再保存。"
+        },
+        {
+          "en": "Choose from 26 themes with coordinated colors, spacing and typography.",
+          "nb": "Velg blant 26 temaer med tilpassede farger, avstander og skrifttyper.",
+          "es": "Elige entre 26 temas con colores, espaciado y tipografía a juego.",
+          "fr": "Choisissez parmi 26 thèmes aux couleurs, espacements et polices harmonisés.",
+          "hi": "मेल खाते रंगों, अंतराल और फ़ॉन्ट वाली 26 थीम में से चुनें।",
+          "zh-Hans": "从 26 款主题中选择，配色、间距和字体协调统一。"
+        },
+        {
+          "en": "Agent portraits use less CPU. In a performance test, the same work took about 1/82 of the CPU time.",
+          "nb": "Agentportretter bruker mindre prosessorkraft. I en ytelsestest tok samme arbeid omtrent 1/82 av prosessortiden.",
+          "es": "Los retratos usan menos CPU. En una prueba, el mismo trabajo requirió cerca de 1/82 del tiempo de CPU.",
+          "fr": "Les portraits utilisent moins de ressources. Lors d’un test, le temps processeur a été divisé par environ 82.",
+          "hi": "एजेंट के चित्र अब कम CPU इस्तेमाल करते हैं। एक परीक्षण में उसी काम में लगभग 1/82 CPU समय लगा।",
+          "zh-Hans": "智能体头像占用的 CPU 更少。性能测试中，相同工作所需的 CPU 时间约为原来的 1/82。"
+        },
+        {
+          "en": "The context gauge now shows how much fits in one request, excluding stale readings.",
+          "nb": "Kontekstmåleren viser nå bruken for én forespørsel og ser bort fra utdaterte målinger.",
+          "es": "El indicador de contexto muestra el uso de una sola solicitud y descarta lecturas antiguas.",
+          "fr": "La jauge de contexte indique l’utilisation pour une seule requête et ignore les mesures obsolètes.",
+          "hi": "संदर्भ मीटर अब एक अनुरोध का उपयोग दिखाता है और पुराने आँकड़े हटाता है।",
+          "zh-Hans": "上下文仪表现在显示单次请求的使用量，并忽略过时的读数。"
+        }
+      ]
+    },
+    {
+      "version": "0.1.0",
+      "date": "2026-12-12",
+      "highlights": [
+        {
+          "en": "When a member leaves, revoke access and check whether their Host has stopped.",
+          "nb": "Når et medlem slutter, kan du trekke tilbake tilgangen og sjekke om verten er stoppet.",
+          "es": "Cuando alguien se vaya, revoca su acceso y comprueba si su Host se ha detenido.",
+          "fr": "Au départ d’un membre, révoquez son accès et vérifiez si son hôte s’est arrêté.",
+          "hi": "सदस्य के जाने पर उसकी पहुँच हटाएँ और जाँचें कि उसका होस्ट बंद हुआ है या नहीं।",
+          "zh-Hans": "成员离开时，可撤销其访问权限并检查其主机是否已停止。"
+        },
+        {
+          "en": "Get started in six languages with a guided first minute.",
+          "nb": "Få veiledning det første minuttet på seks språk.",
+          "es": "Da tus primeros pasos con una guía de un minuto en seis idiomas.",
+          "fr": "Découvrez Pod en une minute avec un guide en six langues.",
+          "hi": "छह भाषाओं में एक मिनट की गाइड से शुरुआत करें।",
+          "zh-Hans": "通过支持六种语言的一分钟引导快速上手。"
+        },
+        {
+          "en": "Choose a managed tier and adjust reasoning effort when the model supports it.",
+          "nb": "Velg et administrert nivå og juster resonneringsinnsatsen hvis modellen støtter det.",
+          "es": "Elige un nivel gestionado y ajusta el esfuerzo de razonamiento si el modelo lo admite.",
+          "fr": "Choisissez un niveau géré et réglez l’effort de raisonnement si le modèle le permet.",
+          "hi": "प्रबंधित स्तर चुनें और समर्थित मॉडल पर तर्क करने के प्रयास को समायोजित करें।",
+          "zh-Hans": "选择托管层级，并在模型支持时调整推理强度。"
+        },
+        {
+          "en": "You can now run Pod Desktop on Windows.",
+          "nb": "Du kan nå bruke Pod Desktop på Windows.",
+          "es": "Ya puedes usar Pod Desktop en Windows.",
+          "fr": "Pod Desktop est désormais disponible sous Windows.",
+          "hi": "अब आप Windows पर Pod Desktop चला सकते हैं।",
+          "zh-Hans": "现在可以在 Windows 上使用 Pod 桌面版。"
+        }
+      ]
+    }
+  ]
+}
