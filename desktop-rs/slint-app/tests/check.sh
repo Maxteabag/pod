@@ -63,6 +63,15 @@ mkdir -p "$scratch/home" && mkdir -m 700 "$scratch/run"
 # A separate audio clip gives us time to observe playback and pause it.
 if [ "$name" = card-playback ]; then export CLARP_TEST_CARD_PLAYBACK=1 CLARP_TEST_SILENT_CLIP_MS=10000 CLARP_HEADLESS_SIZE=1280x1100; fi
 if [ "$name" = playback-fallback ]; then export CLARP_NO_LIBMPV=1 CLARP_TEST_SILENT_CLIP_MS=10000; fi
+if [ "$name" = audio-timings ]; then
+    host=""
+    export CLARP_LANGUAGE=en CLARP_HEADLESS_SIZE=1280x800 CLARP_BUDGET_CLOCK=display
+    export CLARP_TEST_AUDIO="$scratch/audio.mp3"
+    # Leave quiet regions at both seek targets so the thumb is isolated.
+    ffmpeg -loglevel error -y -f lavfi -i sine=frequency=660:sample_rate=48000 -t 6 \
+        -af "volume='between(t,2,4)':eval=frame" "$CLARP_TEST_AUDIO" || exit 1
+    cp "$CLARP_TEST_AUDIO" "$out/audio-fixture.mp3" || exit 1
+fi
 if [ "$name" = scrub-timings ]; then
     host="" # The cleanup trap is already active if fixture generation fails.
     # Burn a nine-bit picture number into testsrc2. Each bit has a white

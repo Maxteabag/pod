@@ -73,6 +73,7 @@ mod reader_checks;
 mod card_playback;
 mod playback_floating;
 pub(crate) mod playback_timing;
+pub(crate) mod audio_timing;
 pub(crate) mod scrub_timing;
 // ---- message search and @-mentions
 mod search_checks;
@@ -670,6 +671,7 @@ pub fn start_check(name: &str, out: String) {
         "playback-floating" => playback_floating::run(out),
         "reader-navigation" => reader_checks::run(out),
         "playback-timings" => playback_timing::run(),
+        "audio-timings" => audio_timing::run(out),
         "scrub-timings" => scrub_timing::run(out),
         "playback-audio" | "playback-fallback" => playback_checks::playback_check(out, true),
         "link-hints" => link_hint_checks::link_hints_check(out),
