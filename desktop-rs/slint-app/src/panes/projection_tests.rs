@@ -122,6 +122,45 @@ fn a_clock_change_does_not_hide_concurrent_news_or_raise_news_by_itself() {
 }
 
 #[test]
+fn reloading_the_same_image_updates_its_view_without_marking_it_as_news() {
+    let mut pane = PaneState::new("pane");
+    pane.report.follows = false;
+    let mut row = MessageRow {
+        blocks: slint::ModelRc::new(VecModel::from(vec![crate::MessageBlock {
+            kind: "images".into(),
+            ..Default::default()
+        }])),
+        ..Default::default()
+    };
+    let band = |row: &MessageRow, revision| {
+        let value = row_signature(&[], row, Some("host"), revision, &Default::default(), "");
+        boxed_signature(&value, "bottom")
+    };
+    pane.shown
+        .push((Default::default(), false, band(&row, 1), "reply".into()));
+    pane.record_tail();
+    let refreshed = band(&row, 2);
+    assert_ne!(
+        pane.shown[0].2, refreshed,
+        "an image revision must still reach sync_rows"
+    );
+    pane.shown[0].2 = refreshed;
+    pane.record_tail();
+    assert!(
+        !pane.view.news,
+        "returning to the same image should not mark it unread"
+    );
+    row.stamp = "10:00".into();
+    pane.shown[0].2 = band(&row, 3);
+    pane.record_tail();
+    assert!(!pane.view.news);
+    row.work_key = "new work".into();
+    pane.shown[0].2 = band(&row, 4);
+    pane.record_tail();
+    assert!(pane.view.news, "real work still changes the durable tail");
+}
+
+#[test]
 fn a_new_revision_on_the_last_live_row_still_counts_as_news() {
     let mut pane = PaneState::new("pane");
     pane.report.follows = false;
