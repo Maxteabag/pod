@@ -81,7 +81,11 @@ fn discard_input_events(events: &mut VecDeque<Value>) {
     events.retain(|event| {
         !matches!(
             event["type"].as_str(),
-            Some("session.input_transcript.delta" | "session.delegation.created")
+            Some(
+                Gemini::MANAGED_INPUT_START
+                    | "session.input_transcript.delta"
+                    | "session.delegation.created"
+            )
         )
     });
 }
@@ -102,27 +106,25 @@ impl Second {
             && now >= gemini::SETUP_SECONDS as f64
     }
 
-    fn receive(&mut self, mut event: Value, now: f64) -> Result<Vec<Effect>, ()> {
+    fn receive(&mut self, event: Value, now: f64) -> Result<Vec<Effect>, ()> {
         // A late acknowledgement can win the socket select against a tick.
         if self.setup_expired_at(now) {
             return Err(());
         }
         match &mut self.destination {
-            Destination::Managed(_, input) => input.prepare_reply(&mut event)?,
+            Destination::Managed(_, input) => {
+                input.receive(&mut self.machine, event, now, || ids::hex(16))
+            }
             Destination::Personal(_) => {
                 let listening = matches!(
                     self.microphone,
                     Microphone::Streaming(_) | Microphone::Paused
                 );
-                return self
-                    .machine
+                self.machine
                     .personal_message(event, now, listening, || ids::hex(16))
-                    .map_err(|_| ());
+                    .map_err(|_| ())
             }
         }
-        let mut effects = self.machine.message(&event, now, || ids::hex(16));
-        effects.extend(gemini::playback_boundary(&event));
-        Ok(effects)
     }
 
     fn interrupt(&mut self) -> Vec<Effect> {
@@ -557,7 +559,7 @@ impl Upstream {
                         Some("oracle_v2.suspend_input") => {
                             discard_input_events(&mut self.events);
                             s.machine.retire_input();
-                            input.send(&event, now)?
+                            input.send(&mut s.machine, &event, now)?
                         }
                         Some("session.close") => s.machine.send(&event, now),
                         Some("session.thinking.append") => {
@@ -569,7 +571,7 @@ impl Upstream {
                         Some("session.instructions.append" | "session.commentary.append") => {
                             s.machine.send(&event, now)
                         }
-                        _ => input.send(&event, now)?,
+                        _ => input.send(&mut s.machine, &event, now)?,
                     },
                 }
             }

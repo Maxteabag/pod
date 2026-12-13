@@ -26,6 +26,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use super::delegations::{Delegation, Status};
+use super::gemini::Gemini;
 use super::relay::{self, APPEND_CHARS, AUTO_PARTS, Handed, Relay, Said};
 use super::{attention, earcons, phone, said, voice};
 use crate::python;
@@ -719,6 +720,14 @@ impl Conversation {
                 wire.phone(json!({ "type": "oracle_v2.playback_flush" }));
                 wire.phone(json!({ "type": "oracle_v2.quiet" }));
             }
+            Gemini::MANAGED_INPUT_START
+                if self.voice_protocol == VoiceProtocol::Gemini
+                    && self.strategy == Strategy::DirectContact
+                    && !self.closing
+                    && !self.closed =>
+            {
+                self.transcribed(true, event, wire, now);
+            }
             kind @ ("session.input_transcript.delta" | "session.output_transcript.delta") => {
                 self.transcribed(kind == "session.input_transcript.delta", event, wire, now);
             }
@@ -764,6 +773,7 @@ impl Conversation {
         }
         let role = if of_user { "user" } else { "assistant" };
         let text = said(&event["delta"]);
+        let new_input = event["type"] == Gemini::MANAGED_INPUT_START;
         let direct = self.voice_protocol == VoiceProtocol::Gemini
             && self.strategy == Strategy::DirectContact;
         if direct
@@ -787,6 +797,11 @@ impl Conversation {
             });
         }
         if of_user && !python::strip(&text).is_empty() {
+            // Keep prior words as history. A typed turn and speech resumed
+            // after it each need their own fragment and a fresh function.
+            if new_input {
+                self.retire_input();
+            }
             if let Some(previous) = self.retired_revision {
                 self.routed_revision = self.routed_revision.max(previous);
             }
@@ -855,7 +870,11 @@ impl Conversation {
         }
         self.history_len = self.history_len.saturating_sub(over);
         self.checkpoint(now);
-        wire.phone(event.clone());
+        let mut transcript = event.clone();
+        if new_input {
+            transcript["type"] = json!("session.input_transcript.delta");
+        }
+        wire.phone(transcript);
     }
 
     /// What an agent was told to leave is not told as a result, in this call or a later one of

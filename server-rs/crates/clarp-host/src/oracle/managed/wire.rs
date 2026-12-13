@@ -1,8 +1,9 @@
 //! Narrow translation between the phone and the gateway. Do not forward
 //! arbitrary clientContent, model configuration, context, or function calls.
 
-use clarp_kernel::oracle::gemini::{Effect, ManagedFunctions};
-use clarp_kernel::python::{b64decode, b64encode};
+use clarp_kernel::oracle::conversation::audible;
+use clarp_kernel::oracle::gemini::{self, Effect, Gemini, ManagedFunctions};
+use clarp_kernel::python::{b64decode, b64encode, strip};
 use serde_json::{Value, json};
 use std::f64::consts::PI;
 use std::sync::LazyLock;
@@ -33,15 +34,27 @@ static FILTERS: LazyLock<[[f64; TAPS]; 2]> = LazyLock::new(|| {
     })
 });
 
+/// Typed words authorize a function without reopening the microphone to
+/// delayed transcriptions. A hold or interrupt retires both kinds of input.
+#[derive(Default, PartialEq, Eq)]
+enum Source {
+    #[default]
+    Speech,
+    Text {
+        answered: bool,
+    },
+    /// Fresh sound after typing. Wait for actual words before superseding text.
+    ResumingSpeech,
+    Retired,
+}
+
 #[derive(Default)]
 pub(in crate::oracle) struct Input {
     pub(super) thread: Option<super::exposure::CallThread>,
     samples: [f64; TAPS],
     phase: usize,
-    pending_text: Option<String>,
+    source: Source,
     functions: ManagedFunctions,
-    // No held turn can resume via stale transcription or filter history.
-    awaiting_fresh: bool,
     stream_open: bool,
     held: bool,
 }
@@ -75,10 +88,14 @@ impl Input {
             let value: f64 = self.samples.iter().zip(filter).map(|(s, c)| s * c).sum();
             pcm.extend_from_slice(&(value.round() as i16).to_le_bytes());
         }
-        // A late transcript cannot belong to silent pre-roll after a cut.
-        // Wait for evidence in the bytes that actually reach the gateway.
-        if self.awaiting_fresh && clarp_kernel::oracle::conversation::audible(&pcm) {
-            self.awaiting_fresh = false;
+        // After text the filter can still ring from the preceding speech.
+        // Silent phone samples alone cannot reopen the transcript stream.
+        match self.source {
+            Source::Retired if audible(&pcm) => self.source = Source::Speech,
+            Source::Text { .. } if audible(&pcm) && audible(&bytes) => {
+                self.source = Source::ResumingSpeech
+            }
+            _ => {}
         }
         Ok((!pcm.is_empty()).then(|| b64encode(&pcm)))
     }
@@ -86,8 +103,7 @@ impl Input {
     pub(in crate::oracle) fn retire(&mut self) -> Vec<Effect> {
         self.samples.fill(0.);
         self.phase = 0;
-        self.pending_text = None;
-        self.awaiting_fresh = true;
+        self.source = Source::Retired;
         if std::mem::take(&mut self.stream_open) {
             vec![Effect::Send(
                 json!({"realtimeInput":{"audioStreamEnd":true}}),
@@ -97,7 +113,12 @@ impl Input {
         }
     }
 
-    pub(in crate::oracle) fn send(&mut self, event: &Value, now: f64) -> Result<Vec<Effect>, ()> {
+    pub(in crate::oracle) fn send(
+        &mut self,
+        voice: &mut Gemini,
+        event: &Value,
+        now: f64,
+    ) -> Result<Vec<Effect>, ()> {
         let message = match event["type"].as_str() {
             Some("oracle_v2.suspend_input") => {
                 self.held = true;
@@ -109,7 +130,6 @@ impl Input {
             }
             _ if self.held => return Ok(Vec::new()),
             Some("session.input_audio.append") => {
-                self.pending_text = None;
                 let Some(data) = self.convert(event["audio"].as_str().ok_or(())?)? else {
                     return Ok(Vec::new());
                 };
@@ -119,20 +139,26 @@ impl Input {
             Some("session.input_text.append") => {
                 let text = event["text"].as_str().ok_or(())?;
                 let send = Effect::Send(json!({"realtimeInput":{"text":text}}));
-                // Input audio transcription does not cover typed turns. Record the user's
-                // own words before a direct-contact request can be routed.
-                self.awaiting_fresh = false;
-                self.pending_text = Some(text.to_owned());
+                // Consecutive appends can still complete one typed sentence.
+                let kind = if matches!(self.source, Source::Text { answered: false }) {
+                    "session.input_transcript.delta"
+                } else {
+                    self.source = Source::Text { answered: false };
+                    voice.begin_managed_input();
+                    Gemini::MANAGED_INPUT_START
+                };
                 let ms = (now * 1000.) as i64;
                 return Ok(vec![
                     send,
                     Effect::Event(json!({
-                        "type":"session.input_transcript.delta","delta":text,
+                        "type":kind,"delta":text,
                         "event_id":crate::ids::hex(16),"start_ms":ms,"end_ms":ms
                     })),
                 ]);
             }
-            Some("session.input_audio.end") if self.stream_open || !self.awaiting_fresh => {
+            Some("session.input_audio.end")
+                if self.stream_open || self.source != Source::Retired =>
+            {
                 self.stream_open = false;
                 self.samples.fill(0.);
                 self.phase = 0;
@@ -157,13 +183,45 @@ impl Input {
         }
     }
 
-    pub(in crate::oracle) fn prepare_reply(&mut self, event: &mut Value) -> Result<(), ()> {
+    pub(in crate::oracle) fn receive(
+        &mut self,
+        voice: &mut Gemini,
+        mut frame: Value,
+        now: f64,
+        id: impl FnMut() -> String,
+    ) -> Result<Vec<Effect>, ()> {
+        self.prepare_reply(&mut frame)?;
+        // Only words that survived cancellation and replay checks can
+        // start speech again. A function in this same frame belongs to them.
+        let first = self.source == Source::ResumingSpeech
+            && frame["serverContent"]["inputTranscription"]["text"]
+                .as_str()
+                .is_some_and(|s| !strip(s).is_empty());
+        if first {
+            self.source = Source::Speech;
+            voice.begin_managed_input();
+        }
+        let mut effects = voice.message(&frame, now, id);
+        if first {
+            for effect in &mut effects {
+                if let Effect::Event(event) = effect
+                    && event["type"] == "session.input_transcript.delta"
+                {
+                    event["type"] = json!(Gemini::MANAGED_INPUT_START);
+                }
+            }
+        }
+        effects.extend(gemini::playback_boundary(&frame));
+        Ok(effects)
+    }
+
+    fn prepare_reply(&mut self, event: &mut Value) -> Result<(), ()> {
         if !self.valid_reply(event) {
             return Err(());
         }
         let take_words = self
             .functions
-            .prepare(event, self.held || self.awaiting_fresh)
+            .prepare(event, self.held || self.source == Source::Retired)
             .map_err(|_| ())?;
         let Some(content) = event
             .get_mut("serverContent")
@@ -172,16 +230,8 @@ impl Input {
             return Ok(());
         };
         // Keep playback, cancellation and usage independent of input authority.
-        if !take_words
-            || content
-                .get("inputTranscription")
-                .and_then(|t| t["text"].as_str())
-                .is_some_and(|text| self.pending_text.take().as_deref() == Some(text))
-        {
+        if !take_words || matches!(self.source, Source::Text { .. }) {
             content.remove("inputTranscription");
-        }
-        if content.get("turnComplete") == Some(&Value::Bool(true)) {
-            self.pending_text = None;
         }
         if !content.contains_key("outputTranscription")
             && let Some(parts) = content
@@ -196,6 +246,14 @@ impl Input {
             if !words.is_empty() {
                 content.insert("outputTranscription".into(), json!({"text":words}));
             }
+        }
+        if let Source::Text { answered } = &mut self.source
+            && content
+                .get("outputTranscription")
+                .and_then(|t| t["text"].as_str())
+                .is_some_and(|s| !strip(s).is_empty())
+        {
+            *answered = true;
         }
         Ok(())
     }
@@ -247,8 +305,9 @@ mod tests {
     use clarp_kernel::oracle::conversation::{
         Begin, Conversation, Hook, Ids, Now, Strategy, Thread, Wire,
     };
-    use clarp_kernel::oracle::gemini::Gemini;
     use clarp_kernel::oracle::routing::{Fed, Route, Step};
+
+    mod typed;
 
     #[test]
     fn oracle_profile_limits_utf8_and_forwards_only_instructions() {
@@ -273,24 +332,25 @@ mod tests {
     #[test]
     fn hold_clears_converter_and_text_without_ending_a_new_managed_turn() {
         let mut input = Input::default();
+        let mut voice = gateway();
         let audio = json!({"type":"session.input_audio.append","audio":"AAAAAA=="});
         let text = json!({"type":"session.input_text.append","text":"new words"});
         let end = json!({"type":"session.input_audio.end"});
-        assert!(input.send(&audio, 0.).is_ok());
+        assert!(input.send(&mut voice, &audio, 0.).is_ok());
         assert_ne!(input.phase, 0);
         let hold = json!({"type":"oracle_v2.suspend_input"});
-        assert!(matches!(input.send(&hold,1.),Ok(events)
+        assert!(matches!(input.send(&mut voice, &hold, 1.), Ok(events)
             if matches!(events.as_slice(), [Effect::Send(frame)] if frame["realtimeInput"]["audioStreamEnd"]==true)));
-        assert!(matches!(input.send(&hold,1.),Ok(events) if events.is_empty()));
+        assert!(matches!(input.send(&mut voice, &hold, 1.), Ok(events) if events.is_empty()));
         assert_eq!(input.phase, 0);
         for msg in [&text, &end, &audio] {
-            assert!(matches!(input.send(msg,2.),Ok(events) if events.is_empty()));
+            assert!(matches!(input.send(&mut voice, msg, 2.), Ok(events) if events.is_empty()));
         }
         let resume = json!({"type":"oracle_v2.resume_input"});
-        assert!(matches!(input.send(&resume,3.),Ok(events) if events.is_empty()));
-        assert!(matches!(input.send(&audio,3.1),Ok(events) if events.len()==1));
-        assert!(matches!(input.send(&end,3.2),Ok(events) if events.len()==1));
-        assert!(matches!(input.send(&end,3.3),Ok(events) if events.is_empty()));
+        assert!(matches!(input.send(&mut voice, &resume, 3.), Ok(events) if events.is_empty()));
+        assert!(matches!(input.send(&mut voice, &audio, 3.1), Ok(events) if events.len() == 1));
+        assert!(matches!(input.send(&mut voice, &end, 3.2), Ok(events) if events.len() == 1));
+        assert!(matches!(input.send(&mut voice, &end, 3.3), Ok(events) if events.is_empty()));
         let mut stale = json!({"serverContent":{"inputTranscription":{"text":"old"},
             "outputTranscription":{"text":"still playing"}},
             "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"x","args":{"request":"old"}}]},
@@ -303,10 +363,10 @@ mod tests {
             "still playing"
         );
         assert_eq!(stale["toolCallCancellation"]["ids"][0], "x");
-        assert!(matches!(input.send(&text,4.),Ok(events)
+        assert!(matches!(input.send(&mut voice, &text, 4.), Ok(events)
             if matches!(events.as_slice(),[Effect::Send(frame),Effect::Event(event)]
                 if frame["realtimeInput"]["text"]=="new words" && event["delta"]=="new words")));
-        assert!(matches!(input.send(&end,5.),Ok(events)
+        assert!(matches!(input.send(&mut voice, &end, 5.), Ok(events)
             if matches!(events.as_slice(),[Effect::Send(frame)] if frame["realtimeInput"]["audioStreamEnd"]==true)));
     }
 
@@ -357,7 +417,7 @@ mod tests {
             ("oracle_v2.suspend_input", "held"),
             ("oracle_v2.resume_input", "after"),
         ] {
-            assert!(input.send(&json!({"type":control}), 1.).is_ok());
+            assert!(input.send(&mut voice, &json!({"type":control}), 1.).is_ok());
             let mut blocked = request(id);
             blocked["serverContent"]["outputTranscription"] = json!({"text":"playing"});
             blocked["usageMetadata"] = json!({"thoughtsTokenCount":1});
@@ -374,7 +434,7 @@ mod tests {
             empty_reply(&mut voice, id);
         }
         let text = json!({"type":"session.input_text.append","text":"fresh"});
-        assert!(input.send(&text, 3.).is_ok());
+        assert!(input.send(&mut voice, &text, 3.).is_ok());
         // A new gateway slot for an old ID can close, but cannot route again.
         let mut replay = request("held");
         assert!(input.prepare_reply(&mut replay).is_ok());
@@ -404,7 +464,7 @@ mod tests {
         assert!(voice.next_abandoned().is_none());
         assert!(voice.finished("held").is_empty());
         let text = json!({"type":"session.input_text.append","text":"fresh"});
-        assert!(input.send(&text, 3.).is_ok());
+        assert!(input.send(&mut voice, &text, 3.).is_ok());
         for id in ["held", "later"] {
             let mut replay = request(id);
             assert!(input.prepare_reply(&mut replay).is_ok());
@@ -421,7 +481,11 @@ mod tests {
         assert!(!mixed.to_string().contains("private"));
         assert!(mixed["serverContent"].get("inputTranscription").is_none());
         let effects = voice.message(&mixed, 5., String::new);
-        let [Effect::Event(usage), Effect::Event(playback), Effect::Event(e)] = effects.as_slice()
+        let [
+            Effect::Event(usage),
+            Effect::Event(playback),
+            Effect::Event(e),
+        ] = effects.as_slice()
         else {
             panic!("expected usage, playback and one callback");
         };
@@ -538,13 +602,17 @@ mod tests {
             (link, talk)
         }
 
-        fn packet(&mut self, talk: &mut Conversation, mut frame: Value, ms: i64) {
-            assert!(self.input.prepare_reply(&mut frame).is_ok());
+        fn packet(&mut self, talk: &mut Conversation, frame: Value, ms: i64) {
             let mut n = 0;
-            let events = self.voice.message(&frame, ms as f64 / 1_000., || {
-                n += 1;
-                format!("{ms}-{n}")
-            });
+            let events = self
+                .input
+                .receive(&mut self.voice, frame, ms as f64 / 1_000., || {
+                    n += 1;
+                    format!("{ms}-{n}")
+                });
+            let Ok(events) = events else {
+                panic!("invalid managed frame");
+            };
             for effect in events {
                 let Effect::Event(event) = effect else {
                     panic!("unexpected write before the finish hook");
@@ -586,9 +654,11 @@ mod tests {
             );
             assert_eq!(feed(Fed::Receipt(&receipt)), Step::Over);
             assert_eq!(talk.begun().len(), 1);
-            assert!(matches!(self.replies.as_slice(), [reply] if reply["id"] == id
+            assert!(
+                matches!(self.replies.as_slice(), [reply] if reply["id"] == id
                 && reply["response"]["result"].as_str()
-                    .is_some_and(|s| s.contains(operation.as_str()))));
+                    .is_some_and(|s| s.contains(operation.as_str())))
+            );
             self.replies.clear();
         }
 
