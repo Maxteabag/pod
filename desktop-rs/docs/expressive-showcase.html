@@ -1,0 +1,804 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Desktop theme review · Pod</title>
+<script>
+const preference = matchMedia('(prefers-color-scheme: dark)');
+document.documentElement.dataset.page = preference.matches ? 'dark' : 'light';
+</script>
+<style>
+:root {
+  color-scheme:light;
+  --paper:#f8f7f2; --ink:#21231f; --sub:#545954; --rule:#cecec5; --edge:#85877e;
+  --surface:#fffefa; --mat:#eaeae3; --tint:#efece3; --accent:#a83615; --accent-bg:#f7e4d7;
+  --fail:#a12b24; --pass:#006044; --pass-bg:#daede3; --focus:#2355bd;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  --serif:ui-serif,"Iowan Old Style",Georgia,Cambria,"Times New Roman",serif;
+  --gutter:clamp(16px,4.5vw,92px); --gap:clamp(16px,1.7vw,32px);
+}
+:root[data-page=dark] {
+  color-scheme:dark;
+  --paper:#161816; --ink:#f3f1e8; --sub:#b5bab2; --rule:#3e443f; --edge:#838b82;
+  --surface:#222622; --mat:#262b27; --tint:#1e221e; --accent:#ff9c76; --accent-bg:#402920;
+  --fail:#ff9a91; --pass:#85e1b8; --pass-bg:#19382e; --focus:#9ebdff;
+}
+* {box-sizing:border-box;min-width:0}
+[hidden] {display:none!important}
+html:has(dialog[open]) {overflow:hidden}
+body {
+  margin:0; background:var(--paper); color:var(--ink); font:16px/1.5 system-ui,sans-serif;
+  font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+}
+h1,h2,h3,p,figure,dl,dd,ol,ul {margin:0}
+h1,h2 {font:400 clamp(2.1rem,3.6vw,3.75rem)/1.04 var(--serif);letter-spacing:-.04em;text-wrap:balance}
+h1 {font-size:clamp(2.5rem,4.7vw,5.25rem)}
+h3 {font-size:clamp(1.15rem,1.65vw,1.6rem);line-height:1.23;letter-spacing:-.03em}
+p {max-width:69ch;text-wrap:pretty}
+a {color:inherit;text-underline-offset:.25em;text-decoration-thickness:1px}
+a:hover,summary:hover {color:var(--accent)}
+code,.resolution,.diagnostic {font-family:var(--mono)}
+code {font-size:.91em}
+button,select,input {
+  font:inherit; font-size:.92rem; font-weight:570; color:inherit; background:var(--surface);
+  border:1px solid var(--edge); border-radius:7px; padding:8px 13px; min-height:44px;
+  max-width:100%; cursor:pointer; overflow-wrap:anywhere;
+}
+select,input {font-size:1rem}
+button:disabled {cursor:default;color:var(--sub)}
+button:enabled:hover,select:hover,input:hover {border-color:var(--accent);color:var(--accent)}
+:focus-visible {outline:3px solid var(--focus);outline-offset:3px}
+:where(section,article,header,details) {scroll-margin-top:20px}
+.wrap {width:min(1520px,100% - 2 * var(--gutter));margin-inline:auto}
+.row {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.apart {justify-content:space-between}
+.split,.pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}
+.split {align-items:start}
+.sub {color:var(--sub)}
+.small,dt,figcaption {font-size:.875rem}
+.eyebrow,.index,.status {
+  font:600 .75rem/1.45 var(--mono); letter-spacing:.085em; text-transform:uppercase; color:var(--accent);
+}
+.eyebrow {margin-bottom:10px}
+.fail,.error {color:var(--fail)}
+.pass {color:var(--pass)}
+.error,.notice {background:var(--accent-bg);padding:14px 18px;border-inline-start:3px solid currentColor}
+.notice {color:var(--ink);border-color:var(--accent)}
+#startup {margin-block:40px}
+.skip {position:absolute;top:-10rem;padding:10px;background:var(--surface)}
+.skip:focus {top:8px;z-index:2}
+.mast {display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:28px;padding-block:16px;border-bottom:1px solid var(--ink)}
+.brand {font-size:1.13rem;font-weight:740;letter-spacing:-.045em;gap:9px}
+.mark {width:25px;height:24px;display:flex;gap:3px;align-items:stretch}
+.mark::before,.mark::after {content:"";flex:1;border-radius:9px 2px 2px 9px;background:var(--ink)}
+.mark::after {border-radius:2px 9px 9px 2px;background:var(--accent);transform:translateY(-3px)}
+.mast nav {font-size:.9rem;gap:clamp(14px,2vw,36px);font-weight:550}
+.mast a {text-decoration:none;padding-block:8px}
+#page-mode {background:none;color:var(--ink);border-color:var(--rule);padding-inline:11px;gap:8px;font-size:.84rem}
+#page-mode::before {content:"";width:14px;height:14px;border:1px solid;border-radius:50%;background:linear-gradient(90deg,currentColor 50%,transparent 50%)}
+#page-mode:hover {color:var(--accent);border-color:var(--accent)}
+#page-mode[aria-pressed=true] {background:var(--ink);color:var(--paper)}
+.ledger {gap:6px 18px;color:var(--sub);font-size:.87rem;padding-block:12px;border-bottom:1px solid var(--rule)}
+.ledger b {color:var(--ink);font-weight:670}
+.ledger a:first-of-type {margin-left:auto}
+.intro {display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,350px);align-items:center;gap:var(--gap);padding:clamp(22px,3vw,50px) 0 20px}
+#theme-detail {margin-top:10px;color:var(--sub)}
+.chooser {display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:7px}
+.chooser button {font-size:1.18rem;padding:0}
+.chooser select {width:100%}
+.segment {display:inline-flex;gap:2px;padding:3px;background:var(--mat);border-radius:9px}
+.segment button {flex:1 1 auto;padding:6px 12px;font-size:.875rem;background:transparent;border-color:transparent}
+button[aria-pressed=true],button[aria-pressed=true]:hover {color:var(--paper);background:var(--ink);border-color:var(--ink)}
+#sides {display:flex;margin-top:9px}
+#sides button {flex-basis:0}
+#screens:not([data-view=both]) {grid-template-columns:minmax(0,1fr)}
+#screens[data-view=before] [data-side=after],#screens[data-view=after] [data-side=before] {display:none}
+figure {display:flex;flex-direction:column}
+.shot {
+  display:flex;flex-direction:column;flex:1 1 auto;width:100%;padding:0;gap:9px;
+  background:transparent;border:0;border-radius:0;color:var(--ink);cursor:zoom-in;text-align:left;
+}
+.caption {display:flex;width:100%;align-items:baseline;flex-wrap:wrap;gap:2px 10px}
+.caption b {font-weight:650;font-size:.98rem}
+.resolution {font-weight:400;color:var(--sub);font-size:.76rem}
+.enlarge {font-size:.82rem;color:var(--sub);margin-inline-start:auto}
+.enlarge::after {content:" ↗";color:var(--accent)}
+.mat {
+  display:flex;align-items:center;justify-content:center;flex:auto;width:100%;min-height:68px;
+  background:var(--mat);border:1px solid var(--rule);padding:clamp(5px,.56vw,10px);border-radius:5px;
+}
+.shot:enabled:hover .mat,.shot:focus-visible .mat {border-color:var(--accent)}
+.shot:enabled:hover .enlarge {color:var(--accent)}
+.mat img {display:block;width:100%;max-width:100%;height:auto}
+.grammar {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border-block:1px solid var(--rule);padding-block:16px;margin-top:20px;gap:14px}
+dt {color:var(--sub)}
+.grammar dd {font-weight:580}
+.theme-info {margin-top:14px;font-size:.86rem}
+#colors {gap:8px 20px}
+.color {display:flex;gap:7px;align-items:center;color:var(--sub)}
+.color i,.swatch i {border:1px solid #8080807a}
+.color i {width:18px;height:18px;border-radius:50%}
+.color code {color:var(--ink)}
+#catalog {margin-top:20px}
+summary {font-weight:600;cursor:pointer;padding-block:10px;width:fit-content}
+#search {cursor:text;width:min(100%,32rem);font-weight:450}
+#index-list {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr));gap:8px;margin-top:12px}
+.theme-link {display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;text-align:start;border-color:var(--rule)}
+.theme-link small {display:block;font-size:.79rem;font-weight:420}
+.theme-link[aria-current=true] {border-color:var(--accent);background:var(--accent-bg)}
+.swatch {display:flex;width:48px;height:32px;gap:2px}
+.swatch i {flex:1}
+section {margin-top:clamp(38px,5.2vw,82px);padding-top:clamp(23px,2.7vw,48px);border-top:1px solid var(--ink)}
+.heading {align-items:end;margin-bottom:26px}
+.heading p {color:var(--sub)}
+.heading select {width:min(100%,24rem)}
+.heading p+select {margin-top:14px}
+.finding {padding-block:26px;border-block-start:1px solid var(--rule)}
+.finding:target {border-color:var(--accent)}
+.finding-head {margin-bottom:19px;gap:15px var(--gap)}
+.finding-head h3 {margin-top:6px}
+.finding-head .row {gap:10px}
+.finding-head .index {border-inline-end:1px solid var(--rule);padding-right:10px}
+.finding-head p {color:var(--sub);white-space:pre-wrap}
+.diagnostic {
+  color:var(--fail);border-inline-start:3px solid currentColor;padding:6px 12px;margin-top:12px;
+  font-size:.87rem;line-height:1.52;white-space:pre-wrap;max-width:none;
+}
+[data-side=after] .diagnostic {color:var(--pass)}
+#proof {padding:clamp(16px,2vw,34px);background:var(--tint);border-radius:8px}
+#proof-theme {width:min(100%,23rem)}
+#precision {font-size:.85rem}
+.metrics {display:grid;gap:12px 22px;grid-template-columns:repeat(4,minmax(0,1fr))}
+#values {margin-block:25px}
+#values>div {padding-block:14px;border-block-start:1px solid var(--rule)}
+.metrics dd {font-size:clamp(1.2rem,1.8vw,1.85rem);letter-spacing:-.04em;font-weight:540;margin-top:4px;line-height:1.25}
+#values dd {font-size:clamp(1.45rem,2.35vw,2.5rem)}
+#values[data-exact=true] dd {font:500 1rem/1.55 var(--mono);letter-spacing:0}
+.formula {display:block;font:500 .92rem/1.5 var(--mono);background:var(--surface);padding:12px;margin-bottom:12px;border-radius:4px}
+#proof p {font-size:.93rem}
+#proof p+p {margin-top:10px}
+.run {padding-block:26px;border-top:1px solid var(--rule)}
+#scale-note:not(:empty) {margin-top:8px}
+.run .metrics {margin-block:18px 12px}
+.run p {max-width:none;white-space:pre-wrap}
+.status {display:inline-block;padding:5px 10px;border-radius:4px}
+.status.pass {background:var(--pass-bg)}
+.status.fail {background:var(--accent-bg)}
+.track {display:block;position:relative;height:6px;background:var(--rule);margin-block:10px}
+.track::after {content:"";position:absolute;top:-4px;bottom:-4px;left:var(--reference);width:2px;background:var(--ink)}
+.track i {display:block;height:100%;background:var(--accent)}
+.unavailable dd,#values .unavailable dd {font-size:.95rem;color:var(--sub);letter-spacing:0}
+.engine {gap:clamp(24px,5vw,80px)}
+.engine article {padding-block:19px;border-top:1px solid var(--rule)}
+.engine article p {margin-top:8px;color:var(--sub)}
+.font {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding-block:16px;border-bottom:1px solid var(--rule)}
+.font dd {align-self:center;font:500 .85rem var(--mono)}
+.font dt {color:var(--ink);font-size:1.05rem;font-weight:630}
+.font span {display:block;font-size:.89rem;color:var(--sub);font-weight:420;margin-top:2px}
+#font-total {margin-top:14px;font-weight:570}
+#summary {margin:10px 0 20px;font-weight:570;white-space:pre-wrap}
+#limits {padding-left:1.25rem;margin-top:10px}
+#limits li {margin-block:8px}
+#limits li::marker {color:var(--accent)}
+#identity {display:grid;gap:16px;font-size:.97rem}
+#identity dd {margin-top:4px}
+footer {border-top:1px solid var(--rule);padding-block:18px 40px;margin-top:40px;color:var(--sub)}
+dialog {
+  width:97vw;height:96vh;height:96dvh;max-width:100%;max-height:100%;overflow:auto;
+  background:var(--paper);color:var(--ink);border:1px solid var(--rule);border-radius:9px;padding:0;
+}
+dialog::backdrop {background:#080b0ce0}
+dialog[open] {display:flex;flex-direction:column}
+.zoom-bar {padding:12px 16px;display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:12px}
+#zoom-title {font-size:1.03rem;letter-spacing:-.02em;line-height:1.3}
+#zoom-label {font-size:.81rem;color:var(--sub);margin-top:4px}
+#pan {
+  display:flex;flex:1 1 auto;min-height:120px;position:relative;overflow:auto;
+  background:var(--mat);overscroll-behavior:contain;cursor:grab;
+}
+#pan:focus-visible {outline-offset:-3px}
+#pan img {flex:none;margin:auto;user-select:none}
+#pan[data-size=fit] {cursor:auto}
+#pan[data-size=fit] img {max-width:100%;max-height:100%;width:auto;height:auto}
+#pan[data-size="2"] img {image-rendering:pixelated}
+#pan:active {cursor:grabbing}
+#zoom-foot {padding:10px 16px;max-height:24vh;overflow:auto}
+#zoom-foot .diagnostic {margin-top:0}
+@media(max-width:960px) {
+  .mast {gap:16px}
+  .grammar {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .zoom-bar {grid-template-columns:minmax(0,1fr) auto}
+  #zoom-close {grid-area:1/2;justify-self:end}
+  #zoom-sides {justify-self:start}
+  .metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:760px) {
+  .mast {grid-template-columns:1fr auto;gap:4px 15px;padding:10px 0 4px}
+  .mast nav {grid-column:1/-1;grid-row:2;gap:2px 12px;justify-content:space-between;font-size:.84rem}
+  .ledger {gap:6px 13px;font-size:.8rem}
+  .ledger a:first-of-type {margin-left:0}
+  .intro,.split,.pair {grid-template-columns:minmax(0,1fr)}
+  .intro {padding-bottom:16px}
+  #sides {margin-top:6px}
+  .pair {gap:20px}
+  .heading {margin-bottom:19px;gap:12px}
+  .finding {padding-block:21px}
+  .theme-info {align-items:start}
+  .heading select,#proof-theme {width:100%}
+  .mat {padding:4px}
+  #values {margin-block:18px;gap:4px 12px}
+  .run .metrics {gap:16px}
+  .zoom-bar {gap:8px;padding:10px}
+  .zoom-bar button {padding-inline:10px}
+}
+@media(max-width:510px) {
+  .grammar {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #colors {font-size:.81rem;gap:6px 12px}
+  .color {gap:5px}
+  .color i {width:13px;height:13px}
+  .resolution {font-size:.71rem}
+  .wrap {width:calc(100% - 32px)}
+  .diagnostic {font-size:.83rem}
+  .zoom-bar .segment button {padding-inline:9px}
+  .font {grid-template-columns:minmax(0,1fr)}
+}
+@media(forced-colors:active) {
+  button[aria-pressed=true],button[aria-current=true] {outline:2px solid Highlight;outline-offset:-3px}
+  .track i {background:Highlight}
+}
+</style>
+</head>
+<body id="top">
+<p id="startup" class="wrap error" role="alert">The report data could not be displayed. Open a generated copy with JavaScript enabled.</p>
+<div id="report" class="wrap" hidden>
+  <a class="skip" href="#compare">Skip to the comparison</a>
+  <div class="mast">
+    <div class="brand row"><span aria-hidden="true" class="mark"></span>Pod Desktop</div>
+    <nav class="row" aria-label="Report sections">
+      <a href="#findings">Findings</a><a href="#contrast">Contrast</a><a href="#performance">Timing</a>
+      <a href="#engine">Engine</a><a href="#record">Run notes</a>
+    </nav>
+    <button id="page-mode" class="row" aria-pressed="false">Dark page</button>
+  </div>
+  <div class="ledger row">
+    <span id="theme-count"></span><span id="frame-count"></span><span id="case-count"></span>
+    <a href="#findings" id="finding-count"></a>
+    <a href="#performance" id="failed-count" class="fail" hidden></a>
+    <a href="#limits-title" id="limit-count"></a>
+  </div>
+  <main>
+    <header id="compare">
+      <div class="intro">
+        <div>
+          <div class="eyebrow">Theme review &nbsp; / &nbsp; <span id="position"></span></div>
+          <h1 id="theme-title" aria-live="polite" aria-atomic="true"></h1>
+          <p id="theme-detail"></p>
+        </div>
+        <div id="navigate">
+          <div class="chooser">
+            <button id="previous" aria-label="Previous theme">←</button>
+            <select id="theme" aria-label="Theme to compare"></select>
+            <button id="next" aria-label="Next theme">→</button>
+          </div>
+          <div class="segment" role="group" id="sides" aria-label="Screens to show">
+            <button data-view="both" aria-pressed="true">Both</button>
+            <button data-view="before" aria-pressed="false">Before</button>
+            <button data-view="after" aria-pressed="false">After</button>
+          </div>
+        </div>
+      </div>
+      <div id="screens" class="pair" data-view="both"></div>
+      <dl id="grammar" class="grammar"></dl>
+      <div id="theme-info" class="theme-info row apart">
+        <div id="colors" class="row"></div>
+        <div class="row"><code id="theme-id" class="sub"></code><a href="#contrast">See measurements ↓</a></div>
+      </div>
+      <details id="catalog">
+        <summary>Browse all themes</summary>
+        <div class="row">
+          <input type="search" id="search" aria-label="Filter themes by name, mode or design" placeholder="Filter by name, mode or design">
+          <span id="matches" class="small sub" role="status"></span>
+        </div>
+        <div id="index-list"></div>
+      </details>
+    </header>
+
+    <section id="findings" aria-labelledby="findings-title">
+      <div class="split heading">
+        <div><div class="eyebrow">01 &nbsp; / &nbsp; Detail crops</div><h2 id="findings-title">Visual findings</h2></div>
+        <div>
+          <p>Choose a point on a crop to inspect it at 2×. Switch between the two captures in the viewer. Their dimensions can differ.</p>
+          <select id="jump" aria-label="Jump to a finding"></select>
+        </div>
+      </div>
+      <div id="observations"></div>
+    </section>
+
+    <section id="contrast" aria-labelledby="contrast-title">
+      <div class="split heading">
+        <div><div class="eyebrow">02 &nbsp; / &nbsp; Compiler measurements</div><h2 id="contrast-title">Contrast and depth</h2></div>
+        <p>The smallest text, content and focus values can come from different color pairs. Changing the theme here also updates the screens above.</p>
+      </div>
+      <div id="proof">
+        <div class="row apart">
+          <select id="proof-theme" aria-label="Theme to measure"></select>
+          <div class="row">
+            <button id="precision" aria-pressed="false">Full precision</button>
+            <a href="#compare" class="small">Compare screens ↑</a>
+          </div>
+        </div>
+        <dl id="values" class="metrics"></dl>
+        <div class="split">
+          <div>
+            <span class="formula">(Y<sub>lighter</sub> + 0.05) / (Y<sub>darker</sub> + 0.05)</span>
+            <p>WCAG contrast compares relative luminance. The compiler converts sRGB to linear light and weights red, green and blue by 0.2126, 0.7152 and 0.0722.</p>
+          </div>
+          <div>
+            <p>APCA measures lightness contrast in text and background order. The magnitude of Lc describes contrast strength.</p>
+            <p>The smallest step in OKLab lightness (ΔL) describes how closely adjacent surfaces match. A smaller step makes their edges harder to see without a border.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="performance" aria-labelledby="timing-title">
+      <div class="split heading">
+        <div><div class="eyebrow">03 &nbsp; / &nbsp; Performance</div><h2 id="timing-title">Frame timing</h2></div>
+        <div>
+          <p>The p95 time covers 95% of sampled frames. The remaining 5% may take longer. Idle CPU shows the share of one CPU used at rest.</p>
+          <p class="small" id="scale-note"></p>
+        </div>
+      </div>
+      <div id="runs"></div>
+    </section>
+
+    <section id="engine" aria-labelledby="engine-title">
+      <div class="split heading">
+        <div><div class="eyebrow">04 &nbsp; / &nbsp; Architecture</div><h2 id="engine-title">From theme to window</h2></div>
+        <p>Changing themes can alter how messages line up, how panels separate and where the composer sits. The desktop uses the same controls across themes.</p>
+      </div>
+      <div class="split engine">
+        <div>
+          <article>
+            <h3>Theme document</h3>
+            <p>A JSON theme pairs colors with a <code>grammar</code> object. The stream can use bubbles, editorial rows, a log or tactile controls. The composer and sidebar each have their own style.</p>
+          </article>
+          <article>
+            <h3>Compiler</h3>
+            <p>The beauty compiler checks color and geometry. When <code>panelChrome</code> is absent, a stroke of 0 selects borderless panels, 1 selects a hairline and 2 selects a frame.</p>
+            <p>The grammar allows surface opacity from 70% to 100%. An optional linear or radial gradient uses three sRGB stops. A texture can add detail to the backdrop.</p>
+          </article>
+          <article>
+            <h3>Desktop renderer</h3>
+            <p>Rust supplies the palette and layout choices to Slint. <code>Palette</code> holds colors and font families. <code>Design</code> supplies the shapes and spacing that shared controls use.</p>
+          </article>
+        </div>
+        <article id="fonts">
+          <h3>Desktop typefaces</h3>
+          <p>The captures show the app’s typography. This page uses system fonts for the report itself.</p>
+          <dl id="font-list"></dl>
+          <div id="font-total"></div>
+        </article>
+      </div>
+    </section>
+
+    <section id="record" aria-labelledby="record-title">
+      <div class="split heading">
+        <div><div class="eyebrow">05 &nbsp; / &nbsp; Scope</div><h2 id="record-title">Run notes</h2></div>
+        <p>The findings pair captured pixels with recorded diagnostics. Zooming to 2× displays each source pixel in a square two CSS pixels wide. The checks cover the recorded cases.</p>
+      </div>
+      <div class="split">
+        <div>
+          <h3>Test result</h3><p id="summary"></p>
+          <div class="notice"><h3 id="limits-title">Limitations</h3><ul id="limits"></ul></div>
+        </div>
+        <dl id="identity">
+          <div><dt>Measured in UTC</dt><dd><time id="measured"></time></dd></div>
+          <div><dt>Source revision</dt><dd><code id="revision"></code></dd></div>
+          <div><dt>Binary digest</dt><dd><code id="binary"></code></dd></div>
+        </dl>
+      </div>
+    </section>
+  </main>
+  <footer class="row apart small"><span>Pod Desktop · Theme review</span><a href="#top">Back to top ↑</a></footer>
+</div>
+
+<dialog id="zoom" aria-labelledby="zoom-title" aria-describedby="zoom-label">
+  <div class="zoom-bar">
+    <div><h2 id="zoom-title"></h2><p id="zoom-label" aria-live="polite"></p></div>
+    <div class="segment" role="group" id="zoom-sides" aria-label="Capture">
+      <button data-side="before">Before</button><button data-side="after">After</button>
+    </div>
+    <div class="segment" role="group" id="zoom-sizes" aria-label="Image scale">
+      <button data-size="fit">Fit</button><button data-size="1">1×</button><button data-size="2">2×</button>
+    </div>
+    <button id="zoom-close" autofocus>Close</button>
+  </div>
+  <div id="pan" tabindex="0" role="region" aria-label="Enlarged capture. Scroll to inspect the image."></div>
+  <div id="zoom-foot"><p id="zoom-diagnostic" class="diagnostic"></p></div>
+</dialog>
+
+<script>
+const evidence=/*__VERIFIED_DATA__*/;
+const $ = id => document.getElementById(id);
+const digits = new Intl.NumberFormat('en-US');
+const number = value => Number.isFinite(value) ? digits.format(value) : 'Unavailable';
+const ordinal = index => String(index + 1).padStart(2, '0');
+const count = (n, word) => number(n) + ' ' + word + (n === 1 ? '' : 's');
+const sides = ['before', 'after'];
+const sideName = side => side === 'before' ? 'Before' : 'After';
+const choices = id => Array.from($(id).querySelectorAll('button'));
+function add(parent, tag, content, className) {
+  const item = document.createElement(tag);
+  if (content !== undefined) item.textContent = content;
+  if (className) item.className = className;
+  parent.append(item);
+  return item;
+}
+function entry(list, label, value, key) {
+  const group = add(list, 'div');
+  if (key) group.dataset.key = key;
+  add(group, 'dt', label);
+  return add(group, 'dd', value);
+}
+function press(group, key, selected) {
+  for (const b of choices(group)) b.setAttribute('aria-pressed', String(b.dataset[key] === selected));
+}
+function setPage(dark) {
+  document.documentElement.dataset.page = dark ? 'dark' : 'light';
+  $('page-mode').setAttribute('aria-pressed', String(dark));
+}
+function followPage() { setPage(preference.matches); }
+followPage();
+preference.addEventListener('change', followPage);
+$('page-mode').onclick = () => {
+  preference.removeEventListener('change', followPage);
+  setPage(document.documentElement.dataset.page !== 'dark');
+};
+
+// Keep the point under inspection at the same fraction of each capture.
+const viewer = $('zoom'), pan = $('pan');
+let active, drag;
+function center() {
+  const image = pan.firstElementChild;
+  return [
+    (pan.scrollLeft + pan.clientWidth / 2 - image.offsetLeft) / image.offsetWidth,
+    (pan.scrollTop + pan.clientHeight / 2 - image.offsetTop) / image.offsetHeight
+  ];
+}
+function enlarge(side, scale, point = center()) {
+  const {image, diagnostic, size} = active.frames[side];
+  if (!image.naturalWidth) return;
+  active.side = side;
+  $('zoom-label').textContent = sideName(side) + ' · ' + size.textContent;
+  $('zoom-foot').hidden = !diagnostic;
+  $('zoom-foot').dataset.side = side;
+  $('zoom-diagnostic').textContent = diagnostic || '';
+  press('zoom-sides', 'side', side);
+  press('zoom-sizes', 'size', scale);
+  pan.dataset.size = scale;
+  const large = image.cloneNode(false);
+  large.removeAttribute('style');
+  large.id = 'zoom-image';
+  large.draggable = false;
+  const factor = scale === '2' ? 2 : 1;
+  large.width = image.naturalWidth * factor;
+  large.height = image.naturalHeight * factor;
+  pan.replaceChildren(large);
+  pan.scrollLeft = large.offsetLeft + point[0] * large.offsetWidth - pan.clientWidth / 2;
+  pan.scrollTop = large.offsetTop + point[1] * large.offsetHeight - pan.clientHeight / 2;
+}
+function updateViewerButtons() {
+  for (const b of choices('zoom-sides')) b.disabled = !active.frames[b.dataset.side].image.naturalWidth;
+}
+function inspect(event, title, frames, side, crop) {
+  const rect = frames[side].image.getBoundingClientRect();
+  const onImage = event.detail && event.clientX >= rect.left && event.clientX <= rect.right &&
+    event.clientY >= rect.top && event.clientY <= rect.bottom;
+  const point = onImage ? [(event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height] : [.5, .5];
+  active = {frames, side};
+  $('zoom-title').textContent = title;
+  updateViewerButtons();
+  viewer.showModal();
+  const scale = crop || rect.width >= frames[side].image.naturalWidth ? '2' : '1';
+  enlarge(side, scale, point);
+}
+for (const b of choices('zoom-sides')) b.onclick = () => enlarge(b.dataset.side, pan.dataset.size);
+for (const b of choices('zoom-sizes')) b.onclick = () => enlarge(active.side, b.dataset.size);
+$('zoom-close').onclick = () => viewer.close();
+viewer.onclose = () => {
+  pan.replaceChildren();
+  active = drag = null;
+};
+pan.onpointerdown = event => {
+  if (event.pointerType !== 'mouse' || event.button !== 0 || pan.dataset.size === 'fit') return;
+  pan.setPointerCapture(event.pointerId);
+  drag = [event.clientX + pan.scrollLeft, event.clientY + pan.scrollTop];
+};
+pan.onpointermove = event => {
+  if (!drag || !pan.hasPointerCapture(event.pointerId)) return;
+  pan.scrollLeft = drag[0] - event.clientX;
+  pan.scrollTop = drag[1] - event.clientY;
+};
+pan.onlostpointercapture = () => { drag = null; };
+
+// Fit both crops at the same scale, even when the source rectangles differ.
+function fitCrops(frames) {
+  const images = sides.map(side => frames[side].image);
+  const width = Math.max(...images.map(img => img.naturalWidth));
+  const height = Math.max(...images.map(img => img.naturalHeight));
+  if (!width || !height) return;
+  for (const img of images) {
+    img.style.width = 100 * img.naturalWidth / width + '%';
+    img.style.maxWidth = 'min(' + 2 * img.naturalWidth + 'px, ' + 55 * img.naturalWidth / height + 'vh)';
+  }
+}
+function pair(container, item, title, crop = false) {
+  container.replaceChildren();
+  const frames = {};
+  for (const side of sides) {
+    const caption = sideName(side);
+    const diagnostic = crop ? item[side === 'before' ? 'red' : 'green'] : '';
+    const pane = add(container, 'figure');
+    pane.dataset.side = side;
+    const shot = add(pane, 'button', undefined, 'shot');
+    shot.disabled = true;
+    shot.setAttribute('aria-haspopup', 'dialog');
+    shot.setAttribute('aria-label', 'Zoom ' + title + ' · ' + caption);
+    const label = add(shot, 'span', undefined, 'caption');
+    add(label, 'b', caption);
+    const size = add(label, 'span', '', 'resolution');
+    const action = add(label, 'span', crop ? 'Zoom 2×' : 'Zoom', 'enlarge');
+    const mat = add(shot, 'span', undefined, 'mat');
+    const image = add(mat, 'img');
+    image.alt = title + ' · ' + caption + (crop ? ' detail' : ' desktop');
+    image.decoding = 'async';
+    frames[side] = {image, diagnostic, size};
+    if (crop) add(pane, 'figcaption', diagnostic, 'diagnostic');
+    shot.onclick = event => inspect(event, title, frames, side, crop);
+    image.onload = () => {
+      size.textContent = image.naturalWidth + ' × ' + image.naturalHeight + ' px';
+      if (crop) fitCrops(frames);
+      if (active?.frames === frames) updateViewerButtons();
+      shot.disabled = false;
+    };
+    image.onerror = () => {
+      image.hidden = action.hidden = true;
+      add(mat, 'span', caption + ' capture unavailable. The embedded image could not be read.', 'error');
+    };
+    if (/^data:image\/(png|webp);base64,/i.test(item[side])) image.src = item[side];
+    else image.onerror();
+  }
+}
+
+const {themes, findings, performance: runs, fonts, limits} = evidence;
+let current = 0;
+const fields = [
+  ['stream', 'Stream'], ['material', 'Material'], ['texture', 'Texture'],
+  ['composer', 'Composer'], ['sidebar', 'Sidebar'], ['face', 'Display face']
+];
+const measures = [
+  ['minTextRatio', 'Lowest text ratio', 2, '∶1'],
+  ['minTextLc', 'Lowest text Lc', 2, ''],
+  ['minContentRatio', 'Lowest content ratio', 2, '∶1'],
+  ['minFocusRatio', 'Lowest focus ratio', 2, '∶1'],
+  ['gradientSpan', 'Gradient span', 4, ''],
+  ['maxTextureRatio', 'Highest texture ratio', 4, '∶1'],
+  ['minStep', 'Smallest step ΔL', 4, ''],
+  ['maxLift', 'Maximum lift', 4, '']
+];
+function proof() {
+  const list = $('values');
+  const exact = $('precision').getAttribute('aria-pressed') === 'true';
+  const data = themes[current].proof;
+  list.dataset.exact = String(exact);
+  list.replaceChildren();
+  for (const [key, label, places, unit] of measures) {
+    const n = data?.[key];
+    if (!Number.isFinite(n)) {
+      entry(list, label, 'Unavailable', key).parentElement.className = 'unavailable';
+      continue;
+    }
+    const rounded = n.toFixed(places);
+    const visible = exact ? String(n) : n && !Number(rounded) ? n.toPrecision(2) : rounded;
+    const value = entry(list, label, visible + unit, key);
+    value.title = String(n) + unit;
+  }
+}
+$('precision').onclick = () => {
+  $('precision').setAttribute('aria-pressed', String($('precision').getAttribute('aria-pressed') !== 'true'));
+  proof();
+};
+function swatch(parent, color) {
+  const chip = add(parent, 'i');
+  chip.setAttribute('aria-hidden', 'true');
+  if (/^#[0-9a-f]{6}$/i.test(color)) chip.style.backgroundColor = color;
+}
+function selectTheme(index) {
+  current = index;
+  const theme = themes[current];
+  $('theme').selectedIndex = $('proof-theme').selectedIndex = current;
+  $('position').textContent = ordinal(current) + ' of ' + themes.length + ' · ' + theme.mode;
+  $('theme-title').textContent = theme.name;
+  $('theme-detail').textContent = theme.detail;
+  $('theme-id').textContent = theme.id;
+  $('screens').dataset.theme = theme.id;
+  pair($('screens'), theme, theme.name);
+  $('grammar').replaceChildren();
+  for (const [key, label] of fields) entry($('grammar'), label, theme[key], key);
+  $('colors').replaceChildren();
+  for (const [key, label] of [['window', 'Window'], ['text', 'Text'], ['accent', 'Accent']]) {
+    const value = add($('colors'), 'span', undefined, 'color');
+    swatch(value, theme[key]);
+    add(value, 'span', label);
+    add(value, 'code', theme[key]);
+  }
+  for (const [i, button] of choices('index-list').entries()) button.setAttribute('aria-current', String(i === current));
+  proof();
+}
+for (const b of choices('sides')) b.onclick = () => {
+  $('screens').dataset.view = b.dataset.view;
+  press('sides', 'view', b.dataset.view);
+};
+function catalog() {
+  if (!themes.length) {
+    $('theme-title').textContent = 'Desktop theme review';
+    $('theme-detail').textContent = 'No screen pairs or theme measurements were supplied.';
+    for (const id of ['position','navigate','grammar','theme-info','catalog','proof']) $(id).hidden = true;
+    add($('contrast'), 'p', 'No theme measurements were supplied.', 'notice');
+    return;
+  }
+  const terms = [];
+  for (const [i, theme] of themes.entries()) {
+    for (const id of ['theme', 'proof-theme']) {
+      add($(id), 'option', theme.name + ' · ' + theme.mode).value = theme.id;
+    }
+    const button = add($('index-list'), 'button', undefined, 'theme-link');
+    button.dataset.theme = theme.id;
+    const strip = add(button, 'span', undefined, 'swatch');
+    for (const key of ['window', 'text', 'accent']) swatch(strip, theme[key]);
+    const label = add(button, 'span', theme.name);
+    add(label, 'small', theme.mode + ' · ' + theme.stream);
+    terms.push([theme.name, theme.id, theme.mode, ...fields.map(([key]) => theme[key])].join(' ').toLowerCase());
+    button.onclick = () => {
+      selectTheme(i);
+      $('catalog').open = false;
+      $('theme').focus({preventScroll:true});
+      $('compare').scrollIntoView();
+    };
+  }
+  $('search').oninput = () => {
+    const query = $('search').value.trim().toLowerCase();
+    let matches = 0;
+    for (const [i, button] of choices('index-list').entries()) {
+      button.hidden = !terms[i].includes(query);
+      if (!button.hidden) matches++;
+    }
+    $('matches').textContent = count(matches, 'theme');
+  };
+  $('search').oninput();
+  for (const id of ['theme', 'proof-theme']) $(id).onchange = event => selectTheme(event.target.selectedIndex);
+  $('previous').disabled = $('next').disabled = themes.length === 1;
+  $('previous').onclick = () => selectTheme((current + themes.length - 1) % themes.length);
+  $('next').onclick = () => selectTheme((current + 1) % themes.length);
+  selectTheme(0);
+}
+
+function observations() {
+  const jump = $('jump');
+  if (!findings.length) {
+    jump.parentElement.hidden = true;
+    add($('observations'), 'p', 'No findings were supplied for this run.', 'notice');
+    return;
+  }
+  add(jump, 'option', 'Jump to a finding').value = '';
+  for (const [i, finding] of findings.entries()) {
+    const article = add($('observations'), 'article', undefined, 'finding');
+    article.id = 'finding-' + (i + 1);
+    article.tabIndex = -1;
+    add(jump, 'option', ordinal(i) + ' · ' + finding.name).value = article.id;
+    const head = add(article, 'div', undefined, 'split finding-head');
+    const title = add(head, 'div');
+    const line = add(title, 'div', undefined, 'small row');
+    const link = add(line, 'a', ordinal(i), 'index');
+    link.href = '#' + article.id;
+    link.setAttribute('aria-label', 'Finding ' + (i + 1));
+    const index = themes.findIndex(t => t.id === finding.theme || t.name === finding.theme);
+    if (index < 0) add(line, 'span', finding.theme);
+    else {
+      const theme = add(line, 'a', finding.theme + ' ↑');
+      theme.href = '#compare';
+      theme.onclick = () => selectTheme(index);
+    }
+    add(title, 'h3', finding.name);
+    add(head, 'p', finding.description);
+    const frames = add(article, 'div', undefined, 'pair');
+    pair(frames, finding, finding.name + ' · ' + finding.theme, true);
+  }
+  jump.onchange = () => {
+    if (!jump.value) return;
+    const target = $(jump.value);
+    target.focus({preventScroll:true});
+    target.scrollIntoView();
+    jump.selectedIndex = 0;
+  };
+}
+function timing() {
+  const reference = 1000 / 60;
+  const times = runs.flatMap(run => [run.scrollP95, run.typeP95]).filter(Number.isFinite);
+  const limit = Math.ceil(Math.max(20, ...times));
+  if (times.length) {
+    $('scale-note').textContent = 'Bars run from 0 to ' + limit + ' ms. The mark shows one frame at 60 Hz (16.67 ms). Each verdict comes from its run.';
+    $('runs').style.setProperty('--reference', 100 * reference / limit + '%');
+  }
+  if (!runs.length) add($('runs'), 'p', 'No performance measurements were supplied.', 'notice');
+  for (const run of runs) {
+    const article = add($('runs'), 'article', undefined, 'run');
+    article.dataset.passed = String(run.passed);
+    const title = add(article, 'div', undefined, 'row apart');
+    add(title, 'h3', run.name);
+    if (run.passed === true) add(title, 'span', 'Passed', 'status pass');
+    else if (run.passed === false) add(title, 'span', 'Failed', 'status fail');
+    else add(title, 'span', 'No verdict', 'status');
+    const metrics = add(article, 'dl', undefined, 'metrics');
+    for (const [key, label, unit] of [
+      ['fps', 'Frame rate', ' fps'], ['idle', 'Idle CPU', '%'],
+      ['scrollP95', 'Scrolling p95', ' ms'], ['typeP95', 'Typing p95', ' ms']
+    ]) {
+      const value = run[key];
+      if (!Number.isFinite(value)) {
+        entry(metrics, label, 'Unavailable', key).parentElement.className = 'unavailable';
+        continue;
+      }
+      const result = entry(metrics, label, String(value) + unit, key);
+      if (unit !== ' ms') continue;
+      const track = add(result, 'span', undefined, 'track');
+      track.setAttribute('aria-hidden', 'true');
+      add(track, 'i').style.width = 100 * value / limit + '%';
+    }
+    add(article, 'p', run.detail, 'small sub');
+  }
+}
+function typefaces() {
+  let total = 0;
+  for (const font of fonts) {
+    const block = add($('font-list'), 'div', undefined, 'font');
+    const name = add(block, 'dt', font.family);
+    add(name, 'span', 'Weights ' + font.weights);
+    add(block, 'dd', number(font.bytes) + ' bytes');
+    total += font.bytes;
+  }
+  $('font-total').textContent = fonts.length ? number(total) + ' bytes in total' : 'No font records were supplied.';
+}
+function notes() {
+  for (const [word, n] of [['theme', evidence.themeCount], ['frame', evidence.frameCount], ['case', evidence.cases]]) {
+    const item = $(word + '-count');
+    add(item, 'b', number(n));
+    add(item, 'span', ' ' + word + (n === 1 ? '' : 's'));
+  }
+  $('finding-count').textContent = count(findings.length, 'finding');
+  const failed = runs.filter(run => run.passed === false).length;
+  if (failed) {
+    $('failed-count').textContent = count(failed, 'failed performance check');
+    $('failed-count').hidden = false;
+  }
+  $('limit-count').textContent = count(limits.length, 'limitation');
+  $('summary').textContent = evidence.testSummary || 'No summary was supplied.';
+  $('measured').dateTime = $('measured').textContent = evidence.measuredAt;
+  $('revision').textContent = evidence.revision;
+  $('binary').textContent = evidence.binary;
+  for (const note of limits) add($('limits'), 'li', note);
+  if (!limits.length) add($('limits'), 'li', 'No limitations were listed for this run.');
+}
+notes();
+catalog();
+observations();
+timing();
+typefaces();
+$('startup').hidden = true;
+$('report').hidden = false;
+</script>
+</body>
+</html>
