@@ -1,10 +1,10 @@
 //! A drag owns only the player that admitted it. The UI tracks every motion
-//! while the decoder gets at most one preview per frame. Only release seeks
-//! exactly and records a resume position.
+//! while the decoder gets at most one preview per frame. Release and cancel
+//! hand the playback choice to the final exact seek.
 
 use std::time::{Duration, Instant};
 
-use super::{Kind, NOW, PlaybackBridge, card, client, mpv, seek_to};
+use super::{Kind, NOW, PlaybackBridge, card, client, mpv, seek};
 use slint::ComponentHandle;
 
 const PREVIEW_FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
@@ -13,7 +13,7 @@ const RATES: [f64; 4] = [1.0, 1.25, 1.5, 2.0];
 #[derive(Default)]
 pub(super) struct Drag {
     pub(super) origin: f64,
-    resume: bool,
+    resume: Option<bool>,
     previewed: Option<(Instant, f64)>,
     pending: Option<(Instant, f64)>,
     timer: Option<slint::Timer>,
@@ -93,10 +93,65 @@ fn preview_held(generation: u64) {
 
 pub(super) fn install(bridge: &PlaybackBridge<'_>) {
     bridge.on_preview_seek(|seconds, start| preview(f64::from(seconds), start));
-    bridge.on_finish_seek(|seconds, cancel| finish(f64::from(seconds), cancel));
+    bridge.on_finish_seek(|seconds, cancel| seek::finish(f64::from(seconds), cancel));
     bridge.on_cycle_rate(|| {
         cycle_rate();
     });
+}
+
+impl Drag {
+    fn pause_if_playing(&mut self, state: &mpv::State, pause: impl FnOnce()) {
+        if !state.paused && state.failed.is_none() {
+            self.resume.get_or_insert(!state.ended);
+            pause();
+        }
+    }
+
+    fn ready(&mut self, state: &mpv::State, seek: &seek::Intent, pause: impl FnOnce()) -> bool {
+        if !state.loaded {
+            return false;
+        }
+        // The press can precede FILE_LOADED. Keep its origin, but take
+        // ownership of playback only when we actually move the decoder.
+        if self.previewed.is_none() {
+            self.resume = seek.resume();
+            self.pause_if_playing(state, pause);
+        }
+        true
+    }
+
+    pub(super) fn update(
+        &mut self,
+        was_paused: bool,
+        state: &mut mpv::State,
+        pause: impl FnOnce(),
+    ) {
+        // The pause property may report autoplay after FILE_LOADED and
+        // after the last motion. Keep an explicit toggle in that interval.
+        if was_paused && self.previewed.is_some() {
+            self.pause_if_playing(state, pause);
+        }
+        state.position = self.origin;
+        state.ended = false;
+    }
+
+    pub(super) fn finish(self, seconds: f64, cancel: bool) -> Option<seek::Request> {
+        #[cfg(feature = "e2e")]
+        crate::e2e::scrub_timing::finish(seconds, cancel);
+        // Retire any held preview before issuing the final seek.
+        drop(self.timer);
+        let cancel = cancel || !seconds.is_finite();
+        if self.previewed.is_some() {
+            Some(seek::Request::AfterPreview {
+                origin: self.origin,
+                to: if cancel { self.origin } else { seconds },
+                resume: self.resume.unwrap_or(false),
+            })
+        } else {
+            // An audio drag or a drag before load never moved the decoder.
+            (!cancel).then_some(seek::Request::Direct(seconds))
+        }
+    }
 }
 
 fn preview(seconds: f64, start: bool) {
@@ -117,24 +172,16 @@ fn preview(seconds: f64, start: bool) {
         if duration <= 0.0 || (!start && p.drag.is_none()) {
             return;
         }
-        let video = p
-            .video
-            .as_ref()
-            .filter(|_| p.kind == Kind::Video && p.state.loaded);
-        let drag = p.drag.get_or_insert_with(|| {
-            let resume = video.is_some() && !p.state.paused && !p.state.ended;
-            if resume && let Some(player) = video {
-                player.set_paused(true);
-            }
-            Drag {
-                origin: p.state.position,
-                resume,
-                ..Default::default()
-            }
+        let drag = p.drag.get_or_insert_with(|| Drag {
+            origin: p.state.position,
+            ..Default::default()
         });
         #[cfg(feature = "e2e")]
         crate::e2e::scrub_timing::input(seconds, start);
-        if let Some(player) = video {
+        if p.kind == Kind::Video
+            && let Some(player) = &p.video
+            && drag.ready(&p.state, &p.seek, || player.set_paused(true))
+        {
             let target = seconds.clamp(0.0, duration);
             if drag.due(Instant::now(), target) {
                 if let Some(timer) = &drag.timer {
@@ -148,43 +195,14 @@ fn preview(seconds: f64, start: bool) {
     });
 }
 
-fn finish(seconds: f64, cancel: bool) {
-    let Some(drag) = NOW.with(|slot| slot.borrow_mut().as_mut()?.drag.take()) else {
-        return;
-    };
-    #[cfg(feature = "e2e")]
-    crate::e2e::scrub_timing::finish(seconds, cancel);
-    // Retire any held preview before issuing the final seek.
-    drop(drag.timer);
-    if cancel || !seconds.is_finite() {
-        // Neither an audio drag nor a drag on an unloaded item moved the decoder.
-        if drag.previewed.is_some() {
-            seek_to(drag.origin);
-        }
-    } else {
-        seek_to(seconds);
-    }
-    if drag.resume {
-        NOW.with(|slot| {
-            if let Some(player) = slot.borrow().as_ref().and_then(|p| p.video.as_ref()) {
-                player.set_paused(false);
-            }
-        });
-    }
-}
-
 pub(super) fn toggle_during_drag() -> bool {
-    NOW.with(|now| {
-        let mut now = now.borrow_mut();
-        let Some(drag) = now
-            .as_mut()
-            .and_then(|p| p.drag.as_mut())
-            .filter(|d| d.previewed.is_some())
-        else {
-            return false;
-        };
-        drag.resume = !drag.resume;
-        true
+    NOW.with_borrow_mut(|now| {
+        let Some(p) = now.as_mut() else { return false };
+        if let Some(drag) = p.drag.as_mut().filter(|d| d.previewed.is_some()) {
+            drag.resume = Some(!drag.resume.unwrap_or(false));
+            return true;
+        }
+        p.seek.toggle()
     })
 }
 
@@ -221,8 +239,70 @@ pub(super) fn cycle_rate() -> bool {
 }
 
 #[cfg(test)]
+impl Drag {
+    // Two moves in one frame after a press on the still-loading timeline.
+    // Drive the same leading and held decisions without a real timer.
+    pub(super) fn held_after_load(origin: f64, paused: bool, seek: &seek::Intent) -> Self {
+        let mut drag = Self {
+            origin,
+            ..Default::default()
+        };
+        let mut state = mpv::State {
+            position: origin,
+            paused: true,
+            ..Default::default()
+        };
+        assert!(!drag.ready(&state, seek, || panic!()));
+        state.loaded = true;
+        state.paused = paused;
+        if !paused {
+            state.position += 1.0;
+        }
+        let mut pauses = 0;
+        let now = Instant::now();
+        assert!(drag.ready(&state, seek, || pauses += 1));
+        assert_eq!(pauses, usize::from(!paused));
+        assert!(drag.due(now, 12.0));
+        assert!(drag.ready(&state, seek, || panic!()));
+        assert!(!drag.due(now, 84.0));
+        assert_eq!(drag.held(now + PREVIEW_FRAME, || true), Held::Preview(84.0));
+        assert_eq!(drag.held(now + PREVIEW_FRAME * 2, || panic!()), Held::Idle);
+        drag
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drag_without_a_video_preview_only_seeks_on_release() {
+        assert!(Drag::default().finish(12.0, true).is_none());
+        assert!(Drag::default().finish(f64::NAN, false).is_none());
+        assert!(matches!(
+            Drag::default().finish(12.0, false),
+            Some(seek::Request::Direct(to)) if to == 12.0
+        ));
+    }
+
+    #[test]
+    fn autoplay_first_observed_during_a_hold_pauses_once_and_respects_a_toggle() {
+        for choice in [None, Some(false), Some(true)] {
+            let mut drag = Drag::held_after_load(20.0, true, &seek::Intent::default());
+            drag.resume = choice;
+            let mut playing = mpv::State {
+                loaded: true,
+                position: 84.0,
+                ..Default::default()
+            };
+            let mut pauses = 0;
+            drag.update(true, &mut playing, || pauses += 1);
+            drag.update(false, &mut playing, || panic!());
+            assert_eq!(pauses, 1);
+            assert_eq!(playing.position, 20.0);
+            assert_eq!(drag.resume, Some(choice.unwrap_or(true)));
+        }
+    }
 
     #[test]
     fn speed_steps_return_to_normal() {
