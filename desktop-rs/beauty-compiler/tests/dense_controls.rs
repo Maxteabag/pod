@@ -201,3 +201,32 @@ fn the_hidden_hints_meter_can_follow_the_header_title() {
         assert!(inspect(&wrong).is_err_and(|e| e.contains("meter baseline")));
     }
 }
+
+#[test]
+fn activity_bar_must_budget_for_both_lists_and_wide_counts() {
+    let good = r#"component Rail inherits Rectangle {
+        Flickable {
+            height: root.room;
+            content-height: root.extent;
+            for item in root.primary-items: RailButton { height: root.target; }
+            for item in root.footer-items: RailButton { height: root.target; }
+        }
+    }"#;
+    inspect(good).unwrap();
+    for bad in [
+        good.replace("height: root.target;", ""),
+        good.replace("content-height: root.extent;", ""),
+        good.replace("Flickable", "VerticalLayout"),
+        good.replace("root.footer-items", "root.primary-items"),
+        good.replace(
+            "for item in root.footer-items:",
+            "} Flickable { for item in root.footer-items:",
+        ),
+    ] {
+        assert!(inspect(&bad).is_err_and(|e| e.contains("activity bar")));
+    }
+    let badge = "component Count inherits Rectangle {
+        background: Palette.count-surface; Text { text: root.badge; }
+    }";
+    assert!(inspect(badge).is_err_and(|e| e.contains("activity count")));
+}
