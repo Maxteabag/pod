@@ -77,8 +77,13 @@ impl Engine {
                 self.order_check.insert(session.to_owned());
             }
         }
-        if self.conversations.get(session).is_some_and(|c| c.latest_revision() > 0) {
-            self.catching_up.insert(session.to_owned());
+        if self
+            .conversations
+            .get(session)
+            .is_some_and(|c| c.latest_revision() > 0)
+        {
+            self.catching_up
+                .insert(session.to_owned(), self.outage.log_seq);
             self.request_delta(session);
         } else {
             self.request_tail(session, false);
@@ -297,8 +302,8 @@ impl Engine {
         let limit = limit.max(1).to_string();
         let mut query = vec![("session", session), ("limit", limit.as_str()), ("include_automated", "0"), ("before", before.as_str())];
         query.extend(self.coordination_query(session, false));
-        self.log_request_sent(session, true);
-        self.api.get(&format!("log-older:{session}"), "/log", &query);
+        let tag = self.log_request_sent(session, "older");
+        self.api.get(&tag, "/log", &query);
     }
 
     pub(crate) fn begin_log_request(&mut self, session: &str, mode: &str) -> bool {
@@ -339,10 +344,9 @@ impl Engine {
         }
         self.ensure_conversation(&session);
         self.with_conversation(&session, |c| c.set_loading(true));
-        let tag = format!("{}{session}", if replace { "log-replace:" } else { "log-tail:" });
         let mut query = vec![("session", session.as_str()), ("limit", "100"), ("include_automated", "0")];
         query.extend(self.coordination_query(&session, false));
-        self.log_request_sent(&session, false);
+        let tag = self.log_request_sent(&session, if replace { "replace" } else { "tail" });
         self.api.get(&tag, "/log", &query);
     }
 
@@ -365,15 +369,18 @@ impl Engine {
         let after = self.conversations.get(&session).map_or(0, |c| c.latest_revision()).to_string();
         let mut query = vec![("session", session.as_str()), ("limit", "100"), ("include_automated", "0"), ("after_revision", after.as_str())];
         query.extend(self.coordination_query(&session, true));
-        self.log_request_sent(&session, false);
-        self.api.get(&format!("log-delta:{session}"), "/log", &query);
+        let tag = self.log_request_sent(&session, "delta");
+        self.api.get(&tag, "/log", &query);
     }
 
     pub(crate) fn apply_log(&mut self, session: &str, object: &Object, kind: LoadKind) {
         self.log_in_flight.remove(session);
         let answered = self.outage.log_sent.remove(session);
         self.ensure_conversation(session);
-        if kind == LoadKind::Delta && json::boolean(object, "has_more") && self.catching_up.remove(session) {
+        if kind == LoadKind::Delta
+            && json::boolean(object, "has_more")
+            && self.catching_up.contains_key(session)
+        {
             // A chat opened from a copy over a page behind: its latest page
             // replaces it, so it opens at the end. Walking the backlog forward
             // a page at a time showed the chat far in the past while it
@@ -409,16 +416,24 @@ impl Engine {
         } else if kind != LoadKind::Delta {
             self.order_check.remove(session);
         }
+        // Reselecting a chat can queue its catch-up behind a request from
+        // the previous visit. Only the new request (or the replacement
+        // it requires) can release a read. Live updates can keep arriving.
         if kind != LoadKind::Older
-            && self.catching_up.remove(session)
-            && self.has_chat_cursors()
-            && self.selected == session
-            && self.selected_chat_unread()
+            && !self.log_in_flight.contains(session)
+            && let Some((number, false)) = answered
+            && self
+                .catching_up
+                .get(session)
+                .is_some_and(|start| number > *start)
         {
+            self.catching_up.remove(session);
             // A cache hit can settle with an empty delta and no row changes.
             // A verified archive may have no active row. Let the UI check
             // whether the loaded end is actually visible in either case.
-            self.changes.push(Change::Roster);
+            if self.has_chat_cursors() && self.selected == session && self.selected_chat_unread() {
+                self.changes.push(Change::Roster);
+            }
         }
         self.continue_pending_log_request(session);
         self.viewport_log_settled(session);

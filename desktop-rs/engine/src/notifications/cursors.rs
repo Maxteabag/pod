@@ -538,7 +538,11 @@ impl Engine {
         }
         on_peer!(self.peer_mut(session), |engine, local| engine
             .read_visible_chat(local));
-        if !self.has_chat_cursors() || self.notification_features_stale() || !self.connected() || self.catching_up.contains(session) {
+        if !self.has_chat_cursors()
+            || self.notification_features_stale()
+            || !self.connected()
+            || self.catching_up.contains_key(session)
+        {
             return;
         }
         let Some((_, owner, conversation)) = self.transcript_identity(session) else {

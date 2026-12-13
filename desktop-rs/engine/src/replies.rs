@@ -56,6 +56,9 @@ impl Engine {
     }
 
     pub(crate) fn handle_json(&mut self, tag: &str, object: &Object) {
+        let Some(tag) = self.current_reply_tag(tag) else {
+            return;
+        };
         // An answer from a popup the Host holds: the popup offers Undo.
         self.notification_answer_json(tag, object);
         if self.history_reply(tag, Some(object)) || self.branch_reply(tag, Some(object)) || self.form_events_json(tag, object) {
@@ -262,7 +265,14 @@ impl Engine {
     }
 
     pub(crate) fn handle_failure(&mut self, tag: &str, message: &str, status: u16) {
-        let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
+        let Some(tag) = self.current_reply_tag(tag) else {
+            return;
+        };
+        let detail = if status > 0 {
+            format!("{message} (HTTP {status})")
+        } else {
+            message.to_owned()
+        };
         eprintln!("Engine: {tag} failed: {detail}");
         self.stop_failure(tag);
         if self.history_reply(tag, None) || self.branch_reply(tag, None) || self.turn_retry_failure(tag, message, status) || self.form_events_failure(tag, message, status) || self.host_status_failed(tag, &detail) || self.loaded_skills_failure(tag, &detail, status) || self.narrator_failure(tag, status) || self.live_failure(tag, &detail, status) || self.lanes_failure(tag, message, status) || self.coordination_failure(tag, &detail) || self.transit_failure(tag, message, status) || self.chat_view_failure(tag) || self.send_while_working_failure(tag, message) || self.roster_rows_failure(tag, status) || self.host_search_failure(tag, message, status) || self.chat_find_failure(tag, message, status) {
@@ -332,7 +342,6 @@ impl Engine {
             }
             return;
         }
-        let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
         // On the way to the Host, a read: kept quiet, tried again, caught up.
         if self.outage_read_failed(tag, &detail, status) {
             return;
@@ -346,8 +355,19 @@ impl Engine {
             self.set_connection_state(if status == 401 { "unauthorized" } else { "offline" });
         } else if tag.starts_with("log-") {
             let session = tag.split_once(':').map(|(_, s)| s.to_owned()).unwrap_or_default();
+            // A queued reconciliation may send another request below. Take
+            // the failed request's number before that can happen.
+            let answered = self.outage.log_sent.remove(&session);
             self.log_in_flight.remove(&session);
-            self.pending_log_mode.remove(&session);
+            let newer_read_required = answered.is_some_and(|(number, _)| {
+                self.catching_up
+                    .get(&session)
+                    .is_some_and(|start| number <= *start)
+                    || self.catch_up_needs_newer_log(&session, number)
+            });
+            if !newer_read_required {
+                self.pending_log_mode.remove(&session);
+            }
             let kind = match tag.split_once(':').map(|(read, _)| read) {
                 Some("log-older") => LoadKind::Older,
                 Some("log-delta") => LoadKind::Delta,
@@ -358,10 +378,10 @@ impl Engine {
                 c.set_loading(false);
                 c.fail_read(kind, &detail);
             });
+            self.continue_pending_log_request(&session);
             self.viewport_log_settled(&session);
             // The Host answered (with a refusal): a catch-up round has
             // nothing more to read for this chat.
-            let answered = self.outage.log_sent.remove(&session);
             self.catch_up_log(&session, answered);
         } else if let Some(client_id) = tag.strip_prefix("send:") {
             // The chat that sent it, also after its timer marked it failed.
@@ -378,5 +398,155 @@ impl Engine {
                 self.set_sending(false);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn cached(session: &str) -> Engine {
+        let mut engine = Engine::new(
+            crate::Config {
+                base_url: "http://127.0.0.1:1".into(),
+                token: String::new(),
+                settings: clarp_core::settings::Settings::in_memory(),
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap();
+        engine.selected = session.into();
+        engine.ensure_conversation(session);
+        let tail = json!({"latest_revision":1, "conversation_id":"row", "turns":[
+            {"role":"assistant","id":"reply","revision":1,"text":"Complete"}
+        ]});
+        engine.with_conversation(session, |log| {
+            log.apply_log(tail.as_object().unwrap(), LoadKind::Replace)
+        });
+        engine
+    }
+
+    fn empty(tag: String) -> ApiReply {
+        let page = json!({"latest_revision":1, "conversation_id":"row", "turns":[]});
+        ApiReply::Json {
+            tag,
+            object: page.as_object().unwrap().clone(),
+        }
+    }
+
+    fn failed(tag: String) -> ApiReply {
+        ApiReply::Failed {
+            tag,
+            message: "truncated body".into(),
+            status: 200,
+        }
+    }
+
+    #[test]
+    fn a_queued_reply_from_before_reconnect_cannot_settle_a_new_visit() {
+        let session = "oak:two";
+        let mut engine = cached(session);
+        assert!(engine.begin_log_request(session, "delta"));
+        let queued = engine.log_request_sent(session, "delta");
+        // Reset both halves of the connection after the network client
+        // has queued a reply, but before the engine drains its channel.
+        engine.reset_transient_state();
+        engine.outage_reconnecting();
+        engine
+            .catching_up
+            .insert(session.into(), engine.outage.log_seq);
+        assert!(engine.begin_log_request(session, "delta"));
+        let fresh = engine.log_request_sent(session, "delta");
+        let expected = engine.outage.log_sent[session];
+        engine.handle_reply(empty(queued.clone()));
+        engine.handle_reply(failed(queued));
+        assert_eq!(engine.outage.log_sent.get(session), Some(&expected));
+        assert!(engine.catching_up.contains_key(session) && engine.log_in_flight.contains(session));
+        engine.handle_reply(empty(fresh));
+        assert!(
+            !engine.catching_up.contains_key(session) && !engine.log_in_flight.contains(session)
+        );
+    }
+
+    #[test]
+    fn a_truncated_response_does_not_consume_the_reconciliation_it_starts() {
+        for viewport in [true, false] {
+            let session = "reed";
+            let mut engine = cached(session);
+            assert!(engine.begin_log_request(session, "delta"));
+            let old = engine.log_request_sent(session, "delta");
+            let before = engine.outage.log_seq;
+            if viewport {
+                engine.reconcile_log(session, crate::viewport::Read::Delta);
+            } else {
+                engine.open_log(session);
+            }
+            engine.handle_reply(failed(old));
+            let (next, older) = engine.outage.log_sent[session];
+            assert!(next > before && !older && engine.catching_up.contains_key(session));
+            engine.handle_reply(empty(format!("history:{next}:log-delta:{session}")));
+            assert!(
+                !engine.catching_up.contains_key(session)
+                    && !engine.log_in_flight.contains(session)
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_page_from_before_the_stream_reopened_keeps_the_required_delta() {
+        for mode in ["older", "delta"] {
+            let session = "reed";
+            let mut engine = cached(session);
+            assert!(!engine.viewport_streaming());
+            assert!(engine.begin_log_request(session, mode));
+            let page = engine.log_request_sent(session, mode);
+            let before = engine.outage.log_seq;
+
+            // Only the stream drops. The old HTTP request is still in flight
+            // when the newly connected stream asks for the missed replies.
+            engine.outage_stream_dropped();
+            engine.connected = true;
+            engine.outage_stream_connected();
+            engine.catch_up_snapshot(engine.snapshot_generation);
+            assert!(engine.outage_catching_up());
+            assert!(!engine.catching_up.contains_key(session));
+            assert_eq!(engine.pending_log_mode[session], "delta");
+
+            engine.handle_reply(failed(page));
+            assert!(engine.outage_catching_up());
+            let &(next, older) = engine
+                .outage
+                .log_sent
+                .get(session)
+                .expect("the new stream still needs its own delta");
+            assert!(next > before && !older);
+            assert!(!engine.pending_log_mode.contains_key(session));
+            engine.handle_reply(empty(format!("history:{next}:log-delta:{session}")));
+            assert!(!engine.outage_active());
+            assert_eq!(engine.connection_state(), "live");
+        }
+    }
+
+    #[test]
+    fn a_refused_current_delta_does_not_repeat_for_an_ordinary_update() {
+        let session = "reed";
+        let mut engine = cached(session);
+        engine.outage_stream_dropped();
+        engine.connected = true;
+        engine.outage_stream_connected();
+        engine.catch_up_snapshot(engine.snapshot_generation);
+        let (current, older) = engine.outage.log_sent[session];
+        assert!(!older);
+        engine.request_delta(session);
+        assert_eq!(engine.pending_log_mode[session], "delta");
+        engine.handle_reply(failed(format!("history:{current}:log-delta:{session}")));
+        assert!(!engine.outage_active());
+        assert!(!engine.log_waiting(session));
+        assert_eq!(engine.outage.log_seq, current);
     }
 }
