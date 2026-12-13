@@ -18,6 +18,7 @@ impl Engine {
                     }
                 }
                 Message::Credential { base, token, generation } => {
+                    self.finish_primary_lookup(&base, generation, &token);
                     if generation == self.api.media_generation() {
                         self.credential_looked_up(&base, token);
                     }
@@ -55,11 +56,7 @@ impl Engine {
                 Message::CacheSaveDue(session) => self.cache_save_due(&session),
                 Message::SearchCache(chats) => self.search_cache_read(chats),
                 Message::FormEventsDue { key, token } => self.form_events_due(&key, token),
-                Message::PeerCredential { base, token, generation } => {
-                    if !self.credential_removals.contains_key(&base) {
-                        self.peer_credential(&base, token, generation);
-                    }
-                }
+                Message::PeerCredential { base, token, generation } => self.peer_credential(&base, token, generation),
                 Message::PeersDue(generation) => self.peers_due(generation),
                 Message::OutageGraceDue(epoch) => self.outage_grace_due(epoch),
                 Message::ServerInfoRetryDue(attempt) => self.server_info_retry_due(attempt),
