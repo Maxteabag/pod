@@ -59,6 +59,7 @@ pub enum ApiReply {
 struct Endpoint {
     base: Option<Url>,
     auth_header: Option<HeaderValue>,
+    last_focus: Option<tokio::sync::oneshot::Receiver<()>>,
 }
 
 #[derive(Clone)]
@@ -332,6 +333,7 @@ impl ApiClient {
         let changed = {
             let mut endpoint = self.endpoint.write().expect("endpoint lock");
             let same = endpoint.base.as_ref() == Some(&normalized) && endpoint.auth_header == auth_header;
+            endpoint.last_focus = None;
             endpoint.base = Some(normalized);
             endpoint.auth_header = auth_header;
             !same
@@ -390,6 +392,31 @@ impl ApiClient {
     /// Drops all stored conditional `ETag`s for this client.
     pub fn clear_conditional_etags(&self) {
         self.conditional_etags.lock().expect("etag lock").clear();
+    }
+
+    /// The restored selection and a user opening another chat can race on
+    /// reconnect. Reserve the ordering before spawning so the older request
+    /// cannot arrive last. Transcript reads and sends proceed independently.
+    pub fn select_chat(&self, session: &str) {
+        let (done, wait) = tokio::sync::oneshot::channel();
+        let (generation, url, auth, previous) = {
+            let mut endpoint = self.endpoint.write().expect("endpoint lock");
+            let Some(url) = endpoint.base.as_ref().and_then(|base| resolve(base, "/select")) else { return };
+            (self.generation.load(Ordering::SeqCst), url, endpoint.auth_header.clone(), endpoint.last_focus.replace(wait))
+        };
+        let tag = format!("select:{session}");
+        let body = Body::Json(serde_json::json!({"session":session}));
+        let this = self.clone();
+        self.runtime.spawn(async move {
+            if let Some(previous) = previous {
+                let _ = previous.await;
+            }
+            if generation == this.generation.load(Ordering::SeqCst) {
+                let reply = this.execute_mutate_json(&tag, Method::POST, url, auth, body, None).await;
+                this.deliver(generation, reply);
+            }
+            let _ = done.send(());
+        });
     }
 
     pub fn post_json(&self, tag: &str, path: &str, body: Value, timeout: Option<Duration>) {
