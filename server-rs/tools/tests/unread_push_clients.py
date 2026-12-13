@@ -21,7 +21,8 @@ class MixedDelivery:
     def __init__(self, fcm, client, seed):
         self.fcm = fcm
         self.client = client
-        self.prefix = f"android-mixed-{seed}-"
+        # Even a one-digit seed must yield a valid FCM address (at least 20 bytes).
+        self.prefix = f"android-mixed-device-{seed}-"
         self.issued = []
         self.alerts = {}
         self.reads = {}
