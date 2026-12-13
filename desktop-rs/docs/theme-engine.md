@@ -260,3 +260,29 @@ For steady-state cost, build an optimized E2E executable and run
 a percentage of one logical CPU. Input, renderer and wall-clock figures
 describe software rendering in the foreground fixture. They do not
 measure a physical monitor or certify a different graphics driver.
+
+On Linux, add `--press` to a dense case to hold Send, measure its arrow
+before and during the press, then cancel outside the key. The hit area
+stays fixed. A tactile face moves 2 logical pixels with motion enabled,
+and none under Reduce Motion. Add `--split` to inspect each transcript
+against the shared backdrop after a real Split right command. The test
+samples inside each pane so the unused gap cannot satisfy the check.
+
+For native hover and clipping checks, build the `rail_ink` example too.
+Run `tools/visual-rail OUT` on a Linux build host with Xvfb, xauth, xdotool,
+FFmpeg, D-Bus and the normal X11 runtime libraries. The script creates an
+isolated 2× desktop and profile with compact density, large portraits and
+the activity bar visible. It compares a resting frame to actual pointer
+hovers, counting changed pixels inside the rail and over the sidebar.
+It also locates the solid test portrait and counts Story ink on each side.
+A working button with a hidden hint or a missing ring edge fails.
+
+To package a reviewed comparison, set `CLARP_VISUAL_REVISION` to the full
+source commit before running the dense matrix. Use `tools/expressive-showcase`
+with the original case directories, `inspect_theme` measurements, review
+notes, an HTML destination and the new `index.json` files. Supply both
+native capture folders with `--rail OLD NEW` and each performance run with
+`--budget FILE`. The tool verifies capture hashes before embedding anything.
+New presets name the earlier design used for comparison. The preview
+width controls the size of the full views, and the detail crops keep
+their original PNG pixels.
