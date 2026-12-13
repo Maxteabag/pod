@@ -51,7 +51,7 @@ use readout::write_frame;
 enum Protocol {
     GptLive,
     Gemini(Box<Second>),
-    Realtime(Box<realtime::Session>),
+    Realtime(realtime::Session),
 }
 struct Second {
     machine: Gemini,
@@ -277,10 +277,10 @@ impl Upstream {
             let address = format!("{base}/v1/realtime?model={}", clarp_oracle::realtime::MODEL);
             return Some(Self {
                 socket: dial_at(&address, &key).await?,
-                protocol: Protocol::Realtime(Box::new(realtime::Session::openai(
+                protocol: Protocol::Realtime(realtime::Session::openai(
                     direct,
                     transcription_language,
-                ))),
+                )),
                 events: VecDeque::new(),
             });
         }
@@ -299,9 +299,7 @@ impl Upstream {
             .await?;
             return Some(Self {
                 socket,
-                protocol: Protocol::Realtime(Box::new(realtime::Session::eleven(
-                    model, voice, direct,
-                ))),
+                protocol: Protocol::Realtime(realtime::Session::eleven(model, voice, direct)),
                 events: VecDeque::new(),
             });
         }
