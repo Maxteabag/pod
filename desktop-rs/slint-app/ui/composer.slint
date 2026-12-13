@@ -327,10 +327,10 @@ export component Composer inherits FocusScope {
             min-width: 0px;
             editing: editor.has-focus;
             VerticalLayout {
-                padding-left: Design.clearance;
-                padding-right: Design.clearance;
-                padding-top: Design.clearance;
-                padding-bottom: Design.clearance;
+                padding-left: Design.clearance + (Design.sheet && Design.borderless && !Look.keyboard-focus ? Space.small : 0px);
+                padding-right: Design.clearance + (Design.sheet && Design.borderless && !Look.keyboard-focus ? Space.small : 0px);
+                padding-top: Design.clearance + (Design.sheet && !Look.keyboard-focus ? Space.tight : 0px);
+                padding-bottom: Design.clearance + (Design.sheet && !Look.keyboard-focus ? Space.tight : 0px);
                 spacing: Design.gap;
                 // Keep the last Remove button reachable even in a narrow split.
                 if root.attachments.length > 0: ScrollView {
