@@ -93,6 +93,12 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/clips/recoverable", Words(Query)),
     ("/clips/{clip}/complete.mp3", OwnerOnly(Clip(1))),
     ("/clips/{clip}/stream", OwnerOnly(Clip(1))),
+    // Configuration and status carry no conversation content. Only
+    // operators can see the arguments awaiting their approval.
+    ("/connectors", NoWords),
+    ("/connectors/{id}", NoWords),
+    ("/connectors/{id}/{action}", NoWords),
+    ("/connectors/{id}/approvals", OwnerOnly(Nobody)),
     ("/controller-actions", Words(Query)),
     ("/controller-actions/audit", Words(Query)),
     ("/controller-narration", NoWords),

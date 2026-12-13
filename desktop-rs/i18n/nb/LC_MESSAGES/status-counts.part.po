@@ -1,0 +1,25 @@
+msgctxt "host_down.status.retry_in.seconds"
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] "om {n} sekund"
+msgstr[1] "om {n} sekunder"
+
+msgid "{n} dashboard"
+msgid_plural "{n} dashboards"
+msgstr[0] "{n} dashbord"
+msgstr[1] "{n} dashbord"
+
+msgid "{n} evidence"
+msgid_plural "{n} evidence"
+msgstr[0] "{n} vedlegg"
+msgstr[1] "{n} vedlegg"
+
+msgid "{n} prompt"
+msgid_plural "{n} prompts"
+msgstr[0] "{n} melding"
+msgstr[1] "{n} meldinger"
+
+msgid "{n} tracked"
+msgid_plural "{n} tracked"
+msgstr[0] "Følger {n}"
+msgstr[1] "Følger {n}"

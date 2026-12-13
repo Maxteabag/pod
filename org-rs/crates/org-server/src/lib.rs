@@ -3,6 +3,7 @@ mod artifact_types;
 pub mod artifacts;
 pub mod audit;
 pub mod auth;
+mod connectors;
 mod gateway;
 mod live;
 pub mod managed_hosts;
@@ -30,6 +31,7 @@ pub fn try_build_app(state: AppState) -> Result<Router, org_core::ApiError> {
     Ok(Router::new()
         .route("/healthz", get(healthz))
         .merge(auth::router())
+        .merge(connectors::router())
         .merge(oidc::router())
         .merge(scim::router())
         .merge(routing::router())
