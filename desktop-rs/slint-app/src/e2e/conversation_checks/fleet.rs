@@ -177,6 +177,14 @@ pub fn fleet_check(out: String) {
                     press("front-desk-focus") && window.get_brief_quiet(),
                     "enable decision popups only",
                 );
+                let summary = frame("front-desk-summary").expect("visible summary");
+                let left = frame("front-desk-decisions").expect("decision filter");
+                let right = frame("front-desk-copy").expect("copy control");
+                check(
+                    summary.0 >= left.0 - 1.0 && summary.0 + summary.2 <= right.0 + right.2 + 1.0
+                        && summary.1 + summary.3 <= left.1 + 1.0,
+                    &format!("summary fits above the actions at both text scales: {summary:?}, {left:?}, {right:?}"),
+                );
                 shot(&first, "fleet-overview");
                 check(press("front-desk-watch"), "open operational issues");
                 true
