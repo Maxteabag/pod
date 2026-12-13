@@ -3,6 +3,13 @@ use super::*;
 use crate::oracle::call::tail::SpeechTail;
 use crate::oracle::managed::Input as ManagedInput;
 
+/// A short function answer can be queued behind an admission cue even
+/// when it has no result cursor. Poll cancellations before that write too.
+enum AfterInput {
+    Read(DeferredReadout),
+    Finish(Vec<Output>),
+}
+
 fn transfer_deadline(voice: &Upstream, batch: Option<&PendingInput>) -> Option<Instant> {
     voice
         .deadline()
@@ -31,7 +38,7 @@ pub(super) async fn drive(
     let mut unread: std::collections::HashSet<String> = std::collections::HashSet::new();
     let check_input = session.check_input;
     let mut batch: Option<PendingInput> = None;
-    let mut deferred: Option<DeferredReadout> = None;
+    let mut deferred: Option<AfterInput> = None;
     let mut awaiting_setup = voice.personal_gemini();
     let mut tail = awaiting_setup.then(|| Box::new(SpeechTail::default()));
     let mut before_setup = RetiredInput::default();
@@ -66,12 +73,12 @@ pub(super) async fn drive(
                     if matches!(write, ReadoutWrite::Function(_)) {
                         session.buffered = Some(parts);
                     }
-                    deferred = Some(DeferredReadout::new(
+                    deferred = Some(AfterInput::Read(DeferredReadout::new(
                         &session.machine,
                         write,
                         output,
                         outputs,
-                    ));
+                    )));
                     (read_voice, read_phone) = (false, false);
                     break;
                 }
@@ -91,6 +98,22 @@ pub(super) async fn drive(
                     return Ok(Ending::Left);
                 }
                 continue;
+            }
+            if matches!(&output, Output::Hook(Hook::DelegationFinished(_)))
+                && (voice.personal_gemini() || voice.managed())
+            {
+                if !readout_permitted(&mut handoff_tells, |what| session.handoff(what)) {
+                    let rest = std::iter::once(output).chain(outputs);
+                    session.said.0.extend(rest.filter(retain_after_hold));
+                    break;
+                }
+                if PendingInput::before_readout(&mut batch, line, &mut voice.socket)? {
+                    let rest = std::iter::once(output).chain(outputs).collect();
+                    deferred = Some(AfterInput::Finish(rest));
+                    (read_voice, read_phone) = (false, false);
+                    break;
+                }
+                readout::readout_caller(line, &mut stopped)?;
             }
             if !matches!(output, Output::Phone(_)) && !voice.allowed(app, &call.asked.contact) {
                 return Err(Disconnected::Provider);
@@ -190,7 +213,7 @@ pub(super) async fn drive(
             if previous != session.machine.revision()
                 && let Some(guard) = tail.as_deref_mut()
             {
-                guard.resolved();
+                guard.transcribed();
             }
             continue;
         }
@@ -217,6 +240,11 @@ pub(super) async fn drive(
             session.route = Some(session.machine.route(&ident));
             session.routed(Fed::Begin).await;
             continue;
+        }
+        if session.machine.routing() == 0
+            && let Some(guard) = tail.as_deref_mut()
+        {
+            guard.resolved();
         }
         let waiting = tail
             .as_ref()
@@ -372,7 +400,10 @@ pub(super) async fn drive(
                     }
                     batch = None;
                     if let Some(waiting) = deferred.take() {
-                        waiting.resume(&mut session.machine, &mut session.said, &mut session.buffered);
+                        match waiting {
+                            AfterInput::Read(read) => read.resume(&mut session.machine, &mut session.said, &mut session.buffered),
+                            AfterInput::Finish(rest) => session.said.0.extend(rest),
+                        }
                     } else {
                         if let Some(guard) = tail.as_deref_mut() && guard.unresolved() {
                             if guard.waiting(Instant::now()) {
@@ -384,8 +415,10 @@ pub(super) async fn drive(
                                 voice.require_fresh_speech(route.ident());
                                 let now = session.now();
                                 session.machine.missing_gemini_tail(route.ident(), &mut session.said, now);
+                                // A stale receipt must not spend the wait
+                                // belonging to a newer, queued proposal.
+                                guard.resolved();
                             }
-                            guard.resolved();
                         }
                         session.dispatch().await;
                     }

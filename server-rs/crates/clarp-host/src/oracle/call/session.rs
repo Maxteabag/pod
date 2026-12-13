@@ -149,7 +149,12 @@ impl Session<'_> {
         if !self.admits(acts).await && acts {
             step = self.gather(&mut route, Fed::Failed, rows, now);
         }
-        if self.check_input && matches!(step, Step::Ask(_) | Step::Do { .. } | Step::Write(_)) {
+        // Even providers without transcript-bound requests can lose the
+        // caller while admission waits for storage. All actual tool actions
+        // pass through the final caller and takeover check in the driver.
+        if matches!(step, Step::Do { .. })
+            || (self.check_input && matches!(step, Step::Ask(_) | Step::Write(_)))
+        {
             // Admission above can yield to storage. Poll ready voice, phone
             // and handoff inputs before launching the accepted side effect.
             self.pending = Some(Pending::Launch {
