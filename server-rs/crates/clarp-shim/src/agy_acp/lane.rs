@@ -121,6 +121,26 @@ fn lines(input: impl io::Read + Send + 'static, tx: SyncSender<Input>, generatio
     });
 }
 
+// A large prompt may fill the pipe of a stalled provider. The keeper
+// must still see the driver disappear on Stop and reap the entire group.
+// The sole writer preserves order. Backpressure never drops a frame into
+// the next turn: a blocked transport is discarded as one unit.
+fn writer(mut stdin: std::process::ChildStdin, tx: SyncSender<Input>) -> SyncSender<Value> {
+    let (send, receive) = mpsc::sync_channel::<Value>(64);
+    std::thread::spawn(move || {
+        for frame in receive {
+            if serde_json::to_writer(&mut stdin, &frame).is_err()
+                || stdin.write_all(b"\n").is_err()
+                || stdin.flush().is_err()
+            {
+                let _ = tx.send(Input::Agent(None));
+                break;
+            }
+        }
+    });
+    send
+}
+
 struct Running {
     stream: UnixStream,
     claim: Claim,
@@ -136,6 +156,7 @@ struct Runtime {
     thread: String,
     thread_guard: Option<File>,
     child: Option<Agent>,
+    input: Option<SyncSender<Value>>,
     current: Option<Running>,
     initialized: Option<Value>,
     generation: u64,
@@ -205,9 +226,11 @@ impl Runtime {
                 .process_group(0)
                 .spawn()?;
             let output = child.stdout.take().ok_or("missing ACP stdout")?;
+            let input = child.stdin.take().ok_or("missing ACP stdin")?;
             let group = child.id();
             self.child = Some(Agent { child });
             lane_own::name_tool(&self.owner, group)?;
+            self.input = Some(writer(input, self.tx.clone()));
             lines(output, self.tx.clone(), None);
         }
         self.generation += 1;
@@ -290,14 +313,11 @@ impl Runtime {
                         running.pending.insert(self.serial, id);
                         frame["id"] = json!(self.serial);
                     }
-                    let stdin = self
-                        .child
-                        .as_mut()
-                        .and_then(|a| a.child.stdin.as_mut())
-                        .ok_or("missing ACP input")?;
-                    serde_json::to_writer(&mut *stdin, &frame)?;
-                    stdin.write_all(b"\n")?;
-                    stdin.flush()?;
+                    self.input
+                        .as_ref()
+                        .ok_or("missing ACP input")?
+                        .try_send(frame)
+                        .map_err(|_| "ACP provider input unavailable")?;
                 }
                 Input::Agent(Some(mut frame)) => {
                     // The peer can announce its menus after a response. Such
@@ -356,9 +376,9 @@ impl Runtime {
         if let Some(path) = &self.own.turn_file {
             let _ = fs::remove_file(path);
         }
+        drop(self.input.take());
         if let Some(agent) = &mut self.child {
             let group = Pid::from_raw(-(agent.child.id() as i32));
-            drop(agent.child.stdin.take());
             if !agent.leaves_within(Duration::from_millis(250)) {
                 let _ = kill(group, Signal::SIGTERM);
                 if !agent.leaves_within(TERM_WAIT) {
@@ -395,6 +415,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         thread: String::new(),
         thread_guard: None,
         child: None,
+        input: None,
         current: None,
         initialized: None,
         generation: 0,
