@@ -31,6 +31,24 @@ fn drawn(window: &crate::AppWindow, prefix: &str) -> Vec<ItemRc> {
     items
 }
 
+// Selectable message text can hold the keyboard itself. Inspect the
+// focus chain rather than only the transcript and editor focus flags.
+fn keyboard_region(window: &crate::AppWindow) -> Option<String> {
+    let inner = WindowInner::from_pub(window.window());
+    let mut item = inner.focus_item.borrow().upgrade()?;
+    loop {
+        if !item.is_visible() {
+            return None;
+        }
+        if let Some(id) = id_of(&item)
+            && (id.starts_with("chat:") || id.starts_with("composer-box:"))
+        {
+            return Some(id);
+        }
+        item = item.parent_item(ParentItemTraversalMode::StopAtPopups)?;
+    }
+}
+
 fn border(chat: &ItemRc) -> f32 {
     let mut parent = chat.parent_item(ParentItemTraversalMode::StopAtPopups);
     while let Some(item) = parent {
@@ -58,7 +76,7 @@ fn split(active: usize, action: &'static str) -> Stage {
                 return false;
             }
             let model = window.get_panes();
-            let focused = app.active_report();
+            let focused = keyboard_region(window);
             let widths = [border(&chats[0]), border(&chats[1])];
             let id = app.active_id();
             check(
@@ -79,7 +97,8 @@ fn split(active: usize, action: &'static str) -> Stage {
                 id_of(&chats[active]) == Some(format!("chat:{id}"))
                     && widths[active] > widths[1 - active]
                     && widths[1 - active] > 0.
-                    && (focused.composer_focused || focused.transcript_focused),
+                    && (focused == Some(format!("chat:{id}"))
+                        || focused == Some(format!("composer-box:{id}"))),
                 &format!(
                     "before {action}: focus and border on side {active}, widths {widths:?}, {focused:?}"
                 ),
