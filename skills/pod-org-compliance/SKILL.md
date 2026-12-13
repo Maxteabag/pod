@@ -14,6 +14,15 @@ Desktop and iOS builds with the Organization compliance panel use the same
 server. On older clients use the CLI. An older Org server's
 `compliance-snapshot` has narrower coverage and cannot select profiles.
 
+With a CLI that lists `guide` and `checklist` under `pod-ctl compliance --help`,
+use `pod-ctl compliance guide --framework iso_27001` offline for possible checks
+and examples. For current findings use
+`pod-ctl compliance checklist --framework gdpr --only-flagged` or
+`pod-ctl compliance status --human`. Both new commands accept `--json`.
+The guide includes conditional controls. Confirm live applicability and fix
+availability from posture. Desktop builds with framework filters open the
+checklist by clicking the framework name. The checkbox changes selection.
+
 1. Read `pod-ctl compliance status --json`. Check the organization ID,
    selected frameworks, observation time and each control's evidence.
    For an editor, `org_policy.require_local_stt` is the stored Org choice.

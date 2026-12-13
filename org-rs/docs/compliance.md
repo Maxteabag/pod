@@ -12,10 +12,55 @@ observed scope, certification or a legal breach. In particular, a
 `compliant` row means that one rule passed at the observation time. An
 empty list provides no assurance.
 
+## Find the next action
+
+Run the offline reference from any standalone copy of the updated CLI.
+It needs no configuration, network or credentials.
+
+```sh
+scripts/pod-ctl compliance guide --framework eu_ai_act
+scripts/pod-ctl compliance guide --framework iso_27001 --json
+scripts/pod-ctl compliance guide --framework custom
+```
+
+Omit the filter for all seven packs and custom rules. A star in a setting key
+stands for a resource identifier. The guide includes conditional checks such
+as group overrides, configured thresholds and published templates. It has no
+knowledge of your organization or which fixes are available.
+
+For the live checklist, set `POD_ORG_URL` and `POD_ORG_TOKEN` as described in
+[Pod control CLI](pod-ctl.md). These commands only read posture.
+
+```sh
+scripts/pod-ctl compliance checklist --framework gdpr --only-flagged
+scripts/pod-ctl compliance checklist --json
+scripts/pod-ctl compliance status --human
+```
+
+`status` defaults to the original JSON. Its `--human` and `--text` forms show
+the full checklist. Both new commands default to text and support `--json`
+with a `frameworks` array containing each group's `controls`. Shared checks
+appear in each applicable group. Counts include passing controls even under
+`--only-flagged`. A warning needs investigation, including when collector
+evidence is missing. A sign-off needs an actual review.
+
+On Desktop, open Org Settings and click a selected framework name to see all
+its findings. The checkbox edits the profile separately. Use Open tab for
+the related editor or Fix to review a specific change before confirming it.
+For example, a payroll analyst might otherwise send customer records to a
+personal model. With managed routing, the default payroll route can use the
+approved EU AI Gateway. Review individual grants separately.
+
+Newer Org servers include optional `where_to_change`, `target_tab`, `action_steps`,
+`example_risk` and `example_compliant` on diagnostics. Redacted findings omit
+guidance. Only the exact server remediation action authorizes a Fix offer.
+After changing the built-in guidance catalog, run
+`python3 org-rs/tools/embed-guide.py` to refresh the standalone CLI.
+
 ## Choose settings
 
 Use a signed-in administrator's device token, as described in
-[Pod control CLI](pod-ctl.md). The CLI emits JSON by default.
+[Pod control CLI](pod-ctl.md). The following commands emit JSON by default.
 
 ```sh
 scripts/pod-ctl compliance status --json

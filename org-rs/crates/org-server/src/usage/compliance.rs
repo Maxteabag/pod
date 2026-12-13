@@ -2,6 +2,7 @@
 //! A passing check describes one observation. It never certifies legal compliance.
 mod evaluate;
 mod fix;
+mod guidance;
 mod observations;
 mod profile;
 mod settings;

@@ -22,53 +22,17 @@ msgstr "修复"
 msgid "Attest"
 msgstr "提供证明"
 
-#. Organization settings, current value of a control
-msgid "Current: {}"
-msgstr "当前值：{}"
-
-#. Organization settings, expected value of a control
-msgid "Required: {}"
-msgstr "要求值：{}"
-
-#. Organization settings, severity assigned by server
-msgid "Severity: {}"
-msgstr "严重程度：{}"
-
-#. Organization settings, references for the applicable rules
-msgid "Clauses: {}"
-msgstr "条款：{}"
-
 #. Organization settings, discard pending checkbox edits
 msgid "Discard changes"
 msgstr "放弃更改"
-
-#. Organization settings, choose the rules to evaluate
-msgid "Compliance profile"
-msgstr "合规配置"
-
-#. Organization settings, scope of the technical checks
-msgid "These checks assess configured rules. They do not establish legal compliance or certification."
-msgstr "这些检查仅评估已配置的规则，不能证明符合法律要求或已取得认证。"
 
 #. Organization settings, apply selected frameworks without changing custom rules
 msgid "Save frameworks"
 msgstr "保存框架"
 
-#. Organization settings, controls managed by software
-msgid "Technical settings"
-msgstr "技术设置"
-
-#. Organization settings, empty list of technical controls
-msgid "No technical checks reported"
-msgstr "未报告技术检查"
-
 #. Organization settings, controls requiring human review
 msgid "Organizational attestations"
 msgstr "组织证明"
-
-#. Organization settings, empty list of organizational controls
-msgid "No organizational controls reported"
-msgstr "未报告组织控制措施"
 
 #. Organization, admin settings and compliance profile
 msgid "Org Settings"
@@ -89,10 +53,6 @@ msgstr "未满足规则"
 #. Organization settings, an owner must attest to the control
 msgid "Attestation required"
 msgstr "需要证明"
-
-#. Organization settings, snapshot time, controls needing attention and total
-msgid "Checked {0} · {1} of {2} flagged"
-msgstr "检查时间 {0} · 共 {2} 项，{1} 项需关注"
 
 #. Organization settings, the write succeeded and checks were refreshed
 msgid "Saved and refreshed"
@@ -295,14 +255,6 @@ msgid "Group data classification · {}"
 msgstr "组数据分类 · {}"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "Frameworks: {}"
-msgstr "框架：{}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Next step"
-msgstr "下一步"
-
-#. Organization settings, compliance checks and owner reviews
 msgid "Custom rules"
 msgstr "自定义规则"
 
@@ -365,3 +317,79 @@ msgstr "连接器写入审批 · {}"
 #. Organization settings, connector policy and endpoint controls
 msgid "Connector HTTPS · {}"
 msgstr "连接器 HTTPS · {}"
+
+#. Organization settings, compliance dashboard
+msgid "Without it: {}"
+msgstr "未启用：{}"
+
+#. Organization settings, compliance dashboard
+msgid "With it: {}"
+msgstr "启用后：{}"
+
+#. Organization settings, compliance dashboard
+msgid "How to fix"
+msgstr "修复方法"
+
+#. Organization settings, compliance dashboard
+msgid "Open tab"
+msgstr "打开选项卡"
+
+#. Organization settings, compliance dashboard
+msgid "No controls match these filters."
+msgstr "没有符合筛选条件的控制项。"
+
+#. Organization settings, compliance dashboard
+msgid "Selected control checks and recorded reviews only. No legal certification."
+msgstr "仅限选定的控制检查和已记录的审核，不构成法律认证。"
+
+#. Organization settings, compliance dashboard
+msgid "Passing"
+msgstr "已通过"
+
+#. Organization settings, compliance dashboard
+msgid "Frameworks"
+msgstr "框架"
+
+#. Organization settings, compliance dashboard
+msgid "Action needed"
+msgstr "需要处理"
+
+#. Organization settings, compliance dashboard
+msgid "Custom"
+msgstr "自定义"
+
+#. Organization settings, compliance dashboard
+msgid "Where: {}"
+msgstr "位置：{}"
+
+#. Organization settings, compliance dashboard
+msgid "All passing · {}"
+msgstr "全部通过 · {}"
+
+#. Organization settings, compliance dashboard
+msgid "{} to fix"
+msgstr "{} 项待修复"
+
+#. Organization settings, compliance dashboard
+msgid "Action needed · {0} of {1}"
+msgstr "需要处理 · {0} / {1}"
+
+#. Organization settings, compliance dashboard
+msgid "All clear"
+msgstr "全部通过"
+
+#. Organization settings, compliance dashboard
+msgid "No controls reported"
+msgstr "未报告控制项"
+
+#. Organization settings, compliance dashboard
+msgid "Unrestricted"
+msgstr "不受限"
+
+#. Organization settings, compliance dashboard
+msgid "Active: {0} · Accepted: {1}"
+msgstr "活跃：{0} · 已接受：{1}"
+
+#. Organization settings, compliance dashboard
+msgid "Missing approvals: {}"
+msgstr "缺少审批：{}"

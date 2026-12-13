@@ -1,4 +1,4 @@
-import { Space } from "@beauty/tokens.slint";
+import { Grid, Space } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { OrgBridge } from "models.slint";
 import { Look, Palette } from "../theme.slint";
@@ -65,9 +65,13 @@ export component ConsoleText inherits Text {
 }
 
 export component ConsoleBar inherits VerticalLayout {
+    vertical-stretch: 0;
     spacing: Space.small;
     if OrgConsole.question != "": Rectangle {
-        background: Palette.danger-surface;
+        vertical-stretch: 0;
+        background: Palette.danger.with-alpha(0.08);
+        border-width: Grid.pixel;
+        border-color: Palette.danger.with-alpha(0.32);
         border-radius: Look.r-control;
         VerticalLayout {
             padding: Space.normal;

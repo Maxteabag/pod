@@ -1,20 +1,26 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView, CheckBox } from "std-widgets.slint";
-import { Palette } from "../theme.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
 import { Field } from "../fields.slint";
 import { TextButton } from "../kit/buttons.slint";
-import { Badge } from "../kit/chips.slint";
+import { Badge, Chip } from "../kit/chips.slint";
 import { OrgBridge, OrgCard } from "models.slint";
 import { OrgConsole, ConsoleBar, ConsoleText } from "console.slint";
 
-export struct FrameworkRow { id: string, label: string, selected: bool, counts: string }
+export struct FrameworkRow { id: string, label: string, selected: bool, counts: string, badge: string, flagged: bool }
 export struct ControlRow {
     key: string, title: string, label: string, tone: string, severity: string, hint: string,
     current: string, required: string, frameworks: string, clauses: string, fixable: bool,
+    location: string, steps: string, target-tab: string, risk: string, protected-example: string, compact: bool,
 }
 
 export global OrgCompliance {
     in property <string> summary;
+    in property <string> checked;
+    in property <string> pack;
+    in property <string> status-filter;
+    in property <float> progress;
+    callback filter(string, string);
     in property <string> custom-counts;
     in property <[FrameworkRow]> frameworks;
     in property <[ControlRow]> settings;
@@ -73,7 +79,7 @@ export component InlineWarning inherits VerticalLayout {
         }
     }
     if root.entry.clauses != "": ConsoleText { text: root.entry.clauses; color: Palette.muted; }
-    if root.entry.hint != "": ConsoleText { text: root.entry.hint; }
+    if root.entry.hint != "" || root.entry.steps != "": ConsoleText { text: root.entry.steps != "" ? root.entry.steps : root.entry.hint; }
 }
 
 component ReviewForm inherits VerticalLayout {
@@ -132,23 +138,25 @@ component ReviewForm inherits VerticalLayout {
     }
 }
 
-component Setting inherits VerticalLayout {
+component Setting inherits OrgCard {
     in property <ControlRow> entry;
     in property <bool> organizational;
-    spacing: Space.small;
     HorizontalLayout {
-        spacing: Space.normal;
-        ConsoleText { text: root.entry.title; font-weight: 600; horizontal-stretch: 1; }
-        Badge {
-            horizontal-stretch: 0;
-            label: root.entry.label;
-            tone: root.entry.tone;
-            dot: true;
+        spacing: Space.small;
+        ConsoleText { text: root.entry.title; font-size: ChromeText.copy; font-weight: 600; horizontal-stretch: 1; }
+        Badge { horizontal-stretch: 0; label: root.entry.label; tone: root.entry.tone; dot: true; }
+        if root.entry.target-tab != "" && root.entry.target-tab != "compliance": TextButton {
+            accessible-id: "open-" + root.entry.key;
+            // i18n: Organization settings, jump to the relevant editor
+            text: @tr("Open tab");
+            enabled: OrgCompliance.editable && !OrgCompliance.dirty && !OrgBridge.busy;
+            clicked => { OrgBridge.select-tab(root.entry.target-tab); }
         }
         if root.entry.fixable: TextButton {
             accessible-id: "fix-" + root.entry.key;
             // i18n: Organization settings, opens a confirmation before remediation
             text: @tr("Fix");
+            primary: true;
             enabled: OrgCompliance.editable && !OrgCompliance.dirty;
             clicked => { OrgCompliance.fix(root.entry.key); }
         }
@@ -160,48 +168,203 @@ component Setting inherits VerticalLayout {
             clicked => { OrgCompliance.edit(root.entry.key); }
         }
     }
-    ConsoleText {
-        accessible-id: "control-key:" + root.entry.key;
-        accessible-role: text;
-        text: root.entry.key;
-        color: Palette.muted;
-        font-family: Palette.code-family;
-        wrap: word-wrap;
+    VerticalLayout {
+        spacing: Space.tight;
+        HorizontalLayout {
+            spacing: Space.small;
+            if root.entry.clauses != "": ConsoleText {
+                text: root.entry.clauses;
+                color: Palette.muted;
+                horizontal-stretch: 1;
+            }
+            if root.entry.compact: Badge {
+                label: root.entry.current + " → " + root.entry.required;
+                tone: "accent";
+                horizontal-stretch: 0;
+            }
+        }
+        if !root.entry.compact: ConsoleText {
+            text: root.entry.current + " → " + root.entry.required;
+        }
+        ConsoleText {
+            accessible-id: "control-key:" + root.entry.key;
+            accessible-role: text;
+            text: root.entry.key;
+            color: Palette.muted;
+            font-size: ChromeText.note;
+            font-family: Palette.code-family;
+        }
     }
-    ConsoleText {
-        // i18n: Organization settings, technical value or recorded owner review
-        text: root.organizational ? root.entry.current : @tr("Current: {}", root.entry.current);
-    }
-    // i18n: Organization settings, expected value of a control
-    ConsoleText { text: @tr("Required: {}", root.entry.required); }
-    ConsoleText {
-        color: Palette.muted;
-        // i18n: Organization settings, severity assigned by server
-        text: @tr("Severity: {}", root.entry.severity);
-    }
-    if root.entry.frameworks != "": ConsoleText {
-        // i18n: Organization settings, frameworks associated with this control
-        text: @tr("Frameworks: {}", root.entry.frameworks);
-    }
-    if root.entry.clauses != "": ConsoleText {
-        // i18n: Organization settings, references for the applicable rules
-        text: @tr("Clauses: {}", root.entry.clauses);
-    }
-    if root.entry.hint != "": Rectangle {
-        background: Palette.sunken;
+    if root.entry.hint != "" || (root.entry.steps != "" && root.entry.tone != "good"): Rectangle {
+        background: Palette.accent.with-alpha(0.07);
+        border-radius: Look.r-control;
         VerticalLayout {
             padding: Space.normal;
             spacing: Space.tight;
-            ConsoleText {
-                // i18n: Organization settings, the server explains how to address this finding
-                text: @tr("Next step");
+            // i18n: Organization settings, how to resolve a finding
+            ConsoleText { text: @tr("How to fix"); font-weight: 700; }
+            if root.entry.location != "": ConsoleText {
+                // i18n: Organization settings, location of the editor
+                text: @tr("Where: {}", root.entry.location);
                 font-weight: 600;
             }
-            ConsoleText { text: root.entry.hint; }
+            ConsoleText { text: root.entry.steps != "" ? root.entry.steps : root.entry.hint; }
+        }
+    }
+    if root.entry.risk != "" && root.entry.protected-example != "": HorizontalLayout {
+        spacing: Space.normal;
+        Rectangle { width: Grid.u2; background: Palette.accent.with-alpha(0.5); border-radius: Grid.u1; }
+        VerticalLayout {
+            spacing: Space.tight;
+            // i18n: Organization settings, concrete risk example
+            ConsoleText { text: @tr("Without it: {}", root.entry.risk); }
+            // i18n: Organization settings, example with safeguard in place
+            ConsoleText { text: @tr("With it: {}", root.entry.protected-example); font-weight: 600; }
         }
     }
     if root.organizational && OrgCompliance.editing == root.entry.key: ReviewForm {}
-    Rectangle { height: Grid.pixel; background: Palette.rule; }
+}
+
+component FrameworkCard inherits Rectangle {
+    in property <int> index;
+    property <FrameworkRow> item: OrgCompliance.frameworks[root.index];
+    property <bool> active: OrgCompliance.pack == root.item.id;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    border-radius: Look.r-control;
+    border-color: root.active ? Palette.accent : Palette.rule;
+    border-width: Grid.pixel;
+    background: root.active ? Palette.accent.with-alpha(0.12) : area.has-hover ? Palette.hover : Palette.raised;
+    HorizontalLayout {
+        padding: Space.small;
+        spacing: Space.small;
+        CheckBox {
+            accessible-id: "framework-" + root.item.id;
+            accessible-label: root.item.label;
+            horizontal-stretch: 0;
+            checked: root.item.selected;
+            enabled: OrgCompliance.editable;
+            toggled => { OrgCompliance.toggle(root.index, self.checked); }
+        }
+        area := TouchArea {
+            accessible-role: button;
+            accessible-id: "filter-" + root.item.id;
+            accessible-label: root.item.label + " " + root.item.counts;
+            accessible-checked: root.active;
+            enabled: OrgCompliance.editable && root.item.counts != "";
+            accessible-action-default => { if self.enabled { OrgCompliance.filter(root.item.id, ""); } }
+            mouse-cursor: self.enabled ? pointer : default;
+            clicked => { OrgCompliance.filter(root.item.id, ""); }
+            HorizontalLayout {
+                spacing: Space.small;
+                ConsoleText { text: root.item.label; font-weight: 600; horizontal-stretch: 1; }
+                if root.item.badge != "": Badge {
+                    horizontal-stretch: 0;
+                    label: root.item.badge;
+                    tone: root.item.flagged ? "warn" : "good";
+                }
+            }
+        }
+    }
+}
+
+component Overview inherits VerticalLayout {
+    spacing: Space.small;
+    property <int> columns: root.width >= Grid.u490 ? 4 : root.width >= Grid.u365 ? 3 : root.width >= Grid.u245 ? 2 : 1;
+    HorizontalLayout {
+        spacing: Space.normal;
+        ConsoleText {
+            horizontal-stretch: 1;
+            text: OrgCompliance.summary;
+            font-size: ChromeText.headline;
+            font-weight: 700;
+        }
+        ConsoleText { text: OrgCompliance.checked; color: Palette.muted; }
+        TextButton {
+            // i18n: Organization settings, discard pending checkbox edits
+            text: OrgCompliance.dirty ? @tr("Discard changes") : @tr("Refresh");
+            enabled: OrgConsole.editable && OrgCompliance.editing == "";
+            clicked => { OrgBridge.select-tab("compliance"); }
+        }
+    }
+    Rectangle {
+        height: Grid.u3;
+        border-radius: Grid.u2;
+        background: Palette.warning.with-alpha(0.48);
+        Rectangle {
+            x: 0px;
+            width: parent.width * OrgCompliance.progress;
+            height: parent.height;
+            border-radius: Grid.u2;
+            background: Palette.success;
+        }
+    }
+    ConsoleText {
+        color: Palette.muted;
+        // i18n: Organization settings, limits of the assessment
+        text: @tr("Selected control checks and recorded reviews only. No legal certification.");
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: Space.small;
+        Chip {
+            accessible-id: "status-action";
+            // i18n: Organization settings, only show flagged controls
+            label: @tr("Action needed");
+            active: OrgCompliance.status-filter == "action";
+            clicked => { OrgCompliance.filter(OrgCompliance.pack, "action"); }
+        }
+        Chip {
+            accessible-id: "status-all";
+            // i18n: Organization settings, all statuses
+            label: @tr("All");
+            active: OrgCompliance.status-filter == "";
+            clicked => { OrgCompliance.filter(OrgCompliance.pack, ""); }
+        }
+        Chip {
+            accessible-id: "status-passing";
+            // i18n: Organization settings, only show passing controls
+            label: @tr("Passing");
+            active: OrgCompliance.status-filter == "passing";
+            clicked => { OrgCompliance.filter(OrgCompliance.pack, "passing"); }
+        }
+    }
+    HorizontalLayout {
+        spacing: Space.small;
+        // i18n: Organization settings, framework selector
+        ConsoleText { text: @tr("Frameworks"); font-weight: 600; }
+        Chip {
+            accessible-id: "filter-all";
+            // i18n: Organization settings, all frameworks
+            label: @tr("All");
+            active: OrgCompliance.pack == "";
+            horizontal-stretch: 0;
+            clicked => { OrgCompliance.filter("", ""); }
+        }
+        Chip {
+            accessible-id: "filter-custom";
+            // i18n: Organization settings, custom framework filter
+            label: @tr("Custom");
+            active: OrgCompliance.pack == "custom";
+            horizontal-stretch: 0;
+            clicked => { OrgCompliance.filter("custom", ""); }
+        }
+        ConsoleText { text: OrgCompliance.custom-counts; horizontal-stretch: 1; color: Palette.muted; }
+        if OrgCompliance.dirty: TextButton {
+            accessible-id: "save-frameworks";
+            // i18n: Organization settings, save enabled frameworks
+            text: @tr("Save frameworks");
+            primary: true;
+            enabled: OrgCompliance.editable;
+            clicked => { OrgCompliance.save-frameworks(); }
+        }
+    }
+    for line in Math.ceil(OrgCompliance.frameworks.length / root.columns): HorizontalLayout {
+        spacing: Space.small;
+        for position in Math.min(root.columns, OrgCompliance.frameworks.length - line * root.columns): FrameworkCard {
+            index: line * root.columns + position;
+        }
+    }
 }
 
 export component ComplianceTab inherits VerticalLayout {
@@ -215,20 +378,6 @@ export component ComplianceTab inherits VerticalLayout {
         triggered => { OrgBridge.select-tab("compliance"); }
     }
     ConsoleBar {}
-    HorizontalLayout {
-        spacing: Space.normal;
-        ConsoleText {
-            horizontal-stretch: 1;
-            text: OrgCompliance.summary;
-            font-weight: 600;
-        }
-        TextButton {
-            // i18n: Organization settings, discard pending checkbox edits
-            text: OrgCompliance.dirty ? @tr("Discard changes") : @tr("Refresh");
-            enabled: OrgConsole.editable && OrgCompliance.editing == "";
-            clicked => { OrgBridge.select-tab("compliance"); }
-        }
-    }
     ScrollView {
         min-width: 0px;
         min-height: 0px;
@@ -239,68 +388,19 @@ export component ComplianceTab inherits VerticalLayout {
             width: parent.width;
             spacing: Space.room;
             padding-right: Space.normal;
-            OrgCard {
-                // i18n: Organization settings, choose the rules to evaluate
-                title: @tr("Compliance profile");
-                // i18n: Organization settings, scope of the technical checks
-                subtitle: @tr("These checks assess configured rules. They do not establish legal compliance or certification.");
-                for item[index] in OrgCompliance.frameworks: HorizontalLayout {
-                    spacing: Space.normal;
-                    CheckBox {
-                        accessible-id: "framework-" + item.id;
-                        text: item.label;
-                        checked: item.selected;
-                        enabled: OrgCompliance.editable;
-                        toggled => { OrgCompliance.toggle(index, self.checked); }
-                    }
-                    if item.counts != "": ConsoleText {
-                        text: item.counts;
-                        horizontal-alignment: right;
-                        horizontal-stretch: 1;
-                        color: Palette.muted;
-                    }
-                }
-                if OrgCompliance.custom-counts != "": HorizontalLayout {
-                    spacing: Space.normal;
-                    // i18n: Organization settings, read-only counts for administrator-defined rules
-                    ConsoleText { text: @tr("Custom rules"); }
-                    ConsoleText {
-                        text: OrgCompliance.custom-counts;
-                        horizontal-alignment: right;
-                        horizontal-stretch: 1;
-                        color: Palette.muted;
-                    }
-                }
-                HorizontalLayout {
-                    alignment: end;
-                    TextButton {
-                        accessible-id: "save-frameworks";
-                        // i18n: Organization settings, apply selected frameworks without changing custom rules
-                        text: @tr("Save frameworks");
-                        primary: true;
-                        enabled: OrgCompliance.editable && OrgCompliance.dirty;
-                        clicked => { OrgCompliance.save-frameworks(); }
-                    }
-                }
+            Overview {}
+            if OrgCompliance.summary != "" && OrgCompliance.settings.length == 0 && OrgCompliance.attestations.length == 0: ConsoleText {
+                // i18n: Organization settings, no matching controls
+                text: @tr("No controls match these filters.");
             }
-            if OrgCompliance.summary != "": OrgCard {
-                // i18n: Organization settings, controls managed by software
-                title: @tr("Technical settings");
-                if OrgCompliance.settings.length == 0: ConsoleText {
-                    // i18n: Organization settings, empty list of technical controls
-                    text: @tr("No technical checks reported");
-                }
-                for row in OrgCompliance.settings: Setting { entry: row; }
-            }
-            if OrgCompliance.summary != "": OrgCard {
+            for row in OrgCompliance.settings: Setting { entry: row; }
+            if OrgCompliance.attestations.length > 0: ConsoleText {
                 // i18n: Organization settings, controls requiring human review
-                title: @tr("Organizational attestations");
-                if OrgCompliance.attestations.length == 0: ConsoleText {
-                    // i18n: Organization settings, empty list of organizational controls
-                    text: @tr("No organizational controls reported");
-                }
-                for row in OrgCompliance.attestations: Setting { entry: row; organizational: true; }
+                text: @tr("Organizational attestations");
+                font-size: ChromeText.copy;
+                font-weight: 600;
             }
+            for row in OrgCompliance.attestations: Setting { entry: row; organizational: true; }
         }
     }
 }
