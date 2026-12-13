@@ -20,6 +20,26 @@ export global Design {
     in property <string> rhythm: "regular";
     in property <string> stream: "editorial";
     in property <string> chrome: "sans";
+    in property <string> panel-chrome: "hairline";
+    in property <string> composer-style: "floating";
+    in property <string> sidebar-style: "floating";
+    in property <string> display-face: "sans";
+    in property <string> texture: "none";
+    in property <float> surface-opacity: 1;
+    in property <length> clearance: Space.small;
+    out property <length> composer-radius: self.inner + self.clearance;
+    out property <length> header-air: Space.normal;
+    in-out property <length> viewport-height: Grid.u410;
+    out property <bool> borderless: self.panel-chrome == "borderless";
+    out property <bool> tactile: self.stream == "tactile";
+    out property <bool> editorial: self.stream == "editorial";
+    out property <bool> sheet: self.composer-style == "sheet";
+    out property <bool> floating: self.composer-style == "floating";
+    out property <bool> docked: self.composer-style == "docked";
+    out property <bool> slot: self.sidebar-style == "slot";
+    out property <bool> ruled: self.sidebar-style == "ruled";
+    in property <string> backdrop-key;
+    pure callback backdrop(int, int, float, bool, string) -> image;
     in property <int> weight: 600;
     in property <length> tracking: 0px;
     in property <length> stroke: Grid.pixel;
@@ -58,7 +78,18 @@ export global Design {
     out property <length> message-x: self.log ? Grid.u4 : self.message-y + Grid.u2;
     // ScrollBook caches the height of each message. Invalidate it even when a
     // studio edit leaves font size, window width and user preferences intact.
-    out property <string> layout-key: self.stream + "/" + self.rhythm + "/" + self.leading
+    out property <string> layout-key: self.material + "/" + self.panel-chrome + "/" + self.composer-style
+        + "/" + self.sidebar-style + "/" + self.display-face + "/" + self.stroke / Grid.pixel + "/" + self.stream + "/" + self.rhythm + "/" + self.leading
         + "/" + self.ui-leading + "/" + self.ratio + "/" + self.chrome + "/" + self.weight
         + "/" + (self.tracking / Grid.pixel) + "/" + (self.inset / Grid.pixel) + "/" + (self.target / Grid.pixel);
+}
+
+// The binding is independent of the scroll position, animation clock and
+// transcript. One cached physical image per surface, replaced on resize.
+export component Backdrop inherits Image {
+    in property <bool> sidebar;
+    image-fit: fill;
+    source: Design.backdrop(Math.round(self.width / Grid.device),
+        Math.round(self.height / Grid.device), Grid.pixel / Grid.device,
+        self.sidebar, Design.backdrop-key);
 }

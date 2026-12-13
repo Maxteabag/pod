@@ -196,6 +196,10 @@ export global Look {
     in property <float> heading-scale: 1.4;
     // The longest line of message text, 0px for the pane's width.
     in property <length> measure: 0px;
+    public pure function reading-lane(viewport: length) -> length {
+        let available = Math.max(Grid.pixel, viewport - 2 * Space.large);
+        return self.measure > 0px ? Math.min(available, self.measure * self.zoom) : available;
+    }
     in property <int> weight: 400;
     // Extra padding per side of list rows: compact < 0 < spacious.
     in property <length> density-pad: 0px;
@@ -222,17 +226,7 @@ export global Look {
     // At accessibility scales above 150%, grow the unified header as needed.
     out property <length> header-target: Math.max(Design.target,
         Grid.u1 * Math.ceil((11 * self.unit * Design.ratio * Design.ui-leading + 2 * Design.stroke + Space.pin) / Grid.u1));
-    out property <length> header-height: self.keyboard-focus ? Grid.u16 : self.header-target + 2 * Space.normal;
-    in-out property <length> window-height;
-    out property <length> popup-limit: Math.min(Grid.u170, self.window-height * 0.55);
-    // Keep the selected row visible without moving a menu already showing it.
-    public pure function reveal(offset: length, top: length, h: length, viewport: length, total: length) -> length {
-        return Math.clamp(Math.min(Math.max(offset, -top), viewport - top - h), Math.min(0px, viewport - total), 0px);
-    }
-    // Standard composer and reply envelopes occupy the same measured lane.
-    public pure function column-width(available: length) -> length {
-        return Math.max(0px, Math.min(available - 2 * Space.large, self.measure > 0px ? self.measure * self.zoom : available));
-    }
+    out property <length> header-height: self.keyboard-focus ? Grid.u16 : Math.max(Grid.u22, self.header-target + 2 * Design.header-air);
     // Match nested frames to their inset. Keyboard mode keeps compact chrome.
     out property <length> r-panel: self.keyboard-focus ? Grid.u1 : Design.radius;
     out property <length> r-card: self.keyboard-focus ? Grid.u1 : Design.card;

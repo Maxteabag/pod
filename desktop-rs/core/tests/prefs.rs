@@ -152,7 +152,7 @@ fn resetting_inherited_grammar_values_never_pins_the_registry_defaults() {
 
     for (name, inherited, override_text) in [
         ("radius", 0.0, "10"),
-        ("scrollbarwidth", 4.0, "3"),
+        ("scrollbarwidth", 3.0, "4"),
         ("headingscale", 178.0, "140"),
         ("messagespacing", 12.0, "14"),
     ] {
@@ -166,6 +166,14 @@ fn resetting_inherited_grammar_values_never_pins_the_registry_defaults() {
         assert_eq!(prefs::number_of(&settings, name), inherited);
     }
     assert_eq!(prefs::theme_of(&settings), theme);
+    let framed = "teenage-tactile";
+    prefs::set_text(&mut settings, "readingtheme", framed).unwrap();
+    let scroll = prefs::find("scrollbarwidth").unwrap();
+    assert_eq!(prefs::number_of(&settings, scroll.name), 4.);
+    prefs::set_text(&mut settings, scroll.name, "3").unwrap();
+    assert!(!prefs::is_default(&settings, scroll, framed));
+    prefs::reset(&mut settings, scroll, framed);
+    assert_eq!(prefs::number_of(&settings, scroll.name), 4.);
 }
 
 #[test]

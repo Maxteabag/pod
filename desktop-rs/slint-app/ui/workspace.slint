@@ -1,5 +1,5 @@
 import { Space, Grid } from "@beauty/tokens.slint";
-import { Design } from "design.slint";
+import { Backdrop, Design } from "design.slint";
 import { Chip, Button, ChromeLabel } from "primitives.slint";
 import { Palette, Look, ChromeText, ChatLook } from "theme.slint";
 import { DraftMirror, ChatChoice, ChatMenu, PaneView, SplitView, WorkspaceTab } from "workspace/models.slint";
@@ -119,6 +119,7 @@ export component Workspace inherits Rectangle {
     // AppWindow already fills Palette.window behind Workspace; keeping this
     // transparent avoids a redundant full-window fill on every frame.
 
+    if Design.backdrop-key != "": Backdrop { width: root.width; height: root.height; }
     if root.tabs-shown: HorizontalLayout {
         y: 0;
         height: root.bar-height;

@@ -102,8 +102,10 @@ export component AppWindow inherits Window {
     preferred-width: Grid.u550;
     preferred-height: Grid.u350;
     background: Palette.window;
+    init => { Design.viewport-height = root.height; }
+    changed height => { Design.viewport-height = root.height; }
     // Interface chrome uses Palette.chrome-family (proportional sans-serif in
-    // Standard mode, JetBrains Mono in Keyboard focus mode); the reading theme
+    // Standard mode, IBM Plex Mono in Keyboard focus mode); the reading theme
     // styles the transcript and the composer.
     default-font-family: Palette.chrome-family;
     default-font-size: ChromeText.body;

@@ -2,12 +2,24 @@
 //! The desktop and the component lab have separate Slint entry points. Each
 //! compiles this adapter against its own generated Palette and Design types.
 
-pub(crate) fn apply(palette: &crate::Palette<'_>, design: &crate::Design<'_>, id: &str, overrides: impl FnOnce()) {
+pub(crate) fn apply(
+    palette: &crate::Palette<'_>,
+    design: &crate::Design<'_>,
+    id: &str,
+    overrides: impl FnOnce(),
+) {
     let g = clarp_core::reading_theme::grammar(id);
     design.set_material(g.material.token().into());
     design.set_rhythm(g.rhythm.token().into());
     design.set_stream(g.stream.token().into());
     design.set_chrome(g.chrome.token().into());
+    design.set_panel_chrome(g.panel_chrome.token().into());
+    design.set_composer_style(g.composer_style.token().into());
+    design.set_sidebar_style(g.sidebar_style.token().into());
+    design.set_texture(g.texture.token().into());
+    design.set_display_face(g.display_face.token().into());
+    design.set_clearance(g.clearance().into());
+    palette.set_display_family(g.display_face.family().into());
     design.set_weight(g.weight.into());
     design.set_tracking(g.tracking as f32);
     design.set_stroke(g.stroke.into());
@@ -48,6 +60,49 @@ pub(crate) fn apply(palette: &crate::Palette<'_>, design: &crate::Design<'_>, id
     palette.set_shadow(tint(paint.shadow));
     palette.set_scrim(tint(paint.scrim));
     overrides();
+    // A personal colour override should remain visible even if it changes
+    // a surface that would otherwise be covered by the theme's artwork.
+    let original = palette.get_window() == tint(paint.window)
+        && palette.get_sunken() == tint(paint.sunken)
+        && palette.get_raised() == tint(paint.raised)
+        && palette.get_bubble() == tint(paint.bubble)
+        && palette.get_control() == tint(paint.control)
+        && palette.get_text() == tint(paint.text)
+        && palette.get_chrome_text() == tint(paint.chrome_text)
+        && palette.get_muted() == tint(paint.muted)
+        && palette.get_faint() == tint(paint.faint)
+        && palette.get_accent() == tint(paint.accent)
+        && palette.get_link() == tint(paint.link)
+        && palette.get_danger() == tint(paint.danger)
+        && palette.get_warning() == tint(paint.warning)
+        && palette.get_success() == tint(paint.success)
+        && palette.get_focus() == tint(paint.focus);
+    design.set_surface_opacity(if original {
+        g.surface_opacity as f32
+    } else {
+        1.
+    });
+    let key = if original && (g.texture.token() != "none" || g.backdrop_gradient.is_some()) {
+        format!(
+            "{:?}/{:?}/{:?}/{:?}",
+            g.texture, g.backdrop_gradient, paint.window, paint.sunken
+        )
+    } else {
+        String::new()
+    };
+    if design.get_backdrop_key().as_str() != key {
+        // This callback belongs to one window. Capturing the validated bytes
+        // also handles same-id edits to the replaceable Studio slot.
+        let cache = std::cell::RefCell::new(BackdropCache::default());
+        design.on_backdrop(move |width, height, scale, sidebar, _| {
+            cache
+                .borrow_mut()
+                .lookup(width, height, scale, sidebar, |w, h| {
+                    clarp_core::reading_theme::raster(&g, &paint, w, h, scale, sidebar)
+                })
+        });
+        design.set_backdrop_key(key.into());
+    }
     let rail = palette.get_sunken();
     let raised = palette.get_raised();
     let muted = palette.get_muted();
@@ -57,11 +112,88 @@ pub(crate) fn apply(palette: &crate::Palette<'_>, design: &crate::Design<'_>, id
         let alpha = u32::from(rail.alpha());
         let background = rgb(palette.get_window());
         let surface = std::array::from_fn(|i| {
-            ((u32::from(rgb(rail)[i]) * alpha + u32::from(background[i]) * (255 - alpha) + 127) / 255) as u8
+            ((u32::from(rgb(rail)[i]) * alpha + u32::from(background[i]) * (255 - alpha) + 127)
+                / 255) as u8
         });
-        let (fill, ink) = clarp_core::reading_theme::count_for_overrides(surface, rgb(raised), rgb(muted));
+        let (fill, ink) =
+            clarp_core::reading_theme::count_for_overrides(surface, rgb(raised), rgb(muted));
         let opaque = |[r, g, b]: [u8; 3]| slint::Color::from_rgb_u8(r, g, b);
         palette.set_count_surface(opaque(fill));
         palette.set_count_text(opaque(ink));
+    }
+}
+
+#[derive(Default)]
+struct BackdropCache {
+    layers: [Option<Layer>; 2],
+}
+
+struct Layer {
+    size: (u32, u32, u32),
+    image: slint::Image,
+}
+
+impl BackdropCache {
+    fn lookup(
+        &mut self,
+        width: i32,
+        height: i32,
+        scale: f32,
+        sidebar: bool,
+        render: impl FnOnce(u32, u32) -> Vec<u8>,
+    ) -> slint::Image {
+        if width <= 0 || height <= 0 || !scale.is_finite() || scale <= 0. {
+            return slint::Image::default();
+        }
+        let (w, h) = (width as u32, height as u32);
+        let size = (w, h, scale.to_bits());
+        let slot = &mut self.layers[usize::from(sidebar)];
+        if let Some(layer) = slot
+            && layer.size == size
+        {
+            return layer.image.clone();
+        }
+        // Never allocate an unbounded surface during a transient layout.
+        // Above 8K, the flat compiled paint remains the safe fallback.
+        if u64::from(w) * u64::from(h) > 8192 * 4320 {
+            return slint::Image::default();
+        }
+        let bytes = render(w, h);
+        if bytes.len() != w as usize * h as usize * 3 {
+            return slint::Image::default();
+        }
+        let pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(&bytes, w, h);
+        let image = slint::Image::from_rgb8(pixels);
+        *slot = Some(Layer {
+            size,
+            image: image.clone(),
+        });
+        image
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BackdropCache;
+
+    #[test]
+    fn backdrops_reuse_scroll_frames_and_invalidate_by_surface_size_and_dpi() {
+        let mut cache = BackdropCache::default();
+        let mut renders = 0;
+        for (width, scale, sidebar) in [
+            (40, 1., false),
+            (30, 1., true),
+            (40, 1., false),
+            (40, 2., false),
+            (41, 2., false),
+            (30, 1., true),
+        ] {
+            let image = cache.lookup(width, 20, scale, sidebar, |w, h| {
+                renders += 1;
+                vec![0; (w * h * 3) as usize]
+            });
+            assert_eq!(image.size().width, width as u32);
+        }
+        assert_eq!(renders, 4);
     }
 }
