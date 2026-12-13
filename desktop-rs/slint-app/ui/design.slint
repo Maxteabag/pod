@@ -64,7 +64,7 @@ export global Design {
     out property <bool> lifted: self.material == "lifted";
     out property <bool> recessed: self.material == "recessed";
     out property <bool> glass: self.material == "glass";
-    out property <length> elevation: self.lifted ? Grid.u2 : self.glass ? Grid.u1 : 0px;
+    out property <length> elevation: self.borderless ? 0px : self.lifted || self.glass ? Grid.u2 : 0px;
     out property <length> blur: self.elevation * 4;
     out property <length> gap: self.rhythm == "compact" ? Space.tight : self.rhythm == "airy" ? Space.medium : Space.normal;
     out property <float> density: self.rhythm == "compact" ? 0.75 : self.rhythm == "airy" ? 1.35 : 1;

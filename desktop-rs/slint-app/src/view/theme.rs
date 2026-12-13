@@ -55,7 +55,7 @@ fn font_lines() -> Result<String, String> {
         .collect())
 }
 
-fn list_fonts() -> Result<Fonts, String> {
+fn list_fonts() -> Fonts {
     // The embedded faces are available before OS discovery and remain
     // selectable on hosts without a font enumerator.
     let mut text = font_lines().unwrap_or_else(|error| {
@@ -68,7 +68,7 @@ fn list_fonts() -> Result<Fonts, String> {
         .flat_map(|line| line.split('\t').next().unwrap_or_default().split(',').map(|f| f.trim().to_owned()).collect::<Vec<_>>())
         .filter(|f| !f.is_empty())
         .collect();
-    Ok(Fonts { names, list: clarp_core::reading_theme::parse_font_list(&text) })
+    Fonts { names, list: clarp_core::reading_theme::parse_font_list(&text) }
 }
 
 /// Reads the installed families off the UI thread, then applies the theme
@@ -76,13 +76,7 @@ fn list_fonts() -> Result<Fonts, String> {
 /// for a window without its app yet).
 pub(crate) fn load_fonts(theme: String, chosen: Option<FontOverride>) {
     let spawned = std::thread::Builder::new().name("font-list".into()).spawn(move || {
-        let fonts = match list_fonts() {
-            Ok(fonts) => fonts,
-            Err(error) => {
-                eprintln!("clarp-slint: {error}");
-                return;
-            }
-        };
+        let fonts = list_fonts();
         let applied = slint::invoke_from_event_loop(move || {
             FONTS.with(|f| *f.borrow_mut() = Some(fonts));
             if let Some(window) = crate::window() {
@@ -107,17 +101,10 @@ pub(crate) fn font_list() -> Vec<FontFamily> {
     if let Some(list) = FONTS.with(|f| f.borrow().as_ref().map(|fonts| fonts.list.clone())) {
         return list;
     }
-    match list_fonts() {
-        Ok(fonts) => {
-            let list = fonts.list.clone();
-            FONTS.with(|f| *f.borrow_mut() = Some(fonts));
-            list
-        }
-        Err(error) => {
-            eprintln!("clarp-slint: {error}");
-            Vec::new()
-        }
-    }
+    let fonts = list_fonts();
+    let list = fonts.list.clone();
+    FONTS.with(|f| *f.borrow_mut() = Some(fonts));
+    list
 }
 
 fn installed(family: &str) -> bool {
@@ -142,6 +129,9 @@ pub(crate) fn chrome_family(theme_id: &str, keyboard_focus: bool) -> String {
     }
     if grammar.chrome == Chrome::Serif {
         return theme_font(&clarp_core::reading_theme::effective(theme_id));
+    }
+    if grammar.display_face == beauty_compiler::grammar::DisplayFace::Grotesque {
+        return grammar.display_face.family().to_owned();
     }
     "Figtree".to_owned()
 }

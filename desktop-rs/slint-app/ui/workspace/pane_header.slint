@@ -1,5 +1,4 @@
-import { TooltipArea } from "../tooltip.slint";
-import { Space, Grid } from "@beauty/tokens.slint";
+import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChromeText, ChatLook } from "../theme.slint";
 import { MentionBridge, TipButton } from "../composer.slint";
@@ -19,6 +18,37 @@ export component PaneHeader inherits Rectangle {
     property <bool> menu-in-header: !Look.keyboard-focus || !Look.keyboard-hints;
     property <length> menu-width: root.menu-in-header ? Grid.u21 : Grid.u4;
     property <length> actions-width: self.menu-width + header-artifacts.width + (self.show-skills-pill ? header-skills.width + Grid.u3 : 0px) + Grid.u6;
+    // A single stationary tinted layer. Scrolling never samples a
+    // blurred copy of the transcript or paints through the top rim.
+    if Design.glass && !Look.keyboard-focus: Rectangle {
+      x: Space.normal;
+      y: Space.small;
+      width: Math.max(0px, parent.width - 2 * self.x);
+      height: Math.max(0px, parent.height - 2 * self.y);
+      background: Palette.raised.with-alpha(Design.surface-opacity);
+      border-radius: Design.card;
+      border-width: Design.stroke;
+      border-color: Palette.chrome-text.with-alpha(0.16);
+      drop-shadow-color: Palette.shadow.with-alpha(0.14);
+      drop-shadow-offset-y: Grid.u1;
+      drop-shadow-blur: Grid.u5;
+      Rectangle {
+        x: Math.min(parent.width / 2, Design.card);
+        width: Math.max(0px, parent.width - 2 * self.x);
+        height: Grid.device;
+        background: @linear-gradient(90deg,
+            Defaults.media-white.with-alpha(0) 0%,
+            Defaults.media-white.with-alpha(0.54) 35%,
+            Defaults.media-white.with-alpha(0.08) 100%);
+      }
+    }
+    if Design.tactile && !Look.keyboard-focus: Rectangle {
+      background: Palette.raised;
+      Rectangle {
+        height: Grid.pixel;
+        background: Palette.chrome-text.with-alpha(0.16);
+      }
+    }
     if !Look.keyboard-focus: TipButton {
       x: Grid.u4;
       y: (parent.height - self.height) / 2;
@@ -177,12 +207,10 @@ export component PaneHeader inherits Rectangle {
           height: Grid.u8;
           width: Math.max(Grid.u8, skills-badge.preferred-width + Grid.u4);
           border-radius: Design.control;
-          background: Palette.control;
-          border-width: Grid.pixel;
-          border-color: Palette.rule;
+          background: Palette.count-surface;
           skills-badge := Text {
             text: root.pane.skills-count;
-            color: Palette.muted;
+            color: Palette.count-text;
             font-size: ChromeText.micro;
             font-weight: 600;
             horizontal-alignment: center;
@@ -269,7 +297,7 @@ export component PaneHeader inherits Rectangle {
       accessible-id: "chat-menu:" + root.pane.id;
       clicked => { ChatMenu.opened(root.pane.id); }
     }
-    if !Look.keyboard-focus: Rectangle {
+    if !Look.keyboard-focus && !Design.glass && !Design.borderless: Rectangle {
       y: parent.height - Grid.pixel;
       width: parent.width;
       height: Grid.pixel;
