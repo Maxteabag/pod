@@ -192,6 +192,11 @@ impl Diagnostic {
 }
 
 impl Posture {
+    /// The literal configuration revision to send with an editor's If-Match.
+    pub fn etag(&self) -> &str {
+        &self.etag
+    }
+
     pub fn parse(v: &Value, expected_org: &str) -> Option<Self> {
         let org_id = text(&v["org_id"])?;
         let etag = text(&v["etag"])?;
@@ -346,6 +351,7 @@ mod tests {
     #[test]
     fn stored_policy_is_independent_of_the_effective_setting_and_pack_selection() {
         let mut v = snapshot();
+        assert_eq!(Posture::parse(&v, "team").unwrap().etag(), "\"v1\"");
         assert_eq!(
             Posture::parse(&v, "team").unwrap().configured_local_stt,
             None
