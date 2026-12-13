@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Manage Pod artifacts, organization configuration and portable Desktop preferences."""
 import argparse
+import base64
+import hashlib
+import html
+from datetime import datetime, timezone
 from decimal import Decimal
 import http.client
 import json
@@ -78,8 +82,300 @@ class Org:
         return {"etag": tag, "revision": body["revision"], "org_id": body["org_id"]}
 
 
+FRAMEWORKS = {"eu_ai_act", "gdpr", "iso_27001", "iso_42001", "iso_9001", "iso_14001", "soc2"}
+COMPLIANCE = "org/compliance/"
+
+
+def manifest(path):
+    raw = path.read_bytes()
+    if path.suffix.lower() not in (".yaml", ".yml"):
+        return load(raw)
+    try:
+        import yaml
+    except ImportError:
+        raise Failure("yaml_requires_pyyaml") from None
+
+    class Loader(yaml.SafeLoader):
+        def compose_node(self, parent, index):
+            require(not self.check_event(yaml.AliasEvent), "yaml_alias")
+            return super().compose_node(parent, index)
+
+        def construct_mapping(self, node, deep=False):
+            pairs = self.construct_pairs(node, deep=True)
+            require(all(isinstance(key, str) for key, _ in pairs), "invalid_key")
+            return unique(pairs)
+
+    Loader.add_constructor("tag:yaml.org,2002:float",
+                           lambda loader, node: Decimal(loader.construct_scalar(node)))
+    try:
+        # Enforce the same scalar domain as a JSON manifest (no dates, sets or binary).
+        return load(encode(yaml.load(raw, Loader=Loader)))
+    except (yaml.YAMLError, RecursionError):
+        raise Failure("invalid_yaml") from None
+
+
+def label(value):
+    return (isinstance(value, str) and value and value.strip() == value
+            and len(value.encode()) <= 200 and not re.search(r"[\x00-\x1f\x7f-\x9f]", value))
+
+
+def validate_profile(item):
+    frameworks = item.get("frameworks")
+    require(isinstance(frameworks, list)
+            and all(isinstance(f, str) and f in FRAMEWORKS for f in frameworks)
+            and len(set(frameworks)) == len(frameworks), "invalid_frameworks")
+    rules = item.get("custom_rules", {})
+    boolean = {"require_local_stt", "require_eu_residency", "require_ai_marking", "require_tool_write_approval",
+               "require_atomic_budget", "require_immutable_digests"}
+    numeric = {"min_log_retention_days", "require_offboarding_sla_ms"}
+    require(isinstance(rules, dict) and set(rules) <= boolean | numeric | {"attestations", "retention_clause"},
+            "invalid_rules")
+    for name in boolean & rules.keys():
+        require(type(rules[name]) is bool, "invalid_boolean")
+    for name in numeric & rules.keys():
+        require(type(rules[name]) is int and 0 < rules[name] < 2**63, "invalid_threshold")
+    if "retention_clause" in rules:
+        require("min_log_retention_days" in rules and label(rules["retention_clause"]), "invalid_clause")
+    gates = rules.get("attestations", [])
+    require(isinstance(gates, list), "invalid_attestations")
+    seen = set()
+    for gate in gates:
+        require(isinstance(gate, dict) and set(gate) == {"id", "clause"}
+                and isinstance(gate["id"], str) and re.fullmatch("[a-z0-9_-]{1,64}", gate["id"])
+                and gate["id"] not in seen and label(gate["clause"]), "invalid_attestation")
+        seen.add(gate["id"])
+    if not gates:
+        rules.pop("attestations", None)
+
+
+def posture(org):
+    data, tag = org.request(COMPLIANCE + "posture")
+    require(data.get("org_id") and tag and tag == data["etag"] and tag != "*"
+            and data.get("schema") == "pod.compliance/1", "invalid_posture")
+    return data
+
+
+def reviews_to_remove(before, desired):
+    """Only identify recorded gates. Never copy owners into a change plan."""
+    profile = before["profile"]
+    disabled = set(profile["frameworks"]) - set(desired["frameworks"])
+    old = profile["custom_rules"]
+    new = desired.get("custom_rules", old)
+    clauses = {gate["id"]: gate["clause"] for gate in new.get("attestations", [])}
+    invalidated = {"attestations.custom." + gate["id"] for gate in old.get("attestations", [])
+                   if clauses.get(gate["id"]) != gate["clause"]}
+    return [row["setting_key"] for row in before["diagnostics"]
+            if row["control_type"] == "organizational" and row["current_value"] is not None
+            and (disabled.intersection(row["framework_ids"]) or row["setting_key"] in invalidated)]
+
+
+def change(org, before, route, method, body):
+    receipt, _ = org.request(COMPLIANCE + route, method, body, before["etag"])
+    after = posture(org)
+    require(receipt.get("ok") is True and receipt["org_id"] == before["org_id"] == after["org_id"]
+            and receipt["etag"] == after["etag"], "concurrent_change")
+    return after
+
+
+def fixes(org, args, receipts):
+    data = posture(org)
+    require(args.etag is None or args.etag == data["etag"], "stale_revision")
+    actions = {}
+    for row in data["diagnostics"]:
+        if row["remediation_action"] is None:
+            continue
+        key = row["setting_key"]
+        if args.setting_key is not None and args.setting_key != key:
+            continue
+        body = {"setting_key": key}
+        # Never follow links or execute command strings supplied by a server.
+        require(row["control_type"] == "technical" and row["status"] == "non_compliant"
+                and key not in actions and row["remediation_action"] == {
+                    "method": "POST", "path": "/v1/org/compliance/remediate", "body": body},
+                "invalid_remediation")
+        actions[key] = body
+        receipts.append({field: row[field] for field in ("setting_key", "current_value", "required_value",
+                         "remediation_hint", "remediation_action", "violated_frameworks", "clauses")})
+    require(args.setting_key is None or args.setting_key in actions, "no_fix")
+    if args.plan is not None:
+        require(args.apply, "plan_requires_apply")
+        preview = load(args.plan.read_bytes())
+        require(preview.get("dry_run") is True and preview.get("org_id") == data["org_id"]
+                and preview.get("etag") == data["etag"]
+                and preview.get("operations") == receipts, "stale_plan")
+    if args.apply:
+        # An unqualified apply intentionally selects every action offered now.
+        # A configuration ETag alone cannot bind a previous bulk preview because
+        # spend, calendar rollover and credential availability change independently.
+        require(args.etag is None or args.setting_key is not None or args.plan is not None,
+                "bulk_revision_requires_plan")
+        for receipt in receipts:
+            key = receipt["setting_key"]
+            data = change(org, data, "remediate", "POST", actions[key])
+            require(any(row["setting_key"] == key and row["status"] == "compliant"
+                        for row in data["diagnostics"]), "readback_mismatch")
+            receipt["verified"] = True
+        passed = {row["setting_key"] for row in data["diagnostics"] if row["status"] == "compliant"}
+        require(actions.keys() <= passed, "final_readback_mismatch")
+    return {"org_id": data["org_id"], "etag": data["etag"], "dry_run": args.dry_run,
+            "operations": receipts, "outstanding": [r["setting_key"] for r in data["diagnostics"]
+                                                     if r["status"] != "compliant"]}
+
+
+def verify_snapshot(envelope, pin):
+    require(isinstance(envelope, dict) and set(envelope) == {
+        "public_key", "algorithm", "signing_key_id", "payload", "signature"}, "invalid_evidence")
+    key = base64.b64decode(envelope["public_key"], validate=True)
+    signature = base64.b64decode(envelope["signature"], validate=True)
+    require(envelope["algorithm"] == "Ed25519" and len(key) == 32 and len(signature) == 64
+            and envelope["signing_key_id"] == "sha256:" + hashlib.sha256(key).hexdigest()
+            and (not pin or pin == envelope["public_key"])
+            and envelope["payload"]["schema"] == "pod.compliance/1", "invalid_evidence")
+    message = json.dumps(envelope["payload"], ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    with tempfile.TemporaryDirectory() as tmp:
+        # SubjectPublicKeyInfo header for a raw Ed25519 public key.
+        root = Path(tmp)
+        (root / "key.der").write_bytes(bytes.fromhex("302a300506032b6570032100") + key)
+        (root / "signature").write_bytes(signature)
+        (root / "payload").write_bytes(message)
+        result = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", "key.der",
+                                 "-keyform", "DER", "-rawin", "-in", "payload", "-sigfile", "signature"],
+                                cwd=root, capture_output=True)
+        require(result.returncode == 0, "invalid_signature")
+
+
+def html_evidence(envelope):
+    """Render only signed data and fixed markup. No external resources or executable actions."""
+    data = envelope["payload"]
+    rows = data["diagnostics"]
+    escape = html.escape
+
+    def date(ms):
+        try:
+            return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        except (OverflowError, OSError, ValueError):
+            return f"{int(ms)} ms UTC"
+
+    def display(value):
+        if value is None:
+            return "Evidence unavailable"
+        if isinstance(value, dict) and "reviewed_at_ms" in value:
+            return (f'{value["owner"]} · reviewed {date(value["reviewed_at_ms"])}'
+                    f' · expires {date(value["expires_at_ms"])}')
+        return value if isinstance(value, str) else encode(value)
+
+    parts = ["""<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
+<title>Pod control evidence</title>
+<style>
+body{font:1rem/1.5 system-ui,sans-serif;color:#162537;max-width:62rem;margin:3rem auto;padding:0 1rem}
+h1,h2,h3{line-height:1.25}h2{margin-top:2rem}h3{margin-top:0;font-size:1rem}
+p{margin:.4rem 0}header{border-bottom:2px solid #245782;padding-bottom:1rem}
+section{break-inside:avoid;padding:.85rem 1rem;margin-bottom:1rem;background:#f4f7fa;
+border-left:4px solid #245782;border-radius:4px;overflow-wrap:anywhere}
+section.warning,section.attestation_required{border-color:#a85b01;background:#fffae8}
+section.non_compliant{border-color:#ab242b;background:#fff2f2}
+strong{font-variant-numeric:tabular-nums}small{color:#45556a}
+pre{white-space:pre-wrap;font-size:.8rem;overflow-wrap:anywhere}
+</style><header><h1>Organization control evidence</h1>""",
+             f'<p>{escape(data["org_id"])} · {date(data["as_of_ms"])} · revision {int(data["revision"])}</p>',
+             '<p>' + escape(data["scope"]) + '</p>',
+             '<p>Selected frameworks · ' + escape(", ".join(data["profile"]["frameworks"]) or "None") + '</p>',
+             '<p><strong>' + str(sum(row["status"] != "compliant" for row in rows))
+             + ' of ' + str(len(rows)) + ' checks need attention</strong></p></header>']
+    labels = {"compliant": "Meets rule", "non_compliant": "Rule unmet",
+              "warning": "Review needed", "attestation_required": "Attestation required"}
+    for kind, name in (("technical", "Technical controls"), ("organizational", "Organizational reviews")):
+        parts.append("<h2>" + name + "</h2>")
+        group = [row for row in rows if row["control_type"] == kind]
+        if not group:
+            parts.append("<p>No applicable checks.</p>")
+        for row in sorted(group, key=lambda r: r["status"] == "compliant"):
+            status = row["status"]
+            parts.append(f'<section class="{escape(status)}"><h3>{labels[status]} · {escape(row["setting_key"])}</h3>'
+                         '<small>' + escape(" · ".join(row["clauses"])) + '</small>'
+                         '<p>Observed · ' + escape(display(row["current_value"])) + '</p>'
+                         '<p>Required · ' + escape(display(row["required_value"])) + '</p>')
+            if status != "compliant":
+                parts.append("<p>" + escape(row["remediation_hint"]) + "</p>")
+            parts.append("</section>")
+    parts.append('<h2>Signed JSON evidence</h2><p>Verify the payload with the trusted organization key.</p>'
+                 '<pre>' + escape(encode(envelope)) + '</pre></html>')
+    return "\n".join(parts)
+
+
+def compliance(args, receipts):
+    if args.operation == "verify":
+        require(args.public_key, "missing_trusted_public_key")
+        envelope = load(args.file.read_bytes())
+        verify_snapshot(envelope, args.public_key)
+        return {"signature_verified": True, "org_id": envelope["payload"]["org_id"],
+                "as_of_ms": envelope["payload"]["as_of_ms"]}
+    org = Org()
+    if args.operation == "audit":
+        envelope, _ = org.request(COMPLIANCE + "audit")
+        verify_snapshot(envelope, os.environ.get("POD_ORG_SIGNING_KEY"))
+        return html_evidence(envelope) if args.format == "html" else envelope
+    if args.operation == "apply-fixes":
+        return fixes(org, args, receipts)
+    before = posture(org)
+    if args.operation == "status":
+        return before
+    require(args.etag is None or args.etag == before["etag"], "stale_revision")
+    if args.operation == "frameworks":
+        selected = [] if args.selection == "" else args.selection.split(",")
+        desired = {"frameworks": selected}
+        validate_profile(desired)
+        if args.dry_run:
+            return {"org_id": before["org_id"], "etag": before["etag"], "dry_run": True,
+                    "frameworks": selected, "reviews_to_remove": reviews_to_remove(before, desired)}
+        after = change(org, before, "frameworks", "PUT", desired)
+        require(after["profile"] == dict(before["profile"], frameworks=selected), "readback_mismatch")
+        return after
+    review = {key: getattr(args, key) for key in ("setting_key", "owner", "reviewed_at_ms", "expires_at_ms")}
+    after = change(org, before, "attestations", "POST", review)
+    require(any(row["control_type"] == "organizational" and row["setting_key"] == args.setting_key
+                and row["status"] == "compliant" and all(row["current_value"][key] == review[key]
+                for key in ("owner", "reviewed_at_ms", "expires_at_ms")) for row in after["diagnostics"]),
+            "readback_mismatch")
+    return after
+
+
+def compliance_parser(commands):
+    cli = commands.add_parser("compliance", help="check selected controls and record reviews")
+    ops = cli.add_subparsers(dest="operation", required=True)
+    for name in ("frameworks", "status", "apply-fixes", "audit", "verify", "attest"):
+        op = ops.add_parser(name)
+        op.add_argument("--json", action="store_true", help="emit JSON (the default)")
+        if name == "frameworks":
+            op.add_argument("action", choices=("set",))
+            op.add_argument("selection", help="comma-separated framework IDs or an empty string to clear")
+            op.add_argument("--dry-run", action="store_true", help="show which recorded reviews would be deleted")
+            op.add_argument("--etag", help="require the quoted configuration revision from a preview")
+        elif name == "apply-fixes":
+            op.add_argument("--plan", type=Path, help="apply only the exact actions in this saved dry-run JSON")
+            op.add_argument("--setting-key", help="restrict remediation to one offered setting")
+            op.add_argument("--etag", help="require the quoted configuration revision from a preview")
+            mode = op.add_mutually_exclusive_group(required=True)
+            mode.add_argument("--dry-run", action="store_true")
+            mode.add_argument("--apply", action="store_true")
+        elif name == "audit":
+            op.add_argument("--format", choices=("json", "html"), default="json")
+        elif name == "verify":
+            op.add_argument("-f", "--file", required=True, type=Path)
+            op.add_argument("--public-key", default=os.environ.get("POD_ORG_SIGNING_KEY"))
+        elif name == "attest":
+            op.add_argument("setting_key")
+            op.add_argument("--etag", help="require the quoted revision of the reviewed clause")
+            op.add_argument("--owner", required=True)
+            op.add_argument("--reviewed-at-ms", type=int, required=True)
+            op.add_argument("--expires-at-ms", type=int, required=True)
+
+
 # Ordered dependencies. The primary keys match the server's uniqueness constraints.
 RESOURCES = {
+    "compliance": (COMPLIANCE + "frameworks", None, (), "frameworks custom_rules"),
     "groups": ("groups", "groups", ("slug",), "name data_classification"),
     "members": ("users", "users", ("id",), "active role"),
     "invites": ("invites", "invites", ("email",), "display_name role groups"),
@@ -93,6 +389,8 @@ RESOURCES = {
 def validate(kind, item):
     _, _, keys, fields = RESOURCES[kind]
     require(isinstance(item, dict) and not set(item).difference(keys, fields.split()), "unknown_field")
+    if kind == "compliance":
+        return validate_profile(item)
     for name in ("name", "display_name", "description", "content", "gateway_url", "url"):
         if name in item:
             require(isinstance(item[name], str), "invalid_text")
@@ -165,6 +463,8 @@ def identity(kind, item):
 
 
 def current(org, kind, desired):
+    if kind == "compliance":
+        return posture(org)["profile"]
     path, collection, _, _ = RESOURCES[kind]
     body, _ = org.request(path)
     if collection is None:
@@ -198,7 +498,7 @@ def matches(row, desired):
 
 def write(org, kind, desired, tag, destination):
     path = RESOURCES[kind][0]
-    method = "PUT" if kind in ("tiers", "budgets") else "POST"
+    method = "PUT" if kind in ("tiers", "budgets", "compliance") else "POST"
     body = desired.copy()
     if kind == "members":
         path += "/" + body.pop("id")
@@ -212,18 +512,19 @@ def write(org, kind, desired, tag, destination):
 
 
 def apply(org, args, receipts):
-    doc = load(args.file.read_bytes())
+    doc = manifest(args.file)
     require(isinstance(doc, dict) and doc.get("schema") == "pod.apply/1" and
             set(doc) <= set(RESOURCES) | {"schema", "org_id", "revision", "etag"}, "invalid_manifest")
     require("revision" not in doc or type(doc["revision"]) is int, "invalid_revision")
     start = org.generation()
+    require(args.etag is None or args.etag == start["etag"], "stale_etag")
     for field in start:
         require(field not in doc or doc[field] == start[field], "stale_" + field)
     plan = []
     seen = set()
     for kind in RESOURCES:
         items = doc.get(kind, [])
-        if kind == "tiers" and kind in doc:
+        if kind in ("tiers", "compliance") and kind in doc:
             items = [items]
         require(isinstance(items, list), "expected_array")
         for index, item in enumerate(items):
@@ -231,7 +532,8 @@ def apply(org, args, receipts):
             key = (kind, identity(kind, item))
             require(key not in seen, "duplicate_resource")
             seen.add(key)
-            old = current(org, kind, item)
+            snapshot = posture(org) if kind == "compliance" else None
+            old = snapshot["profile"] if snapshot is not None else current(org, kind, item)
             change = not matches(old, item)
             require(kind != "members" or old, "unknown_member")
             require(kind != "groups" or not (old and change), "group_conflict")
@@ -239,6 +541,10 @@ def apply(org, args, receipts):
                 require(args.invite_dir and args.invite_dir.is_dir() and not args.invite_dir.is_symlink()
                         and args.invite_dir.stat().st_mode & 0o077 == 0, "private_invite_dir_required")
             receipt = {"kind": kind, "index": index, "action": "write" if change else "unchanged"}
+            if snapshot is not None and change:
+                removed = reviews_to_remove(snapshot, item)
+                if removed:
+                    receipt["reviews_to_remove"] = removed
             receipts.append(receipt)
             plan.append((kind, item, old, receipt))
     require(plan, "empty_manifest")
@@ -252,6 +558,9 @@ def apply(org, args, receipts):
             result = write(org, kind, item, generation["etag"], args.invite_dir)
             receipt["action"] = "written"
             generation = org.generation()
+            if kind == "compliance":
+                require(result.get("ok") is True and result["org_id"] == generation["org_id"]
+                        and result["etag"] == generation["etag"], "concurrent_change")
             actual = current(org, kind, item)
             require(matches(actual, item), "readback_mismatch")
             if kind == "invites":
@@ -338,6 +647,7 @@ def main():
     for name, usage in native.items():
         extra = " [--validate-only]" if name != "list-types" else ""
         commands.add_parser(name, usage=f"%(prog)s {usage}{extra} [--json]", help=usage)
+    compliance_parser(commands)
     routes = {"compliance-snapshot": "compliance/snapshot", "roi": "usage/roi",
               "feedback-events": "usage/value-feedback", "value-feedback": "usage/value-feedback"}
     for name in [*routes, "apply", "settings-schema", "settings-export", "settings-import"]:
@@ -349,6 +659,7 @@ def main():
             sub.add_argument("--minutes-saved", type=int, required=True)
         if name == "apply":
             sub.add_argument("--invite-dir", type=Path)
+            sub.add_argument("--etag", help="require the quoted configuration revision returned by --dry-run")
         if name in ("apply", "settings-import"):
             sub.add_argument("-f", "--file", required=True, type=Path)
             sub.add_argument("--dry-run", action="store_true")
@@ -359,12 +670,14 @@ def main():
     try:
         if args.command.startswith("settings-"):
             result = desktop(args)
+        elif args.command == "compliance":
+            result = compliance(args, receipts)
         elif args.command == "apply":
             result = apply(Org(), args, receipts)
         else:
             params = ("POST", {"event_id": args.event_id, "minutes_saved": args.minutes_saved}) if args.command == "value-feedback" else ()
             result, _ = Org().request(routes[args.command], *params)
-        print(encode(result))
+        print(result if getattr(args, "format", None) == "html" else encode(result))
         return 0
     except (Failure, OSError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError, http.client.HTTPException) as error:
         print(json.dumps({"error": str(error) if isinstance(error, Failure) else type(error).__name__,

@@ -264,14 +264,27 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.on_save_policy(|| {
         let Some(window) = crate::window() else { return };
+        if window.global::<OrgBridge>().get_busy()
+            || window.global::<crate::OrgCompliance>().get_editor_saving()
+            || window.global::<crate::OrgCompliance>().get_protected_tab() == "policies"
+        {
+            return;
+        }
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
         };
         let b = window.global::<OrgBridge>();
         let target = b.get_policy_target().to_string();
+        if target != "group" && !b.get_policy_stt_known() {
+            return;
+        }
         let group_slug = b.get_policy_group_slug().to_string();
         let classification = b.get_policy_classification().to_string();
-        let local_stt = b.get_policy_require_local_stt();
+        let local_stt = if target == "group" {
+            b.get_group_policy_require_local_stt()
+        } else {
+            b.get_policy_require_local_stt()
+        };
         let denied_tools = split_csv(&b.get_policy_denied_tools());
         let denied_domains = split_csv(&b.get_policy_denied_domains());
         let rule_id = b.get_policy_rule_id().to_string();
@@ -290,7 +303,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             set_error(&window, "Enter target group slug for group policy.");
             return;
         }
+        let generation = super::console::epoch();
         set_busy(&window, true);
+        let client = super::enterprise_gov::editor_client(&window, client);
         runtime.spawn(async move {
             let res = if target == "group" {
                 let input = OrgGroupPolicyInput {
@@ -314,8 +329,13 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             };
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if generation != super::console::epoch() { return; }
+                window.global::<crate::OrgCompliance>().set_editor_saving(false);
                 match res {
                     Ok(rev) => {
+                        if target == "org" {
+                            window.global::<OrgBridge>().set_policy_stt_edited(false);
+                        }
                         set_status(&window, format!("Policy saved (revision {rev})."));
                         run_refresh_policies(&window);
                     }
