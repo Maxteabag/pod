@@ -16,24 +16,40 @@ use slint::platform::Key;
 use super::{Rect, Stage, check, control, labelled, run_stages, shot};
 use crate::headless;
 
-fn fail_next_log() -> bool {
-    control("/__control/fail", &json!({"path": "/log", "status": 504, "count": 1})).is_ok()
+fn fail_next_log(status: u16) -> bool {
+    control("/__control/fail", &json!({"path": "/log", "status": status, "count": 1})).is_ok()
 }
 
 pub fn banner_check(out: String) {
     let (out2, out3) = (out.clone(), out.clone());
+    let initial_requests = Rc::new(Cell::new(0));
+    let start = initial_requests.clone();
     let stages: Vec<Stage> = vec![
-        ("ready", Box::new(|app, _window, _| {
+        ("ready", Box::new(move |app, _window, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty());
             if !open {
                 return false;
             }
-            check(fail_next_log(), "the Host's next transcript fetch times out at the gateway");
+            start.set(super::requests("GET", "/log").len());
+            check(fail_next_log(504), "the Host's next transcript fetch times out at the gateway");
+            headless::press(Key::F5);
+            true
+        })),
+        ("quiet recovery", Box::new(move |app, window, elapsed| {
+            // A single gateway failure is retried quietly. The banner belongs
+            // to a refused request that a transport retry cannot repair.
+            check(window.get_error().is_empty(), "a transient gateway failure stays quiet");
+            if super::requests("GET", "/log").len() < initial_requests.get() + 2
+                || app.engine.borrow().conversation("rachel").is_none_or(|c| c.loading())
+                || elapsed < Duration::from_millis(800) {
+                return false;
+            }
+            check(fail_next_log(422), "the Host refuses the transcript request");
             headless::press(Key::F5);
             true
         })),
         ("failed", Box::new(move |_, window, elapsed| {
-            if !window.get_error().contains("504") || elapsed < Duration::from_millis(300) {
+            if !window.get_error().contains("422") || elapsed < Duration::from_millis(300) {
                 return false;
             }
             check(window.get_error_dismiss_key() == "Esc", &format!("the banner shows its dismiss key: {:?}", window.get_error_dismiss_key()));
@@ -46,12 +62,12 @@ pub fn banner_check(out: String) {
                 return false;
             }
             check(window.get_error().is_empty(), &format!("Escape dismisses the banner: {:?}", window.get_error()));
-            check(fail_next_log(), "the transcript fetch times out again");
+            check(fail_next_log(422), "the Host refuses another transcript request");
             headless::press(Key::F5);
             true
         })),
         ("failed-again", Box::new(|_, window, elapsed| {
-            if !window.get_error().contains("504") || elapsed < Duration::from_millis(300) {
+            if !window.get_error().contains("422") || elapsed < Duration::from_millis(300) {
                 return false;
             }
             check(crate::commands::run(&super::app_now(), window, "dismiss-error"), "the switcher's Dismiss command runs");

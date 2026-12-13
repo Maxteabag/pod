@@ -51,7 +51,11 @@ pub fn themes_check(out: String) {
     let first = ids.first().cloned();
     let mut stages: Vec<Stage> = vec![
         ("live", Box::new(move |app, _, _| {
-            if app.engine.borrow().connection_state() != "live" {
+            // Wait for the seeded turns. Otherwise they can arrive after
+            // the sample and shift the visible rows during the capture.
+            let seeded = app.engine.borrow().conversation("rachel")
+                .is_some_and(|c| !c.loading() && !c.rows().is_empty());
+            if !seeded || app.engine.borrow().connection_state() != "live" {
                 return false;
             }
             // The first theme is applied before the sample loads, so its
@@ -65,7 +69,7 @@ pub fn themes_check(out: String) {
             true
         })),
         ("loaded", Box::new(|app, _, _| {
-            app.engine.borrow().conversation("rachel").is_some_and(|c| !c.loading() && c.rows().iter().any(|r| r.id.as_str() == "a3"))
+            app.engine.borrow().conversation("rachel").is_some_and(|c| !c.loading() && c.rows().last().is_some_and(|r| r.id.as_str() == "a3"))
         })),
         // The tool calls open, so their status colours show.
         ("tools open", Box::new(|app, window, _| {
@@ -80,7 +84,7 @@ pub fn themes_check(out: String) {
     for id in ids {
         let out = out.clone();
         let mut applied = None;
-        let mut scrolled = false;
+        let mut scrolls = 0;
         let mut frame = 0;
         stages.push(("theme", Box::new(move |app, window, elapsed| {
             let Some(since) = applied else {
@@ -113,8 +117,15 @@ pub fn themes_check(out: String) {
                 return false;
             }
             let chat = app.active_report();
-            if scrolled {
-                if chat.offset.abs() > 1.0 {
+            if scrolls > 0 {
+                if chat.offset.abs() > 1.0 || chat.top != 0 {
+                    // A changing row estimate can shorten a single wheel
+                    // jump. Recheck the actual endpoint after each gesture.
+                    if scrolls < 3 {
+                        headless::wheel(300.0, 400.0, 20000.0);
+                        scrolls += 1;
+                        frame = headless::frames_drawn();
+                    }
                     return false;
                 }
                 shot(&out, &format!("theme-{id}-top"));
@@ -136,8 +147,8 @@ pub fn themes_check(out: String) {
             );
             shot(&out, &format!("theme-{id}-end"));
             frame = headless::frames_drawn();
-            headless::wheel(830.0, 400.0, 20000.0);
-            scrolled = true;
+            headless::wheel(300.0, 400.0, 20000.0);
+            scrolls = 1;
             false
         })));
     }
