@@ -109,8 +109,8 @@ impl OrgHttpClient {
     /// Older servers only accept POST here. Their existing group choices
     /// still come from membership, spending and saved budgets.
     pub async fn group_directory(&self, org_id: &str) -> Result<GroupDirectory> {
-        if org_id.is_empty() {
-            return Ok(GroupDirectory::default());
+        if org_id.trim().is_empty() {
+            return Err(Failure::Invalid);
         }
         let req = self
             .api

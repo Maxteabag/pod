@@ -173,7 +173,12 @@ async fn group_choices_use_scoped_directory_slugs_and_tolerate_older_servers() {
         (get, Value::Null, 405, json!({})),
     ])
     .await;
-    assert!(client.group_directory("").await.unwrap().slugs.is_empty());
+    for absent in ["", "   "] {
+        assert!(matches!(
+            client.group_directory(absent).await,
+            Err(Failure::Invalid)
+        ));
+    }
     assert_eq!(
         client.group_directory("a").await.unwrap().slugs,
         ["upcoming", "design lab"]

@@ -134,6 +134,10 @@ fn amount(raw: &str) -> Option<f64> {
 
 fn save(w: &AppWindow) {
     let c = w.global::<OrgConsole>();
+    if !c.get_editable() || !c.get_budget_writable() {
+        return;
+    }
+    c.set_notice("".into());
     let index = c.get_target_index() as usize;
     let Some(target) = DATA.with_borrow(|d| d.targets.get(index).cloned()) else {
         return;
