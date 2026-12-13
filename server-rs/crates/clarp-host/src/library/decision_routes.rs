@@ -470,8 +470,8 @@ pub(crate) async fn decide(
         .decision_step(agent_id, &decision_id, Step::AfterAction)
         .await;
     let done = result?;
-    indexed?;
     if undo {
+        indexed?;
         // Too late is a conflict like the others: `{"error": "too_late"}`.
         return Ok(json!({ "artifact": done.artifact, "undone": done.changed }));
     }
@@ -489,6 +489,9 @@ pub(crate) async fn decide(
         )
         .await;
     }
+    // A dismissal failure cannot suppress the effect of an answer that
+    // already committed. A repeat of that answer will be unchanged.
+    indexed?;
     Ok(if action == "withdraw" {
         json!({ "artifact": done.artifact, "changed": done.changed })
     } else {

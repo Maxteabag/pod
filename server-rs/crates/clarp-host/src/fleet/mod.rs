@@ -326,6 +326,7 @@ impl Fleet {
                 initial_maintain_done = true;
                 maintained = Instant::now();
                 pending_deletes = 0;
+                decisions.prune_delivered(&mut self);
                 let _ = self.store.maintain();
             }
             let Some(ask) = ask else { continue };
@@ -430,11 +431,13 @@ impl Fleet {
                     answer,
                 } => {
                     let changed = decisions.update(&mut self, &agent_id, &id, step);
-                    if let Some(answer) = answer {
-                        let _ = answer.send(changed);
-                    } else if let Err(why) = changed {
+                    if let Err(why) = &changed {
                         self.works.log.unkept(decision_index::TABLE, &why.0);
+                        if step == decision_index::Step::AfterAction {
+                            decisions.recover(&self, &id);
+                        }
                     }
+                    let _ = answer.send(changed);
                 }
                 Ask::DecisionAgents { lookup, answer } => {
                     let _ = answer.send(Ok(decisions.agents(&lookup)));

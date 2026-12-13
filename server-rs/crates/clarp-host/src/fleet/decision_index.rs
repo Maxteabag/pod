@@ -7,8 +7,8 @@ use crate::agent::Unavailable;
 use crate::pusher::{Read, Reminder};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::{Arc, mpsc};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Weak, mpsc};
 use std::time::Duration;
 
 pub(crate) const TABLE: &str = "decision-owner";
@@ -21,7 +21,8 @@ struct Card {
     connector: Option<[u8; 32]>,
     due: Option<i64>,
     // A held answer has already dismissed the banner. Its owner is still
-    // needed for Undo until the end of the hold.
+    // needed while the answer waits in the queue, even after the hold.
+    // Only the original question expiry puts a hard limit on Undo.
     held: bool,
     // A crash between the agent commit and the fleet commit leaves this
     // marker. A question which is still pending must never send these clears.
@@ -64,7 +65,7 @@ pub(crate) enum Step {
     Asked,
     BeforeAction,
     AfterAction,
-    Recover,
+    Recover(u64),
 }
 
 pub(crate) enum Lookup {
@@ -83,7 +84,7 @@ impl FleetHandle {
             agent_id: agent_id.to_owned(),
             id: id.to_owned(),
             step,
-            answer: Some(answer),
+            answer,
         })
         .await
     }
@@ -98,12 +99,17 @@ impl FleetHandle {
 pub(super) struct Pending {
     cards: HashMap<String, Card>,
     due: BTreeSet<(i64, String)>,
-    recovering: HashSet<String>,
+    tx: Weak<mpsc::Sender<Ask>>,
+    serial: u64,
+    recovering: HashMap<String, (u64, tokio::task::AbortHandle)>,
 }
 
 impl Pending {
     pub(super) fn open(fleet: &Fleet, tx: &Arc<mpsc::Sender<Ask>>) -> Result<Self, String> {
-        let mut index = Self::default();
+        let mut index = Self {
+            tx: Arc::downgrade(tx),
+            ..Default::default()
+        };
         for (id, data) in fleet.kept(TABLE, None).map_err(|e| e.0)? {
             let Ok(mut card) = serde_json::from_slice::<Card>(&data) else {
                 continue;
@@ -113,30 +119,108 @@ impl Pending {
             }
             // Leave all other archived agents dormant. Only an interrupted
             // action needs its authoritative answer checked on startup.
-            if card.closing.is_some()
-                && let Some(member) = fleet.directory.borrow().by_id(&card.agent_id)
-            {
-                index.recovering.insert(id.clone());
-                let agent = member.agent.clone();
-                let agent_id = card.agent_id.clone();
-                let id = id.clone();
-                let tx = Arc::downgrade(tx);
-                fleet.works.runtime.spawn(async move {
-                    if agent.queue().await.is_ok()
-                        && let Some(tx) = tx.upgrade()
-                    {
-                        let _ = tx.send(Ask::DecisionStep {
-                            agent_id,
-                            id,
-                            step: Step::Recover,
-                            answer: None,
-                        });
-                    }
-                });
+            let interrupted = card.closing.is_some();
+            index.insert(id.clone(), card);
+            if interrupted {
+                index.recover(fleet, &id);
             }
-            index.insert(id, card);
         }
         Ok(index)
+    }
+
+    /// Only the local read and storage transaction are retried here. The
+    /// immutable recovery number fences a completion that was in flight when
+    /// a newer action or a deletion cancelled the original check.
+    pub(super) fn recover(&mut self, fleet: &Fleet, id: &str) {
+        if self.recovering.contains_key(id) {
+            return;
+        }
+        let Some(card) = self.cards.get_mut(id).filter(|c| c.closing.is_some()) else {
+            return;
+        };
+        let directory = fleet.directory.borrow();
+        let Some(member) = directory.by_id(&card.agent_id) else {
+            return;
+        };
+        let agent = member.agent.clone();
+        let agent_id = card.agent_id.clone();
+        card.actions = 0;
+        self.serial = self.serial.wrapping_add(1);
+        let serial = self.serial;
+        let weak = self.tx.clone();
+        let key = id.to_owned();
+        let handle = fleet.works.runtime.spawn(async move {
+            let mut delay = 1;
+            loop {
+                if weak.strong_count() == 0 {
+                    return;
+                }
+                if agent.queue().await.is_ok() {
+                    let Some(tx) = weak.upgrade() else { return };
+                    let (answer, reply) = tokio::sync::oneshot::channel();
+                    if tx
+                        .send(Ask::DecisionStep {
+                            agent_id: agent_id.clone(),
+                            id: key.clone(),
+                            step: Step::Recover(serial),
+                            answer,
+                        })
+                        .is_err()
+                    {
+                        return;
+                    }
+                    drop(tx);
+                    if !matches!(reply.await, Ok(Err(_))) {
+                        return;
+                    }
+                }
+                tokio::time::sleep(Duration::from_secs(delay)).await;
+                delay = (delay * 2).min(60);
+            }
+        });
+        self.recovering
+            .insert(id.to_owned(), (serial, handle.abort_handle()));
+    }
+
+    fn cancel_recovery(&mut self, id: &str) {
+        if let Some((_, handle)) = self.recovering.remove(id) {
+            handle.abort();
+        }
+    }
+
+    /// An answer with Undo can still be taken out of a busy agent's queue
+    /// after the hold. Only retire it once it has been delivered and there
+    /// is no waiting turn. Never wake a dormant agent for this housekeeping.
+    pub(super) fn prune_delivered(&mut self, fleet: &mut Fleet) {
+        let finished: Vec<_> = {
+            let directory = fleet.directory.borrow();
+            self.cards
+                .iter()
+                .filter_map(|(id, card)| {
+                    if !card.held || card.closing.is_some() {
+                        return None;
+                    }
+                    let view = directory.by_id(&card.agent_id)?.agent.view();
+                    if view.glanced
+                        || view.broken.is_some()
+                        || view.status.queue_depth != 0
+                        || !view.status.waiting.is_empty()
+                    {
+                        return None;
+                    }
+                    let decision = view.books.artifacts.of_decision(id)?.decision.as_ref()?;
+                    (decision.status != "pending"
+                        && decision.delivery.as_ref()?.status == "delivered")
+                        .then(|| id.clone())
+                })
+                .collect()
+        };
+        for id in finished {
+            if let Err(why) = self.store(fleet, &id, None, false) {
+                fleet.works.log.unkept(TABLE, &why.0);
+                break;
+            }
+        }
     }
 
     fn insert(&mut self, id: String, card: Card) {
@@ -211,7 +295,12 @@ impl Pending {
     ) -> Result<(), Unavailable> {
         // A normal action which has overtaken the startup check owns the
         // completion. Never replace its prepared recipients from a stale read.
-        if step == Step::Recover && !self.recovering.remove(id) {
+        if let Step::Recover(serial) = step
+            && self
+                .recovering
+                .get(id)
+                .is_none_or(|(active, _)| *active != serial)
+        {
             return Ok(());
         }
         let directory = fleet.directory.borrow().clone();
@@ -227,41 +316,21 @@ impl Pending {
         let Some(decision) = artifact.decision.as_ref() else {
             return Ok(());
         };
-        let prior = self.cards.get_mut(id);
+        let mut prior = self.cards.get_mut(id);
         if prior.as_ref().is_some_and(|card| {
             card.agent_id != agent_id || card.artifact_id != artifact.artifact_id
         }) {
             return Err(Unavailable::new("decision owner changed".into()));
         }
-        let now = fleet.now_ms();
-        let pending = decision.status == "pending" && decision.expires_at.is_none_or(|at| at > now);
-        if !pending && step != Step::BeforeAction {
-            let Some(previous) = prior else {
-                return Ok(());
-            };
-            let held = decision
-                .undo_until()
-                .filter(|until| *until > now)
-                .map(|until| {
-                    let mut card = previous.clone();
-                    card.held = true;
-                    card.due = Some(until);
-                    card.closing = None;
-                    card.actions = 0;
-                    card
-                });
-            return self.store(fleet, id, held, true);
-        }
-        if !pending && !prior.as_ref().is_some_and(|card| card.held) {
-            return Ok(());
-        }
-        if let Some(previous) = prior {
+        if let Some(previous) = prior.as_deref_mut() {
             match step {
                 Step::BeforeAction if previous.closing.is_some() => {
                     previous.actions = previous.actions.saturating_add(1);
-                    self.recovering.remove(id);
+                    self.cancel_recovery(id);
                     return Ok(());
                 }
+                // A failed Undo can finish while a valid one still waits.
+                // The last completion observes the final state in the book.
                 Step::AfterAction if previous.actions > 1 => {
                     previous.actions -= 1;
                     return Ok(());
@@ -269,6 +338,29 @@ impl Pending {
                 Step::Asked => return Ok(()),
                 _ => {}
             }
+        }
+        let now = fleet.now_ms();
+        let expired = decision.expires_at.is_some_and(|at| at <= now);
+        let pending = decision.status == "pending" && !expired;
+        if !pending && step != Step::BeforeAction {
+            let Some(previous) = prior else { return Ok(()) };
+            let can_undo = !expired
+                && decision
+                    .delivery
+                    .as_ref()
+                    .is_some_and(|d| d.hold_until.is_some());
+            let held = can_undo.then(|| {
+                let mut card = previous.clone();
+                card.held = true;
+                card.due = decision.expires_at;
+                card.closing = None;
+                card.actions = 0;
+                card
+            });
+            return self.store(fleet, id, held, true);
+        }
+        if !pending && !prior.as_ref().is_some_and(|card| card.held) {
+            return Ok(());
         }
         let mut card = Card {
             agent_id: agent_id.into(),
@@ -279,11 +371,7 @@ impl Pending {
                 .get("oauth_connector")
                 .and_then(|v| v.as_str())
                 .map(|s| Sha256::digest(s.as_bytes()).into()),
-            due: if pending {
-                decision.expires_at
-            } else {
-                decision.undo_until()
-            },
+            due: decision.expires_at,
             held: !pending,
             closing: None,
             actions: 0,
@@ -332,7 +420,7 @@ impl Pending {
             self.due.remove(&(at, id.to_owned()));
         }
         self.cards.remove(id);
-        self.recovering.remove(id);
+        self.cancel_recovery(id);
         if let Some(card) = next {
             self.insert(id.to_owned(), card)
         }
