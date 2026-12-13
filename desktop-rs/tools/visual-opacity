@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Test the composited desktop, including a live opacity change and reset.
+
+Run from desktop-rs with the already-built E2E binary. Only the isolated
+X server sees the reference window, pointer or loopback test desktop.
+"""
+import argparse
+import ctypes as C
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+WIDTH, HEIGHT = 1344, 864
+KEY = 'appearance/windowOpacity'
+
+
+def await_value(read, timeout=70):
+    start = time.monotonic()
+    while time.monotonic() - start < timeout:
+        value = read()
+        if value:
+            return value
+        time.sleep(0.1)
+    raise RuntimeError(f"no response after {timeout}s")
+
+
+class Reference:
+    """A solid, undecorated window behind the app, independent of root wallpaper."""
+    def __init__(self):
+        x = self.lib = C.CDLL("libX11.so.6")
+        ptr, ul, ui, integer = C.c_void_p, C.c_ulong, C.c_uint, C.c_int
+        def bind(key, result, *args):
+            fn = getattr(x, key)
+            fn.restype, fn.argtypes = result, args
+        bind("XOpenDisplay", ptr, C.c_char_p)
+        bind("XDefaultRootWindow", ul, ptr)
+        bind("XCreateSimpleWindow", ul, ptr, ul, integer, integer, ui, ui, ui, ul, ul)
+        bind("XMapWindow", integer, ptr, ul)
+        bind("XSetWindowBackground", integer, ptr, ul, ul)
+        bind("XClearWindow", integer, ptr, ul)
+        bind("XSync", integer, ptr, integer)
+        bind("XInternAtom", ul, ptr, C.c_char_p, integer)
+        bind("XGetSelectionOwner", ul, ptr, ul)
+        self.d = x.XOpenDisplay(None)
+        if not self.d:
+            raise RuntimeError("missing private display")
+        self.w = x.XCreateSimpleWindow(self.d, x.XDefaultRootWindow(self.d),
+                                       0, 0, WIDTH, HEIGHT, 0, 0, 0)
+        x.XMapWindow(self.d, self.w)
+        self.paint(0)
+
+    def owner(self):
+        selection = self.lib.XInternAtom(self.d, b'_NET_WM_CM_S0', 0)
+        return self.lib.XGetSelectionOwner(self.d, selection)
+
+    def paint(self, color):
+        self.lib.XSetWindowBackground(self.d, self.w, color)
+        self.lib.XClearWindow(self.d, self.w)
+        self.lib.XSync(self.d, 0)
+
+
+def capture(out, name):
+    path = out / (name + '.png')
+    sp.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'x11grab', '-video_size',
+            f'{WIDTH}x{HEIGHT}', '-draw_mouse', '0', '-i', os.environ['DISPLAY'],
+            '-frames:v', '1', '-threads', '1', str(path)], check=True)
+    return sp.check_output(['ffmpeg', '-nostdin', '-loglevel', 'error', '-i', str(path),
+                            '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-threads', '1', '-'])
+
+
+def percentiles(values):
+    values.sort()
+    return [values[int((len(values)-1) * p)] for p in (.05, .5, .95)]
+
+
+def sample(reference, out, name):
+    frames = []
+    for panel, shade in (('black', 0), ('white', 0xffffff)):
+        reference.paint(shade)
+        time.sleep(.45)
+        frames.append(capture(out, name + '-' + panel))
+    a, b = frames
+    def region(x, y, width, height):
+        result = []
+        for j in range(y, y+height, 3):
+            for i in range(x, x+width, 3):
+                offset = (WIDTH*j+i)*3
+                result.append(min(b[k]-a[k] for k in range(offset, offset+3)))
+        return percentiles(result)
+    return dict(reference=region(5, 5, 15, 700), rail=region(36, 45, 44, 640),
+                sidebar=region(102, 45, 224, 700), header=region(376, 44, 882, 32),
+                chat=region(395, 110, 855, 592), dock=region(485, 765, 600, 45))
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('out', type=Path)
+    cli.add_argument('--theme', default='obsidian-frost-dark')
+    cli.add_argument('--isolated', action='store_true', help=argparse.SUPPRESS)
+    args = cli.parse_args()
+    out = args.out.resolve()
+    if not args.isolated:
+        out.mkdir(parents=True)
+        env = dict(os.environ)
+        env.pop("WAYLAND_DISPLAY", None)
+        return sp.call(['xvfb-run', '-a', '-s', f'-screen 0 {WIDTH}x{HEIGHT}x24 -nolisten tcp',
+                        'dbus-run-session', '--config-file=tests/private-bus.conf', '--',
+                        sys.executable, str(Path(__file__).resolve()), str(out), '--isolated',
+                        '--theme', args.theme], env=env, timeout=300)
+    binary = Path('target') / os.getenv('CLARP_CHECK_PROFILE', 'debug') / 'clarp-slint'
+    with binary.open('rb') as source:
+        digest = hashlib.file_digest(source, 'sha256').hexdigest()
+    processes = []
+    try:
+        with tempfile.TemporaryDirectory() as home:
+            root = Path(home)
+            log = (out/'app.log').open('w')
+            def start(command, env=None):
+                proc = sp.Popen(command, env=env, stdin=sp.DEVNULL, stdout=log, stderr=sp.STDOUT)
+                processes.append(proc)
+                return proc
+            ref = Reference()
+            start(['xcompmgr', '-n'])
+            owner = await_value(ref.owner)
+            port = root/'port'
+            start(['/usr/bin/python3', 'tests/fake_host.py', '--port-file', str(port),
+                   '--log', str(root/'host.log')])
+            await_value(lambda: port.is_file() and port.read_text().strip())
+            path = root/'settings.json'
+            def change(value):
+                settings = {'appearance/readingTheme':args.theme, 'appearance/navRail':True,
+                            'appearance/uiScale':1, 'ui/interactionMode':'standard',
+                            'layout/explorerWidth':260, KEY:value}
+                tmp = path.with_suffix('.new')
+                tmp.write_text(json.dumps(settings))
+                tmp.replace(path)
+            change(100)
+            env = dict(os.environ, CLARP_BASE_URL='http://127.0.0.1:'+port.read_text().strip(),
+                       CLARP_SETTINGS=str(path), CLARP_KEYRING='off', CLARP_TOKEN='probe-token',
+                       CLARP_TEST_FOREGROUND='1', CLARP_AUDIO_OUTPUT='null', CLARP_LANGUAGE='en',
+                       WINIT_X11_SCALE_FACTOR='1', SLINT_SCALE_FACTOR='1', HOME=home, XDG_RUNTIME_DIR=home)
+            for key in ['CONFIG', 'CACHE', 'DATA', 'STATE']:
+                env['XDG_'+key+'_HOME'] = str(root/key)
+            app = start([str(binary)], env)
+            def window():
+                if app.poll() is not None:
+                    raise RuntimeError("window exited early")
+                return sp.run(['xdotool','search','--onlyvisible','--pid',str(app.pid),
+                               '--name','Pod'], stdout=sp.PIPE, text=True, check=False).stdout.strip()
+            win = await_value(window).splitlines()[0]
+            sp.run(['xdotool','windowmove',win,'32','32','windowsize',win,'1280','800',
+                    'windowfocus',win,'mousemove','8','8'],check=True)
+            time.sleep(4)
+            proof = dict(binary=digest, theme=args.theme, window=win, compositor=owner)
+            for name, value in [('solid',100),('translucent',70),('reset',100)]:
+                if name != 'solid':
+                    previous = (out/'app.log').read_text().count('settings file changed')
+                    change(value)
+                    await_value(lambda: (out/'app.log').read_text().count('settings file changed') > previous)
+                    time.sleep(2)
+                proof[name] = sample(ref,out,name)
+                print(name,proof[name],flush=True)
+            proof['passed'] = all(proof[s]['reference'][0] >= 250 for s in ('solid','reset','translucent'))
+            for key in ['rail','sidebar','header','chat','dock']:
+                proof['passed'] &= (proof['solid'][key][2]<=1 and proof['reset'][key][2]<=1
+                                    and 2 <= proof['translucent'][key][1] <= 80)
+            (out/'proof.json').write_text(json.dumps(proof,indent=2))
+            return int(not proof['passed'])
+    finally:
+        for proc in reversed(processes):
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(4)
+                except sp.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+
+
+if __name__ == '__main__':
+    sys.exit(main())
