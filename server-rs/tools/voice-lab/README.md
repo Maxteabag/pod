@@ -456,6 +456,26 @@ measurements. The original exposure time stays unchanged. A detected
 end, a speculative transcription and an irrevocable turn are different
 events. Report how many utterances reached each before quoting latency.
 
+To check a later acoustic rule against a fixed set of measured neural starts,
+score both detector binaries on the identical PCM with `score.py`. The first
+must be the acoustic version used during the native replay. Keep the original
+and candidate `.npy` files beside the manifest, for example as `earlier.npy`
+and `candidate.npy`.
+
+```sh
+env/bin/python native.py natural apple/*.jsonl --compare-credit earlier candidate > schedule.json
+```
+
+The comparison requires every eligible baseline deadline to reproduce the
+Apple trace. Both versions must also have identical frame power, band fraction
+and periodicity, so this check applies to changes in decision rules only.
+It reports the projected pause times with the same model
+probabilities, the count of earlier and later first hits, and each changed
+clip by byte offset. The capture graph, semantic completion and audio device
+are outside this comparison. It excludes the synchronized echo group because
+the Apple replay has only microphone audio. Use one silence duration per run.
+The default for older traces without a recorded silence duration is 800 ms.
+
 ### mSBC codec
 
 This optional comparison uses the [mSBC mode of the SBC encoder](https://ffmpeg.org/doxygen/trunk/sbcenc_8c_source.html)
