@@ -15,29 +15,9 @@ export component ComposerReadout inherits Rectangle {
     in property <length> available;
     callback open-picker();
 
-    // queue_strip::meter_text appends " · N%" only for a known context
-    // window. A quota warning can contain a different percentage earlier.
-    // Never invent a level for a quota alone or an unknown window.
-    pure function context-percent(value: string) -> int {
-        if (!value.ends-with("%") || value.replace-all("/", "") == value) { return -1; }
-        if (value.ends-with(" · 100%")) { return 100; }
-        let digit = value.ends-with("0%") ? 0 : value.ends-with("1%") ? 1
-            : value.ends-with("2%") ? 2 : value.ends-with("3%") ? 3
-            : value.ends-with("4%") ? 4 : value.ends-with("5%") ? 5
-            : value.ends-with("6%") ? 6 : value.ends-with("7%") ? 7
-            : value.ends-with("8%") ? 8 : value.ends-with("9%") ? 9 : -1;
-        if (digit < 0) { return -1; }
-        let tail = "" + digit + "%";
-        return value.ends-with(" · " + tail) ? digit
-            : value.ends-with(" · 1" + tail) ? 10 + digit : value.ends-with(" · 2" + tail) ? 20 + digit
-            : value.ends-with(" · 3" + tail) ? 30 + digit : value.ends-with(" · 4" + tail) ? 40 + digit
-            : value.ends-with(" · 5" + tail) ? 50 + digit : value.ends-with(" · 6" + tail) ? 60 + digit
-            : value.ends-with(" · 7" + tail) ? 70 + digit : value.ends-with(" · 8" + tail) ? 80 + digit
-            : value.ends-with(" · 9" + tail) ? 90 + digit : -1;
-    }
-
-    property <int> meter-level: Design.tactile ? root.context-percent(root.meter) : -1;
-    property <bool> segmented: root.meter-level >= 0 && root.available >= Grid.u195;
+    // A negative value denotes missing usage or an unknown capacity.
+    in property <int> meter-level: -1;
+    property <bool> segmented: Design.tactile && root.meter != "" && root.meter-level >= 0 && root.available >= Grid.u195;
     property <bool> warning-pip: !root.segmented && root.meter-warn && root.meter != "";
     property <color> meter-ink: root.meter-warn ? Palette.warning : Design.tactile ? Palette.accent : Palette.faint;
     property <length> indicator: root.segmented ? Grid.u29 + Space.normal : root.warning-pip ? Grid.optical5 + Space.small : 0px;

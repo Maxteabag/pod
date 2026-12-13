@@ -660,6 +660,7 @@ export component Pane inherits Rectangle {
             model-pill: root.instant-here ? LaunchHub.instant-model-label : root.model-pill;
             meter: root.instant-here ? "" : root.pane.meter;
             meter-warn: root.pane.meter-warn;
+            meter-level: root.instant-here ? -1 : root.pane.meter-level;
             pane-id: root.pane.id;
             mentions: root.pane.mentions;
             mention-current: root.pane.mention-current;

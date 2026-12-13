@@ -286,6 +286,13 @@ fn tokens(count: i64) -> String {
     }
 }
 
+// A missing value has no gauge. Never treat quota usage as context.
+fn context_level(tokens: Option<i64>, window: i64) -> Option<i32> {
+    tokens.filter(|_| window > 0).map(|n| {
+        (n as f64 / window as f64 * 100.0).round().clamp(0.0, 100.0) as i32
+    })
+}
+
 /// The meter's words and whether they warn: the account's limit first
 /// when near or used up, then the context ("context 21K/1M · 2%"),
 /// which warns from 80% (compaction is close). "" when neither is known.
@@ -302,7 +309,7 @@ pub fn meter_text(context_tokens: Option<i64>, context_window: i64, quota: Optio
         Some(used) if context_window > 0 => {
             let fraction = used as f64 / context_window as f64;
             warn |= fraction >= 0.8;
-            parts.push(format!("context {}/{} · {}%", tokens(used), tokens(context_window), (fraction * 100.0).round().clamp(0.0, 100.0) as i64));
+            parts.push(format!("context {}/{} · {}%", tokens(used), tokens(context_window), context_level(Some(used), context_window).unwrap()));
         }
         Some(used) => parts.push(format!("context {}", tokens(used))),
     }
@@ -310,16 +317,26 @@ pub fn meter_text(context_tokens: Option<i64>, context_window: i64, quota: Optio
 }
 
 /// The composer meter for `session`'s agent.
-pub fn meter(engine: &Engine, session: &str) -> (String, bool) {
-    let Some(agent) = engine.roster().find(session) else { return (String::new(), false) };
+pub fn meter(engine: &Engine, session: &str) -> (String, bool, i32) {
+    let Some(agent) = engine.roster().find(session) else { return (String::new(), false, -1) };
     let label = engine.session_tier_label(agent);
     let quota = agent.quota_meter_for(chrono::Utc::now(), label.as_deref());
-    meter_text(agent.context_tokens, agent.context_window, quota)
+    let (text, warn) = meter_text(agent.context_tokens, agent.context_window, quota);
+    (text, warn, context_level(agent.context_tokens, agent.context_window).unwrap_or(-1))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gauge_tracks_the_context_and_never_parses_a_quota_label() {
+        assert_eq!(context_level(None, 1_000_000), None);
+        assert_eq!(context_level(Some(42), 0), None);
+        assert_eq!(context_level(Some(198_000), 1_000_000), Some(20));
+        assert_eq!(context_level(Some(90), 80), Some(100));
+        assert_eq!(context_level(Some(0), 80), Some(0));
+    }
 
     #[test]
     fn the_meter_says_context_and_a_limit_and_hides_when_unknown() {

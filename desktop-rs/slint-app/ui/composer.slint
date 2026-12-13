@@ -102,6 +102,7 @@ export component Composer inherits FocusScope {
     // Context and quota meter shown quietly inline inside the Standard mode capsule when empty.
     in property <string> meter;
     in property <bool> meter-warn;
+    in property <int> meter-level: -1;
     // @-mentions: the pane, the agents matching the `@` being typed, the
     // chosen one, and the agent a send goes to ("" for this chat).
     in property <string> pane-id;
@@ -361,6 +362,7 @@ export component Composer inherits FocusScope {
                     pane-id: root.pane-id;
                     meter: root.composer-meter;
                     meter-warn: root.meter-warn;
+                    meter-level: root.meter-level;
                     model-label: root.composer-model;
                     model-description: root.composer-model-description;
                     action-size: root.action-size;
@@ -464,6 +466,7 @@ export component Composer inherits FocusScope {
                                 pane-id: root.pane-id;
                                 meter: root.composer-meter;
                                 meter-warn: root.meter-warn;
+                                meter-level: root.meter-level;
                                 model-label: root.composer-model;
                                 model-description: root.composer-model-description;
                                 action-size: root.action-size;
