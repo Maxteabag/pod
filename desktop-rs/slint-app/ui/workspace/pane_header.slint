@@ -206,7 +206,7 @@ export component PaneHeader inherits Rectangle {
       visible: !root.tiny && Look.keyboard-focus && !Look.keyboard-hints && root.pane.meter != "";
       x: header-status.x + header-status.width + Space.normal;
       y: (parent.height - self.height) / 2;
-      width: self.visible ? Math.min(self.preferred-width, root.text-room / 2) : 0px;
+      width: self.visible ? Math.min(16 * self.font-size, root.text-room / 2) : 0px;
       height: header-name.height;
       // When the warning comes from account quota, never substitute a
       // healthy context percentage. Hover and accessibility keep the full text.
@@ -215,6 +215,7 @@ export component PaneHeader inherits Rectangle {
           : self.quota-warning || (root.pane.meter-warn && self.width < 3 * self.font-size) ? "!"
           : root.pane.meter-level >= 0 ? root.pane.meter-level + "%" : root.pane.meter;
       color: root.pane.meter-warn ? Palette.warning : Palette.faint;
+      font-weight: root.pane.meter-warn ? 700 : 400;
       font-size: ChromeText.note;
       vertical-alignment: center;
       overflow: elide;
