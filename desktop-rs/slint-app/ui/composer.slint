@@ -436,7 +436,7 @@ export component Composer inherits FocusScope {
                             wrap: word-wrap;
                             font-size: Palette.body-size;
                             // Match the typeface used by the sent copy and its destination.
-                            font-family: Design.log || Design.tactile ? Palette.code-family : Palette.body-family;
+                            font-family: Palette.body-family;
                             // Keep a single line level with the adjacent controls.
                             height: clamp(
                                 self.text-height + (Look.keyboard-focus ? 0px : Grid.u6),

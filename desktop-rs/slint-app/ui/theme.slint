@@ -228,7 +228,15 @@ export global Look {
     // At accessibility scales above 150%, grow the unified header as needed.
     out property <length> header-target: Math.max(Design.target,
         Grid.u1 * Math.ceil((11 * self.unit * Design.ratio * Design.ui-leading + 2 * Design.stroke + Space.pin) / Grid.u1));
-    out property <length> header-height: self.keyboard-focus ? Grid.u16 : Math.max(Grid.u22, self.header-target + 2 * Design.header-air);
+    // The title and its optional availability line use identical metrics
+    // here and inside each pane, even with an enlarged interface font.
+    out property <length> header-title-size: (self.keyboard-focus ? 12 : 13) * self.unit;
+    out property <length> header-note-size: 10.5 * self.unit;
+    out property <length> header-title-height: Grid.u1 * Math.ceil(self.header-title-size * Design.ui-leading / Grid.u1);
+    out property <length> header-note-height: Grid.u1 * Math.ceil(self.header-note-size * Design.ui-leading / Grid.u1);
+    out property <length> header-stack: self.header-title-height + Space.pin + self.header-note-height;
+    out property <length> header-height: self.keyboard-focus ? Math.max(Grid.u16, self.header-stack + 2 * Space.pin)
+        : Math.max(Grid.u22, self.header-target + 2 * Design.header-air, self.header-stack + 2 * Space.small);
     // Match nested frames to their inset. Keyboard mode keeps compact chrome.
     out property <length> r-panel: self.keyboard-focus ? Grid.u1 : Design.radius;
     out property <length> r-card: self.keyboard-focus ? Grid.u1 : Design.card;

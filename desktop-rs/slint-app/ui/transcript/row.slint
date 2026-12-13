@@ -77,7 +77,7 @@ export component TranscriptRow inherits HorizontalLayout {
     property <length> lane: Look.reading-lane(root.list-width);
     property <length> gutter: Math.max(0px, (root.list-width - root.lane) / 2);
     property <bool> fixed-pitch: Design.log || Design.tactile;
-    property <string> body-family: root.fixed-pitch ? Palette.code-family : Palette.body-family;
+    property <string> body-family: Palette.body-family;
     property <string> meta-family: root.fixed-pitch ? Palette.code-family : Palette.chrome-family;
     property <bool> outgoing: root.message.author == "user" && root.message.receipt.key == "";
     property <bool> reply-body: root.message.author == "assistant" && root.message.receipt.key == ""
@@ -360,7 +360,7 @@ export component TranscriptRow inherits HorizontalLayout {
                 editorial-system: root.editorial-system;
                 max-pill-width: Math.max(Grid.u40, content-width - Grid.u24 * ChatText.scale);
                 body-family: root.body-family;
-                heading-family: root.fixed-pitch ? Palette.code-family : Palette.display-family;
+                heading-family: root.fixed-pitch ? root.body-family : Palette.display-family;
                 heading-weight: root.fixed-pitch || Design.display-face == "mono" ? 600
                     : Design.display-face == "serif" ? 400 : 700;
                 body-size: root.message.author == "activity" || root.message.author == "system" ? ChatText.label : ChatText.body;

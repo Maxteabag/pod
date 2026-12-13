@@ -79,17 +79,18 @@ export component Pane inherits Rectangle {
     in property <bool> multi-pane: false;
     background: Look.keyboard-focus
         ? (root.pane.active ? Palette.control : Palette.raised)
-        : (root.pane.is-artifact ? Palette.sunken : (root.multi-pane ? Palette.window : transparent));
-    border-width: root.multi-pane ? (root.pane.active ? Grid.optical1_5 : Grid.pixel) : 0px;
+        : root.pane.is-artifact ? Palette.sunken : transparent;
+    border-width: root.multi-pane && (Look.keyboard-focus || !Design.borderless)
+        ? (root.pane.active ? Grid.optical1_5 : Grid.pixel) : 0px;
     border-color: root.pane.active
         ? (Look.keyboard-focus ? Palette.focus : Palette.accent.with-alpha(0.70))
         : Palette.border;
     border-radius: Look.keyboard-focus ? Design.fine : (root.multi-pane ? Design.chip : 0px);
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     clip: true;
-    // Dim an inactive chat pane subtly with a translucent scrim (skip on
-    // artifact panes so embedded HTML/PDF content stays crisp).
-    property <float> dim-alpha: (root.pane.active || root.pane.is-artifact) ? 0.0 : 0.14;
+    // In Standard mode both transcripts share the same verified backdrop.
+    // A wash over an inactive pane would change the text contrast too.
+    property <float> dim-alpha: Look.keyboard-focus && !root.pane.active && !root.pane.is-artifact ? 0.14 : 0.0;
     animate dim-alpha { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     function report() {
@@ -725,7 +726,7 @@ export component Pane inherits Rectangle {
             text: root.flown-text;
             color: Palette.text;
             font-size: ChatText.body * (SendFlight.from-text-scale + (1 - SendFlight.from-text-scale) * root.flight-t);
-            font-family: Design.log || Design.tactile ? Palette.code-family : Palette.body-family;
+            font-family: Palette.body-family;
             line-height-factor: self.font-size * Design.leading / Math.max(Grid.pixel, self.font-metrics.ascent - self.font-metrics.descent);
             wrap: word-wrap;
             vertical-alignment: top;
@@ -741,6 +742,14 @@ export component Pane inherits Rectangle {
         workspace-width: Math.max(0px, parent.width - Grid.u1);
         visible: root.pane.shown && !ArtifactPanelBridge.fullscreen && ArtifactPanelBridge.open;
         pane-activated => { root.activate(); }
+    }
+    if root.multi-pane && root.pane.active && root.agent-header && Design.borderless && !Look.keyboard-focus: Rectangle {
+        x: Grid.u24;
+        y: Space.pin;
+        width: Grid.u12;
+        height: Space.pin;
+        border-radius: Design.fine;
+        background: Palette.accent;
     }
     if root.dim-alpha > 0.001: Rectangle {
         x: 0;

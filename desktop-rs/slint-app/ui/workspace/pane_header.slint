@@ -70,7 +70,7 @@ export component PaneHeader inherits Rectangle {
       x: Look.keyboard-focus ? Grid.u3 : Grid.u22;
       y: (parent.height - self.height) / 2;
       width: Look.keyboard-focus ? 0px : Math.min(header-name.preferred-width + Grid.u20, Math.max(Grid.u16, parent.width - self.x - root.actions-width));
-      height: Grid.u16;
+      height: Math.max(Grid.u16, Look.header-title-height);
       border-radius: self.lit ? Look.r-control : 0px;
       background: (profile-area.pressed || name-touch.pressed) ? Palette.control : self.lit ? Palette.hover : transparent;
       animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -92,14 +92,13 @@ export component PaneHeader inherits Rectangle {
     }
     header-name := Text {
       x: header-avatar.x + header-avatar.width + Grid.u4;
-      // Center the name and optional subtitle together at any header height.
-      y: (parent.height - self.height - (root.header-info != "" ? Grid.u7 + Grid.pixel : 0px)) / 2;
-      height: Look.keyboard-focus ? Grid.u8 : Grid.u9;
+      y: (parent.height - (root.header-info == "" ? self.height : Look.header-stack)) / 2;
+      height: Look.header-title-height;
       width: Math.min(self.preferred-width, Math.max(0px, parent.width - self.x - root.actions-width));
       text: root.pane.name;
       color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
       animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-      font-size: (Look.keyboard-focus ? 12 : 13) * Look.unit;
+      font-size: Look.header-title-size;
       font-weight: 700;
       vertical-alignment: center;
       overflow: elide;
@@ -155,12 +154,12 @@ export component PaneHeader inherits Rectangle {
     }
     if root.header-info != "": Text {
       x: header-name.x;
-      y: header-name.y + header-name.height + Grid.pixel;
-      height: Grid.u7;
+      y: header-name.y + header-name.height + Space.pin;
+      height: Look.header-note-height;
       width: Math.max(0px, parent.width - self.x - root.actions-width);
       text: root.header-info;
       color: root.pane.availability != "" ? Palette.warning : Palette.muted;
-      font-size: ChromeText.caption;
+      font-size: Look.header-note-size;
       vertical-alignment: center;
       overflow: elide;
       accessible-role: text;
