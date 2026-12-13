@@ -309,7 +309,7 @@ impl Audit {
     // Test the actual backdrop rather than looking for the flat base token.
     // Only exposed canvas pixels can match. Row content, header and dock are
     // allowed to occlude the surface, but a flat fill cannot stand in for it.
-    fn backdrop(&mut self, image: &RgbImage, scale: f32, case: &Case, tree: &Tree) {
+    fn backdrop(&mut self, image: &RgbImage, scale: f32, id: &str, tree: &Tree) {
         let Some(item) = tree.ids.get("workspace-canvas") else {
             self.errors.push("missing canvas".into());
             return;
@@ -317,8 +317,8 @@ impl Audit {
         let (left, top, width, height) = bounds(item);
         let px = |v: f32| (v * scale).round() as u32;
         let (x, y, w, h) = (px(left), px(top), px(width), px(height));
-        let paint = clarp_core::reading_theme::paint(&case.theme);
-        let grammar = clarp_core::reading_theme::grammar(&case.theme);
+        let paint = clarp_core::reading_theme::paint(id);
+        let grammar = clarp_core::reading_theme::grammar(id);
         let raster = beauty_compiler::surfaces::raster(&grammar, &paint, w, h, scale, false);
         let mut matches = 0;
         let mut changed = 0;
@@ -616,7 +616,7 @@ pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
             let pixels = frame.to_rgb8();
             audit.paint(&pixels, scale, &palette, textured);
             if textured && matches!(scene, "workspace" | "composer") {
-                audit.backdrop(&pixels, scale, case, &tree);
+                audit.backdrop(&pixels, scale, &case.theme, &tree);
             }
         }
         Err(error) => audit.errors.push(error),
@@ -697,7 +697,7 @@ pub(super) fn dense(case: &Case, scene: &str, app: &App, w: &AppWindow) {
         audit.errors.push(error);
     } else if textured && scene == "workspace" {
         match image::open(&path) {
-            Ok(frame) => audit.backdrop(&frame.into_rgb8(), scale, case, &tree),
+            Ok(frame) => audit.backdrop(&frame.into_rgb8(), scale, &case.theme, &tree),
             Err(error) => audit.errors.push(error.to_string()),
         }
     }
@@ -722,4 +722,36 @@ pub(super) fn dense(case: &Case, scene: &str, app: &App, w: &AppWindow) {
         audit.errors.is_empty(),
         &format!("{scene} {}", audit.errors.join(", ")),
     );
+}
+
+/// This probe runs after timing has stopped. A frame rendered with missing
+/// artwork must not qualify as a performance sample for a textured theme.
+#[cfg(target_os = "linux")]
+pub(in crate::e2e) fn budget_backdrop(
+    w: &AppWindow,
+    id: &str,
+    path: &str,
+) -> Result<Value, String> {
+    let g = clarp_core::reading_theme::grammar(id);
+    if g.backdrop_gradient.is_none() && g.texture.token() == "none" {
+        return Ok(Value::Null);
+    }
+    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let mut audit = Audit {
+        screen: bounds(&root),
+        boxes: BTreeMap::new(),
+        errors: vec![],
+        pixels: BTreeMap::new(),
+    };
+    let mut tree = Tree::default();
+    tree.visit(root);
+    let image = image::open(path).map_err(|e| e.to_string())?.into_rgb8();
+    audit.backdrop(&image, w.window().scale_factor(), id, &tree);
+    if !audit.errors.is_empty() {
+        return Err(audit.errors.join(", "));
+    }
+    audit
+        .pixels
+        .remove("backdrop")
+        .ok_or_else(|| "missing backdrop counts".into())
 }

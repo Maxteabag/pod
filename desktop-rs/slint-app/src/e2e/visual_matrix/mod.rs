@@ -1,6 +1,8 @@
 //! One isolated theme, sidebar and scale per fake Host. tools/visual-matrix
 //! drives the product of those axes and verifies that every scene arrived.
 mod inspect;
+#[cfg(target_os = "linux")]
+pub(super) use inspect::budget_backdrop;
 
 use std::{env, fs, rc::Rc, time::Duration};
 

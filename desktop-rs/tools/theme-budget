@@ -87,6 +87,13 @@ def validate(folder, doc, case, theme, size):
     if header[:8] != b"\x89PNG\r\n\x1a\n" or list(struct.unpack(">II", header[16:24])) != doc["physical"]:
         raise ValueError("missing or wrong-sized capture")
     row = doc["scenarios"][case]
+    grammar = doc["definition"]["grammar"]
+    if not math.isclose(doc["live"]["surfaceOpacity"], grammar.get("surfaceOpacity", 1), abs_tol=0.0001):
+        raise ValueError("wrong live surface opacity")
+    if grammar.get("backdropGradient") or grammar.get("texture", "none") != "none":
+        probe = row["backdrop"]
+        if probe["exact"] < 100 or probe["distinct"] < min(probe["nonFlat"], 30):
+            raise ValueError("scene does not show the expected backdrop")
     samples = row["samples"]
     n = row["active"]["renders"]
     validate_window(row["active"], samples[:n])

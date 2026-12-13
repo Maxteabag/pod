@@ -192,9 +192,12 @@ fn workspace(app: &App, w: &AppWindow, id: &str) -> Result<(), String> {
     let theme = reading_theme::effective(id);
     let design = w.global::<crate::Design>();
     let palette = w.global::<crate::Palette>();
+    let grammar = reading_theme::grammar(id);
     if engine.reading_theme() != id
-        || design.get_material().as_str() != reading_theme::grammar(id).material.token()
-        || design.get_stream().as_str() != reading_theme::grammar(id).stream.token()
+        || design.get_material().as_str() != grammar.material.token()
+        || design.get_stream().as_str() != grammar.stream.token()
+        || design.get_texture().as_str() != grammar.texture.token()
+        || (design.get_surface_opacity() - grammar.surface_opacity as f32).abs() > 0.0001
         || [
             ("window", palette.get_window()),
             ("text", palette.get_text()),
@@ -404,6 +407,13 @@ fn measure(run: Rc<Run>, case: Case) -> Stage {
                         run.abort(error);
                     }
                     crate::e2e::shot(&run.out, name);
+                    let path = format!("{}/{name}.png", run.out);
+                    match crate::e2e::visual_matrix::budget_backdrop(w, &run.id, &path) {
+                        Ok(probe) => {
+                            run.document.borrow_mut()["scenarios"][name]["backdrop"] = probe
+                        }
+                        Err(error) => run.abort(error),
+                    }
                     run.save();
                 }
                 Err(error) => run.abort(error),
@@ -478,6 +488,7 @@ pub(super) fn run(out: String, requested: OsString) {
                 "theme": app.engine.borrow().reading_theme(),
                 "session": app.active_session(), "panes": app.engine.borrow().panes().pane_count(),
                 "material": design.get_material().to_string(), "stream": design.get_stream().to_string(),
+                "texture": design.get_texture().to_string(), "surfaceOpacity": design.get_surface_opacity(),
                 "bodyFamily": palette.get_body_family().to_string(),
                 "codeFamily": palette.get_code_family().to_string(),
                 "chromeFamily": palette.get_chrome_family().to_string(),
