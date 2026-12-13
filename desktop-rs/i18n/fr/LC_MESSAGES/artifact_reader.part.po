@@ -1,0 +1,43 @@
+#. Report navigation and heading search
+msgid "Contents and search"
+msgstr "Sommaire et recherche"
+
+#. Report navigation and heading search
+msgid "Find in report"
+msgstr "Rechercher dans le rapport"
+
+#. Report navigation and heading search
+msgid "No headings. Type to search."
+msgstr "Aucun titre. Saisissez votre recherche."
+
+#. Only the displayed differences between revisions
+msgid "Find in diff"
+msgstr "Rechercher dans les différences"
+
+msgid "Find in code"
+msgstr "Rechercher dans le code"
+
+msgid "Find in source"
+msgstr "Rechercher dans la source"
+
+#. PDF preview navigation
+msgid "Find in PDF preview"
+msgstr "Rechercher dans l’aperçu du PDF"
+
+msgid "Page {}"
+msgstr "Page {}"
+
+msgid "Page {} of {}"
+msgstr "Page {} sur {}"
+
+msgid "Showing {} of {} pages"
+msgstr "{} pages affichées sur {}"
+
+msgid "Incomplete PDF preview"
+msgstr "Aperçu du PDF incomplet"
+
+msgid "Text search unavailable"
+msgstr "Recherche de texte indisponible"
+
+msgid "No matches in preview text"
+msgstr "Aucun résultat dans le texte de l’aperçu"

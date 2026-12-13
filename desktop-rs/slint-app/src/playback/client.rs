@@ -1,0 +1,143 @@
+//! Media transport state is scoped to one pairing. A library warmup reads
+//! resume positions and loads the decoder library, never a media URL.
+
+use super::{checkpoints, mpv, platform};
+use std::cell::{Cell, RefCell};
+use std::sync::{Arc, Weak};
+
+mod mask;
+pub(super) use mask::{Probe, probe, remember};
+#[cfg(feature = "e2e")]
+pub(super) use mask::mask_bytes;
+
+pub fn prepare() {
+    thread_local! { static STARTED: Cell<bool> = const { Cell::new(false) }; }
+    if !super::active() {
+        mpv::prewarm(&platform::runtime::handle());
+    }
+    if STARTED.with(|flag| flag.replace(true)) {
+        return;
+    }
+    platform::runtime::handle().spawn_blocking(|| {
+        let store = checkpoints::load();
+        let _ = slint::invoke_from_event_loop(move || checkpoints::prime(store));
+    });
+}
+
+pub(crate) fn discard_waveform() {
+    POOL.with_borrow_mut(|slot| {
+        if let Some(pool) = slot {
+            pool.mask = None;
+        }
+    });
+}
+
+pub fn release_idle() {
+    discard_waveform();
+    mpv::release_idle(&platform::runtime::handle());
+}
+
+struct Pool {
+    session: String,
+    pairing: clarp_engine::MediaPairing,
+    scope: String,
+    agent: String,
+    base: String,
+    api: Option<clarp_net::ApiClient>,
+    mask: Option<mask::Slot>,
+}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        if let Some(api) = self.api.take() {
+            mpv::retire_media(&platform::runtime::handle(), &api);
+        }
+    }
+}
+
+thread_local! {
+    // The playback connection is separate from the engine's HTTP client,
+    // but both must still represent the very same pairing on a replay.
+    static POOL: RefCell<Option<Pool>> = const { RefCell::new(None) };
+}
+
+pub(super) struct Clip {
+    pub chunks: Vec<Arc<Vec<u8>>>,
+    pub source: Option<Weak<std::time::Instant>>,
+}
+
+pub(super) fn resident_clip(path: &str, limit: usize) -> Result<Option<Clip>, mpv::CacheBusy> {
+    POOL.with_borrow(|slot| {
+        let Some(current) = slot else { return Ok(None) };
+        let Some(api) = &current.api else { return Ok(None) };
+        let clip = mpv::resident_clip(api, &current.base, path, limit)?;
+        Ok(clip.map(|clip| Clip { chunks: clip.chunks, source: clip.source }))
+    })
+}
+
+pub(super) fn current(app: &crate::App) -> bool {
+    POOL.with(|slot| {
+        let borrowed = slot.borrow();
+        let Some(active) = borrowed.as_ref() else {
+            return true;
+        };
+        let engine = app.engine.borrow();
+        engine.media_pairing_for(&active.session).as_ref() == Some(&active.pairing)
+            && engine.media_owner(&active.session).and_then(|o| o.verified_artifact_scope()) == Some(active.scope.as_str())
+            && engine.roster().find(&active.session).is_some_and(|a| a.agent_id == active.agent)
+    })
+}
+
+pub(super) fn retire() {
+    POOL.with(|slot| {
+        slot.borrow_mut().take();
+    });
+}
+
+pub(super) fn select(app: &crate::App, session: &str) -> Option<(url::Url, String)> {
+    let engine = app.engine.borrow();
+    let endpoint = engine.endpoint_for(session)?;
+    let scope = engine.media_owner(session)?.verified_artifact_scope()?;
+    let agent = &engine.roster().find(session)?.agent_id;
+    let pairing = engine.media_pairing_for(session)?;
+    POOL.with(|slot| {
+        let mut pool = slot.borrow_mut();
+        if let Some(previous) = pool.as_mut()
+            && previous.pairing == pairing
+            && previous.base == endpoint.0.as_str()
+            && previous.scope == scope
+        {
+            if previous.session != session || previous.agent != *agent {
+                previous.mask = None;
+            }
+            previous.session = session.to_owned();
+            previous.agent.clone_from(agent);
+        } else {
+            *pool = Some(Pool {
+                session: session.to_owned(),
+                pairing,
+                scope: scope.to_owned(),
+                agent: agent.clone(),
+                base: endpoint.0.as_str().to_owned(),
+                api: None,
+                mask: None,
+            });
+        }
+    });
+    Some(endpoint)
+}
+
+pub(super) fn transport(base: url::Url, token: &str) -> clarp_net::ApiClient {
+    POOL.with(|slot| {
+        let mut borrowed = slot.borrow_mut();
+        let active = borrowed.as_mut().expect("selected media pairing");
+        active
+            .api
+            .get_or_insert_with(|| {
+                let api = clarp_net::ApiClient::new(platform::runtime::handle(), |_| {});
+                api.set_endpoint(base, token);
+                api
+            })
+            .clone()
+    })
+}

@@ -69,68 +69,95 @@ pub struct PanelArtifactListVm {
 }
 
 pub fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    clarp_core::text::simplified(text)
+}
+
+fn ends_with_ignore_ascii_case(s: &str, suffix: &str) -> bool {
+    s.as_bytes()[s.len().saturating_sub(suffix.len())..].eq_ignore_ascii_case(suffix.as_bytes())
+}
+
+// The switcher checks suffixes on every refresh, including very long URLs.
+// Scan whole blocks without short-circuiting so the compiler can vectorize
+// the search. Only the first matching block or the tail needs a byte index.
+// A '?' is ASCII, so the resulting slice always ends on a UTF-8 boundary.
+#[inline]
+fn before_query(s: &str) -> &str {
+    const BLOCK: usize = 128;
+    if s.len() < BLOCK {
+        return s.split_once('?').map_or(s, |(path, _)| path);
+    }
+    let bytes = s.as_bytes();
+    let (blocks, _) = bytes.as_chunks::<BLOCK>();
+    let block = blocks
+        .iter()
+        .position(|chunk| chunk.iter().fold(false, |found, &b| found | (b == b'?')))
+        .unwrap_or(blocks.len());
+    // A block can start in a multibyte character. The preceding bytes
+    // were already checked and cannot contain a query delimiter.
+    let start = s.floor_char_boundary(block * BLOCK);
+    s[start..].find('?').map_or(s, |i| &s[..start + i])
+}
+
+// The panel prefers PDF in a conflict, but callers also ask about each
+// format independently. Keep those checks lazy even on a very long URL.
+#[derive(Clone, Copy, PartialEq)]
+enum FileCheck {
+    Pdf,
+    Image,
+    Panel,
+}
+
+#[inline]
+fn file_route(artifact: &Value, check: FileCheck) -> Option<PanelRoute> {
+    if artifact.get("type").and_then(Value::as_str) != Some("file") {
+        return None;
+    }
+    let mime = artifact.get("mime_type").and_then(Value::as_str).unwrap_or_default();
+    if check != FileCheck::Image && ends_with_ignore_ascii_case(mime, "/pdf") {
+        return Some(PanelRoute::Pdf);
+    }
+    let mut image = check != FileCheck::Pdf
+        && mime.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("image/"))
+        && !mime.eq_ignore_ascii_case("image/svg+xml");
+    for key in ["file_name", "url"] {
+        if image && check == FileCheck::Image {
+            return Some(PanelRoute::ImageFile);
+        }
+        if let Some(path) = artifact.get(key).and_then(Value::as_str).map(before_query) {
+            if check != FileCheck::Image && ends_with_ignore_ascii_case(path.trim_end(), ".pdf") {
+                return Some(PanelRoute::Pdf);
+            }
+            if !image && check != FileCheck::Pdf {
+                image = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]
+                    .iter()
+                    .any(|ext| ends_with_ignore_ascii_case(path, ext));
+            }
+        }
+    }
+    if check != FileCheck::Image
+        && let Some(title) = artifact.get("title").and_then(Value::as_str)
+        && ends_with_ignore_ascii_case(before_query(title).trim_end(), ".pdf")
+    {
+        return Some(PanelRoute::Pdf);
+    }
+    image.then_some(PanelRoute::ImageFile)
 }
 
 /// True when `artifact` is a PDF `file` artifact that renders inline.
 pub fn is_pdf_artifact(artifact: &Value) -> bool {
-    if artifact.get("type").and_then(Value::as_str) != Some("file") {
-        return false;
-    }
-    let mime = artifact
-        .get("mime_type")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if mime == "application/pdf" || mime.ends_with("/pdf") {
-        return true;
-    }
-    for key in ["file_name", "url", "title"] {
-        if let Some(s) = artifact.get(key).and_then(Value::as_str) {
-            let trimmed = s.split('?').next().unwrap_or(s).trim();
-            if trimmed.len() >= 4 && trimmed[trimmed.len() - 4..].eq_ignore_ascii_case(".pdf") {
-                return true;
-            }
-        }
-    }
-    false
+    file_route(artifact, FileCheck::Pdf).is_some()
 }
 
 /// True when `artifact` is a raster image `file` artifact (PNG/JPEG/WebP/GIF/BMP).
 pub fn is_image_file_artifact(artifact: &Value) -> bool {
-    if artifact.get("type").and_then(Value::as_str) != Some("file") {
-        return false;
-    }
-    let mime = artifact
-        .get("mime_type")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if mime.starts_with("image/") && mime != "image/svg+xml" {
-        return true;
-    }
-    for key in ["file_name", "url"] {
-        if let Some(s) = artifact.get(key).and_then(Value::as_str) {
-            let clean = s.split('?').next().unwrap_or(s).to_ascii_lowercase();
-            if [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]
-                .iter()
-                .any(|ext| clean.ends_with(ext))
-            {
-                return true;
-            }
-        }
-    }
-    false
+    file_route(artifact, FileCheck::Image).is_some()
 }
 
 /// Pure routing decision for opening an artifact inside `ArtifactSidePanel`.
 pub fn panel_route_for_artifact(artifact: &Value, has_detail: bool) -> PanelRoute {
     let kind = artifact.get("type").and_then(Value::as_str).unwrap_or_default();
-    if is_pdf_artifact(artifact) {
-        return PanelRoute::Pdf;
-    }
-    if is_image_file_artifact(artifact) {
-        return PanelRoute::ImageFile;
+    if let Some(route) = file_route(artifact, FileCheck::Panel) {
+        return route;
     }
     if (matches!(kind, "plan" | "code_change" | "data" | "release") && has_detail)
         || (kind == "plan" && clarp_core::artifact_summary::plan_marker(artifact).is_some())
@@ -145,11 +172,14 @@ pub fn panel_route_for_artifact(artifact: &Value, has_detail: bool) -> PanelRout
 }
 
 pub fn kind_badge(artifact: &Value) -> String {
-    if is_pdf_artifact(artifact) {
-        return "PDF".into();
-    }
-    if is_image_file_artifact(artifact) {
-        return "IMAGE".into();
+    badge_text(artifact).into_owned()
+}
+
+fn badge_text(artifact: &Value) -> std::borrow::Cow<'static, str> {
+    match file_route(artifact, FileCheck::Panel) {
+        Some(PanelRoute::Pdf) => return "PDF".into(),
+        Some(PanelRoute::ImageFile) => return "IMAGE".into(),
+        _ => {}
     }
     let raw = artifact.get("type").and_then(Value::as_str).unwrap_or_default();
     match raw {
@@ -180,28 +210,32 @@ pub fn kind_badge(artifact: &Value) -> String {
         "decision" => "DECISION".into(),
         "question" => "QUESTION".into(),
         "" => "ARTIFACT".into(),
-        other => other.to_ascii_uppercase(),
+        other => other.to_ascii_uppercase().into(),
     }
+}
+
+fn summary_source(artifact: &Value) -> &str {
+    ["summary", "subtitle", "description", "status"]
+        .into_iter()
+        .filter_map(|key| artifact.get(key).and_then(Value::as_str))
+        .find(|s| !s.trim().is_empty())
+        .unwrap_or_default()
 }
 
 pub fn artifact_summary(artifact: &Value) -> String {
-    for key in ["summary", "subtitle", "description", "status"] {
-        if let Some(s) = artifact.get(key).and_then(Value::as_str) {
-            let line = one_line(s);
-            if !line.is_empty() {
-                return line;
-            }
-        }
-    }
-    String::new()
+    one_line(summary_source(artifact))
 }
 
-pub fn artifact_stamp(artifact: &Value) -> String {
-    let ts = artifact
+fn stamp_source(artifact: &Value) -> &str {
+    artifact
         .get("updated_at")
         .or_else(|| artifact.get("created_at"))
         .and_then(Value::as_str)
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+pub fn artifact_stamp(artifact: &Value) -> String {
+    let ts = stamp_source(artifact);
     if ts.is_empty() {
         return String::new();
     }
@@ -220,67 +254,78 @@ pub fn format_file_size(bytes: i64) -> String {
     }
 }
 
-/// Lightweight fingerprint so repeated streaming updates skip rebuilding rows
-/// when the chat's artifact list and active selection are unchanged.
-pub fn list_fingerprint(session: &str, current: &str, artifacts: &[Value]) -> String {
+fn panel_title<'a>(artifact: &'a Value, id: &'a str) -> &'a str {
+    let title = artifact.get("title");
+    let field = if artifact.get("type").and_then(Value::as_str) == Some("file") {
+        artifact.get("file_name").or(title)
+    } else {
+        title
+    };
+    field.and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(id)
+}
+
+/// Use the same session-qualified rows as the engine's artifacts_for_session
+/// without copying their bodies. An empty pane has no artifacts.
+pub fn session_artifacts<'a>(
+    rows: &'a [Value],
+    session: &'a str,
+) -> impl Iterator<Item = &'a Value> {
+    let rows = if session.is_empty() { &[] } else { rows };
+    rows.iter().filter(move |row| {
+        matches!(row.get("session"), Some(Value::String(s)) if s == session)
+    })
+}
+
+/// Length-prefix each row field so arbitrary titles and summaries cannot collide.
+/// Only the derived badge belongs here, never a download URL or report body.
+pub fn list_fingerprint<'a>(
+    session: &str,
+    current: &str,
+    artifacts: impl IntoIterator<Item = &'a Value>,
+) -> String {
     use std::fmt::Write;
-    let mut out = String::with_capacity(64 + artifacts.len() * 32);
-    let _ = write!(out, "{session}\0{current}\0{}", artifacts.len());
+    let mut out = String::with_capacity(64);
     for a in artifacts {
         let id = a.get("artifact_id").and_then(Value::as_str).unwrap_or_default();
         if id.is_empty() {
             continue;
         }
-        let kind = a.get("type").and_then(Value::as_str).unwrap_or_default();
-        let title = a.get("title").and_then(Value::as_str).unwrap_or_default();
-        let file_name = a.get("file_name").and_then(Value::as_str).unwrap_or_default();
-        let summary = a.get("summary").and_then(Value::as_str).unwrap_or_default();
-        let status = a.get("status").and_then(Value::as_str).unwrap_or_default();
-        let ts = a
-            .get("updated_at")
-            .or_else(|| a.get("created_at"))
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+        let kind = badge_text(a);
+        let title = panel_title(a, id);
+        let summary = summary_source(a);
+        let stamp = stamp_source(a);
         let _ = write!(
-            out,
-            "\x1f{id}\x1e{kind}\x1e{title}\x1e{file_name}\x1e{summary}\x1e{status}\x1e{ts}"
+            out, "{}:{id}{}:{kind}{}:{title}{}:{summary}{}:{stamp}",
+            id.len(), kind.len(), title.len(), summary.len(), stamp.len()
         );
     }
+    // Rows start with a digit. After the last row, the session length
+    // separates it from the remaining bytes (the full current id).
+    let _ = write!(out, "|{}:{session}{current}", session.len());
     out
 }
 
 /// Projects the ordered list of side-panel artifact items and active index.
-pub fn project_panel_artifacts(artifacts: &[Value], current_id: &str) -> PanelArtifactListVm {
-    let mut ids = Vec::with_capacity(artifacts.len());
-    let mut items = Vec::with_capacity(artifacts.len());
+pub fn project_panel_artifacts<'a>(
+    artifacts: impl IntoIterator<Item = &'a Value>,
+    current_id: &str,
+) -> PanelArtifactListVm {
+    let artifacts = artifacts.into_iter();
+    let capacity = artifacts.size_hint().0;
+    let mut ids = Vec::with_capacity(capacity);
+    let mut items = Vec::with_capacity(capacity);
     let mut current_index: i32 = -1;
-    for (idx, a) in artifacts.iter().enumerate() {
-        let id = a
-            .get("artifact_id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
+    for a in artifacts {
+        let id = a.get("artifact_id").and_then(Value::as_str).unwrap_or_default();
         if id.is_empty() {
             continue;
         }
-        let title = if a.get("type").and_then(Value::as_str) == Some("file") {
-            a.get("file_name")
-                .or_else(|| a.get("title"))
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&id)
-                .to_owned()
-        } else {
-            a.get("title")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&id)
-                .to_owned()
-        };
-        let active = !current_id.is_empty() && id == current_id;
+        let title = panel_title(a, id).to_owned();
+        let active = id == current_id;
         if active {
-            current_index = idx as i32;
+            current_index = items.len() as i32;
         }
+        let id = id.to_owned();
         ids.push(id.clone());
         items.push(PanelArtifactItemVm {
             id,
@@ -326,22 +371,18 @@ fn trim_url_punctuation(url: &str) -> &str {
     })
 }
 
-fn clean_snippet(line: &str) -> String {
+fn clean_snippet(line: &str) -> std::borrow::Cow<'_, str> {
     let trimmed = line.trim().trim_start_matches(['-', '*', '>', '#', ' ']);
-    if trimmed.chars().count() > 130 {
+    if trimmed.len() > 130 && trimmed.chars().nth(130).is_some() {
         let mut s: String = trimmed.chars().take(127).collect();
         s.push_str("...");
-        s
+        s.into()
     } else {
-        trimmed.to_owned()
+        trimmed.into()
     }
 }
 
 fn citation_from_target(target: &str, explicit_title: &str, snippet: &str) -> Option<Citation> {
-    let target = trim_url_punctuation(target.trim());
-    if target.is_empty() {
-        return None;
-    }
     if let Some(rest) = target.strip_prefix("file://") {
         let (path_part, frag) = rest.split_once('#').unwrap_or((rest, ""));
         let basename = path_part
@@ -362,7 +403,7 @@ fn citation_from_target(target: &str, explicit_title: &str, snippet: &str) -> Op
             kind: "file".into(),
             label,
             title,
-            snippet: clean_snippet(snippet),
+            snippet: snippet.to_owned(),
             target: target.to_owned(),
         });
     }
@@ -386,16 +427,37 @@ fn citation_from_target(target: &str, explicit_title: &str, snippet: &str) -> Op
             kind: "web".into(),
             label: host.to_owned(),
             title,
-            snippet: clean_snippet(snippet),
+            snippet: snippet.to_owned(),
             target: target.to_owned(),
         });
     }
     None
 }
 
+// Compare decoded destinations. A duplicate valid Markdown target
+// is still covered, so it must not also be read as a bare link.
+fn add_citation<'a>(
+    target: std::borrow::Cow<'a, str>,
+    title: &str,
+    snippet: &str,
+    seen: &mut HashSet<std::borrow::Cow<'a, str>>,
+    out: &mut Vec<Citation>,
+) -> bool {
+    if seen.contains(target.as_ref()) {
+        return true;
+    }
+    let Some(citation) = citation_from_target(&target, title, snippet) else {
+        return false;
+    };
+    seen.insert(target);
+    out.push(citation);
+    true
+}
+
 /// Extracts structured web (`https://`, `http://`) and local file (`file://`
 /// with optional `#L12-L30` line range) citations from a Markdown reply,
-/// skipping fenced code blocks and deduplicating targets in order of appearance.
+/// skipping fenced code blocks and deduplicating targets. Within a line, explicit
+/// links come first, followed by bare links in scheme order.
 pub fn extract_citations(markdown: &str) -> Vec<Citation> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -407,57 +469,39 @@ pub fn extract_citations(markdown: &str) -> Vec<Citation> {
             in_fence = !in_fence;
             continue;
         }
-        if in_fence {
+        if in_fence || !raw_line.contains(':') {
             continue;
         }
-        let bytes = raw_line.as_bytes();
-        let mut cursor = 0usize;
+        let snippet = std::cell::LazyCell::new(|| clean_snippet(raw_line));
         let mut covered: Vec<(usize, usize)> = Vec::new();
-        while cursor < bytes.len() {
-            let Some(open_br) = raw_line[cursor..].find('[') else {
-                break;
-            };
-            let open_br = cursor + open_br;
-            let Some(close_br) = raw_line[open_br + 1..].find("](") else {
-                cursor = open_br + 1;
-                continue;
-            };
-            let close_br = open_br + 1 + close_br;
-            let url_start = close_br + 2;
-            let Some(close_par) = raw_line[url_start..].find(')') else {
-                cursor = url_start;
-                continue;
-            };
-            let close_par = url_start + close_par;
-            let title = &raw_line[open_br + 1..close_br];
-            let target = &raw_line[url_start..close_par];
-            if let Some(cit) = citation_from_target(target, title, raw_line) {
-                covered.push((url_start, close_par));
-                if seen.insert(cit.target.clone()) {
-                    out.push(cit);
-                }
+        for link in crate::updates::markdown_destinations(raw_line, true) {
+            if add_citation(link.target, link.title, &snippet, &mut seen, &mut out) {
+                covered.push(link.covered);
             }
-            cursor = close_par + 1;
         }
         for scheme in ["https://", "http://", "file://"] {
+            // Both the covered targets and each scheme's matches are in byte order.
+            let mut ranges = covered.as_slice();
             let mut pos = 0usize;
             while let Some(rel) = raw_line[pos..].find(scheme) {
                 let start = pos + rel;
-                let in_md_link = covered.iter().any(|&(a, b)| start >= a && start <= b);
+                while ranges.first().is_some_and(|&(_, end)| end <= start) {
+                    ranges = &ranges[1..];
+                }
+                if let Some(&(begin, end)) = ranges.first()
+                    && start >= begin
+                {
+                    pos = end + 1; // Skip the closing ASCII parenthesis too.
+                    continue;
+                }
                 let end = raw_line[start..]
                     .find(|c: char| {
                         c.is_whitespace() || matches!(c, '<' | '>' | '`' | ')' | ']')
                     })
                     .map(|e| start + e)
                     .unwrap_or(raw_line.len());
-                if !in_md_link {
-                    let token = &raw_line[start..end];
-                    if let Some(cit) = citation_from_target(token, "", raw_line)
-                        && seen.insert(cit.target.clone())
-                    {
-                        out.push(cit);
-                    }
-                }
+                let token = trim_url_punctuation(&raw_line[start..end]);
+                add_citation(token.into(), "", &snippet, &mut seen, &mut out);
                 pos = end.max(start + scheme.len());
             }
         }
@@ -583,14 +627,14 @@ pub fn compute_unified_diff(old: &str, new: &str) -> (Vec<DiffLine>, usize, usiz
     let old_lines: Vec<&str> = old.lines().collect();
     let new_lines: Vec<&str> = new.lines().collect();
 
-    if old_lines.len().saturating_mul(new_lines.len()) > 250_000 {
-        let mut prefix = 0;
-        while prefix < old_lines.len()
-            && prefix < new_lines.len()
-            && old_lines[prefix] == new_lines[prefix]
-        {
-            prefix += 1;
-        }
+    let m = old_lines.len();
+    let n = new_lines.len();
+    let mut prefix = 0;
+    while prefix < m && prefix < n && old_lines[prefix] == new_lines[prefix] {
+        prefix += 1;
+    }
+
+    if m.saturating_mul(n) > 250_000 {
         let mut suffix = 0;
         while suffix < (old_lines.len() - prefix)
             && suffix < (new_lines.len() - prefix)
@@ -598,11 +642,11 @@ pub fn compute_unified_diff(old: &str, new: &str) -> (Vec<DiffLine>, usize, usiz
         {
             suffix += 1;
         }
-        let mut out = Vec::new();
-        let del_end = old_lines.len() - suffix;
-        let add_end = new_lines.len() - suffix;
+        let del_end = m - suffix;
+        let add_end = n - suffix;
         let adds = add_end - prefix;
         let dels = del_end - prefix;
+        let mut out = Vec::with_capacity(1 + adds + dels);
         out.push(DiffLine {
             kind: "hunk",
             line_no: String::new(),
@@ -625,19 +669,6 @@ pub fn compute_unified_diff(old: &str, new: &str) -> (Vec<DiffLine>, usize, usiz
         return (out, adds, dels);
     }
 
-    let m = old_lines.len();
-    let n = new_lines.len();
-    let mut dp = vec![vec![0u32; n + 1]; m + 1];
-    for i in (0..m).rev() {
-        for j in (0..n).rev() {
-            dp[i][j] = if old_lines[i] == new_lines[j] {
-                dp[i + 1][j + 1] + 1
-            } else {
-                dp[i + 1][j].max(dp[i][j + 1])
-            };
-        }
-    }
-
     #[derive(Clone, Copy)]
     enum Op {
         Ctx(usize, usize),
@@ -645,40 +676,74 @@ pub fn compute_unified_diff(old: &str, new: &str) -> (Vec<DiffLine>, usize, usiz
         Add(usize),
     }
 
-    let mut ops = Vec::with_capacity(m + n);
-    let (mut i, mut j) = (0, 0);
-    while i < m && j < n {
-        if old_lines[i] == new_lines[j] {
-            ops.push(Op::Ctx(i, j));
-            i += 1;
-            j += 1;
-        } else if dp[i + 1][j] >= dp[i][j + 1] {
+    const CONTEXT: usize = 2;
+    let mut ops = Vec::with_capacity((m - prefix) + (n - prefix) + CONTEXT);
+    for i in prefix.saturating_sub(CONTEXT)..prefix {
+        ops.push(Op::Ctx(i, i));
+    }
+    if m == n && prefix < m && old_lines[prefix + 1..] == new_lines[prefix + 1..] {
+        // A single replacement is a tie, so the walk deletes first. If the
+        // replacement equals the following lines it matches those greedily
+        // before adding the extra line, just as the full walk does.
+        ops.push(Op::Del(prefix));
+        let mut added = prefix;
+        while added + 1 < n && old_lines[added + 1] == new_lines[added] {
+            ops.push(Op::Ctx(added + 1, added));
+            added += 1;
+        }
+        ops.push(Op::Add(added));
+        for k in (added + 1..n).take(CONTEXT) {
+            ops.push(Op::Ctx(k, k));
+        }
+    } else {
+        // The walk always takes matching leading lines. Keep their context,
+        // but only solve the remaining rectangle. Trimming a matching suffix
+        // here could change which repeated lines the walk pairs.
+        let stride = n - prefix + 1;
+        let cell = |i: usize, j: usize| (i - prefix) * stride + (j - prefix);
+        // With m * n <= 250,000 the shorter input has at most 500 lines.
+        let mut dp = vec![0u16; (m - prefix + 1) * stride];
+        for i in (prefix..m).rev() {
+            for j in (prefix..n).rev() {
+                let at = cell(i, j);
+                dp[at] = if old_lines[i] == new_lines[j] {
+                    dp[at + stride + 1] + 1
+                } else {
+                    dp[at + stride].max(dp[at + 1])
+                };
+            }
+        }
+
+        let (mut i, mut j) = (prefix, prefix);
+        while i < m && j < n {
+            if old_lines[i] == new_lines[j] {
+                ops.push(Op::Ctx(i, j));
+                i += 1;
+                j += 1;
+            } else if dp[cell(i + 1, j)] >= dp[cell(i, j + 1)] {
+                ops.push(Op::Del(i));
+                i += 1;
+            } else {
+                ops.push(Op::Add(j));
+                j += 1;
+            }
+        }
+        while i < m {
             ops.push(Op::Del(i));
             i += 1;
-        } else {
+        }
+        while j < n {
             ops.push(Op::Add(j));
             j += 1;
         }
     }
-    while i < m {
-        ops.push(Op::Del(i));
-        i += 1;
-    }
-    while j < n {
-        ops.push(Op::Add(j));
-        j += 1;
-    }
 
-    let changed: Vec<bool> = ops.iter().map(|op| !matches!(op, Op::Ctx(_, _))).collect();
     let mut include = vec![false; ops.len()];
-    const CONTEXT: usize = 2;
-    for (idx, &is_chg) in changed.iter().enumerate() {
-        if is_chg {
+    for (idx, op) in ops.iter().enumerate() {
+        if !matches!(op, Op::Ctx(_, _)) {
             let lo = idx.saturating_sub(CONTEXT);
             let hi = (idx + CONTEXT + 1).min(ops.len());
-            for flag in &mut include[lo..hi] {
-                *flag = true;
-            }
+            include[lo..hi].fill(true);
         }
     }
 

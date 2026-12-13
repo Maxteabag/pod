@@ -36,6 +36,14 @@ impl Conversation {
         // delivered one the Host has not sent back yet (a message steered into
         // a running turn comes back when the turn reads it).
         optimistic.retain(|local| local.pending || (local.sent_here && !local.delivery_failed));
+        if let Some(retired) = &self.retired_echoes {
+            // Keep outstanding sends visible. While one still belongs to
+            // the old log, its outcome cannot authorize a cache write.
+            optimistic.retain(|local| local.pending || !retired.contains(&local.id));
+            if !optimistic.iter().any(|local| retired.contains(&local.id)) {
+                self.retired_echoes = None;
+            }
+        }
         rows.extend(optimistic);
         self.reset(rows);
         self.emit(Signal::CountChanged);

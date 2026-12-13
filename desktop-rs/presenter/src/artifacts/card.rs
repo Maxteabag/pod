@@ -11,6 +11,16 @@ pub fn project_artifact_card(
     artifact: &Value,
     opens_in_browser: impl Fn(&Value) -> bool,
 ) -> ArtifactCardVm {
+    project_card(artifact, opens_in_browser, true)
+}
+
+/// The detail viewer uses the card's labels and statistics but already has
+/// its own body, so it never needs a Markdown preview of the same document.
+pub(super) fn project_card(
+    artifact: &Value,
+    opens_in_browser: impl Fn(&Value) -> bool,
+    include_preview: bool,
+) -> ArtifactCardVm {
     let kind = if text(artifact, "type").is_empty() {
         "item".to_owned()
     } else {
@@ -25,9 +35,9 @@ pub fn project_artifact_card(
         outcome.as_str(),
         "failed" | "failure" | "timed_out" | "action_required"
     );
-    let plan = artifact.get("plan").cloned().unwrap_or(Value::Null);
     let (total, completed) = if kind == "plan" {
-        (number(&plan, "total_count"), number(&plan, "completed_count"))
+        let plan = artifact.get("plan").unwrap_or(&Value::Null);
+        (number(plan, "total_count"), number(plan, "completed_count"))
     } else {
         (
             number(artifact, "total_steps"),
@@ -211,7 +221,7 @@ pub fn project_artifact_card(
                 item.media_length = format!("{}:{:02}", length / 60, length % 60);
                 item.media_seconds = length as i32;
             }
-            if host_path(&text(artifact, "url")).is_some() {
+            if clarp_engine::publications::playable_card(artifact) {
                 // i18n: audio card, button (imperative verb)
                 item.action = tr!("verb" => "Play");
             } else {
@@ -247,23 +257,23 @@ pub fn project_artifact_card(
             if artifact.get("deletions").is_some() {
                 item.deletions = format!("−{}", number(artifact, "deletions"));
             }
-            if !text(artifact, "diff").is_empty()
+            if !body_text(artifact, "diff").is_empty()
                 || text(artifact, "source_url").starts_with("https://")
             {
                 // i18n: code change card, button: open the change (imperative)
                 item.action = tr!("Open change");
             }
         }
-        "document" | "research" => {
-            let content = text(artifact, "content");
+        "document" | "research" if include_preview => {
+            let content = body_text(artifact, "content");
             if !content.trim().is_empty() {
                 let html = clarp_core::text::looks_like_html_report(&content);
                 let markdown = if html {
-                    crate::updates::html_markdown(&content)
+                    std::borrow::Cow::Owned(crate::updates::html_markdown(&content))
                 } else {
                     content
                 };
-                item.preview = preview_text(&markdown).chars().take(600).collect();
+                item.preview = preview_prefix(&markdown, 600);
                 item.action = if kind == "document" {
                     // i18n: document card, button (imperative)
                     tr!("Open document")
@@ -526,7 +536,7 @@ fn fill_native_preview(item: &mut ArtifactCardVm, row: &Value) {
 }
 
 fn fill_data_fields(item: &mut ArtifactCardVm, artifact: &Value) {
-    let Some((columns, rows)) = table(artifact) else {
+    let Some((columns, rows)) = table_prefix(artifact, 1) else {
         // i18n: table card, note: the table could not be read
         item.data_note = tr!("Structured data unavailable");
         return;
@@ -535,8 +545,9 @@ fn fill_data_fields(item: &mut ArtifactCardVm, artifact: &Value) {
     if let Some(first) = rows.first() {
         item.first_row = clipped_cells(first, |_| "…".into());
     }
+    let total = artifact.get("rows").and_then(Value::as_array).map_or(0, Vec::len);
     // i18n: table card: how many rows the table has; {n} is the count
-    item.rows_count = tr!("{n} row" | "{n} rows" % rows.len());
+    item.rows_count = tr!("{n} row" | "{n} rows" % total);
     // i18n: table card, button (imperative)
     item.action = tr!("Open table");
 }

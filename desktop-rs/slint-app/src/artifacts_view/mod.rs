@@ -1,13 +1,12 @@
 //! Artifact cards in the chat: thin Slint bridge bindings over
 //! [`clarp_presenter::artifacts`].
 
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use clarp_core::tr;
 use clarp_engine::{Change, Engine};
-use clarp_presenter::artifacts::{
-    self as presenter, CardHintInput, number, text,
-};
+use clarp_presenter::artifacts::{self as presenter, CardHintInput, text};
 use serde_json::Value;
 use slint::{ComponentHandle, Model};
 
@@ -15,28 +14,35 @@ use slint::{ComponentHandle, Model};
 pub(crate) use clarp_presenter::artifacts::{badge, card_label, host_path, is_report};
 pub use clarp_presenter::artifacts::{clock_now, countdown};
 
+use crate::form_server::FormContext;
 use crate::{App, AppWindow, ArtifactBridge, ArtifactItem, ArtifactOption, CardHint};
 
 // i18n-screen: artifacts
 
+mod actions;
 mod browser;
 mod downloads;
+mod media;
+pub(crate) use media::{current as current_media, expand_selected, publication_key};
 mod navigation;
 mod pictures;
+mod posters;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use actions::DeleteConfirmation;
+use actions::Question;
 #[allow(unused_imports)]
 pub use browser::{
-    html_report, open, open_in_browser, open_in_browser_here, rich_html, serve_html_url,
+    cancel_pending_open, html_report, open, open_in_browser, open_in_browser_here, rich_html, serve_html_url,
     settle_hydration,
 };
-pub(crate) use browser::open_row;
+pub(crate) use browser::{cancel_hidden_open, open_report_in_browser, open_row, unavailable};
 pub use downloads::settle_downloads;
-pub(crate) use downloads::open_artifact_externally;
+pub(crate) use downloads::{open_artifact_externally, settle_files};
 pub use navigation::{
     COORDINATION_PREFIX, activate, card_rect, has_cards, image_key,
-    image_view_moved, leave, nudge, on_screen, open_image, receipt_linked, seeking,
+    image_view_moved, leave, nudge, on_screen, receipt_linked, seeking,
     selected, selected_hints, show_decision, show_work, step, stop, take_return, tile, toggle_live,
 };
 #[cfg(feature = "e2e")]
@@ -44,10 +50,11 @@ pub use navigation::{card_heights, selectables};
 #[cfg(test)]
 pub(crate) use navigation::work_target;
 pub use pictures::{pictures_landed, with_images};
-pub(crate) use pictures::{give_back_freed_memory, matches_media_path, trim_caches};
+#[cfg(feature = "e2e")]
+pub(crate) use pictures::evict_reusable_pictures;
+pub(crate) use pictures::{PICTURES_MAX_BYTES, give_back_freed_memory, trim_caches, viewport_changed as picture_viewport_changed};
 
 use browser::opens_in_browser;
-use downloads::POSTERS;
 use navigation::{SEEK, card_shown, hint_clicked};
 
 /// Maps pure [`presenter::ArtifactCardVm`] into a Slint [`ArtifactItem`].
@@ -70,10 +77,13 @@ pub fn artifact_item(artifact: &Value) -> ArtifactItem {
         native_metrics: if vm.native_metrics.is_empty() {
             slint::ModelRc::default()
         } else {
-            slint::ModelRc::new(slint::VecModel::from(vm.native_metrics.into_iter().map(|m|
-                crate::DashMetricTile {
-                    label: m.label.into(), value: m.value.into(), delta: m.delta.into(), tone: m.tone.into(),
-                }).collect::<Vec<_>>()))
+            let metrics: Vec<_> = vm.native_metrics.into_iter().map(|m| crate::DashMetricTile {
+                label: m.label.into(),
+                value: m.value.into(),
+                delta: m.delta.into(),
+                tone: m.tone.into(),
+            }).collect();
+            slint::ModelRc::new(slint::VecModel::from(metrics))
         },
         id: vm.id.into(),
         label: vm.label.into(),
@@ -160,14 +170,33 @@ pub struct CardState<'a> {
 }
 
 fn media_fields(item: &mut ArtifactItem) {
-    let Some(media) = crate::platform::audio::with(|audio| audio.media().cloned()).flatten() else {
+    use crate::platform::audio::MediaState;
+    item.media_started = -1;
+    item.media_played = 0;
+    let state = if let Some(media) = crate::platform::audio::with(|audio| {
+        audio.media().filter(|m| m.artifact == item.player_key.as_str()).cloned()
+    }).flatten() {
+        item.media_played = media.played.as_secs() as i32;
+        item.media_started = media.since.map_or(-1, |since| clock_now() - since.elapsed().as_secs() as i32);
+        media.state
+    } else if let Some(state) = crate::playback::audio_state(&item.player_key) {
+        item.media_played = state.position as i32;
+        if let Some(why) = state.failed {
+            MediaState::Failed(why)
+        } else if !state.loaded || state.buffering {
+            MediaState::Preparing
+        } else if state.paused || state.ended {
+            MediaState::Paused
+        } else {
+            MediaState::Playing
+        }
+    } else {
+        item.media_state = "idle".into();
+        item.media_text = Default::default();
+        item.action = tr!("verb" => "Play").into();
         return;
     };
-    if media.artifact != item.id.as_str() {
-        return;
-    }
-    use crate::platform::audio::MediaState;
-    let (state, said, action) = match &media.state {
+    let (state, said, action) = match &state {
         // i18n: audio card, state while the audio loads
         MediaState::Preparing => ("preparing", tr!("Preparing audio…"), tr!("verb" => "Play")),
         // i18n: audio card, state (verb, ongoing) and its button (imperative verb)
@@ -180,11 +209,6 @@ fn media_fields(item: &mut ArtifactItem) {
     item.media_state = state.into();
     item.media_text = said.into();
     item.action = action.into();
-    item.media_played = media.played.as_secs() as i32;
-    item.media_started = match media.since {
-        Some(since) => clock_now() - since.elapsed().as_secs() as i32,
-        None => -1,
-    };
 }
 
 fn media_snapshot() -> String {
@@ -199,14 +223,47 @@ fn media_snapshot() -> String {
 
 thread_local! {
     static MEDIA_SHOWN: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
-    static ARMED_DELETE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static ARMED_DELETE: std::cell::RefCell<DeleteConfirmation> = std::cell::RefCell::default();
 }
 
-pub fn media_changed(app: &App) {
+pub fn media_changed() {
     let now = media_snapshot();
+    if now.is_empty() { crate::playback::quick_ended(); }
     if MEDIA_SHOWN.with(|m| *m.borrow() != now) {
         MEDIA_SHOWN.with(|m| *m.borrow_mut() = now);
-        app.refresh(&[Change::Updates]);
+        crate::playback::follow_audio();
+        crate::playback::refresh_audio();
+    }
+}
+
+/// Playback changes only the nested card models. Keep the transcript,
+/// measurements and every unrelated card intact, including in split panes.
+pub(crate) fn refresh_audio_cards(app: &App) {
+    let overrides = crate::commands::overrides_of(&app.engine.borrow());
+    let mut hints_changed = false;
+    for pane in app.pane_state.borrow_mut().iter_mut() {
+        let mut clock = false;
+        for model in pane.card_models() {
+            for (index, mut item) in model.iter().enumerate() {
+                clock |= item.kind == "countdown";
+                if item.kind != "audio" || item.player_key.is_empty() { continue; }
+                let old = item.clone();
+                media_fields(&mut item);
+                clock |= item.media_started >= 0;
+                if old.action != item.action {
+                    item.hints = slint::ModelRc::new(slint::VecModel::from(card_hints(&item, &overrides)));
+                    hints_changed |= item.selected;
+                }
+                if item != old {
+                    model.set_row_data(index, item);
+                }
+            }
+        }
+        pane.has_clock_artifact = clock;
+    }
+    sync_clock(app);
+    if hints_changed && let Some(window) = crate::window() {
+        crate::commands::show_hints(app, &window);
     }
 }
 
@@ -218,16 +275,27 @@ pub fn card_with_overrides(
 ) -> ArtifactItem {
     let mut item = artifact_item(artifact);
     item.selected = !state.cursor.is_empty() && item.id == state.cursor;
-    item.status_text = engine.artifact_status(&item.id).into();
+    item.status_text = match artifact["session"].as_str().filter(|s| !s.is_empty()) {
+        Some(session) => engine.library_artifact_status(session, &item.id),
+        None => engine.artifact_status(&item.id),
+    }.into();
     item.status_tone = engine.artifact_status_tone(&item.id).name().into();
-    if item.kind == "audio" && !item.action.is_empty() {
-        media_fields(&mut item);
+    if matches!(item.kind.as_str(), "audio" | "video") && !item.action.is_empty() {
+        item.player_key = engine.media_card_key(artifact).unwrap_or_default().into();
     }
-    if let Some(poster) = POSTERS.with(|p| p.borrow_mut().get_cloned(item.id.as_str())) {
+    if item.kind == "audio" && !item.action.is_empty() {
+        if item.player_key.is_empty() {
+            item.action = Default::default();
+            item.media_text = tr!("Audio unavailable").into();
+        } else {
+            media_fields(&mut item);
+        }
+    }
+    if let Some(poster) = posters::image(&item.player_key, artifact) {
         item.poster = poster;
         item.has_poster = true;
     }
-    if item.pending {
+    if item.pending && Question::has_answer(engine, item.id.as_str(), artifact) {
         let choices = item.options.row_count() + usize::from(item.allow_custom);
         item.chosen = state
             .choices
@@ -261,6 +329,7 @@ pub fn card_with_overrides(
 fn card_key(action: &str, overrides: &crate::keymap::Overrides) -> String {
     let default = match action {
         "artifact-open" => "O",
+        "artifact-expand" => "Shift+O",
         "artifact-discard" => "Del",
         "artifact-back" => "Left",
         "artifact-forward" => "Right",
@@ -271,7 +340,7 @@ fn card_key(action: &str, overrides: &crate::keymap::Overrides) -> String {
 }
 
 fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<CardHint> {
-    let armed_delete = ARMED_DELETE.with(|a| a.borrow().as_deref() == Some(item.id.as_str()));
+    let armed_delete = ARMED_DELETE.with_borrow(|a| a.id() == Some(item.id.as_str()));
     let input = CardHintInput {
         id: item.id.as_str(),
         kind: item.kind.as_str(),
@@ -285,7 +354,7 @@ fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<
         browser: item.browser,
         armed_delete,
     };
-    presenter::project_card_hints(&input, |action| card_key(action, overrides))
+    let mut hints: Vec<_> = presenter::project_card_hints(&input, |action| card_key(action, overrides))
         .into_iter()
         .map(|h| CardHint {
             key: h.key.into(),
@@ -293,7 +362,17 @@ fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<
             action: h.action.into(),
             chosen: h.chosen,
         })
-        .collect()
+        .collect();
+    if !item.player_key.is_empty() {
+        hints.insert(1.min(hints.len()), CardHint {
+            key: card_key("artifact-expand", overrides).into(),
+            // i18n: shortcut on a selected media card
+            label: tr!("Float player").into(),
+            action: "expand".into(),
+            chosen: false,
+        });
+    }
+    hints
 }
 
 pub fn update_cards(model: &slint::VecModel<ArtifactItem>, cards: Vec<ArtifactItem>) {
@@ -328,6 +407,10 @@ pub fn choose(app: &App, id: &str, index: i32) {
     if index < 0 || index as usize > options || (index as usize == options && !card.allow_custom) {
         return;
     }
+    if !Question::bind(app, id) {
+        unavailable(app);
+        return;
+    }
     app.artifact_choices.borrow_mut().insert(id.to_owned(), index);
     *app.artifact_editing.borrow_mut() = if index as usize == options {
         id.to_owned()
@@ -345,14 +428,40 @@ pub fn card_item(app: &App, id: &str) -> Option<ArtifactItem> {
         .find(|a| a.id == id)
 }
 
-pub fn send(app: &App, id: &str) {
-    let Some(artifact) = artifact(app, id) else {
-        return;
+/// Pointer callbacks on ordinary cards carry only the ID. In a split
+/// workspace a click can come from a pane other than the focused one.
+fn open_split_card(app: &App, window: &AppWindow, id: &str, browser_only: bool) -> bool {
+    if app.pane_state.borrow().len() < 2 || !app.engine.borrow().all_hosts() {
+        return false;
+    }
+    let (first, ambiguous) = {
+        let panes = app.pane_state.borrow();
+        let mut cards = panes.iter().filter(|pane| pane.is_shown()).filter_map(|pane| {
+            let card = pane.card_models().find_map(|model| model.iter().find(|card| card.id == id))?;
+            Some((pane.session.clone(), card.kind))
+        });
+        let first = cards.next();
+        let ambiguous = cards.any(|card| Some(&card) != first.as_ref());
+        (first, ambiguous)
     };
+    let Some((session, kind)) = first else { return false };
+    let target = Some((session.as_str(), kind.as_str()));
+    cancel_pending_open(app);
+    if ambiguous {
+        unavailable(app);
+    } else if browser_only {
+        *app.artifact_cursor.borrow_mut() = id.to_owned();
+        browser::open_browser_for(app, id, target);
+    } else {
+        browser::open_card(app, window, id, target);
+    }
+    true
+}
+
+pub fn send(app: &App, id: &str) {
     let Some(card) = card_item(app, id).filter(|c| c.pending) else {
         return;
     };
-    let decision = artifact.get("decision").cloned().unwrap_or(Value::Null);
     let own = card.allow_custom && card.chosen == card.options.row_count() as i32;
     if own {
         let written: String = app
@@ -372,13 +481,7 @@ pub fn send(app: &App, id: &str) {
         }
         app.artifact_editing.borrow_mut().clear();
         app.focus_transcript();
-        app.engine.borrow_mut().send_decision(
-            id,
-            &text(&decision, "decision_id"),
-            "resolve",
-            serde_json::json!({"answer": {"text": written}}),
-            number(&decision, "revision"),
-        );
+        Question::submit(app, id, "resolve", serde_json::json!({"answer": {"text": written}}));
         pump();
         return;
     }
@@ -399,47 +502,31 @@ pub fn send(app: &App, id: &str) {
     } else {
         serde_json::json!({"answer": {"option_id": option.id.as_str()}})
     };
-    app.engine.borrow_mut().send_decision(
-        id,
-        &text(&decision, "decision_id"),
-        "resolve",
-        body,
-        number(&decision, "revision"),
-    );
+    Question::submit(app, id, "resolve", body);
     pump();
 }
 
 pub fn discard(app: &App, id: &str) {
-    let Some(artifact) = artifact(app, id) else {
-        return;
-    };
-    let kind = text(&artifact, "type");
-    if matches!(kind.as_str(), "decision" | "question") {
-        if !card_item(app, id).is_some_and(|c| c.pending) {
-            return;
+    // A replacement question must never turn the second Delete into a dismissal.
+    let confirming = ARMED_DELETE.with_borrow(|armed| armed.id() == Some(id));
+    if !confirming
+        && let Some(card) = card_item(app, id)
+        && matches!(card.kind.as_str(), "decision" | "question")
+    {
+        if card.pending {
+            Question::submit(app, id, "dismiss", serde_json::json!({}));
+            pump();
         }
-        let decision = artifact.get("decision").cloned().unwrap_or(Value::Null);
-        app.engine.borrow_mut().send_decision(
-            id,
-            &text(&decision, "decision_id"),
-            "dismiss",
-            serde_json::json!({}),
-            number(&decision, "revision"),
-        );
-        pump();
         return;
     }
-    let already_armed = ARMED_DELETE.with(|a| a.borrow().as_deref() == Some(id));
-    if !already_armed {
-        ARMED_DELETE.with(|a| *a.borrow_mut() = Some(id.to_owned()));
+    let armed = ARMED_DELETE.with_borrow_mut(|a| a.click(&mut app.engine.borrow_mut(), id));
+    if armed {
         *app.artifact_cursor.borrow_mut() = id.to_owned();
-        app.refresh(&[Change::Updates]);
-        return;
     }
-    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
-    let updated_at = number(&artifact, "updated_at");
-    app.engine.borrow_mut().discard_artifact(id, updated_at);
-    pump();
+    app.refresh(&[Change::Updates]);
+    if !armed {
+        pump();
+    }
 }
 
 fn pump() {
@@ -448,21 +535,120 @@ fn pump() {
     }
 }
 
+/// Read the issuing engine's current row. An ID collision needs an explicit
+/// publishing session, including for a publication outside Updates.
+pub(crate) fn scoped_row<'a>(engine: &'a Engine, id: &str, session: &str) -> Option<Cow<'a, Value>> {
+    if id.is_empty() {
+        return None;
+    }
+    if session.is_empty() {
+        // A bare ID can identify a sessionless peer file only while unique.
+        return engine.artifact_row(id).filter(|row| {
+            row["session"].as_str().unwrap_or_default().is_empty() && row["deleted_at"].is_null()
+        });
+    }
+    let (row, state, _) = engine.selected_report_row(session, id)?;
+    if state == clarp_engine::Hydration::Gone || !row["deleted_at"].is_null() {
+        return None;
+    }
+    let local = clarp_core::all_hosts::split(session).map_or(session, |(_, local)| local);
+    if row["session"].as_str().is_some_and(|s| !s.is_empty() && s != local) {
+        return None;
+    }
+    if row["session"] == session {
+        return Some(Cow::Borrowed(row));
+    }
+    // A peer's qualified projection can lag a detail response until the
+    // next merge. Borrow a matching projection, including large HTML bytes.
+    if let Some(merged) = engine.library_artifact(id, session)
+        && same_payload(row, merged)
+    {
+        return Some(Cow::Borrowed(merged));
+    }
+    let mut qualified = row.clone();
+    qualified["session"] = session.into();
+    Some(Cow::Owned(qualified))
+}
+
+fn same_payload(local: &Value, merged: &Value) -> bool {
+    let (Some(a), Some(b)) = (local.as_object(), merged.as_object()) else { return false };
+    let routing = |key: &str| matches!(key, "session" | "host");
+    a.iter().all(|(k, v)| routing(k) || b.get(k) == Some(v))
+        && b.keys().all(|k| routing(k) || a.contains_key(k))
+}
+
+/// Before handing a scoped selection to a bare-ID API, check exactly what
+/// that API will resolve. Directory access is checked against the owner
+/// both before resolving the path and at the file-manager handoff.
+pub(crate) fn can_use_id(engine: &Engine, id: &str, row: &Value) -> bool {
+    let Some(current) = engine.artifact_row(id) else { return false };
+    if !std::ptr::eq(current.as_ref(), row)
+        && (current["session"] != row["session"] || !same_payload(&current, row))
+    {
+        return false;
+    }
+    row_owner(engine, id, row).is_some()
+}
+
+/// The active chat can change as the artifact pane takes focus. Resolve a
+/// mounted report against its target, never against whichever pane has focus.
+pub(crate) fn panel_row<'a>(engine: &'a Engine, id: &str) -> Option<Cow<'a, Value>> {
+    match crate::updates_view::current_report_session(id) {
+        Some(session) => scoped_row(engine, id, &session),
+        None => engine.artifact_row(id),
+    }
+}
+
+/// A unique ID also covers sessionless files. For a colliding report require
+/// the paired Host and the qualified chat to agree before enabling actions.
+pub(crate) fn row_owner<'a>(engine: &'a Engine, id: &str, row: &Value) -> Option<&'a Engine> {
+    if row["artifact_id"] != id || !row["deleted_at"].is_null() {
+        return None;
+    }
+    let session = row["session"].as_str().unwrap_or_default();
+    let owner = engine.form_owner(id).or_else(|| engine.media_owner(session))?;
+    if owner.connection_state() == "unauthorized"
+        || (!session.is_empty() && engine.media_pairing_for(session) != owner.media_pairing_for(""))
+    {
+        return None;
+    }
+    Some(owner)
+}
+
+/// A read-only page needs no journal or submit route. With a colliding ID
+/// it can still have an isolated loopback URL. Never install a form bridge
+/// unless the engine's submit and journal APIs agree about the owner.
+pub(crate) fn page_context(engine: &Engine, id: &str, row: &Value) -> Option<FormContext> {
+    let owner = row_owner(engine, id, row)?;
+    if let Some(context) = FormContext::for_artifact(engine, id, row) {
+        if context.interactive && !can_use_id(engine, id, row) {
+            return None;
+        }
+        return Some(context);
+    }
+    let mut context = FormContext::from_row(row, owner.form_event_origin(), false);
+    context.pairing = owner.media_pairing_for("");
+    (!context.interactive).then_some(context)
+}
+
 fn artifact(app: &App, id: &str) -> Option<Value> {
-    if *app.overlay.borrow() == "report" && crate::updates_view::current_report() == id {
-        return crate::updates_view::current_report_row(app, id);
+    let row = if crate::updates_view::current_report() == id {
+        crate::updates_view::current_report_row(app, id)?
+    } else {
+        app.engine.borrow().artifact_by_id(id)?
+    };
+    if !can_use_id(&app.engine.borrow(), id, &row) {
+        unavailable(app);
+        return None;
     }
-    let session = app.active_session();
-    let engine = app.engine.borrow();
-    let found = engine.library_artifact(id, &session).cloned().or_else(|| engine.artifact_by_id(id));
-    if found.is_none() {
-        eprintln!("clarp-slint: no artifact {id}");
-    }
-    found
+    Some(row)
 }
 
 pub fn plan_steps_markdown(app: &App, artifact_id: &str) -> String {
-    let Some(artifact) = artifact(app, artifact_id) else {
+    let session = app.active_session();
+    let engine = app.engine.borrow();
+    let Some(artifact) = engine.artifact_row(artifact_id)
+        .or_else(|| scoped_row(&engine, artifact_id, &session)) else {
         return String::new();
     };
     presenter::plan_steps_markdown(&artifact)
@@ -473,23 +659,25 @@ pub fn plan_steps_markdown(app: &App, artifact_id: &str) -> String {
 pub(crate) fn report_detail(
     row: &Value, id: &str, hydration: clarp_engine::Hydration, origin: &str,
 ) -> Option<clarp_core::json::Object> {
-    let report = clarp_core::text::report_for_artifact(std::slice::from_ref(row), id, origin);
-    if row["type"] == "research" {
-        return presenter::project_artifact_detail(row, id, hydration, report, opens_in_browser);
+    if row["artifact_id"] != id || hydration == clarp_engine::Hydration::Gone {
+        return None;
     }
-    presenter::project_artifact_detail(row, id, hydration, None, opens_in_browser).or(report)
-}
-
-pub(crate) fn row_detail(app: &App, id: &str, row: &Value) -> Option<clarp_core::json::Object> {
-    let engine = app.engine.borrow();
-    let session = row.get("session").and_then(Value::as_str).unwrap_or_default();
-    let (item, state, origin) = engine.selected_report_row(session, id)?;
-    report_detail(item, id, state, origin)
+    let report = || clarp_core::text::report_for_artifact(std::slice::from_ref(row), id, origin);
+    if !presenter::has_artifact_detail(row) {
+        return report();
+    }
+    // Only research renders the raw report as part of a detail projection.
+    let body = (row["type"] == "research").then(report).flatten();
+    presenter::project_artifact_detail(row, id, hydration, body, opens_in_browser)
 }
 
 #[cfg(feature = "e2e")]
 pub fn detail(app: &App, id: &str) -> Option<clarp_core::json::Object> {
-    row_detail(app, id, &artifact(app, id)?)
+    let engine = app.engine.borrow();
+    let artifact = panel_row(&engine, id)?;
+    let session = artifact["session"].as_str().unwrap_or_default();
+    let (row, hydration, origin) = engine.selected_report_row(session, id)?;
+    report_detail(row, id, hydration, origin)
 }
 
 pub fn bind(window: &AppWindow) {
@@ -504,12 +692,20 @@ pub fn bind(window: &AppWindow) {
     bridge.on_link_clicked(|url| crate::open_link(&url));
     bridge.on_hint(|id, action| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            hint_clicked(&app, &window, &id, &action);
+            if matches!(action.as_str(), "open" | "browser")
+                && open_split_card(&app, &window, &id, action == "browser")
+            {
+                app.refresh(&[Change::Updates]);
+                crate::commands::show_hints(&app, &window);
+            } else {
+                hint_clicked(&app, &window, &id, &action);
+            }
         }
     });
-    bridge.on_image_clicked(|key, index| {
+    bridge.on_image_visible(pictures::image_visible);
+    bridge.on_image_clicked(|pane, key, ticket, index| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            open_image(&app, &window, &key, index);
+            navigation::click_image(&app, &window, &pane, &key, ticket, index);
         }
     });
     bridge.on_reader_moved(|| {
@@ -529,7 +725,7 @@ pub fn bind(window: &AppWindow) {
         }
     });
     bridge.on_draft_edited(|id, text| {
-        if let Some(app) = crate::app() {
+        if let Some(app) = crate::app() && Question::bind(&app, &id) {
             app.artifact_drafts
                 .borrow_mut()
                 .insert(id.to_string(), text.to_string());
@@ -549,8 +745,15 @@ pub fn bind(window: &AppWindow) {
             discard(&app, &id);
         }
     });
-    bridge.on_open(|id| {
+    bridge.on_media_action(|pane, id, key, action| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            media::clicked(&app, &window, &pane, &id, &key, &action);
+        }
+    });
+    bridge.on_open(|id| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window())
+            && !open_split_card(&app, &window, &id, false)
+        {
             open(&app, &window, &id);
         }
     });

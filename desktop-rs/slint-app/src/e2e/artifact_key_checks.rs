@@ -782,7 +782,7 @@ fn hint_stages(out: &str) -> Vec<Stage> {
         check(hints("dec-click-k") == ["1 Turn on", "2 Not now", "Send", "Del Discard"], &format!("an approval (Send has no key before a choice): {:?}", hints("dec-click-k")));
         check(hints("q-click-k") == ["Send", "Del Discard"], &format!("a question (its options are numbered): {:?}", hints("q-click-k")));
         check(hints("plan-ship-k") == ["O Open plan", "Del Delete"], &format!("a plan: {:?}", hints("plan-ship-k")));
-        check(hints("aud-gone-k") == ["O Play", "←/→ Seek", "S Stop", "Del Delete"], &format!("audio: {:?}", hints("aud-gone-k")));
+        check(hints("aud-gone-k") == ["O Play", "Shift+O Float player", "←/→ Seek", "S Stop", "Del Delete"], &format!("audio: {:?}", hints("aud-gone-k")));
         check(hints("vid-none-k") == ["Del Delete"] && hints("cd-past-k") == ["Del Delete"], "a card with nothing to do has only Delete");
         true
     })));

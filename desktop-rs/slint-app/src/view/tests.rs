@@ -1,4 +1,14 @@
 #[test]
+fn column_widths_count_characters_and_keep_late_cells_in_ragged_rows() {
+    let rows = vec![
+        vec!["é".repeat(12)],
+        vec!["".to_owned(), "🦊".repeat(27), "x".repeat(2000)],
+        vec!["word\u{2003}".repeat(12), "ø".repeat(21), "abcdef".to_owned(), "ø".to_owned()],
+    ];
+    assert_eq!(super::table_columns(&rows), vec![24, 27, 32, 3]);
+}
+
+#[test]
 fn a_table_column_is_as_wide_as_its_widest_cell_needs() {
     let row = |cells: &[&str]| cells.iter().map(|c| (*c).to_owned()).collect::<Vec<_>>();
     let rows = vec![row(&["Id", "Description", "x"]), row(&["1", "a long sentence that goes on well past the room a cell has", "y"]), row(&["2"])];

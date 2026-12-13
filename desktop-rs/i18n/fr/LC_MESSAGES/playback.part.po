@@ -1,0 +1,19 @@
+#. Artifacts player, shortcut bar label for cycling playback rates
+msgid "Playback speed"
+msgstr "Vitesse de lecture"
+
+#. Media player. S cycles the playback rate. {} is the current speed.
+msgid "Playback speed {} (S)"
+msgstr "Vitesse de lecture {} (S)"
+
+#. Media player. Switch between the main and floating windows. P is the key.
+msgid "Float player"
+msgstr "Lecteur flottant"
+
+#. Media player. Switch between the main and floating windows. P is the key.
+msgid "Float player (P)"
+msgstr "Lecteur flottant (P)"
+
+#. Media player. Switch between the main and floating windows. P is the key.
+msgid "Return to player (P)"
+msgstr "Revenir au lecteur (P)"

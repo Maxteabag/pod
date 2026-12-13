@@ -35,13 +35,14 @@ fn event(e: &mut Engine, kind: &str) {
 
 fn identify(e: &mut Engine, host: &str) {
     let info = json!({"server_id":host,"name":"Test Host"});
-    e.handle_json("server-info", info.as_object().unwrap());
+    let tag = format!("server-info:{}", e.api.media_generation());
+    e.handle_json(&tag, info.as_object().unwrap());
 }
 
 fn list_tag(e: &Engine) -> String {
     let feed = &e.updates.feeds[Feed::Artifacts as usize];
     assert!(feed.pending);
-    format!("updates:artifacts:{}", feed.generation)
+    format!("updates:artifacts:{}:{}", feed.generation, e.updates.host_epoch)
 }
 
 #[test]
@@ -98,7 +99,7 @@ fn reconnect_releases_abandoned_work_and_checks_a_lost_discard_receipt_by_readin
         e.updates
             .feeds
             .iter()
-            .all(|s| !s.pending && s.owed == Owed::Nothing && s.throttle.is_none())
+            .all(|s| !s.pending && s.owed == Owed::User && s.throttle.is_none())
     );
     assert!(e.updates.items_pending.is_empty() && e.updates.item_overrides.is_empty());
     assert!(!e.library_discard_pending("lab", "watch"));
@@ -121,6 +122,14 @@ fn reconnect_releases_abandoned_work_and_checks_a_lost_discard_receipt_by_readin
     assert!(e.panels_json(&new_list, stale.as_object().unwrap()));
     assert!(e.artifact_by_id("watch").is_none());
     assert!(e.updates.discards.is_empty() && e.updates.items_pending.is_empty());
+    // Both other feeds were requested manually before the disconnect.
+    // The reconnected Host must satisfy those reads too.
+    for feed in [Feed::Attention, Feed::Jobs] {
+        let state = &e.updates.feeds[feed as usize];
+        assert!(state.pending);
+        let tag = format!("updates:{}:{}:{}", feed.name(), state.generation, e.updates.host_epoch);
+        assert!(e.panels_json(&tag, &Object::new()));
+    }
     assert!(!e.updates_loading());
     e.load_artifacts_library();
     assert_ne!(list_tag(&e), new_list);

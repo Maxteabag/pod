@@ -7,7 +7,9 @@ mod detail;
 mod helpers;
 
 pub use card::project_artifact_card;
-pub use detail::{CardHintInput, goal_history_lines, project_artifact_detail, project_card_hints};
+pub use detail::{
+    CardHintInput, goal_history_lines, has_artifact_detail, project_artifact_detail, project_card_hints,
+};
 pub use helpers::{
     badge, card_label, clipped_cells, clock_now, countdown, epoch, host_path, https_sources,
     is_drawn_render_spec, is_report, markdown_table, number, plan_items, plan_steps_markdown,

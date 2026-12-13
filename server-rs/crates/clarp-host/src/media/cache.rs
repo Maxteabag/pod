@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -18,7 +18,17 @@ pub(super) static MEDIA_DELETE_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 static MEDIA_READ_CACHE: OnceLock<Mutex<MediaReadCache>> = OnceLock::new();
 
+// A pressure test must not evict concurrent tests' streams.
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TEST_CACHE: &'static Mutex<MediaReadCache>;
+}
+
 pub(super) fn media_cache() -> &'static Mutex<MediaReadCache> {
+    #[cfg(test)]
+    if let Ok(cache) = TEST_CACHE.try_with(|cache| *cache) {
+        return cache;
+    }
     MEDIA_READ_CACHE.get_or_init(|| Mutex::new(MediaReadCache::default()))
 }
 
@@ -38,8 +48,7 @@ pub(crate) fn on_media_deleted(asset_id: &str) {
 pub(super) struct CachedAssetMeta {
     pub(super) hub: Weak<Hub>,
     pub(super) blob: String,
-    pub(super) mime_type: String,
-    pub(super) sha256: String,
+    pub(super) response: Arc<super::serve::AssetHeaders>,
     pub(super) total: u64,
     pub(super) blobs: Arc<dyn Blobs>,
     pub(super) tombstones: crate::gallery::Tombstones,
@@ -49,18 +58,54 @@ pub(super) struct CachedAssetMeta {
     pub(super) last_used: u64,
 }
 
-pub(super) struct CachedSlabs {
+impl CachedAssetMeta {
+    pub(super) fn from_target(
+        hub: &Arc<Hub>,
+        target: crate::gallery::StreamTarget,
+        delete_epoch: u64,
+        disk_path: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            hub: Arc::downgrade(hub),
+            blob: target.blob,
+            response: super::serve::AssetHeaders::new(
+                &target.image.asset.mime_type,
+                target.image.asset.sha256,
+                target.total,
+            ),
+            total: target.total,
+            blobs: target.blobs,
+            tombstones: target.tombstones,
+            generation: target.generation,
+            delete_epoch,
+            disk_path,
+            last_used: 0,
+        }
+    }
+}
+
+pub(super) enum CachedRange {
+    Slab(Bytes),
+    Window(VecDeque<Bytes>),
+}
+
+struct CachedSlabs {
     hub: Weak<Hub>,
     total: u64,
     head: Option<Bytes>,
     tail_offset: u64,
     tail: Option<Bytes>,
+    recent: super::seek::Recent,
     last_used: u64,
 }
 
 impl CachedSlabs {
-    fn bytes_len(&self) -> usize {
+    fn start_bytes(&self) -> usize {
         self.head.as_ref().map_or(0, Bytes::len) + self.tail.as_ref().map_or(0, Bytes::len)
+    }
+
+    fn bytes_len(&self) -> usize {
+        self.start_bytes() + self.recent.bytes()
     }
 
     fn slice(&self, first: u64, length: u64) -> Option<Bytes> {
@@ -91,8 +136,42 @@ impl CachedSlabs {
 pub(super) struct MediaReadCache {
     tick: u64,
     meta: HashMap<(usize, String), CachedAssetMeta>,
+    imports: HashMap<(usize, String), usize>,
+    pub(super) import_epoch: u64,
     slabs: HashMap<(usize, String), CachedSlabs>,
     pub(super) slab_bytes: usize,
+}
+
+/// An owned import can replace a named-only record without changing the blob.
+/// Invalidate before enqueueing. After cancellation or timeout the same gallery
+/// writer still orders a subsequent lookup behind any write already in progress.
+pub(super) struct OwnedImport {
+    cache: &'static Mutex<MediaReadCache>,
+    key: (usize, String),
+}
+
+impl OwnedImport {
+    pub(super) fn begin(hub: &Arc<Hub>, id: &str) -> Self {
+        let cache = media_cache();
+        let key = (app_scope(hub), id.to_owned());
+        let mut state = cache.lock().unwrap_or_else(PoisonError::into_inner);
+        state.meta.remove(&key);
+        *state.imports.entry(key.clone()).or_default() += 1;
+        Self { cache, key }
+    }
+}
+
+impl Drop for OwnedImport {
+    fn drop(&mut self) {
+        let mut state = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = state.imports.get_mut(&self.key) {
+            *count -= 1;
+            if *count == 0 {
+                state.imports.remove(&self.key);
+                state.import_epoch = state.import_epoch.wrapping_add(1);
+            }
+        }
+    }
 }
 
 pub(super) struct HeadTailSlabs {
@@ -135,7 +214,29 @@ impl MediaReadCache {
         Some(entry.clone())
     }
 
-    pub(super) fn put_meta(&mut self, hub: &Arc<Hub>, asset_id: String, mut entry: CachedAssetMeta) {
+    // Only named-only rows can change on import. Fence delayed replies without
+    // flushing other IDs or checking the import epoch on metadata hits.
+    pub(super) fn cache_resolved(
+        &mut self,
+        hub: &Arc<Hub>,
+        id: &str,
+        meta: &CachedAssetMeta,
+        named_only: bool,
+        import_epoch: u64,
+    ) {
+        let key = (app_scope(hub), id.to_owned());
+        if named_only && (self.import_epoch != import_epoch || self.imports.contains_key(&key)) {
+            return;
+        }
+        self.put_meta(hub, key.1, meta.clone());
+    }
+
+    pub(super) fn put_meta(
+        &mut self,
+        hub: &Arc<Hub>,
+        asset_id: String,
+        mut entry: CachedAssetMeta,
+    ) {
         entry.last_used = self.next_tick();
         self.meta.insert((app_scope(hub), asset_id), entry);
         if self.meta.len() > META_CACHE_MAX_ENTRIES {
@@ -162,22 +263,30 @@ impl MediaReadCache {
         self.meta.retain(|(_, id), _| id != asset_id);
     }
 
-    pub(super) fn get_slice(&mut self, hub: &Arc<Hub>, blob: &str, first: u64, length: u64) -> Option<Bytes> {
-        let key = (app_scope(hub), blob.to_owned());
-        let alive = self.slabs.get(&key).is_some_and(|entry| {
-            entry.hub.strong_count() > 0 && entry.hub.as_ptr() == Arc::as_ptr(hub)
-        });
-        if !alive {
-            if let Some(removed) = self.slabs.remove(&key) {
-                self.slab_bytes = self.slab_bytes.saturating_sub(removed.bytes_len());
-            }
+    pub(super) fn get_range(
+        &mut self,
+        hub: &Arc<Hub>,
+        blob: &str,
+        total: u64,
+        first: u64,
+        length: u64,
+        can_seek: impl FnOnce() -> bool,
+    ) -> Option<CachedRange> {
+        let tick = self.next_tick();
+        let entry = self.slabs.get_mut(&(app_scope(hub), blob.to_owned()))?;
+        // The weak reference keeps the address reserved for this Hub.
+        if entry.hub.as_ptr() != Arc::as_ptr(hub) || entry.total != total {
             return None;
         }
-        let tick = self.next_tick();
-        let entry = self.slabs.get_mut(&key)?;
-        let bytes = entry.slice(first, length)?;
+        let hit = if let Some(bytes) = entry.slice(first, length) {
+            CachedRange::Slab(bytes)
+        } else if can_seek() {
+            CachedRange::Window(entry.recent.read(first, length)?)
+        } else {
+            return None;
+        };
         entry.last_used = tick;
-        Some(bytes)
+        Some(hit)
     }
 
     pub(super) fn get_head_tail(&self, hub: &Arc<Hub>, blob: &str) -> Option<HeadTailSlabs> {
@@ -205,56 +314,77 @@ impl MediaReadCache {
         if head.is_none() && tail.is_none() {
             return;
         }
+        self.update_slabs(hub, blob, total, |entry| {
+            if let Some(head_bytes) = head
+                && head_bytes.len() <= HEAD_SLAB_BYTES
+                && entry
+                    .head
+                    .as_ref()
+                    .is_none_or(|old| old.len() < head_bytes.len())
+            {
+                entry.head = Some(head_bytes);
+            }
+            if let Some((tail_offset, tail_bytes)) = tail
+                && tail_bytes.len() <= TAIL_SLAB_BYTES
+                && entry
+                    .tail
+                    .as_ref()
+                    .is_none_or(|old| old.len() < tail_bytes.len())
+            {
+                entry.tail_offset = tail_offset;
+                entry.tail = Some(tail_bytes);
+            }
+        });
+    }
+
+    pub(super) fn put_window(
+        &mut self,
+        hub: &Arc<Hub>,
+        blob: String,
+        total: u64,
+        window: super::seek::Window,
+    ) {
+        // If even dropping every seek cannot make room, keep the useful
+        // smaller windows and avoid changing the recency of any start.
+        if self.slab_bytes + window.bytes() > SLAB_CACHE_MAX_BYTES {
+            let starts: usize = self
+                .slabs
+                .values()
+                .filter(|v| v.hub.strong_count() > 0)
+                .map(CachedSlabs::start_bytes)
+                .sum();
+            if starts + window.bytes() > SLAB_CACHE_MAX_BYTES {
+                return;
+            }
+        }
+        self.update_slabs(hub, blob, total, |entry| entry.recent.insert(window));
+    }
+
+    fn update_slabs(
+        &mut self,
+        hub: &Arc<Hub>,
+        blob: String,
+        total: u64,
+        update: impl FnOnce(&mut CachedSlabs),
+    ) {
         let key = (app_scope(hub), blob);
         let tick = self.next_tick();
-        let mut entry = match self.slabs.remove(&key) {
-            Some(prev)
-                if prev.hub.strong_count() > 0
-                    && prev.hub.as_ptr() == Arc::as_ptr(hub)
-                    && prev.total == total =>
-            {
-                self.slab_bytes = self.slab_bytes.saturating_sub(prev.bytes_len());
-                prev
-            }
-            Some(prev) => {
-                self.slab_bytes = self.slab_bytes.saturating_sub(prev.bytes_len());
-                CachedSlabs {
-                    hub: Arc::downgrade(hub),
-                    total,
-                    head: None,
-                    tail_offset: 0,
-                    tail: None,
-                    last_used: tick,
-                }
-            }
-            None => CachedSlabs {
+        let old = self.slabs.remove(&key);
+        if let Some(prev) = &old {
+            self.slab_bytes = self.slab_bytes.saturating_sub(prev.bytes_len());
+        }
+        let mut entry = old
+            .filter(|prev| prev.hub.as_ptr() == Arc::as_ptr(hub) && prev.total == total)
+            .unwrap_or_else(|| CachedSlabs {
                 hub: Arc::downgrade(hub),
                 total,
                 head: None,
                 tail_offset: 0,
                 tail: None,
+                recent: super::seek::Recent::default(),
                 last_used: tick,
-            },
-        };
-        if let Some(head_bytes) = head
-            && head_bytes.len() <= HEAD_SLAB_BYTES
-            && entry
-                .head
-                .as_ref()
-                .is_none_or(|old| old.len() < head_bytes.len())
-        {
-            entry.head = Some(head_bytes);
-        }
-        if let Some((tail_offset, tail_bytes)) = tail
-            && tail_bytes.len() <= TAIL_SLAB_BYTES
-            && entry
-                .tail
-                .as_ref()
-                .is_none_or(|old| old.len() < tail_bytes.len())
-        {
-            entry.tail_offset = tail_offset;
-            entry.tail = Some(tail_bytes);
-        }
+            });
+        update(&mut entry);
         let added = entry.bytes_len();
         if added == 0 || added > SLAB_CACHE_MAX_BYTES {
             return;
@@ -269,32 +399,51 @@ impl MediaReadCache {
         if self.slab_bytes <= SLAB_CACHE_MAX_BYTES && self.slabs.len() <= SLAB_CACHE_MAX_ENTRIES {
             return;
         }
-        let dead_keys: Vec<_> = self
-            .slabs
-            .iter()
-            .filter(|(_, v)| v.hub.strong_count() == 0)
-            .map(|(k, _)| k.clone())
-            .collect();
-        for key in dead_keys {
-            if let Some(removed) = self.slabs.remove(&key) {
-                self.slab_bytes = self.slab_bytes.saturating_sub(removed.bytes_len());
+        self.slabs.retain(|_, entry| {
+            if entry.hub.strong_count() == 0 {
+                self.slab_bytes -= entry.bytes_len();
+                return false;
             }
-        }
-        while (self.slab_bytes > SLAB_CACHE_MAX_BYTES || self.slabs.len() > SLAB_CACHE_MAX_ENTRIES)
-            && !self.slabs.is_empty()
-        {
-            let Some(oldest) = self
+            true
+        });
+        // A new seek-only key can always give up its own slot. A mixed
+        // entry cannot free a slot by dropping just its windows.
+        if self.slabs.len() > SLAB_CACHE_MAX_ENTRIES
+            && let Some(key) = self
                 .slabs
                 .iter()
-                .min_by_key(|(_, v)| v.last_used)
-                .map(|(k, _)| k.clone())
-            else {
-                break;
-            };
-            if let Some(removed) = self.slabs.remove(&oldest) {
-                self.slab_bytes = self.slab_bytes.saturating_sub(removed.bytes_len());
+                .min_by_key(|(_, v)| (v.head.is_some() || v.tail.is_some(), v.last_used))
+                .map(|(key, _)| key.clone())
+            && let Some(entry) = self.slabs.remove(&key)
+        {
+            self.slab_bytes -= entry.bytes_len();
+        }
+        if self.slab_bytes <= SLAB_CACHE_MAX_BYTES {
+            return;
+        }
+
+        // Reclaim windows in blob LRU order. Only a slab fill can then
+        // require evicting starts. Sort once even for many tiny windows.
+        let mut entries: Vec<_> = self.slabs.values_mut().collect();
+        entries.sort_unstable_by_key(|v| v.last_used);
+        for entry in &mut entries {
+            while self.slab_bytes > SLAB_CACHE_MAX_BYTES {
+                let Some(bytes) = entry.recent.evict_oldest() else {
+                    break;
+                };
+                self.slab_bytes -= bytes;
             }
         }
+        for entry in entries {
+            if self.slab_bytes <= SLAB_CACHE_MAX_BYTES {
+                break;
+            }
+            self.slab_bytes -= entry.bytes_len();
+            entry.head = None;
+            entry.tail = None;
+        }
+        self.slabs
+            .retain(|_, v| v.head.is_some() || v.tail.is_some() || !v.recent.is_empty());
     }
 }
 
@@ -327,4 +476,3 @@ pub(super) fn warm_published_slabs(hub: &Arc<Hub>, blob_name: String, blob: &Byt
         .unwrap_or_else(PoisonError::into_inner)
         .put_slabs(hub, blob_name, total, head, tail);
 }
-

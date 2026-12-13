@@ -42,7 +42,7 @@ const STREAM_CHANNEL_CAP: usize = 3;
 const META_CACHE_MAX_ENTRIES: usize = 256;
 /// Maximum number of blob head/tail slab entries kept in RAM.
 const SLAB_CACHE_MAX_ENTRIES: usize = 512;
-/// Byte cap for the hot head/tail media slab cache.
+/// Shared byte cap for media prefixes, suffixes and completed seek windows.
 const SLAB_CACHE_MAX_BYTES: usize = 32 * 1024 * 1024;
 /// Prefix bytes cached per hot blob, covering a video player's first 1 MiB read-ahead.
 const HEAD_SLAB_BYTES: usize = 1024 * 1024;
@@ -62,6 +62,7 @@ mod cache;
 mod faststart;
 mod port;
 mod probe;
+mod seek;
 mod serve;
 #[cfg(test)]
 mod tests;
@@ -210,9 +211,12 @@ async fn store_asset(
     let asset = known.unwrap_or(asset);
     let image = Image::new(asset.clone(), member.record.agent_id.clone());
     let blob_for_cache = blob.clone();
+    let import = (!moved_id.is_empty() && !asset.named_only)
+        .then(|| cache::OwnedImport::begin(&app.hub, moved_id));
     let kept = media_manage::publish(app, image, blob)
         .await
         .map_err(|why| media_manage::error(&asset.asset_id, why))?;
+    drop(import);
     warm_published_slabs(&app.hub, kept.asset.blob(), &blob_for_cache);
     drop(blob_for_cache);
     media_manage::journal(app, member, asset.clone())

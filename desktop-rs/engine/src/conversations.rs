@@ -1,10 +1,12 @@
 //! Conversation selection, log pagination, eviction, caching, sending, and stopping.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clarp_core::conversation::{Conversation, LoadKind, Op as ConversationOp, Signal as ConversationSignal};
 use clarp_core::json::{self, Object};
+use clarp_core::transcript_cache::CacheWriter;
 use serde_json::{Value, json};
 
 use crate::{
@@ -64,11 +66,16 @@ impl Engine {
     /// copy, shown at once) and the delta after it; the tail when nothing.
     pub(crate) fn open_log(&mut self, session: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.open_log(local));
+        self.check_cache_retirement();
         self.ensure_conversation(session);
+        if self.conversations.get(session).is_some_and(Conversation::needs_fresh_log) {
+            self.request_tail(session, true);
+            return;
+        }
         let empty = self.conversations.get(session).is_none_or(|c| c.is_empty() && c.latest_revision() == 0);
-        if empty && let Some(cache) = &self.transcript_cache {
+        if empty && self.cache_readable(session) && let Some(cache) = &self.transcript_cache {
             let snapshot = cache.load(&self.cache_key, session);
-            if !snapshot.is_empty() && self.with_conversation(session, |c| c.restore_cache_snapshot(&snapshot)).unwrap_or(false) {
+            if !snapshot.is_empty() && self.restore_cached_log(session, &snapshot) {
                 self.order_check.insert(session.to_owned());
             }
         }
@@ -83,11 +90,15 @@ impl Engine {
     /// A chat's rows changed from the Host: cache them a moment later, at
     /// most once per cooldown. Skips scheduling when nothing durable changed.
     pub(crate) fn schedule_cache_save(&mut self, session: &str) {
-        if self.transcript_cache.is_none() || session.is_empty() || !self.coordination_cacheable(session) {
+        let Some(token) = self.cache_writer() else {
+            self.defer_peer_cache_save(session);
+            return;
+        };
+        if session.is_empty() || !self.coordination_cacheable(session) {
             return;
         }
         let Some(conversation) = self.conversations.get(session) else { return };
-        if conversation.latest_revision() <= 0 || self.cache_saved_version.get(session) == Some(&conversation.durable_version()) {
+        if conversation.needs_fresh_log() || conversation.latest_revision() <= 0 || self.cache_saved_version.get(session) == Some(&conversation.durable_version()) {
             return;
         }
         if !self.cache_save_due.insert(session.to_owned()) {
@@ -95,22 +106,26 @@ impl Engine {
         }
         let delay = Duration::from_millis(clarp_core::transcript_cache::SAVE_DELAY_MS);
         let cooling = self.cache_saved_at.get(session).map_or(Duration::ZERO, |at| TRANSCRIPT_SAVE_COOLDOWN.saturating_sub(at.elapsed()));
-        self.after(delay.max(cooling), Message::CacheSaveDue(session.to_owned()));
+        self.after(delay.max(cooling), Message::CacheSaveDue { session: session.to_owned(), token });
     }
 
     /// Writes a chat's durable rows off the UI thread; not while its agent
     /// is busy (the reply is still changing), then once it settles.
-    pub(crate) fn cache_save_due(&mut self, session: &str) {
+    pub(crate) fn cache_save_due(&mut self, session: &str, token: Arc<CacheWriter>) {
+        // Forget may already have been followed by a new timer for this chat.
+        if self.cache_writer().is_none_or(|current| !Arc::ptr_eq(&current, &token)) || !self.cache_save_due.contains(session) {
+            return;
+        }
         if self.roster.find(session).is_some_and(|a| a.busy) || self.log_in_flight.contains(session) {
-            self.after(TRANSCRIPT_SAVE_BUSY_RETRY, Message::CacheSaveDue(session.to_owned()));
+            self.after(TRANSCRIPT_SAVE_BUSY_RETRY, Message::CacheSaveDue { session: session.to_owned(), token });
             return;
         }
         self.cache_save_due.remove(session);
         if !self.coordination_cacheable(session) {
             return;
         }
-        let (Some(cache), Some(conversation)) = (self.transcript_cache.clone(), self.conversations.get(session)) else { return };
-        if conversation.latest_revision() <= 0 {
+        let Some(conversation) = self.conversations.get(session) else { return };
+        if conversation.needs_fresh_log() || conversation.latest_revision() <= 0 {
             return;
         }
         let version = conversation.durable_version();
@@ -120,9 +135,12 @@ impl Engine {
         let data = conversation.cache_data();
         self.cache_saved_version.insert(session.to_owned(), version);
         self.cache_saved_at.insert(session.to_owned(), Instant::now());
-        let (base, session) = (self.cache_key.clone(), session.to_owned());
+        let receipt = self.cache_receipt(session);
+        let session = session.to_owned();
         self.runtime.spawn_blocking(move || {
-            if let Err(error) = cache.save_cache_data(&base, &session, &data) {
+            if let Err(error) = token.save_cache_data_with_commit(&session, &data, || {
+                if let Some(receipt) = receipt { receipt.committed(); }
+            }) {
                 eprintln!("clarp-engine: transcript cache: {error}");
             }
         });
@@ -152,6 +170,7 @@ impl Engine {
         protected.extend(self.log_in_flight.iter().cloned());
         protected.extend(self.pending_log_mode.keys().cloned());
         protected.extend(self.cache_save_due.iter().cloned());
+        self.protect_cache_timers(&mut protected);
         protected.extend(self.deliveries.values().map(|(s, _)| s.clone()));
         protected.extend(self.send_owners.values().map(|(s, _)| s.clone()));
         protected.extend(self.send_in_flight.keys().cloned());
@@ -240,7 +259,11 @@ impl Engine {
     /// confirmed delivery ends that send's wait.
     pub(crate) fn with_conversation<R>(&mut self, session: &str, change: impl FnOnce(&mut Conversation) -> R) -> Option<R> {
         let conversation = self.conversations.get_mut(session)?;
+        let before = conversation.durable_version();
         let result = change(conversation);
+        if self.peer && self.transcript_cache.is_some() && conversation.durable_version() != before {
+            self.transcript_scope.peer_rows_changed(session);
+        }
         let ops = conversation.take_ops();
         if !ops.is_empty() {
             self.changes.push(Change::Conversation(session.to_owned()));
@@ -274,6 +297,10 @@ impl Engine {
             return;
         }
         self.ensure_conversation(session);
+        if self.conversations.get(session).is_some_and(Conversation::needs_fresh_log) {
+            self.request_tail(session, true);
+            return;
+        }
         let before = match self.conversations.get(session) {
             Some(c) if c.has_more() && !c.is_empty() => c.rows()[0].id.clone(),
             _ => return,
@@ -335,6 +362,10 @@ impl Engine {
     pub(crate) fn request_delta(&mut self, session: &str) {
         let session = if session.is_empty() { self.selected.clone() } else { session.to_owned() };
         on_peer!(self.peer_mut(&session), |engine, local| engine.request_delta(local));
+        if self.conversations.get(&session).is_some_and(Conversation::needs_fresh_log) {
+            self.request_tail(&session, true);
+            return;
+        }
         if session.is_empty() || !self.history_now(&session, viewport::Read::Delta) {
             return;
         }
@@ -356,6 +387,7 @@ impl Engine {
     }
 
     pub(crate) fn apply_log(&mut self, session: &str, object: &Object, kind: LoadKind) {
+        self.check_cache_retirement();
         self.log_in_flight.remove(session);
         let answered = self.outage.log_sent.remove(session);
         self.ensure_conversation(session);
@@ -403,13 +435,13 @@ impl Engine {
 
     pub fn send_to(&mut self, session: &str, text: &str, queue_if_busy: bool) {
         on_peer!(self.peer_mut(session), |engine, local| engine.send_to(local, text, queue_if_busy));
-        self.send_with_voice(session, text, queue_if_busy, "", "", false);
+        self.send_with_voice(session, text, queue_if_busy, None);
     }
 
     /// A send, carrying the dictation it came from (trace and
     /// transcription ids, hands-free) when there was one.
-    pub(crate) fn send_with_voice(&mut self, session: &str, text: &str, queue_if_busy: bool, trace: &str, transcription: &str, hands_free: bool) {
-        on_peer!(self.peer_mut(session), |engine, local| engine.send_with_voice(local, text, queue_if_busy, trace, transcription, hands_free));
+    pub(crate) fn send_with_voice(&mut self, session: &str, text: &str, queue_if_busy: bool, voice: Option<crate::voice::Dictation<'_>>) {
+        on_peer!(self.peer_mut(session), |engine, local| engine.send_with_voice(local, text, queue_if_busy, voice));
         let trimmed = text.trim();
         if trimmed.is_empty() || session.is_empty() {
             return;
@@ -418,21 +450,20 @@ impl Engine {
         self.mutate_roster(|r| r.record_outgoing_activity(session));
         let client_id = uuid::Uuid::new_v4().to_string();
         self.with_conversation(session, |c| c.add_optimistic(&client_id, trimmed));
-        self.post_send(session, &client_id, trimmed, queue_if_busy, trace, transcription, hands_free);
+        self.post_send(session, &client_id, trimmed, queue_if_busy, voice);
     }
 
     /// Sends a failed message again under its own id (CLIENT-SEND-500).
     pub(crate) fn resend_failed(&mut self, session: &str, message_id: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.resend_failed(local, message_id));
         let Some((client_id, text)) = self.with_conversation(session, |c| c.resend_failed(message_id)).flatten() else { return };
-        self.post_send(session, &client_id, &text, false, "", "", false);
+        self.post_send(session, &client_id, &text, false, None);
     }
 
     /// POST /send for a row already shown, and wait for its answer.
     /// Serialized per session so rapid back-to-back sends reach the Host and
     /// confirm in exact FIFO send order.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn post_send(&mut self, session: &str, client_id: &str, text: &str, queue_if_busy: bool, trace: &str, transcription: &str, hands_free: bool) {
+    fn post_send(&mut self, session: &str, client_id: &str, text: &str, queue_if_busy: bool, voice: Option<crate::voice::Dictation<'_>>) {
         let trimmed = text;
         let client_id = client_id.to_owned();
         self.set_sending(true);
@@ -440,14 +471,16 @@ impl Engine {
             // "client" tells the Host the desktop sent it, so the reply is
             // not pushed to the phone.
             "session": session, "text": trimmed, "client_msg_id": client_id, "client": "desktop",
-            "synthesize_audio": !self.muted, "hands_free": hands_free, "queue_if_busy": queue_if_busy,
+            "synthesize_audio": !self.muted, "hands_free": voice.as_ref().is_some_and(|v| v.hands_free), "queue_if_busy": queue_if_busy,
         });
-        if !trace.is_empty() {
-            body["trace_id"] = json!(trace);
-        }
         self.send_while_working_field(&mut body);
-        if !transcription.is_empty() {
-            body["transcription_id"] = json!(transcription);
+        if let Some(v) = &voice {
+            if !v.trace.is_empty() {
+                body["trace_id"] = json!(v.trace);
+            }
+            if !v.transcription.is_empty() {
+                body["transcription_id"] = json!(v.transcription);
+            }
         }
         // Your own words stop the voice that was speaking.
         self.changes.push(Change::Silence);
@@ -455,7 +488,7 @@ impl Engine {
             self.pending_sends
                 .entry(session.to_owned())
                 .or_default()
-                .push_back(PendingSend { client_id, body });
+                .push_back(PendingSend { client_id, body, dictation: voice.map(|v| v.recipient) });
             return;
         }
         self.dispatch_send(session, client_id, body);
@@ -483,12 +516,21 @@ impl Engine {
             return;
         }
         self.send_in_flight.remove(session);
-        let next = self.pending_sends.get_mut(session).and_then(|q| q.pop_front());
+        while let Some(next) = self.pending_sends.get_mut(session).and_then(|q| q.pop_front()) {
+            // A preceding send may have held this recording through a
+            // reassignment. Fail only that row and keep draining this FIFO.
+            if next.dictation.as_ref().is_some_and(|recipient| self.dictation_recipient(session).as_ref() != Some(recipient)) {
+                self.with_conversation(session, |c| c.mark_delivery_failed(&next.client_id));
+                continue;
+            }
+            self.dispatch_send(session, next.client_id, next.body);
+            break;
+        }
         if self.pending_sends.get(session).is_some_and(|q| q.is_empty()) {
             self.pending_sends.remove(session);
-        }
-        if let Some(next) = next {
-            self.dispatch_send(session, next.client_id, next.body);
+            if !self.has_active_sends() {
+                self.set_sending(false);
+            }
         }
     }
 

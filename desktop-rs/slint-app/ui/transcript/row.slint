@@ -18,6 +18,8 @@ import { BackendIcons, ToolCard, DecisionReceipt, PlanPreflightControls, LiveIte
 export component TranscriptRow inherits HorizontalLayout {
     in property <MessageRow> message;
     in property <string> pane-id;
+    in property <bool> pane-active;
+    in property <int> picture-anchor;
     in property <string> backend;
     // The chat's width, and its visible band (cards and images report
     // where they are against it).
@@ -259,6 +261,9 @@ export component TranscriptRow inherits HorizontalLayout {
             // subsequent rows on top of wrapped text. `editorial-system` is rendered inside
             // `Block` directly so normal message blocks stay directly in this VerticalLayout.
             for block in root.message.blocks: Block {
+                pane-id: root.pane-id;
+                pane-active: root.pane-active;
+                picture-anchor: root.picture-anchor;
                 block: block;
                 view-top: root.view-top;
                 view-bottom: root.view-bottom;
@@ -365,6 +370,7 @@ export component TranscriptRow inherits HorizontalLayout {
                     preferred-width: Math.min(parent.card-cap, content-width);
                     alignment: start;
                     ArtifactCard {
+                        pane-id: root.pane-id;
                         artifact: artifact;
                         preferred-width: Math.min(parent.preferred-width, content-width);
                         max-width: parent.preferred-width;
