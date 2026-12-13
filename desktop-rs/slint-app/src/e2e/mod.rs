@@ -700,6 +700,7 @@ pub fn start_check(name: &str, out: String) {
         "banner" => banner_checks::banner_check(out),
         "composer-buttons" => buttons_checks::buttons_check(out),
         "chrome" => chrome_layout_checks::start(out),
+        "composer-placeholders" => chrome_layout_checks::placeholders::run(out),
         "refocus" => refocus_checks::refocus_check(out),
         "vim" => vim_checks::vim_check(out),
         "keyboard-hints" => keyboard_hints::run(out),
