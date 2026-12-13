@@ -23,6 +23,7 @@ mod artifact_checks;
 mod native_ui_checks;
 mod native_ui_peer_checks;
 mod native_lifecycle;
+mod native_ui_timing;
 // ---- artifacts from the keyboard alone
 mod artifact_key_checks;
 // ---- the error banner
@@ -627,6 +628,7 @@ pub fn start_check(name: &str, out: String) {
         "native-ui" => native_ui_checks::run(out),
         "native-ui-peers" => native_ui_peer_checks::run(out),
         "native-ui-live" => native_lifecycle::run(out),
+        "native-ui-timings" => native_ui_timing::run(out),
         "artifacts" => {
             row_overlap_checks::watch();
             artifact_checks::artifacts_check(out)
