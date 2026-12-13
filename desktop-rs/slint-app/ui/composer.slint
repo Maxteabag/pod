@@ -262,7 +262,8 @@ export component Composer inherits FocusScope {
     }
     // Leave space for the editor in narrow splits with several actions visible.
     property <length> action-size: Math.clamp(root.width / 8, Grid.u16, Design.target);
-    property <length> composer-side-air: Look.sheet-air;
+    property <length> composer-side-air: root.active ? Look.sheet-air
+        : Math.max(Look.sheet-air, Design.input-inset - Design.clearance);
     property <length> composer-span: Math.max(0px, root.width - 2 * (Design.clearance + root.composer-side-air));
     property <bool> composer-voice-shown: (root.recording || root.voice-input) && !root.typing
         && (!root.busy || root.width >= Grid.u160);
@@ -422,6 +423,7 @@ export component Composer inherits FocusScope {
                     // Size from the same editor in every mode so the caret,
                     // wrapping and send animation all use its actual bounds.
                     editor-slot := Rectangle {
+                        cross-axis-self-alignment: center;
                         min-width: 0px;
                         horizontal-stretch: 1;
                         height: root.stack-actions ? root.action-size : editor.height;

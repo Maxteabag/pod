@@ -49,6 +49,9 @@ fn length(value: &str) -> Option<f32> {
         "Space.small" => Some(6.),
         "Space.normal" => Some(8.),
         "Space.room" => Some(10.),
+        "Space.medium" => Some(12.),
+        "Space.gutter" => Some(14.),
+        "Space.large" => Some(16.),
         "root.action-size" | "Design.target" | "Look.header-target" => Some(48.),
         _ if value.starts_with("Grid.u") => Some(value[6..].parse::<f32>().ok()? * 2.),
         _ if value.starts_with("Grid.optical") => value[12..].replace('_', ".").parse().ok(),
@@ -290,10 +293,78 @@ fn at_window_root(parent: &Node) -> bool {
         )
 }
 
+// Text and the caret can share an inset on an enclosing clip. Check the
+// narrowest branch (including the case with no search icon).
+fn placeholder_clearance(text: &Node) -> bool {
+    let inset = length("Space.medium").unwrap();
+    [1., 2.].into_iter().all(|stroke| {
+        let resolve = |s: &str| match s {
+            "Design.input-inset" => Some(stroke + inset),
+            "Design.stroke" => Some(stroke),
+            _ => length(s),
+        };
+        let mut offset = 0.;
+        for item in std::iter::once(text.clone()).chain(elements(text)) {
+            if let Some(border) = binding(&item, "border-width").as_deref().and_then(resolve) {
+                return border <= 0. || offset - border >= inset;
+            }
+            if let Some(x) = binding(&item, "x") {
+                offset += x
+                    .split(':')
+                    .map(|branch| {
+                        resolve(branch.rsplit('?').next().unwrap_or(branch)).unwrap_or_default()
+                    })
+                    .fold(f32::INFINITY, f32::min);
+            }
+        }
+        true
+    })
+}
+
 fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str)) {
     let ty = kind(element);
     let get = |key| binding(element, key);
     let parent = elements(element).next();
+    if component == "Design" && get("input-inset").is_some_and(|p| p != "self.stroke+Space.medium")
+    {
+        report("H: input-inset must leave Space.medium beyond the painted stroke");
+    }
+    if ty == "PlainEditor" && component == "Composer" && get("placeholder-text").is_some() {
+        let pad = elements(element).find_map(|p| binding(&p, "padding-left"));
+        let centered = elements(element).any(|p| {
+            binding(&p, "cross-axis-self-alignment").as_deref() == Some("center")
+                && binding(&p, "height").as_deref() == Some("root.stack-actions?root.action-size:editor.height")
+        });
+        let inset = elements(element).any(|p| {
+            binding(&p, "composer-side-air").as_deref()
+                == Some("root.active?Look.sheet-air:Math.max(Look.sheet-air,Design.input-inset-Design.clearance)")
+        });
+        if pad.as_deref() != Some("Design.clearance+root.composer-side-air")
+            || !inset || !centered || get("y").as_deref() != Some("0px")
+        {
+            report(
+                "H: center the composer editor and reserve input-inset without the leading action",
+            );
+        }
+    }
+    if ty == "Text"
+        && get("text")
+            .is_some_and(|s| s.ends_with(".placeholder-text") || s.ends_with(".placeholder"))
+    {
+        if get("vertical-alignment").as_deref() != Some("center")
+            || (component == "PlainEditor"
+                && get("y").as_deref() != Some("root.line-y(root.height,self.height)"))
+            || get("y")
+                .as_deref()
+                .and_then(length)
+                .is_some_and(|v| v != 0.)
+        {
+            report("H: vertically center the placeholder in its line box");
+        }
+        if !placeholder_clearance(element) {
+            report("H: leave at least Space.medium between placeholder and inner border");
+        }
+    }
     if ty == "PopupWindow"
         && !matches!(
             get("height").as_deref(),
