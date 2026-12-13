@@ -56,3 +56,32 @@ fn etag_cache_evicts_lru_and_enforces_byte_budget() {
     cache.insert("a".into(), HeaderValue::from_static("\"big\""), 9u32, 9);
     assert_eq!(cache.etag("a"), None);
 }
+
+#[tokio::test]
+async fn socket_exhaustion_only_retries_portrait_waiters_on_the_current_host() {
+    use super::{ApiClient, ApiReply};
+    use std::sync::atomic::Ordering;
+    let (tx, mut replies) = tokio::sync::mpsc::unbounded_channel();
+    let client = ApiClient::new(tokio::runtime::Handle::current(), move |reply| {
+        tx.send(reply).unwrap();
+    });
+    let generation = client.generation.load(Ordering::SeqCst);
+    let issue = || ApiReply::PortraitSocketUnavailable {
+        tag: String::new(),
+        message: "no descriptors".into(),
+    };
+    for tags in [["avatar:7", "media"], ["media", "avatar:7"]] {
+        client.deliver_all(generation, tags.iter().map(|s| (*s).to_owned()).collect(), issue());
+        for tag in tags {
+            let reply = replies.try_recv().unwrap();
+            if tag == "media" {
+                assert_eq!(reply, ApiReply::Failed { tag: tag.into(), message: "no descriptors".into(), status: 0 });
+            } else {
+                assert_eq!(reply, ApiReply::PortraitSocketUnavailable { tag: tag.into(), message: "no descriptors".into() });
+            }
+        }
+    }
+    client.set_endpoint(Url::parse("https://other.example.invalid").unwrap(), "");
+    client.deliver_all(generation, vec!["avatar:7".into()], issue());
+    assert!(replies.try_recv().is_err());
+}

@@ -254,19 +254,29 @@ pub(crate) fn pace(presented: &mut Presented) {
         match (behind, pacing.is_some()) {
             (true, false) => {
                 let timer = slint::Timer::default();
-                timer.start(slint::TimerMode::Repeated, Duration::from_millis(33), || {
-                    let targets = TARGETS.with(|t| t.borrow().clone());
-                    PACER.with(|p| p.borrow_mut().advance(&targets));
-                    if let Some(app) = crate::app() {
-                        app.tick_live();
-                    }
-                });
+                timer.start(slint::TimerMode::Repeated, Duration::from_millis(33), pacing_tick);
                 *pacing = Some(timer);
             }
             (false, true) => *pacing = None,
             _ => {}
         }
     });
+}
+
+fn pacing_tick() {
+    // Switching to an idle chat can leave no pane calling pace() again.
+    // Let the old text catch up, then retire its timer before publishing
+    // the last step. A pane may arm a fresh reveal during tick_live().
+    TARGETS.with(|targets| {
+        let mut targets = targets.borrow_mut();
+        if !PACER.with(|p| p.borrow_mut().advance(&targets)) {
+            targets.clear();
+            PACING.with(|p| *p.borrow_mut() = None);
+        }
+    });
+    if let Some(app) = crate::app() {
+        app.tick_live();
+    }
 }
 
 pub(crate) fn cached_blocks(entry: &Entry) -> Vec<crate::MessageBlock> {
@@ -297,9 +307,47 @@ pub(crate) fn keep_ticking(running: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{BlockCache, message_blocks, row};
-    use clarp_core::live_present::{Entry, Kind};
+    use super::{BlockCache, PACER, PACING, TARGETS, message_blocks, pace, pacing_tick, row};
+    use clarp_core::live_present::{Entry, Kind, Presented};
     use slint::Model;
+
+    #[test]
+    fn pacing_finishes_after_switching_away_without_another_presentation() {
+        // Drive the callback directly with an inert timer in the slot.
+        PACING.with(|p| *p.borrow_mut() = Some(slint::Timer::default()));
+        let key = "live:leaving";
+        let text = "First words, then the rest of the message.";
+        let message = |key: &str, text: &str| Entry {
+            key: key.into(),
+            kind: Kind::Message,
+            status: "running".into(),
+            text: text.into(),
+            ..Entry::default()
+        };
+        let mut reopened = Presented {
+            entries: vec![message(key, text), message("live:short", "Hi")],
+            ..Presented::default()
+        };
+        let mut live = reopened.clone();
+        pace(&mut live);
+        assert!(live.entries.iter().all(|e| e.text.is_empty()));
+
+        // An idle destination returns None from present_unpaced. Nothing
+        // replaces the targets or re-enters pace() during these ticks.
+        let mut shown = 0;
+        while shown < text.len() {
+            pacing_tick();
+            shown = clarp_core::stream_text::next_reveal(shown, text);
+            PACER.with(|p| assert_eq!(p.borrow_mut().visible(key, text, true), &text[..shown]));
+            assert_eq!(PACING.with(|p| p.borrow().is_some()), shown < text.len());
+        }
+        assert!(TARGETS.with(|t| t.borrow().is_empty()));
+        // Reopening the chat shows both messages without replaying the tail.
+        pace(&mut reopened);
+        assert_eq!(reopened.entries[0].text, text);
+        assert_eq!(reopened.entries[1].text, "Hi");
+        assert!(PACING.with(|p| p.borrow().is_none()));
+    }
 
     #[test]
     fn a_streaming_message_parses_only_its_tail() {

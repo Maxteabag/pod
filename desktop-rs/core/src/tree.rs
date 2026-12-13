@@ -28,6 +28,12 @@ pub fn tree_order(nodes: &[TreeNode]) -> Vec<TreePlacement> {
             by_id.entry(node.id.as_str()).or_insert(index);
         }
     }
+    tree_order_indexed(nodes, &by_id)
+}
+
+/// The sidebar already indexes the same nonempty node IDs for ancestor lookups.
+/// Ordering only needs membership, so duplicate IDs do not depend on which row won.
+pub(crate) fn tree_order_indexed(nodes: &[TreeNode], by_id: &HashMap<&str, usize>) -> Vec<TreePlacement> {
     let is_root = |node: &TreeNode| {
         node.parent_id.is_empty() || !by_id.contains_key(node.parent_id.as_str()) || node.parent_id == node.id
     };
@@ -44,8 +50,12 @@ pub fn tree_order(nodes: &[TreeNode]) -> Vec<TreePlacement> {
     let mut result = Vec::with_capacity(nodes.len());
     let mut visited = vec![false; nodes.len()];
     // An explicit stack keeps a very deep or hostile hierarchy off the stack.
+    let mut stack = Vec::new();
     let mut walk = |root: usize, result: &mut Vec<TreePlacement>| {
-        let mut stack = vec![TreePlacement { index: root, depth: 0 }];
+        if visited[root] {
+            return;
+        }
+        stack.push(TreePlacement { index: root, depth: 0 });
         while let Some(current) = stack.pop() {
             if visited[current.index] {
                 continue;
@@ -68,8 +78,10 @@ pub fn tree_order(nodes: &[TreeNode]) -> Vec<TreePlacement> {
             walk(index, &mut result);
         }
     }
-    for index in 0..nodes.len() {
-        walk(index, &mut result);
+    if result.len() < nodes.len() {
+        for index in 0..nodes.len() {
+            walk(index, &mut result);
+        }
     }
     result
 }

@@ -462,6 +462,49 @@ fn portraits_are_fetched_once_cropped_square_and_cached() {
 }
 
 #[test]
+fn switching_hosts_with_identical_sessions_and_urls_never_reuses_another_hosts_portrait() {
+    let a = Host::start("portraits-a");
+    let b = Host::start("portraits-b");
+    let mut d = Driver::live(&a);
+    let cache = a.dir.join("shared-cache");
+    d.engine.set_portrait_directory(cache.clone());
+    let path = "/static/avatars/rachel.png";
+    for host in [&a, &b, &a] {
+        d.engine.connect_to_server(&host.base, "probe-token");
+        d.until("connected", |e| e.connection_state() == "live" && e.roster().find("rachel").is_some());
+        d.changes.clear();
+        let src = d.engine.avatar_source("rachel").unwrap_or_else(|| {
+            d.until_change("portrait", Change::Avatars);
+            d.engine.avatar_source("rachel").expect("cached on this Host")
+        });
+        let file = url::Url::parse(&src).unwrap().to_file_path().unwrap();
+        assert_eq!(file, clarp_core::media::portrait_cache_path(&cache, &format!("{}{path}", host.base)));
+    }
+    assert_eq!(a.requests("GET", path).len(), 1);
+    assert_eq!(b.requests("GET", path).len(), 1);
+}
+
+#[test]
+fn redrawing_after_forget_cannot_request_a_portrait_with_the_previous_credential() {
+    let host = Host::start("portraits-forgotten");
+    let mut d = Driver::live(&host);
+    d.engine.set_portrait_directory(host.dir.join("portraits"));
+    let path = "/static/avatars/rachel.png";
+    d.engine.forget_credential();
+    assert!(d.engine.roster().find("rachel").is_some());
+    assert!(d.engine.avatar_source("rachel").is_none());
+    settle(&mut d, Duration::from_millis(200));
+    assert!(host.requests("GET", path).is_empty());
+    d.engine.connect_to_server(&host.base, "probe-token");
+    d.until("connected again", |e| e.connection_state() == "live");
+    d.changes.clear();
+    assert!(d.engine.avatar_source("rachel").is_none());
+    d.until_change("fetched after reconnect", Change::Avatars);
+    assert!(d.engine.avatar_source("rachel").is_some());
+    assert_eq!(host.requests("GET", path).len(), 1);
+}
+
+#[test]
 fn a_host_without_prompt_history_leaves_it_out_and_a_real_failure_is_said_once() {
     let host = Host::start("profile-missing");
     let mut d = Driver::live(&host);

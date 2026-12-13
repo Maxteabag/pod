@@ -200,6 +200,17 @@ impl Check {
             b.get_error_message(),
             c.get_error()
         );
+        if self.stage == 17
+            && self.control.join("conflict-reload").exists()
+            && !self.control.join("reselected").exists()
+        {
+            assert!(c.get_loading());
+            super::refresh_active(&w);
+            b.invoke_select_tab("budgets".into());
+            assert!(c.get_notice().contains("Budget not saved"));
+            self.mark("reselected");
+            return;
+        }
         if self.stage == 14
             && self.control.join("reloading").exists()
             && !self.control.join("checked-reload").exists()
@@ -213,6 +224,14 @@ impl Check {
         if c.get_loading() && self.stage != 23 || b.get_busy() {
             return;
         }
+        let legacy = self.control.join("legacy").exists();
+        let degraded = self.control.join("competing-outage").exists();
+        let competing = degraded || self.control.join("competing").exists();
+        let group = if legacy {
+            "Group: design"
+        } else {
+            "Group: upcoming"
+        };
         let sky = || c.get_people().iter().find(|p| p.id == "sky").unwrap();
         match self.stage {
             0 => {
@@ -458,6 +477,36 @@ impl Check {
                         && r.units.contains("Cached 3")));
                 }
                 assert!(c.get_usage().iter().any(|r| r.group.contains("design")));
+                let labels = c.get_targets();
+                assert_eq!(
+                    labels
+                        .iter()
+                        .filter(|s| s.as_str() == "Group: design")
+                        .count(),
+                    1
+                );
+                if self.control.join("reload-failure").exists()
+                    && !self.control.join("retried-groups").exists()
+                {
+                    assert!(c.get_error().contains("Some groups may be missing"));
+                    assert_eq!(c.get_caps().row_count(), 1);
+                    assert!(!labels.iter().any(|s| s == "Group: upcoming"));
+                    c.invoke_choose_target(c.get_caps().row_data(0).unwrap().index);
+                    c.set_amount("12".into());
+                    c.invoke_save_cap();
+                    assert!(
+                        !c.get_loading(),
+                        "directory error allowed an unguarded save"
+                    );
+                    self.mark("retried-groups");
+                    click(&w, "org-retry");
+                    return;
+                }
+                assert!(c.get_error().is_empty());
+                assert!(
+                    labels.iter().any(|s| s.as_str() == group),
+                    "missing budget target {group}"
+                );
                 center(&w, "budget-target");
                 center(&w, "budget-save");
                 self.shot("budgets");
@@ -476,27 +525,56 @@ impl Check {
                 let i = c
                     .get_targets()
                     .iter()
-                    .position(|s| s == "Group: design")
+                    .position(|s| s.as_str() == group)
                     .unwrap();
                 c.invoke_choose_target(i as i32);
                 assert!(c.get_amount().is_empty());
-                c.set_amount("0".into());
+                if competing {
+                    c.set_amount("12".into());
+                    c.invoke_save_cap();
+                } else {
+                    c.set_amount("0".into());
+                }
+            }
+            17 if competing => {
+                if degraded {
+                    assert!(c.get_error().contains("Some groups may be missing"));
+                    assert!(
+                        c.get_error().contains("Budget not saved"),
+                        "hidden budget conflict"
+                    );
+                } else {
+                    assert!(c.get_notice().contains("Budget not saved"));
+                }
+                assert_eq!(c.get_amount(), "0");
+                assert!(c.get_hard());
+                assert!(c.get_question().is_empty());
+                self.shot("budget-conflict");
+                println!("E2E_PASS");
+                slint::quit_event_loop().unwrap();
+                return;
             }
             17 => {
                 click(&w, "budget-hard");
                 click(&w, "budget-save");
-                assert!(c.get_question().contains("design"));
+                assert!(c.get_question().contains(group));
             }
             18 => click(&w, "org-confirm"),
             19 => {
                 assert!(
                     c.get_caps()
                         .iter()
-                        .any(|r| r.exceeded && r.hard && r.target.contains("design"))
+                        .any(|r| r.exceeded && r.hard && r.target.as_str() == group)
                 );
                 super::refresh_active(&w);
             }
             20 => {
+                let labels = c.get_targets();
+                assert_eq!(labels.iter().any(|s| s == "Group: alpha"), !legacy);
+                assert_eq!(
+                    labels.row_data(c.get_target_index() as usize).unwrap(),
+                    group
+                );
                 assert_eq!(c.get_amount(), "0");
                 assert!(c.get_hard());
                 self.shot("limits");
@@ -575,7 +653,12 @@ impl Check {
             }
             30 => {
                 self.mark("deny");
-                click(&w, "org-members");
+                if self.control.join("settled").exists() {
+                    // A directory denial wins over a concurrent usage outage.
+                    click(&w, "org-budgets");
+                } else {
+                    click(&w, "org-members");
+                }
             }
             31 => {
                 assert!(!b.get_error_message().is_empty());

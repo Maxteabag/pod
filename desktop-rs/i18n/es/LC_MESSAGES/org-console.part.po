@@ -14,6 +14,10 @@ msgstr "Acceso revocado. El apagado del Host sigue pendiente."
 msgid "Active"
 msgstr "Activa"
 
+#. Usage and budgets, another administrator changed settings before this save
+msgid "Budget not saved. Review the latest limits and try again."
+msgstr "No se guardó el presupuesto. Revisa los límites actuales e inténtalo de nuevo."
+
 #. Usage and budgets, confirms the monthly limit was saved
 msgid "Budget saved"
 msgstr "Presupuesto guardado"
@@ -282,6 +286,10 @@ msgstr "Flexible"
 msgid "Soft limits warn. Hard limits stop usage. Zero is a limit."
 msgstr ""
 "Los límites flexibles avisan. Los estrictos detienen el uso. Cero es un límite."
+
+#. Usage and budgets, directory unavailable but usage and caps are still visible
+msgid "Some groups may be missing. Reload to edit budgets."
+msgstr "Es posible que falten grupos. Vuelve a cargar la lista para editar los presupuestos."
 
 #. Usage and budgets, spent amount and monthly limit, both in US dollars
 msgid "Spent {0} of {1} USD"

@@ -54,6 +54,7 @@ impl Engine {
         self.reset_outage();
         self.sse.stop();
         self.reset_live();
+        self.avatars.change_host();
         self.base_url = normalized.clone();
         self.cache_key = normalized.clone();
         self.notifications = Default::default();
@@ -86,6 +87,7 @@ impl Engine {
             return;
         }
         self.set_base_url(url);
+        self.avatars.abandon_requests();
         self.token = token.trim().to_owned();
         if !self.token.is_empty() {
             self.reconnect();
@@ -104,6 +106,7 @@ impl Engine {
         clarp_core::hosts::remember_with_mode(&mut self.settings, &normalized, name, "managed", org_name);
         self.changes.push(Change::Hosts);
         self.set_base_url(&normalized);
+        self.avatars.abandon_requests();
         self.token = token.trim().to_owned();
         if !self.token.is_empty() {
             self.store_credential(self.token.clone());
@@ -162,6 +165,7 @@ impl Engine {
         self.token.clear();
         self.sse.stop();
         self.reset_transient_state();
+        self.avatars.abandon_requests();
         self.api.set_endpoint(endpoint, "");
         self.set_connecting(true);
         self.set_connection_state("pairing");
@@ -278,6 +282,7 @@ impl Engine {
         self.forget_notification_reads(&server_ids);
         self.token.clear();
         self.sse.stop();
+        self.avatars.change_host();
         self.api.clear_conditional_etags();
         self.snapshot_applied = false;
         self.changes.push(Change::Endpoint);
