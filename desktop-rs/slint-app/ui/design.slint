@@ -50,7 +50,10 @@ export global Design {
     // the border and a nested control, even for the heaviest stroke.
     out property <length> frame-pad: Math.max(Space.small, self.stroke + self.inset);
     in property <duration> duration-ms: 160ms;
-    out property <duration> duration: ChatLook.reduced-motion ? 0ms : self.duration-ms;
+    // During a palette change, an animated dark fill with the next
+    // theme's dark foreground can become unreadable, even for one frame.
+    in-out property <bool> changing-palette;
+    out property <duration> duration: ChatLook.reduced-motion || self.changing-palette ? 0ms : self.duration-ms;
     out property <length> fine: Math.min(self.inner, Grid.u1);
     out property <length> chip: Math.min(self.inner, Grid.u3);
     out property <length> control: self.inner;

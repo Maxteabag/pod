@@ -173,6 +173,9 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     let palette = window.global::<Palette>();
     // The standard widgets follow the theme's light or dark scheme.
     let light = theme.get("light").and_then(|v| v.as_bool()).unwrap_or(false);
+    if light != palette.get_light() {
+        design.set_changing_palette(true);
+    }
     palette.set_light(light);
     window.global::<WidgetPalette>().set_color_scheme(if light { slint::language::ColorScheme::Light } else { slint::language::ColorScheme::Dark });
     let font = resolved_font(theme, chosen);
