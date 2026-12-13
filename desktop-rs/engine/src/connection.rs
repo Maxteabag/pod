@@ -63,6 +63,7 @@ impl Engine {
     /// The API generation also invalidates already queued identity replies.
     fn retire_endpoint(&mut self) {
         self.api.retire_media();
+        self.set_avatar_scope(None, false);
         self.reset_transcript_images();
         self.token.clear();
         self.sse.stop();
@@ -85,7 +86,6 @@ impl Engine {
         self.reset_render_specs();
         self.reset_narrator();
         self.reset_live();
-        self.avatars.change_host();
         self.base_url = normalized.clone();
         self.cache_key = normalized.clone();
         self.notifications = Default::default();
@@ -302,7 +302,6 @@ impl Engine {
         let server_id = self.server_id.clone();
         self.retire_endpoint();
         self.clear_host_artifacts();
-        self.avatars.change_host();
         self.api.clear_conditional_etags();
         self.snapshot_applied = false;
         self.set_connecting(false);

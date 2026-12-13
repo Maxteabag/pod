@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use crate::{Change, Engine};
 
 mod files;
+#[cfg(test)]
+mod identity_tests;
 pub use files::PortraitFiles;
 
 #[derive(Default)]
@@ -23,8 +25,9 @@ pub(crate) struct Avatars {
     /// session → the URL that failed (not asked for again)
     failures: HashMap<String, String>,
     requests: Requests,
-    /// Disabled while the endpoint and its credential do not belong
-    /// to the current connection. Disk hits need no network access.
+    /// Server ID and credential scope. A saved identity can supply disk
+    /// hits for an offline roster, but only /server-info enables writes.
+    scope: Option<String>,
     downloads_enabled: bool,
     next: u64,
     revision: u64,
@@ -61,11 +64,11 @@ impl Requests {
         Some((session, url))
     }
 
-    fn cancel(&mut self, session: &str) {
-        if let Some(tag) = self.by_session.remove(session) {
-            self.by_tag.remove(&tag);
-            self.pressure.remove(&tag);
-        }
+    fn cancel(&mut self, session: &str) -> Option<String> {
+        let tag = self.by_session.remove(session)?;
+        self.by_tag.remove(&tag);
+        self.pressure.remove(&tag);
+        Some(tag)
     }
 }
 
@@ -75,15 +78,11 @@ impl Avatars {
         self.downloads_enabled = false;
     }
 
-    pub(crate) fn connected(&mut self) {
-        self.downloads_enabled = true;
-    }
-
-    pub(crate) fn change_host(&mut self) {
-        // File paths include the Host. Session names and relative URLs can
-        // be identical after a switch. Preserve the request counter so an
-        // old cropper reply cannot match a new Host's download.
+    fn change_host(&mut self, scope: Option<String>) {
+        // Keep the counter monotonic across identities. Old byte, retry
+        // and cropper messages may already be queued.
         self.abandon_requests();
+        self.scope = scope;
         self.urls.clear();
         self.sources.clear();
         self.failures.clear();
@@ -104,12 +103,56 @@ pub(crate) struct Cached {
     result: std::io::Result<()>,
 }
 
+impl Round {
+    fn cache(self, files: &mut PortraitFiles) -> Cached {
+        let Self { tag, path, bytes } = self;
+        let result = match clarp_core::media::square_portrait(&bytes) {
+            Some(portrait) => path
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| files.save(&path, &portrait)),
+            None => Err(std::io::Error::other(format!("not a readable image ({} bytes)", bytes.len()))),
+        };
+        Cached { tag, path, result }
+    }
+}
+
 /// How often the rounder hands finished portraits over: each hand-over
 /// rebuilds the chat list once.
 const HAND_OVER: Duration = Duration::from_millis(100);
 
 impl Engine {
-    /// Bumped whenever a portrait arrives.
+    /// The endpoint has dropped its old byte reads. A saved server ID
+    /// and the current credential can still locate existing portraits.
+    pub(crate) fn await_avatar_identity(&mut self) {
+        let saved = self.saved_hosts().into_iter().find(|host| {
+            host.url == self.base_url && !host.server_id.is_empty() && !self.token.is_empty()
+        });
+        let scope = saved.map(|host| clarp_core::artifact_summary::scope(&host.server_id, &self.base_url, &self.token));
+        self.set_avatar_scope(scope, false);
+    }
+
+    pub(crate) fn set_avatar_scope(&mut self, scope: Option<String>, verified: bool) {
+        let avatars = &mut self.avatars;
+        let changed = avatars.scope != scope;
+        let enabled = verified && scope.is_some();
+        // Wake rows that drew before identification, even if the snapshot
+        // is unchanged. Repeated identical server-info keeps current work.
+        let redraw = (changed && avatars.scope.is_some())
+            || (!avatars.urls.is_empty() && (changed || (enabled && !avatars.downloads_enabled)));
+        if changed {
+            avatars.change_host(scope);
+        } else if !enabled {
+            avatars.abandon_requests();
+        }
+        avatars.downloads_enabled = enabled;
+        if redraw {
+            avatars.revision += 1;
+            self.changes.push(Change::Avatars);
+        }
+    }
+
+    /// Bumped when portraits arrive or their owner changes.
     pub fn avatar_revision(&self) -> u64 {
         self.avatars.revision
     }
@@ -123,9 +166,16 @@ impl Engine {
         self.avatars.directory.clone().or_else(clarp_core::media::cache_dir)
     }
 
-    fn portrait_on_disk(&self, url: &str) -> Option<String> {
+    fn portrait_path(&self, url: &str) -> Option<PathBuf> {
+        let scope = self.avatars.scope.as_deref()?;
         let root = self.portrait_root()?;
-        let path = clarp_core::media::portrait_cache_path(&root, &format!("{}{url}", self.base_url));
+        // Only the digest becomes a filename. Sized images and displayed
+        // fallbacks also use this stem, including for ordered pairs.
+        Some(clarp_core::media::portrait_cache_path(&root, &format!("{scope}\0{url}")))
+    }
+
+    fn portrait_on_disk(&self, url: &str) -> Option<String> {
+        let path = self.portrait_path(url)?;
         if !path.is_file() {
             return None;
         }
@@ -135,21 +185,26 @@ impl Engine {
     /// The agent's cached portrait (`file://`), requesting it when missing.
     pub fn avatar_source(&mut self, session: &str) -> Option<String> {
         on_peer!(self.peer_mut(session), |engine, local| engine.avatar_source(local));
-        let agent = self.roster.find(session)?;
-        let url = clarp_core::media::avatar_url(&agent.avatar_url, clarp_core::protocol::display_name(agent));
+        let url = self.roster.find(session).map(|agent| {
+            clarp_core::media::avatar_url(&agent.avatar_url, clarp_core::protocol::display_name(agent))
+        }).unwrap_or_default();
         let avatars = &mut self.avatars;
-        if url.is_empty() {
-            avatars.requests.cancel(session);
-            avatars.urls.remove(session);
+        if url.is_empty() || avatars.urls.get(session) != Some(&url) {
+            if let Some(tag) = avatars.requests.cancel(session) {
+                self.api.abandon_bytes(&tag);
+            }
             avatars.sources.remove(session);
             avatars.failures.remove(session);
-            return None;
-        }
-        if avatars.urls.get(session) != Some(&url) {
-            avatars.requests.cancel(session);
+            if url.is_empty() {
+                avatars.urls.remove(session);
+                return None;
+            }
             avatars.urls.insert(session.to_owned(), url.clone());
-            avatars.sources.remove(session);
-            avatars.failures.remove(session);
+        }
+        // A fresh snapshot can beat /server-info at the same address. It
+        // cannot borrow a saved Host's pixels or populate that Host's cache.
+        if !avatars.downloads_enabled && self.roster_loaded {
+            return None;
         }
         if let Some(source) = avatars.sources.get(session) {
             return Some(source.clone());
@@ -185,8 +240,7 @@ impl Engine {
             self.avatars.failures.insert(session, url);
             return true;
         }
-        let Some(path) = self.portrait_root().map(|root| clarp_core::media::portrait_cache_path(&root, &format!("{}{url}", self.base_url)))
-        else {
+        let Some(path) = self.portrait_path(&url) else {
             eprintln!("Engine: no cache folder for portraits");
             self.avatars.requests.remove(tag);
             self.avatars.failures.insert(session, url);
@@ -302,15 +356,8 @@ fn start_rounder(sender: Sender<crate::Message>, wake: std::sync::Arc<dyn Fn() +
         while let Ok(first) = rounds.recv() {
             let (mut cached, mut since) = (Vec::new(), Instant::now());
             let mut next = Some(first);
-            while let Some(Round { tag, path, bytes }) = next {
-                let result = match clarp_core::media::square_portrait(&bytes) {
-                    Some(portrait) => path
-                        .parent()
-                        .map_or(Ok(()), std::fs::create_dir_all)
-                        .and_then(|()| files.save(&path, &portrait)),
-                    None => Err(std::io::Error::other(format!("not a readable image ({} bytes)", bytes.len()))),
-                };
-                cached.push(Cached { tag, path, result });
+            while let Some(round) = next {
+                cached.push(round.cache(&mut files));
                 if since.elapsed() >= HAND_OVER {
                     hand_over(&mut cached);
                     since = Instant::now();
@@ -341,7 +388,7 @@ mod tests {
         assert!(!requests.pressure.contains_key("avatar:1"));
         assert_eq!(requests.remove("avatar:1"), None);
         assert_eq!(requests.by_session["same"], "avatar:3");
-        requests.cancel("other");
+        assert_eq!(requests.cancel("other").as_deref(), Some("avatar:2"));
         assert_eq!(requests.remove("avatar:2"), None);
         assert_eq!(requests.remove("avatar:3"), Some(("same".into(), "/a?v=2".into())));
         assert!(requests.by_session.is_empty() && requests.by_tag.is_empty() && requests.pressure.is_empty());
@@ -349,21 +396,19 @@ mod tests {
 
     #[test]
     fn host_switch_invalidates_sources_failures_and_both_sides_of_inflight_lookup() {
-        let mut avatars = Avatars { next: 17, ..Avatars::default() };
+        let mut avatars = Avatars { next: 17, scope: Some("first".into()), downloads_enabled: true, ..Avatars::default() };
         avatars.urls.insert("a".into(), "/face".into());
         avatars.sources.insert("a".into(), "file:///host-a".into());
         avatars.failures.insert("b".into(), "/missing".into());
         avatars.requests.insert("avatar:17".into(), "c".into(), "/pending".into());
-        avatars.change_host();
+        avatars.requests.pressure.insert("avatar:17".into(), Instant::now());
+        avatars.change_host(Some("second".into()));
         assert!(avatars.urls.is_empty() && avatars.sources.is_empty() && avatars.failures.is_empty());
-        assert!(avatars.requests.by_session.is_empty());
+        assert!(avatars.requests.by_session.is_empty() && avatars.requests.pressure.is_empty());
         assert!(avatars.requests.remove("avatar:17").is_none());
         assert_eq!(avatars.next, 17);
         assert!(!avatars.downloads_enabled);
-        avatars.connected();
-        assert!(avatars.downloads_enabled);
-        avatars.abandon_requests();
-        assert!(!avatars.downloads_enabled);
+        assert_eq!(avatars.scope.as_deref(), Some("second"));
     }
 
     #[test]
@@ -381,7 +426,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("portrait-retry-{}", uuid::Uuid::new_v4()));
         let url = "/static/avatars/rachel.png";
         engine.set_portrait_directory(root.clone());
-        engine.avatars.connected();
+        engine.artifact_summary_server_info(serde_json::json!({"server_id":"first"}).as_object().unwrap());
         let snapshot = serde_json::json!({"agents":[{"session":"rachel","agent_id":"101","persona":"Rachel"}]});
         engine.roster.apply_snapshot(snapshot.as_object().unwrap());
         let register = |e: &mut Engine, tag: &str, path: &str| {
@@ -406,7 +451,7 @@ mod tests {
         assert!(engine.avatars.requests.pressure.is_empty());
 
         register(&mut engine, "avatar:3", url);
-        let path = clarp_core::media::portrait_cache_path(&root, &format!("{}{url}", engine.base_url));
+        let path = engine.portrait_path(url).unwrap();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, b"cache hit").unwrap();
         engine.retry_portrait("avatar:3");
