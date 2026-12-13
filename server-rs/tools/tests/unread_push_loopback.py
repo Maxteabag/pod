@@ -135,22 +135,21 @@ class Relay(ThreadingHTTPServer):
     def configure(self, grant, event, *rules):
         self.responses[grant, event] = collections.deque(rules)
 
-    def accepted_for(self, grant, key, value, start=0):
+    def match(self, grant, predicate, start=0, what="matching APNs acceptance"):
         _, item = self.accepted.wait(
-            lambda x: x[0] == grant and x[1]["payload"].get(key) == value,
-            f"APNs acceptance of {key}={value}", start)
+            lambda x: x[0] == grant and predicate(x[1]["payload"]), what, start)
         return item["payload"]
+
+    def accepted_for(self, grant, key, value, start=0):
+        return self.match(grant, lambda p: p.get(key) == value, start, f"APNs acceptance of {key}={value}")
 
     def accepted_read(self, grant, receipt, start=0):
         # A process restart resets the sequence. Neither an unrelated session
         # nor a pre-restart read with the same number can satisfy this barrier.
         keys = ("session", "agent_id", "order_epoch", "read_through_seq")
         expected = tuple(receipt[key] for key in keys)
-        _, item = self.accepted.wait(
-            lambda x: x[0] == grant and x[1]["payload"]["kind"] == "read"
-            and tuple(x[1]["payload"].get(k) for k in keys) == expected,
-            "silent read for " + receipt["session"], start)
-        return item["payload"]
+        return self.match(grant, lambda p: p["kind"] == "read" and tuple(p.get(k) for k in keys) == expected,
+                          start, "silent read for " + receipt["session"])
 
     def check_unique(self):
         check(self.errors, [], "relay assertion errors")
@@ -643,7 +642,7 @@ def main():
     parser.add_argument("--fcm", action="store_true", help="Compare APNs and FCM delivery and recovery")
     parser.add_argument("--mixed-push", action="store_true",
                         help="Require matched APNs and FCM frames for every concurrent read race")
-    parser.add_argument("--worker", type=Path, help="Local Worker with the mobile peer or a provider size check")
+    parser.add_argument("--worker", type=Path, help="Local Worker with the mobile peer or a decision check")
     parser.add_argument("--mobile", type=Path, help="Paired portable iOS peer, together with --desktop")
     parser.add_argument("--desktop", type=Path, help="Optional chat_cursor integration test binary")
     parser.add_argument("--reminders", action="store_true", help="Exercise real 180s hold across restart")
@@ -659,8 +658,8 @@ def main():
     if args.mixed_push:
         require(args.rounds >= 2 and not args.baseline, "mixed delivery needs at least two client races")
     if args.worker:
-        require(args.worker == Path("/worker") and (args.mobile or args.race in ("choices", "grouping")),
-                "expected a paired client or byte-budget check with the isolated Worker")
+        require(args.worker == Path("/worker") and (args.mobile or args.race in ("choices", "grouping", "connector-card")),
+                "expected a paired client or decision check with the isolated Worker")
     if args.mobile:
         require(args.desktop and not (args.baseline or args.soak_until or args.rounds or args.reminders
                                       or args.provider_backoff), "paired mobile and desktop clients only")
@@ -698,9 +697,9 @@ def main():
 def run_once(args, binary):
     from unread_push_clients import exercise_coordination, paired_engine, stress, two_hosts
     if args.worker:
-        from unread_push_clients import signed_budget, signed_clients
+        from unread_push_clients import signed_decisions, signed_clients
         if args.race:
-            return signed_budget(binary, args.worker, args.race)
+            return signed_decisions(binary, args.worker, args.race)
         return signed_clients(binary, args.desktop.resolve(), args.mobile.resolve(), args.worker)
     if args.multi_host:
         return two_hosts(binary)
