@@ -52,7 +52,18 @@ def ready(process, log):
             text = log.read_text(errors="replace")
             print("\n".join(t for t in text.splitlines() if "ERROR" in t or "FATAL" in t)[-900:])
             raise AssertionError(f"emulator quit {process.returncode}")
-        if alive() and shell("getprop", "sys.boot_completed") == "1":
+        # adb can have a transport before Android can service a command.
+        # Poll only this read-only boot probe within the existing deadline.
+        try:
+            probe = sp.run(
+                [ADB, "-s", SERIAL, "shell", "getprop", "sys.boot_completed"],
+                stdin=sp.DEVNULL, capture_output=True, check=False,
+                timeout=min(12, max(.01, end-time.monotonic())),
+            )
+        except sp.TimeoutExpired:
+            emit("android-boot-probe", timed_out=True)
+            continue
+        if probe.returncode == 0 and probe.stdout.strip() == b"1":
             check(shell("getprop", "ro.kernel.qemu"), "1", "only an emulator is eligible")
             check(shell("getprop", "ro.build.version.sdk"), "34", "API")
             return
