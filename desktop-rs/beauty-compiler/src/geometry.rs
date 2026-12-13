@@ -39,6 +39,7 @@ pub struct Frame {
     pub theme: String,
     pub layout: String,
     pub device_scale: f32,
+    pub scale: f32,
     pub frame: u64,
     pub items: BTreeMap<String, Box2>,
     pub pane: String,
@@ -87,6 +88,12 @@ impl Frame {
             require("tooltip-overlay");
             return errors;
         }
+        let title = require("pane-name:");
+        let subtitle = if self.scale >= 1.5 {
+            require("pane-subtitle:")
+        } else {
+            self.item("pane-subtitle:")
+        };
         let surface = require("composer-surface:");
         let lane = require("row:trip-end");
         let new_chat = require("sidebar-new-chat");
@@ -112,6 +119,25 @@ impl Frame {
                 if b.0 - a.right() < 2. - epsilon {
                     errors.push(format!("meter and model contact: {a:?}, {b:?}"));
                 }
+            }
+        }
+        if let Some(label) = title {
+            let mut bottom = label.bottom();
+            if label.3 + epsilon < 13. * self.scale * 1.2 {
+                errors.push(format!(
+                    "header name too short at {}×: {label:?}",
+                    self.scale
+                ));
+            }
+            if let Some(note) = subtitle {
+                if note.3 + epsilon < 10.5 * self.scale * 1.2 || note.1 < bottom - epsilon {
+                    errors.push(format!("header subtitle crowded: {label:?} vs {note:?}"));
+                }
+                bottom = note.bottom();
+            }
+            // A title alone and a title + note share the same vertical centre.
+            if bottom - label.1 > self.header + epsilon {
+                errors.push(format!("header type exceeds {:.1}px bar", self.header));
             }
         }
         if let Some(outer) = surface {
@@ -168,9 +194,10 @@ mod tests {
     #[test]
     fn the_frame_audit_rejects_contacts_even_if_a_theme_has_good_contrast() {
         let fixture = serde_json::json!({
-            "scene":"workspace","theme":"sample","layout":"wide","deviceScale":2,
+            "scene":"workspace","theme":"sample","layout":"wide","deviceScale":2,"scale":1,
             "frame":1,"pane":"a","stroke":2,"header":54,
             "items":{
+                "pane-name:a":[340,8,100,18],"pane-subtitle:a":[340,28,120,14],
                 "composer-surface:a":[400,700,600,60],"row:trip-end":[400,422,600,100],
                 "sidebar-new-chat":[8,6,240,40],"sidebar-search-box":[8,62,240,34],
                 "sidebar-avatar:rachel":[12,127,44,44],"row-Rachel":[4,120,248,60],
@@ -181,6 +208,7 @@ mod tests {
         let mut f: Frame = serde_json::from_value(fixture).unwrap();
         assert!(f.faults(1360., 850.).is_empty());
         for (item, axis, shift, label) in [
+            ("pane-subtitle:a", 1, -4., "subtitle"),
             ("composer-meter:a", 1, -4., "baseline"),
             ("composer-stop", 0, 6., "clearance"),
             ("composer-surface:a", 2, 32., "column"),

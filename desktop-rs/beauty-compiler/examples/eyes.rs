@@ -30,6 +30,27 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
     let w = image.width() as f32 / scale;
     let h = image.height() as f32 / scale;
     let mut faults = f.faults(w, h);
+    let spec: Value = serde_json::from_slice(&fs::read(dir.join("case.json"))?)?;
+    let ink = |area: Box2, role: &str, tolerance: u8| {
+        let rgb =
+            beauty_compiler::color::parse_rgb(spec["definition"][role].as_str().unwrap()).unwrap();
+        let (x, y, dx, dy) = rect(area, scale, &image);
+        (y..y + dy)
+            .map(|j| {
+                (x..x + dx)
+                    .filter(|&i| {
+                        image
+                            .get_pixel(i, j)
+                            .0
+                            .into_iter()
+                            .zip(rgb)
+                            .all(|(a, b)| a.abs_diff(b) <= tolerance)
+                    })
+                    .count()
+            })
+            .sum::<usize>()
+    };
+    let mut details = json!({});
     let mut crops = vec![];
     let mut crop = |key: &str, region: Box2| {
         let (x, y, dx, dy) = rect(region, scale, &image);
@@ -43,6 +64,27 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
     };
     let mut ring = vec![];
     if matches!(scene, "workspace" | "composer") {
+        if let Some(title) = f.item("pane-name:") {
+            crop(
+                "pane",
+                Box2(title.0 - 46., title.1 - 12., 296., f.header + 16.),
+            );
+        }
+        // Check visible pixels in the two separate parts of a working row.
+        // Merely having the right accent token in the document cannot pass.
+        let signal = f
+            .item("sidebar-busy:rachel")
+            .map_or(0, |b| ink(b, "accent", 5));
+        let name = f
+            .item("sidebar-name:rachel")
+            .map_or(0, |b| ink(b, "chromeText", 25));
+        details["signal"] = json!(signal);
+        details["name"] = json!(name);
+        if signal < 12 || name < 12 {
+            faults.push(format!(
+                "working row has {signal} accent and {name} name pixels"
+            ));
+        }
         if let Some(panel) = f.item("composer-surface:") {
             crop("dock", panel.pad(10.));
             crop(
@@ -88,7 +130,6 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
                 // away from the antialiased corners. Compare with the exact
                 // specified ring colour, never the photo or a nearby label.
                 let (x, y, dx, dy) = rect(b.pad(3.), scale, &image);
-                let spec: Value = serde_json::from_slice(&fs::read(dir.join("case.json"))?)?;
                 let role = if name == "seen" { "border" } else { "success" };
                 let rgb =
                     beauty_compiler::color::parse_rgb(spec["definition"][role].as_str().unwrap())
@@ -130,6 +171,18 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
             .item("tooltip-overlay")
             .unwrap_or(Box2(anchor.0 + anchor.2, 0., 250., 86.));
         crop("layer", hint.pad(26.));
+        if f.item("tooltip-overlay").is_some() {
+            let paper = ink(hint, "raised", 2);
+            let text = ink(hint, "text", 24);
+            details["tooltipPaper"] = json!(paper);
+            details["tooltipText"] = json!(text);
+            let area = hint.2 * hint.3 * scale * scale;
+            if (paper as f32) < area * 0.45 || text < 24 {
+                faults.push(format!(
+                    "tooltip hidden: {paper} background and {text} text pixels"
+                ));
+            }
+        }
     } else {
         let picker = f
             .item("model-picker")
@@ -138,7 +191,7 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
     }
     Ok(
         json!({"scene":scene,"theme":f.theme,"layout":f.layout,"frame":f.frame,
-        "deviceScale":scale,"crops":crops,"ring":ring,"faults":faults}),
+        "deviceScale":scale,"crops":crops,"ring":ring,"ink":details,"faults":faults}),
     )
 }
 
