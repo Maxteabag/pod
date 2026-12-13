@@ -453,6 +453,62 @@ fn visible_receipt(driver: &mut Driver, session: &str, what: &str, timeout: Dura
 }
 
 #[test]
+fn a_renewed_host_probe_cannot_duplicate_a_visible_read_in_flight() {
+    let host = Host::start_with("held-visible-receipt", &["--chat-read-cursor"]);
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.until("current reply", |e| {
+        e.selected_session() == "rachel"
+            && e.conversation("rachel")
+                .is_some_and(|log| !log.loading() && log.index_of("r2").is_some())
+    });
+    deliver(&mut d, &host, &[alert(1, 0, "r2")]);
+    let mut held = receipt(1);
+    held["hold"] = json!(true);
+    host.control("/__control/chat-read-receipt", held);
+    d.engine.read_visible_chat("rachel");
+    d.until("first guarded read reached the Host", |_| {
+        !host.requests("POST", "/chat-read").is_empty()
+    });
+    host.control(
+        "/__control/chat-read-feature",
+        json!({"enabled":true,"hold":true}),
+    );
+    host.control(
+        "/__control/event",
+        json!({"type":"server-version","version":"same-owner-probe"}),
+    );
+    d.until("same stream renewing capabilities", |e| {
+        e.notification_check("rachel", "fake-host-1").is_some()
+    });
+    let id = d
+        .engine
+        .notification_check("rachel", "fake-host-1")
+        .unwrap();
+    host.control("/__control/chat-read-feature", json!({"enabled":true}));
+    d.until("same Host, same contract", |e| {
+        e.notification_check_finished("rachel", id)
+    });
+    assert!(d.engine.selected_chat_unread());
+    d.engine.read_visible_chat("rachel");
+    d.engine.read_visible_chat("rachel");
+    d.changes.clear();
+    host.control("/__control/release-chat-read", json!({}));
+    d.until("original read confirmed", |e| !e.selected_chat_unread());
+    deliver(&mut d, &host, &[receipt(1)]);
+    let reads = host.requests("POST", "/chat-read");
+    assert_eq!(
+        reads.len(),
+        1,
+        "the same target was sent again during its own request: {reads:?}"
+    );
+    assert_eq!(
+        reads[0]["body"],
+        json!({"session":"rachel","agent_id":"a1","if_latest":1})
+    );
+}
+
+#[test]
 fn an_empty_delta_wakes_the_displayed_tail_in_active_and_archived_chats() {
     use clarp_engine::ClickState;
     for archived in [false, true] {
@@ -546,7 +602,11 @@ fn an_empty_delta_wakes_the_displayed_tail_in_active_and_archived_chats() {
         );
         assert!(archived || checks > 1);
         let reads = host.requests("POST", "/chat-read");
-        assert_eq!(reads.len(), 1);
+        assert_eq!(
+            reads.len(),
+            1,
+            "archived={archived} checks={checks} reads={reads:?}"
+        );
         assert_eq!(
             reads[0]["body"],
             json!({"session":"mike","agent_id":"a2","if_latest":1})

@@ -697,6 +697,26 @@ mod tests {
     }
 
     #[test]
+    fn refreshing_the_same_cursor_contract_preserves_submissions_and_backoff() {
+        let mut book = Book::default();
+        book.configure(true);
+        book.by_agent.insert(
+            "owner".into(),
+            Cursor {
+                latest: 11,
+                read_through: 9,
+                submitted: Some(42),
+                failures: 2,
+                ..Default::default()
+            },
+        );
+        book.configure(true);
+        let retained = &book.by_agent["owner"];
+        assert_eq!(retained.submitted, Some(42));
+        assert_eq!(retained.failures, 2);
+    }
+
+    #[test]
     fn archived_read_retry_releases_only_the_original_attempt() {
         let mut engine = Engine::new(
             crate::Config {
