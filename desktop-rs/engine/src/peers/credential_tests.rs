@@ -27,7 +27,7 @@ fn desktop(other_peer: bool) -> Engine {
 }
 
 fn lookup(app: &Engine, base: &str) -> u64 {
-    let Some(Credential::PeerLookup(id)) = app.peers.credentials.get(base) else {
+    let Some(Credential::PeerLookup(id, _)) = app.peers.credentials.get(base) else {
         panic!("missing peer lookup");
     };
     *id
@@ -41,6 +41,21 @@ fn peer_read(app: &Engine, base: &str, generation: u64, token: &str) {
 
 fn stored(app: &Engine, generation: u64, result: Result<(), String>) {
     app.sender.send(Message::CredentialStored { base: A.into(), generation, result }).unwrap();
+}
+
+fn task(app: &Engine, base: &str) -> tokio::task::Id {
+    app.runtime.credential_tasks.lock().unwrap()[base].id()
+}
+
+fn pair(app: &mut Engine, token: &str) {
+    app.pair_device(ALIAS, "123456");
+    let exchange = format!("pairing:{}", app.api.media_generation());
+    app.handle_json(&exchange, json!({"device":{"token":token}}).as_object().unwrap());
+}
+
+fn server_info(app: &mut Engine) {
+    let tag = format!("server-info:{}", app.api.media_generation());
+    app.handle_json(&tag, json!({"server_id":"alpha"}).as_object().unwrap());
 }
 
 fn publish(app: &mut Engine, content: &str) {
@@ -75,9 +90,7 @@ fn pairing_again_updates_peer_media_and_forms_without_forget() {
         assert!(app.media_card_current(&card));
 
         app.connect_to_server(A, "old");
-        app.pair_device(ALIAS, "123456");
-        let exchange = format!("pairing:{}", app.api.media_generation());
-        app.handle_json(&exchange, json!({"device":{"token":"replacement"}}).as_object().unwrap());
+        pair(&mut app, "replacement");
         let save = app.api.media_generation();
         if !switch_first {
             stored(&app, save, Ok(()));
@@ -182,6 +195,98 @@ fn primary_keyring_result_follows_its_address_after_another_switch() {
 }
 
 #[test]
+fn keyring_off_forget_and_pairing_retire_only_the_old_environment_peer() {
+    for action in ["ordinary", "forget", "pair", "managed"] {
+        let mut app = idle_engine(B);
+        app.keyring = false;
+        for (base, id) in [(A, "alpha"), (C, "gamma")] {
+            hosts::remember(&mut app.settings, base, id);
+            hosts::set_identity(&mut app.settings, base, "", id);
+        }
+        // Supply CLARP_PEER_TOKEN without mutating the process environment.
+        app.look_up_pairings_with(|| "cld_env".into());
+        app.set_all_hosts(true);
+        assert!(app.endpoint_for(CHAT).is_some_and(|(_, t)| t == "cld_env"));
+        app.connect_to_server(ALIAS, "cld_env");
+        match action {
+            "forget" => app.forget_credential(),
+            "pair" => pair(&mut app, "cld_new"),
+            "managed" => app.connect_managed_host(A, "managed", "Alpha", "Org"),
+            _ => {
+                server_info(&mut app);
+                app.connect_to_server(ALIAS, "");
+                assert!(app.endpoint().is_none(), "a peer override is not a primary fallback");
+            }
+        }
+        assert!(!app.has_stored_credential());
+        assert!(app.peers.credentials.contains_key(A));
+        app.connect_to_server(B, "beta");
+        app.set_all_hosts(false);
+        app.set_all_hosts(true);
+        assert_eq!(app.endpoint_for(CHAT).map(|(_, t)| t).as_deref(), (action == "ordinary").then_some("cld_env"));
+        assert!(app.endpoint_for("@gamma/author").is_some_and(|(_, t)| t == "cld_env"));
+        assert!(app.runtime.credential_tasks.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn exchange_and_server_info_share_one_write_unless_it_failed() {
+    for first in [None, Some(true), Some(false)] {
+        let mut app = desktop(false);
+        let read = task(&app, A);
+        pair(&mut app, "cld_device");
+        let save = app.api.media_generation();
+        let write = task(&app, A);
+        assert_ne!(write, read);
+        if let Some(ok) = first {
+            stored(&app, save, ok.then_some(()).ok_or_else(|| "save failed".into()));
+            app.pump();
+            assert_eq!(app.error().is_empty(), ok);
+        }
+        server_info(&mut app);
+        assert_eq!(task(&app, A) == write, first != Some(false));
+        if first.is_none() {
+            app.reconnect();
+            server_info(&mut app);
+            assert_eq!(task(&app, A), write);
+        }
+        if first != Some(true) {
+            assert!(!app.has_stored_credential());
+            stored(&app, save, Ok(()));
+            app.pump();
+        }
+        assert!(app.has_stored_credential() && app.error().is_empty());
+        app.set_error("current notice");
+        stored(&app, save, Err("duplicate".into()));
+        app.pump();
+        assert_eq!(app.error(), "current notice");
+        app.forget_credential();
+        let removal = task(&app, A);
+        pair(&mut app, "cld_device");
+        assert_ne!(task(&app, A), removal, "Forget invalidates even a matching saved token");
+    }
+}
+
+#[test]
+fn a_memory_only_key_and_a_different_store_do_not_confirm_a_write() {
+    let mut app = idle_engine(A);
+    app.set_has_stored_credential(false);
+    app.set_peer_credential(A, "old");
+    let file = |name: &str| clarp_net::credentials::Backend::File { path: Some(name.into()) };
+    let generation = app.api.media_generation();
+    app.store_for_backend("old".into(), file("one.invalid"));
+    let first = task(&app, A);
+    app.store_for_backend("old".into(), file("two.invalid"));
+    stored(&app, generation, Ok(()));
+    app.pump();
+    assert!(!app.has_stored_credential());
+    assert_ne!(task(&app, A), first);
+    stored(&app, generation, Ok(()));
+    app.pump();
+    assert!(app.has_stored_credential());
+}
+
+#[test]
 fn only_a_confirmed_current_save_can_enable_a_peer() {
     for (reconnect, results) in [
         (false, [false, false]), (false, [false, true]), (false, [true, false]),
@@ -191,16 +296,20 @@ fn only_a_confirmed_current_save_can_enable_a_peer() {
         let read = lookup(&app, A);
         app.connect_managed_host(A, "superseded", "Alpha", "Org");
         let prior = app.api.media_generation();
-        app.connect_managed_host(ALIAS, "replacement", "Alpha", "Org");
+        let first = task(&app, A);
+        app.connect_managed_host(ALIAS, "cld_replacement", "Alpha", "Org");
         let current = app.api.media_generation();
+        let write = task(&app, A);
+        assert_ne!(first, write);
         if reconnect {
-            app.connect_managed_host(A, "replacement", "Alpha", "Org");
+            app.connect_managed_host(A, "cld_replacement", "Alpha", "Org");
         } else {
-            // As when a second save is requested by server-info.
-            app.begin_peer_store(A, current, "replacement");
+            server_info(&mut app);
         }
+        assert_eq!(task(&app, A), write);
         let saves = [current, app.api.media_generation()];
-        app.connect_to_server(B, "beta");
+        app.connect_managed_host(B, "cld_replacement", "Beta", "Org");
+        let other = task(&app, B);
         app.set_error("B notice");
         stored(&app, prior, Ok(()));
         peer_read(&app, A, read, "old");
@@ -210,10 +319,12 @@ fn only_a_confirmed_current_save_can_enable_a_peer() {
         for (generation, ok) in saves.into_iter().zip(results) {
             stored(&app, generation, ok.then_some(()).ok_or_else(|| "A save".into()));
             app.pump();
+            assert_eq!(task(&app, A) == write, results[0], "only a failed write should retry");
+            assert_eq!(task(&app, B), other);
             confirmed |= ok;
             assert_eq!(app.endpoint_for(CHAT).is_some(), confirmed);
             if confirmed {
-                assert!(app.endpoint_for(CHAT).is_some_and(|(_, t)| t == "replacement"));
+                assert!(app.endpoint_for(CHAT).is_some_and(|(_, t)| t == "cld_replacement"));
             }
             assert_eq!(app.error(), "B notice");
         }
