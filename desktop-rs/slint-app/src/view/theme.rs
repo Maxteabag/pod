@@ -62,7 +62,12 @@ fn list_fonts() -> Fonts {
         eprintln!("clarp-slint: {error}");
         String::new()
     });
-    text.push_str("\nFigtree\t0\nInstrument Serif\t0\nSpace Grotesk\t0\nIBM Plex Mono\t100\n");
+    for &(family, mono) in beauty_compiler::generate::BUNDLED_FAMILIES {
+        text.push('\n');
+        text.push_str(family);
+        text.push_str(if mono { "\t100" } else { "\t0" });
+    }
+    text.push('\n');
     let names = text
         .lines()
         .flat_map(|line| line.split('\t').next().unwrap_or_default().split(',').map(|f| f.trim().to_owned()).collect::<Vec<_>>())

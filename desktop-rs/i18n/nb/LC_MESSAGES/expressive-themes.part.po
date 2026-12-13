@@ -1,0 +1,47 @@
+#. Appearance, Terminal preset description
+msgid "IBM Plex Mono and lavender on dark indigo."
+msgstr "IBM Plex Mono og lavendel på mørk indigo."
+
+#. Appearance, Paper preset description
+msgid "Instrument Serif on warm sepia paper for long chapters."
+msgstr "Instrument Serif på varmt sepiapapir for lange kapitler."
+
+#. Appearance, Dusk preset description
+msgid "Instrument Serif in warm off-white on the dark palette. A book at night."
+msgstr "Varmhvit Instrument Serif på mørk bakgrunn. Som å lese om kvelden."
+
+#. Appearance, Hacker preset description
+msgid "Green phosphor and square corners in IBM Plex Mono."
+msgstr "Grønn fosfor og skarpe hjørner med IBM Plex Mono."
+
+#. Appearance, Swiss Editorial preset description
+msgid "Vermilion marks and serif titles on warm paper."
+msgstr "Sinnoberrøde detaljer og seriffoverskrifter på varmt papir."
+
+#. Appearance, Teenage Tactile preset description
+msgid "Amber meters and graphite keys on a dot grid."
+msgstr "Ravgule målere og grafittgrå taster på et prikkeark."
+
+#. Appearance, Midnight Jazz Noir preset description
+msgid "Aged brass and fine serifs on coffee linen."
+msgstr "Patinert messing og fine seriffer på kaffebrunt lin."
+
+#. Appearance, Obsidian Frost Dark preset description
+msgid "Cyan glass over midnight blue and violet."
+msgstr "Cyanfarget glass over midnattsblått og fiolett."
+
+#. Appearance, Obsidian Frost Light preset description
+msgid "Jade and lilac glass with sapphire controls."
+msgstr "Jadegrønt og syrinfarget glass med safirblå knapper."
+
+#. Appearance, Zen Dark preset description
+msgid "Warm clay and ivory on soft charcoal."
+msgstr "Varme leirtoner og elfenben på dempet koksgrått."
+
+#. Appearance, Zen Light preset description
+msgid "Charcoal and terracotta on warm white."
+msgstr "Koksgrått og terrakotta på varmhvitt."
+
+#. Appearance, Nocturne Studio preset description
+msgid "Ivory titles under a brass reading lamp."
+msgstr "Elfenbenshvite titler i lyset fra en leselampe i messing."

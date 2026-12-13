@@ -1,0 +1,47 @@
+#. Appearance, Terminal preset description
+msgid "IBM Plex Mono and lavender on dark indigo."
+msgstr "IBM Plex Mono y lavanda sobre índigo oscuro."
+
+#. Appearance, Paper preset description
+msgid "Instrument Serif on warm sepia paper for long chapters."
+msgstr "Instrument Serif sobre papel sepia cálido para capítulos largos."
+
+#. Appearance, Dusk preset description
+msgid "Instrument Serif in warm off-white on the dark palette. A book at night."
+msgstr "Instrument Serif en blanco cálido sobre fondo oscuro para leer de noche."
+
+#. Appearance, Hacker preset description
+msgid "Green phosphor and square corners in IBM Plex Mono."
+msgstr "Fósforo verde y esquinas rectas con IBM Plex Mono."
+
+#. Appearance, Swiss Editorial preset description
+msgid "Vermilion marks and serif titles on warm paper."
+msgstr "Detalles bermellón y títulos con serifa sobre papel cálido."
+
+#. Appearance, Teenage Tactile preset description
+msgid "Amber meters and graphite keys on a dot grid."
+msgstr "Medidores ámbar y teclas de grafito sobre una retícula de puntos."
+
+#. Appearance, Midnight Jazz Noir preset description
+msgid "Aged brass and fine serifs on coffee linen."
+msgstr "Latón envejecido y serifas finas sobre lino color café."
+
+#. Appearance, Obsidian Frost Dark preset description
+msgid "Cyan glass over midnight blue and violet."
+msgstr "Cristal cian sobre azul medianoche y violeta."
+
+#. Appearance, Obsidian Frost Light preset description
+msgid "Jade and lilac glass with sapphire controls."
+msgstr "Cristal jade y lila con controles azul zafiro."
+
+#. Appearance, Zen Dark preset description
+msgid "Warm clay and ivory on soft charcoal."
+msgstr "Arcilla cálida y marfil sobre gris carbón suave."
+
+#. Appearance, Zen Light preset description
+msgid "Charcoal and terracotta on warm white."
+msgstr "Gris carbón y terracota sobre blanco cálido."
+
+#. Appearance, Nocturne Studio preset description
+msgid "Ivory titles under a brass reading lamp."
+msgstr "Títulos marfil bajo una lámpara de lectura de latón."

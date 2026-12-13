@@ -1,0 +1,47 @@
+#. Appearance, Terminal preset description
+msgid "IBM Plex Mono and lavender on dark indigo."
+msgstr "IBM Plex Mono et tons lavande sur fond indigo foncé."
+
+#. Appearance, Paper preset description
+msgid "Instrument Serif on warm sepia paper for long chapters."
+msgstr "Instrument Serif sur papier sépia aux tons chauds pour les longs chapitres."
+
+#. Appearance, Dusk preset description
+msgid "Instrument Serif in warm off-white on the dark palette. A book at night."
+msgstr "Instrument Serif en blanc cassé sur fond sombre pour la lecture nocturne."
+
+#. Appearance, Hacker preset description
+msgid "Green phosphor and square corners in IBM Plex Mono."
+msgstr "Vert phosphore et angles droits avec IBM Plex Mono."
+
+#. Appearance, Swiss Editorial preset description
+msgid "Vermilion marks and serif titles on warm paper."
+msgstr "Repères vermillon et titres à empattements sur papier aux tons chauds."
+
+#. Appearance, Teenage Tactile preset description
+msgid "Amber meters and graphite keys on a dot grid."
+msgstr "Jauges ambrées et touches graphite sur une grille de points."
+
+#. Appearance, Midnight Jazz Noir preset description
+msgid "Aged brass and fine serifs on coffee linen."
+msgstr "Laiton patiné et fins empattements sur lin couleur café."
+
+#. Appearance, Obsidian Frost Dark preset description
+msgid "Cyan glass over midnight blue and violet."
+msgstr "Verre cyan sur fond bleu nuit et violet."
+
+#. Appearance, Obsidian Frost Light preset description
+msgid "Jade and lilac glass with sapphire controls."
+msgstr "Verre jade et lilas avec commandes bleu saphir."
+
+#. Appearance, Zen Dark preset description
+msgid "Warm clay and ivory on soft charcoal."
+msgstr "Argile chaude et ivoire sur gris anthracite doux."
+
+#. Appearance, Zen Light preset description
+msgid "Charcoal and terracotta on warm white."
+msgstr "Anthracite et terre cuite sur fond blanc chaud."
+
+#. Appearance, Nocturne Studio preset description
+msgid "Ivory titles under a brass reading lamp."
+msgstr "Titres ivoire sous une liseuse en laiton."

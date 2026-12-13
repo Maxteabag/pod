@@ -98,11 +98,12 @@ fn options_mirror_available_themes() {
 #[test]
 fn font_falls_back_to_the_next_installed_family() {
     let paper = theme("paper");
-    assert_eq!(resolve_font(paper, |_| true), "Literata");
+    assert_eq!(resolve_font(paper, |_| true), "Instrument Serif");
+    assert_eq!(resolve_font(paper, |f| f == "Literata"), "Literata");
     assert_eq!(resolve_font(paper, |f| f == "Noto Serif"), "Noto Serif");
     assert_eq!(resolve_font(paper, |_| false), "serif");
     let styled = style("paper", |_| true);
-    assert_eq!(styled["fontFamily"], "Literata");
+    assert_eq!(styled["fontFamily"], "Instrument Serif");
     assert_eq!(styled["background"], paper["background"]);
     assert_eq!(styled["fontPixelSize"], 17);
     assert_eq!(style("x", |_| true)["id"], "studio-dark");

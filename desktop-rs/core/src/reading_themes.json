@@ -4,6 +4,7 @@
   "label": "Studio Dark",
   "detail": "Warm charcoal, off-white type and apricot highlights.",
   "fontFamilies": [
+   "Figtree",
    "Inter",
    "Noto Sans",
    "Liberation Sans",
@@ -63,6 +64,7 @@
   "label": "Studio Light",
   "detail": "Charcoal and terracotta on warm alabaster.",
   "fontFamilies": [
+   "Figtree",
    "Inter",
    "Noto Sans",
    "Liberation Sans",
@@ -120,8 +122,9 @@
  {
   "id": "terminal",
   "label": "Terminal",
-  "detail": "JetBrains Mono and lavender on dark indigo.",
+  "detail": "IBM Plex Mono and lavender on dark indigo.",
   "fontFamilies": [
+   "IBM Plex Mono",
    "JetBrains Mono",
    "Fira Code",
    "DejaVu Sans Mono",
@@ -181,8 +184,9 @@
  {
   "id": "paper",
   "label": "Paper",
-  "detail": "Literata on warm sepia paper for long chapters.",
+  "detail": "Instrument Serif on warm sepia paper for long chapters.",
   "fontFamilies": [
+   "Instrument Serif",
    "Literata",
    "Noto Serif",
    "Liberation Serif",
@@ -240,8 +244,9 @@
  {
   "id": "dusk",
   "label": "Dusk",
-  "detail": "Literata in warm off-white on the dark palette. A book at night.",
+  "detail": "Instrument Serif in warm off-white on the dark palette. A book at night.",
   "fontFamilies": [
+   "Instrument Serif",
    "Literata",
    "Noto Serif",
    "Liberation Serif",
@@ -478,6 +483,7 @@
   "label": "Night",
   "detail": "Parchment lettering on dark walnut.",
   "fontFamilies": [
+   "Instrument Serif",
    "Literata",
    "Source Serif 4",
    "Noto Serif",
@@ -596,6 +602,7 @@
   "label": "Studio",
   "detail": "Compact rows and a neutral grey workspace.",
   "fontFamilies": [
+   "Figtree",
    "Noto Sans",
    "Inter",
    "IBM Plex Sans",
@@ -653,8 +660,9 @@
  {
   "id": "hacker",
   "label": "Hacker",
-  "detail": "Green phosphor and square corners in JetBrains Mono.",
+  "detail": "Green phosphor and square corners in IBM Plex Mono.",
   "fontFamilies": [
+   "IBM Plex Mono",
    "JetBrains Mono",
    "Fira Code",
    "DejaVu Sans Mono",
@@ -714,6 +722,7 @@
   "label": "Word",
   "detail": "A white page with blue links and narrow margins.",
   "fontFamilies": [
+   "Figtree",
    "Aptos",
    "Calibri",
    "Carlito",
@@ -775,6 +784,7 @@
   "label": "Teams",
   "detail": "Violet accents and lavender message bubbles.",
   "fontFamilies": [
+   "Figtree",
    "Segoe UI",
    "Segoe UI Variable",
    "Selawik",
@@ -836,6 +846,7 @@
   "label": "Teams dark",
   "detail": "Lavender bubbles and off-white type on graphite.",
   "fontFamilies": [
+   "Figtree",
    "Segoe UI",
    "Segoe UI Variable",
    "Selawik",

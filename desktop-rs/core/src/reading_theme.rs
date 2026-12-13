@@ -29,7 +29,7 @@ pub fn default_theme_id() -> &'static str {
 
 /// The default reading theme for the active interaction mode:
 /// Studio Dark (proportional sans-serif) in Standard mode,
-/// Terminal (JetBrains Mono) in Keyboard focus mode.
+/// Terminal (IBM Plex Mono) in Keyboard focus mode.
 pub fn default_theme_id_for_mode(keyboard_focus: bool) -> &'static str {
     if keyboard_focus { "terminal" } else { default_theme_id() }
 }
@@ -66,7 +66,7 @@ pub fn resolve_font(theme: &Object, installed: impl Fn(&str) -> bool) -> String 
         .iter()
         .find(|f| matches!(**f, "serif" | "sans-serif" | "monospace") || installed(f))
         .or(families.last())
-        .map_or_else(|| "JetBrains Mono".to_owned(), |f| (*f).to_owned())
+        .map_or_else(|| "IBM Plex Mono".to_owned(), |f| (*f).to_owned())
 }
 
 /// Where the reader's own fonts are kept: `{themeId: {"family", "size"}}`.
