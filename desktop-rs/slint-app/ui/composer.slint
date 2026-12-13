@@ -2,13 +2,14 @@ import { ScrollView } from "std-widgets.slint";
 import { ChromeText } from "theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
-import { Panel, Row, Chip, Button, Badge, Composer as ComposerSurface, SectionHeader, ChromeLabel } from "primitives.slint";
+import { Panel, Row, Button, Badge, Composer as ComposerSurface, SectionHeader, ChromeLabel } from "primitives.slint";
 import { PlainEditor } from "fields.slint";
 import { Palette, Look, ChatLook } from "theme.slint";
 import {
     Attachment, MentionRow, MentionBridge, WaitingTurn, ComposerKeys,
     SendOption, SendChoice, TipButton, AttachmentChip,
 } from "composer/models.slint";
+import { ComposerReadout } from "composer/readout.slint";
 import { QueueStrip } from "composer/queue_strip.slint";
 import { ComposerPlusMenuBody, ComposerModelMenuBody } from "composer/popovers.slint";
 import { ComposerNotices } from "composer/notices.slint";
@@ -172,7 +173,10 @@ export component Composer inherits FocusScope {
         }
     }
 
-    // Inline Model & Effort popover directly above the quiet inline model selector.
+    function open-model-picker() {
+        MentionBridge.open-model-popover(root.pane-id);
+        model-menu.show();
+    }
     model-menu := PopupWindow {
         x: Math.max(0px, root.width - self.width - Space.tight);
         y: Math.max(-self.height - Space.small, Space.tight - root.absolute-position.y);
@@ -250,7 +254,27 @@ export component Composer inherits FocusScope {
     }
     // Leave space for the editor in narrow splits with several actions visible.
     property <length> action-size: Math.clamp(root.width / 8, Grid.u16, Design.target);
-    // Empty drafts show context and model controls. Typing frees the space for text.
+    property <length> composer-side-air: Design.sheet && Design.borderless && !Look.keyboard-focus ? Space.small : 0px;
+    property <length> composer-span: Math.max(0px, root.width - 2 * (Design.clearance + root.composer-side-air));
+    property <bool> composer-voice-shown: (root.recording || root.voice-input) && !root.typing
+        && (!root.busy || root.width >= Grid.u160);
+    property <int> composer-actions: (root.composer-voice-shown ? 1 : 0)
+        + (!root.typing && root.busy ? 1 : 0) + (root.sendable ? 1 : 0);
+    property <length> composer-inline-room: Math.max(0px, root.composer-span - root.action-size - 2 * Design.gap
+        - root.composer-actions * (root.action-size + Space.tight) - Math.min(Grid.u70, root.width * 0.20));
+    // Hardware has its own display while writing. Other themes return the
+    // inline space to the editor. A managed tier stays reachable in a split.
+    property <bool> composer-strip: Design.tactile || (root.tiered && root.composer-inline-room < Grid.u36);
+    property <length> composer-readout-room: root.composer-strip ? root.composer-span : root.composer-inline-room;
+    property <string> composer-model: root.tiered || Design.tactile || root.width >= Grid.u195
+        ? root.effective-model-pill : "";
+    property <string> composer-meter: root.composer-readout-room >= (root.composer-model == "" ? Grid.u36 : Grid.u75)
+        ? root.meter : "";
+    property <bool> composer-readout: !Look.keyboard-focus && root.active && (Design.tactile || !root.typing)
+        && (root.composer-meter != "" || root.composer-model != "");
+    // i18n: composer, accessibility label of the inline model & effort selector pill
+    property <string> composer-model-description: root.tiered ? root.composer-model : @tr("Model: {}", root.composer-model);
+
     // Keyboard focus mode keeps the compact inline layout framed by [i] Insert.
     VerticalLayout {
         min-width: 0px;
@@ -327,11 +351,21 @@ export component Composer inherits FocusScope {
             min-width: 0px;
             editing: editor.has-focus;
             VerticalLayout {
-                padding-left: Design.clearance + (Design.sheet && Design.borderless && !Look.keyboard-focus ? Space.small : 0px);
-                padding-right: Design.clearance + (Design.sheet && Design.borderless && !Look.keyboard-focus ? Space.small : 0px);
+                padding-left: Design.clearance + root.composer-side-air;
+                padding-right: Design.clearance + root.composer-side-air;
                 padding-top: Design.clearance + (Design.sheet && !Look.keyboard-focus ? Space.tight : 0px);
                 padding-bottom: Design.clearance + (Design.sheet && !Look.keyboard-focus ? Space.tight : 0px);
                 spacing: Design.gap;
+                if root.composer-readout && root.composer-strip: ComposerReadout {
+                    pane-id: root.pane-id;
+                    meter: root.composer-meter;
+                    meter-warn: root.meter-warn;
+                    model-label: root.composer-model;
+                    model-description: root.composer-model-description;
+                    action-size: root.action-size;
+                    available: root.composer-readout-room;
+                    open-picker => { root.open-model-picker(); }
+                }
                 // Keep the last Remove button reachable even in a narrow split.
                 if root.attachments.length > 0: ScrollView {
                     min-width: 0px;
@@ -352,7 +386,7 @@ export component Composer inherits FocusScope {
                     spacing: Look.keyboard-focus ? Space.tight : Design.gap;
                     if !Look.keyboard-focus && root.active: VerticalLayout {
                         horizontal-stretch: 0;
-                        alignment: end;
+                        alignment: root.typing ? end : center;
                         TipButton {
                             anchor-top: frame.absolute-position.y;
                             width: root.action-size;
@@ -401,89 +435,26 @@ export component Composer inherits FocusScope {
                         }
                         cursor-moved(at) => { MentionBridge.scan(root.pane-id, self.text, at); }
                     }
-                    // Standard mode right slot:
-                    // - Empty draft shows the meter, model, voice and any turn actions.
-                    // - Typing (`root.typing`): ONLY [↑] so the editor keeps full width
-                    //   with zero visual noise.
+                    // Keep a single-line draft level with the actions. As the
+                    // editor grows, Send follows the last line.
                     if !Look.keyboard-focus && root.active: VerticalLayout {
                         horizontal-stretch: 0;
-                        alignment: end;
+                        alignment: root.typing ? end : center;
                         HorizontalLayout {
                             spacing: Space.tight;
                             height: root.action-size;
-                            if !root.typing && root.meter != "" && root.width > Grid.u260: HorizontalLayout {
-                                horizontal-stretch: 0;
-                                spacing: Space.small;
-                                padding-right: Space.tight;
-                                alignment: end;
-                                if root.meter-warn: Rectangle {
-                                    width: Grid.optical5;
-                                    height: Grid.optical5;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: Design.fine;
-                                    background: Palette.warning;
-                                }
-                                Rectangle {
-                                    height: root.action-size;
-                                    width: Math.min(meter-lbl.preferred-width, Math.max(Grid.u48, root.width * 0.34));
-                                    meter-lbl := Text {
-                                        width: parent.width;
-                                        height: parent.height;
-                                        text: root.meter;
-                                        color: root.meter-warn ? Palette.warning : Palette.faint;
-                                        font-size: ChromeText.note;
-                                        font-weight: root.meter-warn ? 500 : 400;
-                                        vertical-alignment: center;
-                                        overflow: elide;
-                                        accessible-role: text;
-                                        accessible-id: "composer-meter:" + root.pane-id;
-                                        accessible-label: root.meter;
-                                    }
-                                }
+                            if root.composer-readout && !root.composer-strip: ComposerReadout {
+                                width: self.compact-width;
+                                pane-id: root.pane-id;
+                                meter: root.composer-meter;
+                                meter-warn: root.meter-warn;
+                                model-label: root.composer-model;
+                                model-description: root.composer-model-description;
+                                action-size: root.action-size;
+                                available: root.composer-readout-room;
+                                open-picker => { root.open-model-picker(); }
                             }
-                            if !root.typing && root.effective-model-pill != "" && (root.tiered || root.width >= Grid.u195): Chip {
-                                horizontal-stretch: 0;
-                                height: root.action-size;
-                                y: (parent.height - self.height) / 2;
-                                width: Math.min(model-pill-row.preferred-width, Math.max(Grid.u36, root.width * 0.28));
-                                down: model-pill-touch.pressed;
-                                hovered: model-pill-touch.has-hover;
-                                accessible-role: button;
-                                accessible-id: "composer-model:" + root.pane-id;
-                                // i18n: composer, accessibility label of the inline model & effort selector pill
-                                accessible-label: root.tiered ? root.effective-model-pill : @tr("Model: {}", root.effective-model-pill);
-                                accessible-action-default => { MentionBridge.open-model-popover(root.pane-id); model-menu.show(); }
-                                model-pill-row := HorizontalLayout {
-                                    padding-left: Space.normal;
-                                    padding-right: Space.normal;
-                                    spacing: Space.tight;
-                                    ChromeLabel {
-                                        text: root.effective-model-pill;
-                                        color: model-pill-touch.has-hover ? Palette.chrome-text : Palette.faint;
-                                        animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                                        font-size: ChromeText.note;
-                                        font-weight: 500;
-                                        vertical-alignment: center;
-                                        overflow: elide;
-                                    }
-                                    Image {
-                                        width: Grid.u6;
-                                        height: Grid.u6;
-                                        y: (parent.height - self.height) / 2;
-                                        source: @image-url("icons/chevron-down.svg");
-                                        colorize: model-pill-touch.has-hover ? Palette.muted : Palette.faint.with-alpha(0.75);
-                                    }
-                                }
-                                model-pill-touch := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        MentionBridge.open-model-popover(root.pane-id);
-                                        model-menu.show();
-                                    }
-                                }
-                            }
-                            if (root.recording || root.voice-input) && !root.typing && (!root.busy || root.width >= Grid.u160): TipButton {
-                                anchor-top: frame.absolute-position.y;
+                            if root.composer-voice-shown: TipButton {
                                 width: root.action-size;
                                 height: root.action-size;
                                 corner-radius: Design.inner;
