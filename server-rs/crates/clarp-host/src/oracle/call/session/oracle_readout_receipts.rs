@@ -427,8 +427,9 @@ fn first_realtime_onset_and_commit_in_one_drain_revoke_an_unwritten_automatic_re
 /// Script the two callback orders that can initiate work after a disk wait.
 #[tokio::test]
 async fn clean_close_during_admission_blocks_ordinary_and_eleven_tool_launch() {
+    use futures_util::SinkExt;
     let place = crate::unkept::at_the_port::place("voice-close-admission");
-    let app = place.app().await;
+    let mut app = place.app().await;
     let call = Call {
         owner: "phone".into(),
         token: "socket".into(),
@@ -463,8 +464,13 @@ async fn clean_close_during_admission_blocks_ordinary_and_eleven_tool_launch() {
     .unwrap()
     .unwrap();
     assert_eq!(thread, call.thread_id);
-    for voice in ["ordinary", "eleven"] {
+    for (voice, typed) in [("ordinary", false), ("eleven", false), ("ordinary", true)] {
         for delegate in [false, true] {
+            let peer = if typed {
+                Some(super::operation_receipts::voice(&mut app).await)
+            } else {
+                None
+            };
             let mut op = Operator::awaiting_answer(voice);
             let stop = json!({"output":[{"type":"function_call","name":"cancel_agent",
                 "arguments":r#"{"agent":"demo"}"#}]});
@@ -494,13 +500,20 @@ async fn clean_close_during_admission_blocks_ordinary_and_eleven_tool_launch() {
                 unkept: false,
                 retired: RetiredInput::default(),
             };
-            let (line, carrier) = Line::new();
+            let (mut line, mut carrier) = Line::new();
             let (_stop, mut stopped) = mpsc::unbounded_channel();
             {
                 let busy = app.oracle.threads.lock().await;
                 let mut admission = std::pin::pin!(session.apply(fed, &[]));
                 assert!(admission.as_mut().now_or_never().is_none());
-                carrier.heard.mark_clean_close();
+                if typed {
+                    carrier
+                        .heard
+                        .said(Heard::Text(json!({"type":"session.close"}).to_string()))
+                        .unwrap();
+                } else {
+                    carrier.heard.mark_clean_close();
+                }
                 drop(busy);
                 admission.await;
             }
@@ -509,10 +522,48 @@ async fn clean_close_during_admission_blocks_ordinary_and_eleven_tool_launch() {
                 &session.pending, Some(Pending::Launch { step: Step::Do { name, .. }, .. })
                     if name == if delegate { "delegate_to_agent" } else { "cancel_agent" }
             ));
-            assert_eq!(
-                readout::readout_caller(&line, &mut stopped),
-                Err(Disconnected::Phone)
-            );
+            if let Some((mut upstream, mut socket)) = peer {
+                // No transport close. Keep the application socket open
+                // while the ordinary voice delays its end acknowledgement.
+                let (_desk, notices) = mpsc::unbounded_channel();
+                let (_idle, comes) = mpsc::unbounded_channel();
+                let conversation = async {
+                    let closing = socket.next().await.unwrap().unwrap();
+                    let event: Value = serde_json::from_str(closing.to_text().unwrap()).unwrap();
+                    assert_eq!(event, json!({"type":"session.close"}));
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    socket
+                        .send(Message::text(r#"{"type":"session.closed"}"#))
+                        .await
+                        .unwrap();
+                };
+                let run = drive(
+                    &mut session,
+                    &mut line,
+                    &mut upstream,
+                    stopped,
+                    comes,
+                    notices,
+                );
+                let (ended, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+                    tokio::join!(run, conversation)
+                })
+                .await
+                .unwrap();
+                assert!(matches!(ended, Ok(Ending::VoiceGone)));
+                assert!(session.machine.closed());
+                assert!(session.pending.is_none());
+                assert!(!session.machine.route_current("outer"));
+                assert!(!line.disconnected());
+                assert!(std::iter::from_fn(|| carrier.told.try_recv().ok()).any(
+                    |message| matches!(message, Told::Text(text) if text.contains("session.closed"))
+                ));
+            } else {
+                assert_eq!(
+                    readout::readout_caller(&line, &mut stopped),
+                    Err(Disconnected::Phone)
+                );
+            }
             assert!(session.doing.is_none());
             assert!(returned.try_recv().is_err());
         }

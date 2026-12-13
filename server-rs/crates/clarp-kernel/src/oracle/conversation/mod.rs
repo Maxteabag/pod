@@ -128,6 +128,9 @@ pub struct Conversation {
     held: bool,
     /// The next request needs speech after this boundary.
     retired_revision: Option<i64>,
+    // The phone has asked to end the call. The provider may still
+    // owe a final usage or session.closed event on the open socket.
+    closing: bool,
     closed: bool,
     /// The wall's time of the last moment the talk was to be kept, until it was taken.
     dirty: Option<i64>,
@@ -221,6 +224,7 @@ impl Conversation {
             last_told: None,
             held: false,
             retired_revision: None,
+            closing: false,
             closed: false,
             dirty: None,
         };
@@ -524,6 +528,9 @@ impl Conversation {
         now: Now,
         observe: impl FnOnce(&[u8], bool),
     ) -> Phoned {
+        if self.closing || self.closed {
+            return Phoned::Taken;
+        }
         let Some(event) = phone::event(raw) else {
             wire.phone(json!({ "type": "oracle_v2.notice", "message": UNSUPPORTED }));
             return Phoned::Unsupported;
@@ -596,6 +603,7 @@ impl Conversation {
                 Phoned::Taken
             }
             "session.close" => {
+                self.closing = true;
                 self.readouts.clear();
                 self.retire_input();
                 // The voice gets a plain close, whatever handoff the phone named.
@@ -689,7 +697,9 @@ impl Conversation {
             kind @ ("session.input_transcript.delta" | "session.output_transcript.delta") => {
                 self.transcribed(kind == "session.input_transcript.delta", event, wire, now);
             }
-            "session.delegation.created" => self.requested(event, wire),
+            "session.delegation.created" if !self.closing && !self.closed => {
+                self.requested(event, wire);
+            }
             "session.closed" => {
                 self.readouts.clear();
                 self.retire_input();
