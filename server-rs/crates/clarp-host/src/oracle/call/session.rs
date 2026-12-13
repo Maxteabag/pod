@@ -4,6 +4,7 @@ use super::super::upstream::ReadoutReceipt;
 use super::input::{Disconnected, PendingInput, RetiredInput, connected, connected_by};
 use super::*;
 use clarp_kernel::oracle::conversation::ReadoutWrite;
+use tokio::sync::oneshot;
 
 // A quiet check can admit a direct request. Operator answers and the tail
 // after a receipt can contain local reads. Poll for corrections before
@@ -28,6 +29,13 @@ mod readout;
 use drive::drive;
 use readout::{DeferredReadout, Gather, readout_permitted, retain_after_hold, take_readout};
 
+struct Launched {
+    place: (i64, usize),
+    // The drive loop owns its event queue and can drop an unread Done on
+    // takeover. Keep just this action's admission until Done is consumed.
+    operation: oneshot::Receiver<tools::Done>,
+}
+
 /// The one task of a call: everything of the call that changes is here.
 struct Session<'a> {
     app: &'a App,
@@ -41,12 +49,16 @@ struct Session<'a> {
     pending: Option<Pending>,
     /// Voices that bind tool authority to an input transcript, including managed Gemini.
     check_input: bool,
-    doing: Option<(i64, usize)>,
+    doing: Option<Launched>,
     came: mpsc::UnboundedSender<Came>,
     /// What was to be kept of the talk could not be, once in this call: said once.
     unkept: bool,
     /// PCM and Done already admitted by the phone at an input handoff.
     retired: RetiredInput,
+}
+
+fn receipt_operation(receipt: &Value) -> Option<&str> {
+    receipt["operation_id"].as_str().filter(|id| !id.is_empty())
 }
 
 impl Session<'_> {
@@ -245,7 +257,11 @@ impl Session<'_> {
                 call_id,
                 admitted,
             } => {
-                self.doing = Some(admitted);
+                let (returned, operation) = oneshot::channel();
+                self.doing = Some(Launched {
+                    place: admitted,
+                    operation,
+                });
                 let who = (self.call.owner.clone(), self.call.asked.contact.clone());
                 let direct = self.call.asked.direct_agent_id.clone();
                 tokio::spawn(async move {
@@ -253,11 +269,67 @@ impl Session<'_> {
                     let done =
                         tools::execute_for_call(&app, (&who.0, &who.1), wanted, direct.as_deref())
                             .await;
+                    // Publish the compact receipt before waking the call. Never
+                    // retain copies of status lookups or agent transcripts.
+                    if let Some(receipt) = &done.receipt
+                        && receipt_operation(receipt).is_some()
+                    {
+                        let _ = returned.send(tools::Done {
+                            receipt: Some(receipt.clone()),
+                            left: done.left.clone(),
+                        });
+                    }
                     let _ = came.send(Came::Done(done));
                 });
             }
         }
         self.route = Some(route);
+    }
+
+    /// Record a tool's effects independently of continuing its route. A stop
+    /// silences the previous work before we add any replacement it launched.
+    async fn record_tool(&mut self, done: tools::Done) -> Option<Value> {
+        if let Some(session) = &done.left {
+            let rows = self.rows().await;
+            let now = self.now();
+            self.machine.supersede(session, &rows, now);
+        }
+        let place = self.doing.take()?.place;
+        let receipt = done.receipt?;
+        let (opened, now_ms) = (self.opened(), self.app.clock.now_ms());
+        let book = delegations::all(self.app).await.unwrap_or_default();
+        let finished = with_memory(self.app, |memory| {
+            let owner_of = |operation: &str| {
+                let found = book.iter().find(|row| row.delegation_id == operation);
+                found.map(|row| row.owner_principal.clone())
+            };
+            memory.finish(opened, place, &receipt, &owner_of, now_ms)
+        });
+        if !matches!(finished.await, Ok(Ok(()))) {
+            return None;
+        }
+        // Include the verified link even if takeover preempts narration.
+        if let Some(id) = receipt_operation(&receipt) {
+            let now = self.now();
+            self.machine.owns_and_checkpoint(id, now);
+        }
+        Some(receipt)
+    }
+
+    async fn end(&mut self, ending: &Ending) {
+        // Takeover wins the biased select even when the one outstanding tool
+        // already returned. Keep its receipt under the original connection.
+        // Never wait for a worker or feed the rest of the plan to the router.
+        if matches!(ending, Ending::Replaced)
+            && let Some(action) = &mut self.doing
+            && let Ok(done) = action.operation.try_recv()
+        {
+            let _ = self.record_tool(done).await;
+        }
+        // Even after a long quiet spell, an immediate successor resumes this call.
+        let now = self.now();
+        self.machine.ends(now);
+        let _ = self.keeps().await;
     }
 
     /// Something that was done apart came back.
@@ -311,39 +383,10 @@ impl Session<'_> {
             Came::Written(Some(path)) => self.routed(Fed::Written(&path)).await,
             Came::Answer(None) | Came::Written(None) => self.routed(Fed::Failed).await,
             Came::Done(done) => {
-                // What an agent was told to leave is not told as a result of this call,
-                // whatever else came of the tool: of the work as the book has it now.
-                if let Some(session) = &done.left {
-                    let rows = self.rows().await;
-                    let now = self.now();
-                    self.machine.supersede(session, &rows, now);
-                }
-                let place = self.doing.take();
-                let (Some(place), Some(receipt)) = (place, done.receipt) else {
-                    return self.routed(Fed::Failed).await;
-                };
-                // The action is ended with what its tool answered, before the voice is told.
-                let (opened, now_ms) = (self.opened(), self.app.clock.now_ms());
-                let book = delegations::all(self.app).await.unwrap_or_default();
-                let finished = with_memory(self.app, |memory| {
-                    let owner_of = |operation: &str| {
-                        let found = book.iter().find(|row| row.delegation_id == operation);
-                        found.map(|row| row.owner_principal.clone())
-                    };
-                    memory.finish(opened, place, &receipt, &owner_of, now_ms)
-                });
-                match finished.await {
-                    Ok(Ok(())) => {
-                        // The line may close during the ready-input poll. Include the
-                        // verified link in call_work even if we never get to narrate it.
-                        if let Some(id) = receipt["operation_id"].as_str().filter(|s| !s.is_empty())
-                        {
-                            let now = self.now();
-                            self.machine.owns_and_checkpoint(id, now);
-                        }
-                        self.pending = Some(Pending::Receipt(receipt, self.rows().await));
-                    }
-                    _ => self.routed(Fed::Failed).await,
+                if let Some(receipt) = self.record_tool(done).await {
+                    self.pending = Some(Pending::Receipt(receipt, self.rows().await));
+                } else {
+                    self.routed(Fed::Failed).await;
                 }
             }
         }
@@ -646,12 +689,7 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
         };
         close_socket = tokio::time::timeout_at(close_by, bye).await.is_ok();
     }
-    // An immediate takeover after a long quiet spell still belongs to
-    // this call. Refresh the resume time before releasing its claim.
-    // The save is conditional on the original thread owner and token.
-    let now = session.now();
-    session.machine.ends(now);
-    let _ = session.keeps().await;
+    session.end(&ending).await;
     if let Some(used) = voice.used() {
         eprintln!(
             "oracleV2Close provider=gemini seconds={} voice_estimate_usd={} reconnects={}",
@@ -673,5 +711,7 @@ pub(in crate::oracle) fn routes() -> Router<App> {
     Router::new().route("/oracle/v2", get(socket))
 }
 
+#[cfg(test)]
+mod operation_receipts;
 #[cfg(test)]
 mod oracle_readout_receipts;
