@@ -10,7 +10,16 @@ pub(in crate::edge) async fn send_as(
     made: &crate::coordination::Made,
     recipient: Option<&mut String>,
 ) -> Result<SendResponse, ApiError> {
-    send_as_with(app, request, own, binding, made, recipient, false).await
+    send_as_with(
+        app,
+        request,
+        own,
+        binding,
+        made,
+        recipient,
+        OracleDestination::Public,
+    )
+    .await
 }
 
 pub(in crate::edge) async fn send_as_with(
@@ -20,7 +29,7 @@ pub(in crate::edge) async fn send_as_with(
     binding: Option<(&str, &str, u64)>,
     made: &crate::coordination::Made,
     recipient: Option<&mut String>,
-    allow_oracle_internal: bool,
+    destination: OracleDestination<'_>,
 ) -> Result<SendResponse, ApiError> {
     // What the Python Host refuses a send with, in its order and its words (plain text).
     let text = python::strip(&request.text).to_string();
@@ -56,7 +65,7 @@ pub(in crate::edge) async fn send_as_with(
     let forced = request.force_session == Some(true) || request.hands_free != Some(true);
     let (member, text, chosen) = if forced {
         let found = app.member(asked).or_else(|| {
-            allow_oracle_internal
+            matches!(destination, OracleDestination::Tool)
                 .then(|| app.oracle_internal_named(asked))
                 .flatten()
         });
@@ -102,6 +111,27 @@ pub(in crate::edge) async fn send_as_with(
         };
         (member, target.text, target.by_name)
     };
+    if let Some(owner) = request.if_agent_id.as_deref()
+        && owner != member.record.agent_id
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "notification_target_changed",
+        ));
+    }
+    // Check the same member handle that will own the send. Another
+    // thread can reassign a session between two directory snapshots.
+    if let OracleDestination::Direct(id) = destination
+        && (member.record.agent_id != id
+            || member.record.session != asked
+            || member.record.archived_at_ms.is_some()
+            || member.record.is_janitor)
+    {
+        return Err(ApiError::plain(
+            StatusCode::NOT_FOUND,
+            "unknown forced agent",
+        ));
+    }
     if let Some(recipient) = recipient {
         recipient.clone_from(&member.record.agent_id);
     }
@@ -644,7 +674,14 @@ pub(in crate::edge) async fn select(
     {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "bad session name"));
     }
-    match app.fleet.select(session.to_owned()).await? {
+    // A client that has not displayed the new tail may focus the chat
+    // without acknowledging it. Older clients keep the full read.
+    let selected = match data.get("read") {
+        None | Some(Value::Bool(true)) => app.fleet.select(session.to_owned()).await?,
+        Some(Value::Bool(false)) => app.fleet.open(session.to_owned()).await?,
+        Some(_) => return Err(ApiError::new(StatusCode::BAD_REQUEST, "read must be boolean")),
+    };
+    match selected {
         Some(record) => {
             // The chat this client opened, for what it records next.
             opened_by(&app, &principal, session).await;

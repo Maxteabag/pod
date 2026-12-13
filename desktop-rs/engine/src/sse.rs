@@ -52,6 +52,7 @@ impl Engine {
                 }
                 if connected {
                     // Live at once, or after a catch-up round (`outage.rs`).
+                    self.refresh_notification_features();
                     self.outage_stream_connected();
                 } else if self.sse.running() {
                     // Dropped: the stream tries again by itself. The list,
@@ -61,6 +62,7 @@ impl Engine {
                     self.live_stream_dropped();
                     self.viewport_dropped();
                     self.mutate_roster(Roster::stream_dropped);
+                    self.invalidate_notification_features();
                     self.outage_stream_dropped();
                 } else {
                     // A deliberate stop: the caller already set the state.
@@ -74,12 +76,20 @@ impl Engine {
                 }
             }
             SseSignal::Error(message) => {
+                // The first failed open is offline to offline. No
+                // Connected(false) transition precedes that error.
+                if self.sse.running() && !self.notification_features_stale() {
+                    self.invalidate_notification_features();
+                }
                 // On the way to the Host: quiet for the grace, then the
                 // calm out-of-reach treatment; never the raw words.
                 eprintln!("Engine: event stream: {message}");
                 self.outage_failed(&message);
             }
             SseSignal::Rejected { status, message } => {
+                if self.sse.running() && !self.notification_features_stale() {
+                    self.invalidate_notification_features();
+                }
                 // The Host itself refused (a token it no longer knows): stop
                 // spinning on 401/403 until re-authentication.
                 if matches!(status, 401 | 403) {
@@ -90,13 +100,29 @@ impl Engine {
                 self.error_is_transport = true;
             }
             SseSignal::Event(event) => self.handle_event(&event),
-            SseSignal::Resubscribed => self.live_resubscribed(),
+            SseSignal::Resubscribed => {
+                self.refresh_notification_features();
+                self.live_resubscribed();
+            }
         }
     }
 
     pub(crate) fn handle_event(&mut self, event: &Object) {
+        if self.roster_rows.awaiting_endpoint {
+            return;
+        }
         let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
         let session = event.get("session").and_then(Value::as_str).unwrap_or("");
+        if matches!(kind, "agent-focus" | clarp_core::notify_events::CHAT_READ)
+            && self.defer_replaced_read(session, event)
+        {
+            return;
+        }
+        if matches!(kind, "agent-activity" | "agent-state" | "queue-updated")
+            && !self.accepts_row_event(session, event)
+        {
+            return;
+        }
         self.lifecycle_event(kind, session);
         self.send_while_working_event(kind, session, event);
         match kind {
@@ -129,10 +155,7 @@ impl Engine {
                 }
             }
             "agent-transit" => self.transit_event(event),
-            "agent-roster" => {
-                self.chat_view_roster(event);
-                self.roster_event(event);
-            }
+            "agent-roster" => self.roster_event(event),
             clarp_core::availability::HOST_UPDATING_EVENT => self.mutate_roster(|r| r.apply_host_updating(event)),
             "delivery-updated" => {
                 // F4: a send's delivery state changed without a new revision;
@@ -168,6 +191,7 @@ impl Engine {
             }
             "agent-activity" => {
                 self.mutate_roster(|r| r.apply_activity_event(event));
+                self.roster_rows.activity(session, self.roster.find(session), event);
                 self.stop_activity_event(session, event);
                 let mut status = event
                     .get("activity_status")
@@ -184,13 +208,22 @@ impl Engine {
                 }
             }
             "agent-focus" => {
-                self.mutate_roster(|r| r.apply_focus_event(event));
+                if self.accept_chat_focus(session, event) && self.accepts_row_event(session, event) {
+                    self.mutate_roster(|r| r.apply_focus_event(event));
+                } else if !self.accepts_cursor_events()
+                    || !event.contains_key("chat_cursor")
+                    || event.contains_key("decision_id")
+                {
+                    return;
+                }
+                // Focus belongs to the current route. An ordered read may
+                // still close an old owner's popup after that route changed.
                 self.chat_read_event(session, event);
             }
             clarp_core::notify_events::CHAT_READ => self.chat_read_event(session, event),
             clarp_core::notify_events::SETTINGS_CHANGED => self.notification_settings_event(event),
             "queue-updated" => self.mutate_roster(|r| r.apply_queue_event(event)),
-            "chat-unread" if !self.notification_events_offered() => {}
+            "chat-unread" if !self.notification_events_offered() && !self.has_chat_cursors() => {}
             "user-notification" | "chat-unread" => {
                 self.request_snapshot();
                 self.notification_event(event);
@@ -199,6 +232,8 @@ impl Engine {
                 let version = json::string(event, "version");
                 if !version.is_empty() && version != self.server_version {
                     self.server_version = version;
+                    self.invalidate_notification_features();
+                    self.refresh_notification_features();
                     self.changes.push(Change::ServerInfo);
                     self.request_snapshot();
                 }

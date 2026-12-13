@@ -3,8 +3,8 @@
 
 mod dispatch;
 
-pub(super) use dispatch::{repair_slot, select, send_as, send_as_with, stop};
 pub(crate) use dispatch::turn_of;
+pub(super) use dispatch::{repair_slot, select, send_as, send_as_with, stop};
 
 use super::*;
 
@@ -185,6 +185,16 @@ pub(super) async fn sent_from(
         .chars()
         .take(64)
         .collect();
+    if let Some(owner) = request.if_agent_id.as_deref()
+        && (owner.trim().is_empty()
+            || request.session.trim().is_empty()
+            || !call_id.is_empty()
+            || request.call_opening.is_some()
+            || (request.hands_free == Some(true) && request.force_session != Some(true)))
+    {
+        return ApiError::new(StatusCode::BAD_REQUEST, "invalid notification target")
+            .into_response();
+    }
     // `/send` passes the start's door once its own agent is open (`crate::start`). One that
     // belongs to a call asks the calls themselves, which a start recovers last: it waits until
     // they are recovered, and never sees a call half put back (issue 935).
@@ -433,11 +443,19 @@ pub(crate) async fn send_scheduled_prompt(
     send_as(app, request, true, None, &made, None).await
 }
 
-/// Hands a turn to an agent for Oracle delegation, allowing dispatch to the anonymous internal
-/// Oracle primary agent (`oracle-internal`) when `request.session` names it.
+/// Only operator tools may resolve the anonymous internal session.
+/// A direct call must still address the agent selected when it opened.
+#[derive(Clone, Copy)]
+pub(crate) enum OracleDestination<'a> {
+    Public,
+    Tool,
+    Direct(&'a str),
+}
+
 pub(crate) async fn send_oracle_message(
     app: &App,
     request: SendRequest,
+    destination: OracleDestination<'_>,
 ) -> Result<SendResponse, ApiError> {
     send_as_with(
         app,
@@ -446,8 +464,7 @@ pub(crate) async fn send_oracle_message(
         None,
         &crate::coordination::Made::default(),
         None,
-        true,
+        destination,
     )
     .await
 }
-

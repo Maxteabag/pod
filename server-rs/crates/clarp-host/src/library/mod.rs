@@ -78,7 +78,8 @@ pub(crate) use cache::{
     ArtifactsCacheHint, ArtifactsCacheKey, BookWatch, cached_library_response,
     lookup_scoped_artifacts, parse_artifacts_cache_key, store_scoped_artifacts,
 };
-pub(crate) use decision_routes::{asked_of, decide, request};
+pub(crate) use decision_routes::KEPT as DECISION_OWNERS;
+pub(crate) use decision_routes::{asked_of, decide, decision_notice, request};
 pub(crate) use pages::shown;
 pub use port::{ArtifactsPort, routes_for};
 pub use type_routes::{ArtifactTypesPort, routes_for as artifact_type_routes_for};
@@ -363,12 +364,9 @@ impl Fleet {
     }
 
     /// The agent that asked the request with this id.
-    fn asker(&self, decision_id: &str) -> Option<&Arc<Member>> {
+    fn asker(&self, decision_id: &str) -> Option<&(Arc<Member>, Arc<View>)> {
         let asked = |view: &View| view.books.artifacts.of_decision(decision_id).is_some();
-        self.0
-            .iter()
-            .find(|(_, view)| asked(view))
-            .map(|(member, _)| member)
+        self.0.iter().find(|(_, view)| asked(view))
     }
 }
 

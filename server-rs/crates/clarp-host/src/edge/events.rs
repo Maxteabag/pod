@@ -11,7 +11,7 @@ pub(super) struct EventsQuery {
     /// A connection that does not say `live` at all is sent no `live` events.
     pub(super) live: Option<String>,
     /// `1`: a `transcript-updated` carries the rows it stands for, where they are few and small
-    /// (feature `events_rows`).
+    /// (feature `events_rows`). `log` asks for a complete mobile cursor page.
     pub(super) rows: Option<String>,
     /// `0`: the rows leave out what a watcher or the Host's own routine began, as `/log`'s
     /// `include_automated=0` (feature `events_rows_options`).
@@ -121,68 +121,8 @@ pub(super) async fn change_live(
     }
 }
 
-/// The rows a `transcript-updated` stands for, as `/log` answers a delta from its `rows_from`
-/// with `include_tool_details=0` and the connection's own options (`include_automated`, and
-/// `coordination=auto` where asked), put in the event for a connection that asked (`carried`):
-/// read once for every connection that asks with the same options, and not waited for past
-/// `carried::WITHIN`. `None`: the event goes as it is.
-pub(super) async fn with_rows(
-    app: &App,
-    published: &Published,
-    options: crate::carried::Options,
-) -> Option<crate::carried::Carried> {
-    if !published.has_rows_from {
-        return None;
-    }
-    let read = || {
-        rows_of(
-            app.clone(),
-            published.json.clone(),
-            Arc::clone(&published.id_str),
-            options,
-        )
-    };
-    app.hub
-        .carried
-        .get(published.id, options, crate::carried::WITHIN, read)
-        .await
-}
-
-pub(super) async fn rows_of(
-    app: App,
-    json: crate::hub::SharedStr,
-    id_str: Arc<str>,
-    options: crate::carried::Options,
-) -> Option<crate::carried::Carried> {
-    let mut event: Value = serde_json::from_str(&json).ok()?;
-    if event["type"] != "transcript-updated" {
-        return None;
-    }
-    let from = event["rows_from"].as_u64().filter(|from| *from > 0)?;
-    let session = event["session"].as_str()?.to_string();
-    let query = LogQuery {
-        session: session.clone(),
-        limit: Some(crate::carried::ROWS_MAX),
-        after_revision: Some(from),
-        include_automated: Some(if options.automated { "1" } else { "0" }.to_string()),
-        include_tool_details: Some("0".to_string()),
-        coordination: options.coordination.then(|| "auto".to_string()),
-        ..LogQuery::default()
-    };
-    let answer = log_answer(&app, query).await.ok()?;
-    let visibility = answer["coordination"]["visibility"]
-        .as_str()
-        .map(str::to_string);
-    crate::carried::carry(&mut event, answer, options.coordination).then(|| {
-        let (json, sse_frame) = crate::hub::frame_value_with_id(&event, &id_str);
-        crate::carried::Carried {
-            json,
-            sse_frame,
-            session,
-            visibility,
-        }
-    })
-}
+mod carried_rows;
+use carried_rows::with_rows;
 
 pub(super) fn numbered(published: &Published) -> axum::body::Bytes {
     published.sse_frame.clone()
@@ -251,6 +191,25 @@ pub(super) async fn events(
     sse_response(frames)
 }
 
+// A mobile page is only for a full reader of an on-screen chat. An
+// unsupported combination gets the ordinary wake-up and reads /log.
+fn asks_log_page(principal: &Principal, headers: &HeaderMap, query: &EventsQuery) -> bool {
+    query.rows.as_deref() == Some("log")
+        && crate::packed::mobile_events(headers)
+        && opted(query.chat_previews.as_deref())
+        && query.live.is_some()
+        && query.rows_automated.is_none()
+        && query.rows_coordination.is_none()
+        && is_owner_reader(principal, headers)
+        && !matches!(
+            principal,
+            Principal::Device {
+                scope: Scope::Limited,
+                ..
+            }
+        )
+}
+
 pub(super) fn event_frames(
     app: App,
     principal: Principal,
@@ -264,6 +223,13 @@ pub(super) fn event_frames(
         Principal::Administrator => clarp_kernel::calls::ADMINISTRATOR.to_string(),
         Principal::Tools => String::new(),
     };
+    let mobile = crate::packed::mobile_events(&headers);
+    // One missing beat still fits inside the mobile client's 45-second watchdog.
+    let interval = if mobile {
+        Duration::from_secs(20)
+    } else {
+        HEARTBEAT
+    };
     let after = headers
         .get("last-event-id")
         .and_then(|value| value.to_str().ok())
@@ -273,21 +239,26 @@ pub(super) fn event_frames(
         query.compact.as_deref().map(str::trim),
         Some("1" | "true" | "yes")
     );
-    let rows = matches!(
-        query.rows.as_deref().map(str::trim),
-        Some("1" | "true" | "yes")
-    );
+    let log = asks_log_page(&principal, &headers, &query);
+    let rows = log
+        || matches!(
+            query.rows.as_deref().map(str::trim),
+            Some("1" | "true" | "yes")
+        );
     // The `/log` options the rows are read with (feature `events_rows_options`).
     let options = crate::carried::Options {
-        automated: !matches!(
-            query.rows_automated.as_deref().map(str::trim),
-            Some("0" | "false" | "no")
-        ),
-        coordination: query
-            .rows_coordination
-            .as_deref()
-            .map(str::trim)
-            .is_some_and(|said| said.eq_ignore_ascii_case("auto")),
+        log,
+        automated: !log
+            && !matches!(
+                query.rows_automated.as_deref().map(str::trim),
+                Some("0" | "false" | "no")
+            ),
+        coordination: log
+            || query
+                .rows_coordination
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|said| said.eq_ignore_ascii_case("auto")),
     };
     // The turns the connection asked to be shown as they run. What they show is never kept:
     // nothing of it is among what was missed.
@@ -403,7 +374,7 @@ pub(super) fn event_frames(
             async move {
                 // A heartbeat is due this long after the last thing that was sent, whatever was
                 // heard meanwhile and was not for this connection.
-                let beat_at = tokio::time::Instant::now() + HEARTBEAT;
+                let beat_at = tokio::time::Instant::now() + interval;
                 loop {
                     // What waits to be sent goes in its order. A replayed ring is judged here, when
                     // its turn comes: what came before it is sent already, and what comes after it
@@ -523,7 +494,7 @@ pub(super) fn event_frames(
                                 continue;
                             }
                             // What it stands for, to a connection that asked for its rows.
-                            let carried = if rows {
+                            let carried = if rows && (!options.log || published.preview.is_some()) {
                                 with_rows(&app, &published, options).await
                             } else {
                                 None
@@ -662,6 +633,9 @@ pub(super) fn event_frames(
                             changing = None;
                             continue;
                         }
+                        // Comments count as transport activity without a JSON decode,
+                        // a cursor write, or dispatching an event on the main actor.
+                        Err(_) if mobile => axum::body::Bytes::from_static(b":\n\n"),
                         Err(_) => {
                             use std::io::Write as _;
                             let mut buf = Vec::with_capacity(64);
@@ -688,3 +662,39 @@ pub(super) fn event_frames(
 #[path = "events_support.rs"]
 mod support;
 pub(super) use support::{Frame, Heard, ViewMarks, catch_up, next_frame, replayed};
+
+#[cfg(test)]
+#[test]
+#[allow(clippy::unwrap_used)]
+fn mobile_log_page_requires_an_explicit_full_reader_with_matching_policy() {
+    let admin = Principal::Administrator;
+    let device = |scope| Principal::Device {
+        device_id: "app".into(),
+        scope,
+    };
+    let mut headers = HeaderMap::new();
+    let mut query: EventsQuery = serde_json::from_value(json!({
+        "rows":"log", "live":"abc", "visible":"abc", "chat_previews":"1"
+    }))
+    .unwrap();
+    assert!(!asks_log_page(&admin, &headers, &query));
+    headers.insert("x-pod-stream", HeaderValue::from_static("mobile-v1"));
+    assert!(asks_log_page(&admin, &headers, &query));
+    assert!(asks_log_page(&device(Scope::Full), &headers, &query));
+    assert!(!asks_log_page(&device(Scope::Limited), &headers, &query));
+    assert!(!asks_log_page(&Principal::Tools, &headers, &query));
+    headers.insert(
+        crate::turn_identity::HEADER,
+        HeaderValue::from_static("turn"),
+    );
+    assert!(!asks_log_page(&admin, &headers, &query));
+    headers.remove(crate::turn_identity::HEADER);
+    query.rows_automated = Some("1".into());
+    assert!(!asks_log_page(&admin, &headers, &query));
+    query.rows_automated = None;
+    query.chat_previews = None;
+    assert!(!asks_log_page(&admin, &headers, &query));
+    query.chat_previews = Some("1".into());
+    query.rows = Some("1".into());
+    assert!(!asks_log_page(&admin, &headers, &query));
+}

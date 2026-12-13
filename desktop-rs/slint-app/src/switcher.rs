@@ -174,6 +174,10 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
         ("select-text", "V"),
         ("show-work", "W"),
         ("chat-view", "C"),
+        ("fork-message", "Ctrl+Shift+B"),
+        ("saved-chats", ""),
+        ("list-watch", ""),
+        ("copy-brief", ""),
         ("refresh", "F5"),
         ("refresh-agents", "Shift+F5"),
         ("agent-profile", "Ctrl+I"),
@@ -375,7 +379,12 @@ pub fn agents(engine: &Engine, query: &str) -> Vec<Item> {
         .map(|agent| {
             let rank = if needle.is_empty() { 0 } else { clarp_core::roster::switcher_rank(display_name(agent), &agent.session, &needle) };
             let service = engine.session_tier_label(agent).unwrap_or_else(|| agent.backend.clone());
-            let state = if agent.unread { format!("{} · unread", agent.latest_state) } else { agent.latest_state.clone() };
+            let state = if agent.unread && !crate::triage::is_snoozed(engine, &agent.session) {
+                // i18n: quick switcher, status of a chat with unread messages
+                format!("{} · {}", agent.latest_state, clarp_core::tr!("Unread"))
+            } else {
+                agent.latest_state.clone()
+            };
             let item = Item {
                 kind: Kind::Agent,
                 target: agent.session.clone(),
@@ -487,7 +496,12 @@ pub fn results(engine: &Engine, query: &str, toggles: Toggles, contacts_only: bo
     if contacts_only {
         return contacts(engine, query);
     }
-    let commands = rank(commands(toggles).into_iter().chain(settings).collect(), query);
+    let offered = |item: &Item| match item.target.as_str() {
+        "fork-message" => engine.branches_offered(engine.selected_session()),
+        "saved-chats" => engine.history_offered(engine.selected_session()),
+        _ => true,
+    };
+    let commands = rank(commands(toggles).into_iter().filter(offered).chain(settings).collect(), query);
     let agents = agents(engine, query);
     let contacts = contacts(engine, query);
     let hosts = hosts(engine, query);

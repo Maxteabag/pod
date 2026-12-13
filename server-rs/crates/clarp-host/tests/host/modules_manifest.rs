@@ -58,6 +58,26 @@ fn default_host_preserves_full_backward_compatibility_and_advertises_contract_23
 }
 
 #[test]
+fn oracle_managed_model_receipt_needs_the_oracle_module() {
+    for (preset, enabled) in [("full", true), ("standard", false)] {
+        let place = Place::new(&format!("oracle-model-{preset}"));
+        let host = place.start_in(
+            "modules-owner-token",
+            &[],
+            &[("CLARP_MODULES_PRESET", preset)],
+        );
+        let info = host.get("/server-info");
+        let key = "oracle_managed_model_receipt";
+        let names = info["capabilities"]["features"].as_array().unwrap();
+        assert_eq!(names.contains(&json!(key)), enabled);
+        assert_eq!(
+            info["contract"]["features"][key].as_u64(),
+            enabled.then_some(252)
+        );
+    }
+}
+
+#[test]
 fn standard_preset_exposes_lean_manifest_and_skips_janitors_and_teams_db() {
     let place = Place::new("modules-standard");
     let cfg_dir = place.root.join("cfg");

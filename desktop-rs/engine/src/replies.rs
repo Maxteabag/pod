@@ -1,6 +1,5 @@
 //! HTTP API reply routing (`handle_reply`, `handle_not_modified`, `handle_json`, `handle_failure`).
 
-use std::collections::HashSet;
 
 use clarp_core::conversation::LoadKind;
 use clarp_core::json::{self, Object};
@@ -52,8 +51,12 @@ impl Engine {
                 self.force_snapshot();
                 return;
             }
+            self.confirm_branches(self.snapshot_generation, false);
+            self.confirm_switches(self.snapshot_generation, false);
             self.snapshot_not_modified_count += 1;
             self.complete_snapshot_request();
+            self.prune_notification_routes(self.snapshot_generation);
+            self.resume_notifications(Some(self.snapshot_generation));
             self.restored_from_cache = false;
             if !self.roster_loaded {
                 self.roster_loaded = true;
@@ -66,13 +69,16 @@ impl Engine {
     }
 
     pub(crate) fn handle_json(&mut self, tag: &str, object: &Object) {
+        let Some(tag) = self.current_reply_tag(tag) else {
+            return;
+        };
         let Some(tag) = self.current_connection_tag(tag) else { return };
         if self.retired_cache_reply(tag) {
             return;
         }
         // An answer from a popup the Host holds: the popup offers Undo.
         self.notification_answer_json(tag, object);
-        if self.form_events_json(tag, object) {
+        if self.history_reply(tag, Some(object)) || self.branch_reply(tag, Some(object)) || self.form_events_json(tag, object) {
             return;
         }
         if self.lifecycle_json(tag, object) || self.notifications_json(tag, object) {
@@ -150,11 +156,13 @@ impl Engine {
                     .and_then(Value::as_array)
                     .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(name)))
             };
+            self.history.offered = features_have("contact_session_history") && features_have("guarded_session_switch");
             let without_archived = features_have(SNAPSHOT_WITHOUT_ARCHIVED_FEATURE);
             let stall_offered = clarp_core::stall::offered_by(object);
             let availability_offered = clarp_core::availability::offered_by(object);
             let snapshot_path_changed = without_archived != self.snapshot_without_archived;
-            let snapshot_features_changed = (stall_offered && !self.stall_feature_offered)
+            let snapshot_features_changed = (features_have("chat_read_cursor") && !self.has_chat_cursors())
+                || (stall_offered && !self.stall_feature_offered)
                 || (availability_offered && !self.availability_feature_offered);
             let enabled_active_only = without_archived && !self.snapshot_without_archived;
             self.snapshot_without_archived = without_archived;
@@ -166,7 +174,6 @@ impl Engine {
                 let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
                 self.archived.apply_snapshot(&empty);
                 let _ = self.archived.take_changed();
-                self.archived_raw.clear();
                 self.archived_loaded = false;
                 self.archived_dirty = true;
                 self.archived_next_cursor = None;
@@ -213,22 +220,24 @@ impl Engine {
             }
             self.archived_loading = false;
             self.archived_loaded = true;
+            let scoped = self.roster_rows.scoped_snapshot(object, true);
+            let object = scoped.as_ref();
             let page = object.get("agents").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-            if mode == "reset" {
-                self.archived_raw = page.to_vec();
-            } else {
-                let mut seen: HashSet<String> = self
-                    .archived_raw
-                    .iter()
-                    .filter_map(|row| row.get("session").and_then(Value::as_str).map(str::to_owned))
-                    .collect();
-                for row in page {
-                    let key = row.get("session").and_then(Value::as_str).unwrap_or_default();
-                    if !key.is_empty() && seen.insert(key.to_owned()) {
-                        self.archived_raw.push(row.clone());
+            for row in page.iter().filter_map(Value::as_object) {
+                let Some(session) = row.get("session").and_then(Value::as_str) else { continue };
+                if mode == "reset" || self.archived.find(session).is_none() {
+                    self.roster_rows.covered(session);
+                    if !self.roster_rows.updated_during_archive.contains(session) || row.get("words_withheld") == Some(&Value::Bool(true)) {
+                        self.cache_visibility(row);
                     }
+                } else if row.get("words_withheld").and_then(Value::as_bool) == Some(true) {
+                    // Keep local changes when two pages overlap, but obey
+                    // the narrower visibility of the later page.
+                    self.accepts_row_event(session, row);
                 }
             }
+            self.archived.apply_archived_page(object, mode != "reset", &self.roster_rows.updated_during_archive);
+            self.roster_rows.updated_during_archive.clear();
             self.archived_next_cursor = object
                 .get("next_cursor")
                 .and_then(Value::as_str)
@@ -238,16 +247,19 @@ impl Engine {
             if let Some(total) = object.get("total").and_then(Value::as_u64).map(|n| n as usize) {
                 self.archived_count = Some(total);
             }
-            let wrapper = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(self.archived_raw.clone()))]);
-            self.archived.apply_snapshot(&wrapper);
             let _ = self.archived.take_changed();
             self.changes.push(Change::Archive);
         } else if let Some(generation) = tag.strip_prefix("snapshot:") {
             if generation.parse::<u64>().ok() != Some(self.snapshot_generation) {
                 return;
             }
+            let requested = self.snapshot_generation;
+            let scoped = self.roster_rows.scoped_snapshot(object, false);
             self.complete_snapshot_request();
-            self.apply_snapshot(object);
+            self.apply_snapshot(scoped.as_ref());
+            self.resume_notifications(Some(requested));
+            self.confirm_branches(requested, false);
+            self.confirm_switches(requested, false);
             // A fresh roster for a catch-up round (`outage.rs`).
             let generation = self.snapshot_generation;
             self.catch_up_snapshot(generation);
@@ -273,6 +285,9 @@ impl Engine {
     }
 
     pub(crate) fn handle_failure(&mut self, tag: &str, message: &str, status: u16) {
+        let Some(tag) = self.current_reply_tag(tag) else {
+            return;
+        };
         let Some(tag) = self.current_connection_tag(tag) else { return };
         if tag == "server-info" {
             self.reject_peer_cache();
@@ -283,7 +298,7 @@ impl Engine {
         let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
         eprintln!("Engine: {tag} failed: {detail}");
         self.stop_failure(tag);
-        if self.turn_retry_failure(tag, message, status) || self.form_events_failure(tag, message, status) || self.host_status_failed(tag, &detail) || self.loaded_skills_failure(tag, &detail, status) || self.narrator_failure(tag, status) || self.live_failure(tag, &detail, status) || self.lanes_failure(tag, message, status) || self.coordination_failure(tag, &detail) || self.transit_failure(tag, message, status) || self.chat_view_failure(tag) || self.send_while_working_failure(tag, message) || self.roster_rows_failure(tag, status) || self.host_search_failure(tag, message, status) || self.chat_find_failure(tag, message, status) {
+        if self.history_reply(tag, None) || self.branch_reply(tag, None) || self.turn_retry_failure(tag, message, status) || self.form_events_failure(tag, message, status) || self.host_status_failed(tag, &detail) || self.loaded_skills_failure(tag, &detail, status) || self.narrator_failure(tag, status) || self.live_failure(tag, &detail, status) || self.lanes_failure(tag, message, status) || self.coordination_failure(tag, &detail) || self.transit_failure(tag, message, status) || self.chat_view_failure(tag) || self.send_while_working_failure(tag, message) || self.roster_rows_failure(tag, status) || self.host_search_failure(tag, message, status) || self.chat_find_failure(tag, message, status) {
             return;
         }
         if tag == "desktop-presence" || tag == "application-activity" || tag == "client-event" {
@@ -294,7 +309,7 @@ impl Engine {
             }
             return;
         }
-        if self.lifecycle_failure(tag, message, status) || self.notifications_failure(tag, &detail) {
+        if self.lifecycle_failure(tag, message, status) || self.notifications_failure(tag, &detail, status) {
             return;
         }
         if self.render_spec_failure(tag, message, status) || self.panels_failure(tag, message, status) {
@@ -322,6 +337,8 @@ impl Engine {
             // Not a banner: the explorer and the switcher say the list is
             // stale, and the engine retries on its own.
             if generation.parse::<u64>().ok() == Some(self.snapshot_generation) {
+                self.confirm_branches(self.snapshot_generation, true);
+                self.confirm_switches(self.snapshot_generation, true);
                 self.snapshot_failed(&detail);
                 self.catch_up_snapshot_failed(status);
             }
@@ -348,7 +365,6 @@ impl Engine {
             }
             return;
         }
-        let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
         // On the way to the Host, a read: kept quiet, tried again, caught up.
         if self.outage_read_failed(tag, &detail, status) {
             return;
@@ -365,16 +381,33 @@ impl Engine {
             self.set_connection_state(if status == 401 { "unauthorized" } else { "offline" });
         } else if tag.starts_with("log-") {
             let session = tag.split_once(':').map(|(_, s)| s.to_owned()).unwrap_or_default();
+            // A queued reconciliation may send another request below. Take
+            // the failed request's number before that can happen.
+            let answered = self.outage.log_sent.remove(&session);
             self.log_in_flight.remove(&session);
-            self.pending_log_mode.remove(&session);
+            let newer_read_required = answered.is_some_and(|(number, _)| {
+                self.catching_up
+                    .get(&session)
+                    .is_some_and(|start| number <= *start)
+                    || self.catch_up_needs_newer_log(&session, number)
+            });
+            if !newer_read_required {
+                self.pending_log_mode.remove(&session);
+            }
+            let kind = match tag.split_once(':').map(|(read, _)| read) {
+                Some("log-older") => LoadKind::Older,
+                Some("log-delta") => LoadKind::Delta,
+                Some("log-replace") => LoadKind::Replace,
+                _ => LoadKind::Tail,
+            };
             self.with_conversation(&session, |c| {
                 c.set_loading(false);
-                c.set_error(&detail);
+                c.fail_read(kind, &detail);
             });
+            self.continue_pending_log_request(&session);
             self.viewport_log_settled(&session);
             // The Host answered (with a refusal): a catch-up round has
             // nothing more to read for this chat.
-            let answered = self.outage.log_sent.remove(&session);
             self.catch_up_log(&session, answered);
         } else if let Some(client_id) = tag.strip_prefix("send:") {
             // The chat that sent it, also after its timer marked it failed.
@@ -391,5 +424,162 @@ impl Engine {
                 self.set_sending(false);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn cached(session: &str) -> Engine {
+        let mut engine = Engine::new(
+            crate::Config {
+                base_url: "http://127.0.0.1:1".into(),
+                token: String::new(),
+                settings: clarp_core::settings::Settings::in_memory(),
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap();
+        engine.selected = session.into();
+        engine.ensure_conversation(session);
+        let tail = json!({"latest_revision":1, "conversation_id":"row", "turns":[
+            {"role":"assistant","id":"reply","revision":1,"text":"Complete"}
+        ]});
+        engine.with_conversation(session, |log| {
+            log.apply_log(tail.as_object().unwrap(), LoadKind::Replace)
+        });
+        engine
+    }
+
+    fn empty(tag: String) -> ApiReply {
+        let page = json!({"latest_revision":1, "conversation_id":"row", "turns":[]});
+        ApiReply::Json {
+            tag,
+            object: page.as_object().unwrap().clone().into(),
+        }
+    }
+
+    fn failed(tag: String) -> ApiReply {
+        ApiReply::Failed {
+            tag,
+            message: "truncated body".into(),
+            status: 200,
+        }
+    }
+
+    #[test]
+    fn a_queued_reply_from_before_reconnect_cannot_settle_a_new_visit() {
+        let session = "oak:two";
+        let mut engine = cached(session);
+        assert!(engine.begin_log_request(session, "delta"));
+        let queued = engine.log_request_sent(session, "delta");
+        // Reset both halves of the connection after the network client
+        // has queued a reply, but before the engine drains its channel.
+        engine.reset_transient_state();
+        engine.outage_reconnecting();
+        engine
+            .catching_up
+            .insert(session.into(), engine.outage.log_seq);
+        assert!(engine.begin_log_request(session, "delta"));
+        let fresh = engine.log_request_sent(session, "delta");
+        let expected = engine.outage.log_sent[session];
+        engine.handle_reply(empty(queued.clone()));
+        engine.handle_reply(failed(queued));
+        assert_eq!(engine.outage.log_sent.get(session), Some(&expected));
+        assert!(engine.catching_up.contains_key(session) && engine.log_in_flight.contains(session));
+        engine.handle_reply(empty(fresh));
+        assert!(
+            !engine.catching_up.contains_key(session) && !engine.log_in_flight.contains(session)
+        );
+    }
+
+    #[test]
+    fn a_truncated_response_does_not_consume_the_reconciliation_it_starts() {
+        for viewport in [true, false] {
+            let session = "reed";
+            let mut engine = cached(session);
+            assert!(engine.begin_log_request(session, "delta"));
+            let old = engine.log_request_sent(session, "delta");
+            let before = engine.outage.log_seq;
+            if viewport {
+                engine.reconcile_log(session, crate::viewport::Read::Delta);
+            } else {
+                engine.open_log(session);
+            }
+            engine.handle_reply(failed(old));
+            let (next, older) = engine.outage.log_sent[session];
+            assert!(next > before && !older && engine.catching_up.contains_key(session));
+            engine.handle_reply(empty(format!("history:{next}:log-delta:{session}")));
+            assert!(
+                !engine.catching_up.contains_key(session)
+                    && !engine.log_in_flight.contains(session)
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_page_from_before_the_stream_reopened_keeps_the_required_delta() {
+        for mode in ["older", "delta"] {
+            let session = "reed";
+            let mut engine = cached(session);
+            assert!(!engine.viewport_streaming());
+            // Select the chat beside an empty pane. The empty pane must
+            // not upgrade this chat's queued delta to a full tail.
+            engine.panes.tree.split_active("vertical", session);
+            let visible = engine.panes.tree.visible_sessions();
+            assert!(visible.contains(&"") && visible.contains(&session));
+            assert!(!engine.live_kept_sessions().contains(""));
+            assert!(engine.begin_log_request(session, mode));
+            let page = engine.log_request_sent(session, mode);
+            let before = engine.outage.log_seq;
+
+            // Only the stream drops. The old HTTP request is still in flight
+            // when the newly connected stream asks for the missed replies.
+            engine.outage_stream_dropped();
+            engine.connected = true;
+            engine.outage_stream_connected();
+            engine.catch_up_snapshot(engine.snapshot_generation);
+            assert!(engine.outage_catching_up());
+            assert!(!engine.catching_up.contains_key(session));
+            assert_eq!(engine.pending_log_mode[session], "delta");
+
+            engine.handle_reply(failed(page));
+            assert!(engine.outage_catching_up());
+            let &(next, older) = engine
+                .outage
+                .log_sent
+                .get(session)
+                .expect("the new stream still needs its own delta");
+            assert!(next > before && !older);
+            assert!(!engine.pending_log_mode.contains_key(session));
+            engine.handle_reply(empty(format!("history:{next}:log-delta:{session}")));
+            assert!(!engine.outage_active());
+            assert_eq!(engine.connection_state(), "live");
+        }
+    }
+
+    #[test]
+    fn a_refused_current_delta_does_not_repeat_for_an_ordinary_update() {
+        let session = "reed";
+        let mut engine = cached(session);
+        engine.panes.tree.set_active_session(session);
+        engine.outage_stream_dropped();
+        engine.connected = true;
+        engine.outage_stream_connected();
+        engine.catch_up_snapshot(engine.snapshot_generation);
+        let (current, older) = engine.outage.log_sent[session];
+        assert!(!older);
+        engine.request_delta(session);
+        assert_eq!(engine.pending_log_mode[session], "delta");
+        engine.handle_reply(failed(format!("history:{current}:log-delta:{session}")));
+        assert!(!engine.outage_active());
+        assert!(!engine.log_waiting(session));
+        assert_eq!(engine.outage.log_seq, current);
     }
 }

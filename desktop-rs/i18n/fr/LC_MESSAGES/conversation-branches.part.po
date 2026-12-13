@@ -1,0 +1,251 @@
+#. conversations for this agent, with its name
+msgid "Chats with {}"
+msgstr "Discussions avec {}"
+
+#. what switching saved chats does
+msgid "Choose a previous conversation or start fresh with this agent."
+msgstr "Choisissez une conversation précédente ou recommencez avec cet agent."
+
+#. Settings > Chats > Chat view, 1-line summary in Ctrl+K search
+msgid "Choose how much of the same chat to show. Switching views keeps the agent and history."
+msgstr "Choisissez le niveau de détail de la discussion. L’agent et l’historique sont conservés."
+
+#. shorter version of compare side by side
+msgid "Compare"
+msgstr "Comparer"
+
+#. open a related conversation in an adjacent pane
+msgid "Compare side by side"
+msgstr "Comparer côte à côte"
+
+#. Settings > Chats > Chat view, 1-line description of Conversation mode
+msgid "Conversation shows replies and progress. When enabled, a busy agent can answer through a temporary fork."
+msgstr "Conversation affiche les réponses et la progression. Si cette option est activée, un agent occupé peut répondre via une copie temporaire."
+
+#. saved chat picker, the same agent now has the chosen conversation
+msgid "Conversation switched."
+msgstr "Conversation changée."
+
+#. copy a front desk summary to the clipboard
+msgid "Copy brief"
+msgstr "Copier le bilan"
+
+#. clipboard summary leaves message text private
+msgid "Copy fleet counts, decision owners and warnings without chat text."
+msgstr "Copie les totaux, les agents en attente d’une décision et les alertes sans le texte des discussions."
+
+#. chat, after an uncertain or refused fork
+msgid "Could not confirm the fork. Check the chat list before trying again."
+msgstr "Duplication non confirmée. Vérifiez la liste des discussions avant de réessayer."
+
+#. copying a fleet summary to the clipboard failed
+msgid "Could not copy the brief. {}"
+msgstr "Impossible de copier le bilan. {}"
+
+#. the Host did not return a matching history
+msgid "Could not load this agent’s conversations."
+msgstr "Impossible de charger les conversations de cet agent."
+
+#. active conversation excerpt in a contact's history
+msgid "Current · {}"
+msgstr "En cours · {}"
+
+#. agent needs an answer on a pending card
+msgid "Decision pending"
+msgstr "Décision en attente"
+
+#. decisions counted by card and messages by queued item
+msgid "Decisions {0} · Queued {1} · Offline {2}"
+msgstr "Décisions {0} · En attente {1} · Hors ligne {2}"
+
+#. history picker, no messages yet
+msgid "Empty conversation"
+msgstr "Conversation vide"
+
+#. the new chat contains recent text only
+msgid "Fork created with shortened history. The original chat is unchanged."
+msgstr "Copie créée avec un historique abrégé. La discussion d’origine est intacte."
+
+#. copy this chat through a specific message
+msgid "Fork from here"
+msgstr "Dupliquer à partir d’ici"
+
+#. whether choosing the action keeps the same agent
+msgid "Fork from here · new agent"
+msgstr "Dupliquer à partir d’ici · nouvel agent"
+
+#. a fork still holds its copy after the source was removed or changed
+msgid "Fork · Source unavailable"
+msgstr "Copie · Source indisponible"
+
+#. branch link to an independent chat
+msgid "Fork → {}"
+msgstr "Copie → {}"
+
+#. branch link to the original agent
+msgid "Forked from {}"
+msgstr "Copie de {}"
+
+#. current chat's pending fork
+msgid "Forking…"
+msgstr "Duplication…"
+
+#. heading of a copied fleet summary with a local timestamp
+msgid "Front desk · {}"
+msgstr "Accueil · {}"
+
+#. expand or collapse helpers under an agent in the chat list
+msgid "Hide helpers"
+msgstr "Masquer les assistants"
+
+#. loading the active contact's list of conversations
+msgid "Loading conversations…"
+msgstr "Chargement des conversations…"
+
+#. difference between two views of the same chat
+msgid "Same chat · messages and tool activity"
+msgstr "Même discussion · messages et outils"
+
+#. history picker, number of messages followed by an excerpt
+msgid "Messages {0} · {1}"
+msgstr "Messages {0} · {1}"
+
+#. what is copied and what is shared
+msgid "New agent · recent text · same folder"
+msgstr "Nouvel agent · texte récent · même dossier"
+
+#. cycle through related chats
+msgid "Next related chat"
+msgstr "Discussion associée suivante"
+
+#. empty list in the saved conversations picker
+msgid "No saved conversations yet"
+msgstr "Aucune conversation enregistrée"
+
+#. no workers are stalled or have low quota
+msgid "No stalls or quota warnings"
+msgstr "Aucun blocage ni alerte de quota"
+
+#. explains why forking will not start any work
+msgid "Create an agent with recent text through the selected or latest message. It waits for you and shares this folder."
+msgstr "Crée un agent avec le texte récent jusqu’au message choisi ou au dernier message. Il attend vos instructions et partage ce dossier."
+
+#. local preference for desktop notifications
+msgid "Popups · Decisions only"
+msgstr "Alertes · Décisions seules"
+
+#. local preference for desktop notifications
+msgid "Popups · Follow settings"
+msgstr "Alertes · Selon les réglages"
+
+#. chat list, provider warns the limit is close
+msgid "Quota low"
+msgstr "Quota faible"
+
+#. chat list, provider has no remaining quota
+msgid "Quota reached"
+msgstr "Quota atteint"
+
+#. difference between two views of the same chat
+msgid "Same chat · replies and progress"
+msgstr "Même discussion · réponses et progression"
+
+#. conversations of the same agent, separate from switching detail
+msgid "Saved chats"
+msgstr "Discussions enregistrées"
+
+#. whether choosing the action keeps the same agent
+msgid "Saved chats · same agent"
+msgstr "Discussions enregistrées · même agent"
+
+#. Settings > Chats > Chat view, 1-line description of Session mode
+msgid "Session shows tools and agent messages in this chat. Automatic forks are off."
+msgstr "Session affiche les outils et les messages des agents dans cette discussion. La duplication automatique est désactivée."
+
+#. switches the same chat between replies and detailed work
+msgid "Show Conversation with replies"
+msgstr "Afficher la conversation avec les réponses"
+
+#. switches the same chat between replies and detailed work
+msgid "Show Session with tool activity"
+msgstr "Afficher la session avec les outils"
+
+#. expand or collapse helpers under an agent in the chat list
+msgid "Show helpers"
+msgstr "Afficher les assistants"
+
+#. the watch filter includes helpers hidden under a parent
+msgid "Show stalls and quota warnings, including folded helpers."
+msgstr "Affiche les blocages et les alertes de quota, même pour les assistants repliés."
+
+#. copied brief warning
+msgid "Some information may be out of date."
+msgstr "Certaines informations peuvent être obsolètes."
+
+#. chat list, a turn has stopped responding
+msgid "Stalled"
+msgstr "Bloqué"
+
+#. opens a confirmation before saving this chat and starting a new one
+msgid "Start a new conversation"
+msgstr "Nouvelle conversation"
+
+#. confirm switching to another conversation with this agent
+msgid "Switch conversation"
+msgstr "Changer de conversation"
+
+#. response uncertain or busy, do not repeat a switch
+msgid "Switch unconfirmed. Reopen the list to check."
+msgstr "Changement non confirmé. Rouvrez la liste pour vérifier."
+
+#. the Host is saving the current chat before switching
+msgid "Switching conversations…"
+msgstr "Changement de conversation…"
+
+#. cannot switch a busy or changed chat from history
+msgid "This chat is busy or changed. Reopen saved chats when it is idle."
+msgstr "Cette discussion est occupée ou a changé. Rouvrez les discussions enregistrées quand elle sera libre."
+
+#. switching a saved conversation affects every device for the same agent
+msgid "This switches the same agent on all devices. The current messages go into saved conversations."
+msgstr "Cet agent changera de conversation sur tous les appareils. Les messages actuels seront enregistrés."
+
+#. fork on a pending, offline or unavailable message
+msgid "Wait for a saved message in this chat before forking."
+msgstr "Attendez qu’un message soit enregistré avant de dupliquer cette discussion."
+
+#. shows workers that stalled or have quota warnings
+msgid "Watch"
+msgstr "Surveiller"
+
+#. command palette, filter the fleet by operational issues
+msgid "Watch stalled and limited agents"
+msgstr "Surveiller les blocages et les quotas"
+
+#. live worker count includes its busy helpers, with unread chats counted separately
+msgid "Total active {0} · Helpers {1} · Unread {2}"
+msgstr "Actifs au total {0} · Assistants {1} · Non lus {2}"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main working"
+msgstr "Copie temporaire · Session principale active"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main with another agent"
+msgstr "Copie temporaire · Session avec un autre agent"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main with {}"
+msgstr "Copie temporaire · Session avec {}"
+
+#. last source message included in the selected fork
+msgid "Fork point"
+msgstr "Point de bifurcation"
+
+#. a source link could not find the exact message
+msgid "Source opened. The fork point is unavailable in this view."
+msgstr "Source ouverte. Le point de bifurcation est indisponible dans cette vue."
+
+#. chat list, number of independent forks from this conversation
+msgid "Forks · {}"
+msgstr "Branches · {}"

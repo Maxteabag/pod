@@ -226,13 +226,54 @@ pub fn history(excerpt: &Excerpt, now_ms: i64, zone: &TimeZone) -> Value {
         said.reverse();
     }
     payload.insert("history_is_excerpt".to_string(), json!(true));
-    let text = format!(
-        "{HISTORY_HEAD}{}",
-        python::canonical(&Value::Object(payload))
-    );
+    history_input(&Value::Object(payload))
+}
+
+fn history_input(payload: &Value) -> Value {
+    let text = format!("{HISTORY_HEAD}{}", python::canonical(payload));
     json!([{
         "type": "message",
         "role": "user",
         "content": [{ "type": "input_text", "text": text }],
     }])
+}
+
+impl Excerpt<'_> {
+    /// Reopen only the single structured record made by `history`, before
+    /// Gemini combines it with free-form instructions and cuts it to size.
+    pub fn saved_history(input: &Value) -> Option<Value> {
+        let [message] = input.as_array()?.as_slice() else {
+            return None;
+        };
+        let [part] = message["content"].as_array()?.as_slice() else {
+            return None;
+        };
+        let text = part["text"].as_str()?.strip_prefix(HISTORY_HEAD)?;
+        serde_json::from_str(text).ok()
+    }
+
+    /// Filter by operation, including both the reserved finding and older
+    /// results or failures. The caller checks *all* linked work, including
+    /// what did not fit in the excerpt. A voice transcript has no reliable
+    /// link to the answer it may quote, even when it has a provider session.
+    pub fn permitted_history(
+        mut saved: Value,
+        allowed: &BTreeSet<String>,
+        all_permitted: bool,
+    ) -> Option<Value> {
+        let work = saved.get_mut("work")?.as_array_mut()?;
+        let before = work.len();
+        work.retain(|row| {
+            row["operation_id"]
+                .as_str()
+                .is_some_and(|id| allowed.contains(id))
+        });
+        if !all_permitted || before != work.len() {
+            saved
+                .get_mut("recent_conversation")?
+                .as_array_mut()?
+                .retain(|row| row["role"] == "user");
+        }
+        Some(history_input(&saved))
+    }
 }

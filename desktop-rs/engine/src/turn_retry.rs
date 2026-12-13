@@ -42,7 +42,14 @@ impl Engine {
     /// or one already on its way.
     pub fn turn_retry(&mut self, session: &str, error: &TurnError, action: &Action) {
         on_peer!(self.peer_mut(session), |engine, local| engine.turn_retry(local, error, action));
-        let Some(body) = error.retry_body(session, action) else { return };
+        self.turn_retry_for(session, error, action, None);
+    }
+
+    pub(crate) fn turn_retry_for(&mut self, session: &str, error: &TurnError, action: &Action, owner: Option<&str>) {
+        let Some(mut body) = error.retry_body(session, action) else { return };
+        if let Some(agent) = owner {
+            body["if_agent_id"] = serde_json::json!(agent);
+        }
         let key = key(session, &error.message_id, &action.id);
         if self.retries.states.get(&key) == Some(&RetryState::Sending) {
             return;

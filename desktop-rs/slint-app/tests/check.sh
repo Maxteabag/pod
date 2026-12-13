@@ -31,7 +31,9 @@ print(max(120, 60 + 15 * count))
 PY
         ) || exit 1
         ;;
-    web-timings|artifacts|artifact-open|scroll-jump|live|row-overlap|frame-budget) limit=300 ;;
+    # The full scroll walk spans hundreds of rows and multiple slow
+    # pages. Each individual stage keeps its 15-second deadline.
+    web-timings|artifacts|artifact-open|scroll|scroll-jump|live|row-overlap|frame-budget) limit=300 ;;
     artifact-keys|scrollbar) limit=600 ;;
     *) limit=120 ;;
 esac
@@ -50,10 +52,14 @@ case $name in artifacts|artifact-keys) export CLARP_TEST_SILENT_CLIP_MS=4000 ;; 
 [[ "$name" = all-hosts || "$name" = host-down ]] && export CLARP_OUTAGE_GRACE_MS=1500
 scratch=$(mktemp -d /var/tmp/clarp-slint-check.XXXXXX)
 trap 'kill "$host" ${third_party:-} 2>/dev/null; wait "$host" ${third_party:-} 2>/dev/null; rm -rf "$scratch"' EXIT
-host_args=(); [ "$name" = startup ] && host_args=(--roster 100)
+host_args=()
+[[ "$name" == unread || "$name" == unread-peers ]] && host_args=(--chat-read-cursor)
+[ "$name" = startup ] && host_args=(--roster 100)
 # frame-budget: a real fleet on a laptop's panel (2400x1500 px).
 # explorer: a fleet longer than the explorer shows.
 [ "$name" = explorer ] && host_args=(--roster 180)
+[ "$name" = fleet-brief ] && host_args=(--roster 1500 --branch-example)
+[[ "$name" = conversation-branches || "$name" = branch-loading || "$name" = branch-reply || "$name" = branch-siblings ]] && host_args=(--branch-example)
 # Exercise fractional device-pixel rounding and the picker's viewport cap.
 [ "$name" = chrome ] && export CLARP_HEADLESS_SIZE="${CLARP_HEADLESS_SIZE:-1280x600@1.25}"
 [ "$name" = frame-budget ] && { host_args=(--roster 180); export CLARP_HEADLESS_SIZE=1600x1000@1.5; }
@@ -243,8 +249,8 @@ if [ ! -s "$scratch/port" ]; then
 fi
 # all-hosts: a second paired Host, read beside the first.
 [ "$name" = inline-photos ] && export CLARP_TEST_INLINE_PHOTOS=1
-if [[ "$name" == all-hosts || "$name" == card-playback || "$name" == native-ui-peers || "$name" == inline-photos ]]; then
-    /usr/bin/python3 tests/fake_host.py --port-file "$scratch/peer-port" --log "$scratch/peer.log" --peer &
+if [[ "$name" == all-hosts || "$name" == card-playback || "$name" == native-ui-peers || "$name" == inline-photos || "$name" == unread-peers ]]; then
+    /usr/bin/python3 tests/fake_host.py --port-file "$scratch/peer-port" --log "$scratch/peer.log" --peer "${host_args[@]}" &
     third_party=$!
     for _ in $(seq 50); do [ -s "$scratch/peer-port" ] && break; sleep 0.1; done
     export CLARP_TEST_PEER_URL="http://127.0.0.1:$(cat "$scratch/peer-port")" CLARP_TEST_PEER_LOG="$scratch/peer.log" CLARP_PEER_TOKEN=cld_probe_paired_device
@@ -315,7 +321,6 @@ done
 cat "${logs[@]}" > "$out/app.log" || exit 1
 # What the fake Host was asked, and when.
 cp "$scratch/host.log" "$out/host.log" 2>/dev/null
-[ -f "$scratch/peer.log" ] && cp "$scratch/peer.log" "$out/peer.log"
 # artifact-open: what the third-party web saw, and what Chrome rendered.
 [ -f "$scratch/third-party.log" ] && cp "$scratch/third-party.log" "$scratch"/browser.log.page*.dom "$out/" 2>/dev/null
 if [ "$name" = notify-restart ]; then

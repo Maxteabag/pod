@@ -17,6 +17,7 @@ pub(super) enum Ask {
     Create {
         request: CreateAgentRequest,
         forked: Option<String>,
+        branch: Option<Box<crate::session_history::branches::Branch>>,
         /// The contact the request asked for in place of a name of its own, chosen in this
         /// turn ([`ContactAsked`]).
         contact: Option<ContactAsked>,
@@ -82,7 +83,7 @@ pub(super) enum Ask {
     },
     /// An agent that comes from another Host, as it was known there.
     Adopt {
-        record: AgentRecord,
+        record: Box<AgentRecord>,
         answer: Answer<Result<Adopted, String>>,
     },
     StoredAgent {
@@ -98,6 +99,34 @@ pub(super) enum Ask {
     Remove {
         session: String,
         answer: Answer<bool>,
+    },
+    DecisionStep {
+        agent_id: String,
+        id: String,
+        step: decision_index::Step,
+        answer: Answer<()>,
+    },
+    DecisionAgents {
+        lookup: decision_index::Lookup,
+        answer: Answer<Vec<String>>,
+    },
+    DeferDelivery {
+        reminders: Vec<crate::pusher::Reminder>,
+        order: crate::pusher::Order,
+        answer: Answer<()>,
+    },
+    TakeReminder {
+        key: String,
+        answer: Answer<Option<crate::pusher::Reminder>>,
+    },
+    ChatNotice {
+        event: serde_json::Value,
+        push: Option<Box<crate::pusher::TurnDone>>,
+    },
+    ChatRead {
+        session: String,
+        expected: Option<chat_cursor::Expected>,
+        answer: Answer<chat_cursor::Receipt>,
     },
     Select {
         session: String,
@@ -171,6 +200,7 @@ pub(super) enum Ask {
     /// What became of a push to a token. Nobody waits for it.
     Pushed {
         token: String,
+        generation: u64,
         outcome: Pushed,
     },
     /// The owner sets settings. The inner error is a store that failed, or a key that is
@@ -298,6 +328,12 @@ impl Ask {
             Self::StoredAgent { .. } => "StoredAgent",
             Self::PastLedger { .. } => "PastLedger",
             Self::Remove { .. } => "Remove",
+            Self::DecisionStep { .. } => "DecisionStep",
+            Self::DecisionAgents { .. } => "DecisionAgents",
+            Self::DeferDelivery { .. } => "DeferDelivery",
+            Self::TakeReminder { .. } => "TakeReminder",
+            Self::ChatNotice { .. } => "ChatNotice",
+            Self::ChatRead { .. } => "ChatRead",
             Self::Select { .. } => "Select",
             Self::Issue { .. } => "Issue",
             Self::Exchange { .. } => "Exchange",

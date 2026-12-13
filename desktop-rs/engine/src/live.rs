@@ -285,7 +285,11 @@ impl Engine {
             .tree
             .visible_sessions()
             .into_iter()
-            .filter(|session| clarp_core::all_hosts::split(session).is_none())
+            // A blank pane has no history. Requesting its tail with an
+            // empty name would instead refresh the selected chat.
+            .filter(|session| {
+                !session.is_empty() && clarp_core::all_hosts::split(session).is_none()
+            })
             .map(str::to_owned)
             .collect()
     }
@@ -418,6 +422,7 @@ impl Engine {
         if reopen && self.sse.running() {
             let added = self.live.views.keys().filter(|s| !before.contains(*s)).cloned();
             self.live.joining.extend(added);
+            self.invalidate_notification_features();
             self.sse.resubscribe();
         }
     }

@@ -71,6 +71,12 @@ impl TranscriptScope {
         self.history().forgotten.get(key).is_some_and(|generation| *generation > self.started_after)
     }
 
+    pub(crate) fn withhold_preview(&mut self, session: &str) {
+        self.pending_roster = None;
+        self.pending_logs.remove(session);
+        self.owed_logs.remove(session);
+    }
+
     pub(crate) fn peer_rows_changed(&mut self, session: &str) {
         if self.admission != PeerAdmission::Admitted {
             self.provisional_logs.insert(session.to_owned());
@@ -451,10 +457,11 @@ impl Engine {
     fn queue_roster_save(&mut self, writer: Arc<CacheWriter>, snapshot: Object) {
         self.roster_saved = true;
         let receipt = self.cache_receipt(ROSTER);
+        let save = writer.prepare_roster_save(snapshot, move || {
+            if let Some(receipt) = receipt { receipt.committed(); }
+        });
         self.runtime.spawn_blocking(move || {
-            if let Err(error) = writer.save_roster_with_commit(&snapshot, || {
-                if let Some(receipt) = receipt { receipt.committed(); }
-            }) {
+            if let Err(error) = save() {
                 eprintln!("clarp-engine: roster cache: {error}");
             }
         });

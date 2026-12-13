@@ -377,14 +377,9 @@ impl Engine {
         // The Host's chats and agent list cached on this computer go with
         // its sign-in, including any peer-engine cache kept under its
         // server id (`clarp-server:<id>`, issue #955).
-        let mut server_ids: Vec<String> = Vec::new();
-        if !server_id.is_empty() {
+        let mut server_ids = self.known_server_ids();
+        if !server_id.is_empty() && !server_ids.contains(&server_id) {
             server_ids.push(server_id);
-        }
-        for saved in clarp_core::hosts::list(&self.settings) {
-            if saved.url == self.base_url && !saved.server_id.is_empty() && !server_ids.contains(&saved.server_id) {
-                server_ids.push(saved.server_id);
-            }
         }
         let mut keys = vec![self.base_url.clone()];
         if !self.cache_key.is_empty() && self.cache_key != self.base_url {
@@ -399,6 +394,19 @@ impl Engine {
         self.forget_cached_rows(keys);
         self.forget_notification_reads(&server_ids);
         self.settings.remove(&format!("managedEdge/{}", self.base_url));
+    }
+
+    pub(super) fn known_server_ids(&self) -> Vec<String> {
+        let mut ids = Vec::new();
+        if !self.server_id.is_empty() {
+            ids.push(self.server_id.clone());
+        }
+        for saved in clarp_core::hosts::list(&self.settings) {
+            if saved.url == self.base_url && !saved.server_id.is_empty() && !ids.contains(&saved.server_id) {
+                ids.push(saved.server_id);
+            }
+        }
+        ids
     }
 
     pub(crate) fn set_has_stored_credential(&mut self, stored: bool) {

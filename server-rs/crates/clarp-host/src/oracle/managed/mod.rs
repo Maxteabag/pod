@@ -1,6 +1,7 @@
 //! Billing authority for Gemini Live. Resolve once before claiming a call.
 //! A managed selection is never retried as a different billable transport.
 
+mod exposure;
 mod transport;
 mod wire;
 
@@ -14,10 +15,13 @@ use clarp_kernel::oracle::VOICE_KEY;
 use serde_json::{Value, json};
 use url::{Host, Url};
 
+pub(super) use exposure::permits_result;
 pub(super) use wire::Input;
 
 pub(super) const BILLING: &str = "oracle.gemini_billing";
-pub(super) const MODEL: &str = "gemini-live-2.5-flash-native-audio";
+// Before the gateway answers, only the family is known. Managed selection
+// belongs to that connection and may differ between calls.
+pub(super) const MODEL: &str = "gemini";
 
 pub(super) enum Access {
     Personal,
@@ -195,6 +199,8 @@ impl Access {
                 });
             }
             Self::Denied | Self::Unavailable if choice["selected"] == "gemini" => {
+                // A lapsed subscription does not select the personal model.
+                choice["gemini"] = json!({"model": MODEL, "voice": "managed"});
                 choice["provider"] = json!("gemini");
                 choice["fallback_reason"] = json!("Managed Gemini Live unavailable");
             }
@@ -240,3 +246,6 @@ impl Lease {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

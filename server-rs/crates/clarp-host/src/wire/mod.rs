@@ -33,7 +33,7 @@ pub use media_jobs::{
     announcement, artifact_updated, attention_updated, audio, audio_across, audio_kept, audio_of,
     computer_job, herald, job, job_timeline, job_updated, tts_error,
 };
-pub(crate) use messages::previewed_entry;
+pub(crate) use messages::{automated_prompt, automated_reply, previewed_entry};
 pub use messages::{
     LOG_PAGE_BUDGET_BYTES, LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES, LOG_ROW_PREVIEW_THRESHOLD_BYTES,
     apply_log_budget, log_response, no_conversation, previewed, roster_names, row, turn_error_of,

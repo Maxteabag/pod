@@ -18,10 +18,14 @@ impl Engine {
     // ---- selection and conversations ------------------------------------
 
     pub fn select(&mut self, session: &str) {
+        self.open_session(session, false);
+    }
+
+    pub(crate) fn open_session(&mut self, session: &str, restoring: bool) {
         if session.is_empty() {
             return;
         }
-        if self.select_on_peer(session) {
+        if self.select_on_peer(session, restoring) {
             return;
         }
         self.wake_workspace();
@@ -33,10 +37,11 @@ impl Engine {
             // The chat left takes its "not spoken" banner with it.
             self.with_conversation(&left, |c| c.set_voice_error(""));
         }
-        // /select causes a Host focus event with the authoritative read boundary.
-        // Also clear local unread immediately so opening a chat always clears
-        // stale-epoch or positionless unread badges right away.
-        self.clear_local_unread(session);
+        // A new Host can focus the conversation without acknowledging
+        // a reply the user has not seen. The visible transcript owns that read.
+        if !restoring && self.server_info_loaded && !self.notification_features_stale() && self.chat_cursor_unread(session).is_none() {
+            self.clear_local_unread(session);
+        }
         if changed {
             self.ensure_conversation(session);
             self.changes.push(Change::Selection);
@@ -57,7 +62,7 @@ impl Engine {
         }
         let janitor = self.roster.find(session).is_some_and(|a| a.janitor);
         if !janitor {
-            self.api.post_json(&format!("select:{session}"), "/select", json!({"session": session}), None);
+            self.focus_chat(session, !restoring);
         }
         self.open_log(session);
         self.request_recoverable_clips(session);
@@ -74,14 +79,19 @@ impl Engine {
             return;
         }
         let empty = self.conversations.get(session).is_none_or(|c| c.is_empty() && c.latest_revision() == 0);
-        if empty && self.cache_readable(session) && let Some(cache) = &self.transcript_cache {
+        if empty && !self.roster_rows.withheld.contains(session) && self.cache_readable(session) && let Some(cache) = &self.transcript_cache {
             let snapshot = cache.load(&self.cache_key, session);
             if !snapshot.is_empty() && self.restore_cached_log(session, &snapshot) {
                 self.order_check.insert(session.to_owned());
             }
         }
-        if self.conversations.get(session).is_some_and(|c| c.latest_revision() > 0) {
-            self.catching_up.insert(session.to_owned());
+        if self
+            .conversations
+            .get(session)
+            .is_some_and(|c| c.latest_revision() > 0)
+        {
+            self.catching_up
+                .insert(session.to_owned(), self.outage.log_seq);
             self.request_delta(session);
         } else {
             self.request_tail(session, false);
@@ -91,11 +101,14 @@ impl Engine {
     /// A chat's rows changed from the Host: cache them a moment later, at
     /// most once per cooldown. Skips scheduling when nothing durable changed.
     pub(crate) fn schedule_cache_save(&mut self, session: &str) {
+        if session.is_empty() || self.roster_rows.withheld.contains(session) || !self.coordination_cacheable(session) {
+            return;
+        }
         let Some(token) = self.cache_writer() else {
             self.defer_peer_cache_save(session);
             return;
         };
-        if session.is_empty() || !self.coordination_cacheable(session) {
+        if self.roster_rows.awaiting_endpoint {
             return;
         }
         let Some(conversation) = self.conversations.get(session) else { return };
@@ -117,12 +130,16 @@ impl Engine {
         if self.cache_writer().is_none_or(|current| !Arc::ptr_eq(&current, &token)) || !self.cache_save_due.contains(session) {
             return;
         }
+        if self.roster_rows.awaiting_endpoint || self.roster_rows.withheld.contains(session) {
+            self.cache_save_due.remove(session);
+            return;
+        }
         if self.roster.find(session).is_some_and(|a| a.busy) || self.log_in_flight.contains(session) {
             self.after(TRANSCRIPT_SAVE_BUSY_RETRY, Message::CacheSaveDue { session: session.to_owned(), token });
             return;
         }
         self.cache_save_due.remove(session);
-        if !self.coordination_cacheable(session) {
+        if self.roster_rows.withheld.contains(session) || !self.coordination_cacheable(session) {
             return;
         }
         let Some(conversation) = self.conversations.get(session) else { return };
@@ -137,11 +154,11 @@ impl Engine {
         self.cache_saved_version.insert(session.to_owned(), version);
         self.cache_saved_at.insert(session.to_owned(), Instant::now());
         let receipt = self.cache_receipt(session);
-        let session = session.to_owned();
+        let save = token.prepare_chat_save(session.to_owned(), data, move || {
+            if let Some(receipt) = receipt { receipt.committed(); }
+        });
         self.runtime.spawn_blocking(move || {
-            if let Err(error) = token.save_cache_data_with_commit(&session, &data, || {
-                if let Some(receipt) = receipt { receipt.committed(); }
-            }) {
+            if let Err(error) = save() {
                 eprintln!("clarp-engine: transcript cache: {error}");
             }
         });
@@ -311,8 +328,8 @@ impl Engine {
         let limit = limit.max(1).to_string();
         let mut query = vec![("session", session), ("limit", limit.as_str()), ("include_automated", "0"), ("before", before.as_str())];
         query.extend(self.coordination_query(session, false));
-        self.log_request_sent(session, true);
-        self.api.get(&format!("log-older:{session}"), "/log", &query);
+        let tag = self.log_request_sent(session, "older");
+        self.api.get(&tag, "/log", &query);
     }
 
     pub(crate) fn begin_log_request(&mut self, session: &str, mode: &str) -> bool {
@@ -353,10 +370,9 @@ impl Engine {
         }
         self.ensure_conversation(&session);
         self.with_conversation(&session, |c| c.set_loading(true));
-        let tag = format!("{}{session}", if replace { "log-replace:" } else { "log-tail:" });
         let mut query = vec![("session", session.as_str()), ("limit", "100"), ("include_automated", "0")];
         query.extend(self.coordination_query(&session, false));
-        self.log_request_sent(&session, false);
+        let tag = self.log_request_sent(&session, if replace { "replace" } else { "tail" });
         self.api.get(&tag, "/log", &query);
     }
 
@@ -383,8 +399,8 @@ impl Engine {
         let after = self.conversations.get(&session).map_or(0, |c| c.latest_revision()).to_string();
         let mut query = vec![("session", session.as_str()), ("limit", "100"), ("include_automated", "0"), ("after_revision", after.as_str())];
         query.extend(self.coordination_query(&session, true));
-        self.log_request_sent(&session, false);
-        self.api.get(&format!("log-delta:{session}"), "/log", &query);
+        let tag = self.log_request_sent(&session, "delta");
+        self.api.get(&tag, "/log", &query);
     }
 
     pub(crate) fn apply_log(&mut self, session: &str, object: &Object, kind: LoadKind) {
@@ -392,7 +408,10 @@ impl Engine {
         self.log_in_flight.remove(session);
         let answered = self.outage.log_sent.remove(session);
         self.ensure_conversation(session);
-        if kind == LoadKind::Delta && json::boolean(object, "has_more") && self.catching_up.remove(session) {
+        if kind == LoadKind::Delta
+            && json::boolean(object, "has_more")
+            && self.catching_up.contains_key(session)
+        {
             // A chat opened from a copy over a page behind: its latest page
             // replaces it, so it opens at the end. Walking the backlog forward
             // a page at a time showed the chat far in the past while it
@@ -405,6 +424,16 @@ impl Engine {
             return;
         }
         self.with_conversation(session, |c| c.apply_log(object, kind));
+        // A failed read reports both a chat error and a Host banner. A
+        // successful retry retires that exact banner, never another chat's
+        // failure or an unrelated action that happened while it loaded.
+        if self.error_source.strip_prefix("log-")
+            .and_then(|source| source.split_once(':'))
+            .is_some_and(|(_, failed)| failed == session)
+            && self.conversations.get(session).is_some_and(|c| !c.history_failed())
+        {
+            self.clear_error();
+        }
         if kind == LoadKind::Delta {
             self.mutate_roster(|r| r.apply_log_delta(session, object));
         }
@@ -418,8 +447,24 @@ impl Engine {
         } else if kind != LoadKind::Delta {
             self.order_check.remove(session);
         }
-        if kind != LoadKind::Older {
+        // Reselecting a chat can queue its catch-up behind a request from
+        // the previous visit. Only the new request (or the replacement
+        // it requires) can release a read. Live updates can keep arriving.
+        if kind != LoadKind::Older
+            && !self.log_in_flight.contains(session)
+            && let Some((number, false)) = answered
+            && self
+                .catching_up
+                .get(session)
+                .is_some_and(|start| number > *start)
+        {
             self.catching_up.remove(session);
+            // A cache hit can settle with an empty delta and no row changes.
+            // A verified archive may have no active row. Let the UI check
+            // whether the loaded end is actually visible in either case.
+            if self.has_chat_cursors() && self.selected == session && self.selected_chat_unread() {
+                self.changes.push(Change::Roster);
+            }
         }
         self.continue_pending_log_request(session);
         self.viewport_log_settled(session);

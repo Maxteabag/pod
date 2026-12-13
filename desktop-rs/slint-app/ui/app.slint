@@ -1,4 +1,5 @@
 import { Grid } from "@beauty/tokens.slint";
+import { SavedConversations } from "workspace/chat_history.slint";
 import { OrgCompliance, FrameworkRow, ControlRow } from "org/compliance.slint";
 export { OrgCompliance, FrameworkRow, ControlRow }
 import { OrgConsole, MemberRow, CapRow, UsageRow } from "org/console.slint";
@@ -28,7 +29,7 @@ import { Attachment, MentionRow, MentionBridge, ComposerKeys, WaitingTurn, SendC
 export { MentionRow, MentionBridge, ComposerKeys, WaitingTurn, SendChoice, SendOption }
 import { MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, MeasureRow, ScrollBook, BlockBridge, TableFit } from "transcript.slint";
 export { BlockBridge, TableFit }
-import { Workspace, PaneView, SplitView, WorkspaceTab, DraftMirror, ChatMenu, ChatChoice } from "workspace.slint";
+import { Workspace, PaneView, SplitView, WorkspaceTab, DraftMirror, ChatMenu, ChatChoice, BranchLink } from "workspace.slint";
 import { FindBridge } from "find_bar.slint";
 import { ThemeSample } from "theme-sample.slint";
 export { ThemeSample }
@@ -93,7 +94,7 @@ export { Design, Studio }
 import { PrefEditor, Swatch } from "prefs.slint";
 export { PrefEditor, Swatch }
 export { ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice, MediaItem, VoiceBridge, VoiceItem, OrchestratorBridge, DisplayCell, CellLine, ArtifactItem, ArtifactBridge, CardHint, FormLeaf, FormRow, FormChart, FormChartMark, FormChartTick, FormChartDot, FormChartKey, FormTable, FormTableColumn, FormTableCell, FormTableRow }
-export { ScrollBook, MeasureRow, VimBridge, DraftMirror, ChatMenu, ChatChoice, FindBridge, RowMenu, RowChoice }
+export { ScrollBook, MeasureRow, VimBridge, DraftMirror, ChatMenu, ChatChoice, BranchLink, FindBridge, RowMenu, RowChoice }
 export { Palette, Focus, ChatLook, Motion, SendFlight, Look, ChatRow, MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, WidgetPalette, Attachment, PaneView, SplitView, WorkspaceTab, SwitcherRow, SettingRow, PreviewWindow, PreviewVersion }
 export { AttentionView, JobView, ArtifactView, TeamView, TeamMessageView, TeamMemberView, ProcessJob, ProcessHelper }
 
@@ -121,6 +122,19 @@ export component AppWindow inherits Window {
     in property <[ChatRow]> archived;
     in property <int> archived-count;
     in property <int> unread-rooms;
+    in-out property <bool> brief-copied;
+    Timer {
+        interval: 1.5s;
+        running: root.brief-copied;
+        triggered => { root.brief-copied = false; }
+    }
+    in property <string> brief-line;
+    in property <int> brief-watch;
+    in property <int> brief-decisions;
+    in property <bool> brief-quiet;
+    callback brief-copy();
+    callback brief-decisions-open();
+    callback brief-quiet-toggle();
     in property <int> triage-working;
     in property <int> triage-needs;
     in property <int> triage-snoozed;
@@ -141,6 +155,20 @@ export component AppWindow inherits Window {
     // ---- workspace & pane state
     in property <[PaneView]> panes;
     in property <int> pane-press;
+    // A split can be much shorter than the confirmation, so the window
+    // hosts the picker. Only its active, visible pane may receive a key.
+    in property <PaneView> history-pane;
+    out property <bool> history-visible: root.surface == "chats" && root.overlay == ""
+        && !root.switcher-open && !PlaybackBridge.fullscreen && !ArtifactPanelBridge.fullscreen
+        && !HostDownBridge.full-page && ChatMenu.submenu == "history" && ChatMenu.open != ""
+        && root.history-pane.shown && root.history-pane.active && root.history-pane.history-offered
+        && ChatMenu.open == root.history-pane.id && ChatMenu.history-owner == root.history-pane.session;
+    changed history-visible => { if (!self.history-visible) { ChatMenu.clear-history(); } }
+    function close-history() {
+        ChatMenu.open = "";
+        ChatMenu.submenu = "";
+        ChatMenu.history-owner = "";
+    }
     in property <[SplitView]> splits;
     in property <[WorkspaceTab]> workspaces;
     in property <string> save-warning;
@@ -364,6 +392,17 @@ export component AppWindow inherits Window {
             focus-on-click: false;
             capture-key-pressed(event) => {
                 if (TooltipState.text != "") { TooltipState.dismiss(); }
+                if (root.history-visible) {
+                    if (event.text == Key.Escape) {
+                        root.close-history();
+                    } else if (event.text == Key.UpArrow || event.text == Key.DownArrow ||
+                               (event.text == Key.Return && !event.repeat)) {
+                        ChatMenu.history-key = event.text;
+                        ChatMenu.history-press += 1;
+                    }
+                    // A key while the picker is above the composer never sends a draft.
+                    return accept;
+                }
                 if (event.text == Key.Control || event.text == Key.ControlR) { Look.ctrl-held = true; }
                 if (root.shortcut(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, event.repeat)) {
                     return accept;
@@ -420,6 +459,14 @@ export component AppWindow inherits Window {
                     archived: root.archived;
                     archived-count: root.archived-count;
                     unread-rooms: root.unread-rooms;
+                    brief-copied: root.brief-copied;
+                    brief-line: root.brief-line;
+                    brief-watch: root.brief-watch;
+                    brief-decisions: root.brief-decisions;
+                    brief-quiet: root.brief-quiet;
+                    brief-copy => { root.brief-copy(); }
+                    brief-decisions-open => { root.brief-decisions-open(); }
+                    brief-quiet-toggle => { root.brief-quiet-toggle(); }
                     triage-working: root.triage-working;
                     triage-needs: root.triage-needs;
                     triage-snoozed: root.triage-snoozed;
@@ -649,6 +696,20 @@ export component AppWindow inherits Window {
                 y: parent.height - footer.height - self.height - Grid.u5;
                 pending: root.vim-pending;
                 items: root.vim-which;
+            }
+            if root.history-visible: Rectangle {
+                width: parent.width;
+                height: parent.height;
+                background: Palette.scrim;
+                TouchArea { clicked => { root.close-history(); } }
+                SavedConversations {
+                    width: Math.min(Grid.u240, Math.max(Grid.pixel, parent.width - Grid.u16));
+                    height: Math.min(self.confirming ? Grid.u125 + ChromeText.label * 5 : Grid.u230,
+                        Math.max(Grid.pixel, parent.height - Grid.u16));
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    pane: root.history-pane;
+                }
             }
             overlays := AppOverlays {
                 x: 0;

@@ -637,6 +637,9 @@ pub fn summary(
         "backend_quota": null,
         "background_jobs": { "count": 0, "sub_agents": 0 },
     });
+    if let Some(source) = &record.branch_from {
+        row["branch_from"] = source.public();
+    }
     own_provider_fields(&mut row, record);
     // A chat that is or was a helper's says so, only there: a helper's own chat, and one whose
     // agent is a helper no more. An app can tell a helper's chat by this field alone, and an

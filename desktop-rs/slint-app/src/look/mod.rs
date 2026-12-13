@@ -299,6 +299,9 @@ pub fn sync_modules(app: &App, window: &AppWindow) {
 /// After a setting changed: the engine's own copies, the window, and the
 /// rows that show it.
 fn changed(app: &Rc<App>, window: &AppWindow, spec: &Spec) {
+    if matches!(spec.name, "chatzoom" | "fontsize" | "chromesize" | "uiscale") {
+        app.keep_reading_rows();
+    }
     app.engine.borrow_mut().reload_preferences();
     if matches!(spec.name, "timestamps" | "timeformat" | "windowopacity") {
         // Consume the queued Preferences change without forcing an update

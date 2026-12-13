@@ -1,0 +1,4 @@
+#!/bin/sh
+# Only this test process needs the companion runtime libraries.
+export LD_LIBRARY_PATH=/binlab/lib
+exec /binlab/unread-ios

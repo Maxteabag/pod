@@ -39,6 +39,9 @@ impl Engine {
         let Some(cache) = self.transcript_cache.clone() else { return };
         let snapshot = if self.cached_roster_readable() { cache.load_roster(&self.cache_key) } else { Object::new() };
         if !snapshot.is_empty() && self.roster.agents().is_empty() {
+            self.roster_rows.withheld.extend(snapshot.get("agents").and_then(Value::as_array)
+                .into_iter().flatten().filter(|row| row["words_withheld"] == true)
+                .filter_map(|row| row["session"].as_str().map(str::to_owned)));
             self.mutate_roster(|r| r.apply_snapshot(&snapshot));
             self.changes.push(Change::Roster);
             if let Some(count) = snapshot.get("archived_count").and_then(Value::as_u64).map(|n| n as usize) {
@@ -89,6 +92,9 @@ impl Engine {
             sessions.push(self.selected.clone());
         }
         for session in sessions.into_iter().filter(|s| !clarp_core::all_hosts::is_peer_session(s)) {
+            if self.roster_rows.withheld.contains(&session) {
+                continue;
+            }
             self.ensure_conversation(&session);
             if !self.cache_readable(&session) {
                 continue;
@@ -152,7 +158,13 @@ impl Engine {
         let interrupted_snapshot = self.snapshot_in_flight;
         self.sse.stop();
         self.sse.set_endpoint(endpoint.clone(), &self.token);
+        // Never carry writes into a new connection. A confirmed pane
+        // choice is local and revalidated against Host and chat identities.
+        let choices = std::mem::take(&mut self.branches.choices);
+        let withheld = std::mem::take(&mut self.roster_rows.withheld);
         self.reset_for_reconnect();
+        self.roster_rows.withheld = withheld;
+        self.branches.choices = choices;
         // The features are read again from /server-info.
         self.server_info_loaded = false;
         self.host_modules = clarp_core::modules::HostModuleManifest::default();
@@ -163,10 +175,10 @@ impl Engine {
         self.reset_form_events();
         self.reset_artifact_summary();
         self.reset_render_specs();
-        self.reset_roster_rows();
         self.reset_host_status();
         self.reset_loaded_skills();
         self.api.set_endpoint(endpoint, &self.token);
+        self.roster_rows.awaiting_endpoint = false;
         if interrupted_snapshot {
             // The previous generation can no longer publish a validator.
             // A fully applied roster keeps its ordinary reconnect hit.
@@ -188,7 +200,7 @@ impl Engine {
         if self.restored_from_cache && !self.selected.is_empty() && !clarp_core::all_hosts::is_peer_session(&self.selected) {
             let selected = self.selected.clone();
             if !selected.starts_with("pair:") && !self.roster.find(&selected).is_some_and(|a| a.janitor) {
-                self.api.post_json(&format!("select:{selected}"), "/select", json!({"session": selected}), None);
+                self.focus_chat(&selected, false);
             }
             self.open_log(&selected);
             self.request_recoverable_clips(&selected);
@@ -238,6 +250,29 @@ impl Engine {
     }
 
     pub(crate) fn reset_for_reconnect(&mut self) {
+        self.reset_send_settings_requests();
+        self.reset_visible_read_attempts();
+        // The old stream's queued disconnect will expire with its
+        // endpoint, so retire the connection indicator here.
+        if std::mem::take(&mut self.connected) {
+            self.changes.push(Change::Connection);
+        }
+        // A Host change can wait for a keyring lookup. Do not let old
+        // replies or queued refreshes run against the previous endpoint
+        // while the roster already belongs to the new Host.
+        self.reset_roster_rows();
+        self.roster_rows.awaiting_endpoint = true;
+        // Responses from the previous endpoint can no longer finish
+        // the pending rooms request. Retire its timer as well.
+        self.rooms_in_flight = false;
+        self.rooms_dirty = false;
+        self.rooms_refresh += 1;
+        self.snapshot_last = None;
+        self.snapshot_scheduled = false;
+        // Replies from the old endpoint generation are discarded. A fresh
+        // snapshot will reconcile any fork accepted before the disconnect.
+        self.branches = Default::default();
+        self.history = Default::default();
         self.reset_transcript_images();
         self.suspend_updates();
         self.suspend_publications();
@@ -317,7 +352,7 @@ impl Engine {
         let session = self.selected.clone();
         on_peer!(self.peer_mut(&session), |engine, _local| engine.dismiss_error());
         self.with_conversation(&session, |c| {
-            c.set_error("");
+            c.dismiss_error();
             c.set_voice_error("");
         });
     }
@@ -346,6 +381,9 @@ impl Engine {
     /// waits, the roster is only marked dirty: that request (or the one
     /// after it) brings the change, and requests never stack.
     pub(crate) fn request_snapshot(&mut self) {
+        if self.roster_rows.awaiting_endpoint {
+            return;
+        }
         if self.snapshot_in_flight || self.snapshot_retry != 0 {
             self.snapshot_dirty = true;
             return;
@@ -357,6 +395,7 @@ impl Engine {
             }
             return;
         }
+        self.roster_rows.masked_snapshot.clear();
         self.snapshot_in_flight = true;
         // Sent now, it covers every change marked before it (one marked
         // while an earlier request failed in an outage included).
@@ -419,14 +458,19 @@ impl Engine {
     }
 
     pub(crate) fn apply_snapshot(&mut self, object: &Object) {
+        let incoming = self.snapshot_generation;
         self.snapshot_applied = true;
         self.restored_from_cache = false;
         if self.live.enabled {
             self.live_explanations(object.get("tool_explanations").and_then(Value::as_object));
         }
+        self.list_visibility(object);
         let changes_before = self.changes.len();
         self.mutate_roster(|r| r.apply_snapshot(object));
+        let includes_archive = object.get("archived_count").and_then(Value::as_u64).is_none();
+        self.roster_rows.snapshot_received(&self.roster, includes_archive);
         self.restore_notification_badges();
+        self.snapshot_chat_cursors(object);
         let roster_changed = self.changes.len() > changes_before;
         if !self.roster_loaded {
             self.roster_loaded = true;
@@ -440,23 +484,10 @@ impl Engine {
                 let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
                 self.archived.apply_snapshot(&empty);
                 let _ = self.archived.take_changed();
-                self.archived_raw.clear();
                 archive_changed = true;
             }
-            if !self.archived_raw.is_empty() {
-                let before = self.archived_raw.len();
-                self.archived_raw.retain(|row| {
-                    row.get("session")
-                        .and_then(Value::as_str)
-                        .is_none_or(|session| self.roster.find(session).is_none())
-                });
-                if self.archived_raw.len() != before {
-                    let wrapper = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(self.archived_raw.clone()))]);
-                    self.archived.apply_snapshot(&wrapper);
-                    let _ = self.archived.take_changed();
-                    archive_changed = true;
-                }
-            }
+            self.archived.retain_archived(|session| self.roster.find(session).is_none());
+            archive_changed |= self.archived.take_changed();
             if self.archived_count != Some(host_count) {
                 self.archived_count = Some(host_count);
                 self.archived_dirty = true;
@@ -473,7 +504,6 @@ impl Engine {
             self.archived_loaded = true;
             self.archived_dirty = false;
             self.archived_next_cursor = None;
-            self.archived_raw.clear();
             self.archived.apply_snapshot(object);
             archive_changed = self.archived.take_changed();
             if archive_changed {
@@ -488,8 +518,11 @@ impl Engine {
         if self.lifecycle_snapshot(object) {
             return;
         }
-        let selected_known =
-            self.roster.find(&self.selected).is_some() || self.selected.starts_with("pair:") || self.reads_peer_session(&self.selected);
+        self.prune_notification_routes(incoming);
+        let selected_known = self.roster.find(&self.selected).is_some()
+            || self.verified_route(&self.selected).is_some()
+            || self.selected.starts_with("pair:")
+            || self.reads_peer_session(&self.selected);
         if (self.selected.is_empty() || !selected_known) && !self.peer {
             // A restored layout reopens its active chat when it still exists.
             let restored = std::mem::take(&mut self.restored_session);
@@ -507,7 +540,7 @@ impl Engine {
                         self.with_panes(|p| p.fill_reader_companion(&previous, &first));
                     }
                 }
-                Some(first) if !self.waiting_for_session_choice => self.select(&first),
+                Some(first) if !self.waiting_for_session_choice => self.open_session(&first, true),
                 _ if !self.selected.is_empty() => {
                     self.selected.clear();
                     self.changes.push(Change::Selection);
@@ -527,7 +560,7 @@ impl Engine {
             .filter_map(|(session, conversation)| {
                 let agent = self.roster.find(session)?;
                 if !conversation.conversation_id().is_empty()
-                    && !agent.conversation_id.is_empty()
+                    && (!agent.conversation_id.is_empty() || self.has_chat_cursors())
                     && conversation.conversation_id() != agent.conversation_id
                 {
                     Some((session.clone(), true))
@@ -550,6 +583,9 @@ impl Engine {
     // ---- agent-to-agent rooms --------------------------------------------
 
     pub(crate) fn load_agent_conversations(&mut self) {
+        if self.roster_rows.awaiting_endpoint {
+            return;
+        }
         if self.rooms_in_flight {
             self.rooms_dirty = true;
             return;

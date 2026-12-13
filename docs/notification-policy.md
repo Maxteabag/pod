@@ -1,130 +1,171 @@
 # User Notification Policy
 
-Clarp has one user-facing notification decision.
+The Host checks the origin of a turn and the content of the finished answer.
+An answer intended for the user can contain spoken words inside `<speak>` or
+visible assistant text. Private team blocks, internal tool output and no-op
+markers do not create unread messages. Alert delivery also depends on event
+settings, phone registration and desktop presence.
 
-A completed turn notifies User if and only if the turn contains deliberate
-user-facing content on a user-facing channel. user-facing content is either
-`<speak>...</speak>` voice content or visible plain assistant reply text after
-private team blocks, no-op markers, and internal/tool-only output are removed.
-When the decision is true, app badge and chat unread fire together. Push is
-normally coupled to the same decision, except for the user's per-agent mute setting.
+Muting audio playback on the phone silences speech. The Host still
+classifies the completed turn when it contains `<speak>`.
 
-Audio playback is deliberately separate. Muting the phone suppresses TTS
-playback only; it does not suppress a notification decision for a completed
-turn that contains `<speak>`.
+On Hosts with `chat_read_cursor`, per-agent mute, a helper's own updates and
+an active snooze suppress both new unread marks and alerts. Earlier marks
+remain until read. A muted chat and an agent currently in the helper role
+hide their earlier marks without acknowledging them. When a regular chat
+is unmuted, only the still-unread count returns. A reply or an explicit
+note that ends a snooze is itself silent. A decision, job update or failure
+cannot end a snooze. On older Hosts mute suppresses paging while leaving
+unread enabled.
 
-Per-agent mute is also deliberately narrow: it suppresses only the APNs push.
-The same `<speak>` turn still emits the `user-notification` event and still
-increments per-chat unread, the chat-tab total, and the app-icon badge.
+The desktop also offers a device-local Snooze filter in its chat list.
+That filter hides the dot, the Unread entry and the Ctrl+J destination on
+that desktop. It neither acknowledges a reply nor changes phone delivery.
+An unexpired filter belongs to one Host and agent, even when a new chat
+uses the old name. The next-message option recognizes two replies with
+identical previews by their different positions.
 
-A message sent from the desktop app is the other narrow exception. The
-desktop names itself on `/send` (`"client": "desktop"`, kept on the prompt
-admission), and every completed turn whose causing user row came from it
-gets `push=0` with reason `speak-desktop` or `text-reply-desktop`; badge and
-unread stay as they are. The owner is at the desk, so the reply belongs on the
-desktop, even after the desktop's presence lease
-(docs/desktop-notification-presence.md) has lapsed. The next message from the
-phone pushes as usual. Mute wins and keeps its `-muted` reason.
+The desktop identifies itself on `/send` with `"client": "desktop"`.
+The Host keeps that value with the prompt. Its completed reply gets
+`push=0` with reason `speak-desktop` or `text-reply-desktop` even after
+the [desktop presence lease](desktop-notification-presence.md) expires.
+The unread and badge rules still apply. A muted chat keeps its `-muted`
+reason. A later prompt from a phone follows the usual phone policy.
 
 ## Server Source Of Truth
 
-The server classifies each `DONE` state into a durable `user_notifications`
-row and emits a `user-notification` SSE only for rows where `notify=1`.
-APNs also consumes that same row and sends only when `push=1`. Clients do not
-re-derive notification policy from raw transcript updates, `last_turn_end`,
-audio clips, or state transitions.
+The Host classifies completed turns and notes before dispatch. The fleet
+writer stores a per-agent unread cursor and publishes it with the event.
+Clients use that decision and never infer unread from a transcript refresh,
+audio clip, or working state.
 
-The classifier uses the durable user row that caused the turn, not a streamed
-live assistant row, because a fast backend can stream assistant text before the
-dispatch path finishes updating live provenance.
+The classifier reads the original user row from storage. A fast backend
+can produce a live draft before dispatch finishes recording its origin.
 
 ## User-Facing Boundary
 
-`<speak>` is honored only for these origins:
+The Host applies the same origin check to speech and text. Turns that
+another agent, a schedule or a heartbeat started stay in the transcript
+without paging the user. Janitor work is quiet. A user prompt, leader tick,
+watcher or automation acting for the user can produce a visible answer.
+The classifier requires the original message and the closing reply.
 
-- `user`: the user asked the agent something and the reply is for the user.
-- `leader_tick`: the leader deliberately emits a proactive user-facing update.
+## Notes to the user
 
-`<speak>` is ignored for these origins:
-
-- `agent`
-- `schedule`
-- `automation`
-- `heartbeat`
-
-Those channels are worker, automation, or team-system traffic. They may remain
-visible as transcript/activity rows, but they must not page or badge the user.
-
-## Notes To The User
-
-A turn another agent's message started never pages the user (`agent-chatter`
-above), and the user may keep its rows out of the chat. An agent that has
-something for the user in such a turn says so with a note (`clarp-admin
-tell-user`, `POST /agent-notes`): a row of its own chat that is always shown.
-The note is classified when it is written, not with its turn: `notify=1` with
-reason `agent-note`, badge and unread, and a push under the same rules as a
-reply (per-agent mute and the helper rule give `agent-note-muted` with
-`push=0`; a quiet agent's note is suppressed as `janitor-maintenance`). The
-turn's own completion never takes a note as its content. A note is not spoken.
+An agent can address the user during a coordination turn with
+`clarp-admin tell-user` or `POST /agent-notes`. The note has its own
+visible row and notification identity. A repeated request for the same
+row produces no additional unread mark. Its turn ending produces no
+second notice for the note. The Host checks mute, helper status, snooze
+and quiet status when it publishes the note. The `update` setting controls
+the alert. A note has no spoken playback.
 
 ## Quiet Agents
 
-Janitors are quiet agents (`server/lib/quiet_agents.py`, the one predicate
-every path below consults; snapshot rows carry it as `quiet`). A quiet agent's
-work never reaches the owner by itself:
+The Host identifies Janitors with `quiet` in snapshot rows. It suppresses
+automatic notifications for their work.
 
-- its completed turns are classified `notify=0` with reason
-  `janitor-maintenance`, so no push, badge or unread;
-- its decisions never push (`apnsDecisionSuppressed reason=quiet-agent`) and,
-  with its artifacts, stay out of `GET /attention`, `GET /attention/inbox` and
-  the Updates badge;
-- it is not a row in the "agents working" Live Activity;
-- clients leave it out of unread counts, the attention queue (desktop Ctrl+J,
-  `waiting` included) and working summaries.
+- Completed turns receive `notify=0` with reason `janitor-maintenance`.
+- Decisions stay quiet. The Host omits them and the agent’s other
+  artifacts from `GET /attention`, `GET /attention/inbox` and the Updates badge.
+- The agents working Live Activity and client working summaries omit Janitors.
+- Clients omit Janitors from unread counts and the attention queue, including
+  desktop Ctrl+J.
 
-Its chat stays readable when opened directly. `janitor_failure` items
-(`docs/janitor-attention.md`) are the deliberate exception: they are how a
-broken Janitor surfaces, and they keep their own quiet path into Updates.
+The chat stays readable when opened directly. A [Janitor failure](janitor-attention.md)
+can still appear quietly in Updates as a `janitor_failure` item.
 
 An ordinary agent that is only *named* a janitor (an agent driven by an
 `agent_schedules` cron) is not quiet. Making it quiet means converting it to a
 Janitor and moving its cron to a `schedule@1` attachment (a Janitor admits only
-Janitor runs, so the old schedule would be refused); muting it stops only the
-push.
+Janitor runs, so the old schedule would be refused). Muting a regular chat
+hides its earlier count and suppresses new marks and alerts.
 
 ## Push Urgency
 
-A push that fires is not automatically the loud, interrupting kind. Two tiers,
-decided by whether the user has something to answer, not by the reply's own
-wording:
+An ordinary reply or explicit note uses the APNs interruption level
+`active` and requests no sound. If a decision still waits when the reply
+or note is written, the Host requests the default sound and keeps
+`active`. A reply with a pending decision uses the `needs_you` setting.
+An explicit note continues to use `update`.
 
-- **Ordinary reply** (`needs_response=False`): banners, badges and threads
-  normally, but arrives with no sound and no vibration, and at the "active"
-  interruption level, so it respects Focus and Do Not Disturb like any other
-  chat message.
-- **Needs a response** (`needs_response=True`): plays the system alert sound
-  and uses "time-sensitive", which breaks through Focus. This fires for a
-  newly created decision or question (`decision_payload`, always true — a
-  decision is by definition something to answer) and for a turn-done push
-  whose agent still holds any pending decision when the turn completes
-  (`user_notifications.classify_completed_turn` calls
-  `artifacts.has_pending_decision`, live at classification time, not frozen in
-  the stored row).
-
-`decision_payload` separately narrows interruption-level with
-`decision_needs_interruption` (`blocks_progress` or `urgency=="time_sensitive"`
-only), so a non-blocking question still gets the sound but does not break
-through Focus. Both fields ride the same `aps` payload built by
-`apns.turn_done_payload`.
+A new question requests the default sound. Its interruption level is
+`time-sensitive` only when `blocks_progress` is true and `urgency` is
+`time_sensitive`. Each other combination uses `active`. Device preferences
+determine what the user hears. Muted, snoozed, helper and quiet agents
+never page a phone with a question. An archived chat can still hold a
+pending question. The Host checks it when its reminder is due without
+restoring the chat to the active list.
 
 ## Client Contract
 
-Native and web clients treat `user-notification` as the unread/badge event.
-`transcript-updated` only means "refresh this transcript/cache." It is not a
-notification-policy event.
+The Host decides whether each event adds unread. `transcript-updated` is
+only a hint to refresh the chat. Clients on older Hosts keep the original
+event-based unread behavior.
 
-Legacy transcript unread heuristics may remain only as local fallback helpers;
-the live path is the server decision.
+## Durable chat reads
+
+With `chat_read_cursor` (contract 250), a chat row in the snapshot or a
+single-agent response can include `"chat_cursor":{"latest":7,"read_through":5}`.
+The cursor stays absent until the first unread or read. The same object
+travels with each unread `user-notification` or `chat-unread`, every
+`agent-focus` and `chat-read`, the matching HTTP receipt and corresponding
+phone pushes. FCM carries the object as a JSON string. Targeted decision
+clears carry no chat cursor.
+
+- Use the authenticated Host identity and immutable agent ID. Check that the
+  session matches. Accept only nonnegative integers with `read_through <= latest`.
+- Keep the maximum of each counter independently. The example has two unread
+  messages in one chat, so the icon counts one chat. A repeated event, an
+  earlier snapshot or a delayed read cannot reverse either counter.
+- To open the conversation without reading it, post `{"session":"oak","read":false}`
+  to `/select`. This stores focus without publishing a read. A regular selection
+  keeps the earlier behavior. With this feature an unread row may also include
+  `chat_cursor_message_id`. Require that exact message in the displayed
+  transcript. Use `source_message_id` on events and `message_id` on pushes
+  for ordinary replies. On a failure, `chat_cursor_message_id` identifies the
+  displayed failure notice. The push's `message_id` still identifies the
+  prompt to retry. When `chat_cursor_message_revision` is present, require
+  the displayed row's own revision to have reached that value. Drafts and
+  completed answers can share an ID. A newer revision of a different row
+  proves nothing about the answer. Keep this evidence with its `latest` only.
+- `POST /chat-read` with `{"session":"oak"}` still reads everything now.
+  For an explicit Mark Read action from a notification use
+  `{"session":"oak","if_agent_id":"a1"}`. This reads the entire chat only
+  while that ID still owns the session. A replacement returns HTTP 409.
+  Do not combine that parameter with the automatic pair.
+  A client reading automatically at the visible end of a chat sends
+  `{"session":"oak","agent_id":"a1","if_latest":7}` on a supporting Host.
+  The writer checks both values before it updates anything. A stale counter or
+  foreign ID returns HTTP 409 `chat_cursor_changed`. Refresh and check what is
+  visible again. Never retry a conflict as an unconditional read. An incomplete
+  or invalid pair returns HTTP 400. A position for which no notification or
+  receipt was stored has no safe automatic boundary and returns HTTP 409.
+- A guarded read takes its dismissal boundary from the observed reply. An
+  intervening question keeps its popup and reminder. Repeating an acknowledged
+  position returns its original receipt, even across a Host restart. Neither
+  case broadens the read to include a later message.
+- The read or selection is saved before the event, silent push and HTTP
+  receipt. The counters survive a Host restart. A storage failure during a
+  read fails the request. An alert whose counter cannot be stored continues
+  without one. Keep using the separate process-scoped order below for popup
+  dismissal, including on older Hosts.
+
+On desktop, a notification click on a Host offering both
+`notification_action_target` and `agent_row` checks the named agent on the
+original Host. This works for an archived chat even before the Archive list
+has loaded. A deleted agent, a different owner or a new connection during
+the lookup cancels the action. A cached archive page alone cannot authorize
+it. When the roster and log arrive in opposite orders, the client waits
+for the matching transcript before suppressing alerts or marking replies
+read. The temporary view of the latest messages while paging back to a
+search result also leaves them unread.
+
+Opening a cached chat begins a new check against the Host. A transcript
+request sent before this visit can update the cached rows, but the
+desktop waits for a response to a request sent for this visit before
+acknowledging it. Even an empty response must prompt a fresh display check.
+This also applies to an archived chat with no visible roster entry.
 
 ## Notifications per event (contract 227)
 
@@ -151,10 +192,10 @@ The events:
 - `call` (on): a ring. Its global choice is the ring switch.
 - `account` (on): the Quota keeper's and the Hotseat's notices.
 
-Who decides: an agent's override, then the global choice, then the default. A
-muted agent (and a helper) pushes nothing; mute does not hold rings, which have
-their own switch. Off means no push and `alert: false` on the event; badge and
-unread are unchanged. The Host applies the choice to every push itself, so it
+The agent's override takes precedence, followed by the global choice and
+then the default. A muted agent or helper has no chat alerts. Rings have
+their own switch. Turning off one event keeps its unread policy and changes
+its alert to false. The Host applies the choice to every push itself, so it
 works with apps that know nothing of it. `job_done` and `helper_report` are
 published only when on, so an older app never shows them.
 
@@ -169,24 +210,23 @@ global `call` choice, which is `rings.enabled`.
   `primary_action`) but no sentence, folder or provider message. Its request's push says
   `<name> asks` / `Open Clarp to answer.` with no `options`, no `response_type` and no
   answering category: a tap opens the card.
-- A chat read and the end of a request are different pushes. A chat read
-  (`read-<session>`) advances the read-through boundary. A
-  request's end (`read-decision-<decision_id>`) is sent once for that request, beside any
-  other card's, and is no reading of the chat.
-- A request held for the desk is pushed after three minutes only if its chat was not opened
-  or read, it is still pending at the same revision, and it has not run out. Only a request
-  the desk actually held back is re-offered.
+- A chat read advances the read-through boundary. Ending a request sends a
+  separate silent clear for that decision. Its collapse ID is distinct from
+  every other card and from the chat read on each Host.
+- After three minutes the Host rechecks a request held for the desk. A phone
+  receives it only if the same revision is still pending, unexpired and
+  outside any intervening read boundary.
 - A call switched off for an agent holds back a ring that begins to ring. What became of a
   ring that was pushed (answered, declined, missed, cancelled) still follows it.
 - Every route that changes the choices (`POST /notification-settings`,
   `POST /calls/ring/settings` with `enabled`, `POST /agent-mute`) goes one change at a time,
   each with a version of its own. A change of the ring switch together with other choices is
   whole or not at all: the ring switch is set first and set back if the rest cannot be kept.
-- A failed turn whose alert is off (switched off, or a muted agent's) is told as
-  `chat-unread` (the same fields, `alert: false`), not as `user-notification`: an app from
-  before contract 227 pops up every `user-notification`. `job_done` and `helper_report` are
+- A failed turn whose alert is off uses `chat-unread` with `alert: false` so
+  older apps stay quiet. Check the `unread` flag. A muted or snoozed chat can
+  receive this event with `unread: false`. `job_done` and `helper_report` are
   published only when on. A `reply` or `update` whose alert is off is still a
-  `user-notification` with `alert: false`, because every app marks the chat unread from it.
+  `user-notification` with `alert: false`, so the chat preview can still update.
   A desktop from before the `alert` gate pops it up anyway; so the desktop with that gate is
   released before the Host feature is switched on.
 
@@ -289,14 +329,20 @@ answer it from a button: `decision_id`, `response_type`, `revision`, and
 
 ### At the desk
 
-While a desk is present the phones get no pushes, as before, with one
-exception. A request goes to the desk at once (the event above). If it is still
-pending three minutes later and its chat was not opened or read on any device in
-the meantime (`agent-focus`, `chat-read`), the phones get it after all, desk or
-no desk. The wait is a timer on the Host's runtime, not a poll. It does not
-outlive a Host restart: a request held across one stays at the desk.
+While a desk is present, it receives the question immediately. If the same
+revision still waits after three minutes, each phone that missed it can
+receive a reminder. The Host saves a timer with the decision ID, agent,
+revision, issue order and due time. It restores outstanding timers after a
+restart and rebuilds each notification using current privacy settings.
+A phone that already received the question is excluded from a partial retry.
 
-`chat-read`: `{"type": "chat-read", "session": "vera", "agent_id": "a1", "at_ms": 1795010000000}`.
+Reading the chat cancels covered reminders in the same transaction. Explicit
+Mark Read and a normal selection cover the whole chat. Passive focus alone
+does not acknowledge anything. An automatic read of a reply leaves later
+questions pending. The Host keeps the order of stored questions and
+replies across restarts, even if its wall clock moves backwards. It uses
+this order only to retire covered reminders. Clients still compare popup
+orders within the original process epoch.
 
 ### Push payloads
 
@@ -428,16 +474,128 @@ answered, dismissed or withdrawn, every phone gets:
  "server_instance_id": "host-1", "decision_id": "d1"}
 ```
 
-`decision_id` only for a request. APNs: push type `background`, priority 5,
-collapse id `read-<session>` for a chat read and `read-decision-<decision_id>` for a request's end. FCM: the same as string data, priority NORMAL.
+Only a request carries `decision_id`. APNs uses a background push at
+priority 5. A collapse ID hashes the Host instance, immutable agent, session
+and either the decision ID or a chat read’s order epoch. A delayed read
+from before a restart and the first read after it cannot replace each other.
+Each can remove only the popups for its own process epoch.
+FCM carries string data with normal priority.
 
 For a chat read, compare `(read_through_ms, read_through_seq)` with the displayed
 notification's `(event_at_ms, event_seq)` as integer pairs in lexicographic order.
-Scope comparisons to the same Host instance, session and opaque `order_epoch` (one per Host
-process lifetime). The Host samples its clock and allocates the sequence together. During a
-backward clock step it retains the last millisecond and advances the sequence. APNs and SSE use JSON integers. FCM uses decimal strings. Record the
+Scope comparisons to the same Host instance, immutable agent ID, session and
+opaque `order_epoch` (one per Host process lifetime). A replacement
+agent at the same session cannot cancel the original owner’s pending clear.
+The Host samples its clock and allocates the sequence together. During a
+backward clock step it retains the last millisecond and advances the sequence.
+APNs and SSE use JSON integers. FCM uses decimal strings. Record the
 maximum boundary. Remove a displayed notification or suppress a late alert only when its
 order is at or below that boundary. Preserve it if either order is missing or malformed or
 the epochs differ. Use the sequence to break ties within a millisecond. Thus reading A,
 displaying B and then receiving A's delayed read leaves B visible. A read with `decision_id`
 clears only the matching card and leaves the chat boundary unchanged.
+
+### Delivery after a refusal
+
+The Host retries a refused reply, note, failure, question, enabled job or
+helper alert, or read on the affected phone. The six APNs delays are 1, 2, 4, 8, 16 and 32 seconds. A longer
+`Retry-After` wins. A provider 5xx waits at least 15 minutes as specified in
+[Apple's APNs response guidance](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns).
+A 503 `RelayNotSent` identifies a known non-acceptance. This includes a
+dead-token refusal when another pairing renewed the same installation
+before the Worker could confirm the rejection for the original registration.
+A timeout after submission, an ambiguous gateway error or a
+`RelayDeliveryFailed` result provides no safe basis for another send.
+
+A full pairing that takes over an existing device token supplies its own
+grant and base URL. This includes previously unowned tokens. Renewing
+that token from the same pairing can omit those values. A result arriving
+late from an earlier registration cannot disable the new one.
+
+A signed grant may outlive a rejected APNs address. On a relay that reports
+`grantBindingCleared` the Host checks whether another pairing has rebound
+the phone. A negative check disables the address immediately. The retry
+timer can check once more, and a later alert can find a renewed grant.
+No message goes to that address while the binding is absent. A changed
+binding uses only the grant until the app registers again on this Host.
+Unregistering, revoking the pairing or replacing the route ends recovery.
+A token-only registration on that same pairing also supersedes a
+grant-only route from its previous APNs environment. Independent pairings
+retain their own registrations.
+
+Before submitting after a slow account bind, a fallback or an Android
+token exchange, the sender checks the current recipient and eligibility
+again. This includes a helper report whose parent was snoozed during
+authorization. A registration race at grant authorization waits for the
+grant instead of using the old local token.
+
+The Android sender admits ordinary chat events and urgent decisions
+independently of Apple's responses. A queued clear or message can follow
+a rotated address belonging to its original pairing. A separate pairing
+that joins later receives none of that queued work.
+
+The Host commits each chat read and its pending silent clears together.
+Each eligible phone gets a separate delivery record. An unattempted clear
+or a confirmed refusal can survive a restart. Only a later read
+for the same immutable agent, session and popup epoch can replace a pending
+chat clear.
+Clearing an individual decision or a separate epoch remains independent.
+The Host records a decision dismissal for the original recipients before
+confirming the answer or withdrawal. A deleted chat’s stored identity can
+still authorize its earlier clear, even if the session now names a new
+agent. It cannot authorize a new alert.
+The sender claims a record before network submission, so a lost response
+cannot authorize a duplicate.
+
+For a pending question the Host indexes the immutable owner and card ID.
+A phone can open that card directly after a restart without first fetching
+the chat. A personal connector approval also appears in its pending list.
+The notification contains the question and a route to the full card.
+The operation arguments and the approval buttons stay in the app.
+
+Before an answer, dismissal or withdrawal can change the agent's book,
+the Host records the intended phone recipients. The final fleet write
+retires the pending lookup and queues the silent dismissals together.
+If a restart interrupts that handoff, recovery checks the decision in
+the original book. A withdrawal that never committed must leave the
+question open. A committed withdrawal must dismiss it on the original
+phones. A failed local recovery can retry without resubmitting the answer.
+
+When a question expires, the Host removes its pending lookup and sends a
+targeted dismissal. An answer's Undo hold is independent of this deadline.
+A held answer can still be withdrawn from a busy agent's queue after the
+hold ends. Undo restores the question's original expiry. Connector
+approvals take effect immediately and do not offer Undo.
+
+A time-sensitive question with an expiration has its own dispatch on each
+phone. This lets a short-lived question reach the provider while another
+chat still awaits acknowledgement. The desk hold, provider backoff, read
+receipt, current decision revision and expiration still apply.
+
+For Android chat traffic, [FCM retry guidance](https://firebase.google.com/docs/cloud-messaging/scale-fcm)
+sets a ten-second minimum and a 60-second default for a 429 without
+a usable retry time. The Host spreads the six exponential waits by
+device and respects the provider window. While a retry is pending,
+newer reads can pass it and cancel the alert. An unanswered submission
+has an unknown outcome and cannot authorize another attempt.
+
+Before the API acknowledges a new question, the Host stores each pending
+recipient in one transaction. It can restore unattempted decisions, desk holds
+and refused decision sends after a crash. Only the question’s identity,
+revision and routing coordinates are kept. Rebuilt notifications use current
+content and privacy settings. On a failed storage write the Host logs the
+failure and falls back to memory. The sender claims each recipient separately.
+After a restart each claim waits for the agent’s decision data, including for
+archived chats. A failed claim keeps the original key and backs off locally
+until storage recovers or the read or decision makes the send unnecessary.
+A crash between claim and acknowledgement leaves the outcome unknown. A read can suppress a pending
+alert but cannot recall one already handed to the provider. The badge
+recovers from the next snapshot even when a background push goes missing.
+
+The Host measures the final alert including JSON escaping, the portrait URL,
+the cursor and all localized preview data. An alert over 4096 bytes first
+loses optional images and formatting. Both senders shorten the preview
+before removing a choice. If the complete button labels still
+cannot fit, the notification opens the original card for the answer. No
+button ever gets an abbreviated choice. Routing identifiers and revisions
+stay exact.

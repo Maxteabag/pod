@@ -43,6 +43,7 @@ impl FleetHandle {
     }
 
     pub fn record_voice(&self, row: serde_json::Value) {
+        self.epochs.pending_voice.fetch_add(1, Ordering::Relaxed);
         if self
             .tx
             .send(Ask::AppendVoice {
@@ -51,7 +52,8 @@ impl FleetHandle {
             })
             .is_err()
         {
-            self.unkept("voice-events", "the fleet is closed");
+            self.epochs.pending_voice.fetch_sub(1, Ordering::Release);
+            self.unkept(super::VOICE_EVENTS, "the fleet is closed");
         }
     }
 
@@ -137,7 +139,24 @@ impl FleetHandle {
         self.ask(|answer| Ask::Create {
             request,
             forked,
+            branch: None,
             contact,
+            catalogue,
+            answer,
+        })
+        .await
+    }
+
+    pub(crate) async fn branch(
+        &self,
+        branch: crate::session_history::branches::Branch,
+        catalogue: VoiceCatalogue,
+    ) -> Result<Result<AgentRecord, NotMade>, Unavailable> {
+        self.ask(|answer| Ask::Create {
+            request: branch.request(),
+            branch: Some(Box::new(branch)),
+            forked: None,
+            contact: None,
             catalogue,
             answer,
         })
@@ -287,7 +306,11 @@ impl FleetHandle {
         &self,
         record: AgentRecord,
     ) -> Result<Result<Adopted, String>, Unavailable> {
-        self.ask(|answer| Ask::Adopt { record, answer }).await
+        self.ask(|answer| Ask::Adopt {
+            record: Box::new(record),
+            answer,
+        })
+        .await
     }
 
     pub async fn stored_agent(&self, id: String) -> Result<Option<AgentRecord>, Unavailable> {

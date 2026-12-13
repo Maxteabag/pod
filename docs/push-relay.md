@@ -90,7 +90,10 @@ batch skips the relay instead of waiting out the timeout again.
   relay answers before a fallback could double-send), and every failure is logged and counted, never raised into a turn.
 
 The relay contract is documented in the Audio Central repository
-(`docs/push-relay.md`).
+(`docs/push-relay.md`). Before rolling out the Relay version that tracks
+push token versions, apply its D1 migration `0005_push_token_version.sql`.
+Existing bindings start at version zero. The installation version survives
+a rejected token so an older registration cannot replace a newer one.
 
 A Computer can only be claimed by an Audio Central account, which today
 starts with a Clarp Voice purchase. A Computer with no account has no

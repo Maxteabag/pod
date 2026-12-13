@@ -7,8 +7,8 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -16,6 +16,59 @@ use sha2::{Digest, Sha256};
 use crate::conversation::CacheData;
 use crate::json::Object;
 use crate::protocol::Message;
+
+static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+// Register on the caller's thread, before queuing the write. A permission
+// change or a newer save can then retire an older worker even if that
+// worker hasn't started. Hold the lock only for publication and removal.
+static PENDING: LazyLock<Mutex<HashMap<PathBuf, (String, u64)>>> = LazyLock::new(Mutex::default);
+
+struct Pending {
+    path: PathBuf,
+    id: u64,
+}
+
+impl Pending {
+    fn new(path: PathBuf, writer: &CacheWriter) -> Self {
+        let id = WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let mut pending = PENDING.lock().expect("cache writes");
+        if !writer.is_retired() {
+            pending.insert(path.clone(), (writer.base_url.clone(), id));
+        }
+        Self { path, id }
+    }
+
+    fn publish(&self, temporary: &Path, committed: impl FnOnce()) -> std::io::Result<()> {
+        let pending = PENDING.lock().expect("cache writes");
+        if pending.get(&self.path).is_some_and(|(_, id)| *id == self.id) {
+            std::fs::rename(temporary, &self.path)?;
+            committed();
+            Ok(())
+        } else {
+            std::fs::remove_file(temporary)
+        }
+    }
+
+    fn invalidate(path: &Path) {
+        let mut pending = PENDING.lock().expect("cache writes");
+        pending.remove(path);
+        if let Err(error) = std::fs::remove_file(path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("TranscriptCache: could not remove {}: {error}", path.display());
+        }
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        let mut pending = PENDING.lock().expect("cache writes");
+        if pending.get(&self.path).is_some_and(|(_, id)| *id == self.id) {
+            pending.remove(&self.path);
+        }
+    }
+}
 
 pub const MAX_CACHE_BYTES: u64 = 8 * 1024 * 1024;
 pub const SAVE_DELAY_MS: u64 = 250;
@@ -152,6 +205,14 @@ impl TranscriptCache {
     pub fn save_cache_data(&self, base_url: &str, session: &str, data: &CacheData) -> Result<(), String> {
         self.writer(base_url).save_cache_data(session, data)
     }
+
+    pub fn prepare_chat_save(self, host: String, session: String, data: CacheData) -> impl FnOnce() -> Result<(), String> {
+        Arc::new(self.writer(&host)).prepare_chat_save(session, data, || {})
+    }
+
+    pub fn prepare_roster_save(self, host: String, snapshot: Object) -> impl FnOnce() -> Result<(), String> {
+        Arc::new(self.writer(&host)).prepare_roster_save(snapshot, || {})
+    }
 }
 
 impl CacheWriter {
@@ -176,6 +237,19 @@ impl CacheWriter {
     pub fn save_cache_data_with_commit(
         &self, session: &str, data: &CacheData, committed: impl FnOnce(),
     ) -> Result<(), String> {
+        let pending = Pending::new(self.cache.path_for(&self.base_url, session), self);
+        self.write_chat(&pending, session, data, committed)
+    }
+
+    /// Reserve the path before leaving the engine thread, while this chat is still visible.
+    pub fn prepare_chat_save(
+        self: Arc<Self>, session: String, data: CacheData, committed: impl FnOnce(),
+    ) -> impl FnOnce() -> Result<(), String> {
+        let pending = Pending::new(self.cache.path_for(&self.base_url, &session), &self);
+        move || self.write_chat(&pending, &session, &data, committed)
+    }
+
+    fn write_chat(&self, pending: &Pending, session: &str, data: &CacheData, committed: impl FnOnce()) -> Result<(), String> {
         if self.is_retired() {
             return Ok(());
         }
@@ -213,20 +287,15 @@ impl CacheWriter {
         if bytes.len() as u64 > MAX_CACHE_BYTES {
             return Err("transcript too large to cache".into());
         }
-        let path = self.cache.path_for(base_url, session);
-        self.write_committed(&path, &bytes, committed)
+        self.write_committed(pending, &bytes, committed)
     }
 
     fn write_atomic(&self, path: &Path, bytes: &[u8]) -> Result<(), String> {
-        self.write_committed(path, bytes, || {})
+        self.write_committed(&Pending::new(path.to_owned(), self), bytes, || {})
     }
 
-    fn write_committed(&self, path: &Path, bytes: &[u8], committed: impl FnOnce()) -> Result<(), String> {
-        self.write_with(path, bytes, |from, to| {
-            std::fs::rename(from, to)?;
-            committed();
-            Ok(())
-        })
+    fn write_committed(&self, pending: &Pending, bytes: &[u8], committed: impl FnOnce()) -> Result<(), String> {
+        self.write_with(&pending.path, bytes, |from, _| pending.publish(from, committed))
     }
 
     fn write_with(&self, path: &Path, bytes: &[u8], rename: impl FnOnce(&Path, &Path) -> std::io::Result<()>) -> Result<(), String> {
@@ -280,6 +349,8 @@ impl TranscriptCache {
     /// Removes everything cached for `base_url`: every chat and its agent
     /// list. Forgetting a Host's sign-in leaves none of its words on disk.
     pub fn forget_host(&self, base_url: &str) {
+        PENDING.lock().expect("cache writes")
+            .retain(|path, (host, _)| host.as_str() != base_url || path.parent() != Some(self.root.as_path()));
         // Unlink the source before listing destinations. If rename won, the
         // scan sees its result. Otherwise the retired worker cannot publish,
         // even if it had passed its last check. A new writer has a new name.
@@ -297,21 +368,15 @@ impl TranscriptCache {
         for (session, _) in sessions {
             self.remove(base_url, &session);
         }
-        let roster = self.roster_path_for(base_url);
-        if let Err(error) = std::fs::remove_file(&roster)
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            eprintln!("TranscriptCache: could not remove {}: {error}", roster.display());
-        }
+        self.remove_roster(base_url);
+    }
+
+    pub fn remove_roster(&self, base_url: &str) {
+        Pending::invalidate(&self.roster_path_for(base_url));
     }
 
     pub fn remove(&self, base_url: &str, session: &str) {
-        let path = self.path_for(base_url, session);
-        if let Err(error) = std::fs::remove_file(&path)
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            eprintln!("TranscriptCache: could not remove {}: {error}", path.display());
-        }
+        Pending::invalidate(&self.path_for(base_url, session));
     }
 
     fn roster_path_for(&self, base_url: &str) -> PathBuf {
@@ -354,6 +419,18 @@ impl CacheWriter {
     /// Keep the roster and its message previews bound to the sign-in that
     /// actually replaced the file, including when a queued writer retires.
     pub fn save_roster_with_commit(&self, snapshot: &Object, committed: impl FnOnce()) -> Result<(), String> {
+        let pending = Pending::new(self.cache.roster_path_for(&self.base_url), self);
+        self.write_roster(&pending, snapshot, committed)
+    }
+
+    pub fn prepare_roster_save(
+        self: Arc<Self>, snapshot: Object, committed: impl FnOnce(),
+    ) -> impl FnOnce() -> Result<(), String> {
+        let pending = Pending::new(self.cache.roster_path_for(&self.base_url), &self);
+        move || self.write_roster(&pending, &snapshot, committed)
+    }
+
+    fn write_roster(&self, pending: &Pending, snapshot: &Object, committed: impl FnOnce()) -> Result<(), String> {
         if self.is_retired() {
             return Ok(());
         }
@@ -370,8 +447,7 @@ impl CacheWriter {
         if bytes.len() as u64 > MAX_CACHE_BYTES {
             return Err("roster snapshot too large to cache".into());
         }
-        let path = self.cache.roster_path_for(base_url);
-        self.write_committed(&path, &bytes, committed)
+        self.write_committed(pending, &bytes, committed)
     }
 }
 
@@ -504,6 +580,26 @@ mod tests {
     }
 
     #[test]
+    fn a_late_roster_save_cannot_claim_a_newer_or_withheld_file() {
+        let dir = std::env::temp_dir().join(format!("clarp-reserve-{}", uuid::Uuid::new_v4()));
+        let cache = TranscriptCache::new(&dir);
+        let key = "host";
+        let writer = Arc::new(cache.writer(key));
+        let old = json!({"agents": [{"session": "old"}]}).as_object().unwrap().clone();
+        let new = json!({"agents": [{"session": "new"}]}).as_object().unwrap().clone();
+        let late = writer.clone().prepare_roster_save(old.clone(), || panic!("superseded owner"));
+        writer.save_roster(&new).unwrap();
+        late().unwrap();
+        assert_eq!(cache.load_roster(key), new);
+        let hidden = writer.prepare_roster_save(old, || panic!("removed owner"));
+        cache.remove_roster(key);
+        hidden().unwrap();
+        assert!(cache.load_roster(key).is_empty());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn save_cache_data_matches_cache_snapshot_structurally() {
         let mut conversation = Conversation::new();
         conversation.open_session("rachel");
@@ -543,6 +639,10 @@ mod tests {
         cache.save_cache_data("http://127.0.0.1:7682", "rachel", &conversation.cache_data()).unwrap();
         let loaded = cache.load("http://127.0.0.1:7682", "rachel");
         assert_eq!(loaded, expected);
+        let save = cache.clone().prepare_chat_save("http://127.0.0.1:7682".into(), "rachel".into(), conversation.cache_data());
+        cache.remove("http://127.0.0.1:7682", "rachel");
+        save().unwrap();
+        assert!(cache.load("http://127.0.0.1:7682", "rachel").is_empty(), "retired write restored deleted words");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

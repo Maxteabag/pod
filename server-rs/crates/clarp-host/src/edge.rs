@@ -96,36 +96,12 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 .when_read()];
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 248;
+pub const HOST_CONTRACT: u64 = 252;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
 const CHIP: &str = "live_activity_push";
 const SEATS: &str = "hotseat_desk";
-
-/// The features this Host has now: all of [`FEATURES`], without what it cannot do as it is
-/// set up.
-fn features(app: &App) -> impl Iterator<Item = &'static (&'static str, u64)> {
-    let seats = app.seats.told() && !crate::seats::turned_off(app);
-    let actions = app.config.accounts == clarp_kernel::recovery::Accounts::Select && seats;
-    let chip = app.chip.pushes();
-    let fcm = app.android.configured();
-    let skills = crate::managed_skills::keeps(&app.config);
-    let search = app.config.modules.search_enabled();
-    FEATURES.iter().filter(move |(feature, _)| {
-        (*feature != CHIP || chip)
-            && (!matches!(*feature, SEATS | "hotseat_desk_read_status") || seats)
-            && (*feature != "hotseat_desk_actions" || actions)
-            && (*feature != "backend_auth" || crate::logins::sign_in::keeps(app))
-            && (!matches!(*feature, "push_fcm" | "live_activity_fcm") || fcm)
-            && (*feature != "managed_skills" || skills)
-            && (*feature != "oauth_connectors" || crate::oauth_connectors::offered(app))
-            && (*feature != "org_front_desk" || app.org.front_desk_available())
-            && (*feature != "org_skill_content" || !app.org.still_verified(None))
-            && (!matches!(*feature, "message_search" | "search_positions") || search)
-            && app.features.advertises(feature)
-    })
-}
 
 pub const FEATURES: &[(&str, u64)] = &[
     // What agents make and ask: the library, the inbox, requests and every way they end.
@@ -736,6 +712,20 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("org_skill_content", 246),
     ("pod_ui_v1", 247),
     ("oauth_connectors", 248),
+    ("list_delta", 249),
+    ("mobile_events", 249),
+    ("oracle_pcm16", 249),
+    ("events_log_delta", 249),
+    ("chat_read_cursor", 250),
+    ("notification_action_target", 250),
+    ("conversation_branches", 251),
+    ("guarded_session_switch", 251),
+    ("session_history_origins", 251),
+    ("oracle_handoff_resume_receipt", 252),
+    ("oracle_gemini_playback_drain", 252),
+    ("oracle_managed_model_receipt", 252),
+    ("tts_google_chirp_locales", 252),
+    ("oracle_openai_realtime", 252),
     ("teams", 1),
 ];
 

@@ -6,6 +6,7 @@
 //! run in milliseconds.
 
 pub mod framing;
+pub mod payload;
 pub mod policy;
 pub mod types;
 
@@ -19,7 +20,7 @@ pub use policy::{
     retry_backoff_ms,
 };
 pub use types::{
-    BADGE_SYNC_COLLAPSE_ID, Counted, ESCALATE_AFTER, FAILED_CATEGORY, FrameMeta, Order,
+    BADGE_SYNC_COLLAPSE_ID, ChatCursor, Counted, ESCALATE_AFTER, FAILED_CATEGORY, FrameMeta, Order,
     PushPriority, PushType, REPLY_CATEGORY, Rang, Read, WITHHELD_FAILURE,
 };
 

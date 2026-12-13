@@ -197,8 +197,12 @@ mod notification_review;
 mod opencode_chat_lane;
 #[path = "host/opencode_usage.rs"]
 mod opencode_usage;
+#[path = "host/oracle_direct.rs"]
+mod oracle_direct;
 #[path = "host/oracle_eleven.rs"]
 mod oracle_eleven;
+#[path = "host/oracle_openai_realtime.rs"]
+mod oracle_openai_realtime;
 #[path = "host/oracle_internal_primary.rs"]
 mod oracle_internal_primary;
 #[path = "host/outside_signal.rs"]
@@ -6139,6 +6143,7 @@ fn a_phone_registers_its_push_token_and_a_revoked_phone_is_sent_nothing() {
     );
     assert_eq!(registered, (200, json!({ "ok": true })));
     let before_retry = rows(&host, &phone);
+    assert_eq!(before_retry[0]["environment"], "production");
     assert_eq!(
         host.ask_as(
             &phone,
@@ -6148,7 +6153,13 @@ fn a_phone_registers_its_push_token_and_a_revoked_phone_is_sent_nothing() {
         ),
         (200, json!({ "ok": true }))
     );
-    assert_eq!(rows(&host, &phone), before_retry);
+    let refreshed = rows(&host, &phone);
+    assert_eq!(refreshed[0]["environment"], "sandbox");
+    assert_eq!(
+        host.ask_as(&phone, "POST", "/devices", Some(&json!({ "token": a, "environment": "sandbox" }))).0,
+        200
+    );
+    assert_eq!(rows(&host, &phone), refreshed, "exact registration is idempotent");
     assert_eq!(
         host.ask_as(&tablet, "POST", "/devices", Some(&json!({ "token": a }))),
         (200, json!({ "ok": true }))
@@ -8128,6 +8139,8 @@ fn an_alert_uses_the_hosts_key_in_direct_mode_and_when_the_relay_is_down_in_auto
             0,
         ),
         ("auto", true, "", 503, 200, "", 1, 1, 1, 0, 0),
+        // A gateway failure on /send can hide a successful push. No second route.
+        ("auto", true, "", 502, 200, "", 0, 1, 0, 1, 0),
         ("auto", true, "", 401, 200, "", 1, 1, 1, 0, 0),
         ("auto", true, "", 403, 200, "", 0, 1, 0, 1, 0),
         ("relay", true, "", 503, 200, "", 0, 1, 0, 1, 0),
@@ -8142,7 +8155,12 @@ fn an_alert_uses_the_hosts_key_in_direct_mode_and_when_the_relay_is_down_in_auto
         let service = stand_in_push_service();
         service.answers(&[(direct_status, &json!({"reason": reason}).to_string())]);
         let relay = StandInRelay::start();
-        relay.answers(relay_status, json!({"results": [{"status": 200}]}));
+        let reply = match relay_status {
+            503 => json!({"error": {"code": "push_unconfigured"}}),
+            502 => json!({"error": {"code": "unknown"}}),
+            _ => json!({"results": [{"status": 200}]}),
+        };
+        relay.answers(relay_status, reply);
         let (key, public) = push_key(&place);
         let settings = place.root.join("push.toml");
         std::fs::write(
@@ -11249,8 +11267,8 @@ fn the_user_changes_who_an_agent_is_and_the_host_keeps_it() {
     let quiet = told("u-m1").unwrap();
     assert_eq!(
         (&quiet["push"], &quiet["muted"], &quiet["unread"]),
-        (&json!(false), &json!(true), &json!(true)),
-        "marked unread, and nobody is paged: {quiet}"
+        (&json!(false), &json!(true), &json!(false)),
+        "a muted reply neither pages nor badges: {quiet}"
     );
     assert!(quiet["reason"].as_str().unwrap().ends_with("-muted"));
     // Muted is what is plainly true.
@@ -11975,6 +11993,7 @@ fn an_agent_makes_a_helper_and_the_helpers_work_is_followed_to_its_end() {
         told_of("u-h2").is_some()
     });
     let quiet = told_of("u-h2").unwrap();
+    assert_eq!((&quiet["unread"], &quiet["badge"]), (&json!(false), &json!(false)));
     assert_eq!(
         (&quiet["push"], &quiet["muted"]),
         (&json!(false), &json!(true))
@@ -29852,6 +29871,13 @@ fn opencode_and_deepseek_run_resume_abort_and_report_their_native_sessions() {
         let sid = format!("ses_{agent}");
         let session = format!("/session/{sid}");
         let submit = format!("{session}/prompt_async");
+        // The first request can return bundled defaults while discovery
+        // finishes. The assertions below exercise the stand-in's actual list.
+        wait_for("the stand-in's OpenCode model list", || {
+            host.get("/agent-model-options")["providers"][backend]["models"]
+                .as_array()
+                .is_some_and(|models| models.iter().any(|m| m["id"] == "fake/org/DeepSeek"))
+        });
         let picker = host.get("/agent-model-options");
         let models = picker["providers"][backend]["models"].as_array().unwrap();
         assert!(models.iter().any(|m| m["id"] == "fake/org/DeepSeek"));
@@ -30489,6 +30515,12 @@ else:
             .unwrap();
         }
         let host = place.start_in("", &[], &world);
+        // A cold request can return the bundled catalog while this
+        // fixture's model listing is still being collected. Check the
+        // completed discovery before exercising stop and resume.
+        wait_for("the stand-in model catalog", || {
+            host.get("/agent-model-options")["providers"][tool]["models"][0]["id"] == "synthetic"
+        });
         let picker = host.get("/agent-model-options");
         let chosen = &picker["providers"][tool];
         assert_eq!(chosen["installed"], true);
@@ -34799,8 +34831,10 @@ impl RelayedTerminal {
             printed: String::new(),
             largest: 0,
         };
+        // The PTY may deliver the line ending separately. Finish each record
+        // before expecting the next response on this multiplexed connection.
         terminal.until(session, " own=");
-        terminal.until(session, " .");
+        terminal.until(session, " .\r\n");
         terminal
     }
 
@@ -34867,12 +34901,12 @@ fn a_terminal_is_carried_through_the_relay_as_it_is_at_the_door() {
     assert_eq!(said_of(&started, "secrets"), "[]");
     let shell = said_of(&started, "pid");
     terminal.types(&mut session, b"hello\n");
-    terminal.until(&mut session, "typed: hello");
+    terminal.until(&mut session, "typed: hello\r\n");
     terminal.says(&mut session, r#"{"resize":{"cols":132,"rows":43}}"#);
-    terminal.until(&mut session, "winch: 132x43");
+    terminal.until(&mut session, "winch: 132x43\r\n");
     let before = terminal.printed.len();
     terminal.types(&mut session, b"much\n");
-    terminal.until(&mut session, "that was much");
+    terminal.until(&mut session, "that was much\r\n");
     assert_eq!(much_printed(&terminal.printed[before..]), 300_000);
     assert!(terminal.largest <= 64 * 1024, "{}", terminal.largest);
     // Other requests are answered while it is open.
@@ -43237,9 +43271,44 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
     assert_eq!(status()["voice_providers"], json!(["openai", "gemini"]));
     let open = || End::of_a_phone(socket_at(&host, &phone, "/oracle/v2").unwrap());
     let end = || opened.recv_timeout(Duration::from_secs(30)).unwrap();
+    acknowledge.store(false, Ordering::SeqCst);
     let normal = open();
     let normal_voice = end();
+    wait_for("initial Gemini setup", || {
+        normal_voice.told().iter().any(|v| v["setup"].is_object())
+    });
+    // A preference round trip proves the Host consumed the early mic frame
+    // before we allow the provider to acknowledge the setup.
+    normal.says(&json!({"type":"session.input_audio.append","audio":loud()}));
+    normal.says(&json!({"type":"oracle_v2.preferences","earcons":false}));
+    normal.told_of("oracle_v2.preferences", 1);
+    assert!(normal.of_kind("session.started").is_empty());
+    assert_eq!(normal_voice.told().len(), 1);
+    normal_voice.says(&json!({"setupComplete":{}}));
     normal.told_of("session.started", 1);
+    acknowledge.store(true, Ordering::SeqCst);
+    // The mic can be held immediately after the last syllable. Verify the
+    // real call loop closes each stream exactly once, then admits new audio.
+    for count in 1..=2 {
+        normal.says(&json!({"type":"session.input_audio.append","audio":loud()}));
+        wait_for("Gemini input ended after the mic went quiet", || {
+            normal_voice
+                .told()
+                .iter()
+                .filter(|event| event["realtimeInput"]["audioStreamEnd"] == true)
+                .count()
+                >= count
+        });
+    }
+    let inputs: Vec<_> = normal_voice
+        .told()
+        .into_iter()
+        .filter(|event| event["realtimeInput"].is_object())
+        .map(|event| event["realtimeInput"].clone())
+        .collect();
+    let pcm = json!({"audio":{"data":loud(),"mimeType":"audio/pcm;rate=24000"}});
+    let end_input = json!({"audioStreamEnd":true});
+    assert_eq!(inputs, [pcm.clone(), end_input.clone(), pcm, end_input]);
     normal_voice.sends(
         json!({"usageMetadata":{"thoughtsTokenCount":100}})
             .to_string()
@@ -43291,16 +43360,77 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
     call.told_of("oracle_v2.playback_flush", 1);
     call.told_of("oracle_v2.quiet", 1);
     assert_eq!(call.of_kind("session.output_audio.delta").len(), 1);
+    // A quiet open mic must not let a delayed transcript and a new
+    // function ID from the interrupted stream authorize work.
+    let silent = clarp_kernel::python::b64encode(&[0; 960]);
+    call.says(&json!({"type":"session.input_audio.append","audio":silent}));
+    wait_for("quiet microphone pre-roll at Gemini", || {
+        first.told().iter().any(|v| v["realtimeInput"]["audio"]["data"] == silent)
+    });
+    // Process usage from the same connection as an ordering barrier.
+    first.says(
+        &json!({"serverContent":{"inputTranscription":{"text":"stale suffix"}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"stale"}]}}),
+    );
     first.says(&json!({"usageMetadata":{"thoughtsTokenCount":1000}}));
     assert_eq!(
         call.told_of("oracle_v2.usage", 1)[0]["voice_estimate_usd"],
         0.0045
     );
+    assert!(call.of_kind("session.input_transcript.delta").is_empty());
+    let mic_count = || {
+        first
+            .told()
+            .iter()
+            .filter(|v| v["realtimeInput"]["audio"].is_object())
+            .count()
+    };
+    let end_count = || {
+        first
+            .told()
+            .iter()
+            .filter(|v| v["realtimeInput"]["audioStreamEnd"] == true)
+            .count()
+    };
+    call.says(&json!({"type":"session.input_audio.append","audio":loud()}));
+    wait_for("a fresh microphone packet after the interrupt", || {
+        mic_count() == 3
+    });
     router.wants(
         json!([{"type":"message","content":[{"type":"output_text","text":"The pump is ready."}]}]),
     );
-    first.says(&json!({"serverContent":{"inputTranscription":{"text":"What about the pump?"}},
-        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"pump","args":{"request":"What about the pump?"}}]}}));
+    first.says(&json!({"serverContent":{"inputTranscription":{"text":"What about"}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"pump","args":{"request":"What about"}}]}}));
+    call.told_of("session.input_transcript.delta", 1);
+    // A partial transcript can arrive at the start of a correction.
+    // Continue the same voiced burst without another gap or VAD onset.
+    std::thread::sleep(Duration::from_millis(350));
+    let ends = end_count();
+    let vowel: Vec<u8> = (0..480)
+        .flat_map(|i| {
+            let angle = std::f64::consts::TAU * 650. * f64::from(i) / 24_000.;
+            #[allow(clippy::cast_possible_truncation)]
+            let sample = (angle.sin() * 5000.) as i16;
+            sample.to_le_bytes()
+        })
+        .collect();
+    let packet = json!({"type":"session.input_audio.append","audio":clarp_kernel::python::b64encode(&vowel)});
+    for _ in 0..5 {
+        call.says(&packet);
+    }
+    wait_for("the acoustic onset reached Gemini", || mic_count() == 8);
+    first.says(&json!({"serverContent":{"inputTranscription":{"text":" the"}}}));
+    call.told_of("session.input_transcript.delta", 2);
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(20));
+        call.says(&packet);
+    }
+    wait_for("the correction reached Gemini", || mic_count() == 28);
+    wait_for("the new microphone stream was closed", || {
+        end_count() > ends
+    });
+    assert!(router.asked.lock().unwrap().is_empty());
+    first.says(&json!({"serverContent":{"inputTranscription":{"text":" pump?"}}}));
     wait_for("Gemini receives the routed answer", || {
         first.told().iter().any(|v| {
             let r = &v["toolResponse"]["functionResponses"][0];
@@ -43310,27 +43440,121 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
                     .is_some_and(|s| s.contains("The pump is ready."))
         })
     });
+    let (_, full) = router.question(0);
+    let words: Value = serde_json::from_str(full["input"].as_str().unwrap()).unwrap();
+    let complete: String = words["current_user_requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|part| part["text"].as_str())
+        .collect();
+    assert!(complete.contains("What about the") && complete.contains("pump?"));
+    assert!(!complete.contains("stale suffix"));
     router.wants(
-        json!([{"type":"message","content":[{"type":"output_text","text":"The recalled reply."}]}]),
+        json!([{"type":"message","content":[{"type":"output_text","text":"The fresh reply."}]}]),
     );
+    let recalled = json!({"serverContent":{"inputTranscription":{"text":"Look again."}},
+        "toolCall":{"functionCalls":[{"id":"recalled","name":"delegate_to_agent"}]}});
+    let mut withdrawn = recalled.clone();
+    withdrawn["toolCallCancellation"] = json!({"ids":["recalled"]});
+    first.says(&withdrawn);
+    first.says(&recalled);
     first.says(
-        &json!({"serverContent":{"inputTranscription":{"text":"Look again."}},
-        "toolCall":{"functionCalls":[{"id":"recalled","name":"delegate_to_agent"}]},
-        "toolCallCancellation":{"ids":["recalled"]}}),
+        &json!({"serverContent":{"inputTranscription":{"text":"Check the filter instead."}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"filter"}]}}),
     );
-    wait_for("recalled route returned as ordinary commentary", || {
+    wait_for("Gemini receives only the fresh answer", || {
         first.told().iter().any(|v| {
-            v["clientContent"]["turns"][0]["parts"][0]["text"]
-                .as_str()
-                .is_some_and(|s| s.contains("[Host, speak] The recalled reply."))
+            let r = &v["toolResponse"]["functionResponses"][0];
+            r["id"] == "filter"
+                && r["response"]["result"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("The fresh reply."))
         })
     });
-    assert!(
-        !first
-            .told()
-            .iter()
-            .any(|v| v["toolResponse"]["functionResponses"][0]["id"] == "recalled")
+    let (_, question) = router.question(1);
+    let input: Value = serde_json::from_str(question["input"].as_str().unwrap()).unwrap();
+    let latest = input["current_user_requests"].as_array().unwrap();
+    assert_eq!(latest.len(), 1);
+    assert_eq!(latest[0]["text"], "Check the filter instead.");
+    assert_eq!(router.asked.lock().unwrap().len(), 2);
+    assert!(!first.told().iter().any(|v| {
+        v["toolResponse"]["functionResponses"][0]["id"] == "recalled"
+            || v["clientContent"]["turns"][0]["parts"][0]["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("[Host, speak] The fresh reply."))
+    }));
+    // A cancellation may leave a later unconsumed request. In the gap
+    // before the next function arrives the last syllable is still unheard.
+    let prior_inputs = mic_count();
+    let prior_ends = end_count();
+    let prior_words = call.of_kind("session.input_transcript.delta").len();
+    router
+        .wants(json!([{"type":"message","content":[{"type":"output_text","text":"Understood."}]}]));
+    first.says(
+        &json!({"serverContent":{"inputTranscription":{"text":"Check the notes."}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"notes"}]}}),
     );
+    call.told_of("session.input_transcript.delta", prior_words + 1);
+    first.says(&json!({"serverContent":{"inputTranscription":{"text":"Archive the report."}}}));
+    call.told_of("session.input_transcript.delta", prior_words + 2);
+    std::thread::sleep(Duration::from_millis(500));
+    call.says(&packet);
+    wait_for("the final syllable reached Gemini", || {
+        mic_count() == prior_inputs + 1
+    });
+    first.says(&json!({"toolCallCancellation":{"ids":["notes"]}}));
+    // The first quiet callback is due 1 s after the first words. Send
+    // the second proposal after that but before the new microphone flush.
+    std::thread::sleep(Duration::from_millis(650));
+    first.says(&json!({"toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"report"}]}}));
+    wait_for("the last speech flushed after cancellation", || {
+        end_count() > prior_ends
+    });
+    assert_eq!(router.asked.lock().unwrap().len(), 2);
+    first.says(
+        &json!({"serverContent":{"inputTranscription":{"text":" Actually, leave it alone."}}}),
+    );
+    wait_for("Gemini receives the corrected reply", || {
+        first.told().iter().any(|v| {
+            let r = &v["toolResponse"]["functionResponses"][0];
+            r["id"] == "report"
+                && r["response"]["result"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("Understood."))
+        })
+    });
+    let (_, corrected) = router.question(2);
+    let body: Value = serde_json::from_str(corrected["input"].as_str().unwrap()).unwrap();
+    let request: String = body["current_user_requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|part| part["text"].as_str())
+        .collect();
+    assert!(
+        request.contains("Archive the report.") && request.contains("Actually, leave it alone.")
+    );
+    assert!(!request.contains("Check the notes."));
+    // This time the last audible packet never produces words. Neither
+    // the pending prefix nor the late, unbound suffix can launch work.
+    let delta_count = call.of_kind("session.input_transcript.delta").len();
+    first.says(
+        &json!({"serverContent":{"inputTranscription":{"text":"Do not"}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"unclear"}]}}),
+    );
+    call.told_of("session.input_transcript.delta", delta_count + 1);
+    call.says(&json!({"type":"session.input_audio.append","audio":loud()}));
+    wait_for("unconfirmed words prompt for the whole request", || {
+        first.told().iter().any(|v| {
+            let answer = &v["toolResponse"]["functionResponses"][0];
+            answer["id"] == "unclear"
+                && answer["response"]["result"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("repeat the full request"))
+        })
+    });
+    assert_eq!(router.asked.lock().unwrap().len(), 3);
     first.says(
         &json!({"sessionResumptionUpdate":{"resumable":true,"newHandle":"resume-1"},"goAway":{}}),
     );

@@ -39,7 +39,9 @@ fn identify(app: &mut Engine, id: &str) {
 
 fn request(app: &mut Engine, session: &str) -> String {
     assert!(app.avatar_source(session).is_none());
-    app.avatars.requests.by_session[session].clone()
+    let tag = &app.avatars.requests.by_url[&app.avatars.urls[session]];
+    assert!(app.avatars.requests.by_tag[tag].sessions.contains(session));
+    tag.clone()
 }
 
 #[test]
@@ -94,7 +96,7 @@ fn replacement_server_retires_shared_reads_failures_and_a_delayed_crop() {
         assert_eq!(app.api.media_generation(), generation);
         assert!(app.media_pairing_for("").as_ref() != Some(&pairing));
         assert!(matches!(app.take_transcript_image(&inline), TranscriptImageReply::Abandoned));
-        assert!(app.avatars.requests.by_session.is_empty() && app.avatars.requests.by_tag.is_empty());
+        assert!(app.avatars.requests.by_url.is_empty() && app.avatars.requests.by_tag.is_empty());
         assert!(app.avatars.sources.is_empty() && app.avatars.failures.is_empty() && app.avatars.urls.is_empty());
         assert_eq!(app.avatar_revision(), revision + 1);
         assert_eq!(app.changes.iter().filter(|c| **c == Change::Avatars).count(), 1);
@@ -159,10 +161,10 @@ fn a_crop_finished_after_forget_cannot_supply_a_new_credential_on_the_same_serve
     assert!(path.file_stem().unwrap().to_str().unwrap().bytes().all(|b| b.is_ascii_hexdigit()));
     app.portrait_cached(old);
     assert!(app.avatar_source("row").is_none());
-    assert!(app.avatars.requests.by_session.is_empty());
+    assert!(app.avatars.requests.by_url.is_empty());
     app.connect_to_server(BASE, "new-credential");
     assert!(app.avatar_source("row").is_none());
-    assert!(app.avatars.requests.by_session.is_empty());
+    assert!(app.avatars.requests.by_url.is_empty());
     identify(&mut app, "same-server");
     assert_ne!(request(&mut app, "row"), tag);
     assert_ne!(app.portrait_path(FACE).unwrap(), path);
@@ -195,13 +197,13 @@ fn offline_portraits_require_the_saved_server_address_and_current_credential() {
         let expected = hit.then(|| url::Url::from_file_path(&path).unwrap().to_string());
         assert_eq!(app.avatar_source("row"), expected);
         assert!(app.avatar_source("miss").is_none());
-        assert!(app.avatars.requests.by_session.is_empty());
+        assert!(app.avatars.requests.by_url.is_empty());
         app.changes.clear();
         if token.is_empty() {
             app.credential_looked_up(BASE, "first-credential".into());
             assert!(app.changes.contains(&Change::Avatars));
             assert_eq!(app.avatar_source("row"), Some(url::Url::from_file_path(&path).unwrap().to_string()));
-            assert!(app.avatars.requests.by_session.is_empty());
+            assert!(app.avatars.requests.by_url.is_empty());
         }
         if hit {
             let tag = format!("server-info:{}", app.api.media_generation());
@@ -272,7 +274,7 @@ fn explicit_refusal_retires_the_current_portrait_scope() {
             app.handle_failure(&tag, "not permitted", 403);
         }
         assert!(app.avatars.scope.is_none());
-        assert!(app.avatars.requests.by_session.is_empty());
+        assert!(app.avatars.requests.by_url.is_empty());
         assert!(app.avatar_revision() > revision);
         assert!(app.avatar_source("row").is_none());
         if root.is_dir() { std::fs::remove_dir_all(root).unwrap(); }

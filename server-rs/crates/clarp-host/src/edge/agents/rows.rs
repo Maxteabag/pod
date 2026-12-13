@@ -201,6 +201,18 @@ pub(crate) fn agent_row_typed(
         heartbeat_enabled: keep_bool(record.heartbeat_enabled),
         muted: keep_bool(record.muted),
         snoozed_until: record.active_snoozed_until(at.now_ms),
+        chat_cursor: directory
+            .cursors
+            .get(&record.agent_id)
+            .map(|row| row.cursor),
+        chat_cursor_message_id: directory
+            .cursors
+            .get(&record.agent_id)
+            .and_then(|row| row.source()),
+        chat_cursor_message_revision: directory
+            .cursors
+            .get(&record.agent_id)
+            .and_then(|row| row.source_revision()),
         quiet: keep_bool(record.is_quiet()),
         archived_at: record.archived_at_ms,
         archived_by: record.archived_by.clone(),
@@ -208,6 +220,7 @@ pub(crate) fn agent_row_typed(
         role: record.role().to_owned(),
         is_janitor: record.is_janitor,
         parent_agent_id: record.parent_agent_id.clone(),
+        branch_from: record.branch_from.as_ref().map(|origin| origin.public()),
         helper_state: families.helper_state(member).map(str::to_owned),
         child_count: keep_usize(child_count),
         running_children: keep_usize(running_children),

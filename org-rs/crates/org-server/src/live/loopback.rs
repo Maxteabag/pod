@@ -548,7 +548,11 @@ async fn oracle_profile_correlates_tools_and_preserves_metering() {
         _ => None,
     })
     .await;
-    let mut client = lab.client().await;
+    let (mut client, upgrade) = timeout(WAIT, connect_async(lab.request()))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(upgrade.headers()["x-pod-live-model"], "gemini-4-live-test");
     let profile = json!({"setup":{"podOracle":{"version":1,"instructions":"Test context"}}});
     client
         .send(Message::text(profile.to_string()))

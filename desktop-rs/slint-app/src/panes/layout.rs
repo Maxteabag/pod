@@ -8,6 +8,21 @@ use crate::{App, MessageRow, PaneView};
 
 use super::*;
 
+impl PaneState {
+    /// Reflow must not turn a setting change into an End key. Remember the
+    /// top row before layout can replace the old measurements.
+    fn keep_reading_row(&mut self) {
+        let top = self.report.top;
+        if self.view.shown && !self.report.follows && self.report.offset < 0.0
+            && top >= 0 && (top as usize) < self.messages.row_count()
+        {
+            self.scroll_request += 1;
+            self.scroll_kind = "preserve";
+            self.scroll_amount = top as f32;
+        }
+    }
+}
+
 impl App {
     /// Brings every visible pane's scroll book up to its rows; true while rows
     /// remain to be measured. A pane busy elsewhere or in a hidden workspace
@@ -106,26 +121,31 @@ impl App {
         self.active_index().map(|i| self.pane_state.borrow()[i].messages.clone())
     }
 
+    pub fn keep_reading_rows(&self) {
+        for pane in self.pane_state.borrow_mut().iter_mut() {
+            pane.keep_reading_row();
+        }
+    }
+
     /// Rebuilds every transcript from scratch for changes outside the row
     /// cache and presentation key, such as a new interface language.
     pub fn rebuild_transcripts(&self) {
         self.chat_stash.borrow_mut().clear();
         for pane in self.pane_state.borrow_mut().iter_mut() {
-            crate::scroll_journal::reset(&pane.id, "rebuild", pane.messages.row_count());
-            pane.shown.clear();
+            // Keep the mounted list and its row IDs. Emptying it briefly
+            // exposes a false bottom before the new strings are measured.
+            pane.keep_reading_row();
             pane.rows.clear();
             pane.presented_with = None;
             pane.cards.clear();
             pane.slots.clear();
-            pane.messages.set_vec(Vec::new());
             pane.has_shimmer = false;
             pane.has_clock_artifact = false;
             pane.has_images = false;
             pane.dirty_messages = !pane.view.shown;
             pane.last_live_shape = None;
             pane.had_live_error = false;
-            pane.book.clear();
-            pane.to_latest += 1;
+            pane.book.relayout();
         }
         crate::scroll_book::measure_soon();
     }
@@ -165,6 +185,21 @@ impl App {
         self.active_index().map(|i| self.pane_state.borrow()[i].session.clone()).unwrap_or_default()
     }
 
+    /// Only a pane displaying this roster owner's transcript may read
+    /// for it or suppress a foreground popup. Scroll position is separate.
+    pub(crate) fn displays_chat(&self, session: &str) -> bool {
+        let Some(i) = self.active_index() else {
+            return false;
+        };
+        let panes = self.pane_state.borrow();
+        let pane = &panes[i];
+        if !pane.view.shown || pane.session != session {
+            return false;
+        }
+        pane.presented_identity().is_some()
+            && self.engine.borrow().transcript_identity(session) == pane.presented_identity()
+    }
+
     pub fn active_id(&self) -> SharedString {
         self.engine.borrow().panes().active_pane_id().into()
     }
@@ -181,7 +216,7 @@ impl App {
         panes[index].view = view.clone();
         // The mounted pane may report focus as the new row is published.
         drop(panes);
-        self.panes.set_row_data(index, view);
+        self.publish_pane(index, view);
     }
 
     /// An empty pane has a composer only while starting a new chat.
@@ -227,7 +262,7 @@ impl App {
                 pane.to_latest += 1;
                 let view = self.pane_view(pane);
                 pane.view = view.clone();
-                self.panes.set_row_data(index, view);
+                self.publish_pane(index, view);
             }
         }
     }
@@ -246,7 +281,7 @@ impl App {
             pane.stopped += 1;
             let view = self.pane_view(pane);
             pane.view = view.clone();
-            self.panes.set_row_data(index, view);
+            self.publish_pane(index, view);
         }
     }
     /// Scrolls the active transcript by `delta` px (down for positive).
@@ -286,7 +321,7 @@ impl App {
 
     /// Marks message `message_id` of `session` in the active pane and
     /// brings it into view; false while the pane does not show it (yet).
-    pub fn reveal_message(&self, session: &str, message_id: &str) -> bool {
+    pub fn reveal_message(&self, session: &str, message_id: &str, branch: Option<&clarp_core::branches::Source>) -> bool {
         let Some(index) = self.active_index() else { return false };
         let mut panes = self.pane_state.borrow_mut();
         let pane = &mut panes[index];
@@ -295,12 +330,22 @@ impl App {
         }
         let Some(at) = pane.shown.iter().position(|s| s.0.message.id == message_id || s.3 == message_id) else { return false };
         let Some(row) = pane.messages.row_data(at) else { return false };
+        if let Some(source) = branch
+            && (row.id != source.message_id.as_str()
+                || row.branch_revision.parse::<i64>().ok() != Some(source.message_revision))
+        {
+            return false;
+        }
+        pane.branch_mark = branch.cloned();
         pane.marked = (session.to_owned(), row.id.to_string());
+        // The old tail report no longer describes the viewport. The
+        // transcript reports a fresh follow state after positioning.
+        pane.report.follows = false;
         pane.reveal_request += 1;
         pane.reveal_index = at as i32;
         let view = self.pane_view(pane);
         pane.view = view.clone();
-        self.panes.set_row_data(index, view);
+        self.publish_pane(index, view);
         true
     }
 
@@ -308,6 +353,7 @@ impl App {
     pub fn clear_marked(&self, id: &str) {
         self.change_pane(id, |pane| {
             let had = !pane.marked.1.is_empty();
+            pane.branch_mark = None;
             pane.marked = (String::new(), String::new());
             had
         });
@@ -325,7 +371,7 @@ impl App {
         let result = change(&mut panes[index]);
         let view = self.pane_view(&panes[index]);
         panes[index].view = view.clone();
-        self.panes.set_row_data(index, view);
+        self.publish_pane(index, view);
         Some(result)
     }
 
@@ -336,7 +382,7 @@ impl App {
         if change(&mut panes[index]) {
             let view = self.pane_view(&panes[index]);
             panes[index].view = view.clone();
-            self.panes.set_row_data(index, view);
+            self.publish_pane(index, view);
         }
     }
 
@@ -372,7 +418,7 @@ impl App {
         let view = self.pane_view(&panes[index]);
         panes[index].view = view.clone();
         if index < self.panes.row_count() {
-            self.panes.set_row_data(index, view);
+            self.publish_pane(index, view);
         }
     }
 
@@ -394,7 +440,7 @@ impl App {
             let view = self.pane_view(&panes[index]);
             panes[index].view = view.clone();
             if index < self.panes.row_count() {
-                self.panes.set_row_data(index, view);
+                self.publish_pane(index, view);
             }
         }
         Report { offset: report.offset, top: report.top, ..old } != report
@@ -446,7 +492,7 @@ impl App {
             pane.draft_set += 1;
             let view = self.pane_view(pane);
             pane.view = view.clone();
-            self.panes.set_row_data(index, view);
+            self.publish_pane(index, view);
         }
     }
 

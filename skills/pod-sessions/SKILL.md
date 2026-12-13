@@ -14,6 +14,52 @@ pod-admin sessions
 Use the `session` slug for Pod API requests. Do not guess a session from a
 persona when more than one row could match.
 
+## Fork from a message
+
+In a supporting desktop or iOS client on a Host with `conversation_branches`
+(contract 251), the owner can choose **Fork from here** on a stored text message.
+The client pins its message ID and displayed revision. A changed or ambiguous
+message must be reopened before choosing a clear branch point.
+On iOS, the chat menu's **Choose fork point** lists stored messages with the
+newest first. Tap a row to fork there or **Load earlier messages** to page
+back. The original chat also offers the same action on a message's menu.
+The new top-level agent starts idle in the same folder with recent text through
+that message. It has a separate conversation and no claim on the original's
+goals, helpers or pending work. The folder is shared. Changes to files can
+affect both agents. The snapshot's `branch_from` gives the source agent ID,
+conversation ID, message ID and revision. Match all four on that Host. A helper's
+`parent_agent_id` alone does not prove that it copied a conversation.
+
+On desktop, the source marker follows the fork the reader just created or
+returned from. With several related chats, **Next related chat** cycles the
+marker and **Compare** opens the chosen chat or focuses its existing pane.
+If the new chat's first history read fails, **Retry** reads that same chat.
+Creating a second fork is a separate action.
+
+Only an owner or full device can create these branches. An agent delegating a
+task uses `pod-sub-agent fork`. For a one-off status question use
+`pod-status-fork`. The Conversation and Session views show different amounts
+of detail in the same chat. Changing the view creates no new agent.
+
+**Saved chats** lists the current and earlier conversations on one agent.
+Find it in the desktop chat strip or the iOS chat menu and profile.
+A switch saves the current messages and keeps the same agent across devices.
+A saved fork carries its source link when restored. It can jump back only
+while the source agent has the original conversation open.
+Newly saved chats retain which rows were agent exchanges or automation,
+so restoring a chat keeps those rows out of independent branches. An older
+archive can lack that information.
+
+The desktop picker needs `contact_session_history` and
+`guarded_session_switch`. iOS also supports the older history API. With
+`guarded_session_switch` both clients supply the original agent and
+conversation IDs. The Host refuses a stale selection. After a lost response,
+reopen the list to check the active chat before trying again.
+
+The desktop **Watch** filter includes folded helpers with stalls or quota
+warnings. **Copy brief** on desktop and the **Front desk** row in iOS Chats
+tools copy a summary on the reader’s device. They do not send any message.
+
 ## Read the chat-list preview
 
 On a Rust Host with feature `chat_preview_parts` in `GET /server-info`, read
@@ -23,6 +69,33 @@ A `user-notification` carries its structured preview as `preview_parts`.
 Supporting clients word these parts in the user's language. A null part means
 the Host has no preview to show to that reader. On an older Host, use the
 snapshot row's `last_message` when available.
+
+## Check unread state
+
+On Hosts advertising `chat_read_cursor` (contract 250), an agent row may have
+`chat_cursor.latest` and `chat_cursor.read_through`. The difference is the
+number of unread notices in that chat. Compare only within the same Host
+and agent ID. A muted chat, a snoozed chat or a helper gets no new marks.
+A missing cursor gives no count. Never infer it from `busy` or the preview.
+When present, `chat_cursor_message_id` identifies the reply or failure notice
+to display. Check that the row has reached `chat_cursor_message_revision`
+when supplied. A draft can have the same ID as the finished answer.
+Use `POST /select` with `session` and `read: false` to focus without marking
+a chat read on a Host with this feature. Earlier Hosts read on selection.
+
+Only mark a chat read at the user's request. With full access, use
+`POST /chat-read` with the observed `session`, `agent_id` and `if_latest`
+set to `chat_cursor.latest`. For an explicit Mark Read action on a notification,
+use `session` and `if_agent_id` with its original agent ID to acknowledge
+the whole chat. Never combine the two guards. A 409 means the chat has changed.
+Refresh before acting and preserve the new messages. Older Hosts have no guarded read.
+The Host exposes this to connected clients independently of app version.
+
+On Hosts advertising `notification_action_target` (contract 250), use the
+same notification's `session` and `if_agent_id` on a requested reply
+(`POST /send`), mute (`POST /agent-mute`) or retry (`POST /turn-retry`).
+A 409 or 404 can mean that the original agent no longer owns this chat.
+Do not retry the action on a replacement.
 
 ## Find a past conversation by what was said
 

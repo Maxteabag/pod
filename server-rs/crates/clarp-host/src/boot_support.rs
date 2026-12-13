@@ -1,4 +1,4 @@
-//! Storage engine selection, fixture/slow-disk wrappers, and boot step timing.
+//! Account pools, storage engine selection, fixture/slow-disk wrappers, and boot step timing.
 
 use std::sync::Arc;
 
@@ -10,6 +10,38 @@ use clarp_ports::log::LogEngine;
 use clarp_store_files::FileBlobs;
 use clarp_store_mem::{MemBlobs, MemEngine, MemKeyValue};
 use clarp_store_sqlite::{SqliteEngine, SqliteKeyValue};
+
+/// Start a pool per selector only on a Host that manages its own accounts.
+pub(crate) fn account_pools(
+    config: &clarp_host::config::Config,
+    clock: &Arc<dyn Clock + Send + Sync>,
+) -> Vec<Arc<clarp_host::pool::Service>> {
+    if config.accounts != clarp_kernel::recovery::Accounts::Select {
+        return Vec::new();
+    }
+    let owners = clarp_host::owner::OwnerFile::new(config.speech_keys.clone()).read();
+    let selectors = owners.as_ref().map(clarp_host::owner::selectors);
+    let mut made = selectors.unwrap_or_default();
+    if !config.seats_tool.is_empty() {
+        for tool in ["claude", "codex"] {
+            if !made.iter().any(|(t, _)| *t == tool) {
+                made.push((tool, Vec::new()));
+            }
+        }
+    }
+    made.into_iter()
+        .map(|(tool, command)| {
+            let lock = (!config.seats_tool.is_empty())
+                .then(|| config.data_dir.join(format!("account-{tool}.lock")));
+            clarp_host::pool::Service::with_lock(
+                tool,
+                command,
+                clock.clone(),
+                lock.map(|path| (path, config.shim.as_path())),
+            )
+        })
+        .collect()
+}
 
 /// The engines with this name in configuration: one for the agents' logs, one for the fleet.
 pub(crate) fn engines(name: &str) -> Option<(Arc<dyn LogEngine>, Box<dyn KeyValueEngine>)> {

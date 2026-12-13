@@ -21,6 +21,7 @@
 //! reading a client would not learn that the client is gone. So a route is always told
 //! that nobody is there any more, also while it waits for something else ([`Line::gone`]).
 
+use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -31,7 +32,7 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::http::request::Parts;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::time::Instant;
 
 /// The largest message that is taken on a socket, as the Python Host's connector takes one.
@@ -79,10 +80,76 @@ pub enum Told {
     Close(u16, String),
 }
 
+enum Incoming {
+    Frame(Heard, OwnedSemaphorePermit),
+    Boundary(InputPrefix, oneshot::Receiver<()>),
+}
+
+/// A control sent to another queue can mark its exact position among incoming
+/// frames. A weak sender never keeps a departed carrier connected.
+pub(crate) struct InputMarkers {
+    queue: mpsc::WeakUnboundedSender<Incoming>,
+    // Only inserting a boundary and counting the FIFO need to agree on this.
+    // Neither carrier takes this lock when handing over a frame.
+    boundaries: Mutex<usize>,
+}
+
+/// The control carries this until the route applies or discards it. In
+/// either case, dropping the sender lets the reader cross the marker.
+pub(crate) struct InputBoundary {
+    prefix: InputPrefix,
+    applied: oneshot::Sender<()>,
+}
+
+/// The reader marks this prefix complete at its FIFO position.
+#[derive(Clone, Default)]
+pub(crate) struct InputPrefix(Arc<AtomicBool>);
+
+impl InputPrefix {
+    pub(crate) fn finished(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+impl InputMarkers {
+    fn boundaries(&self) -> std::sync::MutexGuard<'_, usize> {
+        self.boundaries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn mark(&self) -> InputBoundary {
+        let prefix = InputPrefix::default();
+        let (applied, wait) = oneshot::channel();
+        if let Some(queue) = self.queue.upgrade() {
+            let mut count = self.boundaries();
+            if queue.send(Incoming::Boundary(prefix.clone(), wait)).is_ok() {
+                *count += 1;
+            }
+        }
+        // With no carrier, every frame left in the FIFO precedes the control.
+        InputBoundary { prefix, applied }
+    }
+}
+
+impl InputBoundary {
+    /// Release the reader and identify the prefix to retire. The reader
+    /// may already have reached the marker while the control was queued.
+    pub(crate) fn applied(self) -> InputPrefix {
+        let _ = self.applied.send(());
+        self.prefix
+    }
+}
+
 /// A socket, as the route that serves it has it.
 pub struct Line {
     /// What was said, each thing with the room it takes until it is heard.
-    heard: mpsc::UnboundedReceiver<(Heard, OwnedSemaphorePermit)>,
+    heard: mpsc::UnboundedReceiver<Incoming>,
+    /// Held in FIFO order with the original byte permits and handoff
+    /// markers until the route actually takes the next client frame.
+    staged: VecDeque<Incoming>,
+    markers: Arc<InputMarkers>,
+    boundary: Option<oneshot::Receiver<()>>,
     told: mpsc::Sender<Told>,
     /// How many signs of life the client gave: what it said, and what its carrier saw of it
     /// beside (a socket's own asking whether the other end is there).
@@ -100,7 +167,7 @@ pub struct Carrier {
 /// Where what a client says goes in.
 #[derive(Clone)]
 pub struct Hearer {
-    heard: mpsc::UnboundedSender<(Heard, OwnedSemaphorePermit)>,
+    heard: mpsc::UnboundedSender<Incoming>,
     /// The room that is left on the line.
     room: Arc<Semaphore>,
     signs: Arc<AtomicU64>,
@@ -135,7 +202,7 @@ impl Hearer {
         let Ok(room) = self.room.clone().try_acquire_many_owned(weight) else {
             return Err(NotTaken::TooMuch);
         };
-        let handed = self.heard.send((said, room));
+        let handed = self.heard.send(Incoming::Frame(said, room));
         handed.map_err(|_| NotTaken::NobodyHears)
     }
 }
@@ -144,6 +211,10 @@ impl Line {
     /// A socket and its carrier's end.
     pub fn new() -> (Self, Carrier) {
         let (heard_by, heard) = mpsc::unbounded_channel();
+        let markers = Arc::new(InputMarkers {
+            queue: heard_by.downgrade(),
+            boundaries: Mutex::new(0),
+        });
         let (told, told_to) = mpsc::channel(TOLD_MOST);
         let signs = Arc::new(AtomicU64::new(0));
         let clean_close = Arc::new(AtomicBool::new(false));
@@ -159,6 +230,9 @@ impl Line {
         };
         let line = Self {
             heard,
+            staged: VecDeque::new(),
+            markers,
+            boundary: None,
             told,
             signs,
             clean_close,
@@ -178,10 +252,66 @@ impl Line {
         self.signs.load(Ordering::Relaxed)
     }
 
+    /// A route about to act on a queued command can check both directions
+    /// without waiting for an empty read or attempting another write.
+    pub(crate) fn disconnected(&self) -> bool {
+        self.told.is_closed() || self.heard.is_closed()
+    }
+
+    pub(crate) fn markers(&self) -> Arc<InputMarkers> {
+        self.markers.clone()
+    }
+
+    /// Number of frames already admitted to the carrier's FIFO. Only its
+    /// single consumer may count them down while newer messages arrive.
+    pub(crate) fn waiting(&self) -> usize {
+        // Each counted frame must yield one Heard, even across a marker.
+        let boundaries = self.markers.boundaries();
+        self.staged.len() + self.heard.len() - *boundaries
+    }
+
+    /// Find a late control without consuming intervening audio. The
+    /// original byte permits limit the number of frames staged. Moving
+    /// a marker here does not count it as a frame or release its barrier.
+    pub(crate) fn through_pending(&mut self, matches: impl Fn(&Heard) -> bool) -> usize {
+        while let Ok(frame) = self.heard.try_recv() {
+            self.staged.push_back(frame);
+        }
+        let mut through = 0;
+        let mut count = 0;
+        for incoming in &self.staged {
+            if let Incoming::Frame(frame, _) = incoming {
+                count += 1;
+                if matches(frame) {
+                    through = count;
+                }
+            }
+        }
+        through
+    }
+
     /// The next thing the client said. `None`: the client is gone.
     pub async fn heard(&mut self) -> Option<Heard> {
-        // What is heard takes no room on the line any more.
-        self.heard.recv().await.map(|(said, _room)| said)
+        loop {
+            // The control can arrive after select polled its queue. Leave
+            // later frames in the FIFO until it wins, even across cancellation.
+            if let Some(wait) = &mut self.boundary {
+                let _ = wait.await;
+                self.boundary = None;
+            }
+            let next = match self.staged.pop_front() {
+                Some(item) => item,
+                None => self.heard.recv().await?,
+            };
+            match next {
+                Incoming::Frame(said, _room) => return Some(said),
+                Incoming::Boundary(prefix, wait) => {
+                    *self.markers.boundaries() -= 1;
+                    prefix.0.store(true, Ordering::Release);
+                    self.boundary = Some(wait);
+                }
+            }
+        }
     }
 
     /// Tells the client something. Whether it could be: `false` when the client is gone.

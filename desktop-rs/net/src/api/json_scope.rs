@@ -13,7 +13,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::timeout;
 use url::Url;
 
-use super::{ApiClient, ApiReply, ReplyScope};
+use super::{ApiClient, ApiReply, JsonMode, ReplyScope};
 
 const PATH: &str = "/artifacts?session=x";
 const FIRST: &str = "\"first\"";
@@ -63,9 +63,10 @@ impl Reads {
         let (_, auth) = client.snapshot();
         let url = client.resolve(PATH).unwrap();
         let tag_only = self.tag_only;
+        let mode = if tag_only { JsonMode::TagOnly } else { JsonMode::Normal };
         let read = client.begin_json_read(url.as_str(), tag_only);
         tokio::spawn(async move {
-            let reply = client.execute_get_json("old", url, auth, generation, read, Some(LIMIT), tag_only).await;
+            let reply = client.execute_get_json("old", url, auth, generation, read, Some(LIMIT), mode).await;
             client.deliver(generation, reply.clone());
             reply
         })

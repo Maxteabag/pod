@@ -310,6 +310,10 @@ impl Fleet {
             (record.persona.clone(), record.session.clone()),
         );
         self.members.remove(at);
+        Arc::make_mut(&mut self.cursors).remove(&record.agent_id);
+        if let Err(why) = self.store.delete(super::super::chat_cursor::TABLE, &record.agent_id) {
+            self.works.log.unkept("removed chat cursor", &why.to_string());
+        }
         let retired = retire_goals(
             &self.works,
             &record,
@@ -355,25 +359,14 @@ impl Fleet {
             return Ok(None);
         };
         let already = self.focus.as_deref() == Some(record.agent_id.as_str());
-        if !already {
+        if announce {
+            self.read_receipt(&record, wire::focus(&record), true, None)?;
+        } else if !already {
             self.store
                 .put(SETTINGS, FOCUS, record.agent_id.as_bytes())
                 .map_err(|error| Unavailable::new(error.to_string()))?;
             self.focus = Some(record.agent_id.clone());
             self.publish();
-        }
-        if announce {
-            let now = self.now_ms();
-            let order = crate::pusher::observe_order(self.works.clock.as_ref());
-            let mut focus = wire::focus(&record);
-            crate::pusher::stamp_order_boundary(order, &mut focus);
-            self.works.hub.publish(focus, now);
-            // The chat is open on a device: the phones take its notifications down.
-            self.works.pusher.read(crate::pusher::Read {
-                order,
-                session: record.session.clone(),
-                decision_id: String::new(),
-            });
         }
         Ok(Some(record))
     }

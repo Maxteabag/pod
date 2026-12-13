@@ -161,6 +161,7 @@ impl Engine {
             return;
         }
         self.archived_generation += 1;
+        self.roster_rows.archive_started();
         self.archived_loading = true;
         self.archived_dirty = false;
         self.archived_next_cursor = None;
@@ -176,6 +177,7 @@ impl Engine {
             return;
         };
         self.archived_generation += 1;
+        self.roster_rows.archive_started();
         self.archived_loading = true;
         let path = format!(
             "/agents/archived?limit={ARCHIVED_PAGE_LIMIT}&cursor={}",
@@ -196,20 +198,13 @@ impl Engine {
         self.archived_loading = false;
         self.archived_dirty = false;
         self.archived_next_cursor = None;
-        self.archived_raw.clear();
         self.archived_generation += 1;
     }
     pub(crate) fn note_archive_mutation(&mut self, session: &str, archived: bool) {
         self.archived_dirty = true;
         if !archived && self.snapshot_without_archived {
-            let before = self.archived_raw.len();
-            self.archived_raw.retain(|row| row.get("session").and_then(Value::as_str) != Some(session));
-            let mut changed = self.archived_raw.len() != before;
-            if changed {
-                let wrapper = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(self.archived_raw.clone()))]);
-                self.archived.apply_snapshot(&wrapper);
-                let _ = self.archived.take_changed();
-            }
+            self.archived.retain_archived(|old| old != session);
+            let mut changed = self.archived.take_changed();
             if let Some(count) = self.archived_count.as_mut()
                 && *count > 0
             {
@@ -242,7 +237,10 @@ impl Engine {
             // i18n: chat title of a conversation between agents that has no title of its own
             return if title.is_empty() { clarp_core::tr!("Agent conversation") } else { title };
         }
-        self.roster.find(session).map_or_else(|| session.to_owned(), |a| display_name(a).to_owned())
+        self.roster
+            .find(session)
+            .or_else(|| self.verified_route(session))
+            .map_or_else(|| session.to_owned(), |a| display_name(a).to_owned())
     }
     pub fn selected_session(&self) -> &str {
         &self.selected
@@ -281,11 +279,12 @@ impl Engine {
         self.log_in_flight.contains(session)
     }
     /// Whether a `/log` request for this chat is in flight, queued behind an
-    /// active read, or deferred by viewport streaming until the chat is shown.
+    /// active read, waiting to retry, or deferred until the chat is shown.
     pub fn log_waiting(&self, session: &str) -> bool {
         on_peer!(self.peer_ref(session), |engine, local| engine.log_waiting(local));
         self.log_in_flight.contains(session)
             || self.pending_log_mode.contains_key(session)
+            || self.outage.log_retry.contains_key(session)
             || self.live.viewport.deferred.contains_key(session)
     }
     pub fn muted(&self) -> bool {

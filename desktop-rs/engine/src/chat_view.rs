@@ -154,7 +154,7 @@ impl Engine {
     }
 
     /// The agent's own turn beside a conversation fork's, as one quiet
-    /// line ("Also working · Running a command"), when both gates allow it
+    /// line ("Temporary fork · Main working · Running a command"), when both gates allow it
     /// and that turn runs; None otherwise.
     pub fn chat_main_turn_line(&self, session: &str) -> Option<String> {
         on_peer!(self.peer_ref(session), |engine, local| engine.chat_main_turn_line(local));
@@ -170,6 +170,11 @@ impl Engine {
     /// `/server-info` answered.
     pub(crate) fn chat_view_server_info(&mut self, info: &Object) {
         self.conversation_view_grows(info);
+        let branches = has(info, "conversation_branches");
+        if self.branches.offered != branches {
+            self.branches.offered = branches;
+            self.changes.push(Change::Preferences);
+        }
         let (feature, fork) = (has(info, chat_view::FEATURE), has(info, chat_view::FORK_FEATURE));
         if feature != self.chat_view.feature || fork != self.chat_view.fork {
             let gained = feature && !self.chat_view.feature;

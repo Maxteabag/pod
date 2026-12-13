@@ -160,6 +160,101 @@ these two answers in a memory-only `URLCache` of 32 MB, so an answer of up to ab
 (decoded) is revalidated by URLSession itself; a larger one is fetched whole. Any other app
 that wants the saving keeps the body and its tag itself and sends `If-None-Match` explicitly. Every other route stays `no-store`. A Host without the feature sends no `ETag` and ignores `If-None-Match`.
 
+### Changed list transfers
+
+A Host advertising `list_delta` (contract 249) accepts `A-IM: pod-copy` on
+authenticated GETs for `/agents/snapshot` and `/artifacts`. Send it on the
+first read too. Keep the returned JSON bytes after HTTP decompression and
+their weak ETag together. On the next read of that exact URL and credential
+send the tag in `If-None-Match`. For artifacts also send `X-Pod-Base` with
+the first 16 bytes of SHA-256 of the held JSON as 32 lowercase hex digits.
+Two bodies can have different clock digits under one artifact tag.
+
+* A 200 is an ordinary full response. Replace the base after successful decoding.
+* A 304 keeps the held answer. It carries no patch.
+* A 226 carries `IM: pod-copy`, the requested tag in `Delta-Base`, a new ETag
+  and a binary body with `Cache-Control: no-store`. Apply HTTP decompression
+  first. The first 32 bytes are SHA-256 of the complete new JSON. The remaining
+  integers are unsigned base-128, low seven bits first with the high bit set
+  on every nonfinal byte. The first integer is the result length. Each following
+  record starts with twice its positive byte count plus a flag. Zero means
+  take the next bytes literally. One means read one more integer, an absolute
+  byte offset into the old JSON, and copy the indicated number of bytes.
+  Append records in order. Reject overruns, extra input, a wrong digest or
+  length, more than four bytes per integer, 16,384 records exceeded, a patch
+  larger than 512 KiB or a result larger than 4 MiB.
+
+The client verifies the base and result before publishing anything. On a bad
+patch retry the GET once without the offer, base hash or validator. The Host
+keeps up to 16 recent bases totalling at most 12 MiB per router, separated
+by reader, device class, credentials and request path including query. A
+cache miss or a patch too large to beat the negotiated full body returns the
+normal answer. No write or stream uses this format.
+
+### Mobile event streams
+
+With `mobile_events` (contract 249), a client that watches **received bytes**
+can set `X-Pod-Stream: mobile-v1` on `GET /events`. After 20 idle seconds the
+Host sends an SSE comment (`:\n\n`). It has no id, application event or cursor
+effect. Without this header clients keep the 10-second JSON heartbeat.
+On a gzipped mobile stream the Host flushes up to eight immediately available
+frames together, stopping after a batch reaches 64 KiB or a read would wait.
+Filtering happens first. Event order and resume IDs are unchanged.
+The iOS transport counts comments as activity for its 45-second watchdog.
+Set neither option on clients that require JSON heartbeats.
+
+### Mobile transcript pages
+
+With `events_log_delta` (contract 249) a full device or an administrator
+reading the gzipped mobile stream can add `rows=log` to a subscription with
+`live`, `chat_previews=1` and `visible`. A device can change the open chat
+on that same stream. The option fixes the read to `include_automated=0`,
+`include_tool_details=0` and `coordination=auto`. Omit `rows_automated` and
+`rows_coordination`. Other policies continue to use ordinary transcript reads.
+
+On a live `transcript-updated` for a followed, visible chat, `rows` can then
+be an **object** containing the complete `/log` answer after `rows_from`.
+It includes the chat preview, the coordination decision and its gaps. The
+existing `rows=1` form keeps its array. Each form has a separate cache entry.
+The entire object is removed together for a reader denied those words.
+
+Use the object once and only for the matching Host instance, agent, session
+and conversation. The authoritative cursor must cover `rows_from`. Compare
+the page's `latest_revision` with the cursor, since the SQLite read can be
+newer than the wake-up's `head_revision`. Apply only later revisions under
+the same coordination visibility. A visibility change, a different automation
+setting or a history gap requires the usual `/log` read. In particular, a
+stream frame alone must never retire an uncertain outbox item.
+
+The Host sends the original event when a page is missing, partial, too large
+(20 turns or 16 KiB for the complete JSON), would replace history, or takes
+more than 200 ms. After reconnect use cursor recovery as usual. Replayed
+events do not carry pages.
+
+### Negotiated PCM on the Oracle socket
+
+For the `/oracle/v2` WebSocket, `oracle_pcm16` (contract 249) accepts the
+upgrade header `X-Pod-Audio: pcm16-v1`. Only a client offering it may
+receive the following first text frame.
+
+```json
+{"type":"oracle_v2.transport","audio":"pcm16-v1"}
+```
+
+Only this acknowledgement on the current socket enables binary audio.
+A relay or older Host that ignores the offer therefore keeps the JSON
+protocol. Every reconnect negotiates again. Authentication, session
+readiness and microphone holds still apply.
+
+Each binary message holds one buffer of little-endian signed PCM16 at the
+session's existing sample rate. The payload must be nonempty, even in
+length and at most 196,608 bytes, the same size limit as 262,144 Base64
+characters. Input represents only `session.input_audio.append`. Output
+represents only `session.output_audio.delta`. Audio carrying any additional
+metadata, control events and all classic or managed-media transports keep
+their existing framing. A legacy audio text frame remains valid after the
+offer. The provider connection never receives the mobile framing.
+
 ## Core conversation protocol
 
 ### 1. Bootstrap: `GET /agents/snapshot`
@@ -1368,7 +1463,7 @@ Event types and payloads:
 | `agent-transit` | `agent_id`, `session`, `transit_id`, `backend`, `model`, `phase` ∈ reading, translating, registering, switching, done, failed, `error` (text on failed, else null), `previous_backend`, `previous_model`, `carried` (on done; its `summary` since contract 161) | Rust feature `agent_backend_transit` (contract 158): how a move of the agent to another backend goes. Show progress, then the result; see [Moving an agent to another backend](#moving-an-agent-to-another-backend). |
 | `queue-updated` | `agent_id`, `session`, `queue_depth`, `queue_paused`, `queue_started`, `queue_revision`, optional `client_msg_id`, `queue_change`, `text`, `origin`, `sender`, `read_together` | The agent's pending-turn queue changed (a send while busy was queued, started, or the queue was paused by `/stop`). `queue_change` (Host contract 115, feature `waited_send_order`): `edited` (with the item's new `text`) or `deleted`, for the item `client_msg_id`. An event that names an item (edited, deleted, a retired goal wake) also carries its `origin` and `sender` as `GET /turn-queue` does (R182). `read_together` (Rust Host contract 169, feature `queued_read_together`), on the event a message joined the queue with: as on its `GET /turn-queue` item. |
 | `delivery-updated` | `agent_id`, `session`, `message_id` | F4 (feature `send_delivery_state`, Host contract 78): a user send's delivery state may have changed. An invalidation hint only, carrying NO state: clients re-read `GET /log` (`delivery_since`) and merge from there, and never merge the hint itself into history or cursors. Replay emits only these three fields (plus `type`, `event_id`, `ts`): any older stored `delivery` field is dropped, and a stored event whose identity is missing or invalid is left out of replay entirely (stored history is not rewritten; replay continues past it). |
-| `user-notification` | `notification_id`, `agent_id`, `session`, `persona`, `done_ts`, `source_message_id`, `cause_message_id`, `origin`, `push`, `badge`, `unread`, `muted`, `preview`, `reason` | The server decided this completed turn deserves the user's attention. Badge and mark unread from this event only; never infer it from state changes. An agent's note (`POST /agent-notes`) notifies with `reason` `agent-note` (`agent-note-muted` when muted), `origin: note`, `source_message_id` the note's row, empty `cause_message_id` (contract 108). |
+| `user-notification` | `notification_id`, `agent_id`, `session`, `persona`, `done_ts`, `source_message_id`, `cause_message_id`, `origin`, `push`, `badge`, `unread`, `muted`, `preview`, `reason` | The server decided this completed turn deserves the user's attention. Honor the badge and unread flags. Apply ordered `chat-unread` events and durable chat cursors when available. Never infer unread from state changes. An agent's note (`POST /agent-notes`) notifies with `reason` `agent-note` (`agent-note-muted` when muted), `origin: note`, `source_message_id` the note's row, empty `cause_message_id` (contract 108). |
 | `audio` | `clip_id`, `url`, `name`, `session`, `agent_id`, `persona`, `trace_id`, `streamable`, `delivery`, `stream_url`, `playlist_url`, `complete_url`, `audio_format`, `preview`; a cross-agent clip adds `herald`; a cached phrase adds `voice_id`, `phrase_key`, `cached_phrase`; a replayed clip adds `voice_id`, `replay`; a message replay adds `ts`; a clip of a listen-first opening turn adds `call_id` and `opening` (ring id, token, epoch, kind and admission id; see agent-rings.md) | A voice clip is ready. See §6. |
 | `tts-error` | `session`, `agent_id`, `persona`, `message`, `error`, and with the speech_outcome feature `reason`, `provider`, `trace_id` | A reply was not spoken; tell the user instead of playing silence. With speech_outcome: once per turn and reason, `trace_id` names the turn whose reply it is (write the line under that reply), `reason` is an open set (below). |
 | `server-version` | `version` | Server restarted on a new version; reload the client when it differs from the last one seen. |
@@ -1435,6 +1530,29 @@ an agent that is away is put away again by someone else. Read a `kind` you do no
 to another Host keeps it. The Host writes one line to its log for each archive and restore:
 `clarp-host: agent archived|restored: <session> (<agent_id>) by <session> (<agent_id>)|owner|host-token|host at <ISO time>`.
 An older Host sends no `archived_by`: show nothing about who.
+
+#### Durable chat reads (feature `chat_read_cursor`, Rust Host contract 250)
+
+The [notification policy](notification-policy.md#durable-chat-reads) defines
+`chat_cursor` on agent rows, unread events, reads, focus changes and phone
+notifications. The Host records reads before publishing them. A client can
+recover missed changes from `GET /agents/snapshot` or `GET /agents/{session}`.
+For a read at the bottom of a visible chat, use the latest counter the app
+actually saw and the immutable agent ID in `POST /chat-read`. When the Host
+identifies the row and its `chat_cursor_message_revision`, check the revision
+of that exact displayed row. A notification button may send `if_agent_id`
+with the session to mark the whole chat read only for its original owner.
+The original session-only request still marks the whole chat read.
+
+#### Notification action targets (feature `notification_action_target`, Rust Host contract 250)
+
+A client acting on a notification may include its immutable `if_agent_id`
+alongside `session` in `POST /send`, `POST /agent-mute` or `POST /turn-retry`.
+A reply with this guard targets an explicit chat and cannot request voice
+routing or open a call. If a new agent has taken the session, the Host
+refuses the action with HTTP 409 `notification_target_changed`. A missing
+agent or one removed during the operation can return HTTP 404. Never resend
+without the guard. An older Host continues to use the original request body.
 
 #### Host-side chat snooze (feature `chat_snooze`, Rust Host contract 234)
 
@@ -3575,3 +3693,53 @@ owner. It runs the server user's login shell with the server home as its working
 directory. Frames and resize messages use the same protocol as `/terminal/<session>`.
 Disconnect closes only this shell process group; no agent binding, dispatch, queue
 or provider inference is created. Feature: `server_home_terminal` (Host contract 48).
+
+## Conversation branches
+
+Feature `conversation_branches` (Host 251) allows the administrator or a full
+device to create an idle top-level agent in the same folder at a stored user
+or assistant text message. `POST /agents/{session}/branch` receives the
+source's `agent_id`, `conversation_id`, exact `message_id`, the displayed
+row's positive numeric `revision` as `message_revision`, and a unique
+`request_id` (16 to 64 ASCII letters, digits or hyphens). Use one UUID per
+action. An unknown or stale cut returns 409. The Host copies recent text
+through the selected message, up to 200 earlier rows and 60,000 characters
+total. Earlier automation and coordination, tools, attachments, queues,
+permissions granted to readers, helper relationships and jobs stay behind.
+A long selected message can itself be shortened. Files are shared. A branch
+uses the same backend, provider binding and model and starts a new native
+session only on its first turn.
+
+Success returns the new `session`, `agent_id`, `conversation_id`, `truncated`
+and `branch_from`. This last object also appears on the new agent in
+`/agents/snapshot`. It holds the three source IDs and `message_revision`.
+Resolve the source on that Host, matching both agent and conversation.
+Use the exact message ID and revision for the marker or jump. A different
+row with the same ID must never receive the marker.
+With `session_history_origins` (Host 251), saved chat messages preserve the
+origin of agent exchanges and automated work. An optional `audience` of
+`"agents"` marks coordination. An agent relay can have `origin: "agent"`
+without that audience and stay visible to the user. Restoring a chat cannot turn those
+rows into user messages for a later branch. Older archives can only preserve
+the origin information they recorded.
+
+The branch origin stays with the saved conversation when switching to a
+fresh one. Restoring a fork restores its origin. A source that rotates to a
+different conversation ID cannot claim the original link. Duplicate delivery
+while the fork is active returns the same agent. The created agent remembers
+its request across switches, so a retry after a fresh chat returns 409
+instead of creating another agent. After uncertain delivery, refresh the
+roster before attempting another action.
+
+### Switching conversations on the same agent
+
+When both `contact_session_history` and `guarded_session_switch` are offered,
+a picker can bind `POST /agents/{session}/sessions/new` and
+`POST /agents/{session}/sessions/{history_id}/restore` to the chat it read.
+Include both `expected_agent_id` and `expected_conversation_id` in the JSON
+body, using the agent and active conversation from `GET /agents/{session}/sessions`.
+A missing half or changed identity gives 409 before rotation. Omitting both
+keeps the original contract. A switch archives the current chat when it has
+messages. It changes the agent's active conversation across devices. Compare
+the returned conversation ID with a fresh snapshot of that agent before
+showing success. A failed read does not authorize another write.

@@ -183,6 +183,9 @@ impl Desk {
             let offered =
                 |record: &Record| matches!(record.state.as_str(), "offered" | "preparing");
             if work.book.find(&older).is_some_and(offered) {
+                if work.inherits_hold(&older) {
+                    work.sound(&older, "paused");
+                }
                 work.set(&older, "cancelled", "superseded");
             }
         }

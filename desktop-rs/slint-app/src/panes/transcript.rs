@@ -8,6 +8,10 @@ use crate::{App, Attachment, MessageRow, PaneView};
 
 use super::*;
 
+use crate::view::fork_tag;
+
+mod splice;
+
 impl App {
     pub(super) fn pane_view(&self, pane: &PaneState) -> PaneView {
         let mut view = pane.view.clone();
@@ -34,6 +38,75 @@ impl App {
 
     pub(super) fn header(&self, engine: &Engine, view: &mut PaneView, session: &str) {
         let agent = engine.roster().find(session);
+        view.branches_offered = engine.branches_offered(session);
+        view.history_offered = engine.history_offered(session);
+        let history = engine.saved_chats(session);
+        view.history_current = history.map_or("", |p| p.active.as_str()).into();
+        view.history_status = history.map_or("", |p| p.status.as_str()).into();
+        view.history_ready = history.is_some_and(|p| p.ready);
+        let choices = history.into_iter().flat_map(|p| &p.choices).map(|(id, title)| {
+            crate::ChatChoice { label: title.as_str().into(), value: id.as_str().into(), current: false }
+        }).collect();
+        crate::model_sync::sync_nested_model_rc(&mut view.history_choices, choices);
+        view.fork_pending = engine.branch_pending(session);
+        view.view_switch = engine.chat_view_offered(session);
+        view.view_name = clarp_core::chat_view::label(engine.chat_view(session)).into();
+        view.replies_only = engine.chat_view_conversation(session);
+        let mut links = Vec::new();
+        view.branch_index = 0;
+        view.branch_tag = Default::default();
+        view.branch_detached = agent.is_some_and(|a| a.branch_from.is_some());
+        if view.branches_offered {
+            let source = agent.and_then(|a| a.branch_from.as_ref());
+            let (relatives, selected) = engine.branch_choices(view.id.as_str(), session);
+            view.branch_index = selected as i32;
+            let mut names = std::collections::HashMap::new();
+            if relatives.len() > 1 {
+                for &other in &relatives {
+                    *names.entry(clarp_core::protocol::display_name(other)).or_insert(0usize) += 1;
+                }
+            }
+            for relative in relatives {
+                let parent = source.is_some_and(|s| s.refers_to(relative));
+                if parent {
+                    view.branch_detached = false;
+                    if let Some(child) = agent
+                        && engine.roster().branch_links(&relative.session).iter().any(|sibling| {
+                            sibling.session != child.session
+                                && clarp_core::protocol::display_name(sibling) == clarp_core::protocol::display_name(child)
+                        })
+                    {
+                        view.branch_tag = fork_tag(session).into();
+                    }
+                }
+                let name = clarp_core::protocol::display_name(relative);
+                let duplicate = names.get(name).is_some_and(|count| *count > 1);
+                let disambiguated;
+                let name = if duplicate {
+                    disambiguated = format!("{} · {}", relative.session, name);
+                    disambiguated.as_str()
+                } else {
+                    name
+                };
+                let label = if parent {
+                    // i18n: branch link to the original agent
+                    clarp_core::tr!("Forked from {}", name)
+                } else {
+                    // i18n: branch link to an independent chat
+                    clarp_core::tr!("Fork → {}", name)
+                };
+                let cut = relative.branch_from.as_ref()
+                    .filter(|origin| !parent && agent.is_some_and(|a| origin.refers_to(a)));
+                links.push(crate::BranchLink {
+                    label: label.into(),
+                    compact: if duplicate { fork_tag(&relative.session).into() } else { Default::default() },
+                    value: relative.session.as_str().into(),
+                    cut: cut.map_or("", |origin| origin.message_id.as_str()).into(),
+                    cut_revision: cut.map(|origin| origin.message_revision.to_string().into()).unwrap_or_default(),
+                });
+            }
+        }
+        crate::model_sync::sync_nested_model_rc(&mut view.branch_links, links);
         view.name = if session.is_empty() { SharedString::new() } else { engine.chat_name(session).into() };
         // The header's avatar without its portrait (`header_portrait`).
         view.initial = crate::view::initial(&view.name);
@@ -188,12 +261,12 @@ impl App {
             pane.view.read_only_host = read_only_host;
             pane.view.can_send = can_send;
             pane.view.down = down;
-            if let Some(mut row) = self.panes.row_data(index).filter(|row| row.id == pane.view.id) {
+            if let Some((slot, mut row)) = self.rendered_pane(index, pane.view.id.as_str()) {
                 row.down_shown = pane.view.down_shown;
                 row.read_only_host = pane.view.read_only_host.clone();
                 row.can_send = pane.view.can_send;
                 row.down = pane.view.down.clone();
-                self.panes.set_row_data(index, row);
+                self.panes.set_row_data(slot, row);
             }
         }
     }
@@ -213,9 +286,9 @@ impl App {
                 continue;
             }
             pane.view.stall = stall.into();
-            if let Some(mut row) = self.panes.row_data(index).filter(|row| row.id == pane.view.id) {
+            if let Some((slot, mut row)) = self.rendered_pane(index, pane.view.id.as_str()) {
                 row.stall = pane.view.stall.clone();
-                self.panes.set_row_data(index, row);
+                self.panes.set_row_data(slot, row);
             }
         }
     }
@@ -236,9 +309,9 @@ impl App {
                 continue;
             }
             pane.view.availability = line.into();
-            if let Some(mut row) = self.panes.row_data(index).filter(|row| row.id == pane.view.id) {
+            if let Some((slot, mut row)) = self.rendered_pane(index, pane.view.id.as_str()) {
                 row.availability = pane.view.availability.clone();
-                self.panes.set_row_data(index, row);
+                self.panes.set_row_data(slot, row);
             }
         }
     }
@@ -338,7 +411,20 @@ impl App {
         // fold, their tools as its rows.
         let (live, history, projection, reasons, errors) = {
             let engine = self.engine.borrow();
-            let rows = engine.conversation(&pane.session).map_or(&[][..], |c| c.rows());
+            let log = engine.conversation(&pane.session);
+            let identity = engine.transcript_identity(&pane.session);
+            if identity != pane.presented_identity() {
+                // Cached cells can include cards and labels attached to
+                // the old owner's message ids, even with identical text.
+                pane.rows.clear();
+                pane.cards.clear();
+                pane.slots.clear();
+                pane.presented_with = None;
+                pane.book.clear();
+                pane.presented_chat = identity
+                    .map(|(host, agent, id)| (host.to_owned(), agent.to_owned(), id.to_owned()));
+            }
+            let rows = log.map_or(&[][..], |c| c.rows());
             // Failed turns the Host explains (`turn_error_explained`): one
             // card each, repeats as one, the live failure until its notice lands.
             let live_error = engine.live_view(&pane.session).and_then(|v| v.turn()).and_then(|turn| {
@@ -422,6 +508,7 @@ impl App {
         let seen_pending = self.artifact_seen_pending.borrow().clone();
         let state = crate::artifacts_view::CardState { cursor: &cursor, choices: &choices, drafts: &drafts, editing: &editing, seen_pending: &seen_pending };
         let overrides = crate::commands::overrides_of(&self.engine.borrow());
+        let reformat = pane.presented_with.is_none();
         pane.presented_with = Some(self.presentation_key(&pane.session));
         let image_host = self.engine.borrow().transcript_image_host(&pane.session).map(str::to_owned);
         // The find bar's words, marked in the rows holding them all.
@@ -643,7 +730,9 @@ impl App {
             row.blocks.iter().any(|b| b.kind == "images").then_some(i)
         }));
         pane.has_images = !pane.rows.image_rows.is_empty();
-        let (removed, inserted, updated) = sync_rows(&pane.messages, &mut pane.shown, fresh, rows, |id| pane.book.invalidate(id));
+        let (removed, inserted, updated) = sync_rows(
+            &pane.messages, &mut pane.shown, fresh, rows, reformat, |id| pane.book.invalidate(id),
+        );
         pane.record_tail();
         if removed + inserted + updated > 0 {
             // Scalar changes (including stamps) are visible in the book's
@@ -692,152 +781,5 @@ impl App {
         let stalled = busy && engine.roster().find(session).and_then(clarp_core::stall::stop_offered).is_some();
         let clock = self.prefs.borrow().timestamps.then(crate::look::clock_key);
         (engine.chat_activity_mode(session), engine.show_when_ready(), clock, line, (conversation, busy, stalled))
-    }
-
-    /// Puts the live rows where the turn happened (`Presented::anchors`):
-    /// after its prompt, before any row written after it began, below every
-    /// row written before an entry began, and before unsent messages of
-    /// one's own. A durable row that took over a message shows in that
-    /// entry's place under the entry's key, so it is updated there, not
-    /// inserted, and keeps that key while the chat is shown.
-    pub(super) fn splice_live(&self, pane: &mut PaneState, live: &clarp_core::live_present::Presented, fresh: &mut Vec<Shown>, rows: &mut Vec<MessageRow>) {
-        let mut placed: std::collections::HashMap<String, (Shown, MessageRow)> = std::collections::HashMap::new();
-        for entry in live.entries.iter().filter(|e| !e.row.is_empty()) {
-            if let Some(index) = fresh.iter().position(|(row, ..)| row.message.id == entry.row) {
-                placed.insert(entry.row.clone(), (fresh.remove(index), rows.remove(index)));
-            }
-        }
-        // Where the turn happened: after its prompt and what came before
-        // it, before anything written once it began; unsent messages last.
-        let messages: Vec<&clarp_core::protocol::Message> = fresh.iter().map(|(row, ..)| &row.message).collect();
-        let sent = fresh.iter().rposition(|(row, ..)| !(row.message.pending || row.message.delivery_failed)).map_or(0, |i| i + 1);
-        // Each entry at its own place: a turn the Host never settled splits
-        // at the newer prompts its later items started after.
-        let anchors: Vec<usize> = live.anchors(&messages).into_iter().map(|at| at.min(sent)).collect();
-        let built: Vec<(Shown, MessageRow)> = live
-            .entries
-            .iter()
-            .map(|entry| {
-                if let Some((mut shown, row)) = placed.remove(&entry.row) {
-                    pane.slots.insert(entry.row.clone(), entry.key.clone());
-                    shown.3 = entry.key.clone();
-                    return (shown, row);
-                }
-                (live_source(entry), pane.rows.live_row(entry))
-            })
-            .collect();
-        // A durable row that held an entry's place keeps it once the turn
-        // is gone from the live state, so it never moves.
-        for shown in fresh.iter_mut() {
-            if let Some(slot) = pane.slots.get(&shown.0.message.id) {
-                shown.3 = slot.clone();
-            }
-        }
-        // Last first, so the earlier places still hold; equal places keep
-        // the entries' order.
-        for ((source, row), at) in built.into_iter().zip(anchors).rev() {
-            let at = at.min(fresh.len());
-            fresh.insert(at, source);
-            rows.insert(at, row);
-        }
-    }
-
-    /// The quiet line where the Host left coordination between agents out
-    /// (`hidden_coordination`, #653): "3 messages between agents" above the
-    /// row that follows a run (`hidden_before`), and after the newest row
-    /// for a run at the end (`hidden_after`). Opened, the chat is read again
-    /// with every run shown for the visit. None when this device turned
-    /// the line off, nor while the visit shows them.
-    pub(super) fn splice_coordination(&self, pane: &mut PaneState, fresh: &mut Vec<Shown>, rows: &mut Vec<MessageRow>, kept: &mut std::collections::HashSet<String>) {
-        let after = {
-            let engine = self.engine.borrow();
-            if !engine.chat_hidden_coordination(&pane.session) || engine.coordination_visit(&pane.session) || !engine.settings().boolean(crate::catalogue::COORDINATION_LINE, true) {
-                return;
-            }
-            engine.conversation(&pane.session).and_then(|c| c.hidden_after().cloned())
-        };
-        let line = |anchor: &str, count: &clarp_core::json::Object| clarp_core::live_present::Entry {
-            key: format!("{}{anchor}", crate::artifacts_view::COORDINATION_PREFIX),
-            kind: clarp_core::live_present::Kind::Fold,
-            status: "completed".into(),
-            title: clarp_core::coordination::line(&clarp_core::coordination::Count::from_json(count)),
-            expandable: true,
-            ..Default::default()
-        };
-        let mut at = 0;
-        while at < fresh.len() {
-            if let Some(count) = fresh[at].0.message.hidden_before.clone() {
-                let entry = line(&fresh[at].0.message.id, &count);
-                kept.insert(entry.key.clone());
-                rows.insert(at, pane.rows.live_row(&entry));
-                fresh.insert(at, live_source(&entry));
-                at += 1;
-            }
-            at += 1;
-        }
-        if let Some(count) = after {
-            // After the newest row the Host sent, before unsent ones.
-            let end = fresh.iter().rposition(|(row, ..)| !(row.message.pending || row.message.delivery_failed)).map_or(0, |i| i + 1);
-            let entry = line("end", &count);
-            kept.insert(entry.key.clone());
-            rows.insert(end, pane.rows.live_row(&entry));
-            fresh.insert(end, live_source(&entry));
-        }
-    }
-
-    /// Puts each finished turn's fold where the turn is: its entries after
-    /// its prompt, among the rows it keeps (every message, commentary
-    /// too), in the turn's order. `kept` gathers the entries' keys.
-    pub(super) fn splice_history(
-        &self,
-        pane: &mut PaneState,
-        history: &clarp_core::history_fold::Folded,
-        fresh: &mut Vec<Shown>,
-        rows: &mut Vec<MessageRow>,
-        kept: &mut std::collections::HashSet<String>,
-    ) {
-        use clarp_core::history_fold::Piece;
-        for fold in &history.folds {
-            let position = |fresh: &Vec<Shown>, id: &str| fresh.iter().position(|(row, ..)| row.message.id == id);
-            // The turn's rows in its order, in the places they hold.
-            if let Some((places, sources)) = clarp_core::history_fold::turn_order(fold, |id| position(&*fresh, id)) {
-                let mut taken: Vec<(usize, (Shown, MessageRow))> = Vec::new();
-                let mut by_index: Vec<usize> = sources.clone();
-                by_index.sort_unstable_by(|a, b| b.cmp(a));
-                for index in by_index {
-                    taken.push((index, (fresh.remove(index), rows.remove(index))));
-                }
-                for (place, source) in places.into_iter().zip(sources) {
-                    let at = taken.iter().position(|(index, _)| *index == source).expect("a taken row");
-                    let (_, (shown, row)) = taken.swap_remove(at);
-                    fresh.insert(place, shown);
-                    rows.insert(place, row);
-                }
-            }
-            let first_row = fold.pieces.iter().find_map(|p| if let Piece::Row(id) = p { position(fresh, id) } else { None });
-            let mut at = fold
-                .prompt
-                .as_deref()
-                .and_then(|id| position(fresh, id))
-                .map(|i| i + 1)
-                .or(first_row)
-                .or_else(|| fold.next.as_deref().and_then(|id| position(fresh, id)))
-                .unwrap_or(fresh.len());
-            for piece in &fold.pieces {
-                match piece {
-                    Piece::Row(id) => {
-                        if let Some(index) = position(fresh, id) {
-                            at = index + 1;
-                        }
-                    }
-                    Piece::Entry(entry) => {
-                        kept.insert(entry.key.clone());
-                        fresh.insert(at, live_source(entry));
-                        rows.insert(at, pane.rows.live_row(entry));
-                        at += 1;
-                    }
-                }
-            }
-        }
     }
 }

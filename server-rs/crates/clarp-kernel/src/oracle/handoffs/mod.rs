@@ -18,6 +18,8 @@
 //! here they are one book a phone, and the Host is told which deadline is next.
 
 mod desk;
+#[cfg(test)]
+mod tests;
 
 use std::collections::BTreeMap;
 
@@ -130,6 +132,16 @@ impl Record {
 
     fn is(&self, state: &str, reason: &str) -> bool {
         self.state == state && self.reason == reason
+    }
+
+    /// The replacement offer failed before its own preparation. A
+    /// previous generation had already paused this same call's capture.
+    fn inherited_pause(&self) -> bool {
+        self.outward()
+            && self.state == "failed"
+            && matches!(self.reason.as_str(), "no_ack" | "client_failed")
+            && self.oracle_audio.as_deref() == Some("paused")
+            && self.oracle_call == "unknown"
     }
 
     /// A record the phone's talk still depends on, or that may still be acknowledged late.
@@ -352,7 +364,7 @@ fn shown(calls: &BTreeMap<String, Call>, record: &Record, now: i64) -> Value {
     let deadline = record
         .deadline
         .filter(|_| waits_ms(&record.state).is_some());
-    json!({
+    let mut body = json!({
         "handoff_id": record.handoff_id, "parent_handoff_id": record.parent_handoff_id,
         "host_id": record.host_id, "principal": record.principal,
         "generation": record.generation, "revision": record.revision,
@@ -360,7 +372,11 @@ fn shown(calls: &BTreeMap<String, Call>, record: &Record, now: i64) -> Value {
         "reason": record.reason, "oracle_call": oracle_call, "agent": record.agent,
         "oracle": record.oracle, "issued_at": record.issued_at, "server_now": now,
         "ttl_ms": deadline.map(|deadline| (deadline - now).max(0)), "expires_at": deadline,
-    })
+    });
+    if record.inherited_pause() {
+        body["inherited_pause"] = json!(true);
+    }
+    body
 }
 
 impl Work<'_> {
@@ -421,15 +437,49 @@ impl Work<'_> {
         Some(record)
     }
 
+    /// An offer that replaces a preparation on the same socket inherits
+    /// its pause. Carry that fact forward when the offer itself is replaced,
+    /// so even a long chain needs only its immediate predecessor. An
+    /// abandoned call can also be held, but has no pause to transfer.
+    fn inherits_hold(&self, handoff_id: &str) -> bool {
+        let [.., previous, offer] = self.book.records.as_slice() else {
+            return false;
+        };
+        offer.handoff_id == handoff_id
+            && offer.generation == self.book.generation
+            && offer.state == "offered"
+            && offer.outward()
+            && previous.outward()
+            && previous.generation.checked_add(1) == Some(offer.generation)
+            && previous.is("cancelled", "superseded")
+            && previous.oracle_audio.as_deref() == Some("paused")
+            && previous.oracle.voice_session_id == offer.oracle.voice_session_id
+            && self.call_of(offer).is_some_and(|call| call.held)
+    }
+
+    fn offer_failed(&mut self, record: &Record, reason: &str) -> Option<Record> {
+        if self.inherits_hold(&record.handoff_id) {
+            // Release the Host's hold before the failure is published. The
+            // phone has yet to confirm capture, so its status stays unknown.
+            self.sound(&record.handoff_id, "paused");
+            self.resume(record);
+        }
+        self.set(&record.handoff_id, "failed", reason)
+    }
+
+    /// A deadline can still settle an older record when a return was
+    /// offered beside it. Only the current generation can affect audio.
+    fn current_voice(&self, record: &Record) -> Option<String> {
+        if !record.outward() || record.generation != self.book.generation {
+            return None;
+        }
+        self.call_of(record)
+            .map(|call| call.voice_session_id.clone())
+    }
+
     /// The call a handoff left is fed again, where it is open.
     fn resume(&mut self, record: &Record) {
-        if !record.outward() {
-            return;
-        }
-        let Some(call) = self
-            .call_of(record)
-            .map(|call| call.voice_session_id.clone())
-        else {
+        let Some(call) = self.current_voice(record) else {
             return;
         };
         if let Some(call) = self.calls.get_mut(&record.principal) {
@@ -440,13 +490,7 @@ impl Work<'_> {
 
     /// The call a handoff left hears that it failed, where it is open.
     fn failed(&mut self, record: &Record, note: bool) {
-        if !record.outward() {
-            return;
-        }
-        let Some(call) = self
-            .call_of(record)
-            .map(|call| call.voice_session_id.clone())
-        else {
+        let Some(call) = self.current_voice(record) else {
             return;
         };
         let persona = record.agent.persona.clone();
@@ -474,6 +518,20 @@ impl Work<'_> {
         (agent, oracle): (Agent, Left),
         parent: &str,
     ) -> Record {
+        // Failure may already have released the provider while the phone
+        // still owes proof of capture. Keep that distinct from an active
+        // Host hold. A newer offer cannot manufacture a running microphone.
+        let awaiting_capture = direction == "oracle_to_agent"
+            && self.book.records.last().is_some_and(|previous| {
+                previous.generation == self.book.generation
+                    && previous.outward()
+                    && previous.oracle == oracle
+                    && (previous.inherited_pause()
+                        || ((previous.is("cancelled", "superseded")
+                            || previous.is("failed", "prepare_timeout"))
+                            && previous.oracle_audio.as_deref() == Some("paused")))
+                    && self.call_of(previous).is_some_and(|call| !call.held)
+            });
         self.book.generation += 1;
         let record = Record {
             handoff_id: id.to_string(),
@@ -492,7 +550,7 @@ impl Work<'_> {
             issued_at: self.now,
             deadline: waits_ms("offered").map(|waits| self.now + waits),
             acks: Vec::new(),
-            oracle_audio: None,
+            oracle_audio: awaiting_capture.then(|| "paused".to_string()),
         };
         self.book.records.push(record.clone());
         self.book.retain();
@@ -515,14 +573,13 @@ impl Work<'_> {
             return false;
         };
         let (state, outward) = (record.state.as_str(), record.outward());
-        let held_by = self
-            .call_of(&record)
-            .map(|call| call.voice_session_id.clone());
         match (phase, state) {
             ("preparing", "offered") => {
                 if outward {
                     self.sound(handoff_id, "paused");
-                    if let Some(call) = held_by {
+                    if !self.inherits_hold(handoff_id)
+                        && let Some(call) = self.current_voice(&record)
+                    {
                         if let Some(held) = self.calls.get_mut(&record.principal) {
                             held.held = true;
                         }
@@ -538,7 +595,7 @@ impl Work<'_> {
                 } else {
                     "client_failed"
                 };
-                let now = self.set(handoff_id, "failed", why);
+                let now = self.offer_failed(&record, why);
                 if changed {
                     self.end_parent(&record, "local_intent_changed");
                 }
@@ -567,10 +624,17 @@ impl Work<'_> {
             }
             // The Host had given up on a phone that was preparing: the phone says it has
             // the call of the Oracle again. Nothing changes but what that call is.
-            ("rolled_back", "failed") if record.reason == "prepare_timeout" => {
+            ("rolled_back", "failed")
+                if record.reason == "prepare_timeout"
+                    || (record.inherited_pause() && self.current_voice(&record).is_some()) =>
+            {
                 if outward {
                     self.sound(handoff_id, "live");
-                    self.resume(&record);
+                    // Offer failure already released the provider. The
+                    // phone is now confirming its own capture separately.
+                    if !record.inherited_pause() {
+                        self.resume(&record);
+                    }
                 }
                 if let Some(at) = self.book.at(handoff_id) {
                     let call = oracle_call(self.calls, &self.book.records[at]);
@@ -635,7 +699,7 @@ impl Work<'_> {
         }
         match record.state.as_str() {
             "offered" => {
-                if let Some(now) = self.set(handoff_id, "failed", "no_ack") {
+                if let Some(now) = self.offer_failed(&record, "no_ack") {
                     self.failed(&now, false);
                 }
             }
@@ -654,4 +718,3 @@ impl Work<'_> {
         }
     }
 }
-

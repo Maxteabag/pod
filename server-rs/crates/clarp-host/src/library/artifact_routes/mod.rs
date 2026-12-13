@@ -376,8 +376,39 @@ pub(super) async fn get_artifact(
             return source.open(&app, format, true).await;
         }
         Some(source) => source.row(app.clock.now_ms()),
-        None => find_janitor(&app, rest)
-            .ok_or_else(|| refused(StatusCode::NOT_FOUND, "artifact not found"))?,
+        None => {
+            let mut found = find_janitor(&app, rest);
+            if found.is_none() && !rest.contains('/') {
+                // A notification can be the very first access to an archived card.
+                // Do not load every dormant transcript to locate one artifact.
+                let owners = app
+                    .fleet
+                    .decision_agents(crate::fleet::decision_index::Lookup::Artifact(
+                        rest.to_owned(),
+                    ))
+                    .await?;
+                if let [owner] = owners.as_slice() {
+                    let reader = crate::bound_privacy::reader_of(&app, Some(&principal), &headers).await?;
+                    let directory = app.fleet.directory();
+                    if let Some(member) = directory.by_id(owner)
+                        && crate::bound_privacy::may_read(&reader, &member.record)
+                    {
+                        if member.agent.books_if_loaded().is_none() {
+                            let _ = member.agent.queue().await?;
+                        }
+                        let current = app.fleet.directory();
+                        if current
+                            .by_id(owner)
+                            .is_some_and(|m| crate::bound_privacy::may_read(&reader, &m.record))
+                        {
+                            found = find(&app, rest)
+                                .filter(|row| row["agent_id"].as_str() == Some(owner.as_str()));
+                        }
+                    }
+                }
+            }
+            found.ok_or_else(|| refused(StatusCode::NOT_FOUND, "artifact not found"))?
+        }
     };
     hydrate_plan_row(&app, &mut row).await;
     // A render spec is read whole only by a client that can see it.

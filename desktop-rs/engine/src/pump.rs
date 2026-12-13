@@ -17,10 +17,16 @@ impl Engine {
                         self.handle_reply(reply);
                     }
                 }
-                Message::Sse(signal) => {
-                    // stop() queues its disconnect after the old stream's
-                    // final events. Only that disconnect still applies.
-                    if self.sse.running() || matches!(signal, clarp_net::SseSignal::Connected(false)) {
+                Message::Sse(generation, scope, signal) => {
+                    // The stream has already advanced its cursor for a queued
+                    // event. Preserve it on an ordinary retry, never on re-pair.
+                    let current = generation == self.api.media_generation();
+                    let live = if current {
+                        self.sse.running() || matches!(signal, clarp_net::SseSignal::Connected(false))
+                    } else {
+                        matches!(signal, clarp_net::SseSignal::Event(_))
+                    };
+                    if live && scope == self.api.scope() {
                         self.handle_sse(signal);
                     }
                 }
@@ -72,6 +78,8 @@ impl Engine {
                 Message::ServerInfoRetryDue(attempt) => self.server_info_retry_due(attempt),
                 Message::LogRetryDue { session, token } => self.log_retry_due(&session, token),
                 Message::LiveRetryDue { session, generation } => self.live_retry_due(&session, generation),
+                Message::ChatReadRetryDue(scope) => self.chat_read_retry_due(&scope),
+                Message::NotificationFeaturesDue(generation) => self.retry_notification_features(generation),
                 Message::HostProbeDue { url, generation } => self.host_probe_due(&url, generation),
                 Message::HostProbed { url, generation, probe } => self.host_probed(&url, generation, probe),
                 Message::HostBackOnlineDue { url, generation } => self.host_back_online_due(&url, generation),
@@ -85,6 +93,7 @@ impl Engine {
         // What the panes show, told to the Host once per pump (#905).
         self.sync_viewport();
         self.pump_peers();
+        self.settle_branches();
         self.watch_hosts();
         let changes = std::mem::take(&mut self.changes);
         dedup_changes(changes)
