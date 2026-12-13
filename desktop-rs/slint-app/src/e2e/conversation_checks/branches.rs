@@ -362,6 +362,65 @@ pub fn branch_check(out: String) {
             }),
         ),
         (
+            "hide the armed confirmation",
+            Box::new(|app, window, elapsed| {
+                use slint::ComponentHandle;
+                if frame("history-confirm").is_none() || elapsed < Duration::from_millis(200) {
+                    return false;
+                }
+                check(
+                    window.get_history_visible(),
+                    "the confirmation owns the keyboard",
+                );
+                // A surface change must disarm a choice even if the old
+                // element delivers its last callback before being removed.
+                window.set_surface("updates".into());
+                check(
+                    !window.get_history_visible(),
+                    "Updates releases history key capture",
+                );
+                window
+                    .global::<crate::ChatMenu>()
+                    .invoke_switch_history(app.active_id(), "hist-first".into());
+                crate::headless::press(slint::platform::Key::Return);
+                true
+            }),
+        ),
+        (
+            "reopen history from a different surface",
+            Box::new(|_, window, elapsed| {
+                if elapsed < Duration::from_millis(250) {
+                    return false;
+                }
+                check(
+                    frame("history-confirm").is_none()
+                        && posts("/agents/rachel/sessions/hist-first/restore").is_empty()
+                        && posts("/agents/rachel/sessions/new").is_empty(),
+                    "a stale confirmation cannot switch the chat",
+                );
+                window.set_surface("settings".into());
+                check(
+                    crate::commands::run(&super::app_now(), window, "saved-chats")
+                        && window.get_surface() == "chats",
+                    "Saved chats returns from Settings to the source",
+                );
+                true
+            }),
+        ),
+        (
+            "reopened picker has no armed choice",
+            Box::new(|_, window, _| {
+                if !window.get_history_visible() || frame("history-row:hist-first").is_none() {
+                    return false;
+                }
+                check(
+                    frame("history-confirm").is_none() && press("history-row:hist-first"),
+                    "only a fresh choice reopens confirmation",
+                );
+                true
+            }),
+        ),
+        (
             "confirm saved chat",
             Box::new(move |_, _, elapsed| {
                 if frame("history-confirm").is_none() || elapsed < Duration::from_millis(300) {

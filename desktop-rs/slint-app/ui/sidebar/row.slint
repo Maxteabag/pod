@@ -79,6 +79,8 @@ export component ScopePill inherits Button {
     in property <string> label;
     in property <image> icon;
     property <bool> icon-only: self.width < measured.preferred-width + Grid.u5;
+    out property <string> hover-words: touch.has-hover && self.icon-only ? self.words : "";
+    in property <bool> show-icon-count;
     measured := ChromeLabel {
         visible: false;
         text: root.words;
@@ -101,12 +103,22 @@ export component ScopePill inherits Button {
     accessible-label: root.words;
     accessible-checked: root.on;
     accessible-action-default => { root.clicked(); }
-    if root.icon-only: Image {
-        source: root.icon;
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: Grid.u7; height: Grid.u7;
-        colorize: root.on ? Palette.accent-text : touch.has-hover ? Palette.chrome-text : Palette.muted;
+    if root.icon-only: HorizontalLayout {
+        min-width: 0px;
+        alignment: center;
+        spacing: Space.pin;
+        Image {
+            source: root.icon;
+            width: Grid.u7; height: Grid.u7;
+            colorize: root.on ? Palette.accent-text : touch.has-hover ? Palette.chrome-text : Palette.muted;
+        }
+        if root.show-icon-count && root.count > 0: ChromeLabel {
+            min-width: 0px;
+            text: root.count;
+            color: root.on ? Palette.accent-text : Palette.chrome-text;
+            font-size: ChromeText.note;
+            font-weight: Design.weight;
+        }
     }
     if !root.icon-only: HorizontalLayout {
         padding-left: Space.tight;
@@ -188,6 +200,10 @@ export component Row inherits SelectableRow {
         : Math.max(Grid.u21, AvatarArt.row) + 2 * Design.gap;
     // Keep the full name readable at narrow widths. Preserve the timestamp
     // on its own line for both active and idle chats.
+    property <bool> tight-row: root.compact || root.width < Grid.u110;
+    property <bool> issue-below: root.tight-row && (root.chat.watch != "" || root.chat.needs-decision);
+    // i18n: a decision card is pending on this agent
+    property <string> issue: root.chat.needs-decision ? @tr("Decision") : root.chat.watch;
     property <bool> separate-stamp: !root.compact && root.width < Grid.u150
         && (root.chat.busy || root.width < Grid.u110 || Look.unit > Grid.pixel)
         && root.chat.stamp != "" && root.chat.snoozed == "";
@@ -196,7 +212,7 @@ export component Row inherits SelectableRow {
     min-width: 0px;
     clip: true;
     height: root.compact
-        ? root.top-height + 2 * Look.density-pad
+        ? root.top-height + 2 * Look.density-pad + (root.issue-below ? ChromeText.note * Design.ui-leading + Design.gap : 0px)
         : Math.max(root.top-height + 2 * Look.density-pad, text-col.preferred-height);
     opacity: root.chat.archived ? 0.65 : 1;
     current: root.cursor;
@@ -234,13 +250,14 @@ export component Row inherits SelectableRow {
             }
         }
     }
-    HorizontalLayout {
+    layout := HorizontalLayout {
         min-width: 0px;
         height: root.height;
-        padding-left: Space.room + Math.min(root.chat.depth, 4) * Space.gutter;
-        padding-right: Space.room;
-        spacing: Space.room;
-        if root.chat.fold-count > 0: Button {
+        padding-left: root.tight-row ? Space.small + Math.min(root.chat.depth, 2) * Space.tight
+            : Space.room + Math.min(root.chat.depth, 4) * Space.gutter;
+        padding-right: root.tight-row ? Space.tight : Space.room;
+        spacing: root.tight-row ? Space.tight : Space.room;
+        if !root.tight-row && root.chat.fold-count > 0: Button {
             width: Grid.u12;
             height: Math.min(root.top-height, Design.target);
             y: (root.top-height - self.height) / 2 + Look.density-pad;
@@ -261,7 +278,7 @@ export component Row inherits SelectableRow {
         // Made round at its device size in Rust (a pair room's two in one).
         // Green ring is reserved exclusively for unseen Stories; subtle border ring
         // marks seen Stories; attention queue keeps its accent ring when enabled.
-        AgentAvatar {
+        avatar := AgentAvatar {
             size: root.compact ? AvatarArt.compact : AvatarArt.row;
             y: (root.top-height - self.height) / 2 + Look.density-pad;
             portrait: root.chat.portrait;
@@ -286,14 +303,13 @@ export component Row inherits SelectableRow {
             spacing: Design.gap / 2;
             HorizontalLayout {
                 min-width: 0px;
-                spacing: Space.small;
-                if root.chat.watch != "" || root.chat.needs-decision: ChromeLabel {
+                spacing: root.tight-row ? Space.pin : Space.small;
+                if !root.tight-row && root.issue != "": ChromeLabel {
                     min-width: 0px;
                     max-width: root.width * 0.32;
                     overflow: elide;
                     vertical-alignment: center;
-                    // i18n: a decision card is pending on this agent
-                    text: root.chat.needs-decision ? @tr("Decision") : root.chat.watch;
+                    text: root.issue;
                     color: root.chat.needs-decision ? Palette.accent : Palette.warning;
                     font-size: ChromeText.note;
                     font-weight: 600;
@@ -452,6 +468,16 @@ export component Row inherits SelectableRow {
                     accessible-label: @tr("Snoozed until {}", root.chat.snoozed);
                 }
             }
+            if root.issue-below: ChromeLabel {
+                min-width: 0px;
+                text: root.issue;
+                color: root.chat.needs-decision ? Palette.accent : Palette.warning;
+                font-size: ChromeText.note;
+                font-weight: Design.weight;
+                accessible-role: text;
+                accessible-label: self.text;
+                accessible-id: "fleet-issue:" + root.chat.session;
+            }
             if !root.compact: HorizontalLayout {
                 min-width: 0px;
                 spacing: Space.small;
@@ -555,5 +581,26 @@ export component Row inherits SelectableRow {
             }
         }
     }
+    // Overlay the lower corner of the avatar rather than consuming name width.
+    if root.tight-row && root.chat.fold-count > 0: Button {
+        x: layout.x + avatar.x;
+        width: Grid.u10;
+        height: Grid.u10;
+        y: layout.y + avatar.y + avatar.height - self.height + Space.pin;
+        border-radius: Design.chip;
+        hovered: fold-small.has-hover;
+        down: fold-small.pressed;
+        accessible-id: "fold-helpers:" + root.chat.session;
+        // i18n: expand or collapse helpers under an agent in the chat list
+        accessible-label: root.chat.folded ? @tr("Show helpers") : @tr("Hide helpers");
+        accessible-action-default => { root.fold-toggled(); }
+        Image {
+            width: Grid.optical15; height: Grid.optical15;
+            source: root.chat.folded ? @image-url("../icons/chevron-right.svg") : @image-url("../icons/chevron-down.svg");
+            colorize: fold-small.has-hover ? Palette.accent : Palette.muted;
+        }
+        fold-small := TouchArea { mouse-cursor: pointer; clicked => { root.fold-toggled(); } }
+    }
+
 }
 

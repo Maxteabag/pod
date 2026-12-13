@@ -1,4 +1,5 @@
 import { Grid } from "@beauty/tokens.slint";
+import { SavedConversations } from "workspace/chat_history.slint";
 import { OrgConsole, MemberRow, CapRow, UsageRow } from "org/console.slint";
 export { OrgConsole, MemberRow, CapRow, UsageRow }
 import { Palette as WidgetPalette } from "std-widgets.slint";
@@ -144,6 +145,20 @@ export component AppWindow inherits Window {
 
     // ---- workspace & pane state
     in property <[PaneView]> panes;
+    // A split can be much shorter than the confirmation, so the window
+    // hosts the picker. Only its active, visible pane may receive a key.
+    in property <PaneView> history-pane;
+    out property <bool> history-visible: root.surface == "chats" && root.overlay == ""
+        && !root.switcher-open && !PlaybackBridge.fullscreen && !ArtifactPanelBridge.fullscreen
+        && !HostDownBridge.full-page && ChatMenu.submenu == "history" && ChatMenu.open != ""
+        && root.history-pane.shown && root.history-pane.active && root.history-pane.history-offered
+        && ChatMenu.open == root.history-pane.id && ChatMenu.history-owner == root.history-pane.session;
+    changed history-visible => { if (!self.history-visible) { ChatMenu.clear-history(); } }
+    function close-history() {
+        ChatMenu.open = "";
+        ChatMenu.submenu = "";
+        ChatMenu.history-owner = "";
+    }
     in property <[SplitView]> splits;
     in property <[WorkspaceTab]> workspaces;
     in property <string> save-warning;
@@ -347,10 +362,9 @@ export component AppWindow inherits Window {
         height: root.height;
         focus-on-click: false;
         capture-key-pressed(event) => {
-            if (ChatMenu.open != "" && ChatMenu.submenu == "history") {
+            if (root.history-visible) {
                 if (event.text == Key.Escape) {
-                    ChatMenu.open = "";
-                    ChatMenu.submenu = "";
+                    root.close-history();
                 } else if (event.text == Key.UpArrow || event.text == Key.DownArrow ||
                            (event.text == Key.Return && !event.repeat)) {
                     ChatMenu.history-key = event.text;
@@ -640,6 +654,19 @@ export component AppWindow inherits Window {
             y: parent.height - (root.shortcuts-visible ? footer.height : 0px) - self.height - Grid.u5;
             pending: root.vim-pending;
             items: root.vim-which;
+        }
+        if root.history-visible: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Palette.scrim;
+            TouchArea { clicked => { root.close-history(); } }
+            SavedConversations {
+                width: Math.min(Grid.u240, Math.max(Grid.pixel, parent.width - Grid.u16));
+                height: Math.min(Grid.u230, Math.max(Grid.pixel, parent.height - Grid.u16));
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                pane: root.history-pane;
+            }
         }
         overlays := AppOverlays {
             x: 0;

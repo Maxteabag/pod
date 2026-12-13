@@ -572,6 +572,9 @@ pub fn start_check(name: &str, out: String) {
             crate::look::set_pref(&app, &window, "uiscale", "1");
             crate::look::set_pref(&app, &window, "chromesize", &percent);
             crate::look::set_pref(&app, &window, "chatzoom", &percent);
+            if std::env::var("CLARP_VISUAL_LAYOUT").as_deref() == Ok("compact") {
+                crate::look::set_pref(&app, &window, "compactexplorer", "on");
+            }
             app.engine.borrow_mut().set_reading_theme(&theme);
             crate::pump();
             check(true, &format!("theme {theme}, interface and chat {percent}%"));
