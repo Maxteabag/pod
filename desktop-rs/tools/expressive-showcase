@@ -183,6 +183,52 @@ def pilot_findings(index, captures):
     return rows
 
 
+def window_controls(args, binary):
+    """Include the verified keyboard, effect and key-travel demonstrations."""
+    controls = []
+    if args.hints:
+        require((args.hints.parent / "binary.sha").read_text().split()[0] == binary, "keyboard binary")
+        left, right = [read(args.hints/(name+".json")) for name in ("03-keyboard", "04-minimal")]
+        gain = right["chat"][3] - left["chat"][3]
+        require(gain > 0 and left["legends"] and not right["legends"] and not right["footerText"], "hint visibility or space")
+        controls.append(dict(name="More room for the conversation",
+            detail=f"Settings → Keyboard → Show keyboard mode hints. Hiding the strip returned "
+                   f"{gain:g} logical pixels to this chat. Keyboard commands still work, and the "
+                   "setting survives restart. Standard mode keeps a separate preference.",
+            beforeName="With shortcut labels", afterName="Hints hidden",
+            before=embed(args.hints/"03-keyboard.png", 960, args.quality),
+            after=embed(args.hints/"04-minimal.png", 960, args.quality)))
+    if args.opacity:
+        proof = read(args.opacity/"proof.json")
+        require(proof["passed"] and proof["binary"] == binary, "opacity proof identity")
+        changed = proof["translucent"]["chat"][1]
+        controls.append(dict(name="The desktop behind the window",
+            detail=f"Settings → Appearance → Window opacity. A real X11 window stays in place while "
+                   f"the desktop behind it changes from black to white. The median channel change "
+                   f"inside the chat is {changed} of 255, dropping to zero at full opacity. The "
+                   "app requests blur where supported. The compositor decides the final effect.",
+            beforeName="Black background", afterName="White background",
+            before=embed(args.opacity/"translucent-black.png", 960, args.quality),
+            after=embed(args.opacity/"translucent-white.png", 960, args.quality)))
+    if args.keys:
+        path = args.keys.parent / "index.json"
+        manifest = read(path)
+        require(manifest["binary"] == binary and manifest["status"] == "passed", "key travel capture")
+        case = next(c for c in manifest["cases"] if c["folder"] == args.keys.name)
+        require(case["theme"] == "teenage-tactile" and not case["errors"], "key travel case")
+        require(all(sha(args.keys / f) == digest for f, digest in case["files"].items()), "key hashes")
+        normal, reduced = [read(args.keys/("key-"+mode+".json")) for mode in ("normal","reduced")]
+        require(normal == case["normal"] and reduced == case["reduced"]
+                and abs(normal["delta"] - 2) < 0.3 and abs(reduced["delta"]) < 0.3, "key depth")
+        controls.append(dict(name="A key that travels",
+            detail=f"The Tactile Send arrow moves {normal['delta']:g} logical pixels while pressed. "
+                   f"The target stays in place. Reduce Motion limits travel to {reduced['delta']:g} pixels.",
+            beforeName="Resting", afterName="Held",
+            before=embed(args.keys/"face-normal-rest.png"),
+            after=embed(args.keys/"face-normal-pressed.png")))
+    return controls
+
+
 def assemble(args):
     captures, revision, binary = runs(args.index)
     proof = {p["id"]: p for p in read(args.proofs)}
@@ -206,7 +252,7 @@ def assemble(args):
         themes.append(dict(id=key, name=spec["label"], detail=spec["detail"], proof=p["proof"],
                            stream=p["stream"], material=live["material"], texture=p["texture"],
                            composer=p["composer"], sidebar=p["sidebar"], face=live["displayFace"],
-                           body=frame["bodyFamily"], chrome=live["panelChrome"],
+                           body=frame["bodyFamily"], chrome=live["panelChrome"], minimum=p["minimumOpacity"],
                            opacity=f'{live["surfaceOpacity"]:.0%}',
                            wash=spec["grammar"].get("backdropGradient", {}).get("kind", "none"),
                            mode="light" if spec["light"] else "dark", accent=spec["accent"],
@@ -231,7 +277,7 @@ def assemble(args):
     notes["limits"].append(f"Full views are {args.width} px wide WebP previews. Each detail retains "
                            "the lossless pixels captured at twice the logical resolution. The five new "
                            "themes are paired with the earlier designs named above the images.")
-    return dict(themes=themes, findings=findings, performance=[metrics(p) for p in args.budget],
+    return dict(themes=themes, controls=window_controls(args, binary), findings=findings, performance=[metrics(p) for p in args.budget],
                 fonts=list(font_inventory()), themeCount=len({k[0] for k in captures}),
                 cases=len(captures), frameCount=len(captures) * len(SCENES), revision=revision,
                 binary=binary, beforeBinary=old_binary, beforeRevision=notes["beforeRevision"],
@@ -244,6 +290,9 @@ def main():
         cli.add_argument(name, type=Path)
     cli.add_argument("index", type=Path, nargs="+")
     cli.add_argument("--pilot", type=Path, help="rejected early 2× index with the misplaced header rim")
+    cli.add_argument("--hints", type=Path)
+    cli.add_argument("--opacity", type=Path)
+    cli.add_argument("--keys", type=Path)
     cli.add_argument("--rail", type=Path, nargs=2, metavar=("OLD", "NEW"))
     cli.add_argument("--budget", type=Path, action="append", default=[])
     cli.add_argument("--flagships", action="store_true")
