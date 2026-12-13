@@ -847,3 +847,156 @@ def card_clear_restart(binary, root, owner, relay):
         require(all("read_through_seq" not in p for _, p in sent if p.get("decision_id") == card),
                 "decision dismissal became a chat read")
         relay.check_unique()
+
+
+def pending_owner(db, card):
+    stored = db.execute("SELECT value FROM kv WHERE tbl='kept.decision-owner' AND key=?", (card,)).fetchone()
+    if stored is None:
+        return None
+    return json.loads(stored[0]) if stored[0].startswith(b"{") else {"legacy": True}
+
+
+def wait_until(check_ready, description, timeout=30):
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        if check_ready():
+            return
+        time.sleep(.02)
+    raise AssertionError("timeout waiting for " + description)
+
+
+def interrupted_action(binary, root, owner, relay, after):
+    """Kill the Host on either side of the agent commit, before the HTTP receipt."""
+    from unread_push_loopback import launch
+    from unread_push_fcm import Fcm
+
+    outcome = []
+
+    def take_back():
+        try:
+            withdraw(host, session, card)
+        except OSError:
+            outcome.append("disconnected")
+        except Exception as error:
+            outcome.append(type(error).__name__)
+        else:
+            outcome.append("acknowledged")
+
+    def apple_clears():
+        return [item["payload"] for _, item in relay.accepted.events if item["payload"].get("kind") == "read"
+                and item["payload"].get("decision_id") == card]
+
+    def android_clears():
+        return [data for _, _, data, status, *_ in fcm.calls.events if status == 200
+                and data.get("kind") == "read" and data.get("decision_id") == card]
+
+    with Fcm(relay) as fcm:
+        # Keep the database locks until the stopped process has actually exited.
+        with contextlib.ExitStack() as locks, launch(binary, root, owner, relay) as host:
+            phone, android = [Client(host.port, host.pair(n)) for n in ("Apple", "Android")]
+            target = grant(relay, "a" * 64, 1)
+            phone.register("a" * 64, target)
+            token = "android-disposable-interrupted"
+            fcm.register(android, token)
+            agent = host.request("/agents", {"backend": "scripted", "name": "Willow"})
+            session = agent["session"]
+            card = ask(host, session, "unfinished")
+            notice = relay.accepted_for(target, "decision_id", card)
+            fcm.wait(token, notice)
+            path = "/artifacts/" + notice["artifact_id"]
+            host.request("/agent-mute", {"session": session, "muted": True})
+            host.request("/agent-archive", {"session": session, "archived": True})
+            fleet = locks.enter_context(contextlib.closing(sqlite3.connect(root / "data" / "fleet.db")))
+            entry = pending_owner(fleet, card)
+            require(entry and not entry.get("closing"), "initial question index")
+            # The older Host has no preparation step. To reproduce its lost
+            # dismissal, hold just the fleet writer while the agent commits.
+            legacy = entry.get("legacy", False)
+            if legacy:
+                require(after, "a before-commit check requires preparation")
+                fleet.execute("BEGIN IMMEDIATE")
+            else:
+                log = root / "data" / "agents" / agent["agent_id"] / "log.db"
+                require(log.is_file(), "missing original actor database")
+                actor = locks.enter_context(contextlib.closing(sqlite3.connect(log)))
+                actor.execute("BEGIN IMMEDIATE")
+            worker = threading.Thread(target=take_back, daemon=True)
+            worker.start()
+            if not legacy:
+                wait_until(lambda: bool((pending_owner(fleet, card) or {}).get("closing")),
+                           "prepared phone dismissals", 4)
+                prepared = pending_owner(fleet, card)["closing"]
+                check(len(prepared), 2, "one prepared dismissal per phone")
+                require(all(x not in json.dumps(prepared) for x in (token, "a" * 64, target, "unfinished")),
+                        "private fields in the durable preparation")
+                if after:
+                    fleet.execute("BEGIN IMMEDIATE")
+                    actor.rollback()
+            if after:
+                wait_until(lambda: host.request(path)["artifact"]["decision"]["status"] == "cancelled",
+                           "agent committed while fleet writer held", 4)
+            else:
+                check(host.request(path)["artifact"]["decision"]["status"], "pending", "uncommitted decision")
+            require(worker.is_alive() and not outcome, "action acknowledged before crash")
+            check((apple_clears(), android_clears()), ([], []), "early dismissal")
+            emit("approval-crash", committed=after, prepared=not legacy, acknowledged=False, early_clears=0)
+        worker.join(10)
+        check(outcome, ["disconnected"], "request interrupted by process exit")
+        with launch(binary, root, owner, relay) as host, contextlib.closing(
+                sqlite3.connect((root / "data" / "fleet.db").as_uri() + "?mode=ro", uri=True)) as db:
+            if after:
+                # Only both providers receiving this exact dismissal counts.
+                try:
+                    wait_until(lambda: apple_clears() and android_clears(), "both recovered dismissals")
+                finally:
+                    emit("approval-recovery", committed=True, apple=len(apple_clears()), android=len(android_clears()),
+                         indexed=pending_owner(db, card) is not None)
+                check(pending_owner(db, card), None, "finished owner retired")
+            else:
+                wait_until(lambda: not (pending_owner(db, card) or {}).get("closing"), "uncommitted action released")
+                check(host.request(path)["artifact"]["decision"]["status"], "pending", "open after crash")
+                check((apple_clears(), android_clears()), ([], []), "recovery closed an unanswered question")
+                emit("approval-recovery", committed=False, apple=0, android=0, indexed=True)
+                withdraw(host, session, card)
+                wait_until(lambda: apple_clears() and android_clears(), "both dismissals after explicit withdrawal")
+            require(host.row(session).get("archived_at") is not None, "recovery restored a chat")
+        with launch(binary, root, owner, relay) as host:
+            # A subsequent independent read is the delivery barrier on both paths.
+            receipt = host.mark(session)
+            relay.accepted_read(target, receipt)
+            fcm.wait(token, receipt)
+            check((len(apple_clears()), len(android_clears())), (1, 1), "duplicate question dismissal")
+            check(relay.check_unique(), 1, "question replayed after closure")
+            emit("approval-finished", automatic=after, restarts=2, targeted=2, duplicates=0)
+
+
+def card_expiry(binary, root, owner, relay):
+    """An already-delivered question times out while the archived owner is asleep."""
+    from unread_push_loopback import launch
+    with launch(binary, root, owner, relay) as host:
+        phone = Client(host.port, host.pair("Apple"))
+        target = grant(relay, "a" * 64, 1)
+        phone.register("a" * 64, target)
+        session = host.request("/agents", {"backend": "scripted", "name": "Iris"})["session"]
+        expires = int(time.time() * 1000) + 15_000
+        card = host.request("/decisions", {
+            "session": session, "title": "Iris", "question": "Keep the draft?",
+            "response_type": "approval", "expires_at": expires,
+        }, expected=(201,))["artifact"]["decision"]["decision_id"]
+        relay.accepted_for(target, "decision_id", card)
+        host.request("/agent-archive", {"session": session, "archived": True})
+    with launch(binary, root, owner, relay) as host, contextlib.closing(
+            sqlite3.connect((root / "data" / "fleet.db").as_uri() + "?mode=ro", uri=True)) as db:
+        require(time.time() * 1000 < expires and pending_owner(db, card), "deadline passed before restart")
+        def clears():
+            return [at for at, _, item, status, result in relay.requests.events
+                    if item["payload"].get("decision_id") == card and item["payload"].get("kind") == "read"
+                    and status == result == 200]
+        deadline = time.monotonic() + (expires / 1000 - time.time())
+        try:
+            wait_until(lambda: pending_owner(db, card) is None and clears(), "expiry and targeted dismissal", 45)
+        finally:
+            emit("approval-expired", indexed=pending_owner(db, card) is not None, clears=len(clears()))
+        check(len(clears()), 1, "one expired notice")
+        require(clears()[0] >= deadline - .02, "premature expiry")
+        require(host.row(session).get("archived_at") is not None, "expiry restored a chat")
