@@ -5,6 +5,7 @@
 //! so writes are an atomic replace, not a synced save.
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -32,6 +33,7 @@ pub struct CacheWriter {
     cache: TranscriptCache,
     base_url: String,
     staging: Arc<Staging>,
+    retired: AtomicBool,
 }
 
 /// Overlapping writes for this key share one temporary name so Forget
@@ -62,7 +64,7 @@ impl TranscriptCache {
             *entry = Arc::downgrade(&staging);
             staging
         });
-        CacheWriter { cache: self.clone(), base_url: base_url.to_owned(), staging }
+        CacheWriter { cache: self.clone(), base_url: base_url.to_owned(), staging, retired: AtomicBool::new(false) }
     }
 
     pub fn root(&self) -> &Path {
@@ -153,8 +155,15 @@ impl TranscriptCache {
 }
 
 impl CacheWriter {
+    /// Stop this connection's queued saves without erasing offline copies
+    /// or revoking another connection. A rename already committing holds
+    /// the shared staging lock, so it cannot overwrite the next writer.
+    pub fn retire(&self) {
+        self.retired.store(true, Ordering::Release);
+    }
+
     pub fn is_retired(&self) -> bool {
-        self.staging.retired.load(Ordering::Acquire)
+        self.retired.load(Ordering::Acquire) || self.staging.retired.load(Ordering::Acquire)
     }
 
     pub fn save_cache_data(&self, session: &str, data: &CacheData) -> Result<(), String> {
@@ -205,7 +214,7 @@ impl CacheWriter {
 
     fn write_with(&self, path: &Path, bytes: &[u8], rename: impl FnOnce(&Path, &Path) -> std::io::Result<()>) -> Result<(), String> {
         #[cfg(unix)]
-        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::fs::OpenOptionsExt;
         // Forget never takes this lock. Serialization stays outside it.
         let _writing = self.staging.writing.lock().expect("cache staging");
         if self.is_retired() {
@@ -214,9 +223,14 @@ impl CacheWriter {
         let root = self.cache.root();
         std::fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
         let temporary = &self.staging.temporary;
-        let written = std::fs::write(temporary, bytes);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
         #[cfg(unix)]
-        let written = written.and_then(|()| std::fs::set_permissions(temporary, std::fs::Permissions::from_mode(0o600)));
+        options.mode(0o600);
+        // Only clean up a file we actually created.
+        let mut file = options.open(temporary).map_err(|e| format!("{}: {e}", temporary.display()))?;
+        let written = file.write_all(bytes);
+        drop(file);
         if self.is_retired() {
             return self.staging.discard_temporary();
         }
@@ -388,6 +402,49 @@ mod tests {
     use super::*;
     use crate::conversation::{Conversation, LoadKind};
     use serde_json::json;
+
+    #[test]
+    fn retiring_one_writer_preserves_the_file_and_other_writers() {
+        let dir = std::env::temp_dir().join(format!("clarp-rotate-{}", uuid::Uuid::new_v4()));
+        let cache = TranscriptCache::new(&dir);
+        let key = "clarp-server:alpha";
+        let old = cache.writer(key);
+        let other = cache.writer(key);
+        let saved = json!({"agents": [{"session": "saved"}]});
+        let current = json!({"agents": [{"session": "current"}]});
+        old.save_roster(saved.as_object().unwrap()).unwrap();
+        old.retire();
+        old.save_roster(current.as_object().unwrap()).unwrap();
+        assert_eq!(cache.load_roster(key), *saved.as_object().unwrap());
+        other.save_roster(current.as_object().unwrap()).unwrap();
+        old.save_roster(saved.as_object().unwrap()).unwrap();
+        assert_eq!(cache.load_roster(key), *current.as_object().unwrap());
+        cache.forget_host(key);
+        assert!(other.is_retired());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn staging_is_private_and_never_opens_an_existing_name() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let dir = std::env::temp_dir().join(format!("clarp-private-{}", uuid::Uuid::new_v4()));
+        let cache = TranscriptCache::new(&dir);
+        let writer = cache.writer("alpha");
+        let path = cache.path_for("alpha", "chat");
+        writer.write_with(&path, b"first", |from, to| {
+            assert_eq!(std::fs::metadata(from)?.permissions().mode() & 0o777, 0o600);
+            std::fs::rename(from, to)
+        }).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        let temporary = &writer.staging.temporary;
+        symlink(&path, temporary).unwrap();
+        assert!(writer.write_atomic(&path, b"second").is_err());
+        assert_eq!(std::fs::read_link(temporary).unwrap(), path);
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn forget_revokes_a_staged_rename_without_losing_the_replacement() {

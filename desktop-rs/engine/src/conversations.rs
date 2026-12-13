@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use clarp_core::conversation::{Conversation, LoadKind, Op as ConversationOp, Signal as ConversationSignal};
@@ -66,9 +67,14 @@ impl Engine {
     /// copy, shown at once) and the delta after it; the tail when nothing.
     pub(crate) fn open_log(&mut self, session: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.open_log(local));
+        self.check_cache_retirement();
         self.ensure_conversation(session);
+        if self.conversations.get(session).is_some_and(Conversation::needs_fresh_log) {
+            self.request_tail(session, true);
+            return;
+        }
         let empty = self.conversations.get(session).is_none_or(|c| c.is_empty() && c.latest_revision() == 0);
-        if empty && let Some(cache) = &self.transcript_cache {
+        if empty && self.cache_readable(session) && let Some(cache) = &self.transcript_cache {
             let snapshot = cache.load(&self.cache_key, session);
             if !snapshot.is_empty() && self.with_conversation(session, |c| c.restore_cache_snapshot(&snapshot)).unwrap_or(false) {
                 self.order_check.insert(session.to_owned());
@@ -82,39 +88,18 @@ impl Engine {
         }
     }
 
-    pub(crate) fn reset_cache_saves(&mut self) {
-        self.cache_save_token = None;
-        self.cache_save_due.clear();
-        self.cache_saved_at.clear();
-        self.cache_saved_version.clear();
-        self.roster_saved = false;
-    }
-
-    pub(crate) fn enable_cache_saves(&mut self) {
-        if let Some(cache) = &self.transcript_cache {
-            self.cache_save_token.get_or_insert_with(|| Arc::new(cache.writer(&self.cache_key)));
-        }
-    }
-
-    pub(crate) fn cache_writer(&mut self) -> Option<Arc<CacheWriter>> {
-        // Forget at a different address can retire a shared server-id key.
-        // An alias still connected may save its next update with a new token.
-        if self.cache_save_token.as_ref()?.is_retired() {
-            self.reset_cache_saves();
-            self.enable_cache_saves();
-        }
-        self.cache_save_token.clone()
-    }
-
     /// A chat's rows changed from the Host: cache them a moment later, at
     /// most once per cooldown. Skips scheduling when nothing durable changed.
     pub(crate) fn schedule_cache_save(&mut self, session: &str) {
-        let Some(token) = self.cache_writer() else { return };
+        let Some(token) = self.cache_writer() else {
+            self.defer_peer_cache_save(session);
+            return;
+        };
         if session.is_empty() || !self.coordination_cacheable(session) {
             return;
         }
         let Some(conversation) = self.conversations.get(session) else { return };
-        if conversation.latest_revision() <= 0 || self.cache_saved_version.get(session) == Some(&conversation.durable_version()) {
+        if conversation.needs_fresh_log() || conversation.latest_revision() <= 0 || self.cache_saved_version.get(session) == Some(&conversation.durable_version()) {
             return;
         }
         if !self.cache_save_due.insert(session.to_owned()) {
@@ -141,7 +126,7 @@ impl Engine {
             return;
         }
         let Some(conversation) = self.conversations.get(session) else { return };
-        if conversation.latest_revision() <= 0 {
+        if conversation.needs_fresh_log() || conversation.latest_revision() <= 0 {
             return;
         }
         let version = conversation.durable_version();
@@ -151,10 +136,13 @@ impl Engine {
         let data = conversation.cache_data();
         self.cache_saved_version.insert(session.to_owned(), version);
         self.cache_saved_at.insert(session.to_owned(), Instant::now());
+        let receipt = self.cache_receipt(session);
         let session = session.to_owned();
         self.runtime.spawn_blocking(move || {
             if let Err(error) = token.save_cache_data(&session, &data) {
                 eprintln!("clarp-engine: transcript cache: {error}");
+            } else if let Some(receipt) = receipt && !token.is_retired() {
+                receipt.store(true, Ordering::Release);
             }
         });
         self.evict_inactive_conversations(MAX_INACTIVE_CONVERSATIONS);
@@ -305,6 +293,10 @@ impl Engine {
             return;
         }
         self.ensure_conversation(session);
+        if self.conversations.get(session).is_some_and(Conversation::needs_fresh_log) {
+            self.request_tail(session, true);
+            return;
+        }
         let before = match self.conversations.get(session) {
             Some(c) if c.has_more() && !c.is_empty() => c.rows()[0].id.clone(),
             _ => return,
@@ -366,6 +358,10 @@ impl Engine {
     pub(crate) fn request_delta(&mut self, session: &str) {
         let session = if session.is_empty() { self.selected.clone() } else { session.to_owned() };
         on_peer!(self.peer_mut(&session), |engine, local| engine.request_delta(local));
+        if self.conversations.get(&session).is_some_and(Conversation::needs_fresh_log) {
+            self.request_tail(&session, true);
+            return;
+        }
         if session.is_empty() || !self.history_now(&session, viewport::Read::Delta) {
             return;
         }
@@ -387,6 +383,7 @@ impl Engine {
     }
 
     pub(crate) fn apply_log(&mut self, session: &str, object: &Object, kind: LoadKind) {
+        self.check_cache_retirement();
         self.log_in_flight.remove(session);
         let answered = self.outage.log_sent.remove(session);
         self.ensure_conversation(session);
