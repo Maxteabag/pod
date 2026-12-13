@@ -90,7 +90,8 @@ starting point. An object containing just these settings is incomplete.
 - `panelChrome` defaults to `borderless`, `hairline` or `framed` for stroke
   0, 1 or 2 respectively. If specified, both fields must agree. Borderless
   themes require a directed OKLab lightness step of at least 0.035 between
-  sunken, canvas, raised and control. Adjacent contrast must stay at or below
+  sunken, canvas, raised and control. Bubble and tactile streams also
+  check the outgoing card against the canvas. Adjacent contrast must stay at or below
   1.5:1, including the extremes of the wash, grain and glass.
 - `composerStyle` selects `floating`, `docked` or `sheet`. `sidebarStyle`
   selects `floating`, `ruled` or `slot`. Both default to `floating`.

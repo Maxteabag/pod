@@ -228,6 +228,7 @@ fn one_custom_document_can_combine_borderless_glass_wash_and_glow() {
         ("sunken", 2),
         ("window", 15),
         ("raised", 34),
+        ("bubble", 34),
         ("control", 48),
         ("text", 247),
     ] {
