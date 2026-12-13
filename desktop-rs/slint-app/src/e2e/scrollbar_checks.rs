@@ -88,7 +88,7 @@ fn thumb() -> Option<Thumb> {
             .map(|e| (e.absolute_position(), e.size()))
             .find(|(p, s)| inside(*p, *s))
     };
-    if let (Some((tp, ts)), Some((kp, ks))) = (by_id("Transcript::thumb"), by_id("Transcript::track")) {
+    if let (Some((tp, ts)), Some((kp, ks))) = (by_id("TranscriptScrollbar::thumb"), by_id("Transcript::track")) {
         return Some(Thumb { top: tp.y, height: ts.height, track_top: kp.y, track_bottom: kp.y + ks.height });
     }
     let (tp, ts) = by_id("ScrollBar::thumb")?;
@@ -117,16 +117,22 @@ fn drawn() -> Vec<(String, f32)> {
         .collect()
 }
 
-/// Rows whose drawn height differs from the scroll book's by over a pixel
-/// (the book's heights come from rows measured off screen). The rows'
-/// accessible element is the message inside its 7 px padding.
+/// The accessible bubble excludes the gap. The scroll book measures the
+/// whole row, including half of the active theme's gap on either side.
+fn message_gap(window: &crate::AppWindow) -> f32 {
+    let look = window.global::<crate::Look>();
+    look.get_message_spacing() * look.get_zoom()
+}
+
+/// Rows whose drawn height differs from the scroll book's by over a pixel.
 fn misfits() -> Vec<String> {
     let app = super::app_now();
+    let gap = message_gap(&crate::window().expect("visible transcript"));
     drawn()
         .into_iter()
         .filter_map(|(id, height)| match app.measured_height(&id).0 {
-            Some(book) if (book - (height + 14.0)).abs() <= 1.0 => None,
-            book => Some(format!("{id}: drawn {:.1}, book {book:?}", height + 14.0)),
+            Some(book) if (book - (height + gap)).abs() <= 1.0 => None,
+            book => Some(format!("{id}: drawn {:.1}, book {book:?}", height + gap)),
         })
         .collect()
 }
@@ -235,13 +241,15 @@ fn truth(window: &crate::AppWindow) -> f32 {
     use i_slint_backend_testing::ElementQuery;
     let (Some((_, top, _, height)), before) = (viewport(), super::view().before) else { return -1.0 };
     let rows = rows(window);
+    let inset = message_gap(window) / 2.0;
     let mut drawn: Vec<(String, f32, f32)> = ElementQuery::from_root(window)
         .match_predicate(|e| e.accessible_id().is_some_and(|id| id.starts_with("row:")))
         .find_all()
         .into_iter()
         .filter_map(|e| {
             let (p, s, id) = (e.absolute_position(), e.size(), e.accessible_id()?);
-            (s.height > 0.0 && p.y + s.height + 7.0 > top && p.y < top + height).then(|| (id.trim_start_matches("row:").to_owned(), p.y - 7.0, s.height + 14.0))
+            (s.height > 0.0 && p.y + s.height + inset > top && p.y - inset < top + height)
+                .then(|| (id.trim_start_matches("row:").to_owned(), p.y - inset, s.height + 2.0 * inset))
         })
         .collect();
     drawn.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -332,9 +340,19 @@ fn pass(state: Rc<RefCell<Pass>>, label: &'static str, down: bool, by_key: bool,
             // their heights move the thumb in the step they landed in, not
             // in the next one, however long measuring takes.
             let measured = app.measured_height("").1;
-            let measuring = measured.1 > 0;
+            // At the top the list requests an older page only after the last
+            // wheel animation settles. The top of a partial page is not the
+            // beginning of the chat. Keep the input and time limits intact.
+            let (older, loading) = if !down && offset >= -0.5 {
+                let engine = app.engine.borrow();
+                engine.conversation(engine.selected_session())
+                    .map_or((false, false), |c| (c.has_more(), c.loading()))
+            } else {
+                (false, false)
+            };
+            let measuring = measured.1 > 0 || (older && (loading || window.global::<crate::Motion>().get_held()));
             let drawn_thumb = thumb();
-            let endpoint = drawn_thumb.is_some_and(|t| if down {
+            let endpoint = !older && drawn_thumb.is_some_and(|t| if down {
                 (t.top + t.height - t.track_bottom).abs() <= 1.5
             } else { (t.top - t.track_top).abs() <= 1.5 });
             let step = st.gate.poll(offset, count, measuring, endpoint, down);
