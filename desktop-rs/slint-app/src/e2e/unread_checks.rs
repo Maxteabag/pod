@@ -178,6 +178,19 @@ fn question_on(window: &crate::AppWindow, message: &str, card: &str) -> bool {
         .any(|row| row.id == message && row.artifacts.iter().any(|item| item.id == card))
 }
 
+fn visible_marks(window: &crate::AppWindow, id: &'static str) -> Vec<Rect> {
+    ElementQuery::from_root(window)
+        .match_predicate(move |e| {
+            e.accessible_id().is_some_and(|s| s == id)
+                && e.size().width > 0.0
+                && e.size().height > 0.0
+        })
+        .find_all()
+        .iter()
+        .map(rect)
+        .collect()
+}
+
 fn largest(out: &str, compact: bool) -> Stage {
     let folder = out.to_owned();
     let name = if compact {
@@ -193,6 +206,7 @@ fn largest(out: &str, compact: bool) -> Stage {
                 || (look.get_unit() - 1.8).abs() > 0.001
                 || (look.get_explorer_width() - 180.0).abs() > 0.1
                 || clarp_core::i18n::current() != "es"
+                || description_for(window, "Mike").as_deref() != Some("Mensajes sin leer")
                 || elapsed < Duration::from_millis(500)
             {
                 return false;
@@ -232,6 +246,24 @@ fn largest(out: &str, compact: bool) -> Stage {
                 list.is_some_and(|e| e.size().height >= 100.0),
                 "the 180% filters leave room for chat rows",
             );
+            let row = ElementQuery::from_root(window)
+                .match_predicate(|e| {
+                    e.accessible_role() == Some(AccessibleRole::ListItem)
+                        && e.accessible_label().is_some_and(|s| s.contains("Mike"))
+                        && e.size().width > 0.0
+                })
+                .find_first()
+                .map(|e| rect(&e));
+            let dots = visible_marks(window, "chat-unread-dot:mike");
+            let labels = visible_marks(window, "chat-row-name:mike");
+            check(
+                matches!((row, &dots[..], &labels[..]), (Some(row), [dot], [label])
+                    if within(dot, &row) && within(label, &row) && dot.2 >= 4.0 && dot.3 >= 4.0
+                    && (!compact || label.0 + label.2 <= dot.0 + 1.0)),
+                &format!(
+                    "{name} has one visible dot and a name inside the row {row:?}, dots {dots:?}, names {labels:?}"
+                ),
+            );
             shot(&folder, name);
             window.set_triage_working(actual[0]);
             window.set_triage_needs(actual[1]);
@@ -240,6 +272,14 @@ fn largest(out: &str, compact: bool) -> Stage {
                 check(
                     crate::commands::run(&app_now(), window, "toggle-compact"),
                     "enable compact explorer",
+                );
+            } else {
+                send(
+                    "/__control/event",
+                    json!({
+                        "type":"chat-read","agent_id":"other","session":"mike",
+                        "chat_cursor":{"latest":2,"read_through":2}
+                    }),
                 );
             }
             true
@@ -743,6 +783,14 @@ pub(super) fn unread_check(out: String) {
                 posts("/chat-read").len() == 2,
                 "Ctrl+K and Enter return to Rachel without repeating a read",
             );
+            send(
+                "/__control/event",
+                json!({
+                    "type":"chat-unread","event":"reply","session":"mike","agent_id":"other",
+                    "source_message_id":"unseen","unread":true,"badge":true,"alert":false,
+                    "chat_cursor":{"latest":2,"read_through":1}
+                }),
+            );
             crate::settings_view::pick(&app_now(), window, "language", "es");
             for setting in ["explorerwidth=180", "chromesize=180"] {
                 check(
@@ -758,9 +806,15 @@ pub(super) fn unread_check(out: String) {
     stages.push((
         "compact filter target",
         Box::new(|_, window, elapsed| {
-            if elapsed < Duration::from_millis(200) {
+            if elapsed < Duration::from_millis(200)
+                || description_for(window, "Mike").as_deref() != Some("")
+            {
                 return false;
             }
+            check(
+                visible_marks(window, "chat-unread-dot:mike").is_empty(),
+                "a remote read removes the compact dot and spoken mark together",
+            );
             let Some(item) = ElementQuery::from_root(window)
                 .match_predicate(|e| {
                     e.size().width > 0.0
