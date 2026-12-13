@@ -112,15 +112,8 @@ thread_local! {
     static ONE_LINE: Cell<f32> = const { Cell::new(0.0) };
 }
 
-/// Wrap enough lines to grow past even the tallest single-line action target.
-const LONG_DRAFT: &str = concat!(
-    "sent by the button, a draft long enough to wrap the composer onto several lines: ",
-    "token bucket, leaky bucket, sliding window log, sliding window counter, clock skew, ",
-    "race conditions, failure modes, observability and testing, with an example in every section. ",
-    "Compare how the approaches respond to bursts, sustained demand and retries. ",
-    "For each approach, show the memory cost, how to handle concurrent requests, ",
-    "what the caller sees when the limit is reached, and how to measure time to recovery.",
-);
+/// A draft that wraps the composer onto several lines.
+const LONG_DRAFT: &str = "sent by the button, a draft long enough to wrap the composer onto several lines: token bucket, leaky bucket, sliding window log, sliding window counter, clock skew, race conditions, failure modes, observability and testing, with an example in every section. Include an example of a failed request, the time of the next available slot, and the exact response to retry.";
 
 #[path = "tier_checks.rs"]
 mod tier_checks;

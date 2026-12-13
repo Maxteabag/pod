@@ -139,6 +139,9 @@ impl Case {
                 patch["set"]["context_tokens"] = json!(198_000);
                 patch["set"]["context_window"] = json!(1_000_000);
                 if self.scale >= 1.5 {
+                    // A busy agent only shows the header subtitle when it
+                    // is working for someone else. Own turns use the dots.
+                    patch["set"]["working_audience"] = json!("agents");
                     patch["set"]["availability"] = json!({
                         "state":"busy", "text":"Working", "queue_ahead":2,
                         "since_ms":now, "back_at_ms":null, "last_alive_ms":null

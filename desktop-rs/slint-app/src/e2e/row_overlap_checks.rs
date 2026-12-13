@@ -775,7 +775,16 @@ pub(super) fn row_overlap_check(out: String) {
             check(true, &format!("reset puts the theme's own size back: {}px", body_size()));
             let unit = crate::window().map_or(0.0, |w| w.global::<crate::Look>().get_unit());
             check(unit == 1.0, &format!("and Interface size's 100%: {unit}"));
-            check(super::rows(&crate::window().expect("window")).iter().all(|r| r.stamp.is_empty()), "and timestamps off again");
+            let engine = app.engine.borrow();
+            let settings = engine.settings();
+            let spec = clarp_core::prefs::find("timestamps").unwrap();
+            let id = clarp_core::prefs::theme_of(settings);
+            let expected = clarp_core::prefs::default_value(spec, &id).as_bool().unwrap();
+            let rows = super::rows(&crate::window().expect("window"));
+            check(settings.get(spec.key).is_none()
+                && expected == rows.iter().any(|r| !r.stamp.is_empty()),
+                "timestamp reset restores the stream default without pinning a preference");
+            drop(engine);
             font_default();
             crate::artifacts_view::toggle_live(app, "live:fold:t-b");
         }),
