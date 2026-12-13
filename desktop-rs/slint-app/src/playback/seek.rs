@@ -243,6 +243,12 @@ impl Intent {
         }
         let at_end = state.duration > 0.0 && pending.to >= state.duration - 0.05;
         let near = (state.position - pending.to).abs() < 0.25;
+        // A release reply can still carry the last preview position. A
+        // nearby sample alone is insufficient, since the periodic writer
+        // deliberately coalesces movements of less than a quarter second.
+        let after_preview = matches!(pending.phase, Phase::AfterPreview { .. });
+        let preview_confirmed = !after_preview || state.ended || state.restarted_seek == pending.id
+            || (state.position - pending.to).abs() < 0.001;
         // A playing decoder can advance after it restarts before the next
         // time-pos event. A paused preview cannot satisfy that condition.
         let resumed = state.restarted_seek == pending.id
@@ -264,10 +270,16 @@ impl Intent {
             && state.failed.is_none()
             && state.seek_reply == pending.id
             && self.pause.is_none()
+            && preview_confirmed
             && (!self.holds_playback() || (state.pause_observed && state.paused) || state.ended)
             && (!restoring || state.ended || state.restarted_seek == pending.id)
             && if state.ended { at_end } else { near || resumed }
         {
+            if after_preview && state.paused && !state.ended {
+                // A paused exact seek may land between output pictures.
+                // Preserve the selection, including its fractional offset.
+                state.position = pending.to;
+            }
             if self.resume() == Some(true) && !state.ended {
                 resume();
             }

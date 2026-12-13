@@ -83,6 +83,11 @@ impl Checkpoints {
         self.dirty
     }
 
+    pub(super) fn record_seek(&mut self, key: &str, position: f64, duration: f64, now: i64) -> bool {
+        self.dirty |= Arc::make_mut(&mut self.store).record_seek(key, position, duration, now);
+        self.dirty
+    }
+
     pub(super) fn clear(&mut self, key: &str) -> bool {
         self.dirty |= Arc::make_mut(&mut self.store).clear(key);
         self.dirty

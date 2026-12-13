@@ -458,3 +458,25 @@ fn only_a_loaded_preview_waits_for_an_unknown_startup_pause() {
     let p = NOW.with_borrow_mut(|slot| slot.take().unwrap());
     assert!(may_record(&p, &p.state));
 }
+
+#[test]
+fn release_does_not_persist_the_nearby_preview_carried_by_the_command_reply() {
+    for (from, to) in [(10.17, 10.4), (1.353, 1.2)] {
+        let mut p = player(1);
+        let request = Request::AfterPreview { origin: 5.44, to, resume: Some(false) };
+        assert!(p.seek.request(&mut p.state, request, p.length, |id, target| {
+            assert_eq!((id, target), (1, to));
+            true
+        }));
+        let mut stale = sample(from, 1);
+        assert!(!p.seek.reconcile(&mut stale, |_, _| panic!(), || panic!()));
+        assert_eq!(stale.position, to);
+        assert!(!may_record(&p, &stale));
+        let mut restart = mpv::State { restarted_seek: 1, ..sample(from, 1) };
+        assert!(p.seek.reconcile(&mut restart, |_, _| panic!(), || panic!()));
+        assert_eq!(restart.position, to);
+        p.state = restart;
+        assert!(may_record(&p, &p.state));
+        reopen(&p, to);
+    }
+}
