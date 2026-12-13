@@ -1,11 +1,12 @@
 //! `--check codeblocks --out DIR`: a code block has a header row over its
 //! code with its language's name and Copy and Expand icons; the copy puts
 //! the code on the clipboard and the icon says Copied, then Copy code
-//! again. Expand, or a click on the code, opens it over the window,
-//! wrapped, with wrap, copy and close icons; Escape closes it. A table wider than the chat has an expand icon
-//! over it that opens it over the window, where its copy copies the
-//! table's Markdown. Shots in the paper theme (`CLARP_CHECK_THEME` picks
-//! another). Needs the fake Host.
+//! again. Expand opens a viewer alongside the chat. Wrap, copy, close,
+//! Escape and large table expansion work there. With hints hidden, the
+//! keyboard can return to chat and open the folded editor beside the code.
+//! Use CLARP_CHECK_THEME to override Paper. Needs the fake Host.
+
+mod focus;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -63,9 +64,9 @@ pub(super) fn codeblocks_check(out: String) {
         since.set(None);
         true
     };
-    let (o1, o2, o3, o4, o5) = (out.clone(), out.clone(), out.clone(), out.clone(), out);
+    let (o1, o2, o3, o4, o5) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     let (s1, s2, s3, s4, s5, s6) = (since.clone(), since.clone(), since.clone(), since.clone(), since.clone(), since);
-    let stages: Vec<Stage> = vec![
+    let mut stages: Vec<Stage> = vec![
         ("live", Box::new(move |app, _, _| {
             if app.engine.borrow().connection_state() != "live" {
                 return false;
@@ -148,5 +149,6 @@ pub(super) fn codeblocks_check(out: String) {
             true
         })),
     ];
+    stages.extend(focus::stages(out));
     run_stages(stages);
 }
