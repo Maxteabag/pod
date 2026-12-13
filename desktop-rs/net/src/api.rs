@@ -20,6 +20,7 @@ use clarp_core::tr;
 
 pub mod connectors;
 mod execute;
+mod focus;
 mod media_range;
 mod portrait_pressure;
 pub use media_range::MediaRange;
@@ -64,6 +65,7 @@ pub enum ApiReply {
 struct Endpoint {
     base: Option<Url>,
     auth_header: Option<HeaderValue>,
+    last_focus: Option<tokio::sync::oneshot::Receiver<()>>,
 }
 
 #[derive(Clone)]
@@ -364,13 +366,14 @@ impl ApiClient {
     }
 
     fn replace_endpoint(&self, base: Option<Url>, token: &str) {
-        self.generation.fetch_add(1, Ordering::SeqCst);
         let auth_header = (!token.is_empty())
             .then(|| HeaderValue::from_str(&format!("Bearer {token}")).ok())
             .flatten();
         let changed = {
             let mut endpoint = self.endpoint.write().expect("endpoint lock");
+            self.generation.fetch_add(1, Ordering::SeqCst);
             let same = endpoint.base == base && endpoint.auth_header == auth_header;
+            endpoint.last_focus = None;
             endpoint.base = base;
             endpoint.auth_header = auth_header;
             !same
