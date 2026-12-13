@@ -6,6 +6,8 @@ impl Check {
         let w = crate::window().unwrap();
         let b = w.global::<OrgBridge>();
         let c = w.global::<OrgConsole>();
+        let gov = w.global::<OrgGovBridge>();
+        let legacy = self.control.join("legacy").exists();
         match self.stage {
             30 => b.invoke_select_tab("routing".into()),
             31 => {
@@ -18,12 +20,26 @@ impl Check {
                     return false;
                 }
                 self.shot("routing-warning");
+                self.mark("new-offer");
                 click(&w, fix);
             }
             32 => {
                 assert_eq!(b.get_active_tab(), "compliance");
-                assert!(c.get_question().contains("Managed model routing"));
-                c.invoke_confirm(false);
+                if legacy {
+                    assert!(c.get_question().is_empty());
+                    assert!(
+                        !w.global::<OrgCompliance>()
+                            .get_settings()
+                            .row_data(0)
+                            .unwrap()
+                            .fixable
+                    );
+                } else {
+                    assert!(c.get_question().contains("Managed model routing"));
+                    assert!(c.get_question().contains("newly updated routing grants"));
+                    c.invoke_confirm(false);
+                }
+                self.mark("reviewed");
                 assert!(c.get_question().is_empty() && !c.get_loading());
                 b.invoke_select_tab("policies".into());
             }
@@ -31,7 +47,7 @@ impl Check {
                 if !scroll_to(&w, "org-warning:policies.require_local_stt") {
                     return false;
                 }
-                assert!(item(&w, "org-inline-fix:policies.require_local_stt").is_none());
+                assert!(item(&w, "org-inline-fix:policies.require_local_stt").is_some());
                 self.shot("policy-warning");
                 b.invoke_select_tab("mcp".into());
             }
@@ -41,6 +57,10 @@ impl Check {
                 }
                 assert!(item(&w, "org-warning:mcps.other.requires_approval_tools").is_none());
                 self.shot("mcp-warning");
+                gov.invoke_edit_gov_mcp("api.v2".into());
+                assert_eq!(gov.get_mcp_approval_tools(), "search");
+                gov.set_mcp_approval_tools("search, archive".into());
+                gov.set_mcp_name("Unsaved name".into());
                 click(&w, "org-compliance");
             }
             35 => {
@@ -55,7 +75,7 @@ impl Check {
                     ui.get_frameworks().row_data(1).unwrap().counts,
                     "2 of 2 flagged"
                 );
-                assert_eq!(ui.get_custom_counts(), "7 of 7 flagged");
+                assert_eq!(ui.get_custom_counts(), "6 of 7 flagged");
                 assert!(item(&w, "control-key:routing.managed_mode").is_some());
                 self.shot("profile");
                 click(&w, "framework-eu_ai_act");
@@ -76,7 +96,7 @@ impl Check {
                 assert!(!manual.fixable);
                 ui.invoke_fix(manual.key);
                 assert!(c.get_question().is_empty() && !c.get_loading());
-                assert_eq!(setting.clauses, "A · B");
+                assert_eq!(setting.clauses, "GDPR Art. 5/28/44");
                 assert_eq!(setting.frameworks, "GDPR");
                 assert_eq!(ui.get_attestations().row_data(0).unwrap().tone, "warn");
                 ui.invoke_fix(setting.key.clone());
@@ -95,6 +115,8 @@ impl Check {
             38 => {
                 let ui = w.global::<OrgCompliance>();
                 let updated = ui.get_settings().row_data(0).unwrap();
+                assert_eq!(c.get_notice(), "Saved and refreshed");
+                assert!(gov.get_routing_managed_mode());
                 assert_eq!(updated.tone, "good");
                 assert!(!updated.fixable);
                 assert_eq!(
@@ -133,7 +155,45 @@ impl Check {
                     return false;
                 }
                 self.shot("attestation");
-                self.mark("deny");
+                b.set_policy_target("group".into());
+                assert!(!b.get_policy_require_local_stt());
+                w.global::<OrgCompliance>()
+                    .invoke_fix("policies.require_local_stt".into());
+                assert!(!c.get_question().is_empty());
+                c.invoke_confirm(true);
+                assert!(c.get_loading());
+            }
+            41 => {
+                assert_eq!(c.get_notice(), "Saved and refreshed");
+                assert!(b.get_policy_require_local_stt());
+                assert!(!b.get_group_policy_require_local_stt());
+                w.global::<OrgCompliance>()
+                    .invoke_fix("mcps.api.v2.requires_approval_tools".into());
+                assert!(!c.get_question().is_empty());
+                c.invoke_confirm(true);
+                assert!(c.get_loading());
+            }
+            42 => {
+                assert_eq!(c.get_notice(), "Saved and refreshed");
+                assert_eq!(gov.get_mcp_approval_tools(), "search, archive, publish");
+                assert_eq!(gov.get_mcp_name(), "Unsaved name");
+                gov.invoke_edit_gov_mcp("api.v2".into());
+                assert_eq!(gov.get_mcp_approval_tools(), "search, publish");
+                let ui = w.global::<OrgCompliance>();
+                ui.invoke_toggle(1, false);
+                ui.invoke_save_frameworks();
+                assert!(c.get_question().contains("delete their recorded reviews"));
+                assert_eq!(c.get_confirm_label(), "Save frameworks");
+                c.invoke_confirm(false);
+                assert!(ui.get_dirty() && !c.get_loading());
+                assert!(
+                    ui.get_attestations()
+                        .row_data(0)
+                        .unwrap()
+                        .current
+                        .contains("Lee")
+                );
+                self.mark(if legacy { "deny-inline" } else { "deny" });
                 if self.control.join("settled").exists() {
                     // A directory denial wins over a concurrent usage outage.
                     click(&w, "org-budgets");
@@ -141,7 +201,12 @@ impl Check {
                     click(&w, "org-members");
                 }
             }
-            41 => {
+            43 => {
+                if legacy && c.get_allowed() {
+                    // The Members read succeeds, then the optional posture
+                    // request discovers that the session is no longer valid.
+                    return false;
+                }
                 assert!(!b.get_error_message().is_empty());
                 cleared(&w);
                 println!("E2E_PASS");

@@ -63,6 +63,30 @@ pub struct Write {
 }
 
 impl Write {
+    pub fn remediation_key(&self) -> Option<&str> {
+        if self.path == REMEDIATE {
+            self.body["setting_key"].as_str()
+        } else {
+            None
+        }
+    }
+
+    pub fn removes_reviews(&self, before: &Posture) -> bool {
+        if self.path != "/v1/org/compliance/frameworks" {
+            return false;
+        }
+        let Some(next) = self.body["frameworks"].as_array() else {
+            return false;
+        };
+        before.diagnostics.iter().any(|d| {
+            d.organizational
+                && !d.current_value.is_null()
+                && d.framework_ids.iter().any(|pack| {
+                    before.frameworks.contains(pack) && !next.iter().any(|id| id == pack)
+                })
+        })
+    }
+
     /// A successful status alone cannot confirm a write. Match the receipt
     /// to the fresh Org snapshot and verify the requested effect.
     pub fn confirmed(&self, receipt: &Value, after: &Posture) -> bool {
@@ -169,7 +193,8 @@ impl Posture {
     pub fn parse(v: &Value, expected_org: &str) -> Option<Self> {
         let org_id = text(&v["org_id"])?;
         let etag = text(&v["etag"])?;
-        if (!expected_org.is_empty() && org_id != expected_org)
+        if expected_org.trim().is_empty()
+            || org_id != expected_org
             || etag.trim() != etag
             || etag == "*"
             || etag.contains(['\r', '\n'])
@@ -268,7 +293,7 @@ impl OrgApiBuilder {
     }
 
     pub fn compliance_write(&self, org_id: &str, change: Write) -> Option<OrgApiRequest> {
-        if !org_id.is_empty() && change.org_id != org_id {
+        if org_id.trim().is_empty() || change.org_id != org_id {
             return None;
         }
         let mut req = self.console_request(change.method, change.path, None, Some(change.body))?;
@@ -313,6 +338,29 @@ mod tests {
         v["framework_ids"] = json!([]);
         v["violated_frameworks"] = json!(["gdpr"]);
         assert!(Diagnostic::parse(&v).unwrap().framework_ids.is_empty());
+    }
+
+    #[test]
+    fn disabling_a_pack_with_a_recorded_review_requires_confirmation() {
+        let mut v = snapshot();
+        let review = &mut v["diagnostics"][1];
+        review["current_value"] = json!({"owner":"Review team"});
+        review["framework_ids"] = json!(["gdpr"]);
+        let p = Posture::parse(&v, "team").unwrap();
+        assert!(p.set_frameworks(&[]).unwrap().removes_reviews(&p));
+        assert!(
+            !p.set_frameworks(&["gdpr", "soc2"])
+                .unwrap()
+                .removes_reviews(&p)
+        );
+        assert_eq!(
+            p.remediate("access").unwrap().remediation_key(),
+            Some("access")
+        );
+        assert_eq!(p.set_frameworks(&[]).unwrap().remediation_key(), None);
+        v["diagnostics"][1]["framework_ids"] = json!(["custom"]);
+        let p = Posture::parse(&v, "team").unwrap();
+        assert!(!p.set_frameworks(&[]).unwrap().removes_reviews(&p));
     }
 
     #[test]
@@ -378,6 +426,13 @@ mod tests {
     #[test]
     fn rejects_wrong_org_missing_revision_unknown_status_and_ambiguous_keys() {
         assert!(Posture::parse(&snapshot(), "elsewhere").is_none());
+        assert!(Posture::parse(&snapshot(), "").is_none());
+        let p = Posture::parse(&snapshot(), "team").unwrap();
+        let api = OrgApiBuilder::new("https://org.test", "token");
+        assert!(
+            api.compliance_write("", p.set_frameworks(&[]).unwrap())
+                .is_none()
+        );
         for tag in ["", "*", "bad\nvalue"] {
             let mut v = snapshot();
             v["etag"] = json!(tag);

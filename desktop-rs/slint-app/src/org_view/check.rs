@@ -149,7 +149,7 @@ fn state_cleared(w: &AppWindow) {
 
 mod compliance;
 
-const STAGES: [&str; 41] = [
+const STAGES: [&str; 43] = [
     "signed out, both tabs hidden",
     "owner tabs and role options",
     "503 error and retry",
@@ -190,6 +190,8 @@ const STAGES: [&str; 41] = [
     "confirm remediation exactly once",
     "validate and submit an attestation",
     "check refreshed attestation",
+    "remediate transcription without changing the group draft",
+    "require approval without losing MCP editor changes",
     "request denied by server",
 ];
 
@@ -508,8 +510,11 @@ impl Check {
                 if item(&w, "org-warning:budgets.user.sky.enforcement").is_none() {
                     return;
                 }
-                assert!(item(&w, "org-warning:budgets.atomic").is_some());
-                assert!(item(&w, "org-warning:budgets.group.g1.enforcement").is_none());
+                assert!(item(&w, "org-warning:budgets.members_without_hard_reservation").is_some());
+                assert_eq!(
+                    item(&w, "org-warning:budgets.group.g1.enforcement").is_some(),
+                    legacy
+                );
                 assert_eq!(b.get_active_tab(), "budgets");
                 assert!(c.get_access_notice().is_empty());
                 assert_eq!(c.get_usage().row_count(), 4);
@@ -576,7 +581,7 @@ impl Check {
                     .position(|s| s.as_str() == group)
                     .unwrap();
                 c.invoke_choose_target(i as i32);
-                assert!(c.get_amount().is_empty());
+                assert_eq!(c.get_amount(), if legacy { "8" } else { "" });
                 if competing {
                     c.set_amount("12".into());
                     c.invoke_save_cap();
@@ -623,9 +628,10 @@ impl Check {
                     labels.row_data(c.get_target_index() as usize).unwrap(),
                     group
                 );
-                if item(&w, "org-warning:budgets.group.g1.enforcement").is_none() {
+                if item(&w, "org-warning:budgets.user.sky.enforcement").is_none() {
                     return;
                 }
+                assert!(item(&w, "org-warning:budgets.group.g1.enforcement").is_none());
                 assert_eq!(c.get_amount(), "0");
                 assert!(c.get_hard());
                 self.shot("limits");
@@ -702,7 +708,7 @@ impl Check {
                 cleared(&w);
                 join(&b, "owner");
             }
-            30..=41 => {
+            30..=43 => {
                 if !self.check_compliance() {
                     return;
                 }

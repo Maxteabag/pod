@@ -220,6 +220,50 @@ fn prepare_fix(p: &Posture, key: &str) -> Option<(Operation, String)> {
     Some((Operation::Compliance(Some(change)), question))
 }
 
+fn include_approvals(approvals: &mut Vec<String>, allowed: &[String]) {
+    for tool in allowed {
+        if !approvals.contains(tool) {
+            approvals.push(tool.clone());
+        }
+    }
+}
+
+/// An unrelated save in an open editor must preserve the confirmed fix.
+/// Update only the field that changed, retaining other unsaved edits.
+pub(super) fn sync_editor(w: &AppWindow, key: &str) {
+    let b = w.global::<OrgBridge>();
+    let g = w.global::<crate::OrgGovBridge>();
+    match key {
+        "policies.require_local_stt" => b.set_policy_require_local_stt(true),
+        "routing.managed_mode" if g.get_routing_scope() == "org" => {
+            g.set_routing_managed_mode(true)
+        }
+        "routing.allow_raw_models" if g.get_routing_scope() == "org" => {
+            g.set_routing_allow_raw_models(false)
+        }
+        _ => {
+            let Some(id) = key
+                .strip_prefix("mcps.")
+                .and_then(|s| s.strip_suffix(".requires_approval_tools"))
+            else {
+                return;
+            };
+            STATE.with_borrow_mut(|state| {
+                if let Some(server) = state.gov_mcp_servers.iter_mut().find(|s| s.id == id) {
+                    include_approvals(&mut server.requires_approval_tools, &server.allowed_tools);
+                }
+            });
+            if g.get_mcp_edit_id() == id || (g.get_mcp_edit_id().is_empty() && g.get_mcp_id() == id)
+            {
+                use clarp_presenter::org::split_csv;
+                let mut approvals = split_csv(&g.get_mcp_approval_tools());
+                include_approvals(&mut approvals, &split_csv(&g.get_mcp_allowed_tools()));
+                g.set_mcp_approval_tools(approvals.join(", ").into());
+            }
+        }
+    }
+}
+
 pub(super) fn wire(w: &AppWindow) {
     let ui = w.global::<OrgCompliance>();
     ui.on_toggle(|index, selected| {
@@ -248,8 +292,24 @@ pub(super) fn wire(w: &AppWindow) {
             .map(|r| r.id)
             .collect();
         let ids: Vec<_> = selected.iter().map(|id| id.as_str()).collect();
-        if let Some(change) = DATA.with_borrow(|d| d.posture.as_ref()?.set_frameworks(&ids)) {
-            run(&w, Operation::Compliance(Some(change)));
+        let Some((change, removes_reviews)) = DATA.with_borrow(|d| {
+            let posture = d.posture.as_ref()?;
+            let change = posture.set_frameworks(&ids)?;
+            let removes_reviews = change.removes_reviews(posture);
+            Some((change, removes_reviews))
+        }) else {
+            return;
+        };
+        let op = Operation::Compliance(Some(change));
+        if removes_reviews {
+            // i18n: Organization settings, disabling a framework clears its recorded attestations
+            actions::ask(
+                &w,
+                op,
+                tr!("Remove these frameworks and delete their recorded reviews?"),
+            );
+        } else {
+            run(&w, op);
         }
     });
     ui.on_fix(|key| {
@@ -409,6 +469,15 @@ mod tests {
         let row = control(&p.diagnostics[0]);
         assert_eq!(row.frameworks, "GDPR, ISO 9001");
         assert_eq!(row.clauses, "A");
+    }
+
+    #[test]
+    fn approval_refresh_preserves_other_entries_and_repeated_saves() {
+        let mut approvals = vec!["other".into(), "lookup".into()];
+        let tools = vec!["lookup".into(), "publish".into()];
+        include_approvals(&mut approvals, &tools);
+        include_approvals(&mut approvals, &tools);
+        assert_eq!(approvals, ["other", "lookup", "publish"]);
     }
 
     #[test]
