@@ -78,6 +78,7 @@ export component TranscriptRow inherits HorizontalLayout {
     property <length> gutter: Math.max(0px, (root.list-width - root.lane) / 2);
     property <bool> fixed-pitch: Design.log || Design.tactile;
     property <string> body-family: root.fixed-pitch ? Palette.code-family : Palette.body-family;
+    property <string> meta-family: root.fixed-pitch ? Palette.code-family : Palette.chrome-family;
     property <bool> outgoing: root.message.author == "user" && root.message.receipt.key == "";
     property <bool> reply-body: root.message.author == "assistant" && root.message.receipt.key == ""
         && root.message.blocks.length > 0 && root.message.work-box == "";
@@ -109,13 +110,15 @@ export component TranscriptRow inherits HorizontalLayout {
     property <bool> inside-copy: root.outgoing && root.has-icons && !root.align-end;
     property <length> icon-room: (root.message.work-key != "" && root.message.author != "user")
         || (root.inside-copy && !root.byline) ? root.action-slot : 0px;
-    property <bool> log-clock: Design.log && root.authored && root.stamped && root.lane >= Grid.u95 * ChatText.scale;
-    // HH:MM in the code face is 3 em. Keep some air before the prose.
-    property <length> clock-width: Grid.u20 * ChatText.scale;
+    // Allow for a longer clock format without squeezing the prose. HH:MM
+    // takes 3 em in the code face, leaving 7 logical pixels at 15px.
+    property <length> clock-width: Math.max(Grid.u20, Grid.u4 * root.message.stamp.character-count) * ChatText.scale;
+    property <bool> log-clock: Design.log && root.authored && root.stamped
+        && root.lane >= Grid.u75 * ChatText.scale + root.clock-width;
     property <length> margin: root.side-byline ? Math.min(root.lane * 0.215, Grid.u70 * ChatText.scale)
         : root.log-clock ? root.clock-width + Space.room * ChatText.scale : 0px;
     property <length> byline-line: (root.side-byline ? Grid.u9 : Design.tactile ? Grid.u11 : Grid.u10) * ChatText.scale;
-    property <length> byline-height: root.side-byline && root.stamped ? 2 * root.byline-line : root.byline-line;
+    property <length> byline-height: root.side-byline && root.byline-clock ? 2 * root.byline-line : root.byline-line;
     property <length> inset: (root.message.receipt.key != "" ? 0px
         : root.folded ? Grid.optical5
         : root.padded ? Design.message-y : Grid.u1) * ChatText.scale;
@@ -133,11 +136,13 @@ export component TranscriptRow inherits HorizontalLayout {
             + (root.panel-actions ? 3 * root.action-size + 2 * Space.pin : root.action-size)) : 0px;
     property <length> author-room: (Design.tactile ? Grid.u35 : Grid.u22) * ChatText.scale;
     property <length> timed-room: root.author-room + root.clock-width + Space.normal * ChatText.scale;
-    property <bool> byline-clock: root.byline && root.stamped
-        && (root.side-byline || root.content-width - root.action-clearance >= root.timed-room);
+    property <bool> byline-clock: root.byline && root.stamped && (root.side-byline
+        ? root.margin - Space.medium * ChatText.scale - root.action-clearance >= root.clock-width
+        : root.content-width - root.action-clearance >= root.timed-room);
     // A display's clock stays flush right. Hover controls appear before
     // it, without moving the stamp when a reply gains more actions.
     property <length> readout: Design.tactile && root.byline-clock ? root.clock-width + Space.normal * ChatText.scale : 0px;
+    property <length> paragraph-gap: Look.paragraph-spacing * Look.zoom * Design.leading / 1.45 * Design.density;
     property <length> half-gap: Look.message-spacing * Look.zoom / 2;
     padding-left: root.gutter;
     padding-right: root.gutter;
@@ -164,7 +169,7 @@ export component TranscriptRow inherits HorizontalLayout {
         // A right-click on a finished turn's reply opens or folds its work
         // (Conversation view, #702), as a long press does on the phone.
         // Opened work (#727): each row of the box draws its band, the box's
-        // sides through its spacing so the bands join into one border.
+        // sides through its spacing so the bands join into one surface.
         if root.message.work-box != "": band := Rectangle {
             property <length> gap: root.half-gap;
             property <bool> is-top: root.message.work-box == "top" || root.message.work-box == "only";
@@ -177,11 +182,11 @@ export component TranscriptRow inherits HorizontalLayout {
             accessible-id: root.measuring ? "" : "work-box:" + root.message.id;
             // i18n: chat, accessibility label of the box around a turn's work (tool calls, steps) shown under its reply (noun)
             accessible-label: @tr("Work");
-            background: Palette.raised.with-alpha(0.35);
-            Rectangle { x: 0; y: 0; width: Grid.pixel; height: parent.height; background: Palette.border; }
-            Rectangle { x: parent.width - Grid.pixel; y: 0; width: Grid.pixel; height: parent.height; background: Palette.border; }
-            if band.is-top: Rectangle { x: 0; y: 0; width: parent.width; height: Grid.pixel; background: Palette.border; }
-            if band.is-bottom: Rectangle { x: 0; y: parent.height - Grid.pixel; width: parent.width; height: Grid.pixel; background: Palette.border; }
+            background: Palette.raised.with-alpha(Design.borderless ? Design.surface-opacity : 0.35);
+            if !Design.borderless: Rectangle { x: 0; y: 0; width: Grid.pixel; height: parent.height; background: Palette.border; }
+            if !Design.borderless: Rectangle { x: parent.width - Grid.pixel; y: 0; width: Grid.pixel; height: parent.height; background: Palette.border; }
+            if !Design.borderless && band.is-top: Rectangle { x: 0; y: 0; width: parent.width; height: Grid.pixel; background: Palette.border; }
+            if !Design.borderless && band.is-bottom: Rectangle { x: 0; y: parent.height - Grid.pixel; width: parent.width; height: Grid.pixel; background: Palette.border; }
         }
         hover := TouchArea {
             pointer-event(event) => {
@@ -294,7 +299,7 @@ export component TranscriptRow inherits HorizontalLayout {
             padding-bottom: root.inset;
             padding-left: root.left-pad;
             padding-right: root.right-pad;
-            spacing: Look.paragraph-spacing * Look.zoom * Design.leading / 1.45 * Design.density;
+            spacing: root.paragraph-gap;
             if root.message.receipt.key != "": DecisionReceipt {
                 receipt: root.message.receipt;
                 preferred-width: Grid.u210 * Look.zoom;
@@ -337,16 +342,17 @@ export component TranscriptRow inherits HorizontalLayout {
                 accessible-id: root.measuring ? "" : "spoken:" + root.message.id;
                 accessible-label: self.text;
             }
-            // IMPORTANT: Never wrap `for block in root.message.blocks` in a conditional
+            // IMPORTANT: Never wrap the message blocks in a conditional
             // `if ...: VerticalLayout` — Slint's ListView measures conditional layouts at
             // their unwrapped one-line width, collapsing multi-line row heights and drawing
             // subsequent rows on top of wrapped text. `editorial-system` is rendered inside
             // `Block` directly so normal message blocks stay directly in this VerticalLayout.
-            for block in root.message.blocks: Block {
-                pane-id: root.pane-id;
-                pane-active: root.pane-active;
-                picture-anchor: root.picture-anchor;
+            for block[index] in root.message.blocks: Block {
                 block: block;
+                // Give each new editorial section more space above than
+                // below. The first heading starts level with its byline.
+                padding-top: Design.editorial && index > 0 && block.kind == "heading" ? root.paragraph-gap : 0px;
+                framed-code: !Design.borderless && !Design.log;
                 view-top: root.view-top;
                 view-bottom: root.view-bottom;
                 measuring: root.measuring;
@@ -386,7 +392,7 @@ export component TranscriptRow inherits HorizontalLayout {
                         Text {
                             text: root.message.live.meta;
                             color: Palette.warning.with-alpha(0.92);
-                            font-family: Palette.chrome-family;
+                            font-family: root.meta-family;
                             font-size: ChatText.note;
                             font-weight: 500;
                             vertical-alignment: center;
@@ -476,6 +482,7 @@ export component TranscriptRow inherits HorizontalLayout {
             if root.message.meta != "" && root.message.author == "user": Text {
                 text: root.message.meta;
                 color: Palette.accent;
+                font-family: root.meta-family;
                 font-size: ChatText.note;
                 horizontal-alignment: right;
                 accessible-role: text;
@@ -505,6 +512,7 @@ export component TranscriptRow inherits HorizontalLayout {
                         // i18n: Chat, status while sending directly to the Host
                         : @tr("Sending…");
                 color: root.message.failed ? Palette.danger : root.message.stopped ? Palette.warning.with-alpha(0.85) : Palette.faint;
+                font-family: root.meta-family;
                 font-size: ChatText.note;
                 horizontal-alignment: root.message.author == "user" ? right : left;
                 accessible-role: text;
@@ -514,6 +522,7 @@ export component TranscriptRow inherits HorizontalLayout {
             if root.message.failed && root.message.failure != "" && !root.folded: Text {
                 text: root.message.failure;
                 color: Palette.danger;
+                font-family: root.meta-family;
                 font-size: ChatText.note;
                 overflow: elide;
                 horizontal-alignment: root.message.author == "user" ? right : left;
