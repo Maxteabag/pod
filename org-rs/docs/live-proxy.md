@@ -1,12 +1,12 @@
-# Regional Gemini Live gateway
+# Gemini Live gateway
 
-**Deployment warning, 12 December 2026.** Google lists
-[Gemini 2.5 Flash Live native audio](https://docs.cloud.google.com/gemini/platform/models/gemini/2-5-flash-live-api)
-as GA in `europe-west4` with retirement on **13 December 2026**.
-[Gemini 3.8 Live](https://docs.cloud.google.com/gemini/platform/models/gemini/3-8-live)
-lists the EU multi-region but does not list this single region. Confirm regional
-availability again before enabling. Leave disabled if unavailable. Moving to
-another model or location requires a reviewed change and new prices.
+Org defaults to `gemini-4-live` in `europe-west4` to preserve the existing
+enterprise location. Before enabling Live or changing either setting, confirm
+that the project can use the exact model and location on Vertex, review the
+data processing requirements, and supply the corresponding USD and NOK rates.
+The [Gemini API model listing](https://ai.google.dev/gemini-api/docs/models/gemini-4-live)
+does not establish [Vertex availability](https://docs.cloud.google.com/gemini/platform/resources/locations).
+Leave Live disabled until these checks are complete.
 
 ## Connection
 
@@ -19,8 +19,8 @@ the same token, expiry and revocation checks as other organization routes.
 Send `{"setup":{}}` first and wait for `setupComplete`. In generic sessions the gateway discards
 client-supplied model and tool fields. It creates a new
 [Vertex v1 WebSocket session](https://docs.cloud.google.com/gemini/platform/models/live-api/start-manage-session)
-at `wss://europe-west4-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent`
-with model `projects/PROJECT/locations/europe-west4/publishers/google/models/gemini-live-2.5-flash-native-audio`,
+at `wss://HOST/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent`
+with model `projects/PROJECT/locations/LOCATION/publishers/google/models/MODEL`,
 AUDIO response, and `contextWindowCompression` with a 16,384 token trigger
 and an 8,192 token sliding-window target. There is no redirect, location
 fallback, client-selected project or session resumption.
@@ -46,7 +46,7 @@ A Host can opt into Oracle with a first frame resembling this one.
 ```
 
 The instructions carry the Host's approved session context, up to 32,768 UTF-8 bytes.
-This sends that context to the selected regional model. The proxy enables input
+This sends that context to the configured Vertex model. The proxy enables input
 and output transcription and supplies only the `delegate_to_agent` function.
 The Host must see `podOracleReady: 1` alongside `setupComplete` before
 using that function. The proxy permits one reply per outstanding call ID,
@@ -57,8 +57,26 @@ Context, tool messages and audio use the same metered session.
 
 ## Operator configuration
 
-The gateway is disabled without valid `POD_ORG_LIVE_GEMINI` JSON at router
-construction and permission from the organization usage service. Required keys:
+The gateway requires valid `POD_ORG_LIVE_GEMINI` JSON at router construction
+and permission from the organization usage service. Set the following optional
+environment variables on the Org server, outside the JSON.
+
+- `POD_LIVE_GEMINI_MODEL` overrides `VERTEX_LIVE_MODEL`. If both are absent,
+  the model is `gemini-4-live`. Supply a bare Gemini model ID.
+- `POD_LIVE_VERTEX_LOCATION` overrides `VERTEX_LOCATION`. If both are absent,
+  the location is `europe-west4`. For an EU deployment, set the Live variable
+  explicitly to `europe-west4` or `eu` so a general Vertex setting cannot
+  change the destination. Choose `global` only where global routing is allowed.
+
+The [Vertex location](https://docs.cloud.google.com/gemini/platform/resources/locations)
+determines both the model resource and the WebSocket host. The global host is
+`aiplatform.googleapis.com`. A region such as `europe-west4` uses
+`europe-west4-aiplatform.googleapis.com`. Multi-regions `eu` and `us` use
+`aiplatform.eu.rep.googleapis.com` and `aiplatform.us.rep.googleapis.com`.
+Empty or malformed settings disable Live. No URL override, model fallback
+or retry in another location is permitted.
+
+The `POD_ORG_LIVE_GEMINI` object requires these keys.
 
 - `project` is the Google Cloud project ID, 6–30 lowercase ASCII letters,
   digits or hyphens, first character a letter, last character alphanumeric.
@@ -127,7 +145,7 @@ server-rs/tools/tests/run-managed-oracle-pair "$ORG_TEST_BIN" "$HOST_BIN" "$LAB_
 The container has only loopback networking. It creates a fresh Org, configures
 a managed profile, enrolls an individual Host and checks the signed policy.
 A temporary paired device sends 24 kHz PCM through Oracle. The simulated
-Vertex peer checks the 16 kHz input, regional model, tool and compression
+Vertex peer checks the 16 kHz input, configured model, tool and compression
 settings. The device must receive 2,880 matching samples and both transcripts.
 The test then checks the member's modality charges and proves a hard limit
 prevents another upstream connection. Only the test binary can substitute

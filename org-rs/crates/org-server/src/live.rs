@@ -1,4 +1,4 @@
-//! Native, bearer-authenticated organization gateway for regional Live sessions.
+//! Native, bearer-authenticated organization gateway for Vertex Live sessions.
 mod config;
 pub(crate) use config::credentials;
 mod meter;
