@@ -39,6 +39,9 @@ impl Engine {
         let Some(cache) = self.transcript_cache.clone() else { return };
         let snapshot = cache.load_roster(&self.cache_key);
         if !snapshot.is_empty() && self.roster.agents().is_empty() {
+            self.roster_rows.withheld.extend(snapshot.get("agents").and_then(Value::as_array)
+                .into_iter().flatten().filter(|row| row["words_withheld"] == true)
+                .filter_map(|row| row["session"].as_str().map(str::to_owned)));
             self.mutate_roster(|r| r.apply_snapshot(&snapshot));
             self.changes.push(Change::Roster);
             if let Some(count) = snapshot.get("archived_count").and_then(Value::as_u64).map(|n| n as usize) {
@@ -87,6 +90,9 @@ impl Engine {
             sessions.push(self.selected.clone());
         }
         for session in sessions.into_iter().filter(|s| !clarp_core::all_hosts::is_peer_session(s)) {
+            if self.roster_rows.withheld.contains(&session) {
+                continue;
+            }
             self.ensure_conversation(&session);
             let cached = cache.load(&self.cache_key, &session);
             if !cached.is_empty() {
@@ -131,7 +137,9 @@ impl Engine {
         // Never carry writes into a new connection. A confirmed pane
         // choice is local and revalidated against Host and chat identities.
         let choices = std::mem::take(&mut self.branches.choices);
+        let withheld = std::mem::take(&mut self.roster_rows.withheld);
         self.reset_transient_state();
+        self.roster_rows.withheld = withheld;
         self.branches.choices = choices;
         // The features are read again from /server-info.
         self.server_info_loaded = false;
@@ -183,6 +191,11 @@ impl Engine {
     }
 
     pub(crate) fn reset_transient_state(&mut self) {
+        // The old stream's queued disconnect will expire with its
+        // endpoint, so retire the connection indicator here.
+        if std::mem::take(&mut self.connected) {
+            self.changes.push(Change::Connection);
+        }
         // A Host change can wait for a keyring lookup. Do not let old
         // replies or queued refreshes run against the previous endpoint
         // while the roster already belongs to the new Host.
@@ -377,6 +390,7 @@ impl Engine {
         if self.live.enabled {
             self.live_explanations(object.get("tool_explanations").and_then(Value::as_object));
         }
+        self.list_visibility(object);
         let changes_before = self.changes.len();
         self.mutate_roster(|r| r.apply_snapshot(object));
         let includes_archive = object.get("archived_count").and_then(Value::as_u64).is_none();
@@ -425,10 +439,9 @@ impl Engine {
             && let Some(cache) = self.transcript_cache.clone()
         {
             self.roster_saved = true;
-            let key = self.cache_key.clone();
-            let snapshot = object.clone();
+            let save = cache.prepare_roster_save(self.cache_key.clone(), object.clone());
             self.runtime.spawn_blocking(move || {
-                if let Err(error) = cache.save_roster(&key, &snapshot) {
+                if let Err(error) = save() {
                     eprintln!("clarp-engine: roster cache: {error}");
                 }
             });

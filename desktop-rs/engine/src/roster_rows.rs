@@ -52,6 +52,8 @@ pub(crate) struct RosterRows {
     /// These sets apply only to requests that predate the event.
     pub(super) masked_snapshot: HashSet<String>,
     pub(super) masked_archive: HashSet<String>,
+    pub(super) updated_during_archive: HashSet<String>,
+    pub(super) withheld: HashSet<String>,
     pub(super) awaiting_endpoint: bool,
 }
 
@@ -98,7 +100,9 @@ impl RosterRows {
     }
 
     pub(super) fn covered(&mut self, session: &str) {
-        if let Some(read) = self.in_flight.get_mut(session) {
+        if !self.updated_during_archive.contains(session)
+            && let Some(read) = self.in_flight.get_mut(session)
+        {
             read.superseded = true;
             read.again = false;
         }
@@ -194,6 +198,41 @@ fn has(info: &Object, name: &str) -> bool {
 }
 
 impl Engine {
+    /// Discard old startup data immediately. The disk writer acquired
+    /// its reservation before being queued, so it cannot republish after
+    /// this point. Repeated masked events don't keep touching the disk.
+    fn withhold_cached_words(&mut self, session: &str) {
+        if self.roster_rows.withheld.contains(session) {
+            return;
+        }
+        self.roster_rows.withheld.insert(session.to_owned());
+        if let Some(cache) = &self.transcript_cache {
+            cache.remove_roster(&self.cache_key);
+            cache.remove(&self.cache_key, session);
+        }
+        self.roster_saved = false;
+        self.cache_saved_version.remove(session);
+        self.cache_save_due.remove(session);
+    }
+
+    /// Only an authoritative row can re-enable transcript caching.
+    pub(super) fn cache_visibility(&mut self, row: &Object) {
+        let Some(session) = row.get("session").and_then(Value::as_str).filter(|s| !s.is_empty()) else { return };
+        if json::boolean(row, "words_withheld") {
+            self.withhold_cached_words(session);
+        } else {
+            self.roster_rows.withheld.remove(session);
+        }
+    }
+
+    pub(super) fn list_visibility(&mut self, object: &Object) {
+        if let Some(rows) = object.get("agents").and_then(Value::as_array) {
+            for row in rows.iter().filter_map(Value::as_object) {
+                self.cache_visibility(row);
+            }
+        }
+    }
+
     /// `/server-info` answered: which of the two this Host offers.
     pub(crate) fn roster_rows_server_info(&mut self, info: &Object) {
         self.roster_rows.fields = has(info, FIELDS_FEATURE);
@@ -258,6 +297,7 @@ impl Engine {
             return false;
         }
         if json::boolean(event, "words_withheld") {
+            self.withhold_cached_words(session);
             if let Some(read) = self.roster_rows.in_flight.get_mut(session) {
                 read.narrowed = true;
             }
@@ -269,6 +309,9 @@ impl Engine {
                     self.changes.push(Change::Archive);
                 }
             }
+        }
+        if self.archived_loading && self.archived.find(session).is_some() {
+            self.roster_rows.updated_during_archive.insert(session.to_owned());
         }
         true
     }
@@ -316,6 +359,9 @@ impl Engine {
         if !self.roster_rows.row {
             self.request_snapshot();
             return;
+        }
+        if self.archived_loading {
+            self.roster_rows.updated_during_archive.insert(session.to_owned());
         }
         if let Some(read) = self.roster_rows.in_flight.get_mut(session) {
             read.again = true;
@@ -375,6 +421,7 @@ impl Engine {
         if withheld {
             self.narrow_lists(session);
         }
+        self.cache_visibility(object);
         let mut change = self.mutate_roster(|r| r.replace_row_with_updates(object, &read.updates));
         if change == RowChange::NotHeld {
             change = self.archived.replace_row_with_updates(object, &read.updates);
@@ -497,3 +544,6 @@ mod tests {
 
 #[cfg(test)]
 mod overlap;
+
+#[cfg(test)]
+mod boundaries;

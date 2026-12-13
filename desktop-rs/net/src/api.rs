@@ -153,7 +153,7 @@ impl<V: Clone> EtagCache<V> {
     }
 }
 
-type Sink = Arc<dyn Fn(ApiReply) + Send + Sync>;
+type Sink = Arc<dyn Fn(u64, ApiReply) + Send + Sync>;
 type JsonInFlightKey = (u64, String, Option<Duration>, bool);
 type BytesInFlightKey = (u64, String);
 
@@ -248,6 +248,16 @@ enum Body {
 
 impl ApiClient {
     pub fn new(runtime: Handle, sink: impl Fn(ApiReply) + Send + Sync + 'static) -> Self {
+        Self::with_generation(runtime, move |_, reply| sink(reply))
+    }
+
+    /// A queued consumer checks the generation again when it drains its
+    /// mailbox. The endpoint can change between delivery and that drain.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
+    }
+
+    pub fn with_generation(runtime: Handle, sink: impl Fn(u64, ApiReply) + Send + Sync + 'static) -> Self {
         let api = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(CONNECT_TIMEOUT)
@@ -518,7 +528,7 @@ impl ApiClient {
         let (base, auth) = self.snapshot();
         let url = self.resolve(path).filter(|url| base.as_ref().is_some_and(|b| same_origin(url, b)));
         let Some(url) = url else {
-            (self.sink)(ApiReply::Failed { tag, message: "Refusing cross-origin authenticated media".into(), status: 0 });
+            (self.sink)(self.generation(), ApiReply::Failed { tag, message: "Refusing cross-origin authenticated media".into(), status: 0 });
             return;
         };
         let generation = self.generation.load(Ordering::SeqCst);
@@ -621,7 +631,7 @@ impl ApiClient {
 
     fn deliver(&self, generation: u64, reply: ApiReply) {
         if generation == self.generation.load(Ordering::SeqCst) {
-            (self.sink)(reply);
+            (self.sink)(generation, reply);
         }
     }
 
@@ -651,7 +661,7 @@ impl ApiClient {
                 | ApiReply::Bytes { tag: t, .. }
                 | ApiReply::Failed { tag: t, .. } => *t = tag,
             }
-            (self.sink)(item);
+            (self.sink)(generation, item);
         }
     }
 
@@ -668,7 +678,7 @@ impl ApiClient {
         let tag = tag.to_owned();
         let Some(url) = url else {
             // i18n: error banner: no Host address is saved on this computer
-            (self.sink)(ApiReply::Failed { tag, message: tr!("No Host endpoint is configured"), status: 0 });
+            (self.sink)(self.generation(), ApiReply::Failed { tag, message: tr!("No Host endpoint is configured"), status: 0 });
             return;
         };
         let generation = self.generation.load(Ordering::SeqCst);

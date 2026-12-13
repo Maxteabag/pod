@@ -299,6 +299,25 @@ impl Agent {
     /// keeps its value. The session is the row's key and never changes; a
     /// field this desktop does not read is passed over.
     pub fn patch(&mut self, fields: &Object) {
+        if fields.get("conversation_id").and_then(Value::as_str)
+            .is_some_and(|id| !id.is_empty() && !self.conversation_id.is_empty() && id != self.conversation_id)
+        {
+            // A preview can be the first evidence of a fresh chat. Its
+            // empty head and turn clock must start independently.
+            self.head_revision = 0;
+            self.latest_state_timestamp = 0;
+            self.latest_state.clear();
+            self.status_text.clear();
+            self.last_completed_message.clear();
+            self.last_message.clear();
+            self.last_message_preview = None;
+            self.busy = false;
+            self.working_with.clear();
+            self.working_audience.clear();
+            self.turn_started_at = None;
+            self.stalled_action = None;
+            self.stalled_since = None;
+        }
         if fields.contains_key("last_message") && !fields.contains_key("last_message_preview") {
             // A newer plain preview replaces the previous message's parts.
             self.last_message_preview = None;

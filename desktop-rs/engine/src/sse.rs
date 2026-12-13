@@ -74,6 +74,12 @@ impl Engine {
         }
         let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
         let session = event.get("session").and_then(Value::as_str).unwrap_or("");
+        if matches!(kind, "user-notification" | "chat-unread")
+            && (kind == "user-notification" || self.notification_events_offered())
+            && self.defer_notification(session, event)
+        {
+            return;
+        }
         if matches!(kind, "agent-activity" | "agent-state" | "queue-updated" | "agent-focus" | "user-notification" | "chat-unread")
             && !self.accepts_row_event(session, event)
         {

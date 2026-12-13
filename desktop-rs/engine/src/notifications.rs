@@ -50,6 +50,9 @@ pub(crate) struct Notifications {
     // A session name can be reused. Its unread contributors belong to
     // the original agent even across a restart or a trip to the archive.
     unread_owners: HashMap<String, String>,
+    // A replacement can raise its first alert before its roster row
+    // arrives. Wait for a snapshot requested after the alert.
+    awaiting_owner: Vec<(u64, Object)>,
     /// The Host lists `notification_events`.
     offered: bool,
     /// Its settings document, once read.
@@ -455,11 +458,14 @@ impl Engine {
             if !agent.agent_id.is_empty() {
                 match owners.get(session) {
                     Some(owner) if owner != &agent.agent_id => {
+                        if self.restored_from_cache {
+                            return true;
+                        }
                         owners.remove(session);
                         changed = true;
                         return false;
                     }
-                    None => {
+                    None if !self.restored_from_cache => {
                         // Bind an older cache entry on the first known row.
                         owners.insert(session.clone(), agent.agent_id.clone());
                         changed = true;
@@ -475,6 +481,36 @@ impl Engine {
         }
         if self.roster.take_changed() {
             self.changes.push(Change::Roster);
+        }
+    }
+
+    pub(super) fn defer_notification(&mut self, session: &str, event: &Object) -> bool {
+        let Some(id) = event.get("agent_id").and_then(Value::as_str).filter(|id| !id.is_empty()) else { return false };
+        if session.is_empty() || session.starts_with("pair:")
+            || !self.roster.find(session).is_some_and(|a| !a.agent_id.is_empty() && a.agent_id != id)
+        {
+            return false;
+        }
+        self.notifications.awaiting_owner.push((self.snapshot_generation, event.clone()));
+        self.request_snapshot();
+        true
+    }
+
+    pub(super) fn settle_notification_owners(&mut self, generation: u64) {
+        for (previous, mut event) in std::mem::take(&mut self.notifications.awaiting_owner) {
+            let session = json::string(&event, "session");
+            if self.roster.find(&session).is_some_and(|a| a.agent_id == json::string(&event, "agent_id")) {
+                // The owner may have become restricted since the alert.
+                // Retain its badge without replaying prior popup text.
+                if self.roster_rows.withheld.contains(&session) {
+                    event.insert("type".into(), Value::String("chat-unread".into()));
+                }
+                if self.accepts_row_event(&session, &event) {
+                    self.notification_event(&event);
+                }
+            } else if generation <= previous {
+                self.notifications.awaiting_owner.push((previous, event));
+            }
         }
     }
 

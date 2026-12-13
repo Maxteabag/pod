@@ -1,0 +1,215 @@
+//! Replies crossing a change of reader, Host, agent or conversation.
+use super::overlap::{delayed, event};
+use super::*;
+use clarp_core::transcript_cache::TranscriptCache;
+use serde_json::json;
+
+#[test]
+fn a_restricted_preview_retires_a_finished_save_and_its_queued_replacement() {
+    let dir = std::env::temp_dir().join(format!("row-cache-{}", uuid::Uuid::new_v4()));
+    let cache = TranscriptCache::new(&dir);
+    let mut e = delayed();
+    let host = e.cache_key.clone();
+    e.transcript_cache = Some(cache.clone());
+    let roster = event(
+        json!({"agents":[{"session":"p","agent_id":"p1","conversation_id":"one","last_message":"Original"}]}),
+    );
+    cache.save_roster(&host, &roster).unwrap();
+    cache
+        .save(
+            &host,
+            "p",
+            &event(json!({"turns":[{"id":"old","text":"Original"}]})),
+        )
+        .unwrap();
+    cache
+        .save(
+            &host,
+            "other",
+            &event(json!({"turns":[{"id":"kept","text":"Other"}]})),
+        )
+        .unwrap();
+    let old_write = cache
+        .clone()
+        .prepare_roster_save(host.clone(), roster.clone());
+    e.roster_saved = true;
+    e.roster_event(&event(
+        json!({"session":"p","agent_id":"p1","kind":"preview",
+        "words_withheld":true,"fields":{"head_revision":19,"last_message":""}}),
+    ));
+    assert!(!e.roster_saved);
+    assert!(cache.load_roster(&host).is_empty() && cache.load(&host, "p").is_empty());
+    old_write().unwrap();
+    let after_restart = TranscriptCache::new(&dir);
+    assert!(after_restart.load_roster(&host).is_empty());
+    assert!(!after_restart.load(&host, "other").is_empty());
+    let waiting = cache.clone().prepare_roster_save(host.clone(), roster);
+    let masked = event(json!({"agents":[{"session":"p","words_withheld":true,"last_message":""}]}));
+    after_restart.save_roster(&host, &masked).unwrap();
+    waiting().unwrap();
+    assert_eq!(after_restart.load_roster(&host), masked);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_new_owners_first_alert_waits_for_identification_and_is_delivered_once() {
+    let mut e = delayed();
+    e.snapshot_generation = 7;
+    e.snapshot_in_flight = true;
+    e.handle_event(&event(
+        json!({"type":"user-notification","notification_id":"only",
+        "unread":true,"session":"p","agent_id":"p2"}),
+    ));
+    assert!(!e.roster.find("p").unwrap().unread && e.snapshot_dirty);
+    e.settle_notification_owners(7);
+    assert!(!e.roster.find("p").unwrap().unread);
+    e.roster
+        .apply_snapshot(&event(json!({"agents":[{"session":"p","agent_id":"p2"}]})));
+    e.settle_notification_owners(8);
+    assert!(e.roster.find("p").unwrap().unread);
+    e.roster.clear_unread("p");
+    e.settle_notification_owners(9);
+    assert!(!e.roster.find("p").unwrap().unread);
+    e.restored_from_cache = true;
+    e.roster
+        .apply_snapshot(&event(json!({"agents":[{"session":"p","agent_id":"p1"}]})));
+    e.restore_notification_badges();
+    assert!(
+        !e.roster.find("p").unwrap().unread,
+        "another owner is still in the startup cache"
+    );
+    e.restored_from_cache = false;
+    e.roster
+        .apply_snapshot(&event(json!({"agents":[{"session":"p","agent_id":"p2"}]})));
+    e.restore_notification_badges();
+    assert!(
+        e.roster.find("p").unwrap().unread,
+        "the live owner gets its unread badge"
+    );
+}
+
+#[test]
+fn a_delayed_restricted_row_preserves_the_current_availability_and_no_words() {
+    for (now, before) in [("unresponsive", "ok"), ("ok", "unresponsive")] {
+        let mut e = delayed();
+        e.roster.set_availability_feature(true);
+        e.roster_event(&event(
+            json!({"kind":"availability","session":"p","agent_id":"p1","words_withheld":true,
+            "fields":{"availability":{"state":now,"text":"","last_alive_ms":123}}}),
+        ));
+        let row = event(
+            json!({"session":"p","agent_id":"p1","conversation_id":"one","words_withheld":true,
+            "availability":{"state":before}}),
+        );
+        e.roster_rows_json("agent-row:p", &row);
+        assert!(!e.roster_rows.in_flight.contains_key("p"));
+        let warning = e.roster.find("p").unwrap().availability.as_ref();
+        if now == "ok" {
+            assert!(warning.is_none());
+        } else {
+            let warning = warning.unwrap();
+            assert_eq!(warning.state, clarp_core::availability::State::Unresponsive);
+            assert_eq!(warning.last_alive_ms, Some(123));
+            assert!(warning.text.is_empty());
+        }
+    }
+}
+
+#[test]
+fn a_preview_can_rotate_the_chat_before_the_full_snapshot() {
+    let mut e = delayed();
+    e.roster.set_stall_feature(true);
+    e.roster.apply_activity_event(&event(
+        json!({"session":"p","stalled_since":44,"stalled_action":"stop"}),
+    ));
+    let fresh = json!({"session":"p","agent_id":"p1","conversation_id":"two","latest_state":"idle",
+        "head_revision":1,"latest_state_ts":0,"last_message":"First"});
+    e.roster_event(&event(
+        json!({"kind":"preview","session":"p","agent_id":"p1","fields":fresh}),
+    ));
+    let assert_idle = |e: &Engine| {
+        let p = e.roster.find("p").unwrap();
+        assert_eq!(
+            (
+                p.conversation_id.as_str(),
+                p.latest_state_timestamp,
+                p.head_revision
+            ),
+            ("two", 0, 1)
+        );
+        assert!(
+            !p.busy
+                && p.status_text.is_empty()
+                && p.stalled_since.is_none()
+                && p.turn_started_at.is_none()
+        );
+        assert_eq!(p.last_message, "First");
+    };
+    assert_idle(&e);
+    e.roster.apply_snapshot(&event(json!({"agents":[fresh]})));
+    assert_idle(&e);
+}
+
+#[test]
+fn a_page_started_before_a_row_change_cannot_retire_or_overwrite_the_newer_read() {
+    for page_first in [true, false] {
+        let mut e = delayed();
+        e.snapshot_without_archived = true;
+        let old = json!({"session":"away","agent_id":"s1","archived_at":1,"avatar_symbol":"old"});
+        let page = event(json!({"agents":[old]}));
+        e.archived.apply_snapshot(&page);
+        e.archived_loading = true;
+        let tag = format!("archived-agents:{}:reset", e.archived_generation);
+        e.roster_event(&event(
+            json!({"kind":"portrait-selected","session":"away","agent_id":"s1"}),
+        ));
+        if page_first {
+            e.handle_json(&tag, &page);
+        }
+        e.roster_rows_json(
+            "agent-row:away",
+            &event(
+                json!({"session":"away","agent_id":"s1","archived_at":1,"avatar_symbol":"changed"}),
+            ),
+        );
+        if !page_first {
+            e.handle_json(&tag, &page);
+        }
+        assert_eq!(e.archived.find("away").unwrap().avatar_symbol, "changed");
+    }
+}
+
+#[test]
+fn queued_http_and_stream_messages_expire_with_the_old_endpoint() {
+    let mut e = delayed();
+    let old = e.api.generation();
+    e.sender
+        .send(crate::Message::Reply(
+            old,
+            clarp_net::ApiReply::Json {
+                tag: "server-info".into(),
+                object: event(json!({"server_id":"previous","name":"Previous Host"})),
+            },
+        ))
+        .unwrap();
+    e.sender
+        .send(crate::Message::Sse(
+            old,
+            clarp_net::SseSignal::Event(event(json!({
+                "type":"agent-state","session":"p","kind":"thinking","status_text":"Old Host"
+            }))),
+        ))
+        .unwrap();
+    e.set_base_url("http://127.0.0.1:8");
+    e.api
+        .set_endpoint(url::Url::parse("http://127.0.0.1:8").unwrap(), "fixture");
+    e.roster_rows.awaiting_endpoint = false;
+    e.roster.apply_snapshot(&event(
+        json!({"agents":[{"session":"p","agent_id":"next","latest_state":"idle"}]}),
+    ));
+    e.pump();
+    assert_ne!(e.server_id, "previous");
+    assert_ne!(e.server_name, "Previous Host");
+    assert!(!e.roster.find("p").unwrap().busy);
+    assert!(e.roster.find("p").unwrap().status_text.is_empty());
+}

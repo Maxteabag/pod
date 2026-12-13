@@ -3,11 +3,11 @@
 use super::*;
 use serde_json::json;
 
-fn event(value: Value) -> Object {
+pub(super) fn event(value: Value) -> Object {
     value.as_object().cloned().expect("an object")
 }
 
-fn delayed() -> Engine {
+pub(super) fn delayed() -> Engine {
     let mut engine = Engine::new(
         crate::Config {
             base_url: "http://127.0.0.1:9".into(),
