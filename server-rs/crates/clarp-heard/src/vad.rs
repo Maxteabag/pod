@@ -417,7 +417,9 @@ impl Detector {
         // A motor can be strongly periodic throughout the whole window.
         // Veto low steady tones only after observing a full history.
         // A falling pitch score releases the veto at the first mixed frame.
-        self.observed = (self.observed + 1).min(12);
+        // A playback match is not independent evidence of a cabin motor.
+        // Require a full uncorrelated window after the reference diverges.
+        self.observed = if echo { 0 } else { (self.observed + 1).min(12) };
         let motor = self.upper.is_none()
             && self.observed == 12
             && slope < 0.12
@@ -811,6 +813,34 @@ mod tests {
             ends += usize::from(e.event == Event::End);
         }
         assert_eq!(ends, 1);
+    }
+
+    #[test]
+    fn a_playback_match_cannot_seed_the_motor_veto() {
+        for mut detector in [Detector::default(), Detector::narrowband()] {
+            let mut reference = PlaybackReference::default();
+            let note = tone(650.);
+            // The microphone level and tone do not change. Only the
+            // independent reference reveals the sound no longer matches.
+            for _ in 0..12 {
+                let e = detector.process_with_playback(&note, &note, &mut reference);
+                assert!(!e.speaking);
+                assert_eq!(e.confirmed_ms, 0);
+            }
+            let other = tone(950.);
+            let mut openings = 0;
+            for _ in 12..64 {
+                let e = detector.process_with_playback(&note, &other, &mut reference);
+                openings += usize::from(e.event == Event::Start);
+            }
+            assert_eq!(openings, 1);
+            let mut ends = 0;
+            for _ in 64..128 {
+                let e = detector.process_with_playback(&[0.; FRAME], &other, &mut reference);
+                ends += usize::from(e.event == Event::End);
+            }
+            assert_eq!(ends, 1);
+        }
     }
 
     #[test]
