@@ -239,10 +239,9 @@ pub(super) fn start(out: String) {
     let invalid = out.clone();
     let studio_out = out.clone();
     let preview_out = out.clone();
+    let mut history = vec![timestamps::seed(), timestamps::scroll_up()];
+    history.extend(timestamps::round_trip(out.clone()));
     let stages: Vec<Stage> = vec![
-        timestamps::seed(),
-        timestamps::scroll_up(),
-        timestamps::round_trip(out.clone()),
         (
             "open",
             Box::new(|app, _, _| {
@@ -557,5 +556,6 @@ pub(super) fn start(out: String) {
             }),
         ),
     ];
-    run_stages(stages);
+    history.extend(stages);
+    run_stages(history);
 }

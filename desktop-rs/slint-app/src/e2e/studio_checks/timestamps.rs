@@ -27,14 +27,23 @@ pub(super) fn seed() -> Stage {
             {
                 return false;
             }
-            let today = Local::now().date_naive().and_hms_opt(18, 10, 0).unwrap().and_local_timezone(Local).earliest().unwrap();
+            let today = Local::now()
+                .date_naive()
+                .and_hms_opt(18, 10, 0)
+                .unwrap()
+                .and_local_timezone(Local)
+                .earliest()
+                .unwrap();
             check(control("/__control/agent", &json!({"session":"mike", "set":{
                 "last_activity":today.timestamp_millis(), "busy":false, "latest_state":"idle"
             }})).is_ok(), "seed an idle same-day sidebar clock");
             let turns: Vec<_> = (0..EXTRA)
                 .map(|i| {
                     let timestamp = if i == EXTRA - 1 {
-                        Local.with_ymd_and_hms(2026, 9, 30, 18, 10, 0).unwrap().to_rfc3339()
+                        Local
+                            .with_ymd_and_hms(2026, 9, 30, 18, 10, 0)
+                            .unwrap()
+                            .to_rfc3339()
                     } else {
                         format!("2026-09-29T10:{:02}:00Z", i + 1)
                     };
@@ -103,7 +112,9 @@ fn collect(item: &ItemRc, items: &mut Vec<(String, Rect, String)>) {
 
 // Independent of the app formatter. ICU may separate AM/PM with a narrow space.
 fn english(timestamp: &str, h24: bool) -> String {
-    let t = chrono::DateTime::parse_from_rfc3339(timestamp).unwrap().with_timezone(&Local);
+    let t = chrono::DateTime::parse_from_rfc3339(timestamp)
+        .unwrap()
+        .with_timezone(&Local);
     if h24 {
         format!("{:02}:{:02}", t.hour(), t.minute())
     } else {
@@ -180,7 +191,10 @@ fn check_saved(settings: &Settings, stored: Option<bool>, h24: bool, when: &str)
             && s.get("conversation/clock") == h24.then(|| json!("24h")).as_ref()
     };
     check(
-        matches(settings) && settings.path().is_some_and(|path| matches(&Settings::at(path))),
+        matches(settings)
+            && settings
+                .path()
+                .is_some_and(|path| matches(&Settings::at(path))),
         &format!("{when} saves both choices or removes their keys on reset"),
     );
 }
@@ -192,8 +206,7 @@ fn stash_return(app: &App, w: &AppWindow, original: &[MessageRow]) {
     crate::pump();
     let handle = crate::e2e::app_now();
     check(
-        app.active_session() == "mike"
-            && app.chat_stash.borrow().contains_key("rachel"),
+        app.active_session() == "mike" && app.chat_stash.borrow().contains_key("rachel"),
         "Rachel is stashed before the format switch",
     );
     crate::settings_view::pick(&handle, w, "timeformat", "24h");
@@ -207,13 +220,18 @@ fn stash_return(app: &App, w: &AppWindow, original: &[MessageRow]) {
     check(
         app.active_session() == "rachel"
             && rows.len() == original.len()
-            && rows.iter().zip(original).all(|(r, old)| r.id == old.id && r.blocks == old.blocks)
+            && rows
+                .iter()
+                .zip(original)
+                .all(|(r, old)| r.id == old.id && r.blocks == old.blocks)
             && rows.last().is_some_and(|r| r.stamp == "18:10"),
         "return reuses Rachel's blocks and shows the new 24-hour clock",
     );
     crate::settings_view::reset(&handle, w, "timeformat", false);
     check(
-        crate::e2e::rows(w).last().is_some_and(|r| normalized(&r.stamp) == "6:10 PM"),
+        crate::e2e::rows(w)
+            .last()
+            .is_some_and(|r| normalized(&r.stamp) == "6:10 PM"),
         "reset returns to the default clock after stash reuse",
     );
     check_saved(app.engine.borrow().settings(), None, false, "before Studio");
@@ -222,8 +240,12 @@ fn stash_return(app: &App, w: &AppWindow, original: &[MessageRow]) {
     app.focus_composer();
 }
 
-pub(super) fn round_trip(out: String) -> Stage {
+pub(super) fn round_trip(out: String) -> Vec<Stage> {
     use Action::*;
+    use std::{
+        cell::{Cell, OnceCell},
+        rc::Rc,
+    };
     // Action, resulting theme, saved visibility, displayed visibility, 24-hour clock.
     let cases = [
         (Start, STUDIO, None, false, false),
@@ -248,17 +270,27 @@ pub(super) fn round_trip(out: String) -> Stage {
         (Theme, STUDIO, None, false, false),
         (Theme, TACTILE, None, true, false),
     ];
-    let mut baseline: Option<(PaneView, Vec<MessageRow>)> = None;
-    let mut step = 0;
-    let mut frame = 0;
-    let mut ready = Duration::from_millis(500);
-    (
+    // Each key or theme transition has the same deadline as other UI
+    // operations. Twenty-one actions share the original chat and scroll anchor.
+    let baseline = Rc::new(OnceCell::<(PaneView, Vec<MessageRow>)>::new());
+    let frame = Rc::new(Cell::new(0));
+    let mut stages: Vec<Stage> = Vec::new();
+    for (step, (action, theme, stored, visible, h24)) in cases.iter().copied().enumerate() {
+        let baseline = baseline.clone();
+        let frame = frame.clone();
+        let out = out.clone();
+        let next = cases.get(step + 1).copied();
+        let mut ready = if step < 3 {
+            Duration::from_millis(500)
+        } else {
+            Duration::ZERO
+        };
+        stages.push((
         "same-chat timestamp defaults and overrides",
         Box::new(move |app, w, elapsed| {
-            if elapsed < ready || headless::frames_drawn() <= frame {
+            if elapsed < ready || headless::frames_drawn() <= frame.get() {
                 return false;
             }
-            let (action, theme, stored, visible, h24) = cases[step];
             let when = format!("step {step} {action:?} {theme} override {stored:?} h24={h24}");
             let evening = match (visible, h24) {
                 (false, _) => "",
@@ -305,7 +337,7 @@ pub(super) fn round_trip(out: String) -> Stage {
                     );
                 }
                 crate::commands::run(&crate::e2e::app_now(), w, "chats");
-                frame = headless::frames_drawn();
+                frame.set(headless::frames_drawn());
                 ready = elapsed + Duration::from_millis(200);
                 return false;
             }
@@ -314,7 +346,7 @@ pub(super) fn round_trip(out: String) -> Stage {
             };
             let report = app.active_report();
             let rows: Vec<_> = view.messages.iter().collect();
-            let (pane, original) = baseline.get_or_insert_with(|| (view.clone(), rows.clone()));
+            let (pane, original) = baseline.get_or_init(|| (view.clone(), rows.clone()));
             {
                 let engine = app.engine.borrow();
                 check_saved(engine.settings(), stored, h24, &when);
@@ -356,8 +388,7 @@ pub(super) fn round_trip(out: String) -> Stage {
             } else if matches!(action, Format) && visible {
                 shot(&out, if h24 { "theme-clocks-24h" } else { "theme-clocks-12h" });
             }
-            step += 1;
-            let Some(&(next, target, ..)) = cases.get(step) else {
+            let Some((next, target, ..)) = next else {
                 stash_return(app, w, original);
                 return true;
             };
@@ -373,13 +404,10 @@ pub(super) fn round_trip(out: String) -> Stage {
                 Start => unreachable!(),
             }
             crate::pump();
-            frame = headless::frames_drawn();
-            ready = if step < 3 {
-                elapsed + Duration::from_millis(500)
-            } else {
-                elapsed
-            };
-            false
+            frame.set(headless::frames_drawn());
+            true
         }),
-    )
+    ));
+    }
+    stages
 }
