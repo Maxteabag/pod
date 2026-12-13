@@ -4,7 +4,7 @@ name: Host release
 # to it or to the skills on main, and publishes them with the skills and the installer of the same
 # commit as the assets of the rolling pre-release "host-builds". server-rs/tools/install-from-release
 # installs a Host from them, on a clean machine:
-#   curl -fsSL https://raw.githubusercontent.com/Maxteabag/clarp/main/server-rs/tools/install-from-release | bash
+#   curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash
 #
 # The assets, each replaced by the next build:
 #   clarp-host-<arch>-linux.tar.gz   clarp-host, clarp-shim, their SHA256SUMS and COMMIT: what
@@ -13,11 +13,12 @@ name: Host release
 #   clarp-host-tools.tar.gz          install-host and what it installs beside the Host (its helper
 #                                    scripts, the media publisher, the agents' pictures), in the
 #                                    repository's layout
+#   COMMIT                           full git SHA of the published build
 #   SHA256SUMS                       the sums of all of the above
 #
 # It is a release, not a test: nothing here runs a test. Started by hand with another release name,
 # it publishes there instead (to try a branch without touching host-builds):
-#   gh workflow run host-release.yml -R Maxteabag/clarp --ref <branch> -f release=<name>
+#   gh workflow run host-release.yml -R Maxteabag/pod --ref <branch> -f release=<name>
 
 on:
   push:
@@ -148,6 +149,7 @@ jobs:
       - name: Package the skills and the installer
         run: |
           mkdir assets
+          printf '%s\n' "$GITHUB_SHA" > assets/COMMIT
           mv built/*.tar.gz assets/
           tar -czf assets/clarp-skills.tar.gz skills
           tar -czf assets/clarp-host-tools.tar.gz \
@@ -168,7 +170,7 @@ jobs:
         run: |
           notes="The Host in Rust for Linux (x86_64, aarch64) and macOS (aarch64, x86_64), built from $GITHUB_SHA, with the skills and the installer of that commit. Every build replaces these assets. Install with:
 
-          curl -fsSL https://raw.githubusercontent.com/Maxteabag/clarp/main/server-rs/tools/install-from-release | bash"
+          curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash"
           if gh release view "$RELEASE" >/dev/null 2>&1; then
             gh release edit "$RELEASE" --notes "$notes"
           else
@@ -176,4 +178,6 @@ jobs:
           fi
           # The release's tag names the commit its assets were built from.
           git push --force origin "$GITHUB_SHA:refs/tags/$RELEASE"
-          gh release upload "$RELEASE" assets/* --clobber
+          gh release upload "$RELEASE" assets/*.tar.gz assets/SHA256SUMS --clobber
+          # Advertise a new version only after all its files are available.
+          gh release upload "$RELEASE" assets/COMMIT --clobber
