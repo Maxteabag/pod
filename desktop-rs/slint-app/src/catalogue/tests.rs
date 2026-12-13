@@ -39,6 +39,20 @@ fn every_setting_has_a_section_and_a_toggle_defaults_on_or_off() {
 }
 
 #[test]
+fn keyboard_hints_are_a_primary_toggle_next_to_keyboard_mode() {
+    use clarp_presenter::settings_layout::{SettingPlacement, placement_for};
+
+    let hints = setting("shortcut-bar").unwrap();
+    assert_eq!(hints.kind(), "toggle");
+    assert_eq!(hints.section, "KEYBOARD");
+    assert_eq!(placement_for(hints.id(), hints.section), SettingPlacement::Primary);
+    assert_eq!(hints.entry.label, core_prefs::find("shortcutbar").unwrap().label);
+    for query in ["keyboard hints", "minimal keyboard mode", "shortcut bar"] {
+        top3(query, hints.id());
+    }
+}
+
+#[test]
 fn inherited_rows_reset_by_removing_overrides_before_the_theme_changes() {
     for id in [
         "reading-theme", "nav-rail", "shortcut-bar", "font-size", "radius", "headingscale",

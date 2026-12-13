@@ -28,8 +28,8 @@ pub const COORDINATION_VALUES: [&str; 3] = ["default", "show", "hide"];
 /// puts the cursor on the section's first row. The ids are rows or cards
 /// of `stops`.
 pub const SECTIONS: &[(&str, &str)] = &[
-    // Both open the one Publications overlay: everything, or its images.
-    ("publications", "Publications"),
+    // Both open the agent's artifacts, either everything or just images.
+    ("publications", "Artifacts"),
     ("images", "Images"),
     ("files", "Files"),
     ("terminal", "Terminal"),
@@ -605,7 +605,7 @@ pub fn profile_hints(
             // i18n: agent profile, shortcut bar label: asks before letting the agent's process go (imperative verb with ellipsis)
             "release" => Some(tr!("Release…")),
             // i18n: agent profile, shortcut bar label: opens everything the agent published
-            "publications" => Some(tr!("All publications")),
+            "publications" => Some(tr!("All artifacts")),
             // i18n: artifacts gallery, filter chip: pictures (plural noun)
             "images" => Some(tr!("Images")),
             id if id.starts_with("mcp:") => input.mcp_row_on.map(on),

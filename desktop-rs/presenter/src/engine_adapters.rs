@@ -332,12 +332,9 @@ impl IntentionsDataPort for Engine {
 }
 
 impl BadgeSummaryPort for Engine {
-    fn active_session_artifact_count(&self, session: &str) -> usize {
-        if session.is_empty() {
-            0
-        } else {
-            Engine::artifact_count_for_session(self, session)
-        }
+    fn artifact_library_count(&self) -> usize {
+        // Same cross-Host rows as the library, before its search and kind filters.
+        crate::updates::updates_listed(self.update_artifacts()).count()
     }
 
     fn attention_count(&self) -> usize {
