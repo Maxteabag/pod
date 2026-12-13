@@ -37,6 +37,18 @@ class Forward(BaseHTTPRequestHandler):
                     break
         else:
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if target == "/send" and self.command == "POST" and self.server.refuse_send:
+            request = json.loads(body)
+            self.server.refused_sends.append((request.get("session"), request.get("text")))
+            # A definite refusal keeps the original outbox entry without
+            # starting a turn or generating a transport retry.
+            failure = b'{"error":"synthetic send refusal"}'
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(failure)))
+            self.end_headers()
+            self.wfile.write(failure)
+            return
         if target in ("/select", "/chat-read") and self.command == "POST":
             item = json.loads(body)
             key = item.get("session")
@@ -93,6 +105,8 @@ class Bridge(ThreadingHTTPServer):
     def __init__(self, host):
         super().__init__(("127.0.0.1", 0), self.handler)
         self.host_port = host.port
+        self.refuse_send = False
+        self.refused_sends = []
         self.selects = []
         self.reads = []
         self.buttons = []

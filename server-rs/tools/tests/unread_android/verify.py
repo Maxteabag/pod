@@ -183,6 +183,8 @@ def paired(stage, ui, host, relay, fcm, bridge, root=None):
             return priority(ui, host, relay, fcm, token, desktop, live, name, root)
         if stage in ("visit-cover", "visit-tap"):
             return visit_lifetime(ui, host, desktop, bridge, name, reply, cover=stage == "visit-cover")
+        if stage == "send-owner":
+            return failed_send(ui, host, desktop, bridge, name, reply)
         if stage == "badge":
             def read(agent):
                 ui.inject(fcm.wait(token, desktop.mark(agent))[2])
@@ -286,6 +288,39 @@ def paired(stage, ui, host, relay, fcm, bridge, root=None):
         emit("android-tail", unread=0, read_through=17)
         require(was_hidden, "a muted row retained its badge")
         require(len(seen) == 1 and len(seen[0]["messages"]) == 2, "duplicate or missed system notification")
+
+
+def failed_send(ui, host, desk, bridge, session, reply):
+    """An unfiled user message belongs to the original agent."""
+    initial_id = desk.row(session)["agent_id"]
+    bridge.refuse_send = True
+    ui.tap("Maple")
+    ui.labels("before-failure", ["Open Maple profile", "Message"])
+    ui.tap("Message")
+    ui.shell("input", "text", "OriginalOnly")
+    ui.labels("before-submit", ["OriginalOnly", "Send"])
+    ui.tap("Send")
+    wait("one mobile send", lambda: bridge.refused_sends)
+    check(bridge.refused_sends, [(session, "OriginalOnly")], "captured the original text once")
+    ui.labels("unfiled", ["Open Maple profile", "OriginalOnly", "Message"])
+    ui.save("unfiled")
+    ui.tap("Back to Chats")
+    ui.labels("before-remove", ["Maple", "Cedar"], ["Back to Chats"])
+    host.request("/agents/" + session, method="DELETE")
+    ui.labels("removed", ["Cedar"], ["Maple"])
+    host.request("/agents", {"session": session, "name": "Oak", "backend": "scripted"})
+    fresh = reply("new-oak")
+    require(initial_id != fresh["agent_id"], "same owner in failed send test")
+    ui.labels("new-unread", ["Oak", "reply new-oak", "Chats, 1 unread"])
+    ui.tap("Oak")
+    shown = ui.labels("other-chat", ["Open Oak profile", "reply new-oak"])
+    ui.save("other-chat")
+    inherited = any("OriginalOnly" in label for label, _, _ in shown)
+    emit("android-outbox", inherited=inherited, attempts=len(bridge.refused_sends), reads=len(bridge.reads))
+    require(not inherited, "the previous agent's failed text was displayed")
+    wait("new chat read", lambda: desk.row(session)["chat_cursor"]["read_through"] == 1)
+    check([r[1:] for r in bridge.reads], [(session, 1, fresh["agent_id"])], "only the replacement read")
+    check(bridge.refused_sends, [(session, "OriginalOnly")], "replacement did not retry the previous send")
 
 
 def visit_lifetime(ui, host, desk, bridge, session, reply, *, cover):
