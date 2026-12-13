@@ -11,7 +11,21 @@ from timing_check import history, packets, verify_input
 from transport import read, require
 
 
-def check_clock(record):
+def has_provider_receipt(record, *, allow_receiver_only=False):
+    fields = {"providerSha", "providerFrames", "providerWordFrames", "silentFrames"}
+    present = fields.intersection(record)
+    if not present and allow_receiver_only:
+        return False
+    require(present == fields, "incomplete provider receipt")
+    require(
+        isinstance(record["providerSha"], str)
+        and re.fullmatch("[0-9a-f]{64}", record["providerSha"]) is not None,
+        "invalid provider digest",
+    )
+    return True
+
+
+def check_clock(record, *, allow_receiver_only=False):
     stamps = record["packetNs"]
     render = record["render"]
     ms = record["periodMs"]
@@ -25,23 +39,29 @@ def check_clock(record):
         re.fullmatch("[0-9a-f]{64}", record["replySha"]) is not None,
         "missing output digest",
     )
-    prefix = record.get("silentFrames", 0)
     require(
-        prefix in (0, 960)
-        and record.get("providerFrames", record["replyFrames"])
-        == record["replyFrames"] + prefix,
-        "missing source frames",
+        type(render.get("starts")) is int
+        and render["starts"] >= 1
+        and type(render.get("underruns")) is int
+        and render["underruns"] >= 0,
+        "invalid playback counters",
     )
-    require(
-        record.get("providerWordFrames", record["wordFrames"])
-        == [x + prefix for x in record["wordFrames"]],
-        "word shift",
-    )
-    if not prefix:
+    prefix = 0
+    if has_provider_receipt(record, allow_receiver_only=allow_receiver_only):
+        prefix = record["silentFrames"]
         require(
-            record.get("providerSha", record["replySha"]) == record["replySha"],
-            "changed source hash",
+            type(prefix) is int
+            and prefix in (0, 960)
+            and type(record["providerFrames"]) is int
+            and record["providerFrames"] == record["replyFrames"] + prefix,
+            "missing source frames",
         )
+        require(
+            record["providerWordFrames"] == [x + prefix for x in record["wordFrames"]],
+            "word shift",
+        )
+        if not prefix:
+            require(record["providerSha"] == record["replySha"], "changed source hash")
     require(
         len(stamps) >= 6 and record["replyFrames"] >= 5760,
         "the timing study requires a full 240 ms pre-roll",
@@ -170,6 +190,7 @@ def metrics(arm):
     fast = [x for x in matching if x["throughWordMs"] < 700]
     return {
         **aggregate([score(x) for x in arm]),
+        "receiverOnly": sum("providerSha" not in x for x in replies),
         "coldSetupMs": q([x["setupMs"] for x in arm]),
         "endMs": q([x["endpointMs"] for x in replies]),
         "firstMs": q([x["firstMs"] for x in replies]),
@@ -235,9 +256,19 @@ def compare_modes(a, b):
     }
 
 
-def analyze(source, capture, detector, results, limit, tap_sweep, provider_sweep):
+def analyze(
+    source,
+    capture,
+    detector,
+    results,
+    limit,
+    tap_sweep,
+    provider_sweep,
+    allow_receiver_only=False,
+):
     from transport import digest
 
+    detector = Path(detector).resolve(strict=True)
     # Reconstruct the treatment order independently of the trial runner.
     if tap_sweep:
         settings = [
@@ -321,7 +352,7 @@ def analyze(source, capture, detector, results, limit, tap_sweep, provider_sweep
         key = row["offset"], delay
         verify_input(row, delay, trial, *groups[tap][key], expected[key])
         if trial["timed"]:
-            check_clock(trial)
+            check_clock(trial, allow_receiver_only=allow_receiver_only)
         arms[arm].append(trial)
     summary = {}
     for (tap, delay, spacing, model), rows in arms.items():
@@ -377,6 +408,11 @@ if __name__ == "__main__":
     p.add_argument("detector", type=Path)
     p.add_argument("results", type=Path, nargs="+")
     p.add_argument("--limit", type=int)
+    p.add_argument(
+        "--allow-receiver-only",
+        action="store_true",
+        help="Count older replies without any provider fields as receiver-only.",
+    )
     study = p.add_mutually_exclusive_group()
     study.add_argument("--tap-sweep", action="store_true")
     study.add_argument(
