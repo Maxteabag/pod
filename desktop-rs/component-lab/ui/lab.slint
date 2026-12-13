@@ -13,6 +13,7 @@ import { Chip, Badge, KeyHint } from "@clarp-ui/kit/chips.slint";
 import { Card, SectionTitle, Divider } from "@clarp-ui/kit/cards.slint";
 import { CompactWork } from "@clarp-ui/processes.slint";
 import { NavRail, RailItem } from "@clarp-ui/navrail.slint";
+import { TooltipOverlay, TooltipState } from "@clarp-ui/tooltip.slint";
 import { QuickSummonOverlay, QuickSummonBridge, QuickSummonTarget } from "@clarp-ui/quick_summon.slint";
 import { MetricCard, DashToneBadge } from "@clarp-ui/dashboards/cards.slint";
 import { DashMetricTile } from "@clarp-ui/dashboards/models.slint";
@@ -252,5 +253,9 @@ export component LabWindow inherits Window {
             pane-shown: true;
             link-clicked(url) => { root.link-clicked(url); }
         }
+    }
+    if TooltipState.visible: TooltipOverlay {
+        window-width: root.width;
+        window-height: root.height;
     }
 }

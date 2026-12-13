@@ -1,0 +1,91 @@
+import { Grid, Space } from "@beauty/tokens.slint";
+import { Palette, ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+
+// One owner per window. An old button leaving after its neighbour entered
+// must not dismiss the neighbour's tip.
+export global TooltipState {
+    in-out property <int> owner;
+    in-out property <bool> visible;
+    in-out property <string> text;
+    in-out property <length> anchor-x;
+    in-out property <length> anchor-y;
+    in-out property <length> anchor-width;
+    in-out property <length> anchor-height;
+    in-out property <bool> below;
+    in-out property <bool> start;
+    in-out property <bool> end;
+    in-out property <bool> beside;
+}
+
+export component TooltipArea inherits TouchArea {
+    in property <string> tip;
+    // A control inside a framed editor can anchor above the entire frame.
+    in property <length> anchor-top: self.absolute-position.y;
+    in property <bool> below;
+    in property <bool> start;
+    in property <bool> end;
+    in property <bool> beside;
+    property <int> ticket;
+    property <string> hover-tip: self.has-hover && self.enabled && !self.pressed ? self.tip : "";
+    changed hover-tip => {
+        if (self.hover-tip == "") {
+            if (self.ticket == TooltipState.owner) { TooltipState.visible = false; }
+        } else {
+            TooltipState.owner += 1;
+            self.ticket = TooltipState.owner;
+            TooltipState.text = self.hover-tip;
+            TooltipState.anchor-x = self.absolute-position.x;
+            TooltipState.anchor-y = self.anchor-top;
+            TooltipState.anchor-width = self.width;
+            TooltipState.anchor-height = self.absolute-position.y + self.height - self.anchor-top;
+            TooltipState.below = self.below;
+            TooltipState.start = self.start;
+            TooltipState.end = self.end;
+            TooltipState.beside = self.beside;
+            TooltipState.visible = true;
+        }
+    }
+}
+
+// No input handlers. The overlay never competes with its anchor for hover.
+export component TooltipOverlay inherits Rectangle {
+    in property <length> window-width;
+    in property <length> window-height;
+    property <length> gap: Space.small;
+    property <length> above-y: TooltipState.anchor-y - self.height - self.gap;
+    property <length> below-y: TooltipState.anchor-y + TooltipState.anchor-height + self.gap;
+    property <length> preferred-x: TooltipState.beside ? TooltipState.anchor-x + TooltipState.anchor-width + self.gap
+        : TooltipState.start ? TooltipState.anchor-x
+        : TooltipState.end ? TooltipState.anchor-x + TooltipState.anchor-width - self.width
+        : TooltipState.anchor-x + (TooltipState.anchor-width - self.width) / 2;
+    property <length> preferred-y: TooltipState.beside ? TooltipState.anchor-y + (TooltipState.anchor-height - self.height) / 2
+        : (TooltipState.below && self.below-y + self.height + self.gap <= self.window-height) || self.above-y < self.gap ? self.below-y : self.above-y;
+    width: Math.min(Math.max(0px, root.window-width - 2 * self.gap), Math.min(Grid.u180, label.preferred-width + 2 * Space.room));
+    height: Math.min(Math.max(0px, root.window-height - 2 * self.gap), label.preferred-height + 2 * self.gap);
+    x: Math.clamp(self.preferred-x, self.gap, Math.max(self.gap, self.window-width - self.width - self.gap));
+    y: Math.clamp(self.preferred-y, self.gap, Math.max(self.gap, self.window-height - self.height - self.gap));
+    background: Palette.raised;
+    border-radius: Design.chip;
+    border-width: Design.stroke;
+    border-color: Palette.border;
+    drop-shadow-blur: Grid.u5;
+    drop-shadow-color: Palette.shadow.with-alpha(0.22);
+    accessible-role: text;
+    accessible-id: "window-tooltip";
+    accessible-label: TooltipState.text;
+    label := Text {
+        x: Space.room;
+        width: Math.max(0px, parent.width - 2 * Space.room);
+        height: Math.max(0px, parent.height - 2 * root.gap);
+        y: root.gap;
+        text: TooltipState.text;
+        color: Palette.chrome-text;
+        font-size: ChromeText.small;
+        font-family: Palette.chrome-family;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+}

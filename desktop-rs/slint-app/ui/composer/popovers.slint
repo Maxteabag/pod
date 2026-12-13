@@ -1,3 +1,4 @@
+import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Palette, Look } from "../theme.slint";
@@ -191,6 +192,35 @@ export component ComposerModelMenuBody inherits Rectangle {
     in property <string> pane-id;
     callback close-requested();
 
+    in property <length> available;
+    property <int> cursor: Math.max(0, MentionBridge.model-index);
+    property <int> selected-model: MentionBridge.model-index;
+    property <int> model-count: MentionBridge.model-labels.length;
+    changed selected-model => { root.cursor = Math.max(0, root.selected-model); }
+    changed model-count => { root.cursor = Math.clamp(root.selected-model, 0, Math.max(0, root.model-count - 1)); }
+    height: Math.min(Math.min(Look.popup-limit, root.available), picker-col.preferred-height + 2 * Space.small);
+    accessible-id: "composer-model-menu";
+    forward-focus: keys;
+    keys := FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close-requested(); return accept; }
+            if (root.model-count == 0) { return reject; }
+            if (event.text == Key.Return || event.text == " ") {
+                MentionBridge.pick-model(root.pane-id, root.cursor);
+                root.close-requested();
+                return accept;
+            }
+            if (event.text == Key.Home) { root.cursor = 0; return accept; }
+            if (event.text == Key.End) { root.cursor = root.model-count - 1; return accept; }
+            let page = Math.max(1, Math.floor(picker.visible-height / (Grid.u14 + Space.pin)));
+            let step = event.text == Key.PageDown ? page : event.text == Key.PageUp ? -page
+                : event.text == Key.DownArrow ? 1 : event.text == Key.UpArrow ? -1 : 0;
+            if (step == 0) { return reject; }
+            root.cursor = Math.clamp(root.cursor + step, 0, root.model-count - 1);
+            return accept;
+        }
+    }
     background: Palette.raised;
     border-radius: Look.r-card;
     border-width: Grid.pixel;
@@ -201,152 +231,171 @@ export component ComposerModelMenuBody inherits Rectangle {
     accessible-role: list;
     // i18n: composer, accessibility label of the inline model & effort picker popover
     accessible-label: MentionBridge.managed-mode ? @tr("Tier") : @tr("Switch model and effort");
-    VerticalLayout {
-        padding: Space.small;
-        spacing: Space.small;
-        if MentionBridge.can-switch-backend && MentionBridge.backend-labels.length > 1: VerticalLayout {
-            spacing: Space.tight;
-            // i18n: composer model popover caption: AI harness / provider
-            Text { text: @tr("HARNESS"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
-            HorizontalLayout {
+    picker := ScrollView {
+        x: Space.small;
+        y: Space.small;
+        height: Math.max(0px, root.height - 2 * Space.small);
+        width: Math.max(0px, root.width - 2 * Space.small);
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: picker-col.preferred-height;
+        picker-col := VerticalLayout {
+            width: picker.visible-width;
+            height: self.preferred-height;
+            padding-right: Space.gutter;
+            spacing: Space.small;
+            if MentionBridge.can-switch-backend && MentionBridge.backend-labels.length > 1: VerticalLayout {
                 spacing: Space.tight;
-                for b-label[bi] in MentionBridge.backend-labels: Rectangle {
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    height: Grid.u13;
-                    border-radius: Look.r-chip;
-                    background: b-touch.pressed ? Palette.control.darker(0.12) : bi == MentionBridge.backend-index ? Palette.accent.with-alpha(0.18) : b-touch.has-hover ? Palette.hover : Palette.control;
-                    border-width: Grid.pixel;
-                    border-color: bi == MentionBridge.backend-index ? Palette.accent : Palette.rule;
-                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    accessible-role: button;
-                    accessible-label: b-label;
-                    Text {
-                        text: b-label;
-                        color: bi == MentionBridge.backend-index ? Palette.text : Palette.muted;
-                        font-size: ChromeText.note;
-                        font-weight: bi == MentionBridge.backend-index ? 600 : 500;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        overflow: elide;
+                // i18n: composer model popover caption: AI harness / provider
+                Text { text: @tr("HARNESS"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
+                HorizontalLayout {
+                    spacing: Space.tight;
+                    for b-label[bi] in MentionBridge.backend-labels: Rectangle {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        height: Grid.u13;
+                        border-radius: Look.r-chip;
+                        background: b-touch.pressed ? Palette.control.darker(0.12) : bi == MentionBridge.backend-index ? Palette.accent.with-alpha(0.18) : b-touch.has-hover ? Palette.hover : Palette.control;
+                        border-width: Grid.pixel;
+                        border-color: bi == MentionBridge.backend-index ? Palette.accent : Palette.rule;
+                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                        animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                        accessible-role: button;
+                        accessible-label: b-label;
+                        Text {
+                            text: b-label;
+                            color: bi == MentionBridge.backend-index ? Palette.text : Palette.muted;
+                            font-size: ChromeText.note;
+                            font-weight: bi == MentionBridge.backend-index ? 600 : 500;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        b-touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.pick-backend(root.pane-id, bi); } }
                     }
-                    b-touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.pick-backend(root.pane-id, bi); } }
                 }
             }
-        }
-        if MentionBridge.model-labels.length > 0: VerticalLayout {
-            spacing: Space.pin;
-            // i18n: composer model popover caption: abstract routing profile list on a Managed Host, else AI model list
-            Text { text: MentionBridge.managed-mode ? @tr("Tier") : @tr("MODEL"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
-            for m-label[mi] in MentionBridge.model-labels: Rectangle {
-                height: Grid.u14;
-                border-radius: Look.r-chip;
-                background: m-touch.pressed ? Palette.control : mi == MentionBridge.model-index ? Palette.accent.with-alpha(0.15) : m-touch.has-hover ? Palette.hover : transparent;
-                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                accessible-role: button;
-                accessible-id: "composer-model-choice:" + mi;
-                accessible-label: m-label;
-                accessible-action-default => {
-                    MentionBridge.pick-model(root.pane-id, mi);
-                    root.close-requested();
-                }
-                HorizontalLayout {
-                    padding-left: Space.normal;
-                    padding-right: Space.normal;
-                    spacing: Space.small;
-                    Text {
-                        text: mi == MentionBridge.model-index ? "✓" : " ";
-                        width: Grid.u6;
-                        color: Palette.accent;
-                        font-size: ChromeText.detail;
-                        font-weight: 700;
-                        vertical-alignment: center;
+            if MentionBridge.model-labels.length > 0: VerticalLayout {
+                spacing: Space.pin;
+                // i18n: composer model popover caption: abstract routing profile list on a Managed Host, else AI model list
+                Text { text: MentionBridge.managed-mode ? @tr("Tier") : @tr("MODEL"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
+                for m-label[mi] in MentionBridge.model-labels: Rectangle {
+                    height: Grid.u14;
+                    border-radius: Look.r-chip;
+                    property <bool> highlighted: mi == root.cursor;
+                    function reveal() {
+                        if (self.highlighted) {
+                            picker.content-y = Look.reveal(picker.content-y, parent.y + self.y, self.height, picker.visible-height, picker.content-height);
+                        }
                     }
-                    Text {
-                        text: m-label;
-                        color: Palette.text;
-                        font-size: ChromeText.detail;
-                        font-weight: mi == MentionBridge.model-index ? 600 : 400;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: 1;
-                    }
-                }
-                m-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
+                    init => { self.reveal(); }
+                    changed highlighted => { self.reveal(); }
+                    background: m-touch.pressed ? Palette.control : self.highlighted ? Palette.accent.with-alpha(0.15) : m-touch.has-hover ? Palette.hover : transparent;
+                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    accessible-role: button;
+                    accessible-id: "composer-model-choice:" + mi;
+                    accessible-label: m-label;
+                    accessible-action-default => {
                         MentionBridge.pick-model(root.pane-id, mi);
                         root.close-requested();
                     }
-                }
-            }
-        }
-        if MentionBridge.effort-labels.length > 0: VerticalLayout {
-            spacing: Space.tight;
-            // i18n: composer model popover caption: reasoning effort
-            Text { text: @tr("EFFORT"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
-            HorizontalLayout {
-                spacing: Space.tight;
-                for e-label[ei] in MentionBridge.effort-labels: Rectangle {
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    height: Grid.u13;
-                    border-radius: Look.r-chip;
-                    background: e-touch.pressed ? Palette.control.darker(0.12) : ei == MentionBridge.effort-index ? Palette.accent.with-alpha(0.18) : e-touch.has-hover ? Palette.hover : Palette.control;
-                    border-width: Grid.pixel;
-                    border-color: ei == MentionBridge.effort-index ? Palette.accent : Palette.rule;
-                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    accessible-role: button;
-                    accessible-id: "composer-effort-choice:" + ei;
-                    accessible-label: e-label;
-                    accessible-action-default => { MentionBridge.pick-effort(root.pane-id, ei); }
-                    Text {
-                        text: e-label;
-                        color: ei == MentionBridge.effort-index ? Palette.text : Palette.muted;
-                        font-size: ChromeText.note;
-                        font-weight: ei == MentionBridge.effort-index ? 600 : 500;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        overflow: elide;
+                    HorizontalLayout {
+                        padding-left: Space.normal;
+                        padding-right: Space.normal;
+                        spacing: Space.small;
+                        Text {
+                            text: mi == MentionBridge.model-index ? "✓" : " ";
+                            width: Grid.u6;
+                            color: Palette.accent;
+                            font-size: ChromeText.detail;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: m-label;
+                            color: Palette.text;
+                            font-size: ChromeText.detail;
+                            font-weight: mi == MentionBridge.model-index ? 600 : 400;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
                     }
-                    e-touch := TouchArea {
+                    m-touch := TouchArea {
                         mouse-cursor: pointer;
                         clicked => {
-                            MentionBridge.pick-effort(root.pane-id, ei);
+                            MentionBridge.pick-model(root.pane-id, mi);
+                            root.close-requested();
                         }
                     }
                 }
             }
-        }
-        if MentionBridge.model-labels.length == 0: Text {
-            // i18n: composer model popover empty notice when catalog has not loaded
-            text: MentionBridge.managed-mode ? @tr("No tiers available") : @tr("Using server default model");
-            color: Palette.muted;
-            font-size: ChromeText.small;
-        }
-        Rectangle { height: Grid.pixel; background: Palette.rule; }
-        Rectangle {
-            height: Grid.u13;
-            border-radius: Look.r-chip;
-            background: prof-touch.pressed ? Palette.control : prof-touch.has-hover ? Palette.hover : transparent;
-            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-            accessible-role: button;
-            // i18n: composer model popover footer link to full Agent Profile
-            accessible-label: @tr("Agent profile…");
-            HorizontalLayout {
-                padding-left: Space.normal;
-                padding-right: Space.normal;
-                // i18n: Message composer menu, menu action opening the selected agent's profile
-                Text { text: @tr("Agent profile…"); color: Palette.muted; font-size: ChromeText.small; vertical-alignment: center; horizontal-stretch: 1; }
-                Text { text: "›"; color: Palette.faint; font-size: ChromeText.detail; vertical-alignment: center; }
+            if MentionBridge.effort-labels.length > 0: VerticalLayout {
+                spacing: Space.tight;
+                // i18n: composer model popover caption: reasoning effort
+                Text { text: @tr("EFFORT"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
+                HorizontalLayout {
+                    spacing: Space.tight;
+                    for e-label[ei] in MentionBridge.effort-labels: Rectangle {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        height: Grid.u13;
+                        border-radius: Look.r-chip;
+                        background: e-touch.pressed ? Palette.control.darker(0.12) : ei == MentionBridge.effort-index ? Palette.accent.with-alpha(0.18) : e-touch.has-hover ? Palette.hover : Palette.control;
+                        border-width: Grid.pixel;
+                        border-color: ei == MentionBridge.effort-index ? Palette.accent : Palette.rule;
+                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                        animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                        accessible-role: button;
+                        accessible-id: "composer-effort-choice:" + ei;
+                        accessible-label: e-label;
+                        accessible-action-default => { MentionBridge.pick-effort(root.pane-id, ei); }
+                        Text {
+                            text: e-label;
+                            color: ei == MentionBridge.effort-index ? Palette.text : Palette.muted;
+                            font-size: ChromeText.note;
+                            font-weight: ei == MentionBridge.effort-index ? 600 : 500;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        e-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                MentionBridge.pick-effort(root.pane-id, ei);
+                            }
+                        }
+                    }
+                }
             }
-            prof-touch := TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    root.close-requested();
-                    MentionBridge.open-agent-profile(root.pane-id);
+            if MentionBridge.model-labels.length == 0: Text {
+                // i18n: composer model popover empty notice when catalog has not loaded
+                text: MentionBridge.managed-mode ? @tr("No tiers available") : @tr("Using server default model");
+                color: Palette.muted;
+                font-size: ChromeText.small;
+            }
+            Rectangle { height: Grid.pixel; background: Palette.rule; }
+            Rectangle {
+                height: Grid.u13;
+                border-radius: Look.r-chip;
+                background: prof-touch.pressed ? Palette.control : prof-touch.has-hover ? Palette.hover : transparent;
+                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                accessible-role: button;
+                // i18n: composer model popover footer link to full Agent Profile
+                accessible-label: @tr("Agent profile…");
+                HorizontalLayout {
+                    padding-left: Space.normal;
+                    padding-right: Space.normal;
+                    // i18n: Message composer menu, menu action opening the selected agent's profile
+                    Text { text: @tr("Agent profile…"); color: Palette.muted; font-size: ChromeText.small; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: "›"; color: Palette.faint; font-size: ChromeText.detail; vertical-alignment: center; }
+                }
+                prof-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.close-requested();
+                        MentionBridge.open-agent-profile(root.pane-id);
+                    }
                 }
             }
         }

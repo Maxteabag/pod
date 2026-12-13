@@ -175,7 +175,7 @@ export component Sidebar inherits Surface {
         padding-right: 0px;
         padding-bottom: 0px;
         spacing: 0px;
-        // Unified 44px top header bar in Standard mode so the bottom hairline
+        // Use the shared header height in Standard mode so the bottom hairline
         // aligns pixel-for-pixel with PaneHeader, NavRail, and ArtifactPanel.
         if !Look.keyboard-focus: Rectangle {
             min-width: 0px;
@@ -276,8 +276,8 @@ export component Sidebar inherits Surface {
             padding-bottom: Look.keyboard-focus ? (Space.normal + Frame.bottom) : Space.normal;
             spacing: Design.gap;
         if Look.keyboard-focus && !root.minimal: HorizontalLayout {
-            padding-left: Space.tight;
-            padding-right: Space.tight;
+            padding-left: Space.normal;
+            padding-right: Space.normal;
             spacing: Space.small;
             vertical-stretch: 0;
             Button {
@@ -353,6 +353,7 @@ export component Sidebar inherits Surface {
             spacing: Space.tight;
             vertical-stretch: 0;
             height: Design.target;
+            cross-axis-alignment: center;
             Chip {
                 // i18n: chat list compact view switcher: regular chats
                 label: @tr("Chats");
@@ -388,14 +389,14 @@ export component Sidebar inherits Surface {
         // Needs you / Snoozed) uses one target plus the two edges.
         if !root.minimal: VerticalLayout {
             vertical-stretch: 0;
-            padding-left: root.width < Grid.u90 ? Space.pin : Look.keyboard-focus ? Space.room : Space.tight;
-            padding-right: root.width < Grid.u90 ? Space.pin : Look.keyboard-focus ? Space.room : Space.tight;
+            padding-left: root.width < Grid.u90 ? 0px : Look.keyboard-focus ? Space.room : Space.tight;
+            padding-right: root.width < Grid.u90 ? 0px : Look.keyboard-focus ? Space.room : Space.tight;
             spacing: Space.tight;
             scopes := Rectangle {
                 min-width: 0px;
                 clip: true;
-                height: Design.target + Grid.u2;
-                border-radius: Look.keyboard-focus ? Look.r-control : Design.inner + Design.fine;
+                height: Design.target + 2 * Space.tight;
+                border-radius: Look.keyboard-focus ? Look.r-control : Design.inner + Space.tight;
                 background: Palette.sunken;
                 border-width: Design.stroke;
                 border-color: Palette.rule;
@@ -403,7 +404,7 @@ export component Sidebar inherits Surface {
                 accessible-id: "explorer-scopes";
                 HorizontalLayout {
                     min-width: 0px;
-                    padding: Space.pin;
+                    padding: Space.tight;
                     spacing: Space.pin;
                     // i18n: chat list, filter pill above the chats: shows every chat
                     ScopePill { accessible-id: "scope-all"; icon: @image-url("icons/rail-chats.svg"); label: @tr("All"); on: root.scope == "all"; clicked => { root.choose-scope("all"); } }
@@ -675,7 +676,7 @@ export component Sidebar inherits Surface {
             accessible-label: RowMenu.title;
             // Clicks inside stay inside.
             TouchArea { }
-            property <length> edge: Math.max(Design.stroke, Design.inset);
+            property <length> edge: Design.frame-pad;
             property <length> title-height: Math.max(Grid.u11, ChromeText.label * Design.ui-leading);
             property <length> choice-height: Math.clamp(
                 (root.height - Grid.u8 - 2 * self.edge - self.title-height) / Math.max(1, RowMenu.choices.length),
