@@ -39,7 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             audio.read_exact(&mut bytes)?;
             let mut frame = [0.0; FRAME];
             let mut far = [0.0; FRAME];
-            for (i, pair) in bytes.chunks_exact(8).enumerate() {
+            for (i, pair) in bytes.as_chunks::<8>().0.iter().enumerate() {
                 frame[i] = f32::from_le_bytes(pair[..4].try_into()?);
                 far[i] = f32::from_le_bytes(pair[4..].try_into()?);
             }
@@ -88,8 +88,8 @@ fn stream(narrowband: bool) -> Result<(), Box<dyn std::error::Error>> {
     let mut frame = [0.0; FRAME];
     while input.read(&mut bytes[..1])? != 0 {
         input.read_exact(&mut bytes[1..])?;
-        for (sample, data) in frame.iter_mut().zip(bytes.chunks_exact(4)) {
-            *sample = f32::from_le_bytes(data.try_into()?);
+        for (sample, &data) in frame.iter_mut().zip(bytes.as_chunks::<4>().0) {
+            *sample = f32::from_le_bytes(data);
         }
         let edge = match detector.process(&frame).event {
             Event::None => 0,
