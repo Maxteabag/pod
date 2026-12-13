@@ -183,6 +183,7 @@ enum Mark {
     Name,
     RoomHeading,
     RoomNumber,
+    RoomTotal,
 }
 
 // Mike is the only unread row in this stage. Locate the decorative
@@ -195,6 +196,7 @@ fn visible_marks(window: &crate::AppWindow, mark: Mark) -> Vec<Rect> {
                 Mark::Name => e.accessible_id().is_some_and(|s| s == "chat-row-name:mike"),
                 Mark::RoomHeading => e.type_name().is_some_and(|s| s == "RoomHeading"),
                 Mark::RoomNumber => e.type_name().is_some_and(|s| s == "RoomUnreadValue"),
+                Mark::RoomTotal => e.type_name().is_some_and(|s| s == "RoomTotal"),
             };
             matches && e.size().width > 0.0 && e.size().height > 0.0
         })
@@ -304,6 +306,32 @@ fn largest(out: &str, compact: bool) -> Stage {
                 ),
             );
             shot(&folder, name);
+            // Stress both numbers together. Preserve the real row text
+            // and swap only the local display model for this frame.
+            let original_rooms = window.get_rooms();
+            let original_count = window.get_unread_rooms();
+            if let Some(room) = original_rooms.row_data(0) {
+                window.set_rooms(slint::ModelRc::new(slint::VecModel::from(vec![room; 234])));
+                window.set_unread_rooms(123);
+                shot(&folder, &format!("{name}-counts"));
+                let totals = visible_marks(window, Mark::RoomTotal);
+                let counts = visible_marks(window, Mark::RoomNumber);
+                check(
+                    matches!((rooms, &totals[..], &counts[..]), (Some(row), [total], [count])
+                        if within(total, &row) && within(count, &row)
+                        && total.0 + total.2 < count.0 && total.2 >= 24.0 && count.2 >= 24.0),
+                    &format!(
+                        "{name} keeps 123 unread separate from 234 rooms, total {totals:?}, count {counts:?}"
+                    ),
+                );
+                window.set_rooms(original_rooms);
+                window.set_unread_rooms(original_count);
+            } else {
+                check(
+                    false,
+                    "the large number check needs the room from the fixture",
+                );
+            }
             window.set_triage_working(actual[0]);
             window.set_triage_needs(actual[1]);
             window.set_triage_snoozed(actual[2]);
