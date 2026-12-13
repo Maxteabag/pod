@@ -169,6 +169,7 @@ impl Action {
 type Paint = (f64, Option<u32>);
 
 struct Trial {
+    started_unix_s: f64,
     start: Instant,
     ui: Duration,
     process: Duration,
@@ -234,6 +235,7 @@ impl Trial {
         let after = gets().len();
         let last = labelled("Synthetic clip").and_then(|r| visible(clip, r));
         let mut result = json!({
+            "started_unix_s": self.started_unix_s,
             "case": action.name(), "fps": clip.fps, "gop": clip.gop,
             "surface": self.surface, "display_hz": 60, "dispatch_ms": self.dispatch_ms,
             "observation_ms": elapsed, "paints": self.paints.len(), "final_frame": last,
@@ -432,6 +434,7 @@ fn stage(clip: Clip, action: Action, baseline: Rc<Cell<usize>>, out: Rc<String>)
             let mut request = video();
             request.duration_ms = 6000;
             let record = Rc::new(RefCell::new(Trial {
+                started_unix_s: 0.,
                 start: Instant::now(),
                 ui: Duration::ZERO,
                 process: Duration::ZERO,
@@ -449,6 +452,8 @@ fn stage(clip: Clip, action: Action, baseline: Rc<Cell<usize>>, out: Rc<String>)
                 let mut sample = record.borrow_mut();
                 sample.process = process_cpu();
                 sample.ui = thread_cpu();
+                sample.started_unix_s = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
                 sample.start = Instant::now();
                 match action {
                     Action::Open { .. } => {
