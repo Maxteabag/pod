@@ -478,3 +478,43 @@ fn real_rasters_and_composites_stay_inside_the_reported_bounds() {
         }
     }
 }
+
+#[test]
+fn renderer_owned_pixels_match_the_validated_ramp_without_writing_past_the_frame() {
+    let t = fixture();
+    let mut g = t.grammar;
+    g.backdrop_gradient = Some(Gradient {
+        kind: GradientKind::Radial,
+        stops: STOPS,
+    });
+    for texture in TEXTURES {
+        g.texture = texture;
+        for sidebar in [false, true] {
+            let mut frame = vec![0x88; 42 * 39 * 3];
+            let size = frame.len();
+            assert!(!surfaces::raster_into(
+                &g,
+                &t.paint,
+                42,
+                39,
+                2.,
+                sidebar,
+                &mut frame[..size - 1]
+            ));
+            assert!(!surfaces::raster_into(
+                &g,
+                &t.paint,
+                42,
+                39,
+                f32::NAN,
+                sidebar,
+                &mut frame
+            ));
+            assert!(frame.iter().all(|&v| v == 0x88));
+            assert!(surfaces::raster_into(
+                &g, &t.paint, 42, 39, 2., sidebar, &mut frame
+            ));
+            assert_eq!(frame, raster(&g, &t.paint, 42, 39, 2., sidebar));
+        }
+    }
+}

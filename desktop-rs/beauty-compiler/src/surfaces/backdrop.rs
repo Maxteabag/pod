@@ -159,6 +159,30 @@ pub fn raster(g: &Grammar, p: &Paint, width: u32, height: u32, dpi: f32, sidebar
         return out;
     }
     out.resize(len, 0);
+    raster_into(g, p, width, height, dpi, sidebar, &mut out);
+    out
+}
+
+/// Write directly into a renderer-owned packed RGB buffer, without a second
+/// frame-sized allocation. Reject invalid dimensions before touching it.
+pub fn raster_into(
+    g: &Grammar,
+    p: &Paint,
+    width: u32,
+    height: u32,
+    dpi: f32,
+    sidebar: bool,
+    out: &mut [u8],
+) -> bool {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0
+        || h == 0
+        || !dpi.is_finite()
+        || dpi <= 0.
+        || w.checked_mul(h).and_then(|n| n.checked_mul(3)) != Some(out.len())
+    {
+        return false;
+    }
     let stride = w * 3;
     let rgb = |[_, r, g, b]: [u8; 4]| [r, g, b];
     let mut colors = ramp(g, rgb(p.window), rgb(p.sunken), sidebar);
@@ -169,8 +193,8 @@ pub fn raster(g: &Grammar, p: &Paint, width: u32, height: u32, dpi: f32, sidebar
     };
     let tile = Tile::new(g.texture, w, h, f64::from(dpi));
     if kind.is_none() && !matches!(g.texture, Texture::AmbientGlow) {
-        repeat_tile(&mut out, stride, &tile, &colors[0]);
-        return out;
+        repeat_tile(out, stride, &tile, &colors[0]);
+        return true;
     }
     if matches!(kind, Some(GradientKind::Radial)) {
         colors = RADII.iter().map(|&r| colors[usize::from(r)]).collect();
@@ -199,5 +223,5 @@ pub fn raster(g: &Grammar, p: &Paint, width: u32, height: u32, dpi: f32, sidebar
             }
         }
     }
-    out
+    true
 }

@@ -97,8 +97,8 @@ pub(crate) fn apply(
         design.on_backdrop(move |width, height, scale, sidebar, _| {
             cache
                 .borrow_mut()
-                .lookup(width, height, scale, sidebar, |w, h| {
-                    clarp_core::reading_theme::raster(&g, &paint, w, h, scale, sidebar)
+                .lookup(width, height, scale, sidebar, |w, h, out| {
+                    clarp_core::reading_theme::raster_into(&g, &paint, w, h, scale, sidebar, out)
                 })
         });
         design.set_backdrop_key(key.into());
@@ -140,7 +140,7 @@ impl BackdropCache {
         height: i32,
         scale: f32,
         sidebar: bool,
-        render: impl FnOnce(u32, u32) -> Vec<u8>,
+        render: impl FnOnce(u32, u32, &mut [u8]) -> bool,
     ) -> slint::Image {
         if width <= 0 || height <= 0 || !scale.is_finite() || scale <= 0. {
             return slint::Image::default();
@@ -158,11 +158,10 @@ impl BackdropCache {
         if u64::from(w) * u64::from(h) > 8192 * 4320 {
             return slint::Image::default();
         }
-        let bytes = render(w, h);
-        if bytes.len() != w as usize * h as usize * 3 {
+        let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(w, h);
+        if !render(w, h, pixels.make_mut_bytes()) {
             return slint::Image::default();
         }
-        let pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(&bytes, w, h);
         let image = slint::Image::from_rgb8(pixels);
         *slot = Some(Layer {
             size,
@@ -188,9 +187,10 @@ mod tests {
             (41, 2., false),
             (30, 1., true),
         ] {
-            let image = cache.lookup(width, 20, scale, sidebar, |w, h| {
+            let image = cache.lookup(width, 20, scale, sidebar, |w, h, bytes| {
+                assert_eq!(bytes.len(), (w * h * 3) as usize);
                 renders += 1;
-                vec![0; (w * h * 3) as usize]
+                true
             });
             assert_eq!(image.size().width, width as u32);
         }
