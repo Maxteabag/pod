@@ -34840,8 +34840,10 @@ impl RelayedTerminal {
             printed: String::new(),
             largest: 0,
         };
+        // The PTY may deliver the line ending separately. Finish each record
+        // before expecting the next response on this multiplexed connection.
         terminal.until(session, " own=");
-        terminal.until(session, " .");
+        terminal.until(session, " .\r\n");
         terminal
     }
 
@@ -34908,12 +34910,12 @@ fn a_terminal_is_carried_through_the_relay_as_it_is_at_the_door() {
     assert_eq!(said_of(&started, "secrets"), "[]");
     let shell = said_of(&started, "pid");
     terminal.types(&mut session, b"hello\n");
-    terminal.until(&mut session, "typed: hello");
+    terminal.until(&mut session, "typed: hello\r\n");
     terminal.says(&mut session, r#"{"resize":{"cols":132,"rows":43}}"#);
-    terminal.until(&mut session, "winch: 132x43");
+    terminal.until(&mut session, "winch: 132x43\r\n");
     let before = terminal.printed.len();
     terminal.types(&mut session, b"much\n");
-    terminal.until(&mut session, "that was much");
+    terminal.until(&mut session, "that was much\r\n");
     assert_eq!(much_printed(&terminal.printed[before..]), 300_000);
     assert!(terminal.largest <= 64 * 1024, "{}", terminal.largest);
     // Other requests are answered while it is open.
