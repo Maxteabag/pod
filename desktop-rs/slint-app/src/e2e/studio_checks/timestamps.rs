@@ -27,6 +27,10 @@ pub(super) fn seed() -> Stage {
             {
                 return false;
             }
+            let today = Local::now().date_naive().and_hms_opt(18, 10, 0).unwrap().and_local_timezone(Local).earliest().unwrap();
+            check(control("/__control/agent", &json!({"session":"mike", "set":{
+                "last_activity":today.timestamp_millis(), "busy":false, "latest_state":"idle"
+            }})).is_ok(), "seed an idle same-day sidebar clock");
             let turns: Vec<_> = (0..EXTRA)
                 .map(|i| {
                     let timestamp = if i == EXTRA - 1 {
@@ -282,6 +286,11 @@ pub(super) fn round_trip(out: String) -> Stage {
                 // Closing Settings forces a Conversation update. It must not
                 // mask a missing Preferences update or stale presentation key.
                 let after = crate::view::sync_stats();
+                if id == "timeformat" {
+                    let stamp = w.get_chats().iter().find(|r| r.session == "mike").map(|r| normalized(&r.stamp));
+                    check(stamp.as_deref() == Some(if h24 {"18:10"} else {"6:10 PM"}),
+                        &format!("idle sidebar clock changed with transcript: {stamp:?}"));
+                }
                 let unchanged = cases[step - 1].3 == visible && (!visible || cases[step - 1].4 == h24);
                 check(
                     crate::e2e::rows(w).last().is_some_and(|r| normalized(&r.stamp) == evening)

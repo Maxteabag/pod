@@ -169,6 +169,7 @@ pub struct App {
     /// roster (or an explicit compact-mode toggle), so active traversal or
     /// hover freezes subsequent width changes until the user leaves the list.
     pub(crate) compact_width_initialized: std::cell::Cell<bool>,
+    pub(crate) sidebar_clock: std::cell::Cell<Option<(bool, &'static str)>>,
     /// A live-preview selection (explorer cursor): the keyboard stays put.
     pub previewing: std::cell::Cell<bool>,
     /// Chats opened in this window, the most recent first (Ctrl+R).
