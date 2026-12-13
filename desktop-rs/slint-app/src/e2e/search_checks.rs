@@ -21,7 +21,7 @@
 //! `--check find-in-chat`: Ctrl+F in an open chat opens the find bar at
 //! the top right of the chat; the words typed show the newest match, marked
 //! and in view, with "4/4"; Enter and Up go to older matches and Shift+Enter
-//! to newer ones, reading older pages (500 rows each) to reach one not
+//! to newer ones, reading older history pages to reach one not
 //! loaded, with no wrap at the ends; the matching rows have their words
 //! marked; words found nowhere say 0/0; Escape closes it, takes the marks
 //! away and leaves the chat where it is; the chat's ⋯ menu opens it too
@@ -543,7 +543,11 @@ fn fenced_frame(out: &str, name: &str, window: &crate::AppWindow) {
 
     shot(out, name);
     let row = ElementQuery::from_root(window).match_predicate(|e| e.accessible_id().as_deref() == Some("row:o-300")).find_first();
-    let rect = row.and_then(|e| e.query_descendants().match_id("Block::code-text").find_first());
+    // The hidden Text only measures the line. Inspect the painted input
+    // used for selection, which also has an ID in optimized checks.
+    let rect = row.and_then(|e| e.query_descendants()
+        .match_predicate(|block| block.accessible_id().as_deref() == Some("code-input"))
+        .find_first());
     let Some(rect) = rect else {
         check(false, "the active fenced code is drawn");
         return;
@@ -693,7 +697,12 @@ pub fn find_in_chat_check(out: String) {
             }
             check(!older && newer, "at the oldest, up is off");
             let pages = super::requests("GET", "/log");
-            check(pages.iter().any(|r| r["query"]["limit"] == "500" && r["query"]["before"].is_string()), "older pages of 500 rows were read");
+            let page = crate::search_view::JUMP_PAGE.to_string();
+            let cursors: std::collections::HashSet<_> = pages.iter()
+                .filter(|r| r["query"]["session"] == "oscar" && r["query"]["limit"] == page)
+                .filter_map(|r| r["query"]["before"].as_str())
+                .collect();
+            check(cursors.len() >= 2, &format!("read distinct {page}-turn history pages to reach the oldest match: {cursors:?}"));
             check(note.is_empty(), &format!("no note once there: {note:?}"));
             shot(&out2, "find-in-chat-02-oldest");
             headless::press(Key::Return);
