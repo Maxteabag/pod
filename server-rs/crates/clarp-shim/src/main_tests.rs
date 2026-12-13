@@ -41,6 +41,17 @@ fn a_served_driver_is_known_under_the_session_lock_too() {
     ]);
     assert!(served("flock", &locked));
     assert!(served("/usr/bin/flock", &locked));
+    let mut native = words(&["lock"]);
+    native.extend_from_slice(&locked);
+    assert!(served("clarp-shim", &native));
+    assert!(served("/s/clarp-shim", &native));
+    let mut nested = words(&["lock", "--shared", "--no-fork", "/login", "/s/clarp-shim"]);
+    nested.extend(native);
+    assert!(served("/s/clarp-shim", &nested));
+    assert!(!served(
+        "clarp-shim",
+        &words(&["lock", "--shared", "/l", "codex", "exec"])
+    ));
     // A lock around another tool, or another program, is no served driver.
     assert!(!served(
         "flock",

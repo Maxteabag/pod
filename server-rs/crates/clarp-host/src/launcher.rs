@@ -64,6 +64,25 @@ pub enum Told {
     OpeningGaveUp { tries: u32, reason: String },
 }
 
+/// Resolve the wrapped driver here because the launcher will only see the outer shim.
+pub(crate) fn guard_order(order: &mut ShimOrder, shim: &Path, lock: &Path, flags: &[&str]) {
+    let shim = shim.to_string_lossy().into_owned();
+    let program = std::mem::replace(&mut order.program, shim);
+    let args = std::mem::take(&mut order.args);
+    order.args.push("lock".into());
+    order
+        .args
+        .extend(flags.iter().map(|flag| (*flag).to_owned()));
+    order.args.push("--no-fork".into());
+    order.args.push(lock.to_string_lossy().into_owned());
+    order.args.push(if program == "clarp-shim" {
+        order.program.clone()
+    } else {
+        program
+    });
+    order.args.extend(args);
+}
+
 impl Launcher {
     /// The launcher with this name in configuration.
     pub fn by_name(name: &str, shim: PathBuf) -> Option<Self> {
@@ -622,3 +641,5 @@ pub async fn steer(socket: &Path, input: clarp_actor::Steering) {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 #[path = "launcher_tests.rs"]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::order as test_order;

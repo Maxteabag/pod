@@ -31,6 +31,7 @@ mod lane_own;
 mod lane_socket;
 #[cfg(target_os = "linux")]
 mod launch;
+mod lock;
 #[cfg(test)]
 mod main_tests;
 mod muse_lane_runtime;
@@ -493,6 +494,17 @@ fn run(args: Args) -> Result<u8, String> {
 
 fn main() -> ExitCode {
     let mut argv = std::env::args().skip(1).peekable();
+    if argv.peek().is_some_and(|word| word == "lock") {
+        let words = argv.skip(1).collect::<Vec<_>>();
+        if let Err(error) = lock::parse(&words)
+            .map_err(String::from)
+            .and_then(lock::Lock::exec)
+        {
+            eprintln!("clarp-shim lock: {error}");
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
+    }
     if argv
         .peek()
         .is_some_and(|word| word == "claude-background-hook")
