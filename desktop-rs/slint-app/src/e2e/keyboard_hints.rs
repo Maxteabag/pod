@@ -105,22 +105,42 @@ fn toggle_bar() {
     headless::press_with(&[Key::Control, Key::Shift], "K");
 }
 
-fn settings_toggle(before: bool) -> Vec<Stage> {
+fn settings_toggle(out: Rc<String>, before: bool) -> Vec<Stage> {
     vec![
         ("keyboard settings", Box::new(|_, w, _| {
             if w.get_surface() != "settings" || !w.get_settings_focused() {
                 return false;
             }
-            w.invoke_settings_category_chosen("keyboard".into());
+            check(w.get_setting_rows().iter().any(|r| r.id == "keyboardhints"),
+                  "the toggle is on the main Settings page");
+            headless::press("/");
             true
         })),
-        ("hints toggle", Box::new(move |_, w, _| {
-            let Some((index, row)) = w.get_setting_rows().iter().enumerate().find(|(_, r)| r.id == "keyboardhints") else {
-                check(false, "Keyboard settings must contain Show keyboard mode hints");
+        ("search settings", Box::new(|_, w, _| {
+            if !w.get_settings_search_focused() {
+                return false;
+            }
+            headless::type_text("keyboard hints");
+            true
+        })),
+        ("search results", Box::new(|_, w, elapsed| {
+            if w.get_settings_query() != "keyboard hints" || elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            headless::press(Key::Return);
+            true
+        })),
+        ("hints toggle", Box::new(move |_, w, elapsed| {
+            if !w.get_settings_focused() || elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            let row = w.get_setting_rows().row_data(w.get_setting_current() as usize);
+            let found = row.is_some_and(|r| r.id == "keyboardhints" && r.kind == "toggle" && r.on == before);
+            check(found, "Enter finds the Keyboard toggle with its current value");
+            shot(&out, if before { "03-settings-on" } else { "07-settings-off" });
+            if !found {
                 return true;
-            };
-            check(row.kind == "toggle" && row.on == before, "Settings reflects the active preference");
-            w.set_setting_current(index as i32);
+            }
             headless::press(" ");
             true
         })),
@@ -164,7 +184,7 @@ pub fn run(out: String) {
     let mut stages: Vec<Stage> = Vec::new();
     if restart {
         stages.push(scene("07-restarted-minimal", true, false, open_settings));
-        stages.extend(settings_toggle(false));
+        stages.extend(settings_toggle(out.clone(), false));
         stages.push(scene("08-restored", true, true, |_| toggle_bar()));
         stages.push(scene("09-keyboard-shortcut", true, false, |w| {
             check(crate::commands::run(&app_now(), w, "mode-standard"), "switch to Standard");
@@ -177,7 +197,7 @@ pub fn run(out: String) {
             check(crate::commands::run(&app_now(), w, "mode-keyboard"), "switch to Keyboard");
         }));
         stages.push(scene("03-keyboard", true, true, open_settings));
-        stages.extend(settings_toggle(true));
+        stages.extend(settings_toggle(out.clone(), true));
         stages.push(scene("04-minimal", true, false, |_| headless::press(Key::Escape)));
         stages.push(("command", Box::new(|_, w, elapsed| {
             if w.get_vim_mode() != "NORMAL" || elapsed < Duration::from_millis(300) {
