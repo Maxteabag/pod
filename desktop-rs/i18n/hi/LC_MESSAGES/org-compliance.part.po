@@ -337,3 +337,7 @@ msgstr "सुरक्षित पहचानकर्ता"
 #. Organization settings, flagged controls and total per framework
 msgid "{0} of {1} flagged"
 msgstr "{1} में से {0} चिह्नित"
+
+#. Organization settings, removing a framework deletes recorded reviews
+msgid "Remove these frameworks and delete their recorded reviews?"
+msgstr "क्या ये फ़्रेमवर्क हटाएँ और इनकी दर्ज की गई समीक्षाएँ मिटाएँ?"

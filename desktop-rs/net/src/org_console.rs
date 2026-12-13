@@ -276,6 +276,9 @@ impl OrgHttpClient {
         org_id: &str,
         change: Option<Write>,
     ) -> Result<(Posture, ChangeResult)> {
+        if org_id.trim().is_empty() {
+            return Err(Failure::Invalid);
+        }
         let mut receipt = None;
         let mut result = if let Some(change) = &change {
             let req = self

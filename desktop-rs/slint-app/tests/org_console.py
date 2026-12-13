@@ -49,6 +49,11 @@ class Fixture:
             for status in ("expired", "accepted", "revoked")]
         self.budgets = {"sky": dict(user_id="sky", group_slug=None, enforcement="soft",
                                     monthly_usd=10, spent_usd=2, exceeded=False)}
+        if mode == "legacy":
+            # The legacy editor hardens an existing soft cap. Other modes
+            # exercise a directory group that has no initial cap or spend.
+            self.budgets["design"] = dict(user_id=None, group_slug="design", enforcement="soft",
+                                          monthly_usd=8, spent_usd=2, exceeded=False)
         self.calls = Counter()
         self.errors = []
         self.writes = []
@@ -57,47 +62,79 @@ class Fixture:
         self.compliance_revision = 1
         self.read_revisions = []
 
+    @staticmethod
+    def control(key, current, required, passed, clause, hint, offer=True):
+        return dict(setting_key=key, control_type="technical", current_value=current, required_value=required,
+                    status="compliant" if passed else "non_compliant", severity="info" if passed else "high",
+                    framework_ids=["custom"], clauses=[clause], violated_frameworks=[] if passed else [clause],
+                    remediation_hint=hint,
+                    remediation_action=dict(method="POST", path="/v1/org/compliance/remediate",
+                                            body=dict(setting_key=key)) if offer and not passed else None)
+
+    def budget_findings(self):
+        for row in self.budgets.values():
+            target = "group.g1" if row["group_slug"] else "user.sky"
+            value = dict(enforcement=row["enforcement"], group_slug=row["group_slug"],
+                         monthly_usd_micros=int(row["monthly_usd"] * 1_000_000),
+                         spent_usd_micros=int(row["spent_usd"] * 1_000_000), exhausted=row["exceeded"])
+            yield self.control(f"budgets.{target}.enforcement", value, {"enforcement": "hard"},
+                               row["enforcement"] == "hard", "custom.require_atomic_budget",
+                               "Review the monthly spending limit.", offer=not row["exceeded"])
+
     def compliance(self, verb, path, body, revision):
         base = "/v1/org/compliance/"
         step = self.compliance_revision
         if verb == "GET":
             assert path == base + "posture" and revision is None
+            if (self.scratch / "deny-inline").exists():
+                self.calls["inline-denied"] += 1
+                return 401, {}
             self.read_revisions.append(step)
             fixed = step >= 3
             reviewed = step >= 4
+            # Change the offer after the warning rendered and before the
+            # confirmation. One mode withdraws permission for the entire fix.
+            revised = (self.scratch / "new-offer").exists()
+            withdrawn = revised and self.mode == "legacy" and not (self.scratch / "reviewed").exists()
+            hint = ("Check the gateway and the newly updated routing grants." if revised else
+                    "Check the gateway before enabling managed routing.")
             return 200, dict(
                 org_id="team", as_of_ms=1735689600000, etag=f'"revision:{step}"',
-                profile=dict(frameworks=["gdpr"] if step == 1 else ["eu_ai_act", "gdpr"], custom_rules={"extra": True}),
+                profile=dict(frameworks=["gdpr"] if step == 1 else ["eu_ai_act", "gdpr"],
+                             custom_rules=dict(require_atomic_budget=True, require_eu_residency=True,
+                                               require_offboarding_sla_ms=60000,
+                                               require_tool_write_approval=True, require_local_stt=True)),
                 diagnostics=[
                     dict(setting_key="routing.managed_mode", status="compliant" if fixed else "non_compliant",
                          control_type="technical", current_value=fixed, required_value=True,
-                         framework_ids=["gdpr", "gdpr"], violated_frameworks=[] if fixed else ["A", "B"],
-                         clauses=["A", "B", "A"], severity="info" if fixed else "high",
-                         remediation_hint="Check the gateway before enabling managed routing.",
-                         remediation_action=None if fixed else dict(method="POST", path=base + "remediate",
-                                                                    body=dict(setting_key="routing.managed_mode"))),
+                         framework_ids=["gdpr", "gdpr"], violated_frameworks=[] if fixed else ["GDPR Art. 5/28/44"],
+                         clauses=["GDPR Art. 5/28/44"] * 2, severity="info" if fixed else "high",
+                         remediation_hint=hint,
+                         remediation_action=None if fixed or withdrawn else dict(
+                             method="POST", path=base + "remediate", body=dict(setting_key="routing.managed_mode"))),
                     dict(setting_key="infrastructure.eu_residency", status="warning",
                          control_type="technical", current_value=None, required_value=True,
-                         violated_frameworks=[], framework_ids=["custom"], clauses=["D"], severity="medium",
+                         violated_frameworks=[], framework_ids=["custom"], clauses=["custom.require_eu_residency"], severity="medium",
                          remediation_action=None,
                          remediation_hint="Verify storage and processing locations."),
-                    *[dict(setting_key=key, status="warning", control_type="technical",
-                           current_value=value, required_value=True, severity="medium",
-                           framework_ids=["custom"], violated_frameworks=[], clauses=["Manual review"],
-                           remediation_action=None, remediation_hint=hint)
-                      for key, value, hint in [
-                          ("members.offboarding_sla_ms", None, "Measure the time to revoke access."),
-                          ("budgets.atomic", None, "Check budget reservations."),
-                          ("budgets.user.sky.enforcement", "soft", "Review the spending limit."),
-                          ("budgets.group.g1.enforcement", {"group_slug": self.cap_group}, "Review the group limit."),
-                          ("mcps.api.v2.requires_approval_tools", None, "Check allowed tools."),
-                          ("policies.require_local_stt", False, "Review local transcription."),
-                      ]],
+                    dict(setting_key="members.offboarding_sla_ms", status="warning", control_type="technical",
+                         current_value=None, required_value=60000, severity="medium", framework_ids=["custom"],
+                         violated_frameworks=[], clauses=["custom.require_offboarding_sla_ms"],
+                         remediation_action=None, remediation_hint="Measure the time to revoke access."),
+                    self.control("budgets.members_without_hard_reservation", 2, 0, False,
+                                 "custom.require_atomic_budget", "Check budget reservations.", offer=False),
+                    *self.budget_findings(),
+                    self.control("mcps.api.v2.requires_approval_tools",
+                                 dict(unrestricted=False, allowed_count=2, missing_approvals=int(step < 6)),
+                                 "explicit allowlist with approval for every allowed tool", step >= 6,
+                                 "custom.require_tool_write_approval", "Check allowed tools."),
+                    self.control("policies.require_local_stt", step >= 5, True, step >= 5,
+                                 "custom.require_local_stt", "Review local transcription."),
                     dict(setting_key="attestations.access_review", status="compliant" if reviewed else "attestation_required",
                          control_type="organizational",
                          current_value=dict(owner="Lee", reviewed_at_ms=1735689600000,
                                             expires_at_ms=4102444800000) if reviewed else None,
-                         required_value="current owner review", framework_ids=["gdpr"], violated_frameworks=[], clauses=["C"],
+                         required_value="current owner review", framework_ids=["gdpr"], violated_frameworks=[], clauses=["GDPR Art. 32"],
                          severity="info" if reviewed else "medium",
                          remediation_hint="Record the completed access review.",
                          remediation_action=None)])
@@ -107,6 +144,8 @@ class Fixture:
             2: ("POST", base + "remediate", dict(setting_key="routing.managed_mode")),
             3: ("POST", base + "attestations", dict(setting_key="attestations.access_review", owner="Lee",
                                                    reviewed_at_ms=1735689600000, expires_at_ms=4102444800000)),
+            4: ("POST", base + "remediate", dict(setting_key="policies.require_local_stt")),
+            5: ("POST", base + "remediate", dict(setting_key="mcps.api.v2.requires_approval_tools")),
         }[step]
         assert self.read_revisions[-1] == step
         self.compliance_revision += 1
@@ -155,6 +194,7 @@ class Fixture:
             return 200, {"managed_mode": self.compliance_revision >= 3}
         if verb == "GET" and path == "/v1/mcp/servers":
             return 200, dict(servers=[dict(id=key, name=key.title(), transport="streamable_http",
+                                           allowed_tools=["search", "publish"], requires_approval_tools=["search"],
                                            scope="org", policy="approved") for key in ["api.v2", "other"]])
         if verb == "GET" and path in ("/v1/approvals", "/v1/skills", "/v1/bundle"):
             return 200, {}
@@ -294,10 +334,11 @@ class Fixture:
         assert self.after_offboard[:2] == [("GET", "/v1/users"), ("GET", "/v1/invites")]
         if self.mode == "reload-failure":
             assert self.after_offboard[2:4] == self.after_offboard[:2]
-        assert self.read_revisions[-4:] == [1, 2, 3, 4], self.read_revisions
-        assert self.calls["GET", "/v1/org/compliance/posture"] > 4
-        assert self.calls["POST", "/v1/org/compliance/remediate"] == 1
-        assert len(self.writes) == 11 and all(w[2] == "owner" for w in self.writes)
+        assert self.read_revisions[-6:] == [1, 2, 3, 4, 5, 6], self.read_revisions
+        assert self.calls["GET", "/v1/org/compliance/posture"] > 6
+        assert self.calls["inline-denied"] == int(self.mode == "legacy")
+        assert self.calls["POST", "/v1/org/compliance/remediate"] == 3
+        assert len(self.writes) == 13 and all(w[2] == "owner" for w in self.writes)
         assert not self.users["sky"]["active"] and self.users["sky"]["role"] == "group_admin"
         assert self.budgets["sky"]["monthly_usd"] == 3.5
         expected_reads = {"legacy": 2, "settled": 5, "reload-failure": 5}.get(self.mode, 4)
