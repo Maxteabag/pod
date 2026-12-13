@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use clarp_core::conversation::{Conversation, LoadKind, Op as ConversationOp, Signal as ConversationSignal};
@@ -139,10 +138,10 @@ impl Engine {
         let receipt = self.cache_receipt(session);
         let session = session.to_owned();
         self.runtime.spawn_blocking(move || {
-            if let Err(error) = token.save_cache_data(&session, &data) {
+            if let Err(error) = token.save_cache_data_with_commit(&session, &data, || {
+                if let Some(receipt) = receipt { receipt.committed(); }
+            }) {
                 eprintln!("clarp-engine: transcript cache: {error}");
-            } else if let Some(receipt) = receipt && !token.is_retired() {
-                receipt.store(true, Ordering::Release);
             }
         });
         self.evict_inactive_conversations(MAX_INACTIVE_CONVERSATIONS);
