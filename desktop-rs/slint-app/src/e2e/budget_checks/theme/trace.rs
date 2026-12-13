@@ -52,8 +52,10 @@ pub(super) struct Draw {
 pub(super) struct Trace {
     pub case: Case,
     pub target: Target,
+    pub profile_from: f64,
     pub start: Stamp,
     pub activity_end: Option<Stamp>,
+    pub lifted: Option<Instant>,
     pub dispatched: Vec<Duration>,
     pub draws: Vec<Draw>,
     pub foreground: bool,
@@ -143,7 +145,9 @@ fn input(recording: &Rc<RefCell<Trace>>) {
             return;
         };
         if lift {
-            recording.borrow().scroll(0., Phase::Ended);
+            let mut trace = recording.borrow_mut();
+            trace.lifted = Some(Instant::now());
+            trace.scroll(0., Phase::Ended);
             headless::pointer_exit();
         } else {
             input(&recording);
@@ -161,9 +165,11 @@ pub(super) fn begin(case: Case, target: Target, app: &App) -> Result<Rc<RefCell<
         dispatched: Vec::with_capacity(case.inputs()),
         draws: Vec::with_capacity(case.inputs() + 64),
         activity_end: None,
+        lifted: None,
         error: None,
         foreground: true,
         initial_offset: app.active_report().offset,
+        profile_from: super::super::monotonic(),
         start: Stamp::read()?,
     }));
     let watch = recording.clone();
@@ -180,7 +186,7 @@ pub(super) fn begin(case: Case, target: Target, app: &App) -> Result<Rc<RefCell<
     Ok(recording)
 }
 
-pub(super) fn done(recording: &Rc<RefCell<Trace>>) -> bool {
+pub(super) fn done(recording: &Rc<RefCell<Trace>>, moving: bool) -> bool {
     let trace = recording.borrow();
     if trace.error.is_some() {
         return true;
@@ -188,10 +194,14 @@ pub(super) fn done(recording: &Rc<RefCell<Trace>>) -> bool {
     if trace.case == Case::Idle {
         return trace.start.wall.elapsed() >= IDLE;
     }
-    if let Some(end) = trace.activity_end {
-        return end.wall.elapsed() >= TAIL;
+    if let Some(end) = trace.activity_end
+        && end.wall.elapsed() >= TAIL
+        && (trace.case != Case::Scroll
+            || (!moving && trace.lifted.is_some_and(|lift| lift.elapsed() >= TAIL)))
+    {
+        return true;
     }
-    // A missing final repaint is a failed measurement. Still publish all
-    // the samples we did get before the stage watchdog expires.
-    trace.start.wall.elapsed() >= Duration::from_secs(10)
+    // A missing final repaint or a glide that never settles fails the
+    // measurement. Still publish the samples before the stage watchdog.
+    trace.start.wall.elapsed() >= Duration::from_secs(12)
 }

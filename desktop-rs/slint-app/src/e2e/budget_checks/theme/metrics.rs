@@ -100,8 +100,9 @@ impl Window {
     }
 }
 
-pub(super) fn finish(recording: &RefCell<Trace>, app: &App) -> Result<Value, String> {
+pub(super) fn finish(recording: &RefCell<Trace>, app: &App, moving: bool) -> Result<Value, String> {
     let end = Stamp::read();
+    let profile_to = super::super::monotonic();
     headless::after_draw(None);
     headless::pace(super::PARTIAL);
     let end = end?;
@@ -112,6 +113,12 @@ pub(super) fn finish(recording: &RefCell<Trace>, app: &App) -> Result<Value, Str
     let start = trace.start;
     let case = trace.case;
     let name = case.name();
+    // Match the interval format consumed by tests/budget-profile.sh.
+    println!(
+        "perf budget window theme-{name} {:.6} {profile_to:.6} {}",
+        trace.profile_from,
+        std::process::id(),
+    );
     let history = perf::stats();
     if end.renders != history.frames.len()
         || end.renders != history.frame_dirty.len()
@@ -134,6 +141,7 @@ pub(super) fn finish(recording: &RefCell<Trace>, app: &App) -> Result<Value, Str
     let mut previous = start;
     let mut presented = 0;
     let mut changes = 0;
+    let mut rows_crossed = false;
     let (mut low, mut high) = (trace.initial_offset, trace.initial_offset);
     let mut drafts_match = true;
 
@@ -159,6 +167,7 @@ pub(super) fn finish(recording: &RefCell<Trace>, app: &App) -> Result<Value, Str
             if i > 0 && (draw.offset - trace.draws[i - 1].offset).abs() > 0.5 {
                 changes += 1;
             }
+            rows_crossed |= draw.top != trace.draws[0].top;
             if hit && draw.inputs > latencies.len() {
                 // Multiple inputs drawn together have one presentation.
                 // Charge every one the delay from its original deadline.
@@ -196,7 +205,7 @@ pub(super) fn finish(recording: &RefCell<Trace>, app: &App) -> Result<Value, Str
     };
     require(
         trace.foreground,
-        "chat was obscured, backgrounded or lost focus while idle",
+        "chat was obscured or backgrounded, or lost idle focus",
     );
     if case == Case::Idle {
         require(active.wall_ms >= ms(IDLE), "idle sample too short");
@@ -245,11 +254,21 @@ pub(super) fn finish(recording: &RefCell<Trace>, app: &App) -> Result<Value, Str
         );
         if case == Case::Scroll {
             require(
+                !moving
+                    && trace
+                        .lifted
+                        .is_some_and(|lift| end.wall.duration_since(lift) >= TAIL),
+                "touchpad gesture did not end and settle",
+            );
+            require(
                 fps >= f64::from(HZ) && presented_fps >= f64::from(HZ),
                 "scrolling below 60 fps",
             );
             require(
-                changes + 1 >= case.inputs() && span > 300. && !app.active_report().at_end,
+                changes + 1 >= case.inputs()
+                    && rows_crossed
+                    && span > 300.
+                    && !app.active_report().at_end,
                 "chat did not scroll throughout the gesture",
             );
         } else {
@@ -280,6 +299,8 @@ pub(super) fn finish(recording: &RefCell<Trace>, app: &App) -> Result<Value, Str
         "lateInputs": latency.0.iter().filter(|&&v| v > REFRESH_MS).count(),
         "renderGapMs": Distribution::of(gaps.into_iter()).json(),
         "unobstructed": trace.foreground,
+        "touchpadLiftMs": trace.lifted.map(|lift| ms(lift.duration_since(start.wall))),
+        "motionSettled": !moving, "crossedRows": rows_crossed,
         "targetLogicalXYWH": [area.x, area.y, area.width, area.height],
         "initialOffset": trace.initial_offset, "offsetChanges": changes, "offsetRange": span,
         "finalDraftBytes": app.active_draft().len(), "samples": samples,

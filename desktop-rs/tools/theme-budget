@@ -70,6 +70,7 @@ def validate_window(window, samples):
 
 def validate(folder, doc, case, theme, size):
     if (doc["theme"] != theme or doc["definition"]["id"] != theme
+            or doc["live"]["theme"] != theme or doc["live"]["panes"] != 1
             or doc["requestedScenarios"] != [case] or list(doc["scenarios"]) != [case]
             or doc["hz"] != 60 or doc["renderer"] != "headless-software"
             or not doc["partialRepaint"] or doc["debugAssertions"]):
@@ -95,10 +96,14 @@ def validate(folder, doc, case, theme, size):
             raise ValueError("idle duration, input or process CPU outside budget")
     else:
         validate_window(row["tail"], samples[n:])
+        for key in ("wallMs", "processCpuMs", "uiThreadCpuMs"):
+            if not math.isclose(row["includingTail"][key], row["active"][key] + row["tail"][key]):
+                raise ValueError(f"incomplete {key} accounting")
         if len(row["inputMs"]) != row["inputPaints"] or not row["active"]["partialRenders"]:
             raise ValueError("incomplete input response or no partial repaint")
         if case == "scroll" and (row["inputPaints"] != 300 or row["inputPaintFps"] < 60
-                                 or row["active"]["wallFps"] < 60):
+                                 or row["active"]["wallFps"] < 60
+                                 or not row["crossedRows"] or not row["motionSettled"]):
             raise ValueError("missing 60 Hz scrolling coverage")
         if case == "typing" and row["finalDraftBytes"] != 100:
             raise ValueError("incomplete draft")
@@ -157,7 +162,7 @@ def main():
             if doc.get("error"):
                 raise ValueError(doc["error"])
             row = doc["scenarios"][case]
-            for key in ("definition", "physical", "logical", "scale", "hz", "partialRepaint", "renderer",
+            for key in ("definition", "live", "physical", "logical", "scale", "hz", "partialRepaint", "renderer",
                         "roster", "rows", "cpuUnit", "limits", "debugAssertions"):
                 if result.setdefault(key, doc[key]) != doc[key]:
                     raise ValueError(f"inconsistent {key} across scenarios")
