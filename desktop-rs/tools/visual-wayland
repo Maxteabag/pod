@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Sample the native Wayland window with an isolated wlroots compositor.
+
+Run from desktop-rs on Linux with sway, swaybg, grim, D-Bus and FFmpeg.
+The private display and settings directory last for a single case. There
+is no fallback to the running desktop, XWayland or a production Host.
+"""
+import argparse
+from contextlib import ExitStack
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import time
+
+shared = runpy.run_path(str(Path(__file__).with_name("visual-opacity")))
+wait = shared["await_value"]
+WIDTH, HEIGHT = shared["WIDTH"], shared["HEIGHT"]
+EXPECTED = dict(x=32, y=32, width=1280, height=800)
+
+
+def stop(process):
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def command(*arguments):
+    return json.loads(subprocess.check_output(["swaymsg", "-r", *arguments]))
+
+
+def surface(node, pid):
+    if node.get("pid") == pid:
+        return node
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        found = surface(child, pid)
+        if found:
+            return found
+
+
+def composited_window(app):
+    def lookup():
+        if app.poll() is not None:
+            raise RuntimeError("the app exited before the Wayland capture")
+        return surface(command("-t", "get_tree"), app.pid)
+
+    node = wait(lookup)
+    if node.get("shell") != "xdg_shell":
+        raise RuntimeError("expected a native xdg-shell surface")
+    prefix = f"[con_id={node['id']}]"
+    for action in ("floating enable", "border none", "focus"):
+        if not all(v["success"] for v in command(f"{prefix} {action}")):
+            raise RuntimeError(action)
+
+    # The client's initial size request can arrive after the first configure.
+    def placed():
+        current = lookup()
+        if current and current["rect"] == EXPECTED:
+            return current
+        command(f"{prefix} resize set width 1280 px height 800 px")
+        time.sleep(.5)
+        command(f"{prefix} move position 32 px 32 px")
+        time.sleep(.5)
+        return None
+
+    wait(placed, timeout=25)
+    time.sleep(3)
+    return lookup
+
+
+def render(root, out, theme, stack):
+    binary = Path("target") / os.getenv("CLARP_CHECK_PROFILE", "debug") / "clarp-slint"
+    with binary.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+
+    def start(name, *args):
+        log = stack.enter_context((out / (name + ".log")).open("a"))
+        process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+        stack.callback(stop, process)
+        return process
+
+    for key in ("HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
+                "XDG_DATA_HOME", "XDG_STATE_HOME"):
+        folder = root / key
+        folder.mkdir(mode=0o700)
+        os.environ[key] = str(folder)
+    for key in ("SWAYSOCK", "WAYLAND_DISPLAY", "DISPLAY", "WAYLAND_SOCKET", "I3SOCK"):
+        os.environ.pop(key, None)
+    os.environ.update(WLR_BACKENDS="headless", WLR_RENDERER="pixman",
+                      WLR_HEADLESS_OUTPUTS="1", WLR_LIBINPUT_NO_DEVICES="1",
+                      WLR_NO_HARDWARE_CURSORS="1", XDG_SESSION_TYPE="wayland",
+                      GDK_BACKEND="wayland", WINIT_UNIX_BACKEND="wayland",
+                      LIBGL_ALWAYS_SOFTWARE="1", SLINT_SCALE_FACTOR="1")
+    config = root / "sway.conf"
+    config.write_text(f"xwayland disable\noutput * mode {WIDTH}x{HEIGHT}\n"
+                      "default_border none\ngaps inner 0\nfocus_follows_mouse no\n")
+    compositor = start("sway", "sway", "-c", str(config))
+
+    def socket(pattern):
+        if compositor.poll() is not None:
+            raise RuntimeError("private compositor exited")
+        return next((p for p in (root / "XDG_RUNTIME_DIR").glob(pattern) if p.is_socket()), None)
+
+    os.environ["WAYLAND_DISPLAY"] = wait(lambda: socket("wayland-*"), timeout=15).name
+    os.environ["SWAYSOCK"] = str(wait(lambda: socket("sway-ipc.*.sock"), timeout=15))
+    output = wait(lambda: next((o for o in command("-t", "get_outputs") if o["active"]), None))
+    if (output["rect"]["width"], output["rect"]["height"]) != (WIDTH, HEIGHT):
+        raise RuntimeError("unexpected Wayland screen size")
+
+    port = root / "port"
+    start("fixture", sys.executable, "tests/fake_host.py", "--port-file", str(port),
+          "--log", str(root / "host.log"))
+    number = wait(lambda: port.is_file() and port.read_text().strip())
+    prefs = root / "settings.json"
+    os.environ.update(CLARP_BASE_URL="http://127.0.0.1:" + number, CLARP_SETTINGS=str(prefs),
+                      CLARP_TEST_FOREGROUND="1", CLARP_LANGUAGE="en", CLARP_AUDIO_OUTPUT="null",
+                      CLARP_TOKEN="probe-token", CLARP_KEYRING="off")
+
+    def change(value):
+        data = json.loads(prefs.read_text()) if prefs.exists() else {}
+        data.update({"appearance/windowOpacity": value, "layout/explorerWidth": 260,
+                     "ui/interactionMode": "standard", "appearance/readingTheme": theme,
+                     "appearance/navRail": True, "appearance/uiScale": 1})
+        tmp = prefs.with_suffix(".new")
+        tmp.write_text(json.dumps(data))
+        tmp.replace(prefs)
+
+    change(100)
+    lookup = composited_window(start("app", str(binary)))
+    node = lookup()
+    proof = dict(theme=theme, shell=node["shell"], rect=node["rect"], binary=digest,
+                 compositor=subprocess.check_output(["sway", "--version"], text=True).strip())
+    wall = None
+    for stage, value in (("solid", 100), ("translucent", 70), ("reset", 100)):
+        if stage != "solid":
+            log = out / "app.log"
+            before = log.read_text().count("settings file changed")
+            change(value)
+            wait(lambda: log.read_text().count("settings file changed") > before)
+            time.sleep(2)
+        frames = []
+        for title, colour in (("black", "#000000"), ("white", "#ffffff")):
+            if wall:
+                stop(wall)
+            wall = start("background", "swaybg", "-c", colour)
+            time.sleep(1)
+            current = lookup()
+            if current["id"] != node["id"] or current["rect"] != EXPECTED:
+                raise RuntimeError("surface changed between captures")
+            path = out / f"{stage}-{title}.png"
+            subprocess.run(["grim", str(path)], check=True)
+            frames.append(shared["read_rgb"](path))
+        proof[stage] = shared["regions"](*frames)
+        print(stage, proof[stage], flush=True)
+    proof["passed"] = shared["valid_opacity"](proof)
+    (out / "proof.json").write_text(json.dumps(proof, indent=2))
+    return int(not proof["passed"])
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("out", type=Path)
+    cli.add_argument("--theme", default="obsidian-frost-dark")
+    cli.add_argument("--isolated", action="store_true", help=argparse.SUPPRESS)
+    args = cli.parse_args()
+    if not args.isolated:
+        args.out.mkdir(parents=True)
+        sys.exit(subprocess.call([
+            "dbus-run-session", "--config-file=tests/private-bus.conf", "--",
+            sys.executable, __file__, str(args.out), "--isolated", "--theme", args.theme
+        ], timeout=300))
+    with tempfile.TemporaryDirectory() as directory, ExitStack() as cleanup:
+        sys.exit(render(Path(directory), args.out.resolve(), args.theme, cleanup))
