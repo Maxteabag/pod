@@ -234,7 +234,28 @@ fn a_second_open_looks_up_its_owner_after_the_click_even_with_a_list_in_flight()
 
 #[test]
 fn muting_an_unselected_archive_cannot_preempt_its_earlier_guarded_read() {
-    let (host, mut d) = active_only("unselected-clicks");
+    unselected_actions(false);
+}
+
+#[test]
+fn an_archive_after_both_clicks_keeps_the_same_pending_read() {
+    unselected_actions(true);
+}
+
+fn unselected_actions(archive_later: bool) {
+    let (host, mut d) = if archive_later {
+        let host = Host::start_with("unselected-while-active", &["--chat-read-cursor"]);
+        host.control("/__control/roster-rows", json!({"active_only":true}));
+        let mut d = Driver::new(&host.base);
+        d.connect();
+        d.engine.select("rachel");
+        d.until("both chats active", |e| {
+            e.snapshot_without_archived() && e.roster().find("mike").is_some()
+        });
+        (host, d)
+    } else {
+        active_only("unselected-clicks")
+    };
     let path = "/agents/mike";
     host.control(RELEASE, json!({"path":path,"once":true}));
     let held = d.engine.check_notification_click("mike", HOME, "a2", None);
@@ -245,6 +266,18 @@ fn muting_an_unselected_archive_cannot_preempt_its_earlier_guarded_read() {
     d.until("Mute refreshed the active list", |_| {
         host.requests("GET", "/agents/snapshot").len() > before
     });
+    if archive_later {
+        d.until("Mute finished before archive", |e| {
+            e.roster().find("mike").is_some_and(|r| r.muted)
+        });
+        host.control(
+            "/__control/agent",
+            json!({"session":"mike","set":{"archived_at":1700000000}}),
+        );
+        d.until("same owner put away while the read was waiting", |e| {
+            e.roster().find("mike").is_none() && e.archived_count() == 1
+        });
+    }
     barrier(&mut d, &host);
     assert_eq!(d.engine.selected_session(), "rachel");
     let mutes = host.requests("POST", "/agent-mute");
