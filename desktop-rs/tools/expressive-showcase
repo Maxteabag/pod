@@ -173,13 +173,17 @@ def assemble(args):
         doc = read(new / "case.json")
         spec = doc["definition"]
         require(doc["source"] == builtins[key], f"mismatched theme source {key}")
-        live = read(new / "workspace.json")["grammar"]
+        frame = read(new / "workspace.json")
+        live = frame["grammar"]
         p = proof[key]
         require((p["stream"], p["texture"], p["composer"], p["sidebar"]) ==
                 (live["stream"], live["texture"], live["composerStyle"], live["sidebarStyle"]), key)
         themes.append(dict(id=key, name=spec["label"], detail=spec["detail"], proof=p["proof"],
                            stream=p["stream"], material=live["material"], texture=p["texture"],
                            composer=p["composer"], sidebar=p["sidebar"], face=live["displayFace"],
+                           body=frame["bodyFamily"], chrome=live["panelChrome"],
+                           opacity=f'{live["surfaceOpacity"]:.0%}',
+                           wash=spec["grammar"].get("backdropGradient", {}).get("kind", "none"),
                            mode="light" if spec["light"] else "dark", accent=spec["accent"],
                            window=spec["window"], text=spec["text"],
                            beforeName=read(old / "case.json")["definition"]["label"],

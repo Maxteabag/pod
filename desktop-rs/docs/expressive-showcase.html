@@ -119,7 +119,7 @@ figure {display:flex;flex-direction:column}
 .shot:enabled:hover .mat,.shot:focus-visible .mat {border-color:var(--accent)}
 .shot:enabled:hover .enlarge {color:var(--accent)}
 .mat img {display:block;width:var(--fit-width,100%);max-width:var(--fit-max,100%);height:auto}
-.grammar {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border-block:1px solid var(--rule);padding-block:16px;margin-top:20px;gap:14px}
+.grammar {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-block:1px solid var(--rule);padding-block:16px;margin-top:20px;gap:14px}
 dt {color:var(--sub)}
 .grammar dd {font-weight:580}
 .theme-info {margin-top:14px;font-size:.86rem}
@@ -361,7 +361,7 @@ dialog[open] {display:flex;flex-direction:column}
           </div>
           <div>
             <p>APCA measures lightness contrast in text and background order. The magnitude of Lc describes contrast strength.</p>
-            <p>The smallest step in OKLab lightness (ΔL) describes how closely adjacent surfaces match. A smaller step makes their edges harder to see without a border.</p>
+            <p>The smallest step in OKLab lightness (ΔL) describes how closely adjacent surfaces match. Borderless layouts must keep at least 0.035 between adjacent surfaces, including the extremes of their gradients and textures. A hairline or framed layout can use a smaller step.</p>
           </div>
         </div>
       </div>
@@ -392,11 +392,12 @@ dialog[open] {display:flex;flex-direction:column}
           <article>
             <h3>Compiler</h3>
             <p>The beauty compiler checks color and geometry. When <code>panelChrome</code> is absent, a stroke of 0 selects borderless panels, 1 selects a hairline and 2 selects a frame.</p>
-            <p>The grammar allows surface opacity from 70% to 100%. An optional linear or radial gradient uses three sRGB stops. A texture can add detail to the backdrop.</p>
+            <p>The grammar allows surface opacity from 70% to 100%. An optional linear or radial gradient uses three sRGB stops. The compiler checks every stop and intermediate color, including the brightest and darkest texture pixels. A texture cannot exceed 1.05∶1 against its local base.</p>
           </article>
           <article>
             <h3>Desktop renderer</h3>
             <p>Rust supplies the palette and layout choices to Slint. <code>Palette</code> holds colors and font families. <code>Design</code> supplies the shapes and spacing that shared controls use.</p>
+            <p>Each window holds two cached backdrops. A scroll reuses the canvas and sidebar images. The renderer applies translucency to the panel fills and keeps type opaque.</p>
           </article>
         </div>
         <article id="fonts">
@@ -671,7 +672,9 @@ const families = new Map([
 let current = 0;
 const fields = [
   ['stream', 'Stream'], ['material', 'Material'], ['texture', 'Texture'],
-  ['composer', 'Composer'], ['sidebar', 'Sidebar'], ['face', 'Display face']
+  ['composer', 'Composer'], ['sidebar', 'Sidebar'],
+  ['chrome', 'Panel edges'], ['opacity', 'Panel opacity'], ['wash', 'Gradient'],
+  ['face', 'Display face'], ['body', 'Reading face']
 ];
 const measures = [
   ['minTextRatio', 'Lowest text ratio', 2, '∶1'],

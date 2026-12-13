@@ -29,12 +29,16 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def check_case(folder, axes, definition, installed, binary, eyes, split):
+def check_case(folder, axes, definition, installed, binary, eyes, split, press):
     folder.mkdir()
     env = dict(os.environ, CLARP_VISUAL_THEME=axes["theme"], CLARP_LANGUAGE="en",
                CLARP_VISUAL_LAYOUT=axes["layout"], CLARP_VISUAL_SCALE=axes["scale"],
                CLARP_VISUAL_DENSE="1", CLARP_HEADLESS_SIZE="1360x850@2",
                CLARP_CHECK_PROFILE=binary.parent.name)
+    if press:
+        env["CLARP_VISUAL_PRESS"] = "1"
+    else:
+        env.pop("CLARP_VISUAL_PRESS", None)
     if split:
         env["CLARP_VISUAL_SPLIT"] = "1"
     else:
@@ -81,6 +85,15 @@ def check_case(folder, axes, definition, installed, binary, eyes, split):
             files = [scene["scene"]+".png"] + [c["file"] for c in scene["crops"]]
             for name in files:
                 result["files"][name] = digest(folder/name)
+        if press:
+            for mode in ("normal", "reduced"):
+                key = read(folder/f"key-{mode}.json")
+                if key["delta"] is None or abs(key["delta"] - key["expected"]) >= 0.3:
+                    errors.append(f"bad {mode} key travel")
+                result[mode] = key
+                for state in ["pressed", "rest"]:
+                    name = f"face-{mode}-{state}.png"
+                    result["files"][name] = digest(folder/name)
         if split:
             extra = read(folder/"split.json")
             if extra["frame"] <= last or len(extra["probes"]) != 2:
@@ -98,6 +111,7 @@ def main():
     cli.add_argument("--theme", action="append")
     cli.add_argument("--layout", choices=LAYOUTS, action="append")
     cli.add_argument("--scale", choices=["0.85", "1", "1.25", "1.5", "1.8"], action="append")
+    cli.add_argument("--press", action="store_true", help="measure press travel at rest and with Reduce Motion")
     cli.add_argument("--split", action="store_true", help="probe both transcript lanes after splitting the chat")
     cli.add_argument("--installed", type=Path, help="one JSON file to install in the isolated profile")
     cli.add_argument("--profile", choices=["debug", "release"], default="debug")
@@ -141,7 +155,7 @@ def main():
     for i, (theme, layout, scale) in enumerate(cases, 1):
         print(f"[{i}/{len(cases)}] {theme} {layout} {scale}", flush=True)
         result = check_case(root/f"case-{i:03}", dict(theme=theme, layout=layout, scale=scale),
-                            definitions[theme], args.installed if theme in extra else None, binary, eyes, args.split)
+                            definitions[theme], args.installed if theme in extra else None, binary, eyes, args.split, args.press)
         index["cases"].append(result)
         if result["errors"]:
             print("FAIL", result["errors"], flush=True)
