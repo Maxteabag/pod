@@ -289,9 +289,15 @@ pub fn sync_modules(app: &App, window: &AppWindow) {
 /// rows that show it.
 fn changed(app: &Rc<App>, window: &AppWindow, spec: &Spec) {
     app.engine.borrow_mut().reload_preferences();
+    if matches!(spec.name, "timestamps" | "timeformat") {
+        // Consume the queued Preferences change without forcing an update
+        // of every conversation. Each pane compares its presentation key.
+        crate::pump();
+        crate::commands::show_hints(app, window);
+        return;
+    }
     apply(app, window);
-    // What a row's text or folds depend on: the chats are drawn again.
-    if ["timestamps", "timeformat", "foldprompts"].contains(&spec.name) {
+    if spec.name == "foldprompts" {
         app.rebuild_transcripts();
     }
     if spec.name == "uiscale" {

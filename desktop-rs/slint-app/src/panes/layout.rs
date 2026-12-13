@@ -106,8 +106,8 @@ impl App {
         self.active_index().map(|i| self.pane_state.borrow()[i].messages.clone())
     }
 
-    /// Rebuilds every transcript from scratch: a view setting (timestamps)
-    /// changes rows their source rows do not.
+    /// Rebuilds every transcript from scratch for changes outside the row
+    /// cache and presentation key, such as a new interface language.
     pub fn rebuild_transcripts(&self) {
         self.chat_stash.borrow_mut().clear();
         for pane in self.pane_state.borrow_mut().iter_mut() {
