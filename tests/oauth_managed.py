@@ -12,6 +12,13 @@ import tempfile
 import time
 
 
+def publish(path, value):
+    # Readers use existence as their signal, so expose only closed files.
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as pending:
+        pending.write(value)
+    Path(pending.name).replace(path)
+
+
 def probe():
     import subprocess
     if not os.getenv("CLARP_PROVIDER_TURN") and not os.getenv("CLARP_PROVIDER_TURN_FILE"):
@@ -32,7 +39,7 @@ def probe():
         if session == "first":
             card = call("call", *args)
             assert card["status"] == "approval_required"
-            (folder / "card").write_text(card["approval_id"])
+            publish(folder / "card", card["approval_id"])
             wait_for(lambda: (folder / "approved").is_file())
         else:
             wait_for(lambda: (folder / "approved").is_file())
@@ -45,7 +52,7 @@ def probe():
         result = "ok"
     except Exception as exc:
         result = type(exc).__name__
-    (folder / (session + ".result")).write_text(result)
+    publish(folder / (session + ".result"), result)
 
 
 def wait_for(condition):
@@ -113,7 +120,8 @@ def exercise():
         card = (folder / "card").read_text()
         approvals = request(path + "/approvals", token=admin)["approvals"]
         assert len(approvals) == 1 and approvals[0]["session"] == "first"
-        assert approvals[0]["approval_id"] == card and not provider.writes
+        assert card and approvals[0]["approval_id"] == card
+        assert not provider.writes
         request(org + "/v1/approvals/" + card + "/resolve", {"approved": True}, admin)
         (folder / "approved").touch()
         wait_for(lambda: all((folder / (s + ".result")).is_file() for s in ["first", "second"]))
