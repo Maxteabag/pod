@@ -1,0 +1,61 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "design.slint";
+import { Look, Palette } from "theme.slint";
+
+// Whole percentages only. Keep the thumb inside the track and keep the
+// stepper and keyboard picker usable when the row is too small to drag.
+export component OpacityTrack inherits Rectangle {
+    in property <string> label;
+    callback adjusted(int);
+    width: Grid.u55;
+    height: Math.max(Grid.u16, Design.target);
+    accessible-role: slider;
+    accessible-id: "window-opacity-track";
+    accessible-label: root.label;
+    accessible-value-minimum: Look.opacity-floor;
+    accessible-value-maximum: 100;
+    accessible-value: Look.opacity-level;
+    accessible-action-increment => { root.adjusted(1); }
+    accessible-action-decrement => { root.adjusted(-1); }
+    property <length> pad: Space.normal;
+    property <length> span: self.width - 2 * self.pad;
+    property <float> share: (Look.opacity-level - Look.opacity-floor) / Math.max(1, 100 - Look.opacity-floor);
+    Rectangle {
+        x: root.pad;
+        y: (parent.height - self.height) / 2;
+        width: root.span;
+        height: Grid.u2;
+        background: Palette.border;
+        border-radius: Design.fine;
+        Rectangle {
+            x: 0px;
+            width: parent.width * root.share;
+            background: Palette.accent;
+            border-radius: Design.fine;
+        }
+    }
+    Rectangle {
+        x: root.pad + root.span * root.share - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: drag.pressed ? Grid.u8 : Grid.u7;
+        height: self.width;
+        border-radius: self.height / 2;
+        background: Palette.accent;
+        border-width: Grid.pixel;
+        border-color: Palette.window;
+    }
+    function move-to(pos: length) {
+        let share = Math.clamp((pos - self.pad) / self.span, 0, 1);
+        let delta = Look.opacity-floor + Math.round(share * (100 - Look.opacity-floor)) - Look.opacity-level;
+        if (delta != 0) { self.adjusted(delta); }
+    }
+    drag := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                root.move-to(self.mouse-x);
+            }
+        }
+        moved => { if (self.pressed) { root.move-to(self.mouse-x); } }
+    }
+}

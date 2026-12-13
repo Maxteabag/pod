@@ -233,6 +233,8 @@ export global Look {
     // inline key hints, monospace chrome), false for Standard desktop mode.
     in property <bool> keyboard-focus: false;
     in property <bool> keyboard-hints: true;
+    in property <int> opacity-level: 100;
+    in property <int> opacity-floor: 100;
     // At accessibility scales above 150%, grow the unified header as needed.
     out property <length> header-target: Math.max(Design.target,
         Grid.u1 * Math.ceil((11 * self.unit * Design.ratio * Design.ui-leading + 2 * Design.stroke + Space.pin) / Grid.u1));

@@ -1,3 +1,4 @@
+import { OpacityTrack } from "opacity-track.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { AboutSlint, ListView } from "std-widgets.slint";
@@ -543,6 +544,12 @@ export component Settings inherits Rectangle {
                             background: row.swatch;
                             border-width: Grid.pixel;
                             border-color: Palette.border;
+                        }
+                        if row.id == "windowopacity" && Look.opacity-floor < 100
+                            && root.width >= Grid.u360 && Look.unit <= Grid.optical1_5: OpacityTrack {
+                            y: (parent.height - self.height) / 2;
+                            label: row.label;
+                            adjusted(step) => { root.moved(index); root.adjusted(row.id, step); }
                         }
                         if row.kind == "choice" || row.kind == "number": Rectangle {
                             y: (parent.height - self.height) / 2;

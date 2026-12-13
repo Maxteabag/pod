@@ -78,7 +78,16 @@ pub(crate) fn preview(settings: &Settings) -> f32 {
 }
 
 pub(crate) fn apply(window: &AppWindow, settings: &Settings) {
-    let level = f32::from(effective(settings)) / 100.;
+    let look = window.global::<crate::Look>();
+    let percent = effective(settings);
+    let floor = i32::from(limit(settings));
+    if look.get_opacity_floor() != floor {
+        look.set_opacity_floor(floor);
+    }
+    if look.get_opacity_level() != i32::from(percent) {
+        look.set_opacity_level(percent.into());
+    }
+    let level = f32::from(percent) / 100.;
     if window.get_window_opacity() != level {
         window.set_window_opacity(level);
         native(window);
