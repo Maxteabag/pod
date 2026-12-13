@@ -197,6 +197,9 @@ pub fn customize_check(out: String) {
                 return false;
             }
             check(stored("appearance/colorOverrides").is_some_and(|v| v["studio-dark"]["accent"] == "#ff8800"), "Enter keeps a colour, for this theme");
+            // Color and geometry live behind different disclosures. Query
+            // each through the normal search path, which expands both scopes.
+            crate::settings_view::searched(&app_now(), window, "accent");
             let row = setting_row(window, "color.accent").map(|(_, r)| r).unwrap_or_default();
             check(row.changed && row.detail == "#ff8800", "Settings shows the colour changed");
             *valid1.borrow_mut() = std::fs::read_to_string(settings_path()).unwrap_or_default();
@@ -213,8 +216,10 @@ pub fn customize_check(out: String) {
             check(true, "an edit to the settings file applies at once");
             check(notices().contains("measure"), &format!("an invalid value in it is reported: {}", notices()));
             check(window.global::<crate::Look>().get_measure() == 0.0, "and read as its default");
+            crate::settings_view::searched(&app_now(), window, "radius");
             check(setting_row(window, "radius").is_some_and(|(_, r)| r.detail == "12 px"), "Settings shows the file's value");
             shot(&o6, "customize-06-file-reload");
+            crate::settings_view::cancel_search(&app_now(), window);
             let written = std::fs::write(settings_path(), "{ \"layout/radius\": ");
             check(written.is_ok(), "the file is half-written");
             true

@@ -79,8 +79,8 @@ fn rachel_row(value: Value) -> Result<(), String> {
 /// idle (None), and says `value` (the list is read again).
 fn rachel_turn(audience: Option<&str>, value: Value) -> Result<(), String> {
     let set = match audience {
-        Some(audience) => json!({"busy": true, "latest_state": "thinking", "working_audience": audience, "availability": value}),
-        None => json!({"busy": false, "latest_state": "idle", "working_audience": null, "availability": value}),
+        Some(audience) => json!({"busy": true, "latest_state": "thinking", "working_audience": audience, "status_text":"working", "availability": value}),
+        None => json!({"busy": false, "latest_state": "idle", "working_audience": null, "status_text":"", "availability": value}),
     };
     control("/__control/agent", &json!({"session": "rachel", "set": set}))
 }
