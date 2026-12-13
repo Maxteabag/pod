@@ -1961,8 +1961,29 @@ EOF
     fi
     if [ "$start" = 1 ]; then
         uid="$(id -u)"
+        # launchctl bootout is asynchronous on macOS; wait for the prior service to
+        # finish tearing down before calling bootstrap so upgrades do not hit
+        # "Bootstrap failed: 5: Input/output error" or leave the old Host running.
+        launchctl bootout "gui/$uid/$launchd_label" 2>/dev/null || true
         launchctl bootout "gui/$uid" "$launchd_plist" 2>/dev/null || true
-        launchctl bootstrap "gui/$uid" "$launchd_plist"
+        tries=0
+        while launchctl print "gui/$uid/$launchd_label" >/dev/null 2>&1 && [ "$tries" -lt 40 ]; do
+            sleep 0.25
+            tries=$((tries + 1))
+        done
+        boot_ok=0
+        tries=0
+        while [ "$tries" -lt 6 ]; do
+            if launchctl bootstrap "gui/$uid" "$launchd_plist" 2>/dev/null; then
+                boot_ok=1
+                break
+            fi
+            sleep 0.5
+            tries=$((tries + 1))
+        done
+        if [ "$boot_ok" != 1 ]; then
+            launchctl bootstrap "gui/$uid" "$launchd_plist"
+        fi
         launchctl kickstart -k "gui/$uid/$launchd_label" 2>/dev/null || true
         if run="$(host_started "$listen" "$token")"; then
             echo "running: the Host answers on $listen, its start done (run $run)"
