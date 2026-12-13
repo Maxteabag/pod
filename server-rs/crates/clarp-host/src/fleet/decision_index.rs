@@ -35,6 +35,22 @@ struct Card {
 }
 
 impl Card {
+    /// The last caller to finish observes the authoritative decision after
+    /// all the operations that shared this preparation.
+    fn shares_preparation(&mut self, step: Step) -> bool {
+        match step {
+            Step::BeforeAction if self.closing.is_some() => {
+                self.actions = self.actions.saturating_add(1);
+                true
+            }
+            Step::AfterAction if self.actions > 1 => {
+                self.actions -= 1;
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn read(&self, id: &str) -> Read {
         Read {
             agent_id: self.agent_id.clone(),
@@ -323,20 +339,14 @@ impl Pending {
             return Err(Unavailable::new("decision owner changed".into()));
         }
         if let Some(previous) = prior.as_deref_mut() {
-            match step {
-                Step::BeforeAction if previous.closing.is_some() => {
-                    previous.actions = previous.actions.saturating_add(1);
+            if step == Step::Asked {
+                return Ok(());
+            }
+            if previous.shares_preparation(step) {
+                if step == Step::BeforeAction {
                     self.cancel_recovery(id);
-                    return Ok(());
                 }
-                // A failed Undo can finish while a valid one still waits.
-                // The last completion observes the final state in the book.
-                Step::AfterAction if previous.actions > 1 => {
-                    previous.actions -= 1;
-                    return Ok(());
-                }
-                Step::Asked => return Ok(()),
-                _ => {}
+                return Ok(());
             }
         }
         let now = fleet.now_ms();
@@ -429,5 +439,72 @@ impl Pending {
             fleet.arm_saved(saved);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn held() -> Card {
+        Card {
+            agent_id: "first".into(),
+            session: "reed".into(),
+            artifact_id: "card".into(),
+            connector: None,
+            due: None,
+            held: true,
+            closing: Some(Vec::new()),
+            actions: 1,
+        }
+    }
+
+    #[test]
+    fn an_earlier_undo_refusal_keeps_the_concurrent_preparation() -> Result<(), serde_json::Error> {
+        let mut card = held();
+        assert!(card.shares_preparation(Step::BeforeAction));
+        assert!(card.shares_preparation(Step::AfterAction));
+        assert_eq!(card.actions, 1);
+        let bytes = serde_json::to_vec(&card)?;
+        let mut recovered: Card = serde_json::from_slice(&bytes)?;
+        assert!(recovered.held && recovered.closing.is_some());
+        assert_eq!(recovered.actions, 0);
+        assert!(!recovered.shares_preparation(Step::Recover(1)));
+        assert!(!card.shares_preparation(Step::AfterAction));
+        assert_eq!(owner(&bytes).as_deref(), Some("first"));
+        assert_eq!(owner(b"first").as_deref(), Some("first"));
+        assert!(!valid(b"{"));
+        Ok(())
+    }
+
+    #[test]
+    fn an_open_question_and_a_held_answer_have_different_list_membership() {
+        let mut index = Pending::default();
+        let mut card = held();
+        card.connector = Some(Sha256::digest(b"lab-only").into());
+        index.insert("a".into(), card.clone());
+        let by_card = Lookup::Artifact("card".into());
+        let approvals = Lookup::Connector("lab-only".into());
+        assert_eq!(index.agents(&by_card), ["first"]);
+        assert!(index.agents(&approvals).is_empty());
+        card.held = false;
+        card.closing = None;
+        card.actions = 0;
+        card.due = Some(6500);
+        index.insert("a".into(), card.clone());
+        card.artifact_id = "second".into();
+        index.insert("b".into(), card);
+        assert_eq!(index.agents(&approvals), ["first"]);
+        assert!(
+            index
+                .agents(&Lookup::Connector("different".into()))
+                .is_empty()
+        );
+        assert!(index.agents(&Lookup::Artifact("unknown".into())).is_empty());
+        assert_eq!(
+            index.wait(5000, Duration::from_secs(60)),
+            Duration::from_millis(1500)
+        );
+        assert_eq!(index.wait(6500, Duration::from_secs(60)), Duration::ZERO);
     }
 }
