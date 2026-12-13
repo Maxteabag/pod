@@ -136,9 +136,11 @@ export component PreviewWindow inherits Window {
     title: @tr("Pod preview versions");
     preferred-width: Grid.u330;
     preferred-height: Grid.u280;
-    background: Palette.raised;
+    in property <float> window-opacity: 1;
+    background: root.window-opacity < 1 ? transparent : Palette.raised;
     default-font-family: Palette.code-family;
     panel := PreviewPanel {
+        opacity: root.window-opacity;
         versions: root.versions;
         busy: root.busy;
         pinned: root.pinned;
