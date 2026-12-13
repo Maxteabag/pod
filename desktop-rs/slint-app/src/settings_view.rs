@@ -425,6 +425,9 @@ fn rows_for_scope(
             continue;
         }
         let mut part = primary_by_section.remove(name).unwrap_or_default();
+        if scope == SettingScope::Host && name == "SKILLS & TOOLS" {
+            part.extend(crate::connectors::host_rows(app));
+        }
         if name != "EXPERIMENTS" && name != crate::catalogue::lanes::SECTION {
             part.extend(information(app, name, scope));
         }
@@ -474,7 +477,11 @@ pub fn filter(rows: Vec<SettingRow>, query: &str) -> Vec<SettingRow> {
                 group = if row.kind == "info" { row.label.to_string() } else { String::new() };
             }
             let entry = crate::catalogue::find(&row.id);
-            let aliases = entry.map_or(&[][..], |e| e.aliases);
+            let aliases = if row.id.starts_with("connector:") {
+                &["connectors", "MCP", "OAuth"][..]
+            } else {
+                entry.map_or(&[][..], |e| e.aliases)
+            };
             let words = if line { format!("{} {} {group}", row.description, row.detail) } else { format!("{} {}", row.description, row.detail) };
             // Found by its words in the app's language, and by its English ones too.
             let english = entry.filter(|_| clarp_core::i18n::current() != "en").and_then(|e| crate::catalogue::score(query, e.label, e.aliases, &format!("{} {}", e.description, row.detail)));
@@ -506,6 +513,7 @@ pub fn show(app: &App, window: &AppWindow) {
         window.set_settings_host_label(engine.server_name().into());
         window.set_settings_host_connected(engine.connection_state() == "connected");
     }
+    crate::connectors::sync_host(app, false);
     let before = window.get_setting_rows().row_data(window.get_setting_current().max(0) as usize).map(|r| r.id.to_string()).unwrap_or_default();
     let query = window.get_settings_query();
     let searching = !query.trim().is_empty();
@@ -536,6 +544,7 @@ pub fn open(app: &App, window: &AppWindow) {
     window.set_settings_scope(SCOPE_CLIENT.into());
     window.set_settings_query("".into());
     window.set_settings_category("all".into());
+    crate::connectors::sync_host(app, true);
     app.engine.borrow_mut().load_host_status();
     app.engine.borrow_mut().load_lane_settings();
     show(app, window);
@@ -653,6 +662,12 @@ pub fn pick(app: &Rc<App>, window: &AppWindow, id: &str, value: &str) {
 
 /// Space/Enter or click (delta 0), or Left/Right on a row.
 pub fn change(app: &Rc<App>, window: &AppWindow, id: &str, delta: i32) {
+    if id.starts_with("connector:") {
+        if delta == 0 || id.contains(":policy:") {
+            crate::connectors::host_action(app, window, id);
+        }
+        return;
+    }
     // Browse the full collection on Enter or click. Arrows still apply
     // the previous or next theme immediately, without opening a modal.
     if id == "reading-theme" && delta == 0 {

@@ -92,6 +92,10 @@ records the result in one transaction. If the audit write fails, the whole
 transaction rolls back. Shared Hosts remain available to other users. Past
 usage stays in the ledger.
 
+The same transaction removes pending [connector](../docs/connectors.md) logins,
+approvals and every grant for this member. It queues encrypted revocation
+requests for delivery after commit when the issuer supports revocation.
+
 While the account is inactive, a still-unexpired device access token or
 Org Host token bound to it receives 403 on `POST /v1/me/host` and
 `GET /v1/bundle`, including cached requests. Invalid and expired credentials
@@ -110,6 +114,7 @@ and revocation counts. For SCIM, the actor is `scim` and `scim_issuer`
 identifies the owner who issued the credential. An offboard retry on an
 inactive account records a separate `user_offboard_retry` event.
 
+- `connectors` counts newly removed connector grants.
 - `sessions` counts distinct signed-in devices with a usable access or
   refresh token at the time of revocation. `devices` counts all newly
   revoked devices.

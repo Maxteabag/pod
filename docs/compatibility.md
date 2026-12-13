@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `248` (Rust only) | 1 | [OAuth connectors](connectors.md) | Feature `oauth_connectors` adds the personal catalog, browser consent, MCP tool access, approval policy, audit and disconnect under `/connectors`. |
 | `247` (Rust only) | 1 | [Native artifact layouts](native-artifacts.md) | Feature `pod_ui_v1`. Native UI instances, revisioned PUT/PATCH and `artifact_updated` events, live hooks, promotion and Org catalog access. Older kinds and dashboard formats remain available. |
 | `246` (Rust only) | 1 | [Organization front desks](../org-rs/docs/team-sharing.md) | Features `org_front_desk` and `org_skill_content`. An enrolled Host with verified policy can send a single question to `POST /v1/front-desk/{desk_id}/ask`. The Host keeps the Org credential. `pod-admin skills show NAME --json` reads an enabled skill from the verified bundle. `GET /skills/loaded` labels personal proposals as personal. |
 | `245` (Rust only) | 1 | [Managed tiers and speech](../server-rs/docs/managed-service.md) | Features `managed_tiers`, `org_speech`, `centralized_oracle` and `managed_host_activity`. Adds optional `model_label` and tier-specific `supports_effort`, metered managed audio, subscription or organization-backed Oracle, and owner-only `GET /host/activity`. Credentials, current policy and budget determine availability. |
