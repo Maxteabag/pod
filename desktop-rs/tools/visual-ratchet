@@ -64,13 +64,16 @@ def check_case(folder, axes, definition, installed, binary, eyes):
         crops = read(folder/"eyes.json")
         if [c["scene"] for c in crops] != SCENES:
             errors.append("incomplete audit")
+        last = 0
         for scene in crops:
             errors.extend(scene["faults"])
             if scene["theme"] != axes["theme"] or scene["layout"] != axes["layout"]:
                 errors.append("frame belongs to another case")
             record = read(folder/(scene["scene"]+".json"))
-            if record["frame"] != scene["frame"] or record["deviceScale"] != 2:
+            errors.extend(error for error in record["errors"] if error not in errors)
+            if record["frame"] <= last or record["frame"] != scene["frame"] or record["deviceScale"] != 2:
                 errors.append("incorrect device scale or frame")
+            last = record["frame"]
             files = [scene["scene"]+".png"] + [c["file"] for c in scene["crops"]]
             for name in files:
                 result["files"][name] = digest(folder/name)

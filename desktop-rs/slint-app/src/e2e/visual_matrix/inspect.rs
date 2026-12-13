@@ -343,6 +343,8 @@ impl Audit {
                 "backdrop: {matches} exact pixels, {observed}/{changed} distinguishing samples"
             ),
         );
+        self.boxes
+            .insert("backdrop".into(), (left, top, width, height));
         self.pixels.insert(
             "backdrop".into(),
             json!({
@@ -443,25 +445,23 @@ impl Audit {
     }
 }
 
-pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
-    let scale = w.window().scale_factor();
+/// Audit the window's bound values in both capture modes. A preset ID
+/// alone is insufficient when a layer or font has silently fallen back.
+fn live_design(
+    audit: &mut Audit,
+    case: &Case,
+    app: &App,
+    w: &AppWindow,
+    expected_dpi: f32,
+) -> (Value, bool) {
     let look = w.global::<crate::Look>();
-    let unit = look.get_unit();
-    let zoom = look.get_zoom();
+    let scale = w.window().scale_factor();
+    let (unit, zoom) = (look.get_unit(), look.get_zoom());
+    let screen = audit.screen;
     let size = w.window().size();
-    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
-    let screen = bounds(&root);
-    let mut tree = Tree::default();
-    tree.visit(root);
-    let mut audit = Audit {
-        screen,
-        boxes: BTreeMap::new(),
-        errors: vec![],
-        pixels: BTreeMap::new(),
-    };
     let design = w.global::<crate::Design>();
     let grammar = clarp_core::reading_theme::grammar(&case.theme);
-    let live = json!({
+    let mut live = json!({
         "material":design.get_material().to_string(), "rhythm":design.get_rhythm().to_string(),
         "stream":design.get_stream().to_string(), "chrome":design.get_chrome().to_string(),
         "weight":design.get_weight(), "stroke":design.get_stroke(), "inner":design.get_inner(),
@@ -544,10 +544,32 @@ pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
             format!("wrong palette {role}"),
         );
     }
+    for (role, actual, expected) in [
+        (
+            "reading",
+            palette.get_body_family(),
+            crate::view::theme_font(theme),
+        ),
+        (
+            "code",
+            palette.get_code_family(),
+            crate::view::mono_family().to_string(),
+        ),
+        (
+            "chrome",
+            palette.get_chrome_family(),
+            crate::view::chrome_family(&case.theme, false),
+        ),
+    ] {
+        audit.require(
+            actual.as_str() == expected,
+            format!("{role} family {actual} differs from {expected}"),
+        );
+    }
     audit.require(
         (unit - case.scale).abs() < 0.001
             && (zoom - case.scale).abs() < 0.001
-            && (scale - 1.).abs() < 0.001
+            && (scale - expected_dpi).abs() < 0.001
             && (screen.2 * scale - size.width as f32).abs() <= 1.
             && (screen.3 * scale - size.height as f32).abs() <= 1.,
         format!(
@@ -555,6 +577,33 @@ pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
             size, case.scale
         ),
     );
+    live["displayFace"] = json!(design.get_display_face().to_string());
+    live["panelChrome"] = json!(design.get_panel_chrome().to_string());
+    live["texture"] = json!(design.get_texture().to_string());
+    live["surfaceOpacity"] = json!(design.get_surface_opacity());
+    live["composerStyle"] = json!(design.get_composer_style().to_string());
+    live["sidebarStyle"] = json!(design.get_sidebar_style().to_string());
+    (live, textured)
+}
+
+pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
+    let scale = w.window().scale_factor();
+    let look = w.global::<crate::Look>();
+    let unit = look.get_unit();
+    let zoom = look.get_zoom();
+    let size = w.window().size();
+    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let screen = bounds(&root);
+    let mut tree = Tree::default();
+    tree.visit(root);
+    let mut audit = Audit {
+        screen,
+        boxes: BTreeMap::new(),
+        errors: vec![],
+        pixels: BTreeMap::new(),
+    };
+    let (live, textured) = live_design(&mut audit, case, app, w, 1.);
+    let palette = w.global::<Palette>();
     audit.geometry(case, scene, app, w, &tree);
     let file = format!("{scene}.png");
     let path = format!("{}/{file}", case.out);
@@ -634,7 +683,29 @@ pub(super) fn dense(case: &Case, scene: &str, app: &App, w: &AppWindow) {
         }
     }
     let look = w.global::<crate::Look>();
-    let report = json!({
+    let path = format!("{}/{scene}.png", case.out);
+    let size = w.window().size();
+    let scale = w.window().scale_factor();
+    let mut audit = Audit {
+        screen: bounds(&ItemRc::new_root(inner.component())),
+        boxes: BTreeMap::new(),
+        errors: vec![],
+        pixels: BTreeMap::new(),
+    };
+    let (live, textured) = live_design(&mut audit, case, app, w, 2.);
+    if let Err(error) = headless::save_frame(&path) {
+        audit.errors.push(error);
+    } else if textured && scene == "workspace" {
+        match image::open(&path) {
+            Ok(frame) => audit.backdrop(&frame.into_rgb8(), scale, case, &tree),
+            Err(error) => audit.errors.push(error.to_string()),
+        }
+    }
+    let palette = w.global::<Palette>();
+    let mut report = json!({
+        "grammar":live,"displayFamily":palette.get_display_family().to_string(),
+        "bodyFamily":palette.get_body_family().to_string(), "codeFamily":palette.get_code_family().to_string(),
+        "pixels":audit.pixels, "physical":[size.width, size.height],
         "scene":scene, "theme":case.theme, "layout":case.layout, "scale":case.scale,
         "deviceScale":w.window().scale_factor(), "items":items, "pane":app.active_id().to_string(),
         "stroke":w.global::<crate::Design>().get_stroke(), "header":look.get_header_height(),
@@ -642,14 +713,13 @@ pub(super) fn dense(case: &Case, scene: &str, app: &App, w: &AppWindow) {
     });
     let measured: beauty_compiler::geometry::Frame =
         serde_json::from_value(report.clone()).unwrap();
-    let size = w.window().size();
-    let scale = measured.device_scale;
-    let faults = measured.faults(size.width as f32 / scale, size.height as f32 / scale);
-    check(faults.is_empty(), &format!("{scene} {}", faults.join(", ")));
-    check(
-        app.engine.borrow().reading_theme() == case.theme,
-        "dense theme selection",
-    );
-    headless::save_frame(&format!("{}/{scene}.png", case.out)).unwrap();
+    audit
+        .errors
+        .extend(measured.faults(size.width as f32 / scale, size.height as f32 / scale));
+    report["errors"] = json!(audit.errors);
     fs::write(format!("{}/{scene}.json", case.out), report.to_string()).unwrap();
+    check(
+        audit.errors.is_empty(),
+        &format!("{scene} {}", audit.errors.join(", ")),
+    );
 }
