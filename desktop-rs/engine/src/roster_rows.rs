@@ -54,6 +54,7 @@ pub(crate) struct RosterRows {
     pub(super) masked_snapshot: HashSet<String>,
     pub(super) masked_archive: HashSet<String>,
     pub(super) updated_during_archive: HashSet<String>,
+    archive_reads: HashSet<String>,
     pub(super) withheld: HashSet<String>,
     pub(super) awaiting_endpoint: bool,
 }
@@ -102,12 +103,18 @@ impl RosterRows {
     }
 
     pub(super) fn covered(&mut self, session: &str) {
-        if !self.updated_during_archive.contains(session)
+        if !self.archive_reads.contains(session)
             && let Some(read) = self.in_flight.get_mut(session)
         {
             read.superseded = true;
             read.again = false;
         }
+    }
+
+    pub(super) fn archive_started(&mut self) {
+        self.masked_archive.clear();
+        self.updated_during_archive.clear();
+        self.archive_reads.clear();
     }
 
     /// The snapshot that was already on the wire cannot put words back
@@ -219,8 +226,14 @@ impl Engine {
         }
         self.roster_rows.withheld.insert(session.to_owned());
         if let Some(cache) = &self.transcript_cache {
-            cache.remove_roster(&self.cache_key);
-            cache.remove(&self.cache_key, session);
+            // A paired Host can be primary (URL key) or a peer (stable
+            // server key). Retire this chat under both, and no other chat.
+            let mut keys = HashSet::from([self.cache_key.clone(), self.base_url.clone()]);
+            keys.extend(self.known_server_ids().into_iter().map(|id| format!("clarp-server:{id}")));
+            for key in keys.into_iter().filter(|s| !s.is_empty()) {
+                cache.remove_roster(&key);
+                cache.remove(&key, session);
+            }
         }
         self.roster_saved = false;
         self.cache_saved_version.remove(session);
@@ -231,6 +244,9 @@ impl Engine {
     pub(super) fn cache_visibility(&mut self, row: &Object) {
         let Some(session) = row.get("session").and_then(Value::as_str).filter(|s| !s.is_empty()) else { return };
         if json::boolean(row, "words_withheld") {
+            if let Some(read) = self.roster_rows.in_flight.get_mut(session) {
+                read.narrowed = true;
+            }
             self.withhold_cached_words(session);
         } else {
             self.roster_rows.withheld.remove(session);
@@ -414,6 +430,7 @@ impl Engine {
         }
         if self.archived_loading {
             self.roster_rows.updated_during_archive.insert(session.to_owned());
+            self.roster_rows.archive_reads.insert(session.to_owned());
         }
         if let Some(read) = self.roster_rows.in_flight.get_mut(session) {
             read.again = true;

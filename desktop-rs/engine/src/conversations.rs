@@ -106,6 +106,15 @@ impl Engine {
     /// Writes a chat's durable rows off the UI thread; not while its agent
     /// is busy (the reply is still changing), then once it settles.
     pub(crate) fn cache_save_due(&mut self, session: &str) {
+        // A queued timer can outlive a restriction or a forgotten Host.
+        // Removal cancels retries as well as workers already on disk.
+        if self.roster_rows.awaiting_endpoint {
+            self.cache_save_due.remove(session);
+            return;
+        }
+        if !self.cache_save_due.contains(session) {
+            return;
+        }
         if self.roster.find(session).is_some_and(|a| a.busy) || self.log_in_flight.contains(session) {
             self.after(TRANSCRIPT_SAVE_BUSY_RETRY, Message::CacheSaveDue(session.to_owned()));
             return;

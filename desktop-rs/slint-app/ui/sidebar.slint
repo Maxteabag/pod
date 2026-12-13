@@ -439,6 +439,7 @@ export component Sidebar inherits Surface {
                 min-width: 0px;
                 height: self.short ? self.control-height : self.line-height + 2 * (self.control-height + Space.pin);
                 HorizontalLayout {
+                    x: 0px;
                     y: brief.short ? 0px : brief.line-height + Space.pin;
                     width: brief.short ? parent.width - popup-mode.width - Space.pin : parent.width;
                     height: brief.control-height;

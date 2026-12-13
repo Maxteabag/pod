@@ -112,7 +112,12 @@ impl Engine {
         }
         let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
         let session = event.get("session").and_then(Value::as_str).unwrap_or("");
-        if matches!(kind, "agent-activity" | "agent-state" | "queue-updated" | "agent-focus")
+        if matches!(kind, "agent-focus" | clarp_core::notify_events::CHAT_READ)
+            && self.defer_replaced_read(session, event)
+        {
+            return;
+        }
+        if matches!(kind, "agent-activity" | "agent-state" | "queue-updated")
             && !self.accepts_row_event(session, event)
         {
             return;
@@ -202,7 +207,7 @@ impl Engine {
                 }
             }
             "agent-focus" => {
-                if self.accept_chat_focus(session, event) {
+                if self.accept_chat_focus(session, event) && self.accepts_row_event(session, event) {
                     self.mutate_roster(|r| r.apply_focus_event(event));
                 } else if !self.accepts_cursor_events()
                     || !event.contains_key("chat_cursor")

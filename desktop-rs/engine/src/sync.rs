@@ -202,6 +202,11 @@ impl Engine {
         // while the roster already belongs to the new Host.
         self.reset_roster_rows();
         self.roster_rows.awaiting_endpoint = true;
+        // Responses from the previous endpoint can no longer finish
+        // the pending rooms request. Retire its timer as well.
+        self.rooms_in_flight = false;
+        self.rooms_dirty = false;
+        self.rooms_refresh += 1;
         self.snapshot_last = None;
         self.snapshot_scheduled = false;
         // Replies from the old endpoint generation are discarded. A fresh
@@ -514,6 +519,9 @@ impl Engine {
     // ---- agent-to-agent rooms --------------------------------------------
 
     pub(crate) fn load_agent_conversations(&mut self) {
+        if self.roster_rows.awaiting_endpoint {
+            return;
+        }
         if self.rooms_in_flight {
             self.rooms_dirty = true;
             return;

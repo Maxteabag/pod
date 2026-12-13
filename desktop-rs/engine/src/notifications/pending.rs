@@ -11,6 +11,13 @@ pub(super) struct Pending {
 }
 
 impl Pending {
+    fn is_read(&self) -> bool {
+        matches!(
+            self.event.get("type").and_then(|kind| kind.as_str()),
+            Some("agent-focus" | clarp_core::notify_events::CHAT_READ)
+        )
+    }
+
     pub(super) fn question_on(&self, artifact: &str) -> bool {
         self.event.get("artifact_id").and_then(|id| id.as_str()) == Some(artifact)
             && self
@@ -30,17 +37,33 @@ impl Pending {
 }
 
 impl Engine {
+    fn conflicting_owner(&self, session: &str, owner: &str) -> bool {
+        !owner.is_empty()
+            && !session.is_empty()
+            && !session.starts_with("pair:")
+            && self.roster.find(session).or_else(|| self.archived.find(session)).is_some_and(|row| {
+                (self.accepts_cursor_events() || !row.agent_id.is_empty()) && row.agent_id != owner
+            })
+    }
+
+    /// Legacy read boundaries apply to a session. Wait for the new owner
+    /// before applying them, but let durable, owner-scoped receipts through.
+    pub(crate) fn defer_replaced_read(&mut self, session: &str, event: &Object) -> bool {
+        if (self.accepts_cursor_events() && event.contains_key("chat_cursor"))
+            || !self.notification_events_offered()
+            || !self.notification_host_matches(event)
+            || !self.conflicting_owner(session, &json::string(event, "agent_id"))
+        {
+            return false;
+        }
+        self.queue_notice(event, Some(self.snapshot_generation));
+        self.request_snapshot();
+        true
+    }
+
     pub(super) fn defer_notification(&mut self, event: &Object, notice: &Incoming) -> bool {
         let owner = json::string(event, "agent_id");
-        let conflicting = !owner.is_empty()
-            && !notice.session.starts_with("pair:")
-            && self
-                .roster
-                .find(&notice.session)
-                .is_some_and(|row| {
-                    (self.accepts_cursor_events() || !row.agent_id.is_empty())
-                        && row.agent_id != owner
-                });
+        let conflicting = self.conflicting_owner(&notice.session, &owner);
         // On a downgrade there may never be another copy of this
         // unnumbered event. A stale cursor must not veto the legacy mark.
         let unnumbered = self.notification_features_stale()
@@ -74,14 +97,7 @@ impl Engine {
         } else {
             previous.and_then(|p| p.after_snapshot)
         };
-        let pending = &mut self.notifications.pending;
-        if pending.len() >= REPLAY_LIMIT {
-            pending.pop_front();
-        }
-        pending.push_back(Pending {
-            event: event.clone(),
-            after_snapshot,
-        });
+        self.queue_notice(event, after_snapshot);
         if conflicting {
             // The regular coalesced roster request includes a second
             // pass if a previous snapshot was already in flight.
@@ -90,8 +106,23 @@ impl Engine {
         true
     }
 
+    fn queue_notice(&mut self, event: &Object, after_snapshot: Option<u64>) {
+        let pending = &mut self.notifications.pending;
+        if pending.len() >= REPLAY_LIMIT {
+            pending.pop_front();
+        }
+        pending.push_back(Pending {
+            event: event.clone(),
+            after_snapshot,
+        });
+    }
+
     pub(crate) fn resume_notifications(&mut self, snapshot: Option<u64>) {
-        for mut pending in std::mem::take(&mut self.notifications.pending) {
+        let mut queued = std::mem::take(&mut self.notifications.pending);
+        // A second device can read a replacement's alert before this
+        // desktop learns the owner. Install its receipt before any popup.
+        queued.make_contiguous().sort_by_key(|p| !p.is_read());
+        for mut pending in queued {
             if let Some(sent_before) = pending.after_snapshot {
                 if !snapshot.is_some_and(|id| id > sent_before) {
                     self.notifications.pending.push_back(pending);
@@ -120,6 +151,12 @@ impl Engine {
                 // Permission may have narrowed since the original alert.
                 // Keep its badge without ever replaying withheld popup text.
                 let session = json::string(&pending.event, "session");
+                if pending.is_read() {
+                    if self.accept_chat_focus(&session, &pending.event) {
+                        self.chat_read_event(&session, &pending.event);
+                    }
+                    continue;
+                }
                 if self.roster_rows.withheld.contains(&session) {
                     pending.event.insert("type".into(), "chat-unread".into());
                 }
