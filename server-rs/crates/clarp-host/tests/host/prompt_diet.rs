@@ -4,6 +4,31 @@
 
 use super::*;
 
+// Readers poll while the stand-in appends. The newline commits the record,
+// and a malformed complete record must still fail the test.
+fn recorded_prompts<T: serde::de::DeserializeOwned>(log: &std::path::Path) -> Vec<T> {
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .split_inclusive('\n')
+        .filter(|line| line.ends_with('\n'))
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn the_reader_waits_for_the_last_prompts_newline() {
+    let place = Place::new("prompt-diet-records");
+    let log = place.root.join("records.jsonl");
+    for (tail, expected) in [
+        ("\"se", vec!["first"]),
+        ("\"second\"", vec!["first"]),
+        ("\"second\"\n", vec!["first", "second"]),
+    ] {
+        std::fs::write(&log, format!("\"first\"\n{tail}")).unwrap();
+        assert_eq!(recorded_prompts::<String>(&log), expected);
+    }
+}
+
 const CLAUDE_DIET: &str = r#"#!/usr/bin/env python3
 import json
 import pathlib
@@ -122,13 +147,7 @@ fn claude_multi_turn_diet_suppresses_repeated_boilerplate_and_handles_lifecycle(
         ],
     );
     let log = place.root.join("claude_prompts.jsonl");
-    let read_entries = || -> Vec<Value> {
-        std::fs::read_to_string(&log)
-            .unwrap_or_default()
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect()
-    };
+    let read_entries = || recorded_prompts::<Value>(&log);
     let mut seq = 0usize;
     let mut send_turn = |session: &str, text: &str, spoken: bool| -> Vec<String> {
         seq += 1;
@@ -305,13 +324,7 @@ fn codex_multi_turn_diet_suppresses_voice_mode_wrapper_on_primed_plain_turns() {
     program(&codex, CODEX_DIET);
     let host = place.start_in("", &[], &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())]);
     let log = place.root.join("codex_prompts.jsonl");
-    let read_prompts = || -> Vec<String> {
-        std::fs::read_to_string(&log)
-            .unwrap_or_default()
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect()
-    };
+    let read_prompts = || recorded_prompts::<String>(&log);
     let mut seq = 0usize;
     let mut send_turn = |session: &str, text: &str| -> String {
         seq += 1;

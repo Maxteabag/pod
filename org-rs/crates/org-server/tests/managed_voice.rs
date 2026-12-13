@@ -342,6 +342,16 @@ async fn verify_ledger(
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 #[ignore = "requires the matching Host, shim, eSpeak NG and FFmpeg in tests/run-managed-voice"]
 async fn member_voice_to_voice() {
+    round_trip(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+#[ignore = "requires the isolated managed voice fixture"]
+async fn buffered_member_voice_to_voice() {
+    round_trip(true).await;
+}
+
+async fn round_trip(buffered: bool) {
     let provider = fixture();
     let staged = Arc::new(Mutex::new(None));
     let key = random_token_hex(32);
@@ -364,7 +374,10 @@ async fn member_voice_to_voice() {
         .is_empty());
     // Each step must release its reservation so the next one can use the same budget.
     org.set_group_limit(1, 0).await;
-    let frames = phone.talk(&provider).await;
+    let manager = tokio::spawn(org_server::activity::run(org.state.clone()));
+    let edge = buffered.then(|| (&org, access.as_str(), text(&assignment, "host_id")));
+    let frames = phone.talk(&provider, edge).await;
+    manager.abort();
     let outstanding: i64 = org
         .state
         .db

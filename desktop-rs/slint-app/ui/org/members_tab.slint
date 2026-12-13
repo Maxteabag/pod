@@ -1,4 +1,5 @@
 import { Space, Grid } from "@beauty/tokens.slint";
+import { OrgCompliance, InlineWarning } from "compliance.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { SelectBox } from "../agent_controls.slint";
@@ -119,6 +120,7 @@ component PersonCard inherits Rectangle {
         }
         ConsoleText { text: root.person.email; }
         ConsoleText { text: root.person.detail; color: Palette.muted; }
+        for issue in OrgCompliance.for-keys([root.person.invitation ? "" : "members." + root.person.id + ".remaining_access", root.person.invitation ? "" : "budgets.user." + root.person.id + ".coverage"]): InlineWarning { entry: issue; }
         if root.person.manageable: HorizontalLayout {
             spacing: Space.normal;
             picker := SelectBox {
@@ -198,6 +200,7 @@ export component MembersTab inherits VerticalLayout {
                     clicked => { OrgBridge.select-tab("members"); }
                 }
             }
+            for issue in OrgCompliance.for-keys(["members.offboarding_sla_ms", "members.pending_host_stops", "members.active_owners", "invites.inactive_issuers"]): InlineWarning { entry: issue; }
             if OrgConsole.people.length == 0 && !OrgConsole.loading && OrgConsole.error == "": ConsoleText {
                 // i18n: Members, empty directory or search with no matches
                 text: @tr("No members or invites found");

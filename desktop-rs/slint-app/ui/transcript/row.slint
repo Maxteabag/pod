@@ -427,14 +427,24 @@ export component TranscriptRow inherits HorizontalLayout {
             // A send is drawn as it will stay: "Sending…" only once it has
             // been unsent for the grace period, a failure at once; either
             // fades in. Otherwise the time, when timestamps are on.
-            if ((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped) && (root.message.prompt.key == "" || root.message.prompt.expanded): RevealText {
+            if ((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped || root.message.edge-status != "") && (root.message.prompt.key == "" || root.message.prompt.expanded): RevealText {
                 text: root.message.failed
-                    // i18n: chat, status under the user's own message: the Host did not get it
-                    ? @tr("Not delivered")
+                    // i18n: Chat, delivery failed or the workspace receipt is unavailable
+                    ? (root.message.edge-status == "edge_unconfirmed" ? @tr("Delivery unconfirmed") : @tr("Not delivered"))
                     : root.message.stopped
                         // i18n: chat, status under the user's own message: it was not sent because the user stopped it
                         ? @tr("Not sent (stopped)")
-                        // i18n: chat, status under the user's own message while it is on its way to the Host
+                        // i18n: Chat, the organization stored the message before Host delivery
+                        : root.message.edge-status == "buffered_at_edge" ? @tr("Queued at edge")
+                        // i18n: Chat, status while the managed workspace starts
+                        : root.message.edge-status == "waking" ? @tr("Waking workspace…")
+                        // i18n: Chat, status after forwarding and before the workspace replies
+                        : root.message.edge-status == "dispatched" ? @tr("Waiting for workspace confirmation…")
+                        // i18n: Chat, status after the workspace puts a turn in its own queue
+                        : root.message.edge-status == "host_queued" ? @tr("Queued on workspace")
+                        // i18n: Chat, status after the agent’s workspace accepts a turn
+                        : root.message.edge-status == "edge_delivered" ? @tr("Delivered to agent")
+                        // i18n: Chat, status while sending directly to the Host
                         : @tr("Sending…");
                 color: root.message.failed ? Palette.danger : root.message.stopped ? Palette.warning.with-alpha(0.85) : Palette.faint;
                 font-size: ChatText.note;
@@ -453,7 +463,7 @@ export component TranscriptRow inherits HorizontalLayout {
                 accessible-id: root.measuring ? "" : "failure:" + root.message.id;
                 accessible-label: self.text;
             }
-            if !((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped) && root.message.stamp != "" && (root.message.prompt.key == "" || root.message.prompt.expanded): HorizontalLayout {
+            if !((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped || root.message.edge-status != "") && root.message.stamp != "" && (root.message.prompt.key == "" || root.message.prompt.expanded): HorizontalLayout {
                 spacing: Space.tight;
                 alignment: root.message.author == "user" ? end : start;
                 Text {
@@ -536,7 +546,7 @@ export component TranscriptRow inherits HorizontalLayout {
         // Hover-only floating action pill for assistant messages (rendered on top in z-order;
         // zero permanent icon clutter and zero wasted vertical gap between messages;
         // Expand & Save only on substantive replies).
-        if root.message.author != "user" && root.has-icons && !root.measuring && !((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped) && (root.message.prompt.key == "" || root.message.prompt.expanded): floating-actions := Panel {
+        if root.message.author != "user" && root.has-icons && !root.measuring && !((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped || root.message.edge-status != "") && (root.message.prompt.key == "" || root.message.prompt.expanded): floating-actions := Panel {
             property <bool> has-panel-actions: root.message.can-open-panel || root.message.artifacts.length > 0;
             property <bool> panel-hover: false;
             property <bool> save-hover: false;

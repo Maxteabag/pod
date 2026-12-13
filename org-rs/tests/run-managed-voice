@@ -18,13 +18,15 @@ docker=(docker --host unix:///var/run/docker.sock)
 image=$("${docker[@]}" image inspect --format '{{.Id}}' "$3")
 [[ $image =~ ^sha256:[[:xdigit:]]{64}$ ]]
 settings=$(cat "$root/crates/org-server/tests/managed_voice/gateway.json")
-"${docker[@]}" run --rm --init --pull=never --network none --read-only \
-  --cap-drop ALL --security-opt no-new-privileges --ulimit nofile=65536:65536 \
-  --tmpfs /tmp:rw,nodev,nosuid,mode=1777 --user "$(id -u):$(id -g)" \
-  --mount "type=bind,src=$org,dst=/opt/bin/org-tests,readonly" \
-  --mount "type=bind,src=$host,dst=/opt/bin/clarp-host,readonly" \
-  --mount "type=bind,src=$shim,dst=/opt/bin/clarp-shim,readonly" \
-  --workdir /tmp --entrypoint /usr/bin/env "$image" -i HOME=/tmp PATH=/usr/bin:/bin \
-  POD_ORG_GATEWAY="$settings" /usr/bin/timeout 150 /opt/bin/org-tests \
-  --ignored --exact member_voice_to_voice --nocapture |
-  awk '{print} /^test result: ok[.] 1 passed;/ {ok=1} END {exit !ok}'
+for scenario in member_voice_to_voice buffered_member_voice_to_voice; do
+  "${docker[@]}" run --rm --init --pull=never --network none --read-only \
+    --cap-drop ALL --security-opt no-new-privileges --ulimit nofile=65536:65536 \
+    --tmpfs /tmp:rw,nodev,nosuid,mode=1777 --user "$(id -u):$(id -g)" \
+    --mount "type=bind,src=$org,dst=/opt/bin/org-tests,readonly" \
+    --mount "type=bind,src=$host,dst=/opt/bin/clarp-host,readonly" \
+    --mount "type=bind,src=$shim,dst=/opt/bin/clarp-shim,readonly" \
+    --workdir /tmp --entrypoint /usr/bin/env "$image" -i HOME=/tmp PATH=/usr/bin:/bin \
+    POD_ORG_GATEWAY="$settings" /usr/bin/timeout 150 /opt/bin/org-tests \
+    --ignored --exact "$scenario" --nocapture |
+    awk '{print} /^test result: ok[.] 1 passed;/ {ok=1} END {exit !ok}'
+done

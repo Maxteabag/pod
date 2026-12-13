@@ -1,0 +1,367 @@
+#. Organization settings, dates are recorded at the start of the given UTC day
+msgid "Review and expiry dates (YYYY-MM-DD, 00:00 UTC)"
+msgstr "समीक्षा और समाप्ति की तारीखें (YYYY-MM-DD, 00:00 UTC)"
+
+#. Organization settings, date of last review
+msgid "Reviewed"
+msgstr "समीक्षा की तारीख"
+
+#. Organization settings, date the attestation expires
+msgid "Expires"
+msgstr "समाप्ति की तारीख"
+
+#. Organization settings, register the review for this control
+msgid "Record attestation"
+msgstr "पुष्टि दर्ज करें"
+
+#. Organization settings, opens a confirmation before remediation
+msgid "Fix"
+msgstr "ठीक करें"
+
+#. Organization settings, opens the attestation editor
+msgid "Attest"
+msgstr "पुष्टि करें"
+
+#. Organization settings, current value of a control
+msgid "Current: {}"
+msgstr "मौजूदा मान: {}"
+
+#. Organization settings, expected value of a control
+msgid "Required: {}"
+msgstr "ज़रूरी मान: {}"
+
+#. Organization settings, severity assigned by server
+msgid "Severity: {}"
+msgstr "गंभीरता: {}"
+
+#. Organization settings, references for the applicable rules
+msgid "Clauses: {}"
+msgstr "खंड: {}"
+
+#. Organization settings, discard pending checkbox edits
+msgid "Discard changes"
+msgstr "बदलाव छोड़ें"
+
+#. Organization settings, choose the rules to evaluate
+msgid "Compliance profile"
+msgstr "अनुपालन प्रोफ़ाइल"
+
+#. Organization settings, scope of the technical checks
+msgid "These checks assess configured rules. They do not establish legal compliance or certification."
+msgstr "ये जाँचें कॉन्फ़िगर किए गए नियमों का मूल्यांकन करती हैं। इनसे कानूनी अनुपालन या प्रमाणन सिद्ध नहीं होता।"
+
+#. Organization settings, apply selected frameworks without changing custom rules
+msgid "Save frameworks"
+msgstr "फ़्रेमवर्क सहेजें"
+
+#. Organization settings, controls managed by software
+msgid "Technical settings"
+msgstr "तकनीकी सेटिंग"
+
+#. Organization settings, empty list of technical controls
+msgid "No technical checks reported"
+msgstr "कोई तकनीकी जाँच दर्ज नहीं है"
+
+#. Organization settings, controls requiring human review
+msgid "Organizational attestations"
+msgstr "संगठन की पुष्टियाँ"
+
+#. Organization settings, empty list of organizational controls
+msgid "No organizational controls reported"
+msgstr "कोई संगठनात्मक नियंत्रण दर्ज नहीं है"
+
+#. Organization, admin settings and compliance profile
+msgid "Org Settings"
+msgstr "संगठन की सेटिंग"
+
+#. Organization settings, confirm applying the proposed change
+msgid "Remediate"
+msgstr "सुधार लागू करें"
+
+#. Organization settings, one control meets its configured rule
+msgid "Meets rule"
+msgstr "नियम पूरा है"
+
+#. Organization settings, badge for a failing control
+msgid "Rule unmet"
+msgstr "नियम पूरा नहीं है"
+
+#. Organization settings, an owner must attest to the control
+msgid "Attestation required"
+msgstr "पुष्टि ज़रूरी है"
+
+#. Organization settings, snapshot time, controls needing attention and total
+msgid "Checked {0} · {1} of {2} flagged"
+msgstr "जाँच {0} · {2} में से {1} चिह्नित"
+
+#. Organization settings, the write succeeded and checks were refreshed
+msgid "Saved and refreshed"
+msgstr "सहेजा और रीफ़्रेश किया गया"
+
+#. Organization settings, the revision changed before the write
+msgid "Settings changed elsewhere. Review the updated checks before trying again."
+msgstr "सेटिंग कहीं और बदली गई हैं। फिर से कोशिश करने से पहले नई जाँचें देखें।"
+
+#. Organization settings, failed or ambiguous response followed by a successful read
+msgid "Change unconfirmed. Check the refreshed values below."
+msgstr "बदलाव की पुष्टि नहीं हुई। नीचे दिए गए नए मान देखें।"
+
+#. Organization settings, explicit confirmation with key, existing and required values
+msgid "Change {0} from {1} to {2} for this organization?"
+msgstr "इस संगठन के लिए {0} को {1} से बदलकर {2} करें?"
+
+#. Organization settings, a new attestation needs an owner and valid UTC dates
+msgid "Enter an owner, a review date up to today and a future expiry date."
+msgstr "ज़िम्मेदार व्यक्ति, आज या पहले की समीक्षा तारीख और भविष्य की समाप्ति तारीख दर्ज करें।"
+
+#. Organization settings, never automatically repeat an unconfirmed change
+msgid "Could not verify the latest settings. Reload before making another change."
+msgstr "नई सेटिंग की पुष्टि नहीं हो सकी। कोई और बदलाव करने से पहले फिर से लोड करें।"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Managed model routing"
+msgstr "प्रबंधित मॉडल रूटिंग"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Allow direct model selection"
+msgstr "सीधे मॉडल चुनने की अनुमति दें"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Model gateway URL"
+msgstr "मॉडल गेटवे का URL"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Direct model access grants"
+msgstr "मॉडल के सीधे ऐक्सेस की अनुमतियाँ"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Fallback profile for sensitive data"
+msgstr "संवेदनशील डेटा की वैकल्पिक प्रोफ़ाइल"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Default routing profiles"
+msgstr "डिफ़ॉल्ट रूटिंग प्रोफ़ाइल"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Require local speech transcription"
+msgstr "स्थानीय वॉइस ट्रांसक्रिप्शन ज़रूरी है"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Data classification"
+msgstr "डेटा वर्गीकरण"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Reserve budget before use"
+msgstr "इस्तेमाल से पहले बजट आरक्षित करें"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Time to revoke access (ms)"
+msgstr "ऐक्सेस हटाने का समय (मिलीसेकंड)"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Log retention (days)"
+msgstr "लॉग बनाए रखने की अवधि (दिन)"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "EU data residency"
+msgstr "ईयू में डेटा निवास"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Mark AI-generated content"
+msgstr "एआई से बनी सामग्री चिह्नित करें"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Immutable deployment digests"
+msgstr "अपरिवर्तनीय डिप्लॉयमेंट डाइजेस्ट"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Audit log integrity"
+msgstr "ऑडिट लॉग की अखंडता"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Exposed gateway credentials"
+msgstr "उजागर हुए गेटवे क्रेडेंशियल"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Pending Host shutdowns"
+msgstr "Host बंद होने के लंबित अनुरोध"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Active organization owners"
+msgstr "संगठन के सक्रिय स्वामी"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Invitations from inactive members"
+msgstr "निष्क्रिय सदस्यों के आमंत्रण"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Unapproved MCP servers"
+msgstr "बिना मंज़ूरी वाले MCP सर्वर"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Members without a hard spending limit"
+msgstr "खर्च की सख्त सीमा के बिना सदस्य"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "OIDC groups granting ownership"
+msgstr "स्वामित्व देने वाले OIDC समूह"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Active SCIM credential issuer"
+msgstr "सक्रिय SCIM क्रेडेंशियल जारीकर्ता"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "AI literacy"
+msgstr "एआई साक्षरता"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "AI disclosure"
+msgstr "एआई के इस्तेमाल की जानकारी"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Biometric notice applicability"
+msgstr "बायोमेट्रिक सूचना की प्रयोज्यता"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Data protection impact assessment"
+msgstr "डेटा सुरक्षा प्रभाव आकलन"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Subprocessor register"
+msgstr "उप-प्रोसेसर रजिस्टर"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Data retention schedule"
+msgstr "डेटा बनाए रखने की समय-सारणी"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Statement of Applicability"
+msgstr "प्रयोज्यता विवरण"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "AI impact assessment"
+msgstr "एआई प्रभाव आकलन"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Quality management review"
+msgstr "गुणवत्ता प्रबंधन की समीक्षा"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Environmental aspects"
+msgstr "पर्यावरण संबंधी पहलू"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Access review"
+msgstr "ऐक्सेस की समीक्षा"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "MCP tool approvals · {}"
+msgstr "MCP टूल की मंज़ूरियाँ · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "MCP server HTTPS · {}"
+msgstr "MCP सर्वर HTTPS · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Member budget enforcement · {}"
+msgstr "सदस्य बजट लागू करना · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Group budget enforcement · {}"
+msgstr "समूह बजट लागू करना · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Member budget coverage · {}"
+msgstr "सदस्य का बजट कवरेज · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Managed Host HTTPS · {}"
+msgstr "प्रबंधित Host HTTPS · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Remaining member access · {}"
+msgstr "सदस्य का शेष ऐक्सेस · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Skill content integrity · {}"
+msgstr "स्किल सामग्री की अखंडता · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Front desk ownership · {}"
+msgstr "फ़्रंट डेस्क का स्वामित्व · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Group data classification · {}"
+msgstr "समूह डेटा वर्गीकरण · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Frameworks: {}"
+msgstr "फ़्रेमवर्क: {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Next step"
+msgstr "अगला कदम"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Custom rules"
+msgstr "कस्टम नियम"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Informational"
+msgstr "जानकारी"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "No data"
+msgstr "कोई डेटा नहीं"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "No attestation recorded"
+msgstr "कोई पुष्टि दर्ज नहीं है"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Owner: {0} · Reviewed: {1} · Expires: {2}"
+msgstr "स्वामी: {0} · समीक्षा: {1} · समाप्ति: {2}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Group {0} · {1}"
+msgstr "समूह {0} · {1}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Custom review · {}"
+msgstr "कस्टम समीक्षा · {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Protected identifier"
+msgstr "सुरक्षित पहचानकर्ता"
+
+#. Organization settings, flagged controls and total per framework
+msgid "{0} of {1} flagged"
+msgstr "{1} में से {0} चिह्नित"
+
+#. Organization settings, removing a framework deletes recorded reviews
+msgid "Remove these frameworks and delete their recorded reviews?"
+msgstr "क्या ये फ़्रेमवर्क हटाएँ और इनकी दर्ज की गई समीक्षाएँ मिटाएँ?"
+
+#. Organization settings, verification of a setting or shared template
+msgid "Refresh Org Settings to verify the change before saving here."
+msgstr "यहाँ सहेजने से पहले बदलाव की पुष्टि के लिए संगठन की सेटिंग रीफ़्रेश करें।"
+
+#. Organization settings, verification of a setting or shared template
+msgid "Shared template integrity · {}"
+msgstr "साझा टेम्पलेट की अखंडता · {}"
+
+#. Organization settings, policy and server editors
+msgid "Choose local speech policy"
+msgstr "स्थानीय वाक् पहचान की नीति चुनें"
+
+#. Organization settings, policy and server editors
+msgid "Server ID already in use. Edit the listed server or choose another ID."
+msgstr "सर्वर आईडी पहले से उपयोग में है। सूची में सर्वर को संपादित करें या कोई दूसरी आईडी चुनें।"
+
+#. Organization settings, connector policy and endpoint controls
+msgid "Connector write approval · {}"
+msgstr "कनेक्टर में लिखने की मंज़ूरी · {}"
+
+#. Organization settings, connector policy and endpoint controls
+msgid "Connector HTTPS · {}"
+msgstr "कनेक्टर का HTTPS · {}"

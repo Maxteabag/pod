@@ -26,6 +26,7 @@ mod branches;
 mod peers;
 pub mod blocks;
 mod composer;
+mod managed_edge;
 mod connection;
 mod chat_view;
 pub mod chat_history;
@@ -212,6 +213,7 @@ pub enum Change {
 enum Message {
     Reply(u64, ApiReply),
     Sse(u64, u64, SseSignal),
+    Edge(managed_edge::Update),
     Credential { base: String, token: String },
     SnapshotDue,
     PortraitRetry(String),
@@ -480,6 +482,7 @@ pub struct Engine {
     /// client id are still unanswered. Outlives the delivery timer: a late
     /// answer still belongs to the chat that sent it, never the selection.
     send_owners: HashMap<String, (String, u32)>,
+    edge: managed_edge::Edge,
     /// Active POST /send per session (at most one in flight per session so
     /// back-to-back sends reach the Host and confirm in FIFO send order).
     send_in_flight: HashMap<String, String>,
@@ -715,6 +718,7 @@ impl Engine {
             panes: workspace::Panes::new(workspace_store),
             deliveries: HashMap::new(),
             send_owners: HashMap::new(),
+            edge: Default::default(),
             send_in_flight: HashMap::new(),
             pending_sends: HashMap::new(),
             delivery_counter: 0,
