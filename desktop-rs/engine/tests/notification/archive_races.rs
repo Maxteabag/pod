@@ -233,6 +233,47 @@ fn a_second_open_looks_up_its_owner_after_the_click_even_with_a_list_in_flight()
 }
 
 #[test]
+fn muting_an_unselected_archive_cannot_preempt_its_earlier_guarded_read() {
+    let (host, mut d) = active_only("unselected-clicks");
+    let path = "/agents/mike";
+    host.control(RELEASE, json!({"path":path,"once":true}));
+    let held = d.engine.check_notification_click("mike", HOME, "a2", None);
+    d.until("held Mark Read", |_| host.requests("HELD", path).len() == 1);
+    assert_eq!(check_owner(&mut d, "mike", "a2"), ClickState::Ready);
+    let before = host.requests("GET", "/agents/snapshot").len();
+    d.engine.mute_from_notification("mike", HOME, "a2");
+    d.until("Mute refreshed the active list", |_| {
+        host.requests("GET", "/agents/snapshot").len() > before
+    });
+    barrier(&mut d, &host);
+    assert_eq!(d.engine.selected_session(), "rachel");
+    let mutes = host.requests("POST", "/agent-mute");
+    assert_eq!(mutes.len(), 1);
+    assert_eq!(
+        mutes[0]["body"],
+        json!({"session":"mike","muted":true,"if_agent_id":"a2"})
+    );
+    assert!(host.requests("POST", "/chat-read").is_empty());
+    host.control(RELEASE, json!({}));
+    assert_eq!(
+        verify_click(&mut d, "mike", HOME, "a2", held),
+        ClickState::Ready
+    );
+    d.engine.mark_notification_read("mike", HOME, "a2");
+    d.until("one earlier read", |_| {
+        !host.requests("POST", "/chat-read").is_empty()
+    });
+    let reads = host.requests("POST", "/chat-read");
+    assert_eq!(reads.len(), 1);
+    assert_eq!(
+        reads[0]["body"],
+        json!({"session":"mike","if_agent_id":"a2"})
+    );
+    assert_eq!(d.engine.selected_session(), "rachel");
+    assert!(d.engine.roster().find("mike").is_none());
+}
+
+#[test]
 fn an_earlier_click_returning_last_cannot_retire_the_open_archive_route() {
     let (host, mut d) = active_only("same-owner-reversed");
     host.control("/__control/add-agent", json!({"session":"import"}));

@@ -3381,6 +3381,13 @@ class Handler(BaseHTTPRequestHandler):
                 document = json.loads(json.dumps(notification_settings))
             broadcast({"type": "notification-settings-changed", **document})
             return self.reply(200, document)
+        if url.path == "/agent-mute" and "if_agent_id" in body:
+            with state_lock:
+                row = next((a for a in agents if a["session"] == body["session"]), None)
+                if row is None or row["agent_id"] != body["if_agent_id"]:
+                    return self.reply(409, {"error": "agent changed"})
+                row["muted"] = body["muted"]
+            return self.reply(200, {"ok": True})
         if url.path == "/chat-read":
             session = body.get("session", "")
             agent_id = next((a["agent_id"] for a in agents if a["session"] == session), "")
