@@ -325,6 +325,97 @@ fn the_model_that_answered_is_read_from_the_rollout_when_the_turn_is_complete() 
 }
 
 #[test]
+fn codex_context_follows_the_last_request_across_compaction_while_totals_keep_growing() {
+    use std::io::Write;
+
+    let thread = "01a2075a-3e14-7f21-8f0b-d5fca1238159";
+    let (home, own) = bound_home(thread, "stand-in");
+    let path = crate::past::codex_rollout(&own.sessions(), thread).unwrap();
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    let finish = |input: u64| {
+        let mut interpreter = CodexInterpreter::reading(1, "m1", Some(own.sessions()));
+        let mut signals = Vec::new();
+        for entry in [
+            Entry::Shim(ShimEvent::Session { id: thread.into() }),
+            Entry::Out(
+                json!({"type":"turn.completed","usage":{
+                    "input_tokens":input,"output_tokens":900000
+                }})
+                .to_string(),
+            ),
+        ] {
+            interpreter.on_record(&Record { t: 1, entry }, &mut signals);
+        }
+        assert!(signals.contains(&Signal::Total {
+            tokens_in: input,
+            tokens_out: 900_000
+        }));
+        signals
+            .into_iter()
+            .filter_map(|signal| match signal {
+                Signal::Context { tokens } => Some(tokens),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let turn = json!({"type":"turn_context","payload":{"model":"gpt-6.3-astra"}});
+    let count = json!({"type":"event_msg","payload":{"type":"token_count","info":{
+        "total_token_usage":{"input_tokens":405_000_000,"output_tokens":900_000},
+        "last_token_usage":{"input_tokens":216_750,"cached_input_tokens":216_576,
+            "output_tokens":1687,"reasoning_output_tokens":862,"total_tokens":218_437},
+        "model_context_window":828_400
+    }}});
+    writeln!(file, "{turn}\n{count}").unwrap();
+    // Split the count across two tail blocks, followed by a rate-only update.
+    writeln!(
+        file,
+        "{}",
+        json!({"type":"response_item","payload":"x".repeat(65536-200)})
+    )
+    .unwrap();
+    writeln!(
+        file,
+        r#"{{"type":"event_msg","payload":{{"type":"token_count","info":null}}}}"#
+    )
+    .unwrap();
+    assert_eq!(finish(405_000_000), [218_437]);
+
+    writeln!(file, "{turn}").unwrap();
+    assert!(finish(405_001_000).is_empty());
+    writeln!(file, "{count}\n{{\"type\":\"compacted\"}}").unwrap();
+    let smaller = json!({"type":"event_msg","payload":{"type":"token_count","info":{
+        "total_token_usage":{"input_tokens":405_020_000},
+        "last_token_usage":{"input_tokens":20_000,"output_tokens":25,"total_tokens":20_025}
+    }}});
+    write!(file, "{smaller}\n{{\"type\":\"event_msg\",").unwrap();
+    assert_eq!(finish(405_020_000), [20_025]);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn codex_without_a_rollout_only_reports_context_if_the_lane_measured_it() {
+    for context in [None, Some(218_437)] {
+        let end = json!({"type":"turn.completed","context_tokens":context,
+            "usage":{"input_tokens":405_000_000,"output_tokens":900_000}});
+        let signals = read(&[&end.to_string()], (Some(0), None));
+        assert!(signals.contains(&Signal::Total {
+            tokens_in: 405_000_000,
+            tokens_out: 900_000
+        }));
+        assert_eq!(
+            signals.iter().find_map(|s| match s {
+                Signal::Context { tokens } => Some(*tokens),
+                _ => None,
+            }),
+            context
+        );
+    }
+}
+
+#[test]
 fn a_reply_that_grows_is_shown_and_then_stored_under_the_same_id() {
     let signals = read(
         &[
@@ -367,7 +458,6 @@ fn a_reply_that_grows_is_shown_and_then_stored_under_the_same_id() {
                 tokens_in: 12,
                 tokens_out: 3
             },
-            Signal::Context { tokens: 12 },
             // The turn's end line says the answer is whole, before the process goes.
             Signal::Answered,
             Signal::Ended(RunOutcome::Completed),

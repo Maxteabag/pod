@@ -727,6 +727,26 @@ fn an_end_that_did_not_complete_carries_its_reason() {
 }
 
 #[test]
+fn context_meter_hides_old_cumulative_counts_until_a_valid_measurement() {
+    let mut agent = record();
+    let mut restored = status(None, Some(Outcome::Completed));
+    for backend in ["codex", "opencode", "grok"] {
+        agent.backend = backend.into();
+        restored.context_tokens = Some(405_000_000);
+        let row = summary(&agent, &restored, backend, None, None, false);
+        assert_eq!(row["context_tokens"], Value::Null);
+        let window = row["context_window"].as_u64().unwrap();
+        for tokens in [0, window] {
+            restored.context_tokens = Some(tokens);
+            assert_eq!(
+                context_meter(&agent, &restored),
+                (Some(tokens), Some(window))
+            );
+        }
+    }
+}
+
+#[test]
 fn a_status_becomes_a_snapshot_row_with_every_field() {
     let busy = status(
         Some(Activity::Tool {
