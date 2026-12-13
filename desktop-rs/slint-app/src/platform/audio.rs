@@ -704,8 +704,14 @@ impl Audio {
             self.notices.push(Notice::Error(clarp_core::tr!("Another Pod window is recording. Stop that recording before starting here.")));
             return;
         }
+        if !self.dictations.start(&session) {
+            // Report a missing route before taking any audio or stopping speech.
+            self.cancel_recording();
+            // i18n: the selected chat has no verified connection for dictation
+            self.notices.push(Notice::Error(clarp_core::tr!("Could not send. Check the connection and try again.")));
+            return;
+        }
         self.quiet();
-        self.dictations.start(&session);
         let live_pipe = match (self.base.clone(), self.live_path.clone()) {
             (Some(base), Some(path)) if !self.token.is_empty() => Some(self.live.start(
                 base,

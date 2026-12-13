@@ -132,10 +132,15 @@ pub(super) struct Dictations {
 }
 
 impl Dictations {
-    pub fn start(&mut self, session: &str) {
+    pub fn start(&mut self, session: &str) -> bool {
         self.recording = format!("transcribe:{}", uuid::Uuid::new_v4());
         let route = crate::app().and_then(|app| Route::read(&app.engine.borrow(), session));
         self.capture(session, route);
+        self.capturing()
+    }
+
+    fn capturing(&self) -> bool {
+        self.pending.iter().any(|p| p.tag == self.recording && matches!(p.stage, Stage::Recording))
     }
 
     fn capture(&mut self, session: &str, route: Option<Route>) {
@@ -245,6 +250,13 @@ impl Dictations {
 impl Audio {
     pub(crate) fn recheck_dictations(&mut self, engine: &Engine, changes: &[Change]) {
         self.dictations.observe(|s| Route::read(engine, s), changes, &mut self.notices);
+        if self.recording && !self.dictations.capturing() {
+            // The original destination disappeared. Do not keep a microphone
+            // lease or stream audio that can no longer be delivered there.
+            self.cancel_recording();
+            // i18n: the original chat lost its verified connection during dictation
+            self.notices.push(Notice::Error(clarp_core::tr!("Could not send. Check the connection and try again.")));
+        }
     }
 
     /// The caller keeps the same engine borrow through the send.
