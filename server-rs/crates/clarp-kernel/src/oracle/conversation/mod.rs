@@ -129,7 +129,10 @@ pub struct Conversation {
     /// A direct request cannot be recovered from the remaining suffix.
     pub(super) evicted_user_revision: i64,
     pub(super) direct_reply: Option<DirectReply>,
-    withdrawn: Option<realtime::RequestPoint>,
+    /// Where the latest microphone burst began if earlier audio was
+    /// covered. Cancellation may share a packet with the new words.
+    direct_onset: Option<i64>,
+    withdrawn: Option<realtime::Withdrawal>,
     routing: usize,
     pub(super) admitted: BTreeSet<i64>,
     pub(super) admissions: Vec<Admission>,
@@ -228,6 +231,7 @@ impl Conversation {
             evicted_fragments: 0,
             evicted_user_revision: 0,
             direct_reply: None,
+            direct_onset: None,
             withdrawn: None,
             routing: 0,
             admitted: BTreeSet::new(),
@@ -629,6 +633,7 @@ impl Conversation {
                 if let Some(sound) = sound {
                     let loud = audible(&sound);
                     if loud {
+                        self.direct_microphone_onset(now);
                         self.last_input = now.ms;
                         if let Some(reply) = &mut self.direct_reply {
                             // More sound cannot resolve an outstanding tail or
@@ -807,8 +812,10 @@ impl Conversation {
             }
             // Until admission, deltas can still complete the same sentence.
             // Once admitted, even a close correction needs its own fragment.
+            // Withdrawal already advanced the boundary and may still need a repeat.
             if self.voice_protocol == VoiceProtocol::Gemini
                 && self.admitted.contains(&self.revision)
+                && !self.withdrawn_direct_prefix()
             {
                 self.retire_input();
             }

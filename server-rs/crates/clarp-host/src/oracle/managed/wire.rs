@@ -545,7 +545,12 @@ mod tests {
         fn phone(&mut self, _: Value) {}
 
         fn voice(&mut self, event: Value) {
-            assert!(self.voice.send(&event, 0.).is_empty());
+            if event["type"] == "session.input_audio.append" {
+                assert!(matches!(self.input.send(&event, 0.), Ok(frames)
+                    if matches!(frames.as_slice(), [Effect::Send(_)])));
+            } else {
+                assert!(self.voice.send(&event, 0.).is_empty());
+            }
         }
 
         fn hook(&mut self, hook: Hook) {
@@ -624,6 +629,12 @@ mod tests {
             }
         }
 
+        fn microphone(&mut self, talk: &mut Conversation, ms: i64) {
+            let audio = b64encode(&1_000_i16.to_le_bytes().repeat(480));
+            let event = json!({"type":"session.input_audio.append","audio":audio});
+            talk.phone(&event.to_string(), self, at(ms));
+        }
+
         fn begin(&mut self, talk: &mut Conversation, id: &str, ms: i64, expected: Step) -> Route {
             assert_eq!(talk.next_wanted().as_deref(), Some(id));
             let mut route = talk.route(id);
@@ -673,6 +684,30 @@ mod tests {
             self.replies.clear();
             assert!(self.voice.finished(id).is_empty() && talk.begun().is_empty());
         }
+
+        fn clarify_suffix(&mut self, talk: &mut Conversation, ms: i64) {
+            let mut suffix = batch(&["z"]);
+            suffix["serverContent"] = json!({"inputTranscription":{"text":"archive the report"}});
+            self.packet(talk, suffix, ms);
+            assert_eq!(talk.quiet_at(), ms + 1_000);
+            let mut route = self.begin(talk, "z", ms + 1, Step::Wait);
+            assert_eq!(
+                talk.route_step(&mut route, QUIET, &[], self, at(ms + 1_000)),
+                Step::Over
+            );
+            assert!(talk.begun().is_empty() && talk.wanted().is_empty());
+            assert_eq!(
+                (talk.routing(), talk.routed_revision()),
+                (0, talk.revision())
+            );
+            assert!(
+                matches!(self.replies.as_slice(), [reply] if reply["id"] == "z"
+                && reply["response"]["scheduling"] == "WHEN_IDLE"
+                && reply["response"]["result"].as_str().is_some_and(|s|
+                    s.contains("repeat the full request") && !s.contains("archive")))
+            );
+            self.replies.clear();
+        }
     }
 
     const QUIET: Fed<'static> = Fed::Quiet {
@@ -717,10 +752,53 @@ mod tests {
             assert!(talk.begun().is_empty());
             link.replies.clear();
 
+            // A new audible turn separates this request from the withheld one.
+            link.microphone(&mut talk, 3_350);
             let words = json!({"serverContent":{"inputTranscription":{"text":"Check the notes."}}});
             link.packet(&mut talk, words, 3_400);
             link.packet(&mut talk, batch(&["fresh"]), 3_500);
             link.handoff(&mut talk, "fresh", "Check the notes.");
+        }
+    }
+
+    #[test]
+    fn a_mixed_callback_between_deltas_cannot_authorize_only_the_suffix() {
+        for ids in [["x", "y"], ["y", "x"]] {
+            // Cover a split inside a single fragment and a delayed transcript
+            // after the merge window, both without fresh microphone input.
+            for (ms, cancel_y) in [(2_300, false), (4_300, true)] {
+                let (mut link, mut talk) = Direct::open();
+                link.packet(&mut talk, request("x"), 1);
+                link.handoff(&mut talk, "x", "private transcript");
+                let prefix = json!({"serverContent":{"inputTranscription":{"text":"Do not "}}});
+                link.packet(&mut talk, prefix, 2_000);
+                link.packet(&mut talk, batch(&ids), 2_100);
+                assert_eq!((talk.revision(), talk.routed_revision()), (2, 2));
+                empty_reply(&mut link.voice, "x");
+                if cancel_y {
+                    let cancel = json!({"toolCallCancellation":{"ids":["y"]}});
+                    link.packet(&mut talk, cancel, 2_101);
+                    link.begin(&mut talk, "y", 2_102, Step::Over);
+                    assert!(link.replies.is_empty());
+                } else {
+                    link.close_unbound(&mut talk, "y", 2_101);
+                }
+                assert_eq!(talk.routing(), 0);
+
+                link.clarify_suffix(&mut talk, ms);
+                assert_eq!(talk.revision(), 3);
+                for id in ["x", "y", "z"] {
+                    assert!(!talk.route_current(id) && !link.voice.request_current(id));
+                    assert!(link.voice.finished(id).is_empty());
+                }
+
+                link.microphone(&mut talk, ms + 1_200);
+                let mut fresh = batch(&["fresh"]);
+                fresh["serverContent"] =
+                    json!({"inputTranscription":{"text":"Only check status."}});
+                link.packet(&mut talk, fresh, ms + 1_300);
+                link.handoff(&mut talk, "fresh", "Only check status.");
+            }
         }
     }
 
@@ -730,7 +808,9 @@ mod tests {
             let (mut link, mut talk) = Direct::open();
             let cancel = json!({"toolCallCancellation":{"ids":["cancelled"]}});
             link.packet(&mut talk, cancel, 0);
-            link.packet(&mut talk, request("waiting"), 1);
+            let mut prefix = batch(&["waiting"]);
+            prefix["serverContent"] = json!({"inputTranscription":{"text":"Do not "}});
+            link.packet(&mut talk, prefix, 1);
             let mut route = link.begin(&mut talk, "waiting", 1, Step::Wait);
             if launched {
                 let mut feed = |fed| talk.route_step(&mut route, fed, &[], &mut link, at(1_001));
@@ -758,6 +838,8 @@ mod tests {
                 if r["id"] == "waiting" && r["response"]["result"] == ""));
             link.replies.clear();
             link.close_unbound(&mut talk, "new", 2_101);
+            link.clarify_suffix(&mut talk, 2_200);
+            assert_eq!(talk.owned().contains("kept"), launched);
         }
     }
 

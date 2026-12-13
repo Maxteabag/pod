@@ -6,7 +6,8 @@ use std::collections::btree_map::Entry;
 use std::sync::Arc;
 
 use super::{
-    Conversation, Fragment, Hook, Now, ReadoutWrite, Strategy, Value, VoiceProtocol, Wire,
+    Conversation, Fragment, Hook, NEVER, Now, ROUTE_QUIET_MS, ReadoutWrite, Strategy, Value,
+    VoiceProtocol, Wire,
 };
 
 #[derive(Clone, Debug)]
@@ -24,10 +25,21 @@ pub(super) struct RequestPoint {
     through: usize,
     bytes: usize,
     end_ms: i64,
+    /// Mixed managed callbacks have only an ID and an empty request.
+    /// An empty proposal can only make withdrawal more conservative.
+    unbound: bool,
     /// Gemini functions sharing a provisional read keep one immutable ID.
     /// An interruption can clear the parts before the Host applies the
     /// cancellations in the same packet, so the queued request keeps its link.
     readout_owner: Option<Arc<str>>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Withdrawal {
+    /// Later words already existed when this function was withdrawn.
+    Split(RequestPoint),
+    /// Further deltas may still complete the retired direct request.
+    Prefix,
 }
 
 impl Conversation {
@@ -39,6 +51,8 @@ impl Conversation {
         if self.voice_protocol.isolates_input() {
             self.realtime_input = None;
             self.direct_reply = None;
+            self.direct_onset = None;
+            self.withdrawn = None;
             self.routed_revision = self.routed_revision.max(self.revision);
         }
     }
@@ -121,6 +135,7 @@ impl Conversation {
             through: self.evicted_fragments + self.fragments.len(),
             bytes: tail.map_or(0, |r| r.text.len()),
             end_ms: tail.map_or(0, |r| r.end_ms),
+            unbound: event["delegation"]["request"] == "",
             readout_owner,
         }));
         self.routing += 1;
@@ -174,14 +189,49 @@ impl Conversation {
             // Its action positions cannot be reused for just the suffix.
             // Later words after admission start a new fragment and retire
             // that admission before a cancellation can reach here.
-            if self.admitted.contains(&self.revision) {
-                self.routed_revision = self.revision;
-                self.withdrawn = None;
+            let through = if self.admitted.contains(&self.revision) {
+                self.revision
             } else {
-                self.routed_revision = point.revision;
-                self.withdrawn = Some(point.clone());
-            }
+                point.revision
+            };
+            // Withdrawal can precede the first acknowledgement, or come
+            // from a mixed batch with no transcript or output at all. Keep
+            // that uncertainty through the finish hook and further cuts.
+            let separate = through < self.revision && self.direct_onset == Some(through);
+            self.withdrawn = if self.strategy == Strategy::DirectContact
+                && (self.withdrawn_direct_prefix()
+                    || point.unbound
+                    || (self.last_input != NEVER && !separate))
+            {
+                Some(Withdrawal::Prefix)
+            } else if through < self.revision {
+                Some(Withdrawal::Split(point.clone()))
+            } else {
+                None
+            };
+            self.routed_revision = through;
             self.checkpoint(now);
+        }
+    }
+
+    pub(in crate::oracle) fn withdrawn_direct_prefix(&self) -> bool {
+        matches!(self.withdrawn, Some(Withdrawal::Prefix))
+    }
+
+    /// Fresh sound can start a new request after quiet. An outstanding
+    /// suffix already in the transcript must still be clarified first.
+    pub(super) fn direct_microphone_onset(&mut self, now: Now) {
+        let last = self.last_input.max(self.last_transcript);
+        if self.voice_protocol == VoiceProtocol::Gemini
+            && self.strategy == Strategy::DirectContact
+            && now.ms.saturating_sub(last) > ROUTE_QUIET_MS
+        {
+            // Before cancellation, a second burst cannot account for an
+            // earlier one whose transcript may still be outstanding.
+            self.direct_onset = (self.last_input <= self.last_transcript).then_some(self.revision);
+            if self.revision == self.routed_revision {
+                self.withdrawn = None;
+            }
         }
     }
 
@@ -189,13 +239,12 @@ impl Conversation {
     /// router's copy if it contains both withdrawn and subsequent words.
     pub(in crate::oracle) fn copy_for_routing(&self, talk: &mut Vec<Fragment>) {
         talk.clone_from(&self.fragments);
-        let Some(cut) = self
-            .withdrawn
-            .as_ref()
-            .filter(|cut| cut.revision == self.routed_revision)
-        else {
+        let Some(Withdrawal::Split(cut)) = &self.withdrawn else {
             return;
         };
+        if cut.revision != self.routed_revision {
+            return;
+        }
         let Some(index) = cut.through.checked_sub(self.evicted_fragments + 1) else {
             return;
         };
