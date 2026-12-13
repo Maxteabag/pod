@@ -456,9 +456,9 @@ pub struct Engine {
     /// Chats shown from their cached copy: once caught up, the Host's tail
     /// checks their order (`Conversation::adopt_tail_order`).
     order_check: HashSet<String>,
-    // Chats just opened from a cached copy, until their first delta: one
-    // over a page behind is replaced by the latest page, not walked forward.
-    catching_up: HashSet<String>,
+    // Last request number before each cached visit. A response that was
+    // already on the wire cannot make that visit ready to acknowledge.
+    catching_up: HashMap<String, u64>,
     pending_log_mode: HashMap<String, String>,
     coordination: coordination::Coordination,
     lanes: lanes::Lanes,
@@ -672,7 +672,7 @@ impl Engine {
             freshness: Default::default(),
             log_in_flight: HashSet::new(),
             order_check: HashSet::new(),
-            catching_up: HashSet::new(),
+            catching_up: HashMap::new(),
             pending_log_mode: HashMap::new(),
             coordination: coordination::Coordination::default(),
             lanes: lanes::Lanes::default(),

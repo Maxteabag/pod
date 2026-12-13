@@ -513,7 +513,8 @@ impl Engine {
         if other || conversation.latest_revision() <= 0 {
             self.request_tail(session, false);
         } else {
-            self.catching_up.insert(session.to_owned());
+            self.catching_up
+                .insert(session.to_owned(), self.outage.log_seq);
             self.request_delta(session);
         }
     }
