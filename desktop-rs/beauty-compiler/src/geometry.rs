@@ -215,9 +215,33 @@ impl Frame {
     }
 }
 
+/// A frame can briefly pair the previous surface with the next text.
+/// Ignore isolated noise by using the fourth darkest and lightest samples.
+/// This is a visibility check on a tightly bounded, single-label crop. The
+/// stricter static foreground requirements apply to the original tokens.
+pub fn ink_ratio(pixels: impl Iterator<Item = crate::color::Rgb>) -> f64 {
+    let mut luma = pixels
+        .map(|p| crate::color::contrast(p, [0; 3]))
+        .collect::<Vec<_>>();
+    if luma.len() < 8 {
+        return 1.;
+    }
+    luma.sort_unstable_by(f64::total_cmp);
+    luma[luma.len() - 4] / luma[3]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mixed_palette_does_not_pass_the_intermediate_frame_gate() {
+        let fill = std::iter::repeat_n([43, 42, 37], 100);
+        let dark = std::iter::repeat_n([25, 22, 19], 16);
+        let light = std::iter::repeat_n([245, 242, 234], 16);
+        assert!(ink_ratio(fill.clone().chain(dark).chain(light.clone().take(3))) < 3.);
+        assert!(ink_ratio(fill.chain(light)) >= 4.5);
+    }
 
     #[test]
     fn the_frame_audit_rejects_contacts_even_if_a_theme_has_good_contrast() {
