@@ -1035,3 +1035,48 @@ The portable neural model is a separate comparison. Each mix and
 control uses the same underlying recording. Count the 768 pairs and
 the duration of distinct recordings separately. Never distribute the
 input speech as part of a report.
+
+### New weather and competing speech
+
+Run the preceding source steps through `transfer` first. Keep the two
+training archives and manifest files in the original private source folder.
+These selections reuse those archives and require no new downloads.
+The clips come from Google's [FLEURS](https://huggingface.co/datasets/google/fleurs)
+under CC BY 4.0. The competition mixes also use the original ambient sources
+`cooling`, `wipers` and `underpass` credited in `recordings.json`.
+
+```sh
+env/bin/python recordings.py sources gust --offline
+env/bin/python recordings.py sources correction --offline
+env/bin/python gust_mix.py gust sources/gust.json
+env/bin/python correction_mix.py competing sources/correction.json sources/transfer.json sources
+for group in gust competing; do
+  env/bin/python score.py "$group" ./acoustic acoustic
+  env/bin/python parity.py "$group" acoustic ./native-replay
+done
+```
+
+The first group excludes all preceding prompt IDs. It adds 48 recordings
+and 432 matched pairs, with new wind from 20 to 0 dB plus sharp rain and a
+mixed cabin at 10 and 0 dB. Its SHA-256 for `audio.f32` on the reference VM
+is `da165196325e50a59cacd717d9b7dcfd78268dc4921a2177b642daa25649cb4b`.
+
+The second group excludes every earlier ID, including the first group.
+It has 48 new foreground recordings and 768 matched pairs. Four clips per
+language and corpus sex label come from each duration interval, 3–7, 7–9
+and 9–12 seconds. Unique speakers are unknown. For each foreground clip,
+combine a clean control with wind, a fan, wipers, an underpass and a
+background programme made from two recordings in the other language.
+Use 20, 10 and 0 dB for each interference source. Both members of a pair
+receive the same audio bed, gain, start and duration. The reference
+`audio.f32` SHA-256 is
+`85c4dd9b2f6e23636fd67da954abedf19015f6b82c863b1379f8b7bbc8802f47`.
+Analyze competing speech separately. It may be real speech with no command
+from the intended person.
+
+These commands score unconverted cold inputs. For a microphone comparison,
+export the same rows with the manual converter using `--all-scenes`.
+Preserve the original row order and source offsets. A timed replay can
+include one 20 ms silent preamble. When comparing the two paths, disclose
+the preamble and subtract it from measured event times. Never publish
+these audio files in a lab report.

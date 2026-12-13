@@ -226,18 +226,44 @@ def additional(root, offline, *, drives=False):
     print(len(rows), "verified FLEURS recordings", split)
 
 
-def transfer(root, offline):
-    """Draw unused prompts after the previous four cohorts are present."""
+# Additional training-set selections exclude every prompt ID used in
+# earlier groups, including IDs that appear in both language archives.
+COHORTS = {
+    "transfer": (
+        "voice-transfer-105",
+        [(3, 6, 4), (6, 9, 4), (9, 12, 4)],
+        "aa094bab497a2edc386381ffd00ac64985ff0c05594d258130436a714459970a",
+    ),
+    "gust": (
+        "voice-gust-115",
+        [(3, 6, 4), (6, 9, 4), (9, 12, 4)],
+        "c216e4da15117e54be9958b7bc6cc27f41703649d4a3494b19f805274c22aed1",
+    ),
+    "correction": (
+        "voice-shared-road-134",
+        [(3, 7, 4), (7, 9, 4), (9, 12, 4)],
+        "54f62f3729b038641aca87d85ea138b84b63ccab49098e4b8af5e465e4b39fd7",
+    ),
+}
+
+
+def transfer(root, offline, name="transfer"):
+    """Draw a frozen group after all of its prerequisites are present."""
+    salt, strata, expected = COHORTS[name]
     earlier = {
         "discovery.json": "e488f71c170f6613376ce2366f5052db311e76165fb9d0738711817931c2c3cb",
         "validation.json": "8372886c5ab2c0011330d66b94d0d5194276572c3787aee858c1d47bb854c382",
         "independent.json": "0cfa2631e6f474e5ed0c4a9d7adc4ab47e5c83da41afec2c903f14304566ee66",
         "unseen.json": "f85ef14f72559bb4b8fcded7e26b74fe8784046eecb1c8b1a46a14254ad54bfe",
     }
+    for previous, (_, _, checksum) in COHORTS.items():
+        if previous == name:
+            break
+        earlier[previous + ".json"] = checksum
     excluded = set()
-    for key, expected in earlier.items():
+    for key, checksum in earlier.items():
         manifest = root / key
-        check(manifest, expected)
+        check(manifest, checksum)
         excluded.update(item["prompt"] for item in json.loads(manifest.read_text()))
     selected = []
     for locale in ("nb_no", "en_us"):
@@ -246,27 +272,19 @@ def transfer(root, offline):
         source = SOURCES["driveSpeech"][locale]
         check(labels, source["tsv"])
         check(archive, source["archive"])
-        group = list(
-            select(
-                labels,
-                locale,
-                "voice-transfer-105",
-                excluded,
-                [(3, 6, 4), (6, 9, 4), (9, 12, 4)],
-            )
-        )
+        group = list(select(labels, locale, salt, excluded, strata))
         extract(archive, root / locale, group)
         selected.extend(group)
-    destination = root / "transfer.json"
+    destination = root / (name + ".json")
     encoded = json.dumps(selected, indent=2).encode()
-    expected = "aa094bab497a2edc386381ffd00ac64985ff0c05594d258130436a714459970a"
     if hashlib.sha256(encoded).hexdigest() != expected:
-        raise ValueError("unexpected transfer selection")
+        raise ValueError(f"unexpected {name} selection")
     if not destination.exists():
         with destination.open("xb") as output:
             output.write(encoded)
     check(destination, expected)
-    ambient(root, offline, group="transferAmbient")
+    if name == "transfer":
+        ambient(root, offline, group="transferAmbient")
     print(len(selected), "previously unused FLEURS clips")
 
 
@@ -310,7 +328,7 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument(
         "source",
-        choices=["speech", "ambient", "both", "independent", "drives", "transfer"],
+        choices=["speech", "ambient", "both", "independent", "drives", *COHORTS],
     )
     parser.add_argument(
         "--offline", action="store_true", help="use verified local archives only"
@@ -324,5 +342,5 @@ if __name__ == "__main__":
         speech(args.root, args.offline)
     if args.source in ("independent", "drives"):
         additional(args.root, args.offline, drives=args.source == "drives")
-    if args.source == "transfer":
-        transfer(args.root, args.offline)
+    if args.source in COHORTS:
+        transfer(args.root, args.offline, args.source)
