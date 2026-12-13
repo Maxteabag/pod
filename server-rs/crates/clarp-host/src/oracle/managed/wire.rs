@@ -546,8 +546,10 @@ mod tests {
 
         fn voice(&mut self, event: Value) {
             if event["type"] == "session.input_audio.append" {
-                assert!(matches!(self.input.send(&event, 0.), Ok(frames)
-                    if matches!(frames.as_slice(), [Effect::Send(_)])));
+                assert!(
+                    matches!(self.input.send(&mut self.voice, &event, 0.), Ok(frames)
+                    if matches!(frames.as_slice(), [Effect::Send(_)]))
+                );
             } else {
                 assert!(self.voice.send(&event, 0.).is_empty());
             }
