@@ -137,11 +137,19 @@ impl Session<'_> {
     }
 
     // No storage await between the input poll and route_step's binding check.
-    async fn apply(&mut self, fed: Fed<'_>, rows: &[Delegation]) {
+    async fn apply(&mut self, mut fed: Fed<'_>, rows: &[Delegation]) {
         let Some(mut route) = self.route.take() else {
             return;
         };
         let now = self.now();
+        // Roster and book reads can yield, and Quiet itself can be pending.
+        // Check the selected identity at the point the route can admit work.
+        if let Fed::Quiet { contact_there, .. } = &mut fed
+            && let Some(id) = self.call.asked.direct_agent_id.as_deref()
+        {
+            *contact_there =
+                tools::pinned_contact(self.app, &self.call.asked.contact, id).is_some();
+        }
         let mut step = self.gather(&mut route, fed, rows, now);
         // An action is written down as begun before anything is done for it. One that is
         // not taken as begun fails its routing, and the call goes on.
@@ -239,9 +247,12 @@ impl Session<'_> {
             } => {
                 self.doing = Some(admitted);
                 let who = (self.call.owner.clone(), self.call.asked.contact.clone());
+                let direct = self.call.asked.direct_agent_id.clone();
                 tokio::spawn(async move {
                     let wanted = (name.as_str(), &arguments, call_id.as_str());
-                    let done = tools::execute(&app, (&who.0, &who.1), wanted).await;
+                    let done =
+                        tools::execute_for_call(&app, (&who.0, &who.1), wanted, direct.as_deref())
+                            .await;
                     let _ = came.send(Came::Done(done));
                 });
             }
@@ -273,15 +284,11 @@ impl Session<'_> {
                     return;
                 }
                 let contact = self.call.asked.contact.as_str();
-                let contact_there = if contact == rules::INTERNAL_PRIMARY_SESSION {
-                    super::super::ensure_internal_primary(self.app)
+                // Selected direct contacts are checked in apply.
+                let contact_there = contact == rules::INTERNAL_PRIMARY_SESSION
+                    && super::super::ensure_internal_primary(self.app)
                         .await
-                        .is_ok()
-                } else {
-                    let directory = self.app.fleet.directory();
-                    let agents = tools::agents(&directory);
-                    tool_rules::resolve(&agents, &json!(contact)).is_ok()
-                };
+                        .is_ok();
                 let roster = tools::router_roster(self.app, contact).await;
                 if self.check_input {
                     self.pending = Some(Pending::Quiet {

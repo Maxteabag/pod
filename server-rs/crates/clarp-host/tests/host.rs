@@ -41943,6 +41943,99 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
 }
 
 #[test]
+fn oracle_direct_contact_cannot_fall_through_to_another_persona() {
+    const ADMIN: &str = "the-administrators-token";
+    const DIRECT: &str = "/oracle/v2?delegation_strategy=direct_contact";
+    let place = Place::new("oracle-direct-pin");
+    let voice = stand_in_oracle_voice();
+    let router = stand_in_oracle_router();
+    let world = [
+        ("CLARP_LIVE_ENDPOINT", voice.address.as_str()),
+        ("CLARP_ROUTER_ENDPOINT", router.address.as_str()),
+        ("OPENAI_API_KEY", "a-key-of-the-test"),
+    ];
+    let host = place.start_in(ADMIN, &[], &world);
+    let alpha = host.new_agent("Alpha");
+    let beta = host.new_agent("Beta");
+    host.post("/agent-rename", json!({"session":alpha,"name":"Casey"}));
+    host.post("/oracle/contact", json!({"session":alpha}));
+    let open = |path: &str| End::of_a_phone(socket_at(&host, ADMIN, path).unwrap());
+    let call = open(DIRECT);
+    let spoken = voice.call(0);
+    spoken.told_of("session.start", 1);
+    assert_eq!(
+        call.told_of("oracle_v2.routing_mode", 1)[0]["primary_contact"],
+        alpha
+    );
+
+    // The phone keeps the call open while another agent takes the old display name.
+    host.post("/agent-archive", json!({"session":alpha,"archived":true}));
+    host.post("/agent-rename", json!({"session":beta,"name":"Alpha"}));
+    spoken.says(&heard_by_the_voice("Check the pump.", 0, 900));
+    spoken.says(&wanted_by_the_voice("del-1"));
+    assert_eq!(
+        call.told_of("oracle_v2.notice", 1)[0]["message"],
+        "Oracle v2 could not complete a backend request. Please try again."
+    );
+    call.says(&json!({"type":"session.close"}));
+    call.ends();
+    spoken.ends();
+    assert!(spoken.of_kind("session.thinking.append").is_empty());
+    // A refusal at quiet precedes even the handoff file.
+    assert_eq!(
+        files_under(&place.root.join("data/media/oracle-handoffs")),
+        0
+    );
+    assert_eq!(
+        host.get("/oracle/delegations?all=1")["delegations"],
+        json!([])
+    );
+    assert!(host.turns(&beta).is_empty());
+    assert!(host.turns(&alpha).is_empty());
+
+    // Neither the saved selection nor an explicit one can open a call to Beta.
+    let explicit = format!("{DIRECT}&oracle_session={alpha}&new_conversation=1");
+    for path in [DIRECT, explicit.as_str()] {
+        assert_eq!(
+            refused_a_socket(&host, ADMIN, path),
+            (
+                400,
+                "Direct-to-primary mode requires a valid selected contact".to_string()
+            )
+        );
+    }
+
+    // With both live, the selected session alone receives the user's words.
+    host.post("/agent-archive", json!({"session":alpha,"archived":false}));
+    let call = open(&explicit);
+    let spoken = voice.call(1);
+    spoken.told_of("session.start", 1);
+    assert_eq!(
+        call.told_of("oracle_v2.routing_mode", 1)[0]["primary_contact"],
+        alpha
+    );
+    spoken.says(&heard_by_the_voice("Check the gauge.", 0, 900));
+    spoken.says(&wanted_by_the_voice("del-2"));
+    spoken.told_with("session.thinking.append", "Check the gauge.");
+    wait_for("Casey to receive the request", || {
+        host.turns(&alpha).iter().any(|turn| {
+            turn["origin"] == "oracle"
+                && turn["text"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("Check the gauge."))
+        })
+    });
+    assert!(host.turns(&beta).is_empty());
+    assert_eq!(
+        files_under(&place.root.join("data/media/oracle-handoffs")),
+        1
+    );
+    assert!(router.asked.lock().unwrap().is_empty());
+    call.says(&json!({"type":"session.close"}));
+    call.ends();
+}
+
+#[test]
 fn a_call_in_which_everything_goes_to_the_contact_hands_the_users_words_on_unread() {
     use clarp_kernel::oracle::threads;
     const ADMIN: &str = "the-administrators-token";

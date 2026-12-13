@@ -40,7 +40,7 @@ use clarp_kernel::oracle::handoffs::{self as handoff_rules, ToCall};
 use clarp_kernel::oracle::routing::{self, Fed, Route, Step};
 use clarp_kernel::oracle::threads::{self, Excerpt, Opened, Opening};
 use clarp_kernel::oracle::voice::{self, Beginning};
-use clarp_kernel::oracle::{self as rules, CONTACT_KEY, attention, phone, tools as tool_rules};
+use clarp_kernel::oracle::{self as rules, CONTACT_KEY, attention, phone};
 use clarp_kernel::python;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
@@ -188,6 +188,9 @@ struct Asked {
     strategy: Strategy,
     /// The Oracle's contact for this call, where there is one.
     contact: String,
+    /// A selected direct session belongs to this agent for the whole call.
+    /// Operator tools and the anonymous primary keep their own resolution rules.
+    direct_agent_id: Option<String>,
     thread_id: Option<String>,
     fresh: bool,
     /// Its phone takes handoffs: the call can be put through to an agent.
@@ -264,12 +267,12 @@ impl Asked {
         } else {
             strategy
         };
-        let (contact, let_go) = {
+        let (contact, direct_agent_id, let_go) = {
             let directory = app.fleet.directory();
             let kept = directory.setting(CONTACT_KEY).unwrap_or("");
-            let agents = agents(&directory);
             match strategy {
                 Strategy::Operator => {
+                    let agents = agents(&directory);
                     let (contact, let_go) =
                         rules::contact_of_a_call(kept, &json!(identity.oracle_session), &agents);
                     let contact = if contact.is_empty() {
@@ -277,22 +280,28 @@ impl Asked {
                     } else {
                         contact
                     };
-                    (contact, let_go)
+                    (contact, None, let_go)
                 }
                 Strategy::DirectContact => {
-                    let (contact, let_go) = rules::contact_of_a_direct_call(
-                        kept,
-                        &json!(identity.oracle_session),
-                        &agents,
-                    );
-                    let contact = match contact {
-                        Ok(contact) => contact,
-                        Err(rules::NO_CONTACT_CHOSEN) => {
-                            rules::INTERNAL_PRIMARY_SESSION.to_string()
-                        }
-                        Err(why) => return Err(why.to_string()),
+                    // Both the phone and the saved choice name a session. A persona
+                    // matching an unavailable session must never inherit its calls.
+                    let requested = python::strip(&identity.oracle_session);
+                    let session = if requested.is_empty() {
+                        python::strip(kept)
+                    } else {
+                        requested
                     };
-                    (contact, let_go)
+                    if session.is_empty() {
+                        (rules::INTERNAL_PRIMARY_SESSION.to_string(), None, false)
+                    } else {
+                        let member = tools::live_contact(&directory, session)
+                            .ok_or(rules::NO_SUCH_CONTACT)?;
+                        (
+                            session.to_string(),
+                            Some(member.record.agent_id.clone()),
+                            false,
+                        )
+                    }
                 }
             }
         };
@@ -310,6 +319,7 @@ impl Asked {
             transcription_language: options.transcription_language,
             strategy,
             contact,
+            direct_agent_id,
             thread_id: options.thread_id,
             fresh: options.fresh,
             handoff: options.handoff,
@@ -373,6 +383,13 @@ async fn socket(
         Ok(reached) => reached,
         Err((status, why)) => return line::refused(status, why),
     };
+    // Taking over a call and reaching the voice can both wait. Do not
+    // announce a selection that changed hands while the socket opened.
+    if let Some(id) = asked.direct_agent_id.as_deref()
+        && tools::pinned_contact(&app, &asked.contact, id).is_none()
+    {
+        return line::refused(StatusCode::BAD_REQUEST, rules::NO_SUCH_CONTACT);
+    }
     let call = Call {
         owner,
         token,
