@@ -16,6 +16,8 @@ server. On older clients use the CLI. An older Org server's
 
 1. Read `pod-ctl compliance status --json`. Check the organization ID,
    selected frameworks, observation time and each control's evidence.
+   For an editor, `org_policy.require_local_stt` is the stored Org choice.
+   Classification can impose local transcription even when this flag is off.
 2. For an authorized selection use
    `pod-ctl compliance frameworks set eu_ai_act,gdpr,iso_27001,iso_42001`.
    This replaces the framework list and keeps the custom rules. Disabling

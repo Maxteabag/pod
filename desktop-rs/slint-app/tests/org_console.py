@@ -100,7 +100,8 @@ class Fixture:
             if self.mode == "reload-failure" and step == 5 and not self.calls["failed-posture"]:
                 self.calls["failed-posture"] += 1
                 return 503, {}
-            self.read_revisions.append(step)
+            if not (self.scratch / "extended").exists():
+                self.read_revisions.append(step)
             fixed = step >= 3
             reviewed = step >= 4
             # Change the offer after the warning rendered and before the
@@ -111,6 +112,7 @@ class Fixture:
                     "Check the gateway before enabling managed routing.")
             return 200, dict(
                 org_id="team", as_of_ms=1735689600000, etag=f'"revision:{step}"',
+                org_policy=dict(require_local_stt=step >= 5),
                 profile=dict(frameworks=["gdpr"] if step == 1 else ["eu_ai_act", "gdpr"],
                              custom_rules=dict(require_atomic_budget=True, require_eu_residency=True,
                                                require_offboarding_sla_ms=60000,
@@ -201,14 +203,29 @@ class Fixture:
             self.writes.append((verb, path, key, body))
         if path.startswith("/v1/org/compliance/"):
             return self.compliance(verb, path, body, if_match)
+        if verb == "PUT" and path == "/v1/policies/org":
+            assert (self.scratch / "extended").exists() and if_match == '"revision:6"'
+            assert body["require_local_stt"] is True and body["denied_domains"] == ["example.test"]
+            (self.scratch / "policy-saving").touch()
+            self.wait_for("release-policy")
+            self.compliance_revision = 7
+            return 200, {"ok": True, "policy_revision": 7, "policy": body}
+        if verb == "PUT" and path == "/v1/groups/design/routing":
+            assert (self.scratch / "extended").exists() and if_match == '"revision:7"'
+            self.wait_for("release-group")
+            self.compliance_revision = 8
+            return 200, {"profiles": [dict(id="group-only", label="Group", default=True)]}
         if verb == "GET" and path == "/v1/routing/org":
             if self.mode == "legacy" and self.calls[verb, path] == 1:
                 (self.scratch / "waiting-routing").touch()
                 self.wait_for("release-routing")
                 (self.scratch / "sent-routing").touch()
                 return 200, {"managed_mode": False, "gateway_url": "https://old.example.test"}
-            return 200, {"managed_mode": self.compliance_revision >= 3}
+            return 200, {"managed_mode": self.compliance_revision >= 3,
+                         "profiles": [dict(id="org-only", label="Organization", default=True)]}
         if verb == "GET" and path == "/v1/managed-hosts":
+            if (self.scratch / "deny-direct").exists():
+                return 403, {}
             return 200, {"hosts": [dict(id="registry", host_name="Private", host_url="https://private.test")]}
         if verb == "GET" and path == "/v1/mcp/servers":
             fixed = self.compliance_revision >= 6
@@ -359,9 +376,13 @@ class Fixture:
         assert self.calls["inline-denied"] == int(self.mode in ("legacy", "reload-failure"))
         assert self.calls["failed-posture"] == int(self.mode == "reload-failure")
         assert self.calls["GET", "/v1/mcp/servers"] == 2
-        assert self.calls["GET", "/v1/routing/org"] == (2 if self.mode == "legacy" else 1)
+        extended = (self.scratch / "extended").exists()
+        assert self.calls["GET", "/v1/routing/org"] == 1 + int(self.mode == "legacy") + 2 * int(extended)
+        if extended:
+            assert self.calls["PUT", "/v1/policies/org"] == self.calls["PUT", "/v1/groups/design/routing"] == 1
+            assert self.calls["GET", "/v1/managed-hosts"] == 2 and self.compliance_revision == 8
         assert self.calls["POST", "/v1/org/compliance/remediate"] == 3
-        assert len(self.writes) == 13 and all(w[2] == "owner" for w in self.writes)
+        assert len(self.writes) == 13 + 2 * int(extended) and all(w[2] == "owner" for w in self.writes)
         assert not self.users["sky"]["active"] and self.users["sky"]["role"] == "group_admin"
         assert self.budgets["sky"]["monthly_usd"] == 3.5
         expected_reads = {"legacy": 2, "settled": 5, "reload-failure": 5}.get(self.mode, 4)
