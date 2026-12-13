@@ -82,6 +82,21 @@ impl Frame {
                     picker.3
                 ));
             }
+            if let Some(menu) = self.item("model-picker") {
+                let top = menu.1 + 6.;
+                let bottom = menu.bottom() - 6.;
+                for (key, row) in &self.items {
+                    if key.starts_with("composer-model-choice:")
+                        && row.bottom() > top + epsilon
+                        && row.1 < bottom - epsilon
+                        && (row.1 < top - epsilon || row.bottom() > bottom + epsilon)
+                    {
+                        errors.push(format!(
+                            "keyboard preview clips {key} at {row:?} in {menu:?}"
+                        ));
+                    }
+                }
+            }
             return errors;
         }
         if self.scene == "tooltip" {
@@ -108,6 +123,7 @@ impl Frame {
             "composer-stop"
         });
         let attach = require("composer-attach");
+        let editor = require("composer-editor");
         if self.scene == "workspace" {
             let meter = require("composer-meter:");
             let model = require("composer-model:");
@@ -141,6 +157,18 @@ impl Frame {
             }
         }
         if let Some(outer) = surface {
+            if let Some(text) = editor {
+                if text.2 < 48. - epsilon || outer.inset(text) < -epsilon {
+                    errors.push(format!("missing draft space: {text:?} in {outer:?}"));
+                }
+                for key in [action, attach].into_iter().flatten() {
+                    if text.right().min(key.right()) - text.0.max(key.0) > epsilon
+                        && text.bottom().min(key.bottom()) - text.1.max(key.1) > epsilon
+                    {
+                        errors.push(format!("draft overlaps key: {text:?} vs {key:?}"));
+                    }
+                }
+            }
             for (name, child) in [("action", action), ("attach", attach)] {
                 if let Some(inner) = child {
                     let gap = outer.inset(inner) - self.stroke;
@@ -201,7 +229,7 @@ mod tests {
                 "composer-surface:a":[400,700,600,60],"row:trip-end":[400,422,600,100],
                 "sidebar-new-chat":[8,6,240,40],"sidebar-search-box":[8,62,240,34],
                 "sidebar-avatar:rachel":[12,127,44,44],"row-Rachel":[4,120,248,60],
-                "composer-attach":[408,710,40,40],"composer-stop":[952,710,40,40],
+                "composer-editor":[460,710,180,40],"composer-attach":[408,710,40,40],"composer-stop":[952,710,40,40],
                 "composer-meter:a":[660,714,148,32],"composer-model:a":[816,710,120,40]
             }
         });
@@ -211,6 +239,8 @@ mod tests {
             ("pane-subtitle:a", 1, -4., "subtitle"),
             ("composer-meter:a", 1, -4., "baseline"),
             ("composer-stop", 0, 6., "clearance"),
+            ("composer-editor", 2, -170., "draft space"),
+            ("composer-editor", 0, -26., "draft overlaps"),
             ("composer-surface:a", 2, 32., "column"),
             ("sidebar-new-chat", 1, 7., "header"),
             ("sidebar-search-box", 1, -8., "search"),
