@@ -740,10 +740,44 @@ async fn template_integrity_uses_the_latest_audited_publication_without_exportin
     org.state
         .db
         .with_conn(|c| {
+            c.execute("DELETE FROM artifact_types WHERE type_id='team-report'", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(row(&org.read().await, key)["status"], "non_compliant");
+    org.state
+        .db
+        .with_conn(|c| {
             c.execute(
-                "UPDATE artifact_types SET definition_json=?1 WHERE type_id='team-report'",
+                "INSERT INTO artifact_types VALUES('team-report',?1)",
                 [spec.to_string()],
             )?;
+            Ok(())
+        })
+        .unwrap();
+    let request = Request::delete("/v1/org/artifact-types/team-report")
+        .header("authorization", format!("Bearer {}", org.token))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        org.app.clone().oneshot(request).await.unwrap().status(),
+        200
+    );
+    assert!(!org.read().await.to_string().contains(key));
+    org.state
+        .db
+        .with_conn(|c| {
+            c.execute(
+                "INSERT INTO artifact_types VALUES('team-report',?1)",
+                [spec.to_string()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(row(&org.read().await, key)["status"], "non_compliant");
+    org.state
+        .db
+        .with_conn(|c| {
             c.execute(
                 "UPDATE audit_log SET entry_hash='untrusted' WHERE action='artifact_type.publish'",
                 [],
