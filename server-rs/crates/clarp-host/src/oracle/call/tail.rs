@@ -94,6 +94,13 @@ impl SpeechTail {
                 last: now,
                 covered: false,
             });
+            // Words with no tool call can stay in the conversation for
+            // minutes. A fully transcribed, quiet turn must not spend the
+            // next correction's budget. An unaccounted syllable or a
+            // continuous stream of partial results keeps the original cap.
+            if prior.covered && now.duration_since(prior.last) >= QUIET + QUIET {
+                prior.opened = now;
+            }
             prior.last = now;
             prior.covered = false;
         }
@@ -193,6 +200,48 @@ mod tests {
             );
         }
         assert!(!guard.unresolved());
+    }
+
+    #[test]
+    fn a_completed_exchange_cannot_exhaust_the_next_corrections_wait() {
+        let mut guard = SpeechTail::default();
+        let at = Instant::now();
+        let ms = |offset| at + Duration::from_millis(offset);
+        // The first turn produced words without invoking a function.
+        guard.observe(&[12, 24], true, false, at);
+        guard.transcribed();
+        guard.observe(&[12, 24], true, true, ms(500));
+        guard.transcribed();
+        assert!(!guard.unresolved());
+
+        // Much later a new request, a proposal and then a correction.
+        guard.observe(&[12, 24], true, true, ms(21_000));
+        guard.transcribed();
+        guard.observe(&[12, 24], true, true, ms(21_800));
+        assert!(guard.waiting(ms(22_100)));
+        assert!(guard.waiting(ms(23_799)));
+        assert!(!guard.waiting(ms(23_800)));
+        assert!(guard.unresolved());
+        guard.transcribed();
+        assert!(!guard.unresolved());
+    }
+
+    #[test]
+    fn partial_transcripts_and_a_stalled_unheard_tail_cannot_renew_the_cap() {
+        for partials in [true, false] {
+            let mut guard = SpeechTail::default();
+            let at = Instant::now();
+            guard.observe(&[12, 24], true, true, at);
+            if partials {
+                for i in 1..20 {
+                    guard.transcribed();
+                    guard.observe(&[12, 24], true, true, at + Duration::from_secs(i));
+                }
+            }
+            guard.observe(&[12, 24], true, true, at + LIMIT);
+            assert!(guard.unresolved());
+            assert!(!guard.waiting(at + LIMIT));
+        }
     }
 
     #[test]
