@@ -36,9 +36,14 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
     // In vim mode a layout changed from Normal mode stays in Normal mode.
     let typing = context(app, window) == "composer";
     match action {
+        // Ctrl+Shift+K and the Vim leader toggle only the active mode's hints.
+        "shortcut-bar" if vim_on(app) => {
+            crate::look::set_pref(app, window, "keyboardhints", if window.get_shortcuts_visible() { "off" } else { "on" });
+        }
         "shortcut-bar" => {
-            let next = if window.get_shortcuts_visible() { "off" } else { "on" };
-            crate::look::set_pref(app, window, "shortcutbar", next);
+            let visible = !window.get_shortcuts_visible();
+            window.set_standard_shortcuts_visible(visible);
+            app.engine.borrow_mut().settings_mut().set("appearance/shortcutsVisible", visible);
         }
         "toggle-interaction-mode" => {
             let next = if vim_on(app) { "standard" } else { "keyboard" };

@@ -1,0 +1,5 @@
+msgid "Show keyboard mode hints"
+msgstr "Vis hurtigtaster i tastaturmodus"
+
+msgid "Show the shortcut bar and key labels in Keyboard mode. Shortcuts still work when hidden."
+msgstr "Vis snarveilinjen og tastene på rammene i tastaturmodus. Hurtigtastene virker også når de er skjult."
