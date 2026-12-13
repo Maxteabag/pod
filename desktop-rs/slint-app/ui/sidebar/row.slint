@@ -205,10 +205,10 @@ export component Row inherits SelectableRow {
     callback done-toggled(string);
     callback fold-toggled();
     callback restore();
-    // The avatar's line: room for the avatar size chosen.
+    // Compact density can remove four pixels at each edge. Reserve that
+    // space for both the title and the avatar before centering them.
     property <length> top-height: root.compact
-        ? Math.max(Math.max(Design.row-height, AvatarArt.compact + Math.max(Grid.u4, Design.gap)),
-                   title-line.preferred-height + Design.gap)
+        ? Math.max(Design.row-height, Math.max(AvatarArt.compact, title-line.preferred-height) + Math.max(Grid.u4, Design.gap))
         : Math.max(Grid.u21, AvatarArt.row) + 2 * Design.gap;
     // Keep the full name readable at narrow widths. Preserve the timestamp
     // on its own line for both active and idle chats.
