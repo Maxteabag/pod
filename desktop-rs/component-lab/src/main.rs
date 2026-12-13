@@ -24,6 +24,8 @@ slint::include_modules!();
 mod optical_tests;
 #[cfg(test)]
 mod rail_counts;
+#[cfg(test)]
+mod rail_fit;
 
 struct LabPlatform {
     window: Rc<MinimalSoftwareWindow>,

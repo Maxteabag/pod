@@ -45,6 +45,7 @@ export component LabWindow inherits Window {
     in property <DashMetricTile> metric-tile;
     in property <IntentionRow> intention-item;
     callback link-clicked(string);
+    callback rail-activated(string);
 
     background: Palette.window;
 
@@ -192,6 +193,9 @@ export component LabWindow inherits Window {
             live: true;
             primary-items: root.rail-primary;
             footer-items: root.rail-footer;
+            item-clicked(kind, action) => { root.rail-activated(action); }
+            new-agent => { root.rail-activated("new-chat"); }
+            open-connection => { root.rail-activated("host"); }
         }
 
         if root.story == "quick-summon": QuickSummonOverlay {

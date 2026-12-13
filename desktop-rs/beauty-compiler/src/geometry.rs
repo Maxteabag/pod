@@ -386,3 +386,33 @@ mod tests {
         }
     }
 }
+
+/// Ordered native navigation targets in window coordinates. The rail may
+/// have a scrolling body in very short windows. This check is for the
+/// sizes that can show the entire registered catalog at once.
+pub fn rail_targets(rail: Box2, buttons: &[(&str, Box2)]) -> Result<(), String> {
+    let mut last: Option<(&str, Box2)> = None;
+    for &(name, rect) in buttons {
+        let Box2(x, y, width, height) = rect;
+        if ![x, y, width, height].iter().all(|x| x.is_finite())
+            || width < 24.
+            || height < 24.
+            || rail.inset(rect) < -0.01
+        {
+            return Err(format!(
+                "{name} {rect:?} needs a 24 px target inside {rail:?}"
+            ));
+        }
+        if let Some((previous, above)) = last {
+            let gap = y - above.bottom();
+            if gap < 1.99 {
+                return Err(format!(
+                    "{previous} ends at {:.1}, {name} starts at {y:.1}, gap {gap:.1} px needs >= 2 px",
+                    above.bottom()
+                ));
+            }
+        }
+        last = Some((name, rect));
+    }
+    Ok(())
+}
