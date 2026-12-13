@@ -245,3 +245,7 @@ msgstr "分叉点"
 #. a source link could not find the exact message
 msgid "Source opened. The fork point is unavailable in this view."
 msgstr "已打开源对话。此视图中无法找到分叉点。"
+
+#. chat list, number of independent forks from this conversation
+msgid "Forks · {}"
+msgstr "分叉 · {}"

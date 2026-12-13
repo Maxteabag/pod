@@ -501,7 +501,7 @@ pub fn branch_check(out: String) {
         ),
         (
             "new conversation on the same contact",
-            Box::new(|app, _, elapsed| {
+            Box::new(|app, window, elapsed| {
                 let engine = app.engine.borrow();
                 if !engine
                     .saved_chats(SESSION)
@@ -527,6 +527,10 @@ pub fn branch_check(out: String) {
                 check(
                     engine.roster().branch_links(SESSION).is_empty(),
                     "a new conversation cannot claim the previous chat's forks",
+                );
+                check(
+                    window.get_chats().iter().all(|row| row.fork_count == 0 && !row.fork_origin.contains("Rachel")),
+                    "the roster stops naming the old source when the conversation changes",
                 );
                 check(
                     app.marked_row().is_empty() && frame("branch-cut:r1").is_none(),

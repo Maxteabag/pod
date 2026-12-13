@@ -141,6 +141,7 @@ impl App {
         use clarp_core::sidebar::{FilterInput, TreeInput};
         let mut laps = perf::Laps::new();
         let rows = engine.roster().sidebar_rows();
+        let has_branches = engine.roster().agents().iter().any(|a| a.branch_from.is_some());
         laps.lap("roster rows");
         let trees: Vec<TreeInput> = rows.iter().map(TreeInput::from).collect();
         let mut sidebar = self.sidebar.borrow_mut();
@@ -295,6 +296,24 @@ impl App {
                     engine.host_clock_offset_ms(&row.session),
                 );
                 chat.host = engine.host_badge(&row.session).into();
+                if has_branches {
+                    let (origin, branches) = engine.roster().branch_summary(&row.session);
+                    if let Some(source) = origin {
+                        let name = view::one_line(clarp_core::protocol::display_name(source));
+                        // i18n: chat list, the source of an independent conversation
+                        chat.fork_origin = clarp_core::tr!("Forked from {}", name).into();
+                    } else if engine.roster().find(&row.session).is_some_and(|agent| {
+                        agent.branch_from.is_some() && agent.role != "helper"
+                            && agent.parent_agent_id.is_empty() && agent.moved_to.is_empty()
+                    }) {
+                        // i18n: the fork's original chat was switched or removed
+                        chat.fork_origin = clarp_core::tr!("Fork · Source unavailable").into();
+                    }
+                    if !chat.fork_origin.is_empty() {
+                        chat.fork_tag = view::fork_tag(&row.session).into();
+                    }
+                    chat.fork_count = branches as i32;
+                }
                 if let Some(issue) = brief.watch.get(row.session.as_str()) {
                     chat.watch = issue.label().into();
                 }

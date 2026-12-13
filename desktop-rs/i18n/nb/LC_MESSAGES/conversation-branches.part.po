@@ -245,3 +245,7 @@ msgstr "Forgreningspunkt"
 #. a source link could not find the exact message
 msgid "Source opened. The fork point is unavailable in this view."
 msgstr "Kilden er åpnet. Forgreningspunktet er utilgjengelig i denne visningen."
+
+#. chat list, number of independent forks from this conversation
+msgid "Forks · {}"
+msgstr "Forgreninger · {}"

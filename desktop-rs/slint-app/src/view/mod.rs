@@ -106,6 +106,17 @@ pub(crate) fn initial(name: &str) -> SharedString {
     name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default().into()
 }
 
+/// The Host puts the unique part of a generated session last. Use it
+/// in narrow comparisons, with the full address on the accessible link.
+pub(crate) fn fork_tag(session: &str) -> String {
+    let local = clarp_core::all_hosts::split(session).map_or(session, |(_, name)| name);
+    if local.chars().count() <= 8 {
+        return local.to_owned();
+    }
+    let start = local.char_indices().rev().nth(5).map_or(0, |(index, _)| index);
+    format!("…{}", &local[start..])
+}
+
 /// Text for a one-line slot: runs of whitespace (newlines and tabs too)
 /// become one space, since `overflow: elide` still draws every line.
 pub(crate) fn one_line(text: &str) -> String {

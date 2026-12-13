@@ -131,6 +131,18 @@ fn index(agents: &[Agent]) -> Links {
 }
 
 impl Roster {
+    /// Read the exact parent and the number of independent children
+    /// without cloning the list of siblings on every sidebar refresh.
+    /// A helper relationship alone never contributes to either value.
+    pub fn branch_summary(&self, session: &str) -> (Option<&Agent>, usize) {
+        let Some(links) = self.branch_index.get_or_init(|| index(self.agents())).get(session) else {
+            return (None, 0);
+        };
+        let parent = self.find(session).and_then(|a| a.branch_from.as_ref())
+            .and_then(|origin| links.first().and_then(|s| self.find(s)).filter(|a| origin.refers_to(a)));
+        (parent, links.len() - usize::from(parent.is_some()))
+    }
+
     /// Parent first, then independent child conversations on this Host.
     pub fn branch_links(&self, session: &str) -> Vec<&Agent> {
         self.branch_index

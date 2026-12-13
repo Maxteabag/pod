@@ -56,6 +56,10 @@ fn conversation_branches_follow_visible_identity_not_name_or_helper_owner() {
         "@peer/branch"
     );
     assert!(roster.branch_links("@peer/worker").is_empty());
+    assert_eq!(roster.branch_summary("@peer/worker"), (None, 0));
+    assert_eq!(roster.branch_summary("source"), (None, 0));
+    assert_eq!(roster.branch_summary("@peer/original"), (None, 1));
+    assert_eq!(roster.branch_summary("@peer/branch"), (roster.find("@peer/original"), 0));
     // A partial helper update can carry only one of the two ownership
     // fields. Neither kind of row can be an independent fork.
     peers[1].role = "helper".into();
