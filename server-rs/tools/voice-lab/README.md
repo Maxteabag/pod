@@ -1030,6 +1030,53 @@ A lower total miss count can coexist with newly missed sentences. Check
 `newMiss`, `later`, `lost` and `newFalse` alongside the totals. Use
 `--modes original rise1000 shared` to select a smaller experiment.
 
+### A 24 kHz wire with no earlier 16 kHz conversion
+
+The Apple conversion study starts with 16 kHz fixtures. This companion
+study keeps the original 22.05 kHz synthesis callbacks, decodes the nine
+pinned CC0 interference recordings directly to 24 kHz and adds a separate
+broadband gust. Save each MP3 as `<manifest key>.mp3`, such as `cooling.mp3`. Find the
+source links, authors and SHA-256 digests in `recordings.json`. Install ffmpeg and the basic lab
+requirements above. If the original MP3 files are already in `sources`,
+omit `--fetch` for a completely offline run. With that flag the command
+downloads only missing source files. It checks the digest of every file.
+
+```sh
+env/bin/python wire_sweep.py generate sources direct --fetch --keep-wire
+env/bin/python wire_sweep.py verify direct
+env/bin/python score.py direct "$PWD/acoustic" candidate
+env/bin/python parity.py direct candidate "$PWD/native-replay"
+```
+
+Choose a nonexistent output directory. The 12 requests cover Norwegian, English and
+both languages in a single utterance. Two speaking rates and pitch settings
+give 24 readings. Each reading has one clean version and ten interference
+tracks at 20, 15, 10, 5 and 0 dB. A background-only control uses the same
+gain, position and noise. This gives 1,224 pairs. Positions, speakers and
+noise sources repeat across levels.
+
+The wire contains mono signed little-endian PCM16. The first command retains
+`direct/wire.pcm`. Omit `--keep-wire` to save about 580 MB. In that case
+verification can only compare the saved wire digest from generation. The ordinary `audio.f32`
+uses the Host detector’s 24 to 16 kHz reduction. The byte offsets for
+these two files are `wireOffset` and `offset` respectively. Start and end
+labels use the 16 kHz detector clock. The level sweep is calibrated on
+the quantized wire. Each case records `wireSnr` and `detectorSnr` because
+the reduction can change the ratio. Use the wire-specific `audit.json`
+for this group. The ordinary synthetic level check assumes calibration
+on the detector input instead.
+
+With the pinned speech library, seed 1937741 and the original recordings,
+the reference wire digest is
+`2612cc6d07c7483bf093c73897bd8322e81ea691ab97bd108d67d08ba2b16815`.
+The reference in `wire_sweep.json` was generated with FFmpeg
+6.1.1-3ubuntu5. It pins the decoded background digests, the original
+wire, the reduced input and the complete case manifest, including the
+speech labels and byte offsets. The manifest contains floating-point
+levels, so numerical library changes can also affect its digest. Both
+detectors read the same reduced input. Agreement alone cannot validate
+the reduction, network packet handling or a physical microphone.
+
 ### Additional recorded vehicle transfer group
 
 This group uses 48 further [FLEURS recordings](https://huggingface.co/datasets/google/fleurs)

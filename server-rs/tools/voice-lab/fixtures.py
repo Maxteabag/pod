@@ -46,7 +46,7 @@ class Synth:
             self.parts.append(np.ctypeslib.as_array(data, shape=(n,)).copy())
         return 0
 
-    def _speak(self, voice, text, speed, pitch):
+    def native_pcm(self, voice, text, speed, pitch):
         if self.engine.espeak_SetVoiceByName(voice.encode()):
             raise ValueError(voice)
         self.engine.espeak_SetParameter(1, speed, 0)
@@ -55,9 +55,11 @@ class Synth:
         raw = text.encode()
         if self.engine.espeak_Synth(raw, len(raw) + 1, 0, 1, 0, 1, None, None):
             raise RuntimeError(text)
-        audio = signal.resample_poly(
-            np.concatenate(self.parts).astype(float), RATE, self.rate
-        )
+        return np.concatenate(self.parts).astype(float)
+
+    def _speak(self, voice, text, speed, pitch):
+        source = self.native_pcm(voice, text, speed, pitch)
+        audio = signal.resample_poly(source, RATE, self.rate)
         return trim(audio)
 
 
