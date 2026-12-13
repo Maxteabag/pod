@@ -269,8 +269,9 @@ export component Row inherits SelectableRow {
         : Math.max(Grid.u21, root.avatar-size) + 2 * Design.gap;
     // Compact density can take away the entire gap. Keep the ring inside
     // the row border without moving other rows when a Story comes or goes.
-    property <length> top-height: Math.max(root.natural-height + 2 * Look.density-pad,
-        Math.max(root.avatar-size + 2 * AvatarArt.ring-clearance, title-line.preferred-height));
+    property <length> top-height: Math.max(
+        Math.max(root.natural-height + 2 * Look.density-pad, title-line.preferred-height),
+        root.avatar-size + 2 * AvatarArt.ring-clearance);
     // Keep the full name readable at narrow widths. Preserve the timestamp
     // on its own line for both active and idle chats.
     property <bool> tight-row: root.compact || root.width < Grid.u110;
