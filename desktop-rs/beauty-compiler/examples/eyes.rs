@@ -15,6 +15,66 @@ fn rect(b: Box2, scale: f32, image: &RgbImage) -> (u32, u32, u32, u32) {
     (x, y, r.saturating_sub(x), t.saturating_sub(y))
 }
 
+// The first renderer does not expose popup trees. Recover the menu from
+// the actual outline so both runs can be compared in physical pixels.
+// The dense fixture has 24 models. No ordinary control spans this height.
+fn menu_outline(image: &RgbImage, border: [u8; 3], scale: f32) -> Option<Box2> {
+    let start = image.width() / 3;
+    let mut columns = vec![0u32; image.width() as usize];
+    for (i, _, pixel) in image.enumerate_pixels() {
+        if i >= start && pixel.0 == border {
+            columns[i as usize] += 1;
+        }
+    }
+    let edge = |x: &usize| columns[*x];
+    let range = start as usize..columns.len();
+    let first = range.clone().max_by_key(edge)?;
+    let second = range
+        .filter(|x| {
+            let gap = x.abs_diff(first) as f32 / scale;
+            (220.0..=320.0).contains(&gap)
+        })
+        .max_by_key(edge)?;
+    if columns[second] < image.height() / 4 {
+        return None;
+    }
+    let l = first.min(second) as u32;
+    let r = first.max(second) as u32;
+    let mut vertical = (0..image.height())
+        .filter(|&y| image.get_pixel(l, y).0 == border && image.get_pixel(r, y).0 == border);
+    let mut longest = (0u32, 0u32);
+    let mut first = vertical.next()?;
+    let mut last = first;
+    for row in vertical {
+        if row > last + 2 {
+            first = row;
+        }
+        last = row;
+        if last - first > longest.1 - longest.0 {
+            longest = (first, last);
+        }
+    }
+    if longest.1 - longest.0 < image.height() / 4 {
+        return None;
+    }
+    let border_row = |&y: &u32| {
+        let count = (l..=r)
+            .filter(|&x| image.get_pixel(x, y).0 == border)
+            .count();
+        count as u32 * 2 > r - l
+    };
+    let t = (longest.0.saturating_sub(56)..=longest.0 + 2)
+        .rev()
+        .find(border_row)?;
+    let b = (longest.1.saturating_sub(2)..(longest.1 + 56).min(image.height())).find(border_row)?;
+    Some(Box2(
+        l as f32 / scale,
+        t as f32 / scale,
+        (r - l + 1) as f32 / scale,
+        (b - t + 1) as f32 / scale,
+    ))
+}
+
 fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>> {
     let read = |ext| dir.join(format!("{scene}.{ext}"));
     let f: Frame = serde_json::from_slice(&fs::read(read("json"))?)?;
@@ -190,9 +250,35 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
             }
         }
     } else {
-        let picker = f
-            .item("model-picker")
-            .unwrap_or(Box2(w - 600., 0., 460., h));
+        let border =
+            beauty_compiler::color::parse_rgb(spec["definition"]["border"].as_str().unwrap())
+                .unwrap();
+        let outline = menu_outline(&image, border, scale);
+        if let Some(paint) = outline {
+            details["menu"] = json!([paint.0, paint.1, paint.2, paint.3]);
+            if paint.3 > h * 0.60 + 0.5 {
+                faults.push(format!(
+                    "painted model picker {:.1}px exceeds 60% of {:.1}px",
+                    paint.3, h
+                ));
+            }
+            if let Some(item) = f.item("model-picker")
+                && ((item.0 - paint.0).abs() > 1.5
+                    || (item.1 - paint.1).abs() > 1.5
+                    || (item.2 - paint.2).abs() > 1.5
+                    || (item.3 - paint.3).abs() > 1.5)
+            {
+                faults.push(format!(
+                    "model picker bounds {item:?} differ from the painted outline {paint:?}"
+                ));
+            }
+        } else {
+            faults.push("missing painted model picker outline".into());
+        }
+        let picker =
+            outline
+                .or_else(|| f.item("model-picker"))
+                .unwrap_or(Box2(w - 600., 0., 460., h));
         crop("menu", picker.pad(14.));
     }
     Ok(

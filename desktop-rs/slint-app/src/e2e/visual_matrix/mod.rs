@@ -314,6 +314,31 @@ pub(super) fn start(out: String) {
             picker::exercise(&mut stages);
         }
     }
+    if super::dense_fixture() && env::var_os("CLARP_VISUAL_SPLIT").is_some() {
+        let mut split_at = None;
+        stages.push((
+            "split backdrop",
+            Box::new(move |app, w, elapsed| {
+                let Some(start) = split_at else {
+                    app.set_draft_at(&app.active_id(), "", 0);
+                    crate::commands::run(app, w, "split-right");
+                    split_at = Some(headless::frames_drawn());
+                    return false;
+                };
+                if elapsed < Duration::from_millis(1200) || headless::frames_drawn() < start + 2 {
+                    return false;
+                }
+                match inspect::split(&case, w) {
+                    Ok(data) => {
+                        fs::write(format!("{}/split.json", case.out), data.to_string()).unwrap();
+                        check(true, "both split transcripts share the verified backdrop");
+                    }
+                    Err(e) => check(false, &e),
+                }
+                true
+            }),
+        ));
+    }
     run_stages(stages);
 }
 
@@ -459,8 +484,12 @@ mod picker {
                     .skip(1)
                     .map(|s| s.to_string())
                     .eq((1..=LAST).map(|n| format!("Studio model {n:02}")))
-                && first.as_ref().is_some_and(|row| row.visible() && row.selected)
-                && last.as_ref().is_some_and(|row| !row.visible() && !row.highlighted),
+                && first
+                    .as_ref()
+                    .is_some_and(|row| row.visible() && row.selected)
+                && last
+                    .as_ref()
+                    .is_some_and(|row| !row.visible() && !row.highlighted),
             &format!("24 models follow Default, last starts clipped: {first:?} {last:?}"),
         );
         // The existing picker capture records the highlighted last row.
@@ -482,7 +511,8 @@ mod picker {
             Box::new(|_, w, _| {
                 let last = choice(w, LAST);
                 check(
-                    last.as_ref().is_some_and(|r| r.visible() && r.highlighted && !r.selected)
+                    last.as_ref()
+                        .is_some_and(|r| r.visible() && r.highlighted && !r.selected)
                         && w.global::<MentionBridge>().get_model_index() == 0
                         && posts("/agent-llm").is_empty(),
                     &format!("End highlights the entire last row without applying it: {last:?}"),
@@ -529,7 +559,8 @@ mod picker {
             Box::new(|_, w, _| {
                 let last = choice(w, LAST);
                 check(
-                    last.as_ref().is_some_and(|r| r.visible() && r.selected && !r.highlighted)
+                    last.as_ref()
+                        .is_some_and(|r| r.visible() && r.selected && !r.highlighted)
                         && w.global::<MentionBridge>().get_model_index() == LAST as i32,
                     &format!("reopening reveals the checked model: {last:?}"),
                 );
@@ -569,7 +600,9 @@ mod picker {
             Box::new(|_, w, _| {
                 let first = choice(w, 0);
                 check(
-                    first.as_ref().is_some_and(|r| r.visible() && r.highlighted && !r.selected)
+                    first
+                        .as_ref()
+                        .is_some_and(|r| r.visible() && r.highlighted && !r.selected)
                         && w.global::<MentionBridge>().get_model_index() == LAST as i32,
                     &format!("Home previews Default without changing the chosen model: {first:?}"),
                 );
