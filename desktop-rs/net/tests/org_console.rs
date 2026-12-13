@@ -60,6 +60,8 @@ async fn revision_fixture(
             assert_eq!(auth, ["Bearer test-session"]);
             if route == "PUT /v1/usage/budgets" {
                 assert_eq!(conditions, etag.into_iter().collect::<Vec<_>>());
+            } else if route.contains("/v1/org/compliance/") && !route.starts_with("GET ") {
+                assert_eq!(conditions, ["\"v1\""]);
             } else {
                 assert!(conditions.is_empty());
             }
@@ -501,4 +503,79 @@ async fn managed_host_waits_only_for_an_explicit_pending_assignment() {
         );
         server.await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn editor_readback_requires_the_actual_tool_lists_and_honors_access_loss() {
+    let route = "GET /v1/mcp/servers";
+    let (client, server) = fixture(vec![
+        (route, Value::Null, 200, json!({"servers":[{"id":"api.v2","allowed_tools":["publish"],"requires_approval_tools":["publish","archive"]}]})),
+        (route, Value::Null, 200, json!({"servers":[{"id":"api.v2","allowed_tools":[]}]})),
+        (route, Value::Null, 200, json!({"servers":[{"id":"api.v2","allowed_tools":[],"requires_approval_tools":[false]}]})),
+        (route, Value::Null, 403, json!({})),
+    ]).await;
+    let rows = client.compliance_servers().await.unwrap();
+    assert_eq!(rows[0].requires_approval_tools, ["publish", "archive"]);
+    for expected in [Failure::Invalid, Failure::Invalid, Failure::Denied] {
+        assert_eq!(client.compliance_servers().await.unwrap_err(), expected);
+    }
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn compliance_writes_use_the_displayed_revision_and_read_back_without_replaying() {
+    use clarp_net::org_console::ChangeResult;
+    let posture = json!({
+        "org_id":"team", "as_of_ms":1000, "etag":"\"v1\"",
+        "profile":{"frameworks":["gdpr"],"custom_rules":{"one":true}},
+        "diagnostics":[
+            {"setting_key":"policy","status":"warning","control_type":"technical","severity":"medium",
+             "current_value":[1],"required_value":[2],"violated_frameworks":["gdpr"],"clauses":["A"],
+             "remediation_action":{"method":"POST","path":"/v1/org/compliance/remediate","body":{"setting_key":"policy"}}},
+            {"setting_key":"training","status":"attestation_required","control_type":"organizational",
+             "severity":"medium","current_value":null,"required_value":true,"violated_frameworks":[],"clauses":[],"remediation_action":null}
+        ]
+    });
+    let mut latest = posture.clone();
+    latest["etag"] = json!("\"v2\"");
+    latest["as_of_ms"] = json!(2000);
+    let receipt = json!({"ok":true,"org_id":"team","etag":"\"v2\""});
+    latest["profile"]["frameworks"] = json!(["iso_27001"]);
+    let mut reviewed = latest.clone();
+    reviewed["diagnostics"][1]["status"] = json!("compliant");
+    reviewed["diagnostics"][1]["current_value"] =
+        json!({"owner":"Lee","reviewed_at_ms":100,"expires_at_ms":9000});
+    let get = "GET /v1/org/compliance/posture";
+    let (client, server) = fixture(vec![
+        (get,Value::Null,200,posture),
+        ("PUT /v1/org/compliance/frameworks",json!({"frameworks":["iso_27001"]}),200,receipt.clone()),
+        (get,Value::Null,200,latest.clone()),
+        ("POST /v1/org/compliance/attestations",json!({"setting_key":"training","owner":"Lee","reviewed_at_ms":100,"expires_at_ms":9000}),201,receipt.clone()),
+        (get,Value::Null,200,reviewed),
+        ("POST /v1/org/compliance/remediate",json!({"setting_key":"policy"}),200,receipt),
+        (get,Value::Null,200,latest.clone()),
+        ("POST /v1/org/compliance/remediate",json!({"setting_key":"policy"}),412,json!({})),
+        (get,Value::Null,200,latest),
+        (get,Value::Null,403,json!({})),
+    ]).await;
+    let (p, result) = client.compliance("team", None).await.unwrap();
+    assert_eq!(result, ChangeResult::Read);
+    for (write, expected) in [
+        (p.set_frameworks(&["iso_27001"]), ChangeResult::Saved),
+        (p.attest("training", "Lee", 100, 9000), ChangeResult::Saved),
+        (p.remediate("policy"), ChangeResult::Unconfirmed),
+        (p.remediate("policy"), ChangeResult::Conflict),
+    ] {
+        let (fresh, result) = client
+            .compliance("team", Some(write.unwrap()))
+            .await
+            .unwrap();
+        assert_eq!(result, expected);
+        assert_eq!(fresh.as_of_ms, 2000);
+    }
+    assert_eq!(
+        client.compliance("team", None).await.unwrap_err(),
+        Failure::Denied
+    );
+    server.await.unwrap();
 }

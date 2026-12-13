@@ -1,6 +1,7 @@
 //! Organization metering. Authentication, authorization and the operation share
 //! one SQLite snapshot, including when several server processes use the file.
 mod budgets;
+mod compliance;
 mod evidence;
 mod ledger;
 mod money;
@@ -32,6 +33,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/v1/usage/roi", get(value::roi))
         .route("/v1/compliance/snapshot", get(evidence::snapshot))
+        .merge(compliance::router())
         .route("/v1/usage/budgets", get(budgets).put(update))
         .layer(axum::middleware::map_response(
             |mut response: axum::response::Response| async move {
@@ -128,9 +130,21 @@ fn transaction<T>(
     behavior: TransactionBehavior,
     operation: impl FnOnce(&Connection, i64) -> Result<T, ApiError>,
 ) -> Result<T, ApiError> {
+    wall_transaction(state, behavior, |conn, now| {
+        operation(conn, receipt_time(conn, now)?)
+    })
+}
+
+/// Profile reviews, credential expiry and collector windows are independent
+/// of the accounting clock, even after a wall-clock correction.
+fn wall_transaction<T>(
+    state: &AppState,
+    behavior: TransactionBehavior,
+    operation: impl FnOnce(&Connection, i64) -> Result<T, ApiError>,
+) -> Result<T, ApiError> {
     state.db.with_conn(|conn| {
         let tx = Transaction::new_unchecked(conn, behavior)?;
-        let result = operation(&tx, receipt_time(&tx, now_ms())?)?;
+        let result = operation(&tx, now_ms())?;
         tx.commit()?;
         Ok(result)
     })
@@ -178,7 +192,7 @@ fn admin(conn: &Connection, bearer: &Bearer) -> Result<Principal, ApiError> {
     Ok(principal)
 }
 
-fn signed_admin(conn: &Connection, bearer: &Bearer) -> Result<(), ApiError> {
+fn signed_admin(conn: &Connection, bearer: &Bearer) -> Result<Principal, ApiError> {
     let principal = admin(conn, bearer)?;
     if principal.is_runner || principal.host_id.is_some() || principal.device_id.is_none() {
         return Err(ApiError::forbidden(
@@ -186,7 +200,7 @@ fn signed_admin(conn: &Connection, bearer: &Bearer) -> Result<(), ApiError> {
             "sign in as an administrator",
         ));
     }
-    Ok(())
+    Ok(principal)
 }
 
 async fn budgets(

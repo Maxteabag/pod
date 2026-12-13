@@ -28,6 +28,19 @@ pub(super) struct Budgets {
     budgets: Vec<Budget>,
 }
 
+impl Budgets {
+    pub(super) fn for_evidence(mut self, keys: Option<&[String]>) -> Self {
+        for budget in &mut self.budgets {
+            if let Some(slug) = &budget.group_slug {
+                if !super::evidence::safe_label(slug, keys) {
+                    budget.group_slug = None;
+                }
+            }
+        }
+        self
+    }
+}
+
 #[derive(Serialize)]
 pub(super) struct Updated {
     budget: Budget,

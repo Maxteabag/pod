@@ -70,6 +70,13 @@ headers, commands and arguments require separate review. Use explicit
 policies and tool lists. An Org readback does not establish delivery to
 each device.
 
+## Organization compliance
+
+Add a singleton `compliance` object alongside `tiers` or use it on its own.
+It is planned first. Omit `custom_rules` to keep the current rules. An explicit
+object replaces them. JSON and YAML manifests use the same schema. YAML
+requires PyYAML. See [profiles, fixes and signed evidence](compliance.md).
+
 ## Evidence and value
 
 ```sh
