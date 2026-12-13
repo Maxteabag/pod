@@ -55,7 +55,7 @@ impl Engine {
         }
         let janitor = self.roster.find(session).is_some_and(|a| a.janitor);
         if !janitor {
-            self.api.post_json(&format!("select:{session}"), "/select", json!({"session": session}), None);
+            self.api.select_chat(session);
         }
         self.open_log(session);
         self.request_recoverable_clips(session);

@@ -158,7 +158,7 @@ impl Engine {
         if self.restored_from_cache && !self.selected.is_empty() && !clarp_core::all_hosts::is_peer_session(&self.selected) {
             let selected = self.selected.clone();
             if !selected.starts_with("pair:") && !self.roster.find(&selected).is_some_and(|a| a.janitor) {
-                self.api.post_json(&format!("select:{selected}"), "/select", json!({"session": selected}), None);
+                self.api.select_chat(&selected);
             }
             self.open_log(&selected);
             self.request_recoverable_clips(&selected);
