@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Time a real sidebar click with or without a local disk read before it."""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import subprocess
+import tempfile
+
+from run import REPO, environment, until
+
+
+def measure(home, mode, ui):
+    cache = home / 'cache'
+    cache.mkdir()
+    logfile = home / 'requests'
+    port = home / 'port'
+    host = subprocess.Popen(['/usr/bin/python3', '-B', REPO/'desktop-rs/tests/fake_host.py',
+                             '--port-file', port, '--log', logfile],
+                            env=environment(home / 'fake'), cwd=home, stderr=subprocess.DEVNULL)
+    try:
+        address = 'http://127.0.0.1:' + until(lambda: port.exists() and port.read_text().strip(), 10)
+        key = hashlib.sha256((address + '\0mike').encode()).hexdigest()
+        snapshot = cache / (key + '.json')
+        rows = [dict(id=f'cache-sample-{i}', role='assistant', revision=i,
+                     text='One cached paragraph with some text. ' * 18) for i in range(1, 801)]
+        snapshot.write_text(json.dumps(dict(base_url=address, session='mike', schema=1,
+                                      snapshot=dict(conversation_id='c-mike', latest_revision=800, turns=rows))))
+        ready = home / 'release'
+        env = environment(home / 'client')
+        env.update(CLARP_BASE_URL=address, CLARP_TOKEN='probe-token', CLARP_SWITCH_MODE=mode,
+                   CLARP_TRANSCRIPT_CACHE=str(cache), CLARP_SWITCH_READY=str(ready),
+                   CLARP_LANGUAGE='en', CLARP_SETTINGS=str(home / 'settings'), CLARP_KEYRING='off',
+                   CLARP_AUDIO_OUTPUT='null', CLARP_TEST_FOREGROUND='1', CLARP_HEADLESS_SIZE='1000x720@1')
+        bus = REPO / 'desktop-rs/tests/private-bus.conf'
+        args = ['dbus-run-session', f'--config-file={bus}', '--', ui, '--check', 'feedback-switch', '--out', home]
+        log = home / 'ui.log'
+        with log.open('w') as fd:
+            app = subprocess.Popen(args, env=env, cwd=home, stdout=fd, stderr=subprocess.STDOUT)
+        try:
+            def prepared():
+                if app.poll() is not None:
+                    raise RuntimeError(log.read_text()[-1100:])
+                return '\nREADY ' in '\n' + log.read_text()
+            until(prepared, 35)
+            if mode != 'cold':
+                snapshot.unlink()
+            ready.touch()
+            result = app.wait(timeout=30)
+        finally:
+            if app.poll() is None:
+                app.kill()
+                app.wait()
+        data = log.read_text()
+        if result or 'E2E_PASS' not in data:
+            raise RuntimeError(mode, data[-1400:])
+        start = int(next(line[7:] for line in data.splitlines() if line.startswith('INTENT ')))
+        mark = json.loads(next(line[7:] for line in data.splitlines() if line.startswith('SWITCH ')))
+        for line in logfile.read_text().splitlines():
+            rec = json.loads(line)
+            if rec.get('method') not in ('GET','POST') or not start <= rec.get('at', 0)*1e9 < mark['click']:
+                continue
+            if rec['path'] in ('/select', '/log', '/live', '/events', '/chat-read', '/viewport') and 'mike' in str(rec):
+                raise RuntimeError('speculation reached the Host', mode, rec['path'])
+        return dict(mode=mode, ms=mark['ns']/1e6, frame=mark['frame'])
+    finally:
+        host.terminate()
+        host.wait(timeout=10)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--ui', type=Path, default=REPO/'desktop-rs/target/release/clarp-slint')
+    parser.add_argument('--rounds', type=int, default=20)
+    args = parser.parse_args()
+    modes = ['cold', 'hover', 'press']
+    samples = {m: [] for m in modes}
+    for i in range(args.rounds):
+        offset = i % len(modes)
+        for mode in modes[offset:] + modes[:offset]:
+            with tempfile.TemporaryDirectory(prefix='feedback-switch-') as root:
+                result = measure(Path(root), mode, args.ui.resolve())
+                print(json.dumps(result), flush=True)
+                samples[mode].append(result['ms'])
+    for mode, values in samples.items():
+        print(mode, 'p50/p95', *(round(sorted(values)[math.ceil(p * len(values))-1], 3) for p in (.50, .95)))
