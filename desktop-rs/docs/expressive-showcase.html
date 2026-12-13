@@ -420,6 +420,8 @@ dialog[open] {display:flex;flex-direction:column}
         </div>
         <dl id="identity">
           <div><dt>Measured in UTC</dt><dd><time id="measured"></time></dd></div>
+          <div><dt>Before revision</dt><dd><code id="old-revision"></code></dd></div>
+          <div><dt>Before binary digest</dt><dd><code id="old-binary"></code></dd></div>
           <div><dt>Source revision</dt><dd><code id="revision"></code></dd></div>
           <div><dt>Binary digest</dt><dd><code id="binary"></code></dd></div>
         </dl>
@@ -564,7 +566,8 @@ function pair(container, item, title, crop = false) {
   container.replaceChildren();
   const frames = {};
   for (const side of sides) {
-    const caption = sideName(side);
+    const original = side === 'before' ? item.beforeName : item.name;
+    const caption = !crop && original ? sideName(side) + ' · ' + original : sideName(side);
     const diagnostic = crop ? item[side === 'before' ? 'red' : 'green'] : '';
     const pane = add(container, 'figure');
     pane.dataset.side = side;
@@ -894,6 +897,8 @@ function notes() {
   $('limit-count').textContent = limits.length ? count(limits.length, 'limitation') : 'Run scope';
   $('summary').textContent = evidence.testSummary || 'No summary was supplied.';
   $('measured').dateTime = $('measured').textContent = evidence.measuredAt;
+  $('old-revision').textContent = evidence.beforeRevision;
+  $('old-binary').textContent = evidence.beforeBinary;
   $('revision').textContent = evidence.revision;
   $('binary').textContent = evidence.binary;
   for (const note of limits) add($('limits'), 'li', note);
