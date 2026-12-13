@@ -58,7 +58,7 @@ impl Operator {
             .route_step(&mut self.route, fed, &[completed()], &mut gather, at(ms))
     }
 
-    fn reading(voice: &str) -> Self {
+    fn awaiting_answer(voice: &str) -> Self {
         let mut machine = open(&json!({"call_active_ms":0,"call_work":["unread"]}), 0);
         let mut said = Said::default();
         match voice {
@@ -102,6 +102,11 @@ impl Operator {
         };
         assert!(matches!(op.step(quiet, 1_003), Step::Ask(_)));
         op.said.0.clear();
+        op
+    }
+
+    fn reading(voice: &str) -> Self {
+        let mut op = Self::awaiting_answer(voice);
         let answer = json!({"output":[
             {"type":"function_call","name":"read_result","arguments":r#"{"operation_id":"unread"}"#},
             {"type":"function_call","name":"get_agent_status","arguments":r#"{"agent":"demo"}"#}
@@ -415,5 +420,101 @@ fn first_realtime_onset_and_commit_in_one_drain_revoke_an_unwritten_automatic_re
         let stored = machine.to_keep().unwrap();
         assert_eq!(stored["results_sent"], json!(["unread"]));
         assert!(tick(&mut machine, 20_000).is_empty());
+    }
+}
+
+/// A normal close can be observed before the line's sender disappears.
+/// Script the two callback orders that can initiate work after a disk wait.
+#[tokio::test]
+async fn clean_close_during_admission_blocks_ordinary_and_eleven_tool_launch() {
+    let place = crate::unkept::at_the_port::place("voice-close-admission");
+    let app = place.app().await;
+    let call = Call {
+        owner: "phone".into(),
+        token: "socket".into(),
+        thread_id: "thread".into(),
+        key: None,
+        asked: Asked {
+            transcription_language: None,
+            strategy: Strategy::Operator,
+            contact: "demo".into(),
+            direct_agent_id: None,
+            thread_id: None,
+            fresh: false,
+            handoff: false,
+            handoff_id: String::new(),
+            vocabulary: None,
+        },
+    };
+    let thread = with_memory(&app, |memory| {
+        memory.open(
+            &Opening {
+                owner: &call.owner,
+                contact: &call.asked.contact,
+                thread_id: None,
+                connection: &call.token,
+                fresh: true,
+                new_id: &call.thread_id,
+            },
+            app.clock.now_ms(),
+        )
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(thread, call.thread_id);
+    for voice in ["ordinary", "eleven"] {
+        for delegate in [false, true] {
+            let mut op = Operator::awaiting_answer(voice);
+            let stop = json!({"output":[{"type":"function_call","name":"cancel_agent",
+                "arguments":r#"{"agent":"demo"}"#}]});
+            let fed = if delegate {
+                let send = json!({"output":[{"type":"function_call","name":"delegate_to_agent",
+                    "call_id":"handoff","arguments":r#"{"agent":"demo","request":"Check."}"#}]});
+                assert!(matches!(op.step(Fed::Answer(&send), 1_004), Step::Write(_)));
+                // The write of the immutable excerpt only begins after admission.
+                let _ = op.machine.begun();
+                Fed::Written("excerpt")
+            } else {
+                Fed::Answer(&stop)
+            };
+            let (came, mut returned) = mpsc::unbounded_channel();
+            let mut session = Session {
+                app: &app,
+                call: &call,
+                machine: op.machine,
+                began: Instant::now(),
+                said: op.said,
+                buffered: op.buffered,
+                route: Some(op.route),
+                pending: None,
+                check_input: false,
+                doing: None,
+                came,
+                unkept: false,
+                retired: RetiredInput::default(),
+            };
+            let (line, carrier) = Line::new();
+            let (_stop, mut stopped) = mpsc::unbounded_channel();
+            {
+                let busy = app.oracle.threads.lock().await;
+                let mut admission = std::pin::pin!(session.apply(fed, &[]));
+                assert!(admission.as_mut().now_or_never().is_none());
+                carrier.heard.mark_clean_close();
+                drop(busy);
+                admission.await;
+            }
+            assert!(!line.disconnected());
+            assert!(matches!(
+                &session.pending, Some(Pending::Launch { step: Step::Do { name, .. }, .. })
+                    if name == if delegate { "delegate_to_agent" } else { "cancel_agent" }
+            ));
+            assert_eq!(
+                readout::readout_caller(&line, &mut stopped),
+                Err(Disconnected::Phone)
+            );
+            assert!(session.doing.is_none());
+            assert!(returned.try_recv().is_err());
+        }
     }
 }
