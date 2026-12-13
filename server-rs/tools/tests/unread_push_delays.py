@@ -1129,3 +1129,76 @@ def personal_approvals(binary, root, owner, relay):
         check(phone.request(route)["approvals"], [], "resolved approval remained in the list")
         require(phone.row(session).get("archived_at") is not None, "list restored the agent")
         emit("personal-list-release", visible=0, restored=False, external_calls=0)
+
+
+def card_lifetime(binary, root, owner, relay):
+    """Use the real desk and expiry intervals with one rotation per platform."""
+    from unread_push_fcm import Fcm
+    from unread_push_loopback import launch
+
+    with Fcm(relay) as fcm:
+        with launch(binary, root, owner, relay) as host:
+            desk, phone, android = [Client(host.port, host.pair(n)) for n in ("Desktop", "Apple", "Android")]
+            previous = grant(relay, "a" * 64, 1)
+            current = grant(relay, "b" * 64, 2)
+            phone.register("a" * 64, previous, "sandbox")
+            old, token = "android-disposable-before", "android-disposable-renewed"
+            fcm.register(android, old)
+            session = host.request("/agents", {"backend": "scripted", "name": "Holly"})["session"]
+            require(presence(desk, 1, True), "active desk")
+            began = time.monotonic()
+            expires = int(time.time() * 1000) + 900_000
+            card = host.request("/decisions", {
+                "session": session, "title": "Connector approval", "question": "Allow lab-only to run fixture once?",
+                "context": "offline-example", "response_type": "approval", "expires_at": expires,
+                "payload": {"oauth_connector": "lab-only", "tool": "fixture"},
+                "urgency": "time_sensitive", "blocks_progress": True, "priority_reason": "Wait for user choice",
+            }, expected=(201,))["artifact"]["decision"]["decision_id"]
+            timer = wait_for_timer(root, relay, card, escalated=True)
+            check(timer["expires_at"], expires, "expiry saved with the desk hold")
+            phone.register("b" * 64, current, "production")
+            fcm.register(android, token)
+            host.request("/agent-archive", {"session": session, "archived": True})
+            emit("lifetime-armed", desk_s=180, expiry_s=900, rotated=2)
+
+        def for_card(data, clear):
+            return data.get("decision_id") == card and (data.get("kind") == "read") == clear
+
+        def both(clear, timeout):
+            start, _, item, status, code = relay.requests.wait(
+                lambda row: row[1] == current and for_card(row[2]["payload"], clear),
+                "Apple card event", timeout=timeout)
+            check((status, code), (200, 200), "Apple acceptance")
+            android_at, _, data, _ = fcm.calls.wait(
+                lambda row: row[1] == token and row[3] == 200 and for_card(row[2], clear),
+                "Android card event", timeout=timeout)
+            for frame in (item["payload"], data):
+                check(frame["session"], session, "same route after rotation and restart")
+                require("offline-example" not in json.dumps(frame), "decision context in notification")
+                require(not ({"chat_cursor", "read_through_seq", "options"} & frame.keys()), "incorrect decision scope")
+            elapsed = [round(at - began, 3) for at in (start, android_at)]
+            expected = 900 if clear else 180
+            require(min(elapsed) >= expected - .1, "early delivery")
+            emit("lifetime-dismissal" if clear else "lifetime-alert", minimum_s=expected, elapsed_s=elapsed)
+            return item["payload"], data
+
+        with launch(binary, root, owner, relay):
+            apple, data = both(False, 270)
+            check(apple["aps"]["interruption-level"], "time-sensitive", "Apple urgency")
+            check(data["interruption_level"], "time-sensitive", "Android urgency")
+        with launch(binary, root, owner, relay) as host:
+            both(True, max(0, 900 - (time.monotonic() - began)) + 90)
+            with contextlib.closing(sqlite3.connect((root / "data" / "fleet.db").as_uri() + "?mode=ro", uri=True)) as db:
+                check(pending_owner(db, card), None, "expiry retired the lookup")
+            row = host.row(session)
+            require(row.get("archived_at") is not None and not row.get("chat_cursor"), "expiry changed the chat")
+            receipt = host.mark(session)
+            relay.accepted_read(current, receipt)
+            fcm.wait(token, receipt)
+            apple_rows = [(key, item["payload"].get("kind") == "read")
+                          for _, key, item, _, _ in relay.requests.events if item["payload"].get("decision_id") == card]
+            google_rows = [(key, data.get("kind") == "read")
+                           for _, key, data, _ in fcm.calls.events if data.get("decision_id") == card]
+            require(apple_rows == [(current, False), (current, True)], "Apple stale token or duplicate")
+            require(google_rows == [(token, False), (token, True)], "Android stale token or duplicate")
+            emit("lifetime-complete", rotated=2, alerts=2, clears=2, stale=0, duplicates=0, hard_restarts=2)
