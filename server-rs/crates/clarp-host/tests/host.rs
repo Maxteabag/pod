@@ -29880,6 +29880,13 @@ fn opencode_and_deepseek_run_resume_abort_and_report_their_native_sessions() {
         let sid = format!("ses_{agent}");
         let session = format!("/session/{sid}");
         let submit = format!("{session}/prompt_async");
+        // The first request can return bundled defaults while discovery
+        // finishes. The assertions below exercise the stand-in's actual list.
+        wait_for("the stand-in's OpenCode model list", || {
+            host.get("/agent-model-options")["providers"][backend]["models"]
+                .as_array()
+                .is_some_and(|models| models.iter().any(|m| m["id"] == "fake/org/DeepSeek"))
+        });
         let picker = host.get("/agent-model-options");
         let models = picker["providers"][backend]["models"].as_array().unwrap();
         assert!(models.iter().any(|m| m["id"] == "fake/org/DeepSeek"));

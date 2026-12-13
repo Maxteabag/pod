@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
-import base64, json, os, sys, threading, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import sys
 
+# Model discovery has a short deadline. A listing never starts the HTTP fixture.
+if "--version" in sys.argv:
+    print("9.9");sys.exit(0)
+if sys.argv[1:]==["models","--verbose"]:
+    print("fake/Other\nfake/org/DeepSeek");sys.exit(0)
+
+import base64, json, os, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pathlib, signal, socket, struct, subprocess
 root = pathlib.Path(os.environ["FAKE_ROOT"])
 LOG = str(root / "requests")
@@ -26,11 +33,6 @@ if sys.argv[1:] == ["seed-history"]:
             for i,part in enumerate(parts):
                 db.execute("INSERT INTO part VALUES(?,?,?,?)",(mid+str(i),"ses_stored",mid,json.dumps(part)))
     sys.exit(0)
-if "--version" in sys.argv:
-    print("9.9");sys.exit(0)
-if sys.argv[1:]==["models","--verbose"]:
-    print("fake/Other\nfake/org/DeepSeek");sys.exit(0)
-
 if sys.argv[1] == "run":
     with open(LOG, "a") as f:
         f.write(json.dumps({"run": sys.argv[1:]}) + "\n")
