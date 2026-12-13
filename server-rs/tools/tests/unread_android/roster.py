@@ -71,6 +71,9 @@ class RosterForward(Forward):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Connection", "close")
         self.end_headers()
+        with self.server.lock:
+            self.server.sink = self.wfile
+            self.server.streams += 1
         packet = bytearray()
         for line in response:
             packet.extend(line)
@@ -79,9 +82,15 @@ class RosterForward(Forward):
             data = next((l[5:] for l in packet.splitlines() if l.startswith(b"data:")), None)
             kind = json.loads(data).get("type") if data else None
             with self.server.lock:
-                self.server.sink = self.wfile
+                if self.server.sink is not self.wfile:
+                    return True
                 if not self.server.controlled or kind in (None, "stream", "live-changed"):
                     self.wfile.write(packet)
+                else:
+                    # A manually withheld event still counts as activity.
+                    # Preserve the connection with an SSE comment, without
+                    # forwarding its event ID, payload or position.
+                    self.wfile.write(b": held\n\n")
             packet.clear()
         return True
 
@@ -93,6 +102,7 @@ class RosterBridge(Bridge):
         super().__init__(host)
         self.lock = threading.Lock()
         self.sink = None
+        self.streams = 0
         self.holds = {}
         self.archive_pages = 0
         self.snapshots = 0
@@ -118,7 +128,7 @@ class RosterBridge(Bridge):
             del self.holds[path]
 
 
-def races(ui, host, relay, bridge, desk, live):
+def races(ui, host, relay, bridge, desk, live, archive_only=False):
     def create(session, name):
         row = host.request("/agents", {"session": session, "name": name, "backend": "scripted"})
         check(row["session"], session, "requested name")
@@ -154,6 +164,8 @@ def races(ui, host, relay, bridge, desk, live):
     bridge.controlled = True
     marker("Stream barrier")
     emit("roster-connected", controls="manual SSE ordering", real_http=True, previews=True)
+    if archive_only:
+        return archive_races(ui, host, bridge, desk, create, reply)
 
     # A portrait lookup returns 404 after deletion, but its response
     # reaches Android only after the list has admitted the replacement.
@@ -223,14 +235,17 @@ def races(ui, host, relay, bridge, desk, live):
     require(kept and badge and line and "Chats, 1 unread" in text(), "stale roster projection")
     emit("roster-complete", checks=3, automatic_reads=0, owner_changes=3)
 
-    # Removing an agent from the active list can also mean archive.
-    # Keep its original chat visible while the first tail is in flight.
     desk.mark("willow")
+    archive_races(ui, host, bridge, desk, create, reply)
+
+
+def archive_races(ui, host, bridge, desk, create, reply):
+    # Keep the original chat visible while the first tail is in flight.
     spruce = create("spruce", "Spruce")
     reply("spruce", "spruce-visible")
     desk.mark("spruce")
     bridge.roster()
-    ui.labels("spruce-ready", ["Spruce", "reply spruce-visible", "Willow New"], ["unread"])
+    ui.labels("spruce-ready", ["Spruce", "reply spruce-visible", "Cedar"], ["unread"])
     with bridge.delay("/log", "spruce") as existing:
         ui.tap("Spruce")
         existing.expect(200)
@@ -261,7 +276,7 @@ def races(ui, host, relay, bridge, desk, live):
     # The same handoff with an unread position must yield exactly one
     # conditional read when the reply actually enters the viewport.
     ui.shell("input", "keyevent", "KEYCODE_BACK")
-    ui.labels("active-again", ["Cedar", "Willow New"], ["Back to Chats", "Spruce", "Pine"])
+    ui.labels("active-again", ["Cedar", "Willow"], ["Back to Chats", "Spruce", "Pine"])
     birch = create("birch", "Birch")
     reply("birch", "birch-unread")
     bridge.roster()
@@ -330,11 +345,12 @@ def races(ui, host, relay, bridge, desk, live):
     ui.save("archive-replacement")
     assert_cursor(desk.row("birch"), 1, 0)
     check(len(bridge.reads), 1, "a previous visit cannot consume the replacement")
-    emit("archive-replacement", unchanged_total=new_count, new_unread=1, extra_reads=0)
+    emit("archive-replacement", unchanged_total=new_count, new_unread=1, extra_reads=0,
+         streams=bridge.streams)
 
 
 def exercise(stage, adb, shell, out):
-    check(stage, "roster", "scenario")
+    require(stage in ("roster", "archive"), "unrecognized roster scenario")
     ui = Android(adb, shell, out)
     with tempfile.TemporaryDirectory() as tmp, Relay() as relay:
         worker = threading.Thread(target=relay.serve_forever, daemon=True)
@@ -343,7 +359,7 @@ def exercise(stage, adb, shell, out):
             with launch(Path("/binlab/clarp-host"), Path(tmp), secrets.token_hex(24), relay) as host:
                 desk = Client(host.port, host.pair("Desktop"))
                 with RosterBridge(host) as bridge, contextlib.closing(Stream(desk)) as live:
-                    races(ui, host, relay, bridge, desk, live)
+                    races(ui, host, relay, bridge, desk, live, archive_only=stage == "archive")
         finally:
             relay.shutdown()
             worker.join(6)
