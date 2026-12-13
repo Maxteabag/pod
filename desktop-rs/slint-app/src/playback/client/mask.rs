@@ -83,7 +83,7 @@ pub(in crate::playback) fn remember(ticket: Weak<Key>, image: &Image, limit: usi
     // A still-mounted decoder can outlive the cache entry or its deadline.
     NOW.with_borrow(|now| {
         let Some(p) = now.as_ref().filter(|p| eligible(p)) else { return };
-        let Some(clip) = resident_clip(&p.path, limit) else { return };
+        let Ok(Some(clip)) = resident_clip(&p.path, limit) else { return };
         POOL.with_borrow_mut(|slot| {
             if let Some(pool) = slot.as_mut().filter(|pool| pool.session == p.session) {
                 complete(&mut pool.mask, &ticket, &clip, p.state.duration, image);

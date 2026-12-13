@@ -16,6 +16,7 @@ pub(super) struct Drag {
     resume: bool,
     previewed: Option<(Instant, f64)>,
     pending: Option<(Instant, f64)>,
+    retried: bool,
     timer: Option<slint::Timer>,
 }
 
@@ -28,6 +29,7 @@ enum Held {
 
 impl Drag {
     fn due(&mut self, now: Instant, target: f64) -> bool {
+        self.retried = false;
         if let Some((last, sent)) = self.previewed
             && now.duration_since(last) < PREVIEW_FRAME
         {
@@ -41,14 +43,21 @@ impl Drag {
 
     // Keep the usual leading previews while moving. Only send the last
     // suppressed position if the pointer rests for a full frame.
-    fn held(&mut self, now: Instant, resident: impl FnOnce() -> bool) -> Held {
+    fn held(&mut self, now: Instant, resident: impl FnOnce() -> Result<bool, mpv::CacheBusy>) -> Held {
         let Some((at, target)) = self.pending else { return Held::Idle };
         let wait = PREVIEW_FRAME.saturating_sub(now.duration_since(at));
         if !wait.is_zero() {
             return Held::Wait(wait);
         }
+        let ready = resident();
+        // A range write can overlap the final wake on a paused player.
+        // Let it finish without blocking the UI or postponing a new motion.
+        if ready.is_err() && !self.retried {
+            self.retried = true;
+            return Held::Wait(Duration::from_millis(1));
+        }
         self.pending = None;
-        if !resident() {
+        if !matches!(ready, Ok(true)) {
             return Held::Idle;
         }
         self.previewed = Some((now, target));
@@ -81,7 +90,7 @@ fn preview_held(generation: u64) {
         // more slabs a cache hit now could be evicted before mpv reads it.
         let resident = || {
             client::resident_clip(&p.path, mpv::CHUNK as usize)
-                .is_some_and(|clip| clip.source.is_some() && clip.chunks.len() == 1)
+                .map(|clip| clip.is_some_and(|clip| clip.source.is_some() && clip.chunks.len() == 1))
         };
         match drag.held(Instant::now(), resident) {
             Held::Idle => {}
@@ -263,10 +272,35 @@ mod tests {
                 Held::Wait(Duration::from_millis(12))
             );
             let quiet = last + PREVIEW_FRAME;
-            assert_eq!(drag.held(quiet, || true), Held::Preview(to));
+            assert_eq!(drag.held(quiet, || Ok(true)), Held::Preview(to));
             assert_eq!(drag.held(quiet, || panic!()), Held::Idle);
             assert!(!drag.due(quiet + Duration::from_millis(8), from));
         }
+    }
+
+    #[test]
+    fn one_contended_wake_retries_only_the_current_suppressed_target() {
+        let mut drag = Drag::default();
+        let now = Instant::now();
+        let quiet = now + PREVIEW_FRAME;
+        let retry = quiet + Duration::from_millis(2);
+        assert!(drag.due(now, 1.0));
+        assert!(!drag.due(now, 5.0));
+        assert!(matches!(drag.held(quiet, || Err(mpv::CacheBusy)), Held::Wait(_)));
+        assert_eq!(drag.held(retry, || Ok(true)), Held::Preview(5.0));
+        assert_eq!(drag.held(retry, || panic!()), Held::Idle);
+
+        assert!(!drag.due(retry, 6.0));
+        let later = retry + PREVIEW_FRAME;
+        assert!(matches!(drag.held(later, || Err(mpv::CacheBusy)), Held::Wait(_)));
+        assert_eq!(drag.held(later, || Err(mpv::CacheBusy)), Held::Idle);
+        assert_eq!(drag.held(later, || panic!()), Held::Idle);
+
+        assert!(drag.due(later, 7.0));
+        assert!(!drag.due(later, 8.0));
+        assert!(matches!(drag.held(later + PREVIEW_FRAME, || Err(mpv::CacheBusy)), Held::Wait(_)));
+        assert!(drag.due(later + PREVIEW_FRAME, 9.0));
+        assert_eq!(drag.held(later + PREVIEW_FRAME * 2, || panic!()), Held::Idle);
     }
 
     #[test]
@@ -276,7 +310,7 @@ mod tests {
         assert!(drag.due(now, 1.0));
         assert!(!drag.due(now, 8.0));
         let quiet = now + PREVIEW_FRAME;
-        assert_eq!(drag.held(quiet, || false), Held::Idle);
+        assert_eq!(drag.held(quiet, || Ok(false)), Held::Idle);
         assert_eq!(drag.held(quiet, || panic!()), Held::Idle);
         assert!(drag.due(quiet, 9.0));
     }

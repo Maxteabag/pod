@@ -242,14 +242,40 @@ pub(crate) struct ResidentClip {
     pub source: Option<Weak<Instant>>,
 }
 
-/// Return an in-memory snapshot only when the entire file is already
-/// resident. None means a later state change can retry. An empty list marks
-/// an oversized clip. Looking at the waveform never changes eviction order.
-pub(crate) fn resident_clip(api: &ApiClient, base: &str, path: &str, limit: usize) -> Option<ResidentClip> {
+#[derive(Debug)]
+pub(crate) struct CacheBusy;
+
+/// Only contention merits a delayed retry. Missing bytes wait for new
+/// player state. Oversized files return an empty snapshot as before.
+pub(crate) fn resident_clip(api: &ApiClient, base: &str, path: &str, limit: usize) -> Result<Option<ResidentClip>, CacheBusy> {
     let scope = Scope::new(api, base, path);
-    let mut cache = slab_cache().try_lock().ok()?;
-    let clip = cache.snapshot(&scope, limit)?;
-    (api.media_generation() == scope.generation).then_some(clip)
+    let clip = try_snapshot(slab_cache(), &scope, limit)?;
+    Ok(clip.filter(|_| api.media_generation() == scope.generation))
+}
+
+fn try_snapshot(cache: &Mutex<SlabCache>, scope: &Scope, limit: usize) -> Result<Option<ResidentClip>, CacheBusy> {
+    match cache.try_lock() {
+        Ok(mut guard) => Ok(guard.snapshot(scope, limit)),
+        Err(std::sync::TryLockError::WouldBlock) => Err(CacheBusy),
+        Err(std::sync::TryLockError::Poisoned(_)) => Ok(None),
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn busy_waveform_snapshot_does_not_block_or_turn_into_a_miss() {
+    let cache = Mutex::new(SlabCache::new(64));
+    let api = ApiClient::new(tokio::runtime::Handle::current(), |_| {});
+    let scope = Scope::new(&api, "https://host/", "/media/clip");
+    assert!(try_snapshot(&cache, &scope, 2).unwrap().is_none());
+    let data = Arc::new(vec![1, 2]);
+    let mut writer = cache.lock().unwrap();
+    writer.insert(&scope, 0, data.clone(), Some(2));
+    assert!(matches!(try_snapshot(&cache, &scope, 2), Err(CacheBusy)));
+    drop(writer);
+    let clip = try_snapshot(&cache, &scope, 2).unwrap().unwrap();
+    assert!(Arc::ptr_eq(&clip.chunks[0], &data));
+    assert!(try_snapshot(&cache, &scope, 1).unwrap().unwrap().chunks.is_empty());
 }
 
 /// An endpoint change ends the whole credential generation even if the next
