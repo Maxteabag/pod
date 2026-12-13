@@ -35,10 +35,14 @@ fn expression(node: &SyntaxNode) -> String {
 }
 
 pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
+    let source = root.text().to_string();
     for node in root.descendants() {
         let reject = |errors: &mut Vec<String>, message: &str| {
             let offset: usize = node.text_range().start().into();
-            errors.push(format!("byte {offset} · {message}"));
+            let prefix = &source[..offset];
+            let line = prefix.bytes().filter(|&c| c == b'\n').count() + 1;
+            let column = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
+            errors.push(format!("{line}:{column} · {message}"));
         };
         match node.kind() {
             K::ConditionalElement if expression(&node).contains("has-hover") => {

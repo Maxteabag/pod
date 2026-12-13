@@ -185,6 +185,17 @@ pub fn audit(dir: &Path) {
 
 fn audit_files(dir: &Path, errors: &mut Vec<String>) {
     println!("cargo:rerun-if-changed={}", dir.display());
+    let mut problems = vec![];
+    scan(dir, &mut problems);
+    problems.sort();
+    assert!(
+        problems.is_empty(),
+        "Slint theme violations\n{}",
+        problems.join("\n")
+    );
+}
+
+fn scan(dir: &Path, problems: &mut Vec<String>) {
     for file in fs::read_dir(dir).unwrap() {
         let entry = file.unwrap();
         let path = entry.path();
@@ -195,11 +206,15 @@ fn audit_files(dir: &Path, errors: &mut Vec<String>) {
             path.display()
         );
         if kind.is_dir() {
-            audit_files(&path, errors);
+            scan(&path, problems);
         } else if path.extension().is_some_and(|ext| ext == "slint") {
             let source = fs::read_to_string(&path).unwrap();
-            if let Err(problems) = inspect(&source) {
-                errors.extend(problems.lines().map(|line| format!("{}:{line}", path.display())));
+            if let Err(errors) = inspect(&source) {
+                problems.extend(
+                    errors
+                        .lines()
+                        .map(|error| format!("{}:{error}", path.display())),
+                );
             }
         }
     }
