@@ -630,6 +630,16 @@ fn an_empty_delta_wakes_the_displayed_tail_in_active_and_archived_chats() {
         d.until("catch-up response held", |_| {
             !host.requests("HELD", "/log").is_empty()
         });
+        // Reselect while the old visit's response is on the wire. Its
+        // empty delta must not complete the catch-up for the new visit.
+        d.engine.select("mike");
+        host.control(
+            hold,
+            json!({"path":"/log","session":"mike","once":true,"rearm":true}),
+        );
+        d.until("new visit's own delta held", |_| {
+            host.requests("HELD", "/log").len() == 2
+        });
         assert!(d.engine.selected_chat_unread());
         assert!(
             d.engine
@@ -640,7 +650,7 @@ fn an_empty_delta_wakes_the_displayed_tail_in_active_and_archived_chats() {
         deliver(&mut d, &host, &[]);
         assert!(
             host.requests("POST", "/chat-read").is_empty(),
-            "cached rows alone cannot acknowledge the tail"
+            "cached rows alone cannot acknowledge the tail (archive={archived}, second delta held)"
         );
         host.control(
             "/__control/chat-read-receipt",
