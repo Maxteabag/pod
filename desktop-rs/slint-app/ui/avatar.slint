@@ -3,18 +3,14 @@ import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, Motion } from "theme.slint";
 
-// The avatar sizes (Settings: Agent picture size) and the soft rings
-// drawn round avatars. Rust sets the sizes and makes each ring at the
-// device size it is drawn at (`avatar_view.rs`): the software renderer
-// draws a round border or clip with hard edges.
+// Rust sets the portrait sizes from Settings and makes each soft outline
+// at its device size, using the same silhouette as the portrait.
 export global AvatarArt {
     in property <length> row: Grid.u22;
     in property <length> compact: Grid.u16;
     in property <length> card: Grid.u20;
-    // Status stroke plus the clear gap around the portrait. Clipping rows
-    // reserve this much space on each side, even before a Story arrives.
-    out property <length> ring-outset: Grid.optical3;
-    out property <length> ring-clearance: self.ring-outset + Design.stroke + Space.pin;
+    // The Story stroke sits outside the portrait, with one clear pixel.
+    out property <length> halo: Grid.optical3;
     // Bumped when the scale changes: the rings are made again.
     in property <int> revision;
     // A white ring `stroke` wide just inside a `size` square, antialiased,
@@ -66,14 +62,13 @@ export component AgentAvatar inherits Rectangle {
         source: root.portrait;
         image-fit: fill;
     }
-    // Center the complete raster. At fractional scales, separately rounding
-    // the edges of the logical box can lose its bottom or rightmost pixel.
     if root.ringed: Image {
-        source: AvatarArt.ring(root.size + 2 * AvatarArt.ring-outset, Grid.u1, AvatarArt.revision);
-        width: self.source.width * Grid.device;
+        x: -AvatarArt.halo;
+        y: -AvatarArt.halo;
+        width: root.size + 2 * AvatarArt.halo;
         height: self.width;
-        x: (root.size - self.width) / 2;
-        y: (root.size - self.height) / 2;
+        source: AvatarArt.ring(self.width, Grid.u1, AvatarArt.revision);
+        image-fit: fill;
         colorize: root.ring-color.with-alpha(root.ring-opacity);
     }
 }
