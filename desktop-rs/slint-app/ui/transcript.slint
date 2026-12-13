@@ -558,10 +558,15 @@ export component Transcript inherits FocusScope {
         root.pin("follow");
     }
     function stop-at-reply() {
-        let y = root.reply-y;
+        // An empty last row can fill in place. Its reported y can still
+        // describe the placeholder while the list already uses the new
+        // height. Anchor that row from its exact bottom. A reply followed
+        // by more rows uses its own placement as before.
+        let tail = root.reply-index + 1 == root.rows.length && root.reply-id == root.rows[root.reply-index].id;
+        let target = tail ? root.reply-h - list.content-height : list.content-y - root.reply-y;
         root.disarm();
         root.follow = false;
-        root.move-to(Math.max(list.visible-height - list.content-height, Math.min(0px, list.content-y - y)), "follow-stop");
+        root.move-to(Math.max(list.visible-height - list.content-height, Math.min(0px, target)), "follow-stop");
     }
     changed list-height => {
         if (root.follow) {
