@@ -33,7 +33,7 @@ fn drawn(window: &crate::AppWindow, prefix: &str) -> Vec<ItemRc> {
 
 // Selectable message text can hold the keyboard itself. Inspect the
 // focus chain rather than only the transcript and editor focus flags.
-fn keyboard_region(window: &crate::AppWindow) -> Option<String> {
+pub(super) fn keyboard_region(window: &crate::AppWindow) -> Option<String> {
     let inner = WindowInner::from_pub(window.window());
     let mut item = inner.focus_item.borrow().upgrade()?;
     loop {
