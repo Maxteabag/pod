@@ -13,9 +13,11 @@ use tokio::time::Instant;
 
 const PROVIDER_WAIT: Duration = Duration::from_secs(20);
 
+// Allocate the selected protocol state once at setup. A smaller provider
+// need not reserve space for the other provider's response history.
 enum Provider {
-    ElevenLabs(ElevenSession),
-    OpenAI(realtime::Session),
+    ElevenLabs(Box<ElevenSession>),
+    OpenAI(Box<realtime::Session>),
 }
 
 struct Deadline {
@@ -48,7 +50,11 @@ fn convert_effects(effects: Vec<ElevenEffect>) -> Vec<Effect> {
 impl Session {
     pub(super) fn eleven(model: &str, voice: &str, direct: bool) -> Self {
         Self {
-            provider: Provider::ElevenLabs(ElevenSession::new(model.into(), voice.into(), direct)),
+            provider: Provider::ElevenLabs(Box::new(ElevenSession::new(
+                model.into(),
+                voice.into(),
+                direct,
+            ))),
             opened: Instant::now(),
             waits: HashMap::new(),
             last_output_progress: None,
@@ -58,11 +64,11 @@ impl Session {
 
     pub(super) fn openai(direct: bool, language: Option<&str>) -> Self {
         Self {
-            provider: Provider::OpenAI(
+            provider: Provider::OpenAI(Box::new(
                 realtime::Session::new(direct, language).with_question_audio(|audio| {
                     clarp_kernel::python::b64decode(audio).is_some_and(|pcm| audible(&pcm))
                 }),
-            ),
+            )),
             opened: Instant::now(),
             waits: HashMap::new(),
             last_output_progress: None,
