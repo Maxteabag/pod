@@ -86,6 +86,13 @@ The first two check the decision labels, priority and identity against FCM.
 The last verifies both providers deliver a link to the full card and then
 clear just that decision on resolution.
 
+To check the phone decoder as well, put `--mobile /path/to/unread-ios` before
+`--worker` on those three cases. No desktop argument is needed in this mode.
+The portable iOS peer reads the frames received by the simulated Apple endpoint.
+It checks the option IDs, full labels and revision-specific categories. For an
+open-only question it checks that no answer is available and that the clear
+leaves a different question and another Host alone.
+
 - `--race archive` aligns the due times of 16 committed reminders after stopping the Host. Eight archived chats each have two waiting recipients. A later marker orders the check after all claims. Only this focused case advances the due times. The longer `--reminders` case verifies the real interval.
 - `--race card-clear` withdraws a delivered decision and reads its chat while Apple submissions are blocked. After restart the two original phones must each get both distinct dismissals. The third phone joined later.
 - `--race deleted-clear` uses the FCM fixture image. Refuse both phones’ silent clears, remove the chat, assign its name to a new agent and advance the two retry deadlines while the Host is stopped. Each phone must get one clear for the original owner, and the two new replies must remain unread.

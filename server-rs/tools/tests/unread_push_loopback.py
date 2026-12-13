@@ -643,7 +643,7 @@ def main():
     parser.add_argument("--mixed-push", action="store_true",
                         help="Require matched APNs and FCM frames for every concurrent read race")
     parser.add_argument("--worker", type=Path, help="Local Worker with the mobile peer or a decision check")
-    parser.add_argument("--mobile", type=Path, help="Paired portable iOS peer, together with --desktop")
+    parser.add_argument("--mobile", type=Path, help="Portable iOS peer for --desktop or signed decision checks")
     parser.add_argument("--desktop", type=Path, help="Optional chat_cursor integration test binary")
     parser.add_argument("--reminders", action="store_true", help="Exercise real 180s hold across restart")
     parser.add_argument("--provider-backoff", action="store_true",
@@ -657,12 +657,15 @@ def main():
     require(os.statvfs("/").f_flag & os.ST_RDONLY, "fixture root must be read-only")
     if args.mixed_push:
         require(args.rounds >= 2 and not args.baseline, "mixed delivery needs at least two client races")
+    signed_decision = args.worker and args.race in ("choices", "grouping", "connector-card")
     if args.worker:
-        require(args.worker == Path("/worker") and (args.mobile or args.race in ("choices", "grouping", "connector-card")),
+        require(args.worker == Path("/worker") and ((args.mobile and not args.race) or signed_decision),
                 "expected a paired client or decision check with the isolated Worker")
     if args.mobile:
-        require(args.desktop and not (args.baseline or args.soak_until or args.rounds or args.reminders
-                                      or args.provider_backoff), "paired mobile and desktop clients only")
+        require(args.mobile == Path("/fixture/unread-ios") and (args.desktop or signed_decision)
+                and not (args.baseline or args.soak_until or args.rounds or args.reminders
+                         or args.provider_backoff or args.fcm or args.multi_host or args.queue_restart),
+                "expected a paired desktop or signed decision check with the mobile peer")
     if args.multi_host:
         require(not (args.fcm or args.queue_restart or args.baseline), "isolated two-Host comparison only")
     if args.race:
@@ -699,7 +702,7 @@ def run_once(args, binary):
     if args.worker:
         from unread_push_clients import signed_decisions, signed_clients
         if args.race:
-            return signed_decisions(binary, args.worker, args.race)
+            return signed_decisions(binary, args.worker, args.race, args.mobile)
         return signed_clients(binary, args.desktop.resolve(), args.mobile.resolve(), args.worker)
     if args.multi_host:
         return two_hosts(binary)
