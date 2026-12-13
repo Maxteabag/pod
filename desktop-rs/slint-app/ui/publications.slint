@@ -125,8 +125,8 @@ export component PublicationsPanel inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 1;
-                    // i18n: publications panel (everything an agent has published: reports, files, media), title (noun, plural)
-                    Text { text: @tr("Publications"); color: Palette.text; font-size: ChromeText.body; font-weight: 600; }
+                    // i18n: agent's artifacts panel (reports, files, media), title (noun, plural)
+                    Text { text: @tr("Artifacts"); color: Palette.text; font-size: ChromeText.body; font-weight: 600; }
                     Text { text: PublicationsBridge.agent; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
                 }
                 if PublicationsBridge.loading: Busy { reduced-motion: PublicationsBridge.reduced-motion; }

@@ -543,24 +543,23 @@ export component AgentProfile inherits Modal {
                         }
                     }
                 }
-                // One way to what the agent published: the Publications
-                // overlay, every kind and older ones too (no partial list here).
+                // The agent's artifacts, including older items of every kind.
                 artifacts-card := Card {
                     // i18n: agent profile, section title in capitals (noun): what the agent has published (files, images, reports, cards)
-                    title: @tr("PUBLICATIONS");
+                    title: @tr("ARTIFACTS");
                     icon: @image-url("icons/artifacts.svg");
                     HorizontalLayout {
                         alignment: start;
                         spacing: Space.small;
                         Spot {
                             spot: "publications";
-                            // i18n: agent profile, Publications section, button that opens everything this agent has published
-                            TextButton { text: @tr("All publications"); clicked => { PublicationsBridge.open(ProfileBridge.info.session); PublicationsBridge.choose-filter(0); } }
+                            // i18n: agent profile, Artifacts section, button that opens everything this agent has published
+                            TextButton { text: @tr("All artifacts"); clicked => { PublicationsBridge.open(ProfileBridge.info.session); PublicationsBridge.choose-filter(0); } }
                             KeyBadge { text: "1"; y: (parent.height - self.height) / 2; }
                         }
                         Spot {
                             spot: "images";
-                            // i18n: agent profile, Publications section, button that opens only the images this agent has published (noun)
+                            // i18n: agent profile, Artifacts section, button that opens only the images this agent has published (noun)
                             TextButton { text: @tr("Images"); clicked => { PublicationsBridge.open(ProfileBridge.info.session); PublicationsBridge.choose-filter(1); } }
                             KeyBadge { text: "2"; y: (parent.height - self.height) / 2; }
                         }

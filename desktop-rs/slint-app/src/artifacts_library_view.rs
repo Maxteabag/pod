@@ -150,7 +150,14 @@ pub fn clear_if_hidden(window: &AppWindow) {
 }
 
 pub fn show(app: &App, window: &AppWindow) {
+    let bridge = window.global::<ArtifactsLibraryBridge>();
     if window.get_surface() != "artifacts" {
+        // Keep the rail current even before the library first opens. Do not
+        // sort, clone or build a hidden model for a feed update.
+        let badges = clarp_presenter::badges::project_nav_badges(&app.features.borrow(), &*app.engine.borrow());
+        if bridge.get_total_count() != badges.artifacts {
+            bridge.set_total_count(badges.artifacts);
+        }
         clear_if_hidden(window);
         return;
     }
@@ -201,7 +208,6 @@ pub fn show(app: &App, window: &AppWindow) {
             }
         })
         .collect();
-    let bridge = window.global::<ArtifactsLibraryBridge>();
     if rows.iter().any(|r| r.can_open && r.raw_kind == "html_form") {
         crate::panel_webview::prepare_when(|_, window| {
             window.get_surface() == "artifacts"

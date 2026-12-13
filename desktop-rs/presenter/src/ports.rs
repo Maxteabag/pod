@@ -126,7 +126,7 @@ pub trait IntentionsDataPort {
 
 /// Read-only port for NavRail reactive badge counts.
 pub trait BadgeSummaryPort {
-    fn active_session_artifact_count(&self, session: &str) -> usize;
+    fn artifact_library_count(&self) -> usize;
     fn attention_count(&self) -> usize;
     fn intentions_attention_count(&self) -> usize;
 }

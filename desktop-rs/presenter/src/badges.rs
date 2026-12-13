@@ -34,11 +34,11 @@ impl NavBadgesVm {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct BadgeSummaryPresenter;
 
-impl<'a, P: BadgeSummaryPort + ?Sized> Presenter<(&'a DesktopFeatureRegistry, &'a P, &'a str), NavBadgesVm>
+impl<'a, P: BadgeSummaryPort + ?Sized> Presenter<(&'a DesktopFeatureRegistry, &'a P), NavBadgesVm>
     for BadgeSummaryPresenter
 {
-    fn project(&self, (registry, port, active_session): (&'a DesktopFeatureRegistry, &'a P, &'a str)) -> NavBadgesVm {
-        project_nav_badges(registry, port, active_session)
+    fn project(&self, (registry, port): (&'a DesktopFeatureRegistry, &'a P)) -> NavBadgesVm {
+        project_nav_badges(registry, port)
     }
 }
 
@@ -46,10 +46,9 @@ impl<'a, P: BadgeSummaryPort + ?Sized> Presenter<(&'a DesktopFeatureRegistry, &'
 pub fn project_nav_badges(
     registry: &DesktopFeatureRegistry,
     port: &(impl BadgeSummaryPort + ?Sized),
-    active_session: &str,
 ) -> NavBadgesVm {
     let artifacts = if registry.is_feature_active(ClarpModule::Core) {
-        port.active_session_artifact_count(active_session) as i32
+        port.artifact_library_count() as i32
     } else {
         0
     };

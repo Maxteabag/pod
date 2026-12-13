@@ -122,9 +122,10 @@ msgstr "दिखावट"
 msgid "ARCHIVED"
 msgstr "संग्रहित"
 
+#. agent profile, section title in capitals (noun): what the agent has published (files, images, reports, cards)
 #. Artifacts Library page, title at the top (noun, plural)
 msgid "ARTIFACTS"
-msgstr "आर्टिफैक्ट्स"
+msgstr "आर्टिफ़ैक्ट"
 
 #. artifacts gallery, tiny badge on a decision or question tile (a question to the user, max 4 letters)
 msgid "ASK"
@@ -360,10 +361,10 @@ msgstr "सभी ({})"
 msgid "All agents"
 msgstr "सभी एजेंट"
 
-#. agent profile, Publications section, button that opens everything this agent has published
+#. agent profile, Artifacts section, button that opens everything this agent has published
 #. agent profile, shortcut bar label: opens everything the agent published
-msgid "All publications"
-msgstr "सभी पब्लिकेशन"
+msgid "All artifacts"
+msgstr "सभी आर्टिफ़ैक्ट"
 
 #. plan or workflow card in the chat, line under the progress bar when every step is finished
 msgid "All steps done"
@@ -537,6 +538,7 @@ msgstr "संग्रहित एजेंट"
 msgid "Artifact"
 msgstr "आर्टिफ़ैक्ट"
 
+#. agent's artifacts panel (reports, files, media), title (noun, plural)
 #. chat's ⋯ menu, item that opens the agent's artifacts (published files, reports, documents) (noun)
 msgid "Artifacts"
 msgstr "आर्टिफ़ैक्ट"
@@ -2758,7 +2760,7 @@ msgstr "इमेज उपलब्ध नहीं है"
 msgid "Image unavailable · {}"
 msgstr "इमेज उपलब्ध नहीं है · {}"
 
-#. agent profile, Publications section, button that opens only the images this agent has published (noun)
+#. agent profile, Artifacts section, button that opens only the images this agent has published (noun)
 #. artifacts gallery, filter chip: pictures (plural noun)
 msgid "Images"
 msgstr "इमेज"
@@ -4543,10 +4545,6 @@ msgstr "प्लान"
 msgid "PROMPT HISTORY"
 msgstr "प्रॉम्प्ट हिस्ट्री"
 
-#. agent profile, section title in capitals (noun): what the agent has published (files, images, reports, cards)
-msgid "PUBLICATIONS"
-msgstr "पब्लिकेशन"
-
 #. Connection page, button (verb): pair with the Host using the one-time code
 msgid "Pair"
 msgstr "पेयर करें"
@@ -4838,10 +4836,6 @@ msgstr "प्रोवाइडर"
 #. Organization Add Managed Host button to provision a managed Host using the active org session
 msgid "Provision My Host"
 msgstr "मेरा Host प्रावधान करें"
-
-#. publications panel (everything an agent has published: reports, files, media), title (noun, plural)
-msgid "Publications"
-msgstr "पब्लिकेशन"
 
 #. agent profile, switch label (noun): phone/desktop notifications from this agent
 msgid "Push alerts"
@@ -5666,10 +5660,9 @@ msgstr ""
 msgid "Short description of what this skill provides"
 msgstr "यह कौशल क्या प्रदान करता है इसका संक्षिप्त विवरण"
 
-#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The key hints along the bottom of the window.
-#. Settings page and Ctrl+K, a preference's name, the row label. What it does: The bar along the bottom with the keys that work where the keyboard is, and the connection
-msgid "Shortcut bar"
-msgstr "शॉर्टकट बार"
+#. Settings > Keyboard, switch for the shortcut bar and keyboard mode pane labels
+msgid "Show keyboard hints"
+msgstr "कीबोर्ड संकेत दिखाएँ"
 
 #. agent profile, "Messages between agents" drop-down, option (verb): show the messages agents send each other in this chat
 msgid "Show"
@@ -6588,12 +6581,6 @@ msgstr "जवाब भेजने के लिए बहुत लंबे 
 msgid "The audio owner changed; please retry the playback control"
 msgstr "ऑडियो चलाने वाली विंडो बदल गई; प्लेबैक कंट्रोल फिर से दबाएं"
 
-#. Settings page and Ctrl+K, the line under the preference “Shortcut bar” saying what it does.
-msgid ""
-"The bar along the bottom with the keys that work where the keyboard is, and the connection"
-msgstr ""
-"सबसे नीचे की पट्टी, जिसमें कीबोर्ड जहां है वहां काम करने वाली कीज़ और कनेक्शन दिखते हैं"
-
 #. Settings page and Ctrl+K, the line under the setting “Font” saying what it does
 msgid "The chat's typeface and size for this reading theme; opens the font picker."
 msgstr "इस रीडिंग थीम के लिए चैट का टाइपफ़ेस और साइज़; फ़ॉन्ट पिकर खोलता है।"
@@ -6642,9 +6629,9 @@ msgstr "सबसे बाईं ओर आइकन की पट्टी (�
 msgid "The icon strip on the far left: Chats, Updates, Teams and Settings."
 msgstr "सबसे बाईं ओर आइकन की पट्टी: चैट, अपडेट, टीमें और सेटिंग्स।"
 
-#. Settings page and Ctrl+K, the line under the setting “Shortcut bar” saying what it does
-msgid "The key hints along the bottom of the window."
-msgstr "विंडो के सबसे नीचे कीज़ के संकेत।"
+#. Settings > Keyboard, description of Show keyboard hints. Chat, Insert and Explorer are pane labels.
+msgid "Show the shortcut bar and, in keyboard mode, the Chat, Insert and Explorer labels."
+msgstr "शॉर्टकट बार दिखाएँ और कीबोर्ड मोड में चैट, Insert और एक्सप्लोरर के लेबल भी दिखाएँ।"
 
 #. Settings > Appearance, description line under the Language row; "System" is the picker's first option
 msgid "The language of the app. System follows this computer's languages."
