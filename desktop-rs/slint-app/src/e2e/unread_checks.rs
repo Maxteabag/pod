@@ -200,7 +200,7 @@ fn largest(out: &str, compact: bool) -> Stage {
     };
     (
         name,
-        Box::new(move |_, window, elapsed| {
+        Box::new(move |app, window, elapsed| {
             let look = window.global::<crate::Look>();
             if window.get_explorer_compact() != compact
                 || (look.get_unit() - 1.8).abs() > 0.001
@@ -256,6 +256,18 @@ fn largest(out: &str, compact: bool) -> Stage {
                 .map(|e| rect(&e));
             let dots = visible_marks(window, "chat-unread-dot:mike");
             let labels = visible_marks(window, "chat-row-name:mike");
+            if compact {
+                let width = window.get_explorer_compact_width();
+                check(
+                    app.engine.borrow().reading_theme() == "studio"
+                        && (look.get_density_pad() + 4.0).abs() < 0.1
+                        && (window.global::<crate::AvatarArt>().get_compact() - 28.0).abs() < 0.1
+                        && row.is_some_and(|(x, _, w, _)| x >= 0.0 && x + w <= width + 1.0),
+                    &format!(
+                        "compact Studio row with small portrait and tight density fits the actual {width}px sidebar"
+                    ),
+                );
+            }
             check(
                 matches!((row, &dots[..], &labels[..]), (Some(row), [dot], [label])
                     if within(dot, &row) && within(label, &row) && dot.2 >= 4.0 && dot.3 >= 4.0
@@ -269,6 +281,14 @@ fn largest(out: &str, compact: bool) -> Stage {
             window.set_triage_needs(actual[1]);
             window.set_triage_snoozed(actual[2]);
             if !compact {
+                app.engine.borrow_mut().set_reading_theme("studio");
+                crate::pump_now(&app_now());
+                for setting in ["density=compact", "avatarsize=small", "chromesize=180"] {
+                    check(
+                        crate::commands::run(&app_now(), window, &format!("pref-set:{setting}")),
+                        setting,
+                    );
+                }
                 check(
                     crate::commands::run(&app_now(), window, "toggle-compact"),
                     "enable compact explorer",
