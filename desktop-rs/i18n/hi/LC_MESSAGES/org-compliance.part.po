@@ -349,3 +349,19 @@ msgstr "यहाँ सहेजने से पहले बदलाव क�
 #. Organization settings, verification of a setting or shared template
 msgid "Shared template integrity · {}"
 msgstr "साझा टेम्पलेट की अखंडता · {}"
+
+#. Organization settings, policy and server editors
+msgid "Choose local speech policy"
+msgstr "स्थानीय वाक् पहचान की नीति चुनें"
+
+#. Organization settings, policy and server editors
+msgid "Server ID already in use. Edit the listed server or choose another ID."
+msgstr "सर्वर आईडी पहले से उपयोग में है। सूची में सर्वर को संपादित करें या कोई दूसरी आईडी चुनें।"
+
+#. Organization settings, connector policy and endpoint controls
+msgid "Connector write approval · {}"
+msgstr "कनेक्टर में लिखने की मंज़ूरी · {}"
+
+#. Organization settings, connector policy and endpoint controls
+msgid "Connector HTTPS · {}"
+msgstr "कनेक्टर का HTTPS · {}"

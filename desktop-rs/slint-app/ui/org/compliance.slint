@@ -20,6 +20,8 @@ export global OrgCompliance {
     in property <[ControlRow]> settings;
     in property <[ControlRow]> attestations;
     in property <bool> dirty;
+    in property <bool> editor-saving;
+    in property <string> editor-etag;
     // A failed readback leaves this editor paused until a fresh dashboard
     // read resolves the change. Other editor drafts remain available.
     in property <string> pending-fix;
@@ -31,7 +33,7 @@ export global OrgCompliance {
     in-out property <string> reviewed;
     in-out property <string> expires;
     in property <string> validation;
-    out property <bool> editable: OrgConsole.editable && self.summary != "" && self.editing == "";
+    out property <bool> editable: OrgConsole.editable && !self.editor-saving && self.summary != "" && self.editing == "";
     in property <int> warning-revision;
     pure callback warnings([string], int, bool) -> [ControlRow];
     public pure function for-keys(keys: [string]) -> [ControlRow] {
@@ -66,7 +68,7 @@ export component InlineWarning inherits VerticalLayout {
             accessible-id: "org-inline-fix:" + root.entry.key;
             // i18n: Organization settings, opens a confirmation before remediation
             text: @tr("Fix");
-            enabled: OrgConsole.editable && !OrgBridge.busy && !OrgCompliance.dirty && OrgCompliance.editing == "";
+            enabled: OrgConsole.editable && !OrgBridge.busy && !OrgCompliance.editor-saving && !OrgCompliance.dirty && OrgCompliance.editing == "";
             clicked => { OrgCompliance.review-inline(root.entry.key); }
         }
     }

@@ -104,7 +104,8 @@ Checks include active ownership, configured identity endpoints and issuer,
 outstanding access after offboarding, pending Host stops, invitation
 issuers, routing defaults and group overrides, raw-model exceptions,
 classification and effective local transcription, Host transport,
-MCP tool approvals, budgets, accepted desk ownership and enabled shared
+MCP tool approvals, connector write approval and transport, budgets,
+accepted desk ownership and enabled shared
 skills. Shared artifact templates are compared with the last audited
 publication digest. An unexplained missing template fails this check.
 A missing digest or broken audit chain leaves an existing template
@@ -124,7 +125,11 @@ dispatchers separately. The checks do not inspect users' conversations.
 
 Use the Org service directly. `GET /v1/org/compliance/posture` returns
 `schema`, `org_id`, `as_of_ms`, `revision`, `etag`, `available_frameworks`,
-`profile`, `collector`, `audit_chain`, `scope` and `diagnostics`. Each row
+`profile`, `org_policy`, `collector`, `audit_chain`, `scope` and `diagnostics`.
+For policy editors, `org_policy.require_local_stt` is the stored organization
+flag even if no check applies. The corresponding diagnostic evaluates effective
+enforcement, which also accounts for the organization's data classification.
+The posture excludes policy text and lists of blocked domains and tools. Each row
 includes `setting_key`, `control_type`, `evidence_source`, `current_value`, `required_value`,
 `status`, `severity`, `framework_ids`, `clauses`, `violated_frameworks`,
 `remediation_hint` and `remediation_action`. The framework IDs identify
@@ -172,7 +177,11 @@ gateway and default tier exist and there are no individual grants,
 turn off unrestricted model selection,
 require local transcription (also blocks remote speech synthesis and
 live voice), enforce unexhausted monthly caps and expand
-approval coverage on explicit HTTP tool allowlists. These choices can
+approval coverage on explicit HTTP tool allowlists. It can also turn
+on a shared connector's write-approval switch. That change preserves
+member consent and the connector's declared read-only tools. Review those
+declarations separately. A pending sign-in or live approval blocks the
+automatic change. These choices can
 interrupt service or require additional approvals. Without reliable
 read-only metadata all allowed tools are treated as potentially writable.
 An empty allowlist permits arbitrary tools and requires manual curation.

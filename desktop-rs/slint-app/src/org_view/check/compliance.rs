@@ -208,6 +208,14 @@ impl Check {
                 assert_eq!(gov.get_mcp_name(), "Unsaved name");
                 gov.invoke_edit_gov_mcp("api.v2".into());
                 assert_eq!(gov.get_mcp_approval_tools(), "search, publish");
+                gov.invoke_clear_mcp_form();
+                gov.set_mcp_id("api.v2".into());
+                gov.set_mcp_name("Old draft".into());
+                gov.invoke_save_gov_mcp();
+                assert!(
+                    b.get_error_message().contains("Server ID already in use") && !b.get_busy()
+                );
+                b.invoke_dismiss_banner();
                 let ui = w.global::<OrgCompliance>();
                 ui.invoke_toggle(1, false);
                 ui.invoke_save_frameworks();
@@ -222,21 +230,80 @@ impl Check {
                         .current
                         .contains("Lee")
                 );
-                self.mark(if legacy || outage {
-                    "deny-inline"
-                } else {
-                    "deny"
-                });
-                if outage {
+                if headless::size_from_env().0 >= 1000 && self.control.join("pending").exists() {
+                    self.mark("extended");
+                    crate::org_view::open(&crate::app().unwrap(), &w);
+                    assert!(!b.get_policy_stt_known());
+                } else if outage {
+                    self.mark("deny-inline");
                     b.invoke_select_tab("managed-hosts".into());
                 } else if self.control.join("settled").exists() {
                     // A directory denial wins over a concurrent usage outage.
+                    self.mark("deny");
                     click(&w, "org-budgets");
                 } else {
+                    self.mark(if legacy { "deny-inline" } else { "deny" });
                     click(&w, "org-members");
                 }
             }
-            43 => {
+            43 if self.control.join("extended").exists() => {
+                if !c.get_allowed() {
+                    return false;
+                }
+                b.invoke_select_tab("policies".into());
+            }
+            44 => {
+                if !b.get_policy_stt_known() {
+                    return false;
+                }
+                assert!(b.get_policy_require_local_stt());
+                b.set_policy_denied_domains("example.test".into());
+                b.invoke_save_policy();
+                assert!(w.global::<OrgCompliance>().get_editor_saving());
+                b.invoke_select_tab("compliance".into());
+            }
+            45 => {
+                if !self.control.join("release-policy").exists()
+                    || w.global::<OrgCompliance>().get_editor_saving()
+                {
+                    return false;
+                }
+                b.invoke_select_tab("routing".into());
+            }
+            46 => {
+                if w.global::<OrgCompliance>().get_editor_etag() != "\"revision:7\"" {
+                    return false;
+                }
+                gov.set_routing_scope("group".into());
+                gov.set_routing_group_slug("design".into());
+                gov.invoke_save_routing();
+                assert!(w.global::<OrgCompliance>().get_editor_saving());
+                gov.set_routing_scope("org".into());
+                gov.invoke_load_routing();
+            }
+            47 => {
+                assert_eq!(
+                    gov.get_routing_profiles().row_data(0).unwrap().id,
+                    "org-only"
+                );
+                self.mark("release-group");
+            }
+            48 => {
+                if w.global::<OrgCompliance>().get_editor_saving() {
+                    return false;
+                }
+                assert_eq!(
+                    gov.get_routing_profiles().row_data(0).unwrap().id,
+                    "org-only"
+                );
+                b.invoke_select_tab("managed-hosts".into());
+            }
+            49 => {
+                assert_eq!(gov.get_managed_hosts().row_count(), 1);
+                self.mark("deny-direct");
+                gov.invoke_refresh_managed_hosts();
+            }
+            43 | 50 => {
                 if outage && !self.control.join("hosts-visible").exists() {
                     assert_eq!(b.get_active_tab(), "managed-hosts");
                     assert_eq!(gov.get_managed_hosts().row_count(), 1);

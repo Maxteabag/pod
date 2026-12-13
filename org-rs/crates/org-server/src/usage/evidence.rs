@@ -34,6 +34,7 @@ pub(super) fn exposure(conn: &Connection, keys: Option<&[String]>) -> Result<Val
              UNION ALL SELECT id||name||version||scope||description||content||tags_json FROM skills
              WHERE scope='org' OR scope LIKE 'group:%'
              UNION ALL SELECT type_id||definition_json FROM artifact_types
+             UNION ALL SELECT id||config FROM connector_catalog
              UNION ALL SELECT id FROM front_desks
              UNION ALL SELECT id||name||description||scope||coalesce(url,'')||coalesce(command,'')||
                 args_json||allowed_tools_json||requires_approval_tools_json FROM mcp_servers
@@ -49,7 +50,7 @@ pub(super) fn exposure(conn: &Connection, keys: Option<&[String]>) -> Result<Val
         }
     }
     Ok(
-        json!({"scope":"current gateway bearers in routing, Org and group policies, shared skills and templates, desk IDs, public MCP settings and managed Host identifiers and URLs",
+        json!({"scope":"current gateway bearers in routing, Org and group policies, shared skills and templates, desk IDs, public MCP and connector settings and managed Host identifiers and URLs",
         "credentials_checked":keys.map(<[String]>::len),"matches":keys.map(|_|hits),
         "verified":keys.is_some_and(|k|!k.is_empty() && hits==0)}),
     )

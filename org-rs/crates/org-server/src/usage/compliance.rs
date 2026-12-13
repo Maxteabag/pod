@@ -49,6 +49,12 @@ async fn snapshot(state: AppState, bearer: Bearer) -> Result<(Value, String), Ap
         wall_transaction(&state, TransactionBehavior::Deferred, |conn, now| {
             signed_admin(conn, &bearer)?;
             let profile = Profile::read(conn)?;
+            // A policy form needs the stored flag even when no selected rule
+            // checks it. A member's effective bundle may include stricter
+            // group or classification rules. Never echo policy text here.
+            let policy = org_core::get_meta_conn(conn, "org_policy")?
+                .map(|raw| serde_json::from_str::<org_core::OrgPolicy>(&raw))
+                .transpose()?.unwrap_or_default();
             let fresh = observed.as_ref().filter(|o|o.observed_at_ms<=now && now<o.expires_at_ms);
             let report = assess(conn, &profile, fresh, keys.as_deref(), now)?;
             let (revision, etag) = control::revision(conn)?;
@@ -60,6 +66,7 @@ async fn snapshot(state: AppState, bearer: Bearer) -> Result<(Value, String), Ap
                 "etag": etag,
                 "available_frameworks": PACKS,
                 "profile": profile,
+                "org_policy": {"require_local_stt":policy.require_local_stt},
                 "diagnostics": report.findings,
                 "audit_chain": report.audit_chain,
                 "collector": report.collector,
@@ -245,6 +252,7 @@ async fn remediate(
     Json(Object(body)): Json<Object<Remediation>>,
 ) -> Result<Json<Value>, ApiError> {
     let keys = if body.setting_key.starts_with("mcps.")
+        || body.setting_key.starts_with("connectors.")
         || body.setting_key.starts_with("budgets.group.")
     {
         let checked = state.clone();

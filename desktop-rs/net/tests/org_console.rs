@@ -58,7 +58,7 @@ async fn revision_fixture(
                 }
             }
             assert_eq!(auth, ["Bearer test-session"]);
-            if route == "PUT /v1/usage/budgets" {
+            if matches!(route, "PUT /v1/usage/budgets" | "PUT /v1/policies/org") {
                 assert_eq!(conditions, etag.into_iter().collect::<Vec<_>>());
             } else if route.contains("/v1/org/compliance/") && !route.starts_with("GET ") {
                 assert_eq!(conditions, ["\"v1\""]);
@@ -503,6 +503,49 @@ async fn managed_host_waits_only_for_an_explicit_pending_assignment() {
         );
         server.await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn current_policy_write_is_guarded_and_registry_denial_is_preserved() {
+    use clarp_core::org_client::OrgPolicyInput;
+    let saved = OrgPolicyInput {
+        require_local_stt: true,
+        ..Default::default()
+    };
+    let body = OrgApiBuilder::new("https://org.test", "test")
+        .set_org_policy(&saved)
+        .body
+        .unwrap();
+    let (client, server) = revision_fixture(
+        vec![
+            (
+                "PUT /v1/policies/org",
+                body,
+                412,
+                json!({"error":"stale_revision"}),
+            ),
+            (
+                "GET /v1/managed-hosts",
+                Value::Null,
+                200,
+                json!({"hosts":[{"id":"my-host"}]}),
+            ),
+            ("GET /v1/managed-hosts", Value::Null, 403, json!({})),
+        ],
+        Some("\"team-5\""),
+    )
+    .await;
+    let client = client.for_editor("\"team-5\"");
+    assert!(client.set_org_policy(&saved).await.is_err());
+    assert_eq!(
+        client.console_managed_hosts().await.unwrap()[0].id,
+        "my-host"
+    );
+    assert_eq!(
+        client.console_managed_hosts().await.unwrap_err(),
+        Failure::Denied
+    );
+    server.await.unwrap();
 }
 
 #[tokio::test]
