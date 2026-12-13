@@ -9,6 +9,8 @@ use super::{Stage, check, requests, run_stages};
 use crate::playback;
 
 struct Probe {
+    started_unix_s: f64,
+    dispatch_ms: Option<f64>,
     name: &'static str,
     start: Instant,
     previous: u64,
@@ -23,6 +25,9 @@ fn begin(name: &'static str, previous: u64) {
     ACTIVE.with(|slot| {
         *slot.borrow_mut() = Some(Probe {
             name,
+            started_unix_s: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64(),
+            dispatch_ms: None,
             start: Instant::now(),
             previous,
             frames: Vec::new(),
@@ -53,7 +58,7 @@ fn finish_sample() {
     println!(
         "perf playback {}",
         serde_json::json!({
-            "case": sample.name,
+            "case": sample.name, "started_unix_s": sample.started_unix_s, "dispatch_ms": sample.dispatch_ms,
             "frames_ms": sample.frames,
             "window_ms": sample.start.elapsed().as_secs_f64() * 1000.0,
             "requests": requests("GET", "/media/playback-video").len()
@@ -76,6 +81,11 @@ pub(super) fn run() {
                 }
                 begin(label, 0);
                 playback::open(app, video());
+                let returned = Instant::now();
+                ACTIVE.with_borrow_mut(|slot| {
+                    let sample = slot.as_mut().unwrap();
+                    sample.dispatch_ms = Some(crate::perf::ms(returned - sample.start));
+                });
                 true
             }),
         ));
