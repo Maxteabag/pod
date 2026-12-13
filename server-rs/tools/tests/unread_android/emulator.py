@@ -161,7 +161,7 @@ def main(stage):
             check(shell("pm", "list", "packages", APP), "package:" + APP, "installed app ID")
             if stage == "joined":
                 from joined import exercise
-            elif stage in ("roster", "archive"):
+            elif stage in ("roster", "archive", "page-first"):
                 from roster import exercise
             else:
                 from verify import exercise
