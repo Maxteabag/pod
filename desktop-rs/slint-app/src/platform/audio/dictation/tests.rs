@@ -232,3 +232,20 @@ fn cancellation_and_unverified_capture_cannot_adopt_a_future_route() {
     assert_eq!(notice(&mut d, "active", primary("A")), None);
     assert_eq!(d.requests.in_flight(), 0);
 }
+
+#[test]
+fn a_verified_recording_can_wait_but_cannot_continue_on_a_new_route() {
+    let mut d = Dictations::default();
+    d.recording = "active".into();
+    d.capture("x", None);
+    assert!(!d.capturing());
+    d.capture("x", Some(primary("A")));
+    assert!(d.capturing());
+    let mut notices = Vec::new();
+    d.observe(|_| Some(primary("")), &[Change::Endpoint], &mut notices);
+    assert!(d.capturing());
+    d.observe(|_| Some(primary("B")), &[Change::ServerInfo], &mut notices);
+    assert!(!d.capturing());
+    d.observe(|_| Some(primary("A")), &[Change::ServerInfo], &mut notices);
+    assert!(!d.capturing());
+}
