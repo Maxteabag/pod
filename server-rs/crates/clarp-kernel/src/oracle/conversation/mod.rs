@@ -40,6 +40,15 @@ pub(in crate::oracle) use types::{
     VoiceProtocol,
 };
 
+/// An output transcript can arrive while the last microphone samples
+/// of a direct request still have no words. This evidence is call-local.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct DirectReply {
+    pub(super) revision: i64,
+    pub(super) routed_revision: i64,
+    pub(super) pending_audio: bool,
+}
+
 /// The conversation of one call.
 #[derive(Debug, Clone)]
 pub struct Conversation {
@@ -104,6 +113,9 @@ pub struct Conversation {
     /// Absolute fragment position, so evicting history never retargets
     /// a cancellation to a newer fragment at the same array index.
     evicted_fragments: usize,
+    /// A direct request cannot be recovered from the remaining suffix.
+    pub(super) evicted_user_revision: i64,
+    pub(super) direct_reply: Option<DirectReply>,
     withdrawn: Option<realtime::RequestPoint>,
     routing: usize,
     pub(super) admitted: BTreeSet<i64>,
@@ -198,6 +210,8 @@ impl Conversation {
             wanted: Vec::new(),
             seen_at: BTreeMap::new(),
             evicted_fragments: 0,
+            evicted_user_revision: 0,
+            direct_reply: None,
             withdrawn: None,
             routing: 0,
             admitted: BTreeSet::new(),
@@ -596,6 +610,9 @@ impl Conversation {
                     let loud = audible(&sound);
                     if loud {
                         self.last_input = now.ms;
+                        if let Some(reply) = &mut self.direct_reply {
+                            reply.pending_audio = false;
+                        }
                     }
                     observe(&sound, loud);
                 }
@@ -655,6 +672,9 @@ impl Conversation {
                 self.drain_audio(wire);
             }
             "session.output_audio.interrupted" => {
+                if let Some(reply) = &mut self.direct_reply {
+                    reply.pending_audio = false;
+                }
                 self.readouts.clear();
                 self.pending_drain = false;
                 // The voice stopped for the user: what the phone still holds of its reply
@@ -709,6 +729,22 @@ impl Conversation {
         }
         let role = if of_user { "user" } else { "assistant" };
         let text = said(&event["delta"]);
+        let direct = self.voice_protocol == VoiceProtocol::Gemini
+            && self.strategy == Strategy::DirectContact;
+        if direct
+            && !of_user
+            && self.routing > 0
+            && self.revision > self.routed_revision
+            && !python::strip(&text).is_empty()
+        {
+            // Only the first output delta counts. Further output cannot
+            // make speech received after the reply part of the old request.
+            self.direct_reply.get_or_insert(DirectReply {
+                revision: self.revision,
+                routed_revision: self.routed_revision,
+                pending_audio: self.last_input > self.last_transcript,
+            });
+        }
         if of_user && !python::strip(&text).is_empty() {
             if let Some(previous) = self.retired_revision {
                 self.routed_revision = self.routed_revision.max(previous);
@@ -719,6 +755,16 @@ impl Conversation {
                 && self.admitted.contains(&self.revision)
             {
                 self.retire_input();
+            }
+            if direct && self.revision <= self.routed_revision {
+                // Withdrawal can precede the delayed suffix too. Until
+                // fresh sound, that suffix cannot stand on its own.
+                self.direct_reply = self.direct_reply.filter(|reply| {
+                    reply.pending_audio
+                        && reply.revision == self.revision
+                        && !self.admitted.contains(&self.revision)
+                        && self.fragments.len() > self.history_len
+                });
             }
             self.revision += 1;
             self.last_transcript = now.ms;
@@ -755,7 +801,15 @@ impl Conversation {
         }
         let over = self.fragments.len().saturating_sub(FRAGMENTS_KEPT);
         self.evicted_fragments += over;
-        self.fragments.drain(..over);
+        for row in self.fragments.drain(..over).skip(self.history_len) {
+            if direct
+                && row.of_user()
+                && row.says_something()
+                && let Some(revision) = row.revision
+            {
+                self.evicted_user_revision = revision;
+            }
+        }
         self.history_len = self.history_len.saturating_sub(over);
         self.checkpoint(now);
         wire.phone(event.clone());
