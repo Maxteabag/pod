@@ -52,7 +52,7 @@ Do not publish a desktop theme as a dashboard, a Host setting or a full
 settings export.
 
 The Rust desktop also has Settings → Appearance → Window opacity
-(`appearance/windowOpacity`, default 100%). Use its presets. A theme’s
+(`appearance/windowOpacity`, default 100%). Drag the slider or choose a preset. A theme’s
 reading limit can raise the applied percentage. Personal color overrides
 keep the window opaque. Blur depends on the window system and compositor.
 The theme’s own `surfaceOpacity` changes panel fills separately.

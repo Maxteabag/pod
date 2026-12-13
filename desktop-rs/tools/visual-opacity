@@ -69,8 +69,21 @@ def capture(out, name):
     sp.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'x11grab', '-video_size',
             f'{WIDTH}x{HEIGHT}', '-draw_mouse', '0', '-i', os.environ['DISPLAY'],
             '-frames:v', '1', '-threads', '1', str(path)], check=True)
+    return read_rgb(path)
+
+
+def read_rgb(path):
     return sp.check_output(['ffmpeg', '-nostdin', '-loglevel', 'error', '-i', str(path),
                             '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-threads', '1', '-'])
+
+
+def valid_opacity(proof):
+    for view in ("solid", "reset", "translucent"):
+        if proof[view]["reference"][0] < 250:
+            return False
+    return all(proof["solid"][area][2] <= 1 and proof["reset"][area][2] <= 1
+               and 2 <= proof["translucent"][area][1] <= 80
+               for area in ("rail", "sidebar", "header", "chat", "dock"))
 
 
 def percentiles(values):
@@ -84,7 +97,12 @@ def sample(reference, out, name):
         reference.paint(shade)
         time.sleep(.45)
         frames.append(capture(out, name + '-' + panel))
-    a, b = frames
+    return regions(*frames)
+
+
+def regions(a, b):
+    if len(a) != WIDTH * HEIGHT * 3 or len(a) != len(b):
+        raise ValueError('unexpected compositor capture size')
     def region(x, y, width, height):
         result = []
         for j in range(y, y+height, 3):
@@ -293,10 +311,7 @@ def main():
                     time.sleep(2)
                 proof[name] = sample(ref,out,name)
                 print(name,proof[name],flush=True)
-            proof['passed'] = all(proof[s]['reference'][0] >= 250 for s in ('solid','reset','translucent'))
-            for key in ['rail','sidebar','header','chat','dock']:
-                proof['passed'] &= (proof['solid'][key][2]<=1 and proof['reset'][key][2]<=1
-                                    and 2 <= proof['translucent'][key][1] <= 80)
+            proof['passed'] = valid_opacity(proof)
             (out/'proof.json').write_text(json.dumps(proof,indent=2))
             return int(not proof['passed'])
     finally:

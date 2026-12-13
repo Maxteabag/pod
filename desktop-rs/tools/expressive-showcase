@@ -198,15 +198,40 @@ def window_controls(args, binary):
             beforeName="With shortcut labels", afterName="Hints hidden",
             before=embed(args.hints/"03-keyboard.png", 960, args.quality),
             after=embed(args.hints/"04-minimal.png", 960, args.quality)))
+    if args.slider:
+        slider = read(args.slider / "proof.json")
+        require(slider["passed"] and slider["binary"] == binary
+                and all(v["matches"] for v in slider["thumb"].values()), "opacity control")
+        middle, high, low = slider["track"]
+        require(low < middle < high == slider["reset"] == 100, "incomplete drag")
+        controls.append(dict(name="Adjust the entire window",
+            detail=f"Press Enter on Window opacity to pick a percentage, or drag the slider. "
+                   f"The pointer test held at {middle:g}% on its way to {high:g}%. "
+                   f"The fill, thumb and saved value agreed. Frost Dark stops at {low:g}% "
+                   "to protect contrast over unknown desktop colors.",
+            beforeName="Full opacity", afterName="At the theme limit",
+            before=embed(args.slider / "drag-end.png", 960, args.quality),
+            after=embed(args.slider / "track-click.png", 960, args.quality)))
     if args.opacity:
         proof = read(args.opacity/"proof.json")
         require(proof["passed"] and proof["binary"] == binary, "opacity proof identity")
         changed = proof["translucent"]["chat"][1]
+        coverage = ""
+        if args.wayland:
+            tests = read(args.wayland)
+            require(tests, "empty Wayland sweep")
+            for theme, case in tests.items():
+                data = case["proof"]
+                require(case["passWindow"] and case["status"] == 0 and data["theme"] == theme
+                        and data["binary"] == binary and data["shell"] == "xdg_shell"
+                        and data["passed"], f"native Wayland evidence for {theme}")
+            coverage = (f" A separate native Wayland test repeated the comparison "
+                        f"across {len(tests)} themes in a private Sway display.")
         controls.append(dict(name="The desktop behind the window",
             detail=f"Settings → Appearance → Window opacity. A real X11 window stays in place while "
                    f"the desktop behind it changes from black to white. The median channel change "
                    f"inside the chat is {changed} of 255, dropping to zero at full opacity. The "
-                   "app requests blur where supported. The compositor decides the final effect.",
+                   "app requests blur where supported. The compositor decides the final effect." + coverage,
             beforeName="Black background", afterName="White background",
             before=embed(args.opacity/"translucent-black.png", 960, args.quality),
             after=embed(args.opacity/"translucent-white.png", 960, args.quality)))
@@ -292,6 +317,8 @@ def main():
     cli.add_argument("--pilot", type=Path, help="rejected early 2× index with the misplaced header rim")
     cli.add_argument("--hints", type=Path)
     cli.add_argument("--opacity", type=Path)
+    cli.add_argument("--slider", type=Path)
+    cli.add_argument("--wayland", type=Path, help="native Wayland sweep JSON for the same binary")
     cli.add_argument("--keys", type=Path)
     cli.add_argument("--rail", type=Path, nargs=2, metavar=("OLD", "NEW"))
     cli.add_argument("--budget", type=Path, action="append", default=[])

@@ -329,7 +329,11 @@ surface tests in the headless renderer. Use `--preview` with a fresh
 output directory to sample the preview manager perimeter and card at
 99%. Use `--controls` with Frost Dark to type in the Settings search,
 select a preset, drag the slider and verify keyboard focus, temporary
-color overrides and reset using real input.
+color overrides and reset using real input. For native Wayland, run
+`tools/visual-wayland OUT` with the same binary and Sway, swaybg, grim,
+D-Bus and FFmpeg installed. This uses a private headless output with
+XWayland disabled. Both tests check the same five regions plus a reference
+patch outside the window. They measure transparency independently of blur.
 
 In Settings → Keyboard, turn off **Show keyboard mode hints** for more
 chat space. The option defaults to on. It controls the persistent bottom
