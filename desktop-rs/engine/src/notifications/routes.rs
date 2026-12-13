@@ -20,9 +20,16 @@ pub enum ClickState {
 struct Lookup {
     session: String,
     agent: String,
+    // A snapshot already in flight can predate this verification.
+    snapshot_at_start: u64,
     full_list: bool,
     newer_verified: bool,
     result: Option<Result<Object, ()>>,
+}
+
+struct Verified {
+    row: Agent,
+    snapshot_at_start: u64,
 }
 
 impl Lookup {
@@ -54,7 +61,7 @@ impl Lookup {
 pub(super) struct Routes {
     next: u64,
     lookups: HashMap<u64, Lookup>,
-    verified: HashMap<String, Agent>,
+    verified: HashMap<String, Verified>,
 }
 
 impl Routes {
@@ -72,7 +79,11 @@ impl Engine {
     /// Keep the selected archive and a popup answer awaiting feedback
     /// across list refreshes. Every subsequent click gets a fresh lookup.
     pub(crate) fn verified_route(&self, session: &str) -> Option<&Agent> {
-        self.notifications.routes.verified.get(session)
+        self.notifications
+            .routes
+            .verified
+            .get(session)
+            .map(|route| &route.row)
     }
 
     /// Identity of the log currently loaded for this roster entry. In
@@ -106,11 +117,32 @@ impl Engine {
             || self.transcript_identity(session).is_some()
     }
 
-    pub(crate) fn prune_notification_routes(&mut self) {
+    pub(crate) fn prune_notification_routes(&mut self, snapshot: u64) {
         let questions = &self.notifications.last_question;
         let answers = &self.notifications.answers;
-        let checks = &self.notifications.routes.lookups;
-        self.notifications.routes.verified.retain(|session, row| {
+        let checks = &mut self.notifications.routes.lookups;
+        for lookup in checks.values_mut() {
+            if snapshot <= lookup.snapshot_at_start {
+                continue;
+            }
+            // A later complete absence also retires a success awaiting
+            // consumption, even when the delete event was missed.
+            let absent = match self.roster.find(&lookup.session) {
+                Some(active) => active.agent_id != lookup.agent,
+                None => match self.archived_count {
+                    Some(count) => count == 0,
+                    None => self
+                        .archived
+                        .find(&lookup.session)
+                        .is_none_or(|a| a.agent_id != lookup.agent),
+                },
+            };
+            if absent {
+                lookup.result = Some(Err(()));
+            }
+        }
+        self.notifications.routes.verified.retain(|session, route| {
+            let row = &route.row;
             let answering = questions
                 .get(session)
                 .is_some_and(|id| answers.contains_key(id));
@@ -132,7 +164,7 @@ impl Engine {
                 return (row.archived || waiting) && active.agent_id == row.agent_id;
             }
             match self.archived_count {
-                Some(count) => !row.archived || count > 0,
+                Some(count) => count > 0 || snapshot <= route.snapshot_at_start,
                 None => self
                     .archived
                     .find(session)
@@ -155,7 +187,7 @@ impl Engine {
         if routes
             .verified
             .get(session)
-            .is_some_and(|row| conflicts(&row.agent_id))
+            .is_some_and(|route| conflicts(&route.row.agent_id))
         {
             routes.verified.remove(session);
         }
@@ -259,6 +291,7 @@ impl Engine {
                 return CheckingOwner(generation, id);
             }
             let newer_verified = target.newer_verified;
+            let snapshot_at_start = target.snapshot_at_start;
             let Some(Ok(row)) = routes.lookups.remove(&id).and_then(|r| r.result) else {
                 return Rejected;
             };
@@ -290,7 +323,13 @@ impl Engine {
             // A matching archive can arrive after both clicks and remove
             // the active row before the earlier lookup is consumed.
             if current.archived || earlier_waiting || self.roster.find(session).is_none() {
-                routes.verified.insert(session.to_owned(), current);
+                routes.verified.insert(
+                    session.to_owned(),
+                    Verified {
+                        row: current,
+                        snapshot_at_start,
+                    },
+                );
                 self.accept_verified_cursor(&row);
             } else {
                 routes.verified.remove(session);
@@ -311,6 +350,7 @@ impl Engine {
             Lookup {
                 session: session.to_owned(),
                 agent: agent.to_owned(),
+                snapshot_at_start: self.snapshot_generation,
                 full_list,
                 newer_verified: false,
                 result: None,
@@ -361,6 +401,7 @@ mod tests {
                 Lookup {
                     session: "mike".into(),
                     agent: "a2".into(),
+                    snapshot_at_start: 0,
                     full_list: false,
                     newer_verified: false,
                     result: None,

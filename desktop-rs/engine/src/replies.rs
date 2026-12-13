@@ -41,6 +41,7 @@ impl Engine {
             }
             self.snapshot_not_modified_count += 1;
             self.complete_snapshot_request();
+            self.prune_notification_routes(self.snapshot_generation);
             self.resume_notifications(Some(self.snapshot_generation));
             self.restored_from_cache = false;
             if !self.roster_loaded {
