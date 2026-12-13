@@ -224,10 +224,18 @@ pub fn sync_aux_tabs(app: &App, window: &AppWindow) {
     let engine = app.engine.borrow();
 
     // 1. Diffs tab: code_change artifacts + file-edit tool calls in the active conversation.
+    // Hidden tabs need live badge counts, but their models are only attached
+    // on selection. Keep the same traversal and cutoffs in both cases.
+    let show_diffs = bridge.get_aux_tab() == "diffs";
+    let mut diffs_count = 0;
     let mut diffs: Vec<PanelFileDiffItem> = Vec::new();
     if !session.is_empty() {
-        for art in engine.artifacts_for_session(&session) {
+        for art in session_artifacts(engine.update_artifacts(), &session) {
             if art.get("type").and_then(Value::as_str) != Some("code_change") {
+                continue;
+            }
+            diffs_count += 1;
+            if !show_diffs {
                 continue;
             }
             let id = art.get("artifact_id").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -276,47 +284,49 @@ pub fn sync_aux_tabs(app: &App, window: &AppWindow) {
                     if !is_file_edit_tool(name) {
                         continue;
                     }
-                    let path = tool_input_string(tool, &["Path", "file_path", "path", "target_file"]);
-                    let title = path
-                        .rsplit('/')
-                        .find(|s| !s.is_empty())
-                        .unwrap_or(name)
-                        .to_owned();
-                    let summary = tool
-                        .get("summary")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned();
-                    let preview = tool_output_string(tool)
-                        .lines()
-                        .take(8)
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    diffs.push(PanelFileDiffItem {
-                        id: format!("tool:{}:{ti}", msg.id).into(),
-                        title: title.into(),
-                        path: path.into(),
-                        stats: summary.into(),
-                        additions: SharedString::new(),
-                        deletions: SharedString::new(),
-                        preview: preview.into(),
-                        artifact_id: SharedString::new(),
-                    });
-                    if diffs.len() >= 40 {
+                    diffs_count += 1;
+                    if show_diffs {
+                        let path = tool_input_string(tool, &["Path", "file_path", "path", "target_file"]);
+                        let title = path
+                            .rsplit('/')
+                            .find(|s| !s.is_empty())
+                            .unwrap_or(name)
+                            .to_owned();
+                        let summary = tool
+                            .get("summary")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned();
+                        let preview = tool_output_string(tool)
+                            .lines()
+                            .take(8)
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        diffs.push(PanelFileDiffItem {
+                            id: format!("tool:{}:{ti}", msg.id).into(),
+                            title: title.into(),
+                            path: path.into(),
+                            stats: summary.into(),
+                            additions: SharedString::new(),
+                            deletions: SharedString::new(),
+                            preview: preview.into(),
+                            artifact_id: SharedString::new(),
+                        });
+                    }
+                    if diffs_count >= 40 {
                         break;
                     }
                 }
-                if diffs.len() >= 40 {
+                if diffs_count >= 40 {
                     break;
                 }
             }
         }
     }
-    let diffs_count = diffs.len() as i32;
     if bridge.get_diffs_count() != diffs_count {
         bridge.set_diffs_count(diffs_count);
     }
-    if bridge.get_aux_tab() == "diffs" {
+    if show_diffs {
         crate::model_sync::sync_model_rc(&bridge.get_file_diffs(), diffs, |m| {
             bridge.set_file_diffs(m)
         });
@@ -336,6 +346,8 @@ pub fn sync_aux_tabs(app: &App, window: &AppWindow) {
     }
 
     // 3. Terminal tab: recent shell command executions & outputs.
+    let show_terminal = bridge.get_aux_tab() == "terminal";
+    let mut term_count = 0;
     let mut term: Vec<PanelTerminalEntry> = Vec::new();
     if !session.is_empty()
         && let Some(conv) = engine.conversation(&session)
@@ -350,43 +362,45 @@ pub fn sync_aux_tabs(app: &App, window: &AppWindow) {
                 if !is_shell_tool(name) {
                     continue;
                 }
-                let cmd = tool_input_string(tool, &["CommandLine", "command", "cmd", "script"]);
-                let fallback = tool
-                    .get("summary")
-                    .and_then(Value::as_str)
-                    .unwrap_or(name)
-                    .to_owned();
-                let command = if cmd.is_empty() { fallback } else { cmd };
-                let status = tool
-                    .get("status")
-                    .and_then(Value::as_str)
-                    .unwrap_or("completed")
-                    .to_owned();
-                let output = tool_output_string(tool);
-                let stamp = chrono::DateTime::parse_from_rfc3339(&msg.timestamp)
-                    .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
-                    .unwrap_or_default();
-                term.push(PanelTerminalEntry {
-                    id: format!("{}:{ti}", msg.id).into(),
-                    command: command.into(),
-                    status: status.into(),
-                    output: output.into(),
-                    stamp: stamp.into(),
-                });
-                if term.len() >= 30 {
+                term_count += 1;
+                if show_terminal {
+                    let cmd = tool_input_string(tool, &["CommandLine", "command", "cmd", "script"]);
+                    let fallback = tool
+                        .get("summary")
+                        .and_then(Value::as_str)
+                        .unwrap_or(name)
+                        .to_owned();
+                    let command = if cmd.is_empty() { fallback } else { cmd };
+                    let status = tool
+                        .get("status")
+                        .and_then(Value::as_str)
+                        .unwrap_or("completed")
+                        .to_owned();
+                    let output = tool_output_string(tool);
+                    let stamp = chrono::DateTime::parse_from_rfc3339(&msg.timestamp)
+                        .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
+                        .unwrap_or_default();
+                    term.push(PanelTerminalEntry {
+                        id: format!("{}:{ti}", msg.id).into(),
+                        command: command.into(),
+                        status: status.into(),
+                        output: output.into(),
+                        stamp: stamp.into(),
+                    });
+                }
+                if term_count >= 30 {
                     break;
                 }
             }
-            if term.len() >= 30 {
+            if term_count >= 30 {
                 break;
             }
         }
     }
-    let term_count = term.len() as i32;
     if bridge.get_terminal_count() != term_count {
         bridge.set_terminal_count(term_count);
     }
-    if bridge.get_aux_tab() == "terminal" {
+    if show_terminal {
         crate::model_sync::sync_model_rc(&bridge.get_terminal_entries(), term, |m| {
             bridge.set_terminal_entries(m)
         });

@@ -29,6 +29,10 @@ export struct MessageBlock {
     // gallery: gallery true)
     kind: string,
     images: [MessageImage],
+    // A callback from a recycled block must never select its replacement.
+    image-ticket: int,
+    // Parsed once for this display binding. Empty for foreign references.
+    image-paths: [string],
     gallery: bool,
     // An image block in the chat: what the keyboard calls it ("" for none).
     key: string,

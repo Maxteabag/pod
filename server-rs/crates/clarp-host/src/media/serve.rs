@@ -13,7 +13,7 @@ use clarp_ports::blobs::Blobs;
 use futures_util::stream;
 use tokio::sync::mpsc;
 
-use super::cache::{CachedAssetMeta, MEDIA_DELETE_EPOCH, media_cache};
+use super::cache::{CachedAssetMeta, CachedRange, MEDIA_DELETE_EPOCH, media_cache};
 use super::{
     CHUNK, HEAD_SLAB_BYTES, IMMUTABLE_CACHE, STREAM_CHANNEL_CAP, TAIL_SLAB_BYTES, header_text,
 };
@@ -83,13 +83,13 @@ fn is_streamed_av(mime_type: &str) -> bool {
 }
 
 async fn resolve_asset_meta(app: &App, id: &str) -> Result<CachedAssetMeta, Box<Response>> {
-    if let Some(cached) = media_cache()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get_meta(&app.hub, id)
-    {
-        return Ok(cached);
-    }
+    let import_epoch = {
+        let mut cache = media_cache().lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(cached) = cache.get_meta(&app.hub, id) {
+            return Ok(cached);
+        }
+        cache.import_epoch
+    };
     let delete_epoch = MEDIA_DELETE_EPOCH.load(Ordering::Acquire);
     let key = id.to_owned();
     let target = match app
@@ -104,26 +104,15 @@ async fn resolve_asset_meta(app: &App, id: &str) -> Result<CachedAssetMeta, Box<
         Err(why) => return Err(Box::new(media_manage::error(id, why).into_response())),
     };
     let disk_path = clarp_store_files::blob_path(&app.config.data_dir.join("media"), &target.blob);
-    let meta = CachedAssetMeta {
-        hub: Arc::downgrade(&app.hub),
-        blob: target.blob,
-        mime_type: target.image.asset.mime_type,
-        sha256: target.image.asset.sha256,
-        total: target.total,
-        blobs: target.blobs,
-        tombstones: target.tombstones,
-        generation: target.generation,
-        delete_epoch,
-        disk_path,
-        last_used: 0,
-    };
+    let named_only = target.image.asset.named_only;
+    let meta = CachedAssetMeta::from_target(&app.hub, target, delete_epoch, disk_path);
     if MEDIA_DELETE_EPOCH.load(Ordering::Acquire) == delete_epoch
         && !meta.tombstones.is_removed(id, meta.generation)
     {
         media_cache()
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .put_meta(&app.hub, id.to_owned(), meta.clone());
+            .cache_resolved(&app.hub, id, &meta, named_only, import_epoch);
     }
     Ok(meta)
 }
@@ -145,10 +134,7 @@ async fn fetch_and_cache_slab(
     let tail_probe_bytes = CHUNK / 2;
     let tail_bytes = if is_tail_cacheable(first, length, total) {
         (total - first).max(tail_probe_bytes as u64) as usize
-    } else if head_bytes == CHUNK
-        && total > HEAD_SLAB_BYTES as u64
-        && is_streamed_av(&meta.mime_type)
-    {
+    } else if head_bytes == CHUNK && total > HEAD_SLAB_BYTES as u64 && meta.response.streamed {
         tail_probe_bytes
     } else {
         0
@@ -212,34 +198,92 @@ async fn fetch_and_cache_slab(
     result
 }
 
-fn set_media_headers(
-    response: &mut Response,
-    mime_type: &str,
-    etag: Option<&str>,
-    status: StatusCode,
-    first: u64,
+/// HTTP ranges are normally ASCII. Keep the media endpoint's existing
+/// byte-to-character and trim rules for any extended header bytes.
+fn requested_range(headers: &HeaderMap, total: u64) -> Part {
+    let Some(value) = headers.get(header::RANGE) else {
+        return Part::Whole;
+    };
+    match value.to_str() {
+        Ok(text) => media::byte_range(text.trim(), total),
+        Err(_) => media::byte_range(&header_text(headers, "range"), total),
+    }
+}
+
+fn media_tag(sha256: &str) -> Option<HeaderValue> {
+    if sha256.is_empty() {
+        return None;
+    }
+    HeaderValue::try_from(format!("\"{sha256}\"")).ok()
+}
+
+fn range_value(first: u64, length: u64, total: u64) -> Option<HeaderValue> {
+    use std::fmt::Write;
+    let last = first + length - 1;
+    let mut content = String::with_capacity(68);
+    write!(content, "bytes {first}-{last}/{total}").ok()?;
+    HeaderValue::try_from(content).ok()
+}
+
+fn headers_for_media(
+    mime_type: Option<HeaderValue>,
+    etag: Option<HeaderValue>,
     length: u64,
-    total: u64,
-) {
-    let mut said = vec![
-        (header::CONTENT_TYPE, mime_type.to_owned()),
-        (header::CONTENT_LENGTH, length.to_string()),
-        (header::CACHE_CONTROL, IMMUTABLE_CACHE.to_owned()),
-    ];
+    range: Option<HeaderValue>,
+) -> HeaderMap {
+    let mut headers = HeaderMap::with_capacity(8);
+    if let Some(mime) = mime_type {
+        headers.insert(header::CONTENT_TYPE, mime);
+    }
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(IMMUTABLE_CACHE),
+    );
     if let Some(tag) = etag {
-        said.push((header::ETAG, tag.to_owned()));
+        headers.insert(header::ETAG, tag);
     }
-    if status == StatusCode::PARTIAL_CONTENT {
-        let last = first + length - 1;
-        said.push((
-            header::CONTENT_RANGE,
-            format!("bytes {first}-{last}/{total}"),
-        ));
+    if let Some(value) = range {
+        headers.insert(header::CONTENT_RANGE, value);
     }
-    for (name, value) in said {
-        if let Ok(value) = HeaderValue::from_str(&value) {
-            response.headers_mut().insert(name, value);
-        }
+    headers
+}
+
+/// Immutable response fields are resolved once per live publication. These
+/// headers carry no request or authorization decision. Each read still checks
+/// the asset generation and tombstones before using the cached fields.
+pub(super) struct AssetHeaders {
+    pub(super) mime: Option<HeaderValue>,
+    pub(super) sha256: String,
+    tag: Option<HeaderValue>,
+    probe: Option<HeaderValue>,
+    streamed: bool,
+}
+
+impl AssetHeaders {
+    pub(super) fn new(mime: &str, sha256: String, total: u64) -> Arc<Self> {
+        Arc::new(Self {
+            mime: HeaderValue::from_str(mime).ok(),
+            tag: media_tag(&sha256),
+            sha256,
+            probe: if total >= 2 {
+                range_value(0, 2, total)
+            } else {
+                None
+            },
+            streamed: is_streamed_av(mime),
+        })
+    }
+
+    fn for_read(&self, status: StatusCode, first: u64, length: u64, total: u64) -> HeaderMap {
+        let range = if status != StatusCode::PARTIAL_CONTENT {
+            None
+        } else if first == 0 && length == 2 {
+            self.probe.clone()
+        } else {
+            range_value(first, length, total)
+        };
+        headers_for_media(self.mime.clone(), self.tag.clone(), length, range)
     }
 }
 
@@ -250,10 +294,9 @@ pub(super) async fn serve_media_meta(
     meta: CachedAssetMeta,
     headers: &HeaderMap,
 ) -> Response {
-    let etag = (!meta.sha256.is_empty()).then(|| format!("\"{}\"", meta.sha256));
-    if if_none_match(headers, &meta.sha256) {
+    if if_none_match(headers, &meta.response.sha256) {
         let mut response = StatusCode::NOT_MODIFIED.into_response();
-        if let Some(tag) = etag.as_deref().and_then(|v| HeaderValue::from_str(v).ok()) {
+        if let Some(tag) = meta.response.tag.clone() {
             response.headers_mut().insert(header::ETAG, tag);
         }
         response.headers_mut().insert(
@@ -263,7 +306,7 @@ pub(super) async fn serve_media_meta(
         return guarded(response);
     }
     let total = meta.total;
-    let (status, first, last) = match media::byte_range(&header_text(headers, "range"), total) {
+    let (status, first, last) = match requested_range(headers, total) {
         Part::Missing => {
             let range = format!("bytes */{total}");
             let said = [
@@ -276,15 +319,26 @@ pub(super) async fn serve_media_meta(
         Part::Bytes { first, last } => (StatusCode::PARTIAL_CONTENT, first, last),
     };
     let length = if total == 0 { 0 } else { last - first + 1 };
-    let mime_type = meta.mime_type.clone();
+    let fields = meta.response.for_read(status, first, length, total);
+    let streamed = meta.response.streamed;
+    let can_seek =
+        || status == StatusCode::PARTIAL_CONTENT && length <= super::seek::MAX_WINDOW && streamed;
+    // Release the cache lock before checking tombstones or building a body.
+    let lookup = || {
+        media_cache()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_range(hub, &meta.blob, total, first, length, can_seek)
+    };
     let body = if method == Method::HEAD || length == 0 {
         Body::empty()
-    } else if let Some(cached) = media_cache()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get_slice(hub, &meta.blob, first, length)
-    {
-        Body::from(cached)
+    } else if let Some(cached) = lookup() {
+        match cached {
+            CachedRange::Slab(bytes) => Body::from(bytes),
+            CachedRange::Window(blocks) => {
+                super::seek::replay(blocks, meta.tombstones, meta.generation, id)
+            }
+        }
     } else if is_head_cacheable(first, length, total) || is_tail_cacheable(first, length, total) {
         match fetch_and_cache_slab(hub, &meta, first, length).await {
             Some(bytes) => Body::from(bytes),
@@ -296,20 +350,14 @@ pub(super) async fn serve_media_meta(
                 stream_parts(meta, id, first, length)
             }
         }
+    } else if can_seek() {
+        super::seek::capture_body(hub, meta, id, first, length).await
     } else {
         stream_parts(meta, id, first, length)
     };
     let mut response = Response::new(body);
     *response.status_mut() = status;
-    set_media_headers(
-        &mut response,
-        &mime_type,
-        etag.as_deref(),
-        status,
-        first,
-        length,
-        total,
-    );
+    *response.headers_mut() = fields;
     guarded(response)
 }
 
@@ -428,7 +476,7 @@ pub(super) fn stream_blob(req: StreamRequest) -> Body {
 
 /// Stream media bytes directly from disk (one open fd, sequential chunks) or `blobs`
 /// without contending on the single gallery writer thread.
-fn stream_parts(meta: CachedAssetMeta, id: String, first: u64, length: u64) -> Body {
+pub(super) fn stream_parts(meta: CachedAssetMeta, id: String, first: u64, length: u64) -> Body {
     stream_blob(StreamRequest {
         blobs: meta.blobs,
         blob: meta.blob,

@@ -227,6 +227,16 @@ fn markdown_paragraphs_become_visible_display_blocks() {
 }
 
 #[test]
+fn long_gaps_and_unfinished_fences_keep_their_display_boundaries() {
+    let many = " \t\n".repeat(12_000);
+    assert_eq!(markdown_display_blocks(&format!("1. first\n{many}2. second")), ["1. first\n\n2. second"]);
+    assert_eq!(markdown_display_blocks(&format!("a\n{many}b")), ["a", "b"]);
+    assert_eq!(markdown_display_blocks("~~~json\r{\n  \n}\n  \n\n"), ["~~~json\n{\n  \n}"]);
+    assert_eq!(markdown_display_blocks("١) one\n\n٢. two\n\n+ bullet"), ["١) one\n\n٢. two", "+ bullet"]);
+    assert_eq!(markdown_display_blocks("-\t \n\n* yes\n\n\u{2002}- no"), ["-\t ", "* yes\n\n\u{2002}- no"]);
+}
+
+#[test]
 fn tool_output_links_are_anchored_without_changing_the_text() {
     let output = "  branch pushed\n\tsee https://example.com/pr/7 (open it)\ncontact www.example.com now\n<not a tag> & \"quoted\"";
     let rich = linkified_plain_text(output);
@@ -419,4 +429,30 @@ fn known_backends_show_their_display_names() {
     assert_eq!(backend_name("grok"), "Grok");
     assert_eq!(backend_name("gemini"), "Gemini");
     assert_eq!(backend_name("custom"), "custom");
+}
+
+#[test]
+fn a_large_embedded_image_keeps_its_bytes_and_filters_the_following_resources() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/summary-v1/v2-02-item-html-form-1mb-flat-v1.body"
+    )).unwrap();
+    let html = fixture["artifact"]["content"].as_str().unwrap();
+    assert!(html.len() > 1_000_000);
+    let page = format!(r#"{html}<script>bad()</script><img src="https://elsewhere.invalid/track">"#);
+    let result = sanitized_report_html(&page, "https://host.example");
+    assert!(result.starts_with(html));
+    assert!(result.ends_with("<img src=\"\">"));
+    assert!(!result.contains("bad()"));
+    let text = format!("<p>{}</p>", "x".repeat(1 << 20));
+    assert_eq!(sanitized_report_html(&text, ""), text);
+}
+
+#[test]
+fn approved_origin_is_checked_as_an_origin_not_a_prefix() {
+    let host = "https://host.example";
+    let sanitized = sanitized_report_html(
+        r#"<img src="https://host.example/a"><img src="https://host.example.other/b"><img src="https://host.example:8443/c">"#,
+        host,
+    );
+    assert_eq!(sanitized, r#"<img src="https://host.example/a"><img src=""><img src="">"#);
 }

@@ -2,6 +2,7 @@ use super::pdf::{TempDirGuard, decode_pdf_pngs, natural_page_number, render_pdf_
 use super::zoom::{ZOOM_MAX, ZOOM_MIN};
 use super::*;
 use serde_json::json;
+use std::path::PathBuf;
 
 #[test]
 fn detects_pdf_and_image_file_artifacts() {
@@ -182,6 +183,8 @@ fn external_extension_mapping_covers_formats_and_disarms_executables() {
     assert_eq!(extension_for_artifact("code", "SH", "sh", Some("deploy.sh"), None, false, "#!/bin/sh"), "txt");
     assert_eq!(extension_for_artifact("code", "RUST", "rust", None, None, false, "fn main() {}"), "txt");
 
+    assert_eq!(extension_for_artifact("code", "RUST", "rust", None, None, false, "abc🎵"), "txt");
+    assert_eq!(build_external_filename("øabc", None, "txt"), "øabc.txt");
     assert_eq!(build_external_filename("Quarterly Report", None, "md"), "Quarterly Report.md");
     assert_eq!(build_external_filename("Quarterly Report.md", None, "md"), "Quarterly Report.md");
     assert_eq!(build_external_filename("deploy.sh", None, "txt"), "deploy.sh.txt");
@@ -212,8 +215,11 @@ fn materialize_external_file_validates_id_and_contains_path() {
 }
 
 #[test]
-fn resolve_external_open_action_dispatches_html_cached_host_and_inline() {
-    use super::external::{ExternalOpenAction, ExternalOpenInput, resolve_external_open_action};
+fn resolve_external_open_action_dispatches_html_preview_host_and_inline() {
+    use super::external::{
+        CopySource, DisplayedCopy, ExternalOpenAction, ExternalOpenInput,
+        resolve_external_open_action, synthetic_panel_id,
+    };
 
     // 1. HTML report -> opens in browser
     let html_action = resolve_external_open_action(&ExternalOpenInput {
@@ -222,10 +228,7 @@ fn resolve_external_open_action_dispatches_html_cached_host_and_inline() {
         is_html: true,
         browser: true,
         mode: "report",
-        kind: "HTML",
-        title: "Summary",
         content: "<!doctype html><h1>Hi</h1>",
-        ..Default::default()
     });
     assert_eq!(
         html_action,
@@ -234,30 +237,27 @@ fn resolve_external_open_action_dispatches_html_cached_host_and_inline() {
         }
     );
 
-    // 2. Cached PDF file -> opens cached local path directly
-    let dir = std::env::temp_dir().join(format!("clarp-ext-dispatch-{}", uuid::Uuid::new_v4().simple()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let _guard = TempDirGuard(dir.clone());
-    let cached_pdf = dir.join("brief.pdf");
-    std::fs::write(&cached_pdf, b"%PDF-1.4").unwrap();
-    let pdf_action = resolve_external_open_action(&ExternalOpenInput {
-        artifact_id: "pdf-1",
-        artifact_type: Some("file"),
-        cached_path: Some(&cached_pdf),
-        mode: "pdf",
-        kind: "PDF",
-        title: "brief.pdf",
-        ..Default::default()
-    });
-    assert_eq!(pdf_action, ExternalOpenAction::OpenCachedFile { path: cached_pdf });
+    // A preview always goes through its own visit and owner checks,
+    // including while downloading or after a renderer failed.
+    for mode in ["pdf", "image"] {
+        assert_eq!(
+            resolve_external_open_action(&ExternalOpenInput {
+                artifact_id: "file-1",
+                artifact_type: Some("file"),
+                mode,
+                content: "A summary must never become the file",
+                ..Default::default()
+            }),
+            ExternalOpenAction::OpenPreview
+        );
+    }
 
     // 3. Uncached binary file artifact -> routes to host artifact opener
     let uncached_file = resolve_external_open_action(&ExternalOpenInput {
         artifact_id: "file-9",
         artifact_type: Some("file"),
-        mode: "pdf",
-        kind: "PDF",
-        title: "doc.pdf",
+        mode: "report",
+        content: "A file's summary must never become the file",
         ..Default::default()
     });
     assert_eq!(
@@ -268,42 +268,40 @@ fn resolve_external_open_action_dispatches_html_cached_host_and_inline() {
     );
 
     // 4. Inline Markdown document -> materializes .md
+    let md = DisplayedCopy {
+        mode: "report".into(),
+        kind: "REPORT".into(),
+        title: "Design Doc".into(),
+        content: "# Design\nHello".into(),
+        ..Default::default()
+    };
     let md_action = resolve_external_open_action(&ExternalOpenInput {
         artifact_id: "doc-7",
         artifact_type: Some("document"),
-        mode: "report",
-        kind: "REPORT",
-        title: "Design Doc",
-        content: "# Design\nHello",
+        mode: &md.mode,
+        content: &md.content,
         ..Default::default()
     });
-    assert_eq!(
-        md_action,
-        ExternalOpenAction::MaterializeAndOpen {
-            artifact_id: "doc-7".into(),
-            file_name: "Design Doc.md".into(),
-            content: "# Design\nHello".into(),
-        }
-    );
+    assert_eq!(md_action, ExternalOpenAction::MaterializeAndOpen);
+    assert_eq!(md.name(CopySource::LiveReport), "Design Doc.md");
 
     // 5. Expanded JSON code block (no artifact_id) -> safe synthetic id + .json
+    let json = DisplayedCopy {
+        mode: "code".into(),
+        kind: "JSON".into(),
+        title: "json".into(),
+        language: "json".into(),
+        content: "{\"ok\":true}".into(),
+        ..Default::default()
+    };
     let json_action = resolve_external_open_action(&ExternalOpenInput {
-        mode: "code",
-        kind: "JSON",
-        title: "json",
-        language: "json",
-        content: "{\"ok\":true}",
-        canvas_key: "code:json:11",
+        mode: &json.mode,
+        content: &json.content,
         ..Default::default()
     });
-    assert_eq!(
-        json_action,
-        ExternalOpenAction::MaterializeAndOpen {
-            artifact_id: "panel-code_json_11".into(),
-            file_name: "json.json".into(),
-            content: "{\"ok\":true}".into(),
-        }
-    );
+    assert_eq!(json_action, ExternalOpenAction::MaterializeAndOpen);
+    assert_eq!(json.name(CopySource::Local), "json.json");
+    assert_eq!(synthetic_panel_id("code:json:11", &json.title), "panel-code_json_11");
 
     // 6. List view -> None
     let list_action = resolve_external_open_action(&ExternalOpenInput {
@@ -311,4 +309,208 @@ fn resolve_external_open_action_dispatches_html_cached_host_and_inline() {
         ..Default::default()
     });
     assert_eq!(list_action, ExternalOpenAction::None);
+}
+
+#[test]
+fn external_copy_keeps_typed_names_and_disarms_host_page_metadata() {
+    use super::external::{CopySource, DisplayedCopy};
+
+    let mut copy = DisplayedCopy {
+        mode: "report".into(),
+        title: "Review.html".into(),
+        content: format!("{}<SVG />", " ".repeat(1 << 20)).into(),
+        ..Default::default()
+    };
+    assert_eq!(copy.name(CopySource::Local), "Review.svg");
+    assert_eq!(copy.name(CopySource::LiveReport), "Review.txt");
+    for name in ["../../report.html", "report.htm", "report.svg"] {
+        copy.file_name = Some(name.to_owned());
+        assert_eq!(copy.name(CopySource::LiveReport), "report.txt");
+        assert_eq!(copy.name(CopySource::EditedReport), "Review.md");
+    }
+    copy.file_name = None;
+    copy.mime_type = Some("text/html; charset=utf-8".into());
+    assert_eq!(copy.name(CopySource::LiveReport), "Review.txt");
+    assert_eq!(copy.name(CopySource::EditedReport), "Review.md");
+
+    let mut diff = DisplayedCopy {
+        title: "patch".into(),
+        mode: "report".into(),
+        kind: "CODE_CHANGE".into(),
+        content: "-old\n+new".into(),
+        ..Default::default()
+    };
+    assert_eq!(diff.name(CopySource::LiveReport), "patch.md");
+    diff.mode = "code".into();
+    diff.language = "diff".into();
+    assert_eq!(diff.name(CopySource::Local), "patch.txt");
+}
+
+fn local_copy_ticket(engine: &clarp_engine::Engine) -> external::CopyTicket {
+    external::CopyTicket::capture(engine, String::new(), external::CopySource::Local).unwrap()
+}
+
+#[test]
+fn external_copy_hands_off_each_click_without_overwriting_an_open_revision() {
+    use super::external::DisplayedCopy;
+
+    let root = tempfile::tempdir().unwrap();
+    let mut engine = history_tests::engine();
+    CURRENT_CANVAS_KEY.with_borrow_mut(|slot| *slot = Some(canvas::CanvasKey::local()));
+    let mut copy = DisplayedCopy {
+        mode: "table".into(),
+        title: "../../Notes".into(),
+        content: "| Name |\n| --- |\n| Åsa |".into(),
+        ..Default::default()
+    };
+    let original = copy.content.clone();
+    let first = local_copy_ticket(&engine);
+    let before = first.stage(root.path(), &copy).unwrap();
+    let first_path = before.path.clone();
+    assert!(!first_path.exists());
+    assert_eq!(first_path.file_name().unwrap(), "Notes.md");
+
+    // Edits and another explicit click on this document are independent.
+    copy.content = "| Name |\n| --- |\n| José |".into();
+    let second = local_copy_ticket(&engine);
+    let after = second.stage(root.path(), &copy).unwrap();
+    let second_path = after.path.clone();
+    assert_ne!(first_path, second_path);
+    // Standalone text must not depend on the selected chat or its credentials.
+    engine.forget_credential();
+    let mut opened = Vec::new();
+    for (ticket, staged) in [(&second, after), (&first, before)] {
+        assert!(
+            ticket
+                .handoff(&engine, Ok(staged), |path| {
+                    opened.push(path.to_path_buf());
+                    Ok(())
+                })
+                .unwrap()
+        );
+    }
+    assert_eq!(opened, [second_path.clone(), first_path.clone()]);
+    assert_eq!(std::fs::read(first_path).unwrap(), original.as_bytes());
+    assert_eq!(
+        std::fs::read(&second_path).unwrap(),
+        copy.content.as_bytes()
+    );
+
+    // A late, identical write may neither publish nor unlink the first one.
+    let duplicate = local_copy_ticket(&engine);
+    let pending = duplicate.stage(root.path(), &copy).unwrap();
+    assert_eq!(pending.path, second_path);
+    viewer::clear_binding();
+    let reopened = local_copy_ticket(&engine);
+    assert!(reopened.current(&engine));
+    assert!(
+        !duplicate
+            .handoff(&engine, Ok(pending), |_| panic!("retired click"))
+            .unwrap()
+    );
+    assert_eq!(
+        std::fs::read(&second_path).unwrap(),
+        copy.content.as_bytes()
+    );
+    assert_eq!(
+        std::fs::read_dir(second_path.parent().unwrap())
+            .unwrap()
+            .count(),
+        1
+    );
+
+    let next = canvas::CanvasKey::local();
+    CURRENT_CANVAS_KEY.with_borrow_mut(|slot| *slot = Some(next));
+    assert!(!reopened.current(&engine));
+    let other = local_copy_ticket(&engine)
+        .stage(root.path(), &copy)
+        .unwrap();
+    assert_ne!(other.path, second_path);
+    assert!(!other.path.exists());
+    drop(other);
+    CURRENT_CANVAS_KEY.with_borrow_mut(Option::take);
+    viewer::clear_binding();
+}
+
+#[test]
+fn external_copy_rechecks_the_original_message_pairing_and_drops_rejected_writes() {
+    use super::external::DisplayedCopy;
+
+    let root = tempfile::tempdir().unwrap();
+    let mut engine = history_tests::engine();
+    let replacement = history_tests::engine();
+    let message = MessageContext {
+        session: "writer".into(),
+        message_id: "m1".into(),
+        markdown: "private report".into(),
+    };
+    let key = viewer::chat_key(&engine, &message.session, &message.message_id).unwrap();
+    let replaced = viewer::chat_key(&replacement, &message.session, &message.message_id).unwrap();
+    assert_eq!(key.scope, replaced.scope);
+    CURRENT_CANVAS_KEY.with_borrow_mut(|slot| *slot = Some(key));
+    CURRENT_MESSAGE.with_borrow_mut(|slot| *slot = Some(message));
+    let copy = DisplayedCopy {
+        mode: "report".into(),
+        title: "Message".into(),
+        content: "private edit".into(),
+        ..Default::default()
+    };
+    let ticket = local_copy_ticket(&engine);
+    assert!(ticket.current(&engine));
+    let pending = ticket.stage(root.path(), &copy).unwrap();
+    let path = pending.path.clone();
+    assert!(
+        !ticket
+            .handoff(&replacement, Ok(pending), |_| panic!("wrong pairing"))
+            .unwrap()
+    );
+    assert!(!path.exists());
+    assert_eq!(
+        std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+        0
+    );
+
+    CURRENT_MESSAGE.with_borrow_mut(|slot| slot.as_mut().unwrap().message_id = "m2".into());
+    assert!(!ticket.current(&engine));
+    CURRENT_MESSAGE.with_borrow_mut(|slot| slot.as_mut().unwrap().message_id = "m1".into());
+    engine.forget_credential();
+    assert!(!ticket.current(&engine));
+    CURRENT_CANVAS_KEY.with_borrow_mut(|slot| *slot = Some(replaced));
+    let rebound = local_copy_ticket(&replacement);
+    assert!(rebound.current(&replacement));
+    assert_ne!(rebound.stage(root.path(), &copy).unwrap().path, path);
+    CURRENT_MESSAGE.with_borrow_mut(Option::take);
+    assert!(!rebound.current(&replacement));
+    CURRENT_CANVAS_KEY.with_borrow_mut(Option::take);
+    viewer::clear_binding();
+}
+
+#[test]
+fn external_copy_does_not_dispatch_if_publication_fails() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = history_tests::engine();
+    CURRENT_CANVAS_KEY.with_borrow_mut(|slot| *slot = Some(canvas::CanvasKey::local()));
+    let ticket = local_copy_ticket(&engine);
+    let copy = external::DisplayedCopy {
+        mode: "report".into(),
+        title: "Notes".into(),
+        content: "# Complete manuscript".into(),
+        ..Default::default()
+    };
+    let staged = ticket.stage(root.path(), &copy).unwrap();
+    let path = staged.path.clone();
+    // The path becomes unavailable between the write and the UI turn.
+    std::fs::create_dir(&path).unwrap();
+    assert!(
+        ticket
+            .handoff(&engine, Ok(staged), |_| panic!("unpublished"))
+            .is_err()
+    );
+    assert!(path.is_dir());
+    assert_eq!(
+        std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+        1
+    );
+    CURRENT_CANVAS_KEY.with_borrow_mut(Option::take);
+    viewer::clear_binding();
 }
