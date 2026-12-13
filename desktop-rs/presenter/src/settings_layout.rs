@@ -206,8 +206,8 @@ pub fn placement_for(id: &str, section: &str) -> SettingPlacement {
         return SettingPlacement::Collapsed(DISCLOSURE_CLIENT_ADVANCED);
     }
 
-    // DESK-024 / DESK-027 / DESK-030: Optional chrome bars & portrait size.
-    if matches!(id, "nav-rail" | "shortcut-bar" | "avatar-size") {
+    // DESK-024 / DESK-030: Optional navigation rail and portrait size.
+    if matches!(id, "nav-rail" | "avatar-size") {
         return SettingPlacement::Collapsed(DISCLOSURE_APPEARANCE_LAYOUT);
     }
 

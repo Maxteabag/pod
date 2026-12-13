@@ -1,0 +1,137 @@
+//! Exercise the rail, chat header and keyboard regions in the running window.
+use super::*;
+use crate::{ArtifactPanelBridge, ArtifactsLibraryBridge};
+use i_slint_backend_testing::{ElementHandle, ElementQuery};
+use slint::platform::Key;
+
+fn element(id: &str) -> ElementHandle {
+    let id = id.to_owned();
+    ElementQuery::from_root(&crate::window().unwrap())
+        .match_predicate(move |e| e.accessible_id().is_some_and(|a| a == id.as_str()))
+        .find_first()
+        .expect("workspace control")
+}
+
+fn counts(header: i32) {
+    let pane = view();
+    let chat = element(&format!("pane-artifacts:{}", pane.id)).accessible_value();
+    let rail = element("rail-artifacts").accessible_value();
+    check(
+        pane.artifact_count == header && chat.as_deref() == Some(header.to_string().as_str()) && rail.as_deref() == Some("3"),
+        &format!("{} has {header} artifacts and the library has 3 (header {chat:?}, rail {rail:?})", pane.session),
+    );
+}
+
+pub(super) fn workspace_chrome(out: String) {
+    let before = Rc::new(Cell::new(None));
+    let measured = before.clone();
+    let frame = out.clone();
+    run_stages(vec![
+        ("load artifacts", Box::new(|app, window, _| {
+            if !report().composer_focused || view().session != "rachel" || app.engine.borrow().updates_loading() {
+                return false;
+            }
+            run_command(window, "mode-keyboard");
+            let seed = serde_json::json!({"seed": [
+                {"session":"rachel", "artifact_id":"one", "type":"document", "title":"First"},
+                {"session":"rachel", "artifact_id":"two", "type":"plan", "title":"Second"},
+                {"session":"other", "artifact_id":"three", "type":"report", "title":"Third"}
+            ]});
+            control("/__control/stream", &seed).unwrap();
+            app.engine.borrow_mut().load_artifacts_library();
+            true
+        })),
+        ("rail before opening library", Box::new(|app, window, _| {
+            if app.engine.borrow().updates_loading() || app.engine.borrow().update_artifacts().len() != 3 {
+                return false;
+            }
+            counts(2);
+            check(window.global::<ArtifactsLibraryBridge>().get_items().row_count() == 0, "no hidden library rows");
+            window.invoke_chat_chosen("mike".into());
+            true
+        })),
+        ("empty chat", Box::new(|_, window, _| {
+            if view().session != "mike" { return false; }
+            counts(0);
+            window.global::<ArtifactPanelBridge>().invoke_open_chat_artifacts("rachel".into());
+            true
+        })),
+        ("side panel", Box::new(|app, window, _| {
+            let panel = window.global::<ArtifactPanelBridge>();
+            check(panel.get_open() && panel.get_total_count() == 2, "the side panel counts only its publishing agent");
+            check(element("rail-artifacts").accessible_value().as_deref() == Some("3"), "the rail stays global with a panel open");
+            crate::artifact_panel::close(app, window);
+            window.invoke_chat_chosen("rachel".into());
+            true
+        })),
+        ("keyboard mode", Box::new(|_, window, _| {
+            if view().session != "rachel" || !report().composer_focused { return false; }
+            counts(2);
+            check(window.get_shortcuts_visible(), "keyboard mode shows hints by default");
+            headless::press(Key::Escape);
+            true
+        })),
+        ("hints on", Box::new(move |app, window, _| {
+            if !report().transcript_focused { return false; }
+            let chat = rect(&element(&format!("chat:{}", app.active_id())));
+            let folded = element(&format!("composer-box:{}", app.active_id())).size().height;
+            let explorer = element("sidebar-new-chat").absolute_position().y;
+            check(folded > 0., "the folded Insert hint occupies a row");
+            measured.set(Some((chat, folded, explorer)));
+            shot(&frame, "keyboard-hints-on");
+            window.invoke_setting_changed("shortcut-bar".into(), 0);
+            true
+        })),
+        ("hints off", Box::new(move |app, window, _| {
+            let (old, folded, explorer) = before.get().unwrap();
+            let chat = rect(&element(&format!("chat:{}", app.active_id())));
+            let height = element(&format!("composer-box:{}", app.active_id())).size().height;
+            let top = element("sidebar-new-chat").absolute_position().y;
+            check(!window.get_shortcuts_visible() && height == 0., &format!("no footer or folded Insert row ({height}px)"));
+            check(chat.1 < old.1 && top < explorer && chat.3 - old.3 > 2. * folded,
+                &format!("Chat and Explorer move up and the transcript reclaims both labels and the footer: {old:?} → {chat:?}"));
+            check(spoken_drawn(&format!("chat-menu:{}", app.active_id())), "the chat menu stays available");
+            shot(&out, "keyboard-hints-off");
+            headless::press_with(&[Key::Shift], ":");
+            true
+        })),
+        ("command input", Box::new(|_, window, _| {
+            check(!window.get_shortcuts_visible() && spoken_drawn("vim-line"), "Vim commands remain visible without hints");
+            headless::press(Key::Escape);
+            headless::press("i");
+            true
+        })),
+        ("insert without hints", Box::new(|_, window, _| {
+            if !report().composer_focused { return false; }
+            check(window.get_vim_mode() == "INSERT" && !window.get_shortcuts_visible(), "i still focuses the collapsed editor");
+            headless::press_with(&[Key::Control, Key::Shift], "K");
+            true
+        })),
+        ("hints restored", Box::new(|_, window, _| {
+            check(window.get_shortcuts_visible(), "Ctrl+Shift+K restores keyboard hints");
+            headless::press_with(&[Key::Control], "t");
+            let panes = window.get_panes();
+            check(
+                panes.row_count() == 2
+                    && panes.iter().any(|p| !p.shown && p.session == "rachel" && p.artifact_count == 2)
+                    && panes.iter().any(|p| p.shown && p.active && p.session.is_empty()),
+                "focusing a new tab preserves the hidden chat and its count",
+            );
+            window.invoke_chat_chosen("mike".into());
+            true
+        })),
+        ("empty chat in second workspace", Box::new(|_, _, _| {
+            if view().session != "mike" { return false; }
+            counts(0);
+            headless::press_with(&[Key::Control, Key::Shift], Key::Backtab);
+            true
+        })),
+        ("original workspace", Box::new(|_, window, _| {
+            if view().session != "rachel" { return false; }
+            counts(2);
+            check(window.get_panes().iter().any(|p| !p.shown && p.session == "mike" && p.artifact_count == 0),
+                "returning keeps the other workspace's chat header independent");
+            true
+        })),
+    ]);
+}

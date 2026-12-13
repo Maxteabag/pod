@@ -186,14 +186,18 @@ impl App {
                 let engine = self.engine.borrow();
                 (engine.panes().view_layout(), engine.panes().active_pane_id().to_owned())
             };
-            let mut old = std::mem::take(&mut *self.pane_state.borrow_mut());
-            let mut next = Vec::new();
+            // The engine lists the active workspace first. Slint keeps existing
+            // delegates in place, and focus and header updates use state indices.
+            // Retain the same order here so those writes stay on their own chat.
+            let mut next = std::mem::take(&mut *self.pane_state.borrow_mut());
+            next.retain(|pane| layout.iter().any(|row| row["id"] == pane.id));
             for row in &layout {
                 let id = text(row, "id");
-                let mut pane = match old.iter().position(|p| p.id == id) {
-                    Some(index) => old.remove(index),
-                    None => PaneState::new(&id),
-                };
+                let index = next.iter().position(|p| p.id == id).unwrap_or_else(|| {
+                    next.push(PaneState::new(&id));
+                    next.len() - 1
+                });
+                let pane = &mut next[index];
                 let session = text(row, "session");
                 if pane.session != session {
                     // Another chat: stash the previous chat's parsed rows and
@@ -249,7 +253,6 @@ impl App {
                 view.height = number(row, "height");
                 view.shown = row.get("shown").and_then(serde_json::Value::as_bool).unwrap_or(false);
                 view.active = id == active;
-                next.push(pane);
             }
             *self.pane_state.borrow_mut() = next;
             let engine = self.engine.borrow();
@@ -392,17 +395,7 @@ impl App {
                 self.panes.remove(index);
             }
         }
-        for view in views {
-            if let Some(pos) = (0..self.panes.row_count())
-                .find(|&i| self.panes.row_data(i).is_some_and(|c| c.id == view.id))
-            {
-                if self.panes.row_data(pos).as_ref() != Some(&view) {
-                    self.panes.set_row_data(pos, view);
-                }
-            } else {
-                self.panes.push(view);
-            }
-        }
+        crate::model_sync::sync_vec_model(&self.panes, views);
         crate::chat_menu::sync_history(self, window);
         if let Some(window) = crate::window() && crate::artifact_panel::is_open(&window) {
             crate::artifact_panel::sync_aux_tabs(self, &window);

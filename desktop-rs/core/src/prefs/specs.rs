@@ -400,11 +400,11 @@ const SPECS_A: &[Spec] = &[
     Spec {
         name: "shortcutbar",
         key: "appearance/shortcutsVisible",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: The bar along the bottom with the keys that work where the keyboard is, and the connection
-        label: en::tr!("Shortcut bar"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Shortcut bar” saying what it does.
-        description: en::tr!("The bar along the bottom with the keys that work where the keyboard is, and the connection"),
-        aliases: &["key hints", "keybindings bar", "status line", "status bar", "footer", "hints", "hide", "show"],
+        // i18n: Settings > Keyboard, switch for the shortcut bar and keyboard mode pane labels
+        label: en::tr!("Show keyboard hints"),
+        // i18n: Settings > Keyboard, description of Show keyboard hints. Chat, Insert and Explorer are pane labels.
+        description: en::tr!("Show the shortcut bar and, in keyboard mode, the Chat, Insert and Explorer labels."),
+        aliases: &["shortcut bar", "keyboard mode hints", "minimal keyboard mode", "key hints", "keybindings bar", "status line", "status bar", "footer", "hints", "hide", "show"],
         section: LAYOUT,
         kind: toggle(true),
         scope: G,

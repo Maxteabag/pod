@@ -38,7 +38,7 @@ export component Pane inherits Rectangle {
     // an empty pane keep the frame's title.
     property <bool> instant-here: LaunchHub.instant-open && root.pane.active;
     property <bool> agent-header: root.pane.session != "" && !root.pane.pair && !root.instant-here;
-    property <length> pane-top: Look.keyboard-focus ? Frame.top : 0px;
+    property <length> pane-top: !Look.keyboard-focus ? 0px : root.agent-header ? Frame.top : Frame.title-height;
     property <length> pane-side: Look.keyboard-focus ? Frame.side : 0px;
     property <length> pane-bottom: Look.keyboard-focus ? Frame.bottom : 0px;
     property <length> branch-height: root.agent-header && (root.pane.branches-offered || root.pane.history-offered) ? Design.target : 0px;
@@ -430,8 +430,7 @@ export component Pane inherits Rectangle {
     VerticalLayout {
         visible: !root.pane.is-artifact;
         padding: (Look.keyboard-focus || root.multi-pane) ? Space.pin : 0px;
-        // [c] Chat and [i] Insert: the pane's two keyboard regions, framed
-        // as sqlit frames its panes.
+        // Chat and Insert share the pane's vertical space.
         Rectangle {
           vertical-stretch: 1;
           // The pane may shrink to the window: the chat wraps inside it
@@ -541,7 +540,7 @@ export component Pane inherits Rectangle {
             right-room: root.pane.session != "" && !root.pane.pair ? Grid.u11 : 0px;
             active: root.pane.active && Focus.mode == "pane"; surface: root.background; }
           // The chat's "⋯" menu (#653), at the right end of the frame (Keyboard focus mode).
-          if Look.keyboard-focus && root.pane.session != "" && !root.pane.pair: Rectangle {
+          if Look.keyboard-focus && Look.keyboard-hints && root.pane.session != "" && !root.pane.pair: Rectangle {
             x: parent.width - Grid.u5 - self.width;
             y: 0;
             width: Grid.u12;
@@ -585,7 +584,7 @@ export component Pane inherits Rectangle {
           if ChatMenu.open == root.pane.id && ChatMenu.submenu != "history": ChatMenuPopup {
             width: Math.min(Grid.u144, Math.max(Grid.u90, parent.width - Grid.u8));
             x: Math.max(Grid.u4, parent.width - self.width - Grid.u6);
-            y: Look.keyboard-focus ? Grid.u8 : root.pane-top + root.header-height + Grid.u2;
+            y: Look.keyboard-focus && Look.keyboard-hints ? Frame.top : root.pane-top + root.header-height + Grid.u2;
             session: root.pane.session;
             open-terminal => { root.open-terminal(); }
           }
@@ -619,12 +618,11 @@ export component Pane inherits Rectangle {
           min-width: 0px;
           accessible-role: groupbox;
           accessible-id: "composer-box:" + root.pane.id;
-          // In Keyboard focus mode, fold to "[i] Insert" until focused or
-          // holding a draft; in Standard mode, keep the rounded composer card
-          // visible and ready to click or type into.
+          // An idle keyboard composer folds to just its hint, or zero height
+          // without hints. Keep the editor mounted so Insert still focuses it.
           property <bool> folded: Look.keyboard-focus && !composer.editor-focused && composer.draft == "" && root.pane.read-only-host == "";
           property <length> card-width: Look.measure > 0px ? Math.min(parent.width - Grid.u12, Look.measure + Grid.u16) : Math.min(parent.width - Grid.u12, Grid.u410);
-          property <length> natural: !self.available ? 0px : self.folded ? Grid.u8 : Look.keyboard-focus ? (composer.preferred-height + Frame.top + Frame.bottom) : (composer.preferred-height + Grid.u5);
+          property <length> natural: !self.available ? 0px : self.folded ? Frame.top : Look.keyboard-focus ? (composer.preferred-height + Frame.top + Frame.bottom) : (composer.preferred-height + Grid.u5);
           // After a send it shrinks from its height then, with a spring.
           height: root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
           clip: root.boxing || self.folded;
@@ -632,7 +630,7 @@ export component Pane inherits Rectangle {
             x: Look.keyboard-focus ? Frame.side : (parent.width - self.width) / 2;
             y: Look.keyboard-focus ? Frame.top : Grid.optical5;
             width: Look.keyboard-focus ? parent.width - 2 * Frame.side : Math.max(0px, composer-box.card-width);
-            height: Look.keyboard-focus ? parent.height - Frame.top - Frame.bottom : Math.max(0px, parent.height - Grid.u5);
+            height: Math.max(0px, parent.height - (Look.keyboard-focus ? Frame.top + Frame.bottom : Grid.u5));
             init => { self.draft = root.pane.draft; root.draft-set-seen = root.pane.draft-set; }
             attachments: root.pane.attachments;
             queued: root.pane.queued;
@@ -680,16 +678,16 @@ export component Pane inherits Rectangle {
             jump-to-latest => { transcript.scroll-to-latest(); }
             queue-requested => { AgentDialogs.queue-open(root.pane.session); }
           }
-          if Look.keyboard-focus: PaneFrame {
+          if Look.keyboard-focus && (Look.keyboard-hints || !composer-box.folded): PaneFrame {
             key: "i";
             // i18n: chat pane, name of the keyboard region on the composer's frame, after its key i (noun-like: the typing area, as in a text editor's insert mode)
             label: @tr("Insert");
             active: root.pane.active && Focus.mode == "composer";
             surface: root.background;
             // The context and quota meter, quiet on the frame's right end.
-            info: root.pane.meter;
+            info: Look.keyboard-hints ? root.pane.meter : "";
             info-color: root.pane.meter-warn ? Palette.warning : Palette.faint;
-            info-id: "composer-meter:" + root.pane.id;
+            info-id: Look.keyboard-hints ? "composer-meter:" + root.pane.id : "";
           }
           // Folded, the editor is out of reach under the line: a click on
           // the line gives it the keyboard in the same event, so what is

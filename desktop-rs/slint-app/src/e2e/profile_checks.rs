@@ -783,7 +783,7 @@ pub(super) fn profile_keys_check(out: String) {
             if window.global::<ProfileBridge>().get_cursor() != "publications" {
                 return false;
             }
-            check(bar(window).contains(&"Enter All publications".to_owned()), &format!("1 is the publications: {:?}", bar(window)));
+            check(bar(window).contains(&"Enter All artifacts".to_owned()), &format!("1 selects all artifacts: {:?}", bar(window)));
             headless::press(Key::Return);
             true
         })),
@@ -792,7 +792,7 @@ pub(super) fn profile_keys_check(out: String) {
                 return false;
             }
             let filters: Vec<(String, bool)> = window.global::<crate::PublicationsBridge>().get_filters().iter().map(|f| (f.label.to_string(), f.chosen)).collect();
-            check(filters.first().is_some_and(|(label, chosen)| label == "All" && *chosen), &format!("Enter opens the one Publications overlay, everything shown: {filters:?}"));
+            check(filters.first().is_some_and(|(label, chosen)| label == "All" && *chosen), &format!("Enter opens all the agent's artifacts: {filters:?}"));
             headless::press(Key::Escape);
             true
         })),

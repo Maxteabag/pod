@@ -123,6 +123,7 @@ msgstr "APPARENCE"
 msgid "ARCHIVED"
 msgstr "ARCHIVÉS"
 
+#. agent profile, section title in capitals (noun): what the agent has published (files, images, reports, cards)
 #. Artifacts Library page, title at the top (noun, plural)
 msgid "ARTIFACTS"
 msgstr "ARTEFACTS"
@@ -361,10 +362,10 @@ msgstr "Tout ({})"
 msgid "All agents"
 msgstr "Tous les agents"
 
-#. agent profile, Publications section, button that opens everything this agent has published
+#. agent profile, Artifacts section, button that opens everything this agent has published
 #. agent profile, shortcut bar label: opens everything the agent published
-msgid "All publications"
-msgstr "Toutes les publications"
+msgid "All artifacts"
+msgstr "Tous les artefacts"
 
 #. plan or workflow card in the chat, line under the progress bar when every step is finished
 msgid "All steps done"
@@ -539,6 +540,7 @@ msgstr "Agents archivés"
 msgid "Artifact"
 msgstr "Artefact"
 
+#. agent's artifacts panel (reports, files, media), title (noun, plural)
 #. chat's ⋯ menu, item that opens the agent's artifacts (published files, reports, documents) (noun)
 msgid "Artifacts"
 msgstr "Artefacts"
@@ -2787,7 +2789,7 @@ msgstr "Image indisponible"
 msgid "Image unavailable · {}"
 msgstr "Image indisponible · {}"
 
-#. agent profile, Publications section, button that opens only the images this agent has published (noun)
+#. agent profile, Artifacts section, button that opens only the images this agent has published (noun)
 #. artifacts gallery, filter chip: pictures (plural noun)
 msgid "Images"
 msgstr "Images"
@@ -4587,10 +4589,6 @@ msgstr "PLAN"
 msgid "PROMPT HISTORY"
 msgstr "HISTORIQUE DES PROMPTS"
 
-#. agent profile, section title in capitals (noun): what the agent has published (files, images, reports, cards)
-msgid "PUBLICATIONS"
-msgstr "PUBLICATIONS"
-
 #. Connection page, button (verb): pair with the Host using the one-time code
 msgid "Pair"
 msgstr "Associer"
@@ -4883,10 +4881,6 @@ msgstr "Fournisseur"
 #. Organization Add Managed Host button to provision a managed Host using the active org session
 msgid "Provision My Host"
 msgstr "Provisionner mon Host"
-
-#. publications panel (everything an agent has published: reports, files, media), title (noun, plural)
-msgid "Publications"
-msgstr "Publications"
 
 #. agent profile, switch label (noun): phone/desktop notifications from this agent
 msgid "Push alerts"
@@ -5714,10 +5708,9 @@ msgstr ""
 msgid "Short description of what this skill provides"
 msgstr "Courte description de ce que cette compétence apporte"
 
-#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The key hints along the bottom of the window.
-#. Settings page and Ctrl+K, a preference's name, the row label. What it does: The bar along the bottom with the keys that work where the keyboard is, and the connection
-msgid "Shortcut bar"
-msgstr "Barre de raccourcis"
+#. Settings > Keyboard, switch for the shortcut bar and keyboard mode pane labels
+msgid "Show keyboard hints"
+msgstr "Afficher les raccourcis clavier"
 
 #. agent profile, "Messages between agents" drop-down, option (verb): show the messages agents send each other in this chat
 msgid "Show"
@@ -6662,12 +6655,6 @@ msgstr "Les réponses sont trop longues pour être envoyées. Raccourcissez le t
 msgid "The audio owner changed; please retry the playback control"
 msgstr "La fenêtre qui gère l’audio a changé ; réessayez la commande de lecture"
 
-#. Settings page and Ctrl+K, the line under the preference “Shortcut bar” saying what it does.
-msgid ""
-"The bar along the bottom with the keys that work where the keyboard is, and the connection"
-msgstr ""
-"La barre du bas avec les touches qui fonctionnent là où se trouve le clavier, et la connexion"
-
 #. Settings page and Ctrl+K, the line under the setting “Font” saying what it does
 msgid "The chat's typeface and size for this reading theme; opens the font picker."
 msgstr ""
@@ -6720,9 +6707,9 @@ msgid "The icon strip on the far left: Chats, Updates, Teams and Settings."
 msgstr ""
 "La bande d’icônes tout à gauche : Discussions, Nouveautés, Équipes et Paramètres."
 
-#. Settings page and Ctrl+K, the line under the setting “Shortcut bar” saying what it does
-msgid "The key hints along the bottom of the window."
-msgstr "Les indications de touches en bas de la fenêtre."
+#. Settings > Keyboard, description of Show keyboard hints. Chat, Insert and Explorer are pane labels.
+msgid "Show the shortcut bar and, in keyboard mode, the Chat, Insert and Explorer labels."
+msgstr "Afficher la barre de raccourcis et, en mode clavier, les libellés Discussion, Saisie et Explorateur."
 
 #. Settings > Appearance, description line under the Language row; "System" is the picker's first option
 msgid "The language of the app. System follows this computer's languages."
