@@ -236,8 +236,7 @@ fn cancellation_and_unverified_capture_cannot_adopt_a_future_route() {
 
 #[test]
 fn a_verified_recording_can_wait_but_cannot_continue_on_a_new_route() {
-    let mut d = Dictations::default();
-    d.recording = "active".into();
+    let mut d = Dictations { recording: "active".into(), ..Default::default() };
     d.capture("x", None);
     assert!(!d.capturing());
     d.capture("x", Some(primary("A")));

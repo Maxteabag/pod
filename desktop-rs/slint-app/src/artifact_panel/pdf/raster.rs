@@ -272,7 +272,7 @@ fn read_page(input: &mut impl BufRead, number: i32) -> Option<RenderedPdfPage> {
         for out in pixels.make_mut_bytes().chunks_mut(4 * 4096) {
             let input_bytes = &mut rgb[..out.len() / 4 * 3];
             input.read_exact(input_bytes).ok()?;
-            for (src, dst) in input_bytes.chunks_exact(3).zip(out.chunks_exact_mut(4)) {
+            for (src, dst) in input_bytes.as_chunks::<3>().0.iter().zip(out.as_chunks_mut::<4>().0) {
                 dst[..3].copy_from_slice(src);
                 dst[3] = 255;
             }

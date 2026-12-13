@@ -229,7 +229,6 @@ fn resolve_external_open_action_dispatches_html_preview_host_and_inline() {
         browser: true,
         mode: "report",
         content: "<!doctype html><h1>Hi</h1>",
-        ..Default::default()
     });
     assert_eq!(
         html_action,

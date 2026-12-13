@@ -351,7 +351,7 @@ fn html_form_stages(out: &str) -> Vec<Stage> {
             window.global::<ArtifactBridge>().invoke_open("form-stale".into());
             check(opened().len() == before + 1 && opened().last().is_some_and(|u| u.contains("/form/") && *u != *form_url2.borrow()), "another form gets its own page");
             if let Some(url) = opened().last() {
-                submit_answers(&url, r#"{"dish":"soup"}"#);
+                submit_answers(url, r#"{"dish":"soup"}"#);
             }
             true
         })),

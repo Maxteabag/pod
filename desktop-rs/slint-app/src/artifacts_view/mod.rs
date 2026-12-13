@@ -513,6 +513,11 @@ pub fn discard(app: &App, id: &str) {
         && let Some(card) = card_item(app, id)
         && matches!(card.kind.as_str(), "decision" | "question")
     {
+        // Selecting a different question ends the previous card's confirmation.
+        if ARMED_DELETE.with_borrow(|armed| armed.id().is_some()) {
+            ARMED_DELETE.with_borrow_mut(DeleteConfirmation::cancel);
+            app.refresh(&[Change::Updates]);
+        }
         if card.pending {
             Question::submit(app, id, "dismiss", serde_json::json!({}));
             pump();

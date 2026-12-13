@@ -25,7 +25,7 @@ impl<V: Clone> EtagCache<CachedJson<V>> {
         if let Some(sent) = read.validator.as_ref()
             && returned.is_none_or(|etag| etag == sent)
             && let Some(entry) = self.entries.get_mut(key)
-            && &entry.etag == sent
+            && entry.etag == sent
         {
             entry.last_used = self.clock;
             entry.value.issued = entry.value.issued.max(read.issued);
