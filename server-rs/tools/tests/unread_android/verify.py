@@ -181,6 +181,8 @@ def paired(stage, ui, host, relay, fcm, bridge, root=None):
             return cold_mark(ui, bridge, name, row, reply)
         if stage == "priority":
             return priority(ui, host, relay, fcm, token, desktop, live, name, root)
+        if stage == "open-card":
+            return open_only(ui, host, relay, fcm, token, desktop, live, name)
         if stage in ("visit-cover", "visit-tap"):
             return visit_lifetime(ui, host, desktop, bridge, name, reply, cover=stage == "visit-cover")
         if stage == "send-owner":
@@ -391,6 +393,64 @@ def visit_lifetime(ui, host, desk, bridge, session, reply, *, cover):
     check([row[1:] for row in bridge.reads], [(session, 1, current["agent_id"])], "one verified replacement read")
     wait("read notification removed", lambda: not ui.delivered(session))
     emit("android-visit-complete", reads=1, cover=cover, previous_reply=False, active_notices=0)
+
+
+def open_only(ui, host, relay, fcm, token, desk, live, session):
+    """A question requiring the full card has no direct answer actions."""
+    from unread_push_loopback import grant
+
+    phone = Client(host.port, host.pair("Apple test listener"))
+    key = grant(relay, "d" * 64, 7)
+    phone.register("d" * 64, key)
+    reply = desk.notice(live, session, "keep-me")
+    data = fcm.wait(token, reply)[2]
+    ui.inject(data)
+    wait("ordinary reply notice", lambda: ui.delivered(session))
+    ui.labels("one-unread", ["Chats, 1 unread", "reply keep-me"])
+    marker = "synthetic-card-context"
+    asked = host.request("/decisions", {
+        "session": session, "title": "Connector approval", "question": "Review this lab request?",
+        "context": json.dumps({"value": marker}), "payload": {"oauth_connector": "lab-only", "tool": "fixture"},
+        "response_type": "approval", "blocks_progress": True, "priority_reason": "Review before proceeding",
+    }, expected=(201,))["artifact"]["decision"]
+    card = asked["decision_id"]
+    apple = relay.accepted_for(key, "decision_id", card)
+    packet = fcm.wait(token, apple)[2]
+    for frame in (apple, packet):
+        check(frame["session"], session, "card route")
+        check(frame["decision_id"], card, "card identity")
+        check(int(frame["revision"]), asked["revision"], "card revision")
+        require(not frame.get("options") and not frame.get("response_type") and marker not in json.dumps(frame),
+                "open-only card became actionable or included its context")
+    ui.inject(packet)
+    ui.inject(packet)
+
+    def notices():
+        rows = ui.delivered(session)
+        return rows if len(rows) == 2 else None
+
+    both = wait("phone notice for the open-only card", notices)
+    ordinary, = [n for n in both if n["messages"] == ["reply keep-me"]]
+    alert, = [n for n in both if n != ordinary]
+    require("Mark read" in ordinary["actions"], "reply lost its independent actions")
+    check(alert["actions"], ["Open"], "the phone must open the full card")
+    check(alert["wear"], ["Open"], "a watch must not offer direct approval")
+    require(marker not in json.dumps(alert), "card context in the delivered alert")
+    host.request("/decisions/" + card + "/withdraw", {"session": session, "expected_revision": asked["revision"]})
+    clear = fcm.calls.wait(
+        lambda row: row[1] == token and row[3] == 200 and row[2].get("kind") == "read"
+        and row[2].get("session") == session and row[2].get("decision_id") == card, "single decision clear",
+    )[2]
+    ui.inject(clear)
+    ui.inject(packet)
+    wait("only ordinary reply left", lambda: [n["messages"] for n in ui.delivered(session)] == [["reply keep-me"]])
+    check(desk.row(session)["chat_cursor"], {"latest": 1, "read_through": 0}, "unrelated unread preserved")
+    ui.inject(fcm.wait(token, desk.mark(session))[2])
+    wait("ordinary notification dismissed", lambda: not ui.delivered(session))
+    ui.labels("cleared", ["Maple"], ["unread"])
+    check(desk.row(session)["chat_cursor"], {"latest": 1, "read_through": 1}, "one explicit read")
+    emit("android-open-only", direct_actions=0, preserved_other_reply=1, late_replays=0,
+         watch_metadata=True, action="Open", final_unread=0)
 
 
 def priority(ui, host, relay, fcm, token, desk, live, session, root):
