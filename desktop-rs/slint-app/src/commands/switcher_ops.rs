@@ -5,6 +5,7 @@ use clarp_engine::Change;
 use slint::{ComponentHandle, ModelRc};
 
 use crate::keymap;
+use crate::settings_view::has_preset_picker;
 use crate::{App, AppWindow, SwitcherRow, pump_now, switcher};
 use super::{overrides, run, show_hints};
 
@@ -80,7 +81,7 @@ pub fn open_picker(app: &App, window: &AppWindow, id: &str) {
     window.set_switcher_placeholder(tr!("{}: choose one", label).into());
     // i18n: Ctrl+K, shown when none of a setting's options matches the search
     window.set_switcher_empty(tr!("No matching choice").into());
-    window.set_switcher_hint(if id == "reading-theme" && window.get_surface() == "settings" {
+    window.set_switcher_hint(if has_preset_picker(id) && window.get_surface() == "settings" {
         // i18n: Settings theme picker, the keys below the list
         tr!("↑↓ move · Enter chooses · Esc close").into()
     } else {
@@ -100,10 +101,10 @@ pub fn open_picker(app: &App, window: &AppWindow, id: &str) {
     }
 }
 
-/// The Settings theme picker dismisses to its page. Other pickers go
+/// A preset picker opened from Settings dismisses to its page. Other pickers go
 /// back to the whole command list.
 pub(super) fn close_picker(app: &App, window: &AppWindow) {
-    if window.get_surface() == "settings" && app.switcher.borrow().picker == "reading-theme" {
+    if window.get_surface() == "settings" && has_preset_picker(&app.switcher.borrow().picker) {
         close_switcher(app, window, None);
         return;
     }
@@ -357,7 +358,11 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
             return;
         }
         // Picking over Settings returns the keyboard to the same row.
-        switcher::Kind::Command if item.target.starts_with("settingpick:reading-theme:") && window.get_surface() == "settings" => {
+        switcher::Kind::Command
+            if window.get_surface() == "settings" && item.target.strip_prefix("settingpick:")
+                .and_then(|choice| choice.split_once(':'))
+                .is_some_and(|(id, _)| has_preset_picker(id)) =>
+        {
             run(app, window, &item.target);
             window.invoke_focus_settings();
             show_hints(app, window);

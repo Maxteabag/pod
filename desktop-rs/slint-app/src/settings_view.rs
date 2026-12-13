@@ -692,6 +692,11 @@ pub fn pick(app: &Rc<App>, window: &AppWindow, id: &str, value: &str) {
     finish_setting(app, window, id);
 }
 
+/// Presets presented by the switcher within the Settings page.
+pub(crate) fn has_preset_picker(id: &str) -> bool {
+    matches!(id, "reading-theme" | "windowopacity")
+}
+
 /// Space/Enter or click (delta 0), or Left/Right on a row.
 pub fn change(app: &Rc<App>, window: &AppWindow, id: &str, delta: i32) {
     if id.starts_with("connector:") {
@@ -701,8 +706,8 @@ pub fn change(app: &Rc<App>, window: &AppWindow, id: &str, delta: i32) {
         return;
     }
     // Browse the full collection on Enter or click. Arrows still apply
-    // the previous or next theme immediately, without opening a modal.
-    if matches!(id, "reading-theme" | "windowopacity") && delta == 0 {
+    // the previous or next value immediately, without opening a modal.
+    if has_preset_picker(id) && delta == 0 {
         crate::commands::open_picker(app, window, id);
         return;
     }
