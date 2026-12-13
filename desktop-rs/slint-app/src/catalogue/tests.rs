@@ -56,7 +56,7 @@ fn keyboard_hints_are_a_primary_toggle_next_to_keyboard_mode() {
 fn inherited_rows_reset_by_removing_overrides_before_the_theme_changes() {
     for id in [
         "reading-theme", "nav-rail", "shortcut-bar", "font-size", "radius", "headingscale",
-        "scrollbarwidth", "messagespacing", "color.text", "interaction-mode",
+        "scrollbarwidth", "messagespacing", "color.text", "interaction-mode", "timestamps", "timeformat",
     ] {
         let row = setting(id).unwrap();
         assert!(row.reset_to.is_some(), "{id} needs a reset callback");
