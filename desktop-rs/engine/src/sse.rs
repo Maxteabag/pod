@@ -103,10 +103,7 @@ impl Engine {
                 }
             }
             "agent-transit" => self.transit_event(event),
-            "agent-roster" => {
-                self.chat_view_roster(event);
-                self.roster_event(event);
-            }
+            "agent-roster" => self.roster_event(event),
             clarp_core::availability::HOST_UPDATING_EVENT => self.mutate_roster(|r| r.apply_host_updating(event)),
             "delivery-updated" => {
                 // F4: a send's delivery state changed without a new revision;

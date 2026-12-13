@@ -331,7 +331,7 @@ impl Roster {
             if self.outgoing_ranks.get(&agent.session).is_some_and(|(_, at)| agent.last_activity > *at) {
                 self.outgoing_ranks.remove(&agent.session);
             }
-            self.keep_newer(&mut agent);
+            self.keep_newer(&mut agent, json::boolean(object, "words_withheld"));
             next.push(agent);
         }
 
@@ -411,7 +411,7 @@ impl Roster {
     /// What the list holds newer than a row the Host made earlier: this
     /// desktop's unread mark, a later activity, revision, state or queue
     /// an event already brought.
-    fn keep_newer(&mut self, agent: &mut Agent) {
+    fn keep_newer(&mut self, agent: &mut Agent, words_withheld: bool) {
         if self.find(&agent.session).is_some_and(|old| !old.agent_id.is_empty()
             && !agent.agent_id.is_empty() && old.agent_id != agent.agent_id)
         {
@@ -429,14 +429,18 @@ impl Roster {
                 && agent.head_revision < old.head_revision
             {
                 agent.head_revision = old.head_revision;
-                agent.last_message = old.last_message.clone();
-                agent.last_message_preview = old.last_message_preview.clone();
-                agent.last_completed_message = old.last_completed_message.clone();
+                if !words_withheld {
+                    agent.last_message = old.last_message.clone();
+                    agent.last_message_preview = old.last_message_preview.clone();
+                    agent.last_completed_message = old.last_completed_message.clone();
+                }
             }
             if agent.latest_state_timestamp < old.latest_state_timestamp {
                 agent.latest_state_timestamp = old.latest_state_timestamp;
                 agent.latest_state = old.latest_state.clone();
-                agent.status_text = old.status_text.clone();
+                if !words_withheld {
+                    agent.status_text = old.status_text.clone();
+                }
                 agent.busy = old.busy;
                 agent.turn_started_at = old.turn_started_at;
             }
@@ -470,11 +474,22 @@ impl Roster {
     /// Replaces one row with the Host's own (`GET /agents/{session}`,
     /// feature `agent_row`), as a snapshot would, in its place.
     pub fn replace_row(&mut self, object: &Object) -> RowChange {
+        self.replace_row_with_updates(object, &Object::new())
+    }
+
+    /// Publish the row and the changes delivered while it was in flight in
+    /// one update. Patching after publication would briefly roll the list
+    /// back and notify its readers twice.
+    pub fn replace_row_with_updates(&mut self, object: &Object, updates: &Object) -> RowChange {
         let mut agent = Agent::from_json(object);
         let Some(row) = self.index_of_session(&agent.session).filter(|_| !agent.session.is_empty()) else { return RowChange::NotHeld };
+        let withheld = json::boolean(object, "words_withheld");
+        if !updates.is_empty() && !withheld {
+            agent.patch(updates);
+        }
         self.turn_clock |= object.contains_key("turn_started_at");
         self.gate(&mut agent);
-        self.keep_newer(&mut agent);
+        self.keep_newer(&mut agent, withheld);
         self.put_row(row, agent)
     }
 
