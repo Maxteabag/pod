@@ -25,12 +25,14 @@ export component PaneHeader inherits Rectangle {
         Math.clamp((self.width - Grid.u24) / 2, Grid.u12, Grid.u14));
     property <length> small-left: Math.max(0px, self.width - 2 * self.small-button - Space.tight);
     property <length> menu-width: root.menu-in-header ? Grid.u21 : Grid.u4;
-    property <length> actions-width: self.menu-width + header-artifacts.width + (self.show-skills-pill ? header-skills.width + Grid.u3 : 0px) + Grid.u6;
-    // Reserve space before eliding the name. The two gaps consume
-    // 16 px, of which the action gutter already leaves 12 px.
-    property <length> name-space: Math.max(0px, root.width - header-name.x - root.actions-width);
-    property <length> meter-reserve: Look.keyboard-focus && !Look.keyboard-hints && root.pane.meter != ""
-        ? Math.min(root.name-space * 0.55, Math.max(Grid.u32, ChromeText.note * 7)) : 0px;
+    // Reserve the actual action bounds, including translated labels and counts.
+    // The policy chip and the keyboard meter are mutually exclusive.
+    property <length> actions-start: self.show-skills-pill ? header-skills.x : header-artifacts.x;
+    property <length> text-room: Math.max(0px, self.actions-start - Space.normal - header-name.x);
+    property <length> accessory: Math.max(header-policy.width, header-meter.width);
+    property <length> identity-room: Math.max(0px, self.text-room - (self.accessory > 0px ? self.accessory + Space.normal : 0px));
+    property <bool> show-info: self.header-info != "" && self.identity-room >= Grid.u40;
+    property <length> info-gap: self.show-info ? Space.large : 0px;
     // A single stationary tinted layer. Scrolling never samples a
     // blurred copy of the transcript or paints through the top rim.
     if Design.glass && !Look.keyboard-focus: Rectangle {
@@ -83,7 +85,7 @@ export component PaneHeader inherits Rectangle {
       property <bool> lit: !Look.keyboard-focus && (profile-area.has-hover || name-touch.has-hover);
       x: Look.keyboard-focus ? Grid.u3 : Grid.u22;
       y: (parent.height - self.height) / 2;
-      width: Look.keyboard-focus ? 0px : Math.min(header-name.preferred-width + Grid.u20, Math.max(Grid.u16, parent.width - self.x - root.actions-width));
+      width: Look.keyboard-focus ? 0px : Math.max(0px, Math.min(root.actions-start, header-name.x + header-name.width + Space.tight) - self.x);
       height: Math.max(Grid.u16, Look.header-title-height);
       border-radius: self.lit ? Look.r-control : 0px;
       background: (profile-area.pressed || name-touch.pressed) ? Palette.control : self.lit ? Palette.hover : transparent;
@@ -151,9 +153,11 @@ export component PaneHeader inherits Rectangle {
     header-name := Text {
       visible: !root.tiny;
       x: header-avatar.x + header-avatar.width + Grid.u4;
-      y: (parent.height - (root.header-info == "" ? self.height : Look.header-stack)) / 2;
-      height: Look.header-title-height;
-      width: Math.min(self.preferred-width, root.name-space - root.meter-reserve);
+      y: (parent.height - self.height) / 2;
+      height: Math.min(parent.height, Math.max(Look.header-title-height, self.preferred-height));
+      // Keep some of the status readable even when the name itself elides.
+      width: Math.min(self.preferred-width, root.identity-room - (root.show-info
+          ? Math.min(root.identity-room * 0.4, Grid.u35, header-status.preferred-width + root.info-gap) : 0px));
       text: root.pane.branch-tag == "" ? root.pane.name : root.pane.branch-tag + " · " + root.pane.name;
       color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
       animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -169,11 +173,40 @@ export component PaneHeader inherits Rectangle {
       accessible-action-default => { ProfileBridge.open-for-pane(root.pane.id); }
       name-touch := TouchArea { mouse-cursor: pointer; clicked => { ProfileBridge.open-for-pane(root.pane.id); } }
     }
-    // Without the Insert hint, keep the context meter beside the agent name.
-    if Look.keyboard-focus && !Look.keyboard-hints && !root.tiny && root.pane.meter != "": Text {
-      x: header-name.x + header-name.width + Space.normal;
-      y: header-name.y;
-      width: Math.max(0px, header-artifacts.x - self.x - Space.normal);
+    if root.show-info: Text {
+      x: header-name.x + header-name.width;
+      y: (parent.height - self.height) / 2;
+      width: root.info-gap;
+      height: header-name.height;
+      text: "·";
+      color: Palette.muted;
+      font-size: ChromeText.label;
+      horizontal-alignment: center;
+      vertical-alignment: center;
+      accessible-role: none;
+    }
+    header-status := Text {
+      visible: root.show-info;
+      x: header-name.x + header-name.width + root.info-gap;
+      y: (parent.height - self.height) / 2;
+      height: header-name.height;
+      width: root.show-info ? Math.min(self.preferred-width, Math.max(0px,
+          root.identity-room - header-name.width - root.info-gap)) : 0px;
+      text: root.header-info;
+      color: root.pane.availability != "" ? Palette.warning : Palette.muted;
+      font-size: Look.header-note-size;
+      vertical-alignment: center;
+      overflow: elide;
+      accessible-role: text;
+      accessible-id: "pane-subtitle:" + root.pane.id;
+      accessible-label: root.header-info;
+    }
+    // Without the Insert hint, the meter follows the inline status.
+    header-meter := Text {
+      visible: !root.tiny && Look.keyboard-focus && !Look.keyboard-hints && root.pane.meter != "";
+      x: header-status.x + header-status.width + Space.normal;
+      y: (parent.height - self.height) / 2;
+      width: self.visible ? Math.min(self.preferred-width, root.text-room / 2) : 0px;
       height: header-name.height;
       // When the warning comes from account quota, never substitute a
       // healthy context percentage. Hover and accessibility keep the full text.
@@ -186,17 +219,19 @@ export component PaneHeader inherits Rectangle {
       vertical-alignment: center;
       overflow: elide;
       accessible-role: text;
-      accessible-id: "composer-meter:" + root.pane.id;
+      accessible-id: self.visible ? "composer-meter:" + root.pane.id : "";
       accessible-label: root.pane.meter;
       TooltipArea { tip: root.pane.meter; tip-align: "start"; tip-below: true; }
     }
     // Quiet Org Policy indicator chip in the chat header (only when a
     // restrictive org policy such as confidential_local is active).
-    if !Look.keyboard-focus && MentionBridge.policy-label != "" && root.width >= Grid.u280: Rectangle {
-      x: header-name.x + header-name.width + Grid.u4;
-      y: header-name.y + (header-name.height - self.height) / 2;
-      width: Math.min(hdr-pol-row.preferred-width, Math.max(0px, parent.width - self.x - root.actions-width));
+    header-policy := Rectangle {
+      visible: !Look.keyboard-focus && MentionBridge.policy-label != "" && root.width >= Grid.u280;
+      x: header-status.x + header-status.width + Space.normal;
+      y: (parent.height - self.height) / 2;
+      width: self.visible ? Math.min(hdr-pol-row.preferred-width, root.text-room * 0.4) : 0px;
       height: Grid.u10;
+      clip: true;
       border-radius: Design.card;
       background: Palette.control;
       border-width: Grid.pixel;
@@ -210,27 +245,13 @@ export component PaneHeader inherits Rectangle {
         padding-right: Space.normal;
         spacing: Space.tight;
         Text { text: "🔒"; font-size: ChromeText.micro; vertical-alignment: center; }
-        Text { text: MentionBridge.policy-label; color: Palette.muted; font-size: ChromeText.caption; vertical-alignment: center; overflow: elide; }
+        Text { min-width: 0px; text: MentionBridge.policy-label; color: Palette.muted; font-size: ChromeText.caption; vertical-alignment: center; overflow: elide; }
       }
       hdr-pol-touch := TooltipArea {
         tip: MentionBridge.policy-tooltip;
         tip-align: "start";
         tip-below: true;
       }
-    }
-    if !root.tiny && root.header-info != "": Text {
-      x: header-name.x;
-      y: header-name.y + header-name.height + Space.pin;
-      height: Look.header-note-height;
-      width: Math.max(0px, parent.width - self.x - root.actions-width);
-      text: root.header-info;
-      color: root.pane.availability != "" ? Palette.warning : Palette.muted;
-      font-size: Look.header-note-size;
-      vertical-alignment: center;
-      overflow: elide;
-      accessible-role: text;
-      accessible-id: "pane-subtitle:" + root.pane.id;
-      accessible-label: root.header-info;
     }
     header-skills := Rectangle {
       visible: root.show-skills-pill;
