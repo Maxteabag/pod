@@ -1,6 +1,5 @@
 //! HTTP API reply routing (`handle_reply`, `handle_not_modified`, `handle_json`, `handle_failure`).
 
-use std::collections::HashSet;
 
 use clarp_core::conversation::LoadKind;
 use clarp_core::json::{self, Object};
@@ -148,7 +147,6 @@ impl Engine {
                 let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
                 self.archived.apply_snapshot(&empty);
                 let _ = self.archived.take_changed();
-                self.archived_raw.clear();
                 self.archived_loaded = false;
                 self.archived_dirty = true;
                 self.archived_next_cursor = None;
@@ -193,21 +191,23 @@ impl Engine {
             }
             self.archived_loading = false;
             self.archived_loaded = true;
+            let scoped = self.roster_rows.scoped_snapshot(object, true);
+            let object = scoped.as_ref();
             let page = object.get("agents").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-            if mode == "reset" {
-                self.archived_raw = page.to_vec();
-            } else {
-                let mut seen: HashSet<String> = self
-                    .archived_raw
-                    .iter()
-                    .filter_map(|row| row.get("session").and_then(Value::as_str).map(str::to_owned))
-                    .collect();
-                for row in page {
-                    let key = row.get("session").and_then(Value::as_str).unwrap_or_default();
-                    if !key.is_empty() && seen.insert(key.to_owned()) {
-                        self.archived_raw.push(row.clone());
-                    }
+            for row in page.iter().filter_map(Value::as_object) {
+                let Some(session) = row.get("session").and_then(Value::as_str) else { continue };
+                if mode == "reset" || self.archived.find(session).is_none() {
+                    self.roster_rows.covered(session);
+                } else if row.get("words_withheld").and_then(Value::as_bool) == Some(true) {
+                    // Keep local changes when two pages overlap, but obey
+                    // the narrower visibility of the later page.
+                    self.accepts_row_event(session, row);
                 }
+            }
+            if mode == "reset" {
+                self.archived.apply_snapshot(object);
+            } else {
+                self.archived.append_archived_page(object);
             }
             self.archived_next_cursor = object
                 .get("next_cursor")
@@ -218,8 +218,6 @@ impl Engine {
             if let Some(total) = object.get("total").and_then(Value::as_u64).map(|n| n as usize) {
                 self.archived_count = Some(total);
             }
-            let wrapper = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(self.archived_raw.clone()))]);
-            self.archived.apply_snapshot(&wrapper);
             let _ = self.archived.take_changed();
             self.changes.push(Change::Archive);
         } else if let Some(generation) = tag.strip_prefix("snapshot:") {
@@ -227,8 +225,9 @@ impl Engine {
                 return;
             }
             let requested = self.snapshot_generation;
+            let scoped = self.roster_rows.scoped_snapshot(object, false);
             self.complete_snapshot_request();
-            self.apply_snapshot(object);
+            self.apply_snapshot(scoped.as_ref());
             self.confirm_branches(requested, false);
             self.confirm_switches(requested, false);
             // A fresh roster for a catch-up round (`outage.rs`).

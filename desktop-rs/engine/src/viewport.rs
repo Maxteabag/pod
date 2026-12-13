@@ -37,8 +37,8 @@ pub(crate) const PREVIEWS: &str = "events_chat_previews";
 const TAG: &str = "events-live:";
 
 /// The fields a preview may carry: the snapshot's preview projection.
-const PREVIEW_FIELDS: [&str; 9] = [
-    "conversation_id", "head_revision", "last_message_id", "last_message", "busy", "latest_state", "latest_state_ts", "status_text",
+const PREVIEW_FIELDS: [&str; 10] = [
+    "conversation_id", "head_revision", "last_message_id", "last_message", "last_message_preview", "busy", "latest_state", "latest_state_ts", "status_text",
     "last_activity",
 ];
 
@@ -152,7 +152,7 @@ pub(crate) fn preview_fields(fields: &Object, row: Option<&clarp_core::protocol:
     let conversation = kept.get("conversation_id").and_then(Value::as_str).unwrap_or(&row.conversation_id);
     let head = kept.get("head_revision").and_then(Value::as_i64);
     if conversation == row.conversation_id && head.is_some_and(|h| h < row.head_revision) {
-        for key in ["head_revision", "last_message", "last_message_id"] {
+        for key in ["head_revision", "last_message", "last_message_preview", "last_message_id"] {
             kept.remove(key);
         }
     }

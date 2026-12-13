@@ -15,7 +15,8 @@
 //! Peers are whole engines of their own, so each Host's rows follow its own
 //! features; the merged list of all Hosts is rebuilt from theirs.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 
 use clarp_core::json::{self, Object};
 use clarp_core::protocol::Agent;
@@ -47,6 +48,11 @@ pub(crate) struct RosterRows {
     pub row: bool,
     /// At most one outstanding read per session on this Host.
     in_flight: HashMap<String, Reading>,
+    /// A narrower event may cross a list already prepared by the Host.
+    /// These sets apply only to requests that predate the event.
+    pub(super) masked_snapshot: HashSet<String>,
+    pub(super) masked_archive: HashSet<String>,
+    pub(super) awaiting_endpoint: bool,
 }
 
 #[derive(Default)]
@@ -58,6 +64,7 @@ struct Reading {
     state_at: Option<i64>,
     again: bool,
     superseded: bool,
+    narrowed: bool,
 }
 
 impl Reading {
@@ -85,9 +92,63 @@ impl RosterRows {
         for (session, read) in &mut self.in_flight {
             if includes_archive || roster.find(session).is_some() {
                 read.superseded = true;
+                read.again = false;
             }
         }
     }
+
+    pub(super) fn covered(&mut self, session: &str) {
+        if let Some(read) = self.in_flight.get_mut(session) {
+            read.superseded = true;
+            read.again = false;
+        }
+    }
+
+    /// The snapshot that was already on the wire cannot put words back
+    /// after an event narrowed the reader's view. Mask before saving, too.
+    pub(super) fn scoped_snapshot<'a>(&self, reply: &'a Object, archive: bool) -> Cow<'a, Object> {
+        let masked = if archive { &self.masked_archive } else { &self.masked_snapshot };
+        if masked.is_empty() {
+            return Cow::Borrowed(reply);
+        }
+        let mut scoped = reply.clone();
+        if let Some(rows) = scoped.get_mut("agents").and_then(Value::as_array_mut) {
+            for row in rows.iter_mut().filter_map(Value::as_object_mut) {
+                if row.get("session").and_then(Value::as_str).is_some_and(|s| masked.contains(s)) {
+                    row.extend(hidden_words());
+                }
+            }
+        }
+        Cow::Owned(scoped)
+    }
+
+    pub(super) fn activity(&mut self, session: &str, agent: Option<&Agent>, event: &Object) {
+        if let Some(read) = self.in_flight.get_mut(session)
+            && let Some(agent) = agent
+            && clarp_core::stall::reported(event)
+        {
+            // An explicit clear is just as important as a new stall.
+            read.updates.insert("stalled_since".into(), serde_json::json!(agent.stalled_since));
+            read.updates.insert("stalled_action".into(), serde_json::json!(agent.stalled_action));
+        }
+    }
+}
+
+fn hidden_words() -> Object {
+    Object::from_iter([
+        ("words_withheld".into(), Value::Bool(true)),
+        ("branch_from".into(), Value::Null),
+        ("last_message".into(), Value::Null),
+        ("last_message_preview".into(), Value::Null),
+        ("last_completed_message".into(), Value::Null),
+        ("status_text".into(), Value::Null),
+        ("working_with".into(), Value::Null),
+        ("cwd".into(), Value::Null),
+        ("model_label".into(), Value::Null),
+        ("schedules".into(), Value::Null),
+        ("mcp_servers".into(), Value::Null),
+        ("transit".into(), Value::Null),
+    ])
 }
 
 /// What an `agent-roster` event asks of this desktop.
@@ -147,11 +208,8 @@ impl Engine {
     /// An `agent-roster` event.
     pub(crate) fn roster_event(&mut self, event: &Object) {
         if let Some(session) = event.get("session").and_then(Value::as_str)
-            && self.other_owner(session, event.get("agent_id"))
+            && !self.accepts_row_event(session, event)
         {
-            // A delayed event for a reused name must not change the new
-            // agent's chat view, preview or individual row.
-            self.request_snapshot();
             return;
         }
         self.chat_view_roster(event);
@@ -176,21 +234,52 @@ impl Engine {
             Step::Row(session) => self.read_row(&session),
             Step::Patch { session, fields, parent } => {
                 self.patch_one(&session, fields);
-                if let Some((maker, fields)) = parent {
-                    if self.other_owner(&maker, event.get("parent").and_then(|p| p.get("agent_id"))) {
-                        self.request_snapshot();
-                    } else {
-                        self.patch_one(&maker, fields);
-                    }
+                if let Some((maker, fields)) = parent
+                    && let Some(owner) = event.get("parent").and_then(Value::as_object)
+                    && self.accepts_row_event(&maker, owner)
+                {
+                    self.patch_one(&maker, fields);
                 }
             }
         }
     }
 
-    fn other_owner(&self, session: &str, owner: Option<&Value>) -> bool {
-        let Some(id) = owner.and_then(Value::as_str).filter(|id| !id.is_empty()) else { return false };
-        self.roster.find(session).or_else(|| self.archived.find(session))
-            .is_some_and(|a| !a.agent_id.is_empty() && a.agent_id != id)
+    /// A helper and its maker have their own owner and visibility. Check
+    /// each envelope before changing a preview, badge or detail setting.
+    pub(super) fn accepts_row_event(&mut self, session: &str, event: &Object) -> bool {
+        if session.is_empty() {
+            return true;
+        }
+        if let Some(id) = event.get("agent_id").and_then(Value::as_str).filter(|id| !id.is_empty())
+            && self.roster.find(session).or_else(|| self.archived.find(session))
+                .is_some_and(|a| !a.agent_id.is_empty() && a.agent_id != id)
+        {
+            self.request_snapshot();
+            return false;
+        }
+        if json::boolean(event, "words_withheld") {
+            if let Some(read) = self.roster_rows.in_flight.get_mut(session) {
+                read.narrowed = true;
+            }
+            self.narrow_lists(session);
+            let words = hidden_words();
+            if self.mutate_roster(|r| r.patch_row(session, &words)) == RowChange::NotHeld {
+                self.archived.patch_row(session, &words);
+                if self.archived.take_changed() {
+                    self.changes.push(Change::Archive);
+                }
+            }
+        }
+        true
+    }
+
+    fn narrow_lists(&mut self, session: &str) {
+        if self.snapshot_in_flight {
+            self.roster_rows.masked_snapshot.insert(session.to_owned());
+        }
+        if self.archived_loading {
+            self.roster_rows.masked_archive.insert(session.to_owned());
+        }
     }
 
     /// Patches one row: in the list of agents, else among those put away.
@@ -245,14 +334,11 @@ impl Engine {
             // From before a reconnect.
             return true;
         };
-        let withheld = json::boolean(object, "words_withheld");
-        if read.again && (read.superseded || !withheld) {
-            // A second invalidation without fields needs a new read.
-            // Publishing the earlier reply would flash obsolete values.
-            self.read_row(session);
-            return true;
-        }
         if read.superseded {
+            // Only an invalidation after the covering snapshot matters.
+            if read.again {
+                self.read_row(session);
+            }
             return true;
         }
         let held = self.roster.find(session).or_else(|| self.archived.find(session));
@@ -260,12 +346,34 @@ impl Engine {
             self.request_snapshot();
             return true;
         };
-        if let Some(ts) = read.state_at
-            && (held.latest_state_timestamp > ts || json::integer(object, "latest_state_ts") > ts)
-        {
-            // A later turn wins over a helper's summary of its parent.
-            read.updates.remove("latest_state");
-            read.updates.remove("status_text");
+        let withheld = json::boolean(object, "words_withheld");
+        if (read.again || read.narrowed) && !withheld {
+            // An invalidation without fields or a visibility change makes
+            // the earlier response unsafe to show even for one frame.
+            self.read_row(session);
+            return true;
+        }
+        if let Some(ts) = read.state_at {
+            if held.latest_state_timestamp > ts {
+                // A turn event arrived after the helper's summary.
+                read.updates.remove("latest_state");
+                read.updates.remove("status_text");
+            } else if json::integer(object, "latest_state_ts") > ts
+                && ["latest_state", "status_text"].iter().any(|k| {
+                    read.updates.get(*k).is_some_and(|value| object.get(*k) != Some(value))
+                })
+            {
+                // The summary has no turn timestamp. The GET may have
+                // captured a newer turn either before or after the change.
+                if !withheld {
+                    self.read_row(session);
+                    return true;
+                }
+                read.again = true;
+            }
+        }
+        if withheld {
+            self.narrow_lists(session);
         }
         let mut change = self.mutate_roster(|r| r.replace_row_with_updates(object, &read.updates));
         if change == RowChange::NotHeld {
@@ -277,9 +385,7 @@ impl Engine {
         match change {
             RowChange::Applied => {
                 self.row_changed(session, true);
-                if withheld && (read.again || !read.updates.is_empty()) {
-                    // The narrow response was published immediately, without
-                    // overlays. Ask the Host for its current permitted values.
+                if read.again {
                     self.read_row(session);
                 }
             }
@@ -295,7 +401,8 @@ impl Engine {
     /// whole list tells.
     pub(crate) fn roster_rows_failure(&mut self, tag: &str, status: u16) -> bool {
         let Some(session) = tag.strip_prefix(TAG) else { return false };
-        if self.roster_rows.in_flight.remove(session).is_none() {
+        let Some(read) = self.roster_rows.in_flight.remove(session) else { return true };
+        if read.superseded && !read.again {
             return true;
         }
         if status == 403 {

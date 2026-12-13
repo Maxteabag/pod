@@ -299,6 +299,10 @@ impl Agent {
     /// keeps its value. The session is the row's key and never changes; a
     /// field this desktop does not read is passed over.
     pub fn patch(&mut self, fields: &Object) {
+        if fields.contains_key("last_message") && !fields.contains_key("last_message_preview") {
+            // A newer plain preview replaces the previous message's parts.
+            self.last_message_preview = None;
+        }
         if fields.contains_key("branch_from") || fields.get("conversation_id").is_some_and(|v| v != &self.conversation_id) {
             self.branch_from = crate::branches::Source::decode(fields);
         }

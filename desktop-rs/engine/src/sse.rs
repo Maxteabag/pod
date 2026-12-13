@@ -69,8 +69,16 @@ impl Engine {
     }
 
     pub(crate) fn handle_event(&mut self, event: &Object) {
+        if self.roster_rows.awaiting_endpoint {
+            return;
+        }
         let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
         let session = event.get("session").and_then(Value::as_str).unwrap_or("");
+        if matches!(kind, "agent-activity" | "agent-state" | "queue-updated" | "agent-focus" | "user-notification" | "chat-unread")
+            && !self.accepts_row_event(session, event)
+        {
+            return;
+        }
         self.lifecycle_event(kind, session);
         self.send_while_working_event(kind, session, event);
         match kind {
@@ -139,6 +147,7 @@ impl Engine {
             }
             "agent-activity" => {
                 self.mutate_roster(|r| r.apply_activity_event(event));
+                self.roster_rows.activity(session, self.roster.find(session), event);
                 self.stop_activity_event(session, event);
                 let mut status = event
                     .get("activity_status")
