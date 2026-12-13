@@ -106,10 +106,37 @@ fn saved(theme: &str) -> Option<FontOverride> {
     app_now().engine.borrow().font_override(theme)
 }
 
-/// Ctrl+K, the command's words, Enter.
-fn command(words: &str) {
-    headless::press_with(&[Key::Control], "k");
-    headless::type_text(words);
+/// Let the previous overlay give the keyboard back before reopening the
+/// switcher. Keep key activation, query input and Return on separate turns.
+fn command(words: &'static str, label: &'static str) -> Stage {
+    let mut opened = None;
+    let mut typed = false;
+    (words, Box::new(move |_, w, elapsed| {
+        let Some(start) = opened else {
+            if elapsed < Duration::from_millis(300) || !w.get_overlay().is_empty() {
+                return false;
+            }
+            headless::press_with(&[Key::Control], "k");
+            opened = Some(elapsed);
+            return false;
+        };
+        if !typed && w.get_switcher_open() && elapsed - start >= Duration::from_millis(250) {
+            headless::type_text(words);
+            typed = true;
+            return false;
+        }
+        let first = w.get_switcher_rows().row_data(0).map(|r| r.label);
+        if !typed || w.get_switcher_query() != words || first.as_deref() != Some(label) {
+            if elapsed > Duration::from_secs(8) {
+                check(false, &format!("{label} open={} query={:?} first={first:?} mode={} overlay={}",
+                    w.get_switcher_open(), w.get_switcher_query(), w.get_keyboard_mode(), w.get_overlay()));
+                return true;
+            }
+            return false;
+        }
+        headless::press(Key::Return);
+        true
+    }))
 }
 
 pub fn fonts_check(out: String) {
@@ -177,16 +204,9 @@ pub fn fonts_check(out: String) {
             check(family(window) == expected && size(window) == 15.0 && saved("hacker").is_none(),
                 &format!("Hacker opens with its resolved reading font {expected}"));
             check_reading(window, &expected, false);
-            command("choose font");
             true
         })),
-        ("command", Box::new(|_, window, _| {
-            if !window.get_switcher_open() || window.get_switcher_rows().row_data(0).is_none_or(|r| r.label != "Choose font…") {
-                return false;
-            }
-            headless::press(Key::Return);
-            true
-        })),
+        command("choose font", "Choose font…"),
         ("open", Box::new(move |_, window, elapsed| {
             if window.get_overlay() != "fonts" || elapsed < Duration::from_millis(300) {
                 return false;
@@ -237,16 +257,9 @@ pub fn fonts_check(out: String) {
             check(family(window) == expected && size(window) == 15.0 && saved("hacker").is_none(),
                 "Escape restores the theme's family and size without saving");
             check_reading(window, &expected, false);
-            command("choose font");
             true
         })),
-        ("again", Box::new(|_, window, _| {
-            if !window.get_switcher_open() || window.get_switcher_rows().row_data(0).is_none_or(|r| r.label != "Choose font…") {
-                return false;
-            }
-            headless::press(Key::Return);
-            true
-        })),
+        command("choose font", "Choose font…"),
         ("reopened", Box::new(|_, window, elapsed| {
             if window.get_overlay() != "fonts" || elapsed < Duration::from_millis(300) {
                 return false;
@@ -336,16 +349,9 @@ pub fn fonts_check(out: String) {
             if window.get_surface() != "chats" {
                 return false;
             }
-            command("reset font");
             true
         })),
-        ("reset command", Box::new(|_, window, _| {
-            if !window.get_switcher_open() || window.get_switcher_rows().row_data(0).is_none_or(|r| r.label != "Reset font to theme default") {
-                return false;
-            }
-            headless::press(Key::Return);
-            true
-        })),
+        command("reset font", "Reset font to theme default"),
         ("reset", Box::new(|app, _, _| {
             if saved("terminal").is_some() {
                 return false;
