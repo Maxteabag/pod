@@ -97,6 +97,22 @@ def sample(reference, out, name):
                 chat=region(395, 110, 855, 592), dock=region(485, 765, 600, 45))
 
 
+def thumb_x(rgb):
+    """Centre of the Frost Dark thumb, just above and below the 4px line."""
+    # Fixed X11 window and one filtered row. Exclude the changed indicator,
+    # the percentage text and the fill along the horizontal centre line.
+    points = []
+    for y in (222, 223, 230, 231):
+        for x in range(1031, 1143):
+            start = (y * WIDTH + x) * 3
+            red, green, blue = rgb[start:start+3]
+            if red <= 150 and green >= 165 and blue >= 170:
+                points.append(x + .5)
+    if len(points) < 14:
+        return None
+    return (min(points) + max(points)) / 2
+
+
 def exercise_settings(path, out, proof, log):
     """Use actual key and pointer events in a 1280 × 800 Frost Dark window."""
     def settings():
@@ -108,8 +124,14 @@ def exercise_settings(path, out, proof, log):
 
     def shot(name):
         time.sleep(.85)
-        capture(out, name)
+        frame = capture(out, name)
         value = settings().get(KEY, 100)
+        if name in ("step", "applied", "after-pick", "after-escape", "restored",
+                    "drag-middle", "drag-end", "track-click", "reset"):
+            thumb = thumb_x(frame)
+            expected = 1040 + 94 * (value - 93) / 7
+            proof.setdefault("thumb", {})[name] = dict(x=thumb, expected=expected,
+                matches=thumb is not None and abs(thumb - expected) <= 4)
         print(name, value, flush=True)
         return value
 
@@ -164,6 +186,7 @@ def exercise_settings(path, out, proof, log):
     pointer("mousemove", "1043", "227", "mousedown", "1")
     time.sleep(.35)
     pointer("mousemove", "1087", "227")
+    await_value(lambda: 95 <= settings().get(KEY, 100) <= 98, timeout=8)
     mid = shot("drag-middle")
     pointer("mousemove", "1140", "227")
     time.sleep(.35)
@@ -177,7 +200,8 @@ def exercise_settings(path, out, proof, log):
                  blocked=[was, after_step, after_confirm, restored], track=[mid, upper, lower],
                  reset=reset, passed=(step == 99 and applied == 93 and moved == 94
                     and escaped == was == after_step == after_confirm == restored == 93
-                    and 95 <= mid <= 98 and upper == 100 and lower == 93 and reset == 100))
+                    and 95 <= mid <= 98 and upper == 100 and lower == 93 and reset == 100
+                    and all(t["matches"] for t in proof["thumb"].values())))
     (out/"proof.json").write_text(json.dumps(proof, indent=2))
     return int(not proof["passed"])
 

@@ -171,7 +171,10 @@ fn refreshed(when: &'static str) -> Stage {
 
 fn personal_then(when: &'static str, key: impl Into<slint::SharedString>) -> Stage {
     let key: slint::SharedString = key.into();
-    (when, Box::new(move |app, window, _| {
+    (when, Box::new(move |app, window, elapsed| {
+        if elapsed < Duration::from_millis(100) {
+            return false;
+        }
         let picker = window.global::<MentionBridge>();
         check(
             element("model-picker").is_some() && window.get_overlay().is_empty()
@@ -565,6 +568,9 @@ pub(super) fn run(out: String) {
                 {
                     return false;
                 }
+                // A profile that just closed can have a queued one-tick
+                // focus return. Open the picker in that same turn.
+                app.focus_composer();
                 check(press(&pill()), "open the personal picker");
                 true
             }),
