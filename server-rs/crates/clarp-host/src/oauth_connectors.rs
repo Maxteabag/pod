@@ -228,6 +228,26 @@ async fn dispatch(
     let Ok(broker) = broker(&app) else {
         return Error::Store.into_response();
     };
+    // The personal approvals list reads the local agent book synchronously.
+    // A Host restart leaves archived books unloaded until their first read.
+    if method == Method::GET
+        && caller.session.is_none()
+        && let Some(id) = path.strip_suffix("/approvals")
+    {
+        let lookup = crate::fleet::decision_index::Lookup::Connector(id.to_owned());
+        let Ok(agents) = app.fleet.decision_agents(lookup).await else {
+            return Error::Store.into_response();
+        };
+        for owner in agents {
+            let directory = app.fleet.directory();
+            if let Some(member) = directory.by_id(&owner)
+                && member.agent.books_if_loaded().is_none()
+                && member.agent.queue().await.is_err()
+            {
+                return Error::Store.into_response();
+            }
+        }
+    }
     broker.respond(&caller, method.as_str(), path, &body).await
 }
 pub fn routes() -> Router<App> {

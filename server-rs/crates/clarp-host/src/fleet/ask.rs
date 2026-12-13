@@ -99,6 +99,16 @@ pub(super) enum Ask {
         session: String,
         answer: Answer<bool>,
     },
+    DecisionStep {
+        agent_id: String,
+        id: String,
+        step: decision_index::Step,
+        answer: Option<Answer<()>>,
+    },
+    DecisionAgents {
+        lookup: decision_index::Lookup,
+        answer: Answer<Vec<String>>,
+    },
     DeferDelivery {
         reminders: Vec<crate::pusher::Reminder>,
         order: crate::pusher::Order,
@@ -317,6 +327,8 @@ impl Ask {
             Self::StoredAgent { .. } => "StoredAgent",
             Self::PastLedger { .. } => "PastLedger",
             Self::Remove { .. } => "Remove",
+            Self::DecisionStep { .. } => "DecisionStep",
+            Self::DecisionAgents { .. } => "DecisionAgents",
             Self::DeferDelivery { .. } => "DeferDelivery",
             Self::TakeReminder { .. } => "TakeReminder",
             Self::ChatNotice { .. } => "ChatNotice",
