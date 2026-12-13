@@ -324,10 +324,10 @@ pub(super) fn wire(w: &AppWindow) {
         };
         let op = Operation::Compliance(Some(change));
         if removes_reviews {
-            // i18n: Organization settings, disabling a framework clears its recorded attestations
             actions::ask(
                 &w,
                 op,
+                // i18n: Organization settings, disabling a framework clears its recorded attestations
                 tr!("Remove these frameworks and delete their recorded reviews?"),
             );
         } else {

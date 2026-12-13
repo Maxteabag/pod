@@ -631,6 +631,7 @@ impl Engine {
             .collect();
         for id in interrupted {
             updates.put_artifact_status(id, (
+                // i18n: Updates, artifact status after losing the reply to a write
                 tr!("Connection interrupted. Check the result before retrying."), StatusTone::Danger,
             ));
         }
