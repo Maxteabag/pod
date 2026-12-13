@@ -550,7 +550,7 @@ impl Upstream {
                     }
                     Destination::Managed(lease, input) => match event["type"].as_str() {
                         Some("session.start") => {
-                            let setup = Input::setup(&s.machine.send(&event, now))?;
+                            let setup = input.prepare_setup(app, lease, &mut s.machine, event, now);
                             let ack = lease.setup(app, &mut self.socket, setup).await.ok_or(())?;
                             s.machine.message(&ack, now, || ids::hex(16))
                         }
@@ -560,11 +560,15 @@ impl Upstream {
                             input.send(&event, now)?
                         }
                         Some("session.close") => s.machine.send(&event, now),
-                        Some(
-                            "session.instructions.append"
-                            | "session.commentary.append"
-                            | "session.thinking.append",
-                        ) => s.machine.send(&event, now),
+                        Some("session.thinking.append") => {
+                            if !input.permit_completion(app, &event).await? {
+                                return Ok(());
+                            }
+                            s.machine.send(&event, now)
+                        }
+                        Some("session.instructions.append" | "session.commentary.append") => {
+                            s.machine.send(&event, now)
+                        }
                         _ => input.send(&event, now)?,
                     },
                 }

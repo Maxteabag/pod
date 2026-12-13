@@ -27,12 +27,14 @@ impl Lease {
         &self,
         app: &App,
         socket: &mut Voice,
-        frame: Value,
+        prepare: impl Future<Output = Option<Value>>,
     ) -> Option<Value> {
         let setup = async {
             if !self.current(app) {
                 return None;
             }
+            // The author lookups share the handshake deadline and revocation wait.
+            let frame = prepare.await?;
             socket.send(Message::text(frame.to_string())).await.ok()?;
             loop {
                 let ack: Value = match socket.next().await?.ok()? {

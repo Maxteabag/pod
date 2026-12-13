@@ -35,6 +35,7 @@ static FILTERS: LazyLock<[[f64; TAPS]; 2]> = LazyLock::new(|| {
 
 #[derive(Default)]
 pub(in crate::oracle) struct Input {
+    pub(super) thread: Option<super::exposure::CallThread>,
     samples: [f64; TAPS],
     phase: usize,
     pending_text: Option<String>,

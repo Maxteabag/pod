@@ -217,8 +217,14 @@ resampler history. When the call stays open, an interrupted or held
 function can still occupy a pending slot on the gateway. After checking
 for cancellations the Host answers those IDs with an empty result. A
 retired ID cannot authorize another request or credit a result as read.
-The Host rechecks the contact's cloud speech setting and the managed lease
-when releasing a result, including after a blocked phone cue.
+The Host rechecks the managed lease and the cloud speech permissions of
+the contact and each result author, including after a blocked phone cue.
+A managed call can resume a thread that previously used a personal provider.
+If a linked result is no longer allowed or has no verifiable owner, the
+managed setup omits that result and any assistant history that could quote
+it. The local transcript and permitted work stay available. A withheld
+result does not advance the read cursor. A later permission change cannot
+recall material already handed to the provider.
 
 A handoff hold retires input authority. The old reply can still play.
 On rollback after microphone audio has reached a personal Gemini socket,

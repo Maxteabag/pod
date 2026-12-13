@@ -391,6 +391,27 @@ pub(super) async fn all(app: &App) -> Result<Vec<Delegation>, ApiError> {
     with_book(app, async |book| Ok(book.rows().to_vec())).await
 }
 
+/// A queued setup only needs the immutable identities of this thread's
+/// work. Do not collect turns again or copy their answers into a new book.
+pub(super) async fn result_authors(
+    app: &App,
+    owner: &str,
+    ids: &BTreeSet<String>,
+) -> HashMap<String, String> {
+    if ids.is_empty() {
+        return HashMap::new();
+    }
+    let held = app.oracle.delegations.lock().await;
+    let Some(book) = held.as_ref() else {
+        return HashMap::new();
+    };
+    book.rows()
+        .iter()
+        .filter(|row| row.owner_principal == owner && ids.contains(&row.delegation_id))
+        .map(|row| (row.delegation_id.clone(), row.agent_id.clone()))
+        .collect()
+}
+
 pub(super) fn routes() -> Router<App> {
     super::delegations_port::routes_for::<App>()
 }

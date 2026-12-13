@@ -1,6 +1,7 @@
 //! Billing authority for Gemini Live. Resolve once before claiming a call.
 //! A managed selection is never retried as a different billable transport.
 
+mod exposure;
 mod transport;
 mod wire;
 
@@ -14,6 +15,7 @@ use clarp_kernel::oracle::VOICE_KEY;
 use serde_json::{Value, json};
 use url::{Host, Url};
 
+pub(super) use exposure::permits_result;
 pub(super) use wire::Input;
 
 pub(super) const BILLING: &str = "oracle.gemini_billing";
@@ -240,3 +242,6 @@ impl Lease {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
