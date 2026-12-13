@@ -305,19 +305,40 @@ impl Roster {
     }
 
     fn reconcile(&mut self, snapshot: &Object, replace_once: bool) {
+        self.reconcile_rows(snapshot, replace_once, false);
+    }
+
+    /// A later page must preserve the rows the reader has now. Replaying
+    /// the original page would bring back outdated or withheld previews.
+    pub fn append_archived_page(&mut self, page: &Object) {
+        if self.archived_only {
+            self.reconcile_rows(page, self.suppress_ops, true);
+        }
+    }
+
+    /// Drop restored chats without rebuilding the others from old replies.
+    pub fn retain_archived(&mut self, keep: impl Fn(&str) -> bool) {
+        if !self.archived_only || self.agents.iter().all(|a| keep(&a.session)) {
+            return;
+        }
+        let retained = self.agents.iter().filter(|a| keep(&a.session)).cloned().collect();
+        self.publish_rows(retained, self.suppress_ops, false);
+    }
+
+    fn reconcile_rows(&mut self, snapshot: &Object, replace_once: bool, append: bool) {
         let was_live = self.transport_available;
         self.transport_available = true;
         // A snapshot never says the Host is updating: read after the
         // stream dropped, it is the Host back up (every row is rewritten).
         let cleared_host_updating = std::mem::take(&mut self.host_updating_down) && self.host_updating.take().is_some();
         let raw_agents = snapshot.get("agents").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-        let mut next: Vec<Agent> = Vec::with_capacity(raw_agents.len());
+        let mut next = if append { self.agents.clone() } else { Vec::with_capacity(raw_agents.len()) };
         let mut seen: HashSet<&str> = HashSet::with_capacity(raw_agents.len());
         for object in raw_agents.iter().filter_map(Value::as_object) {
             self.turn_clock |= object.contains_key("turn_started_at");
             let session = object.get("session").and_then(Value::as_str).unwrap_or_default();
             let archived = !matches!(object.get("archived_at"), None | Some(Value::Null));
-            if session.is_empty() || archived != self.archived_only {
+            if session.is_empty() || archived != self.archived_only || (append && self.find(session).is_some()) {
                 continue;
             }
             // A session is one row: a snapshot listing it twice keeps the
@@ -335,6 +356,10 @@ impl Roster {
             next.push(agent);
         }
 
+        self.publish_rows(next, replace_once, !was_live || cleared_host_updating);
+    }
+
+    fn publish_rows(&mut self, mut next: Vec<Agent>, replace_once: bool, global_refresh: bool) {
         let rank = |session: &str, ranks: &HashMap<String, (u64, i64)>| ranks.get(session).map_or(0, |r| r.0);
         next.sort_by(|left, right| {
             rank(&right.session, &self.outgoing_ranks)
@@ -358,7 +383,7 @@ impl Roster {
                     self.rebuild_index();
                 }
                 self.changed = true;
-            } else if !self.agents.is_empty() && (!was_live || cleared_host_updating) {
+            } else if !self.agents.is_empty() && global_refresh {
                 self.changed = true;
             }
             self.outgoing_ranks.retain(|s, _| self.by_session.contains_key(s));
@@ -377,7 +402,6 @@ impl Roster {
         // Parent rows count their helpers, so the counts must be current
         // before the first row notification below reaches a view.
         let old_helpers = std::mem::replace(&mut self.running_helpers_by_parent, Self::running_map(&next));
-        let global_refresh = !was_live || cleared_host_updating;
 
         for (desired_row, agent) in next.into_iter().enumerate() {
             match self.index_of_session(&agent.session) {
@@ -435,14 +459,20 @@ impl Roster {
                     agent.last_completed_message = old.last_completed_message.clone();
                 }
             }
-            if agent.latest_state_timestamp < old.latest_state_timestamp {
+            let changed_chat = !old.conversation_id.is_empty() && !agent.conversation_id.is_empty()
+                && old.conversation_id != agent.conversation_id;
+            if !changed_chat && agent.latest_state_timestamp < old.latest_state_timestamp {
                 agent.latest_state_timestamp = old.latest_state_timestamp;
                 agent.latest_state = old.latest_state.clone();
                 if !words_withheld {
                     agent.status_text = old.status_text.clone();
+                    agent.working_with = old.working_with.clone();
                 }
                 agent.busy = old.busy;
                 agent.turn_started_at = old.turn_started_at;
+                agent.working_audience = old.working_audience.clone();
+                agent.stalled_since = old.stalled_since;
+                agent.stalled_action = old.stalled_action.clone();
             }
             if agent.queue_revision < old.queue_revision {
                 agent.queue_revision = old.queue_revision;
@@ -450,7 +480,9 @@ impl Roster {
                 agent.queue_paused = old.queue_paused;
             }
         }
-        if let Some(pending) = self.pending_queue_events.remove(&agent.session) {
+        if let Some(pending) = self.pending_queue_events.remove(&agent.session)
+            && !Self::other_queue_owner(agent, &pending)
+        {
             let revision = json::integer(&pending, "queue_revision");
             if revision >= agent.queue_revision {
                 agent.queue_revision = revision;
@@ -484,8 +516,20 @@ impl Roster {
         let mut agent = Agent::from_json(object);
         let Some(row) = self.index_of_session(&agent.session).filter(|_| !agent.session.is_empty()) else { return RowChange::NotHeld };
         let withheld = json::boolean(object, "words_withheld");
-        if !updates.is_empty() && !withheld {
-            agent.patch(updates);
+        if !updates.is_empty() {
+            if withheld {
+                // Previously delivered text cannot widen this response.
+                // These counts, flags and states carry no preview text.
+                let safe = updates.iter()
+                    .filter(|(name, _)| matches!(name.as_str(),
+                        "muted" | "chat_view" | "helper_state" | "archived_at" | "child_count"
+                        | "running_children" | "background_jobs" | "latest_state"
+                        | "stalled_since" | "stalled_action"))
+                    .map(|(k, v)| (k.clone(), v.clone())).collect();
+                agent.patch(&safe);
+            } else {
+                agent.patch(updates);
+            }
         }
         self.turn_clock |= object.contains_key("turn_started_at");
         self.gate(&mut agent);
@@ -666,20 +710,33 @@ impl Roster {
         let session = json::string(event, "session");
         let revision = json::integer(event, "queue_revision");
         let Some(row) = self.index_of_session(&session) else {
-            let pending = self.pending_queue_events.get(&session).map_or(0, |e| json::integer(e, "queue_revision"));
-            if !session.is_empty() && revision >= pending {
+            let pending = self.pending_queue_events.get(&session);
+            let owner = |e: &Object| json::string(e, "agent_id");
+            let different = pending.is_some_and(|old| {
+                let id = owner(old);
+                let current = owner(event);
+                !id.is_empty() && !current.is_empty() && id != current
+            });
+            if !session.is_empty() && (different || revision >= pending.map_or(0, |e| json::integer(e, "queue_revision"))) {
                 self.pending_queue_events.insert(session, event.clone());
             }
             return;
         };
         let agent = &mut self.agents[row];
-        if (revision == 0 && agent.queue_revision > 0) || revision < agent.queue_revision {
+        if Self::other_queue_owner(agent, event)
+            || (revision == 0 && agent.queue_revision > 0) || revision < agent.queue_revision
+        {
             return;
         }
         agent.queue_revision = revision;
         agent.queued_turn_count = json::integer(event, "queue_depth") as i32;
         agent.queue_paused = json::boolean(event, "queue_paused");
         self.notify_row(row, &[Role::QueueCount]);
+    }
+
+    fn other_queue_owner(agent: &Agent, event: &Object) -> bool {
+        !agent.agent_id.is_empty() && event.get("agent_id").and_then(Value::as_str)
+            .is_some_and(|id| !id.is_empty() && id != agent.agent_id)
     }
 
     /// `user-notification` is the only unread decision.

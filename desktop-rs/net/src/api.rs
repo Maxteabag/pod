@@ -328,15 +328,23 @@ impl ApiClient {
     }
 
     pub fn set_endpoint(&self, base: Url, token: &str) {
+        self.replace_endpoint(Some(normalize_base(base)), token);
+    }
+
+    /// Retire the old Host while the next one is still being selected.
+    pub fn clear_endpoint(&self) {
+        self.replace_endpoint(None, "");
+    }
+
+    fn replace_endpoint(&self, base: Option<Url>, token: &str) {
         self.generation.fetch_add(1, Ordering::SeqCst);
-        let normalized = normalize_base(base);
         let auth_header = (!token.is_empty())
             .then(|| HeaderValue::from_str(&format!("Bearer {token}")).ok())
             .flatten();
         let changed = {
             let mut endpoint = self.endpoint.write().expect("endpoint lock");
-            let same = endpoint.base.as_ref() == Some(&normalized) && endpoint.auth_header == auth_header;
-            endpoint.base = Some(normalized);
+            let same = endpoint.base == base && endpoint.auth_header == auth_header;
+            endpoint.base = base;
             endpoint.auth_header = auth_header;
             !same
         };

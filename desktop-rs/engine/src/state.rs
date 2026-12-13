@@ -161,6 +161,7 @@ impl Engine {
             return;
         }
         self.archived_generation += 1;
+        self.roster_rows.masked_archive.clear();
         self.archived_loading = true;
         self.archived_dirty = false;
         self.archived_next_cursor = None;
@@ -176,6 +177,7 @@ impl Engine {
             return;
         };
         self.archived_generation += 1;
+        self.roster_rows.masked_archive.clear();
         self.archived_loading = true;
         let path = format!(
             "/agents/archived?limit={ARCHIVED_PAGE_LIMIT}&cursor={}",
@@ -196,20 +198,13 @@ impl Engine {
         self.archived_loading = false;
         self.archived_dirty = false;
         self.archived_next_cursor = None;
-        self.archived_raw.clear();
         self.archived_generation += 1;
     }
     pub(crate) fn note_archive_mutation(&mut self, session: &str, archived: bool) {
         self.archived_dirty = true;
         if !archived && self.snapshot_without_archived {
-            let before = self.archived_raw.len();
-            self.archived_raw.retain(|row| row.get("session").and_then(Value::as_str) != Some(session));
-            let mut changed = self.archived_raw.len() != before;
-            if changed {
-                let wrapper = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(self.archived_raw.clone()))]);
-                self.archived.apply_snapshot(&wrapper);
-                let _ = self.archived.take_changed();
-            }
+            self.archived.retain_archived(|old| old != session);
+            let mut changed = self.archived.take_changed();
             if let Some(count) = self.archived_count.as_mut()
                 && *count > 0
             {

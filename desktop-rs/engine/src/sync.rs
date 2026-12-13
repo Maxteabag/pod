@@ -143,13 +143,13 @@ impl Engine {
         self.reset_form_events();
         self.reset_artifact_summary();
         self.reset_render_specs();
-        self.reset_roster_rows();
         self.reset_host_status();
         self.reset_loaded_skills();
         // set_endpoint discards the in-flight byte waiters, even on
         // same-Host reconnect. Let those portraits be requested again.
         self.avatars.abandon_requests();
         self.api.set_endpoint(endpoint, &self.token);
+        self.roster_rows.awaiting_endpoint = false;
         self.avatars.connected();
         self.changes.push(Change::Endpoint);
         self.set_error("");
@@ -183,6 +183,13 @@ impl Engine {
     }
 
     pub(crate) fn reset_transient_state(&mut self) {
+        // A Host change can wait for a keyring lookup. Do not let old
+        // replies or queued refreshes run against the previous endpoint
+        // while the roster already belongs to the new Host.
+        self.reset_roster_rows();
+        self.roster_rows.awaiting_endpoint = true;
+        self.snapshot_last = None;
+        self.snapshot_scheduled = false;
         // Replies from the old endpoint generation are discarded. A fresh
         // snapshot will reconcile any fork accepted before the disconnect.
         self.branches = Default::default();
@@ -288,6 +295,9 @@ impl Engine {
     /// waits, the roster is only marked dirty: that request (or the one
     /// after it) brings the change, and requests never stack.
     pub(crate) fn request_snapshot(&mut self) {
+        if self.roster_rows.awaiting_endpoint {
+            return;
+        }
         if self.snapshot_in_flight || self.snapshot_retry != 0 {
             self.snapshot_dirty = true;
             return;
@@ -299,6 +309,7 @@ impl Engine {
             }
             return;
         }
+        self.roster_rows.masked_snapshot.clear();
         self.snapshot_in_flight = true;
         // Sent now, it covers every change marked before it (one marked
         // while an earlier request failed in an outage included).
@@ -384,23 +395,10 @@ impl Engine {
                 let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
                 self.archived.apply_snapshot(&empty);
                 let _ = self.archived.take_changed();
-                self.archived_raw.clear();
                 archive_changed = true;
             }
-            if !self.archived_raw.is_empty() {
-                let before = self.archived_raw.len();
-                self.archived_raw.retain(|row| {
-                    row.get("session")
-                        .and_then(Value::as_str)
-                        .is_none_or(|session| self.roster.find(session).is_none())
-                });
-                if self.archived_raw.len() != before {
-                    let wrapper = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(self.archived_raw.clone()))]);
-                    self.archived.apply_snapshot(&wrapper);
-                    let _ = self.archived.take_changed();
-                    archive_changed = true;
-                }
-            }
+            self.archived.retain_archived(|session| self.roster.find(session).is_none());
+            archive_changed |= self.archived.take_changed();
             if self.archived_count != Some(host_count) {
                 self.archived_count = Some(host_count);
                 self.archived_dirty = true;
@@ -417,7 +415,6 @@ impl Engine {
             self.archived_loaded = true;
             self.archived_dirty = false;
             self.archived_next_cursor = None;
-            self.archived_raw.clear();
             self.archived.apply_snapshot(object);
             archive_changed = self.archived.take_changed();
             if archive_changed {

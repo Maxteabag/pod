@@ -47,6 +47,9 @@ pub(crate) struct Notifications {
     // Unread contributors per chat. Keep only the maximum within each
     // Host/decision/generation; unordered alerts survive chat reads.
     unread: HashMap<String, HashMap<UnreadSource, Option<(u64, u64)>>>,
+    // A session name can be reused. Its unread contributors belong to
+    // the original agent even across a restart or a trip to the archive.
+    unread_owners: HashMap<String, String>,
     /// The Host lists `notification_events`.
     offered: bool,
     /// Its settings document, once read.
@@ -386,8 +389,16 @@ impl Engine {
         self.notifications.storage_host = self.server_id.clone();
         self.notifications.boundaries.clear();
         self.notifications.unread.clear();
+        self.notifications.unread_owners.clear();
         let Some(cache) = self.notification_cache() else { return };
         let saved = cache.load(&self.server_id, "reads");
+        if let Some(owners) = saved.get("unread_owners").and_then(Value::as_object) {
+            for (session, id) in owners {
+                if let Some(id) = id.as_str().filter(|id| !id.is_empty()) {
+                    self.notifications.unread_owners.insert(session.clone(), id.to_owned());
+                }
+            }
+        }
         let boundaries = saved.get("boundaries").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
         for row in boundaries {
             if let Ok((host, session, epoch, position)) = serde_json::from_value(row.clone()) {
@@ -416,6 +427,7 @@ impl Engine {
         let mut snapshot = Object::new();
         snapshot.insert("boundaries".into(), json!(boundaries));
         snapshot.insert("unread".into(), json!(unread));
+        snapshot.insert("unread_owners".into(), json!(state.unread_owners));
         if let Err(error) = cache.save(&state.storage_host, "reads", &snapshot) {
             eprintln!("Engine: saving notification reads: {error}");
         }
@@ -436,8 +448,30 @@ impl Engine {
     }
 
     pub(crate) fn restore_notification_badges(&mut self) {
-        for session in self.notifications.unread.keys() {
+        let owners = &mut self.notifications.unread_owners;
+        let mut changed = false;
+        self.notifications.unread.retain(|session, _| {
+            let Some(agent) = self.roster.find(session) else { return true };
+            if !agent.agent_id.is_empty() {
+                match owners.get(session) {
+                    Some(owner) if owner != &agent.agent_id => {
+                        owners.remove(session);
+                        changed = true;
+                        return false;
+                    }
+                    None => {
+                        // Bind an older cache entry on the first known row.
+                        owners.insert(session.clone(), agent.agent_id.clone());
+                        changed = true;
+                    }
+                    _ => {}
+                }
+            }
             self.roster.mark_unread(session);
+            true
+        });
+        if changed {
+            self.save_notification_reads();
         }
         if self.roster.take_changed() {
             self.changes.push(Change::Roster);
@@ -525,6 +559,7 @@ impl Engine {
         if session.is_empty() {
             return;
         }
+        self.notifications.unread_owners.remove(session);
         let mut changed = self.notifications.unread.remove(session).is_some();
         if self.roster.find(session).is_some_and(|a| a.unread) {
             self.mutate_roster(|r| r.clear_unread(session));
@@ -570,6 +605,7 @@ impl Engine {
             });
             if unread.is_empty() {
                 self.notifications.unread.remove(session);
+                self.notifications.unread_owners.remove(session);
                 self.mutate_roster(|r| r.clear_unread(session));
             }
         }
@@ -594,6 +630,14 @@ impl Engine {
         }
         let selected = session == self.selected;
         if !selected && incoming.unread != Some(false) && !session.is_empty() && !self.roster.find(&session).is_some_and(|a| a.quiet) {
+            if let Some(owner) = self.roster.find(&session).map(|a| a.agent_id.as_str())
+                .filter(|id| !id.is_empty())
+                .or_else(|| event.get("agent_id").and_then(Value::as_str).filter(|id| !id.is_empty()))
+                && self.notifications.unread_owners.insert(session.clone(), owner.to_owned())
+                    .is_some_and(|previous| previous != owner)
+            {
+                self.notifications.unread.remove(&session);
+            }
             let key = UnreadSource {
                 host: incoming.host.clone(),
                 decision: incoming.decision_id.clone(),
