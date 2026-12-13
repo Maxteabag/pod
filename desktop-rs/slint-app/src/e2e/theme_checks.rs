@@ -4,10 +4,9 @@
 //! banner showing, shot as `DIR/theme-ID-end.png` and, scrolled up,
 //! `-top.png`, to read by eye. Needs the fake Host.
 //!
-//! The first theme is applied before the sample loads; for a faithful shot
-//! of each theme run it alone (`tools/theme-shots.sh` does). The quote is
-//! kept to one line: a quote that wraps is measured a line short and runs
-//! into the next row, in every theme.
+//! The first theme is applied before the sample loads. For a fresh process
+//! per theme use `tools/theme-shots.sh`. Wrapped quotes and tables also
+//! have their own geometry pass in `row-overlap`.
 
 use std::time::Duration;
 
@@ -124,6 +123,17 @@ pub fn themes_check(out: String) {
             if !chat.at_end {
                 return false;
             }
+            // The transient notice floats over the header. It must hide the
+            // full portrait without covering even the first line of chat.
+            let label = clarp_core::i18n::translate("", "Error banner", "", None, &[]);
+            let banner = super::labelled(&label);
+            let chat = super::native_ui_checks::element(&format!("chat:{}", app.active_id()))
+                .map(|e| super::rect(&e));
+            check(
+                banner.zip(chat).is_some_and(|((_, y, _, h), (_, top, _, _))|
+                    (y + h - top).abs() <= 0.5 && (h - window.global::<crate::Look>().get_header_height()).abs() <= 0.5),
+                &format!("{id} notice covers one header, banner {banner:?}, chat {chat:?}"),
+            );
             shot(&out, &format!("theme-{id}-end"));
             frame = headless::frames_drawn();
             headless::wheel(830.0, 400.0, 20000.0);

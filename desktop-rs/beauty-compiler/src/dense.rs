@@ -115,6 +115,15 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
             }
             K::Element => {
                 let id = binding(&node, "accessible-id");
+                if element(&node) == "ErrorBanner"
+                    && !binding(&node, "height")
+                        .starts_with("workspace-view.visible ? workspace-view.banner-height : ")
+                {
+                    reject(
+                        problems,
+                        "error banner · cover the current header row without moving the chat",
+                    );
+                }
                 if element(&node) == "ScopePill"
                     && id.starts_with("\"scope-")
                     && !binding(&node, "icon-only").contains("scopes.icons")

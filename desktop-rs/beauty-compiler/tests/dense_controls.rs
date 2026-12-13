@@ -25,6 +25,11 @@ fn all_dense_controls_follow_the_shared_layout_contract() {
 #[test]
 fn defective_layouts_fail_even_if_documented_in_comments() {
     for (source, fault) in [
+        ("ErrorBanner { }", "error banner"),
+        (
+            "ErrorBanner { height: Grid.u18; /* workspace-view.banner-height */ }",
+            "error banner",
+        ),
         (
             "Image { source: PlaybackBridge.waveform; image-fit: fill; }",
             "waveform bounds",
