@@ -179,6 +179,7 @@ export component Settings inherits Rectangle {
                         vertical-alignment: center;
                     }
                     if Look.keyboard-focus: Text {
+                        accessible-id: "settings-key-legend";
                         text: search.has-focus
                             // i18n: Settings page, key help beside the title while the search field has focus; ↓, Enter and Esc are key names left as is; "results" means go to the results, "clear" empties the search (verb)
                             ? @tr("↓ / Enter results · Esc clear")
