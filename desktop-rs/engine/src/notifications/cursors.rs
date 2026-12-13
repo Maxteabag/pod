@@ -221,7 +221,13 @@ impl Book {
     }
 
     pub(super) fn configure(&mut self, enabled: bool) {
-        self.enabled = enabled;
+        if self.enabled != enabled {
+            self.enabled = enabled;
+            self.release_submissions();
+        }
+    }
+
+    fn release_submissions(&mut self) {
         for cursor in self.by_agent.values_mut() {
             cursor.submitted = None;
             cursor.failures = 0;
@@ -230,6 +236,12 @@ impl Book {
 }
 
 impl Engine {
+    /// Replacing the HTTP endpoint retires its in-flight responses. An
+    /// event-stream resubscription alone does not cancel HTTP requests.
+    pub(crate) fn reset_visible_read_attempts(&mut self) {
+        self.notifications.cursors.release_submissions();
+    }
+
     pub(super) fn configure_chat_cursors(&mut self, enabled: bool) {
         // The same instance can return to event-based reads. Drop badges
         // whose only authority was a cursor. Keep legacy contributors and
@@ -714,6 +726,11 @@ mod tests {
         let retained = &book.by_agent["owner"];
         assert_eq!(retained.submitted, Some(42));
         assert_eq!(retained.failures, 2);
+        book.release_submissions();
+        let released = &book.by_agent["owner"];
+        assert_eq!(released.submitted, None);
+        assert_eq!(released.failures, 0);
+        assert_eq!((released.latest, released.read_through), (11, 9));
     }
 
     #[test]
