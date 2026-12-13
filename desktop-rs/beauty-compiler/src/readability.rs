@@ -121,9 +121,10 @@ pub fn simulate(color: &str, vision: Vision) -> String {
     hex((encode(row(0)), encode(row(1)), encode(row(2))))
 }
 
-fn lab(color: &str) -> (f64, f64, f64) {
-    let (r, g, b) = rgb(color).unwrap_or((0.0, 0.0, 0.0));
-    let (r, g, b) = (linear(r), linear(g), linear(b));
+pub(crate) type Lab = (f64, f64, f64);
+
+pub(crate) fn lab(color: crate::color::Rgb) -> Lab {
+    let [r, g, b] = color.map(|v| linear(f64::from(v) / 255.0));
     let x = (0.412_456_4 * r + 0.357_576_1 * g + 0.180_437_5 * b) / 0.950_47;
     let y = 0.212_672_9 * r + 0.715_152_2 * g + 0.072_175 * b;
     let z = (0.019_333_9 * r + 0.119_192 * g + 0.950_304_1 * b) / 1.088_83;
@@ -134,7 +135,10 @@ fn lab(color: &str) -> (f64, f64, f64) {
 
 /// CIEDE2000 colour difference (Sharma, Wu & Dalal 2005).
 pub fn delta_e(a: &str, b: &str) -> f64 {
-    let ((l1, a1, b1), (l2, a2, b2)) = (lab(a), lab(b));
+    delta_e_lab(lab(bytes(a)), lab(bytes(b)))
+}
+
+pub(crate) fn delta_e_lab((l1, a1, b1): Lab, (l2, a2, b2): Lab) -> f64 {
     let c_bar = ((a1.hypot(b1)) + (a2.hypot(b2))) / 2.0;
     let g = 0.5 * (1.0 - (c_bar.powi(7) / (c_bar.powi(7) + 25f64.powi(7))).sqrt());
     let (a1p, a2p) = (a1 * (1.0 + g), a2 * (1.0 + g));

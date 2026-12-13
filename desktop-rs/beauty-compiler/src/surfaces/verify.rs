@@ -2,8 +2,8 @@ use super::{HALF, LAST, Row, VEIL, light, ramp};
 use crate::{
     Object,
     color::{self, Rgb},
-    grammar::{Grammar, PanelChrome, Stream},
-    readability::{PAIRS, Surface},
+    grammar::{Grammar, PanelChrome, Stream, Texture},
+    readability::{Lab, PAIRS, Surface, delta_e_lab, lab},
 };
 
 const MAX_WASH: f64 = 0.10;
@@ -82,6 +82,10 @@ impl Envelope {
         Self { lo, hi, ..self }
     }
 
+    fn contains(self, bg: Rgb) -> bool {
+        (0..3).all(|i| (self.lo[i]..=self.hi[i]).contains(&bg[i]))
+    }
+
     fn describe(self, role: &str) -> String {
         let mut context = role.to_owned();
         if let Some(under) = self.under {
@@ -104,6 +108,7 @@ impl Envelope {
 struct Panel {
     role: &'static str,
     variants: Vec<Envelope>,
+    rows: Vec<Row>,
 }
 
 impl Panel {
@@ -112,10 +117,11 @@ impl Panel {
         Self {
             role,
             variants: vec![Envelope::solid(base)],
+            rows: Vec::new(),
         }
     }
 
-    fn backdrop(&mut self, rows: &[Row], report: &mut Proof) {
+    fn backdrop(&mut self, rows: Vec<Row>, report: &mut Proof) {
         let mut dark = f64::INFINITY;
         let mut bright = 0_f64;
         // Visit exact stops first for actionable diagnostics, then every
@@ -141,6 +147,7 @@ impl Panel {
             }
         }
         report.gradient_span = report.gradient_span.max((bright - dark) * 0.05);
+        self.rows = rows;
     }
 
     fn glass(role: &'static str, base: Rgb, opacity: f64, layers: &[&Panel]) -> Self {
@@ -165,6 +172,75 @@ impl Panel {
             hi = hi.max(measure(patch.hi));
         }
         (lo, hi)
+    }
+}
+
+// A range must be visible before it covers a glyph, even when selectedText
+// equals text. Cache both coordinates of the highlight throughout the proof.
+struct Selection {
+    lightness: f64,
+    lab: Lab,
+}
+
+impl Selection {
+    fn check(&self, role: &str, patch: Envelope, bg: Rgb) -> Result<(), String> {
+        let dl = (self.lightness - color::oklch(bg).0).abs();
+        let de = delta_e_lab(self.lab, lab(bg));
+        if dl < 0.04 || de < 8. {
+            let [r, g, b] = bg;
+            return Err(format!(
+                "selection against {} (#{r:02x}{g:02x}{b:02x}) gives ΔL {dl:.6} and ΔE00 {de:.5}, needs 0.04 and 8",
+                patch.describe(role)
+            ));
+        }
+        Ok(())
+    }
+
+    // ΔE00 is not monotone in RGB. Visit every byte triple in this
+    // small compositing envelope, including mixed rounding directions.
+    // Adjacent ramp entries often yield overlapping or identical boxes.
+    fn glass(&self, role: &str, patch: Envelope, previous: Envelope) -> Result<(), String> {
+        if previous.contains(patch.lo) && previous.contains(patch.hi) {
+            return Ok(());
+        }
+        for r in patch.lo[0]..=patch.hi[0] {
+            for g in patch.lo[1]..=patch.hi[1] {
+                for b in patch.lo[2]..=patch.hi[2] {
+                    let bg = [r, g, b];
+                    if !previous.contains(bg) {
+                        self.check(role, patch, bg)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn panel(&self, panel: &Panel, texture: Texture) -> Result<(), String> {
+        let base = panel.variants[0];
+        self.check(panel.role, base, base.lo)?;
+        let mut previous = base;
+        for &patch in &panel.variants[1..] {
+            if patch.under.is_some() {
+                self.glass(panel.role, patch, previous)?;
+                previous = patch;
+                continue;
+            }
+            // Read the exact ramp row. Mixing its channel extrema
+            // independently would invent colours outside the texture.
+            let row = panel.rows[patch.index.unwrap_or(0)];
+            let mut last = None;
+            for (level, bg) in row.into_iter().enumerate() {
+                if texture == Texture::DotGrid && !matches!(level, 0 | 1 | VEIL) {
+                    continue;
+                }
+                if last != Some(bg) {
+                    self.check(panel.role, patch, bg)?;
+                    last = Some(bg);
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -313,8 +389,8 @@ pub fn proof(spec: &Object, g: &Grammar) -> Result<Proof, String> {
     let rail = rgb(spec, "sunken")?;
     let mut window = Panel::new("window", canvas);
     let mut sunken = Panel::new("sunken", rail);
-    window.backdrop(&ramp(g, canvas, rail, false), &mut report);
-    sunken.backdrop(&ramp(g, canvas, rail, true), &mut report);
+    window.backdrop(ramp(g, canvas, rail, false), &mut report);
+    sunken.backdrop(ramp(g, canvas, rail, true), &mut report);
     if report.gradient_span > MAX_WASH {
         return Err(format!(
             "backdropGradient luminance span {:.6} across stops and interpolation exceeds {MAX_WASH}",
@@ -346,9 +422,20 @@ pub fn proof(spec: &Object, g: &Grammar) -> Result<Proof, String> {
     if borderless(g) && matches!(g.stream, Stream::Bubble | Stream::Tactile) {
         report.adjacent([&window, &bubble], light(canvas), true)?;
     }
-    for panel in [&window, &sunken, &raised, &control, &bubble] {
+    let panels = [&window, &sunken, &raised, &control, &bubble];
+    for panel in panels {
         report.foregrounds(spec, panel)?;
     }
+    let highlight = rgb(spec, "selection")?;
+    let selection = Selection {
+        lightness: color::oklch(highlight).0,
+        lab: lab(highlight),
+    };
+    for panel in panels {
+        selection.panel(panel, g.texture)?;
+    }
+    let hover = rgb(spec, "hover")?;
+    selection.check("hover", Envelope::solid(hover), hover)?;
     Ok(report)
 }
 
