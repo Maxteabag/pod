@@ -37,7 +37,7 @@ pub struct MediaRange {
 }
 
 impl ApiClient {
-    /// Retire a dedicated playback client, including in-flight and prefetched reads.
+    /// Retire this endpoint, including cached and in-flight reads.
     pub fn retire_media(&self) {
         let mut endpoint = self.endpoint.write().expect("endpoint lock");
         endpoint.base = None;
@@ -45,6 +45,7 @@ impl ApiClient {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.cancel_byte_reads();
         self.bytes_etag.lock().expect("etag lock").clear();
+        self.reset_json(true);
     }
 
     /// Changes on every re-pair, even at the same address. A stream may

@@ -103,10 +103,21 @@ pub fn with<R>(act: impl FnOnce(&mut Audio) -> R) -> Option<R> {
         let mut audio = audio.borrow_mut();
         let audio = audio.as_mut()?;
         let result = act(audio);
-        Some((result, std::mem::take(&mut audio.notices)))
+        let notices = (!audio.notices.is_empty()).then(|| (audio.api.reply_scope(), std::mem::take(&mut audio.notices)));
+        Some((result, notices))
     })?;
-    if !notices.is_empty() {
-        slint::Timer::single_shot(Duration::ZERO, move || crate::audio_notices(notices));
+    if let Some((scope, mut notices)) = notices {
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            // A transcription can become a send on this second UI turn.
+            // Only global preferences and redraws survive an endpoint change.
+            let current = AUDIO.with(|slot| slot.borrow().as_ref().is_some_and(|audio| scope == audio.api.reply_scope()));
+            if !current {
+                notices.retain(|notice| matches!(notice, Notice::Muted(_) | Notice::Changed));
+            }
+            if !notices.is_empty() {
+                crate::audio_notices(notices);
+            }
+        });
     }
     Some(result)
 }
@@ -122,7 +133,13 @@ fn later(act: impl FnOnce(&mut Audio) + Send + 'static) {
 
 /// Creates the audio for this window (once, on the UI thread).
 pub fn start(muted: bool) {
-    let api = ApiClient::new(super::runtime::handle(), move |reply| later(move |audio| audio.handle_reply(reply)));
+    let api = ApiClient::new_scoped(super::runtime::handle(), |scope, reply| {
+        later(move |audio| {
+            if scope == audio.api.reply_scope() {
+                audio.handle_reply(reply);
+            }
+        });
+    });
     let coordinator = Coordinator::new(std::sync::Arc::new(move |event| later(move |audio| audio.coordinator_event(event))));
     let mut audio = Audio {
         player: Player::default(),
@@ -367,12 +384,16 @@ impl Audio {
             }
             let effects = self.player.reset();
             self.apply(effects);
+            // An unchanged Host keeps pending dictations and downloads.
+            // Reinstalling its client would discard their replies.
+            if let Some(url) = base.clone() {
+                self.api.set_endpoint(url, token);
+            } else {
+                self.api.retire_media();
+            }
         }
         let effects = self.player.set_base(base.clone());
         self.apply(effects);
-        if let Some(url) = base.clone() {
-            self.api.set_endpoint(url, token);
-        }
         let scope = base.as_ref().filter(|_| !token.is_empty()).map(|url| {
             let mut url = url.clone();
             if !url.path().ends_with('/') {
@@ -571,7 +592,7 @@ impl Audio {
                 let effects = self.player.downloaded(Err(error));
                 self.apply(effects);
             }
-            ApiReply::Json { tag, object } if tag.starts_with("transcribe:") => self.transcribed(&tag, Ok(object)),
+            ApiReply::Json { tag, object } if tag.starts_with("transcribe:") => self.transcribed(&tag, Ok(&object)),
             ApiReply::Failed { tag, message, status } if tag.starts_with("transcribe:") => {
                 let error = if status > 0 { format!("{message} (HTTP {status})") } else { message };
                 self.transcribed(&tag, Err(error));
@@ -628,7 +649,7 @@ impl Audio {
         self.apply_live_outcome(outcome);
     }
 
-    fn transcribed(&mut self, tag: &str, result: Result<Object, String>) {
+    fn transcribed(&mut self, tag: &str, result: Result<&Object, String>) {
         let id = self.transcription_ids.remove(tag).unwrap_or_default();
         // None: cancelled (for its chat, or by a Host switch); drop it.
         let Some(session) = self.transcriptions.finish(tag) else { return };
@@ -636,14 +657,14 @@ impl Audio {
         match result {
             Err(error) => self.notices.push(Notice::Error(error)),
             Ok(object) => {
-                let text = json::string(&object, "text").trim().to_owned();
+                let text = json::string(object, "text").trim().to_owned();
                 if text.is_empty() {
                     return;
                 }
-                let returned = json::string(&object, "transcription_id");
+                let returned = json::string(object, "transcription_id");
                 self.notices.push(Notice::Transcribed {
                     text,
-                    trace: json::string(&object, "trace_id"),
+                    trace: json::string(object, "trace_id"),
                     transcription: if returned.is_empty() { id } else { returned },
                     hands_free: object.get("hands_free").and_then(Value::as_bool).unwrap_or(false),
                     target: session,

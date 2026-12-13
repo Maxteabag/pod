@@ -9,7 +9,13 @@ impl Engine {
     pub fn pump(&mut self) -> Vec<Change> {
         while let Ok(message) = self.receiver.try_recv() {
             match message {
-                Message::Reply(reply) => self.handle_reply(reply),
+                Message::Reply(scope, reply) => {
+                    // An earlier item in this very pump can replace the
+                    // endpoint. Check each answer before any observer runs.
+                    if scope == self.api.reply_scope() {
+                        self.handle_reply(reply);
+                    }
+                }
                 Message::Sse(signal) => {
                     // stop() queues its disconnect after the old stream's
                     // final events. Only that disconnect still applies.
