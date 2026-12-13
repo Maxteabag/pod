@@ -239,22 +239,43 @@ pub(super) fn run() {
     for cancelled in [true, false] {
         stages.push((
             "reopen for scrub and close",
-            Box::new(|app, _, _| {
+            Box::new(move |app, window, _| {
                 playback::open(app, video());
+                if !cancelled {
+                    // Both inputs precede the first UI callback from this decoder.
+                    let b = bridge(window);
+                    check((b.get_position() - 3.2).abs() < 0.15, "reopen at cancelled origin");
+                    b.invoke_seek_to(4.4);
+                    b.invoke_preview_seek(10.7, true);
+                }
                 true
             }),
         ));
+        if !cancelled {
+            stages.push((
+                "cancel press after paused load without a preview",
+                Box::new(|_, window, elapsed| {
+                    let b = bridge(window);
+                    if b.get_preparing() || !b.get_has_frame() || elapsed < Duration::from_millis(450) {
+                        return false;
+                    }
+                    b.invoke_finish_seek(10.7, true);
+                    true
+                }),
+            ));
+        }
         stages.push((
             "preview",
-            Box::new(|_, window, elapsed| {
+            Box::new(move |_, window, elapsed| {
                 let b = bridge(window);
                 if !playback::seek_settled()
                     || elapsed < Duration::from_millis(450)
                     || !b.get_has_frame()
-                    || (b.get_position() - 3.2).abs() > 0.15
+                    || (b.get_position() - if cancelled { 3.2 } else { 4.4 }).abs() > 0.15
                 {
                     return false;
                 }
+                check(!b.get_playing() && b.get_message().is_empty(), "paused selection survived reopen");
                 b.invoke_preview_seek(10.7, true);
                 true
             }),
