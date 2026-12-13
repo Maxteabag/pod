@@ -4,6 +4,7 @@ use super::super::upstream::ReadoutReceipt;
 use super::input::{Disconnected, PendingInput, RetiredInput, connected, connected_by};
 use super::*;
 use clarp_kernel::oracle::conversation::ReadoutWrite;
+use std::collections::BTreeSet;
 use tokio::sync::oneshot;
 
 // A quiet check can admit a direct request. Operator answers and the tail
@@ -34,6 +35,8 @@ struct Launched {
     // The drive loop owns its event queue and can drop an unread Done on
     // takeover. Keep just this action's admission until Done is consumed.
     operation: oneshot::Receiver<tools::Done>,
+    // A worker can still be inside the book write when the call ends.
+    pending: Option<threads::PendingOperation>,
 }
 
 /// The one task of a call: everything of the call that changes is here.
@@ -92,9 +95,16 @@ impl Session<'_> {
     /// could not take, ends nothing: the call goes on, and a call that goes on in its place
     /// reads what was kept last. That it was not kept is said once a call, and not what.
     async fn keeps(&mut self) -> bool {
-        let Some(state) = self.machine.to_keep() else {
+        self.keep_with(None).await
+    }
+
+    async fn keep_with(&mut self, pending: Option<threads::PendingOperation>) -> bool {
+        let Some(mut state) = self.machine.to_keep() else {
             return true;
         };
+        if let Some(pending) = pending {
+            pending.remember(&mut state);
+        }
         let (opened, now_ms) = (self.opened(), self.app.clock.now_ms());
         let kept = with_memory(self.app, |memory| memory.save(opened, &state, now_ms));
         let why = match kept.await {
@@ -261,6 +271,7 @@ impl Session<'_> {
                 self.doing = Some(Launched {
                     place: admitted,
                     operation,
+                    pending: threads::PendingOperation::launched(&name, &call_id, &arguments),
                 });
                 let who = (self.call.owner.clone(), self.call.asked.contact.clone());
                 let direct = self.call.asked.direct_agent_id.clone();
@@ -269,13 +280,14 @@ impl Session<'_> {
                     let done =
                         tools::execute_for_call(&app, (&who.0, &who.1), wanted, direct.as_deref())
                             .await;
-                    // Publish the compact receipt before waking the call. Never
-                    // retain copies of status lookups or agent transcripts.
-                    if let Some(receipt) = &done.receipt
-                        && receipt_operation(receipt).is_some()
+                    // A successful stop also counts when there was no
+                    // replacement, or the replacement failed. Keep no
+                    // copies of status lookups or agent transcripts.
+                    if done.left.is_some()
+                        || done.receipt.as_ref().and_then(receipt_operation).is_some()
                     {
                         let _ = returned.send(tools::Done {
-                            receipt: Some(receipt.clone()),
+                            receipt: done.receipt.clone(),
                             left: done.left.clone(),
                         });
                     }
@@ -288,19 +300,31 @@ impl Session<'_> {
 
     /// Record a tool's effects independently of continuing its route. A stop
     /// silences the previous work before we add any replacement it launched.
-    async fn record_tool(&mut self, done: tools::Done) -> Option<Value> {
+    async fn record_tool(&mut self, place: (i64, usize), done: tools::Done) -> Option<Value> {
+        let operation = done.receipt.as_ref().and_then(receipt_operation);
+        let mut rows = {
+            let mut ids = BTreeSet::from_iter(operation);
+            if done.left.is_some() {
+                let current = self.machine.owned().difference(self.machine.background());
+                ids.extend(current.map(String::as_str));
+            }
+            delegations::receipt_rows(self.app, &self.call.owner, &ids)
+                .await
+                .unwrap_or_default()
+        };
+        let handed = operation.and_then(|id| {
+            let at = rows.iter().position(|row| row.delegation_id == id)?;
+            Some(rows.swap_remove(at))
+        });
         if let Some(session) = &done.left {
-            let rows = self.rows().await;
             let now = self.now();
             self.machine.supersede(session, &rows, now);
         }
-        let place = self.doing.take()?.place;
         let receipt = done.receipt?;
         let (opened, now_ms) = (self.opened(), self.app.clock.now_ms());
-        let book = delegations::all(self.app).await.unwrap_or_default();
         let finished = with_memory(self.app, |memory| {
             let owner_of = |operation: &str| {
-                let found = book.iter().find(|row| row.delegation_id == operation);
+                let found = handed.as_ref().filter(|row| row.delegation_id == operation);
                 found.map(|row| row.owner_principal.clone())
             };
             memory.finish(opened, place, &receipt, &owner_of, now_ms)
@@ -320,16 +344,24 @@ impl Session<'_> {
         // Takeover wins the biased select even when the one outstanding tool
         // already returned. Keep its receipt under the original connection.
         // Never wait for a worker or feed the rest of the plan to the router.
+        let mut pending = None;
         if matches!(ending, Ending::Replaced)
-            && let Some(action) = &mut self.doing
-            && let Ok(done) = action.operation.try_recv()
+            && let Some(mut action) = self.doing.take()
         {
-            let _ = self.record_tool(done).await;
+            match action.operation.try_recv() {
+                Ok(done) => {
+                    let _ = self.record_tool(action.place, done).await;
+                }
+                // The successor reads the book after this worker releases
+                // it. Until then the request is not verified call work.
+                Err(oneshot::error::TryRecvError::Empty) => pending = action.pending,
+                Err(oneshot::error::TryRecvError::Closed) => {}
+            }
         }
         // Even after a long quiet spell, an immediate successor resumes this call.
         let now = self.now();
         self.machine.ends(now);
-        let _ = self.keeps().await;
+        let _ = self.keep_with(pending).await;
     }
 
     /// Something that was done apart came back.
@@ -383,7 +415,9 @@ impl Session<'_> {
             Came::Written(Some(path)) => self.routed(Fed::Written(&path)).await,
             Came::Answer(None) | Came::Written(None) => self.routed(Fed::Failed).await,
             Came::Done(done) => {
-                if let Some(receipt) = self.record_tool(done).await {
+                if let Some(action) = self.doing.take()
+                    && let Some(receipt) = self.record_tool(action.place, done).await
+                {
                     self.pending = Some(Pending::Receipt(receipt, self.rows().await));
                 } else {
                     self.routed(Fed::Failed).await;

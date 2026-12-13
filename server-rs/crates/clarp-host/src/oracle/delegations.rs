@@ -187,6 +187,16 @@ pub(super) async fn handed_internal(
     handed_with(app, owner, work, destination).await
 }
 
+#[cfg(test)]
+std::thread_local! {
+    // The current-thread call fixture can suspend its own next handoff
+    // after actor acceptance, while the worker still holds the book.
+    pub(super) static BEFORE_OPERATION_WRITE: std::cell::Cell<Option<(
+        tokio::sync::oneshot::Sender<()>,
+        tokio::sync::oneshot::Receiver<()>,
+    )>> = const { std::cell::Cell::new(None) };
+}
+
 async fn handed_with(
     app: &App,
     owner: &str,
@@ -272,6 +282,11 @@ async fn handed_with(
             waits,
             app.clock.now_ms(),
         );
+        #[cfg(test)]
+        if let Some((accepted, resume)) = BEFORE_OPERATION_WRITE.take() {
+            let _ = accepted.send(());
+            let _ = resume.await;
+        }
         Ok(row.map_or(Value::Null, Delegation::told))
     })
     .await
@@ -377,6 +392,39 @@ pub(crate) async fn rows_of(
         Ok(rows)
     })
     .await
+}
+
+/// A returned stop or handoff has already refreshed and written its rows.
+/// Only the immutable owner and the stopped agent's terminal rows matter
+/// here. Never wait for a later worker holding the book during takeover.
+pub(super) async fn receipt_rows(
+    app: &App,
+    owner: &str,
+    ids: &BTreeSet<&str>,
+) -> Result<Vec<Delegation>, Unavailable> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    if let Ok(held) = app.oracle.delegations.try_lock()
+        && let Some(book) = held.as_ref()
+    {
+        let relevant = book
+            .rows()
+            .iter()
+            .filter(|row| row.owner_principal == owner && ids.contains(row.delegation_id.as_str()));
+        return Ok(relevant.cloned().collect());
+    }
+    let mut rows = Vec::new();
+    for &id in ids {
+        if let Some(bytes) = app.fleet.kept_book(KEPT, id.to_owned()).await?
+            && let Ok(row) = serde_json::from_slice::<Delegation>(&bytes)
+            && row.delegation_id == id
+            && row.owner_principal == owner
+        {
+            rows.push(row);
+        }
+    }
+    Ok(rows)
 }
 
 pub(crate) async fn acknowledge_live(app: &App, id: &str, owner: &str) -> Result<bool, ApiError> {
