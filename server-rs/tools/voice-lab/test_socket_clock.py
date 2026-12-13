@@ -16,6 +16,7 @@ class RenderLedger(unittest.TestCase):
             "replySha": "a" * 64,
             "providerSha": "a" * 64,
             "providerFrames": 6720,
+            "silentFrames": 0,
             "wordFrames": [14, 1100],
             "providerWordFrames": [14, 1100],
             "packetNs": [
@@ -32,6 +33,8 @@ class RenderLedger(unittest.TestCase):
                 "first": 14,
                 "last": 1100,
                 "framesPlayed": 6720,
+                "starts": 1,
+                "underruns": 0,
                 "packets": 7,
                 "maxLagNs": 10_000_000,
                 "lateQuanta": 1,
@@ -96,6 +99,32 @@ class RenderLedger(unittest.TestCase):
         row["render"]["first"] = -1
         with self.assertRaises(ValueError):
             check_clock(row)
+
+    def test_missing_receipts_require_an_explicit_legacy_read(self):
+        fields = ("providerSha", "providerFrames", "providerWordFrames", "silentFrames")
+        legacy = {k: v for k, v in self.row.items() if k not in fields}
+        with self.assertRaisesRegex(ValueError, "provider receipt"):
+            check_clock(legacy)
+        check_clock(legacy, allow_receiver_only=True)
+        for name in fields:
+            damaged = self.row.copy()
+            del damaged[name]
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "receipt"):
+                check_clock(damaged, allow_receiver_only=True)
+
+    def test_a_finished_reply_needs_valid_counts(self):
+        for key, value in (
+            ("starts", 0),
+            ("starts", True),
+            ("underruns", -1),
+            ("underruns", 0.5),
+        ):
+            render = self.row["render"] | {key: value}
+            with (
+                self.subTest(key=key, value=value),
+                self.assertRaisesRegex(ValueError, "counters"),
+            ):
+                check_clock(self.row | {"render": render})
 
     def test_silent_lead_does_not_advance_the_output_clock(self):
         row = copy.deepcopy(self.row)

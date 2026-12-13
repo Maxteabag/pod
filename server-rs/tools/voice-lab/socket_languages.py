@@ -195,4 +195,5 @@ if __name__ == "__main__":
     capture.add_argument("--offset", type=int, default=0)
     check.add_argument("results", nargs="+", type=Path)
     args = cmd.parse_args()
+    args.detector = args.detector.resolve(strict=True)
     (run if args.study == "run" else audit)(args)

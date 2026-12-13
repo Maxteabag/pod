@@ -1004,6 +1004,32 @@ reply records to check that this verification catches corrupt evidence. Report
 response timing over valid replies separately from the number of
 successes across all attempts.
 
+### Gain changes during capture
+
+Hold the original Apple export and detector binary fixed. Make the
+`converted-$rate.json` baselines above first. Choose a fresh directory
+per input rate.
+
+```sh
+for rate in 48000 8000; do
+  env/bin/python gain.py natural captures "$rate" "converted-$rate.json" \
+    "$PWD/acoustic" "levels-$rate"
+done
+```
+
+The original signal, four fixed levels and four ramps use the existing
+16 kHz samples after the Host reduction. The two adaptive conditions use
+the previous 20 ms packet to adjust the next one. In `shared`, the paired
+control receives the foreground mix’s gains. In `independent`, each
+recording supplies its own level history. These are digital perturbations.
+They cannot establish how a particular phone or headset controls gain.
+
+Each condition saves per-case outcomes and the complete gain trajectory
+as little-endian 64-bit dB values, one per 320 samples in manifest order.
+A lower total miss count can coexist with newly missed sentences. Check
+`newMiss`, `later`, `lost` and `newFalse` alongside the totals. Use
+`--modes original rise1000 shared` to select a smaller experiment.
+
 ### Additional recorded vehicle transfer group
 
 This group uses 48 further [FLEURS recordings](https://huggingface.co/datasets/google/fleurs)
@@ -1151,9 +1177,9 @@ set -eu
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=decoder
 image=mcr.microsoft.com/playwright:v1.65.1-noble
 env/bin/python -m unittest test_transport test_socket_clock
-env/bin/python socket_trial.py natural captures ./acoustic "$PWD/socket-worker" \
+env/bin/python socket_trial.py natural captures "$PWD/acoustic" "$PWD/socket-worker" \
   bin/clarp-host peers "$image" "$PWD/socket-clock" "$name" > paired.jsonl
-env/bin/python socket_metrics.py natural captures ./acoustic paired.jsonl
+env/bin/python socket_metrics.py natural captures "$PWD/acoustic" paired.jsonl
 ```
 
 Use the four-arm experiment to separate input and output. The speech end
@@ -1170,9 +1196,9 @@ For the six-arm automatic comparison make three native exports in
 manual converter. The lab rejects different PCM across packet cadences.
 
 ```sh
-env/bin/python socket_trial.py natural rates ./acoustic "$PWD/socket-worker" \
+env/bin/python socket_trial.py natural rates "$PWD/acoustic" "$PWD/socket-worker" \
   bin/clarp-host peers "$image" "$PWD/socket-clock" "$name" --tap-sweep > taps.jsonl
-env/bin/python socket_metrics.py natural rates ./acoustic taps.jsonl --tap-sweep
+env/bin/python socket_metrics.py natural rates "$PWD/acoustic" taps.jsonl --tap-sweep
 ```
 
 This second schedule crosses 10, 20 and 40 ms input taps with the same
@@ -1190,9 +1216,9 @@ isolated VM with the binaries, helper files and image prepared above.
 
 ```sh
 env/bin/python socket_controls.py bin/clarp-host peers "$image"
-env/bin/python socket_trial.py natural captures ./acoustic "$PWD/socket-worker" \
+env/bin/python socket_trial.py natural captures "$PWD/acoustic" "$PWD/socket-worker" \
   bin/clarp-host peers "$image" "$PWD/socket-clock" "$name" --provider-sweep > profiles.jsonl
-env/bin/python socket_metrics.py natural captures ./acoustic profiles.jsonl --provider-sweep
+env/bin/python socket_metrics.py natural captures "$PWD/acoustic" profiles.jsonl --provider-sweep
 ```
 
 The Host must confirm `gemini-4-live` or `gpt-realtime-2.1` on the phone
@@ -1217,9 +1243,9 @@ uses Norwegian synthesis when the recognizer detects Norwegian (`no`)
 and English otherwise. Both replies are sent in 40 ms intervals.
 
 ```sh
-HF_HUB_OFFLINE=1 env/bin/python socket_languages.py run natural captures ./acoustic \
+HF_HUB_OFFLINE=1 env/bin/python socket_languages.py run natural captures "$PWD/acoustic" \
     "$PWD/socket-worker" bin/clarp-host peers "$image" "$PWD/socket-clock" stt/bin/python > languages.jsonl
-env/bin/python socket_languages.py audit natural captures ./acoustic languages.jsonl
+env/bin/python socket_languages.py audit natural captures "$PWD/acoustic" languages.jsonl
 ```
 
 The pilot covers nine clips, or `--limit 18` individual attempts. Use
@@ -1256,3 +1282,39 @@ and after Swift rendering. Any changed or missing nonzero PCM invalidates
 the timing run. Include missed turns and requests for repetition in the
 denominator. Only timed matching replies whose first word finishes strictly
 before 700 ms count as successful.
+
+### Reconstruct the returned audio
+
+Keep a separate JSONL file for each uninterrupted invocation, including
+the pilot and every resume. Use the same synthesis library, voice data,
+numerical packages and local fixture configuration. After checking the
+combined experiment with the appropriate socket scorer, run the sample
+audit in a fresh process for **each** file. Do not concatenate the files
+for this check. The speech synthesizer retains state across calls and
+restarts from its warmup after a resume.
+
+```sh
+env/bin/python -m unittest test_acoustic_audits
+env/bin/python check_reply_pcm.py pilot.jsonl
+env/bin/python check_reply_pcm.py resumed.jsonl
+```
+
+The audit regenerates samples using the saved reply text. It checks
+the clock, source and received PCM lengths and SHA-256 digests, the
+leading silent packet if omitted and both first-word boundaries.
+The `providerVerified` total counts only replies with independent source
+fields. It reports replies containing recognized words separately from
+all timed responses. A punctuation-only input can elicit an audible retry prompt.
+
+For an old recording made before the worker saved the provider fields,
+pass `--allow-receiver-only` to both `socket_metrics.py` and
+`check_reply_pcm.py`. This permits timed records with all four provider
+fields absent. They count as `receiverOnly`. Partly missing receipts still
+fail. The regenerated bytes can establish what reached the player in those
+older records, with no separate source hash to verify.
+
+To inspect one timed response, add `--attempt N --export reply.pcm` to
+its invocation. Use the original zero-based `attempt` from the file and
+a fresh path. Only the verified received waveform is written, in mono
+signed little-endian PCM16 at 24 kHz. It describes the samples reaching
+the player. A playback gap needs the separate packet and renderer logs.

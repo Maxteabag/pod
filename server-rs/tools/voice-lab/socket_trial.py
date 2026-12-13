@@ -262,6 +262,10 @@ def run(
     tap_sweep,
     provider_sweep,
 ):
+    # Keep a local ./executable from becoming a PATH lookup after parsing.
+    detector = Path(detector).resolve(strict=True)
+    worker = Path(worker).resolve(strict=True)
+    speaker = Path(speaker).resolve(strict=True)
     data, shuffled = inputs(source)
     rows = [r for r in shuffled if r["language"] == "en"]
     schedule = order(rows, tap_sweep, provider_sweep)
