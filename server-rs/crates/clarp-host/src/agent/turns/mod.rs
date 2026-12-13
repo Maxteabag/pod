@@ -392,7 +392,7 @@ impl Worker {
                     return;
                 }
                 if let Some(pool) = pool {
-                    pool.guard_turn(&mut order);
+                    pool.guard_turn(&mut order, launcher.shim());
                 }
                 let _mcp = crate::mcp::configure(&mut order, strict, servers.as_deref());
                 launcher

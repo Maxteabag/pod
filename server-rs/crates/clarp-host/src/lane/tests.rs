@@ -15,6 +15,27 @@ use super::{
     mark_owners_view, once_more, replied, said_it_goes, shed, start_once_more,
 };
 
+#[test]
+fn guard_exec_resolves_both_the_lock_and_the_served_driver() {
+    let locks = std::env::temp_dir().join(format!("lane-lock-{}", std::process::id()));
+    let mut order = crate::launcher::test_order();
+    order.program = "clarp-shim".into();
+    order.args = vec!["opencode-turn".into(), "opencode".into()];
+    let shim = "/release/clarp-shim";
+    super::guard_exec(&mut order, &locks, "thread", Path::new(shim)).unwrap();
+    assert_eq!(order.program, shim);
+    assert_eq!(
+        &order.args[..4],
+        ["lock", "--shared", "--nonblock", "--no-fork"]
+    );
+    assert_eq!(
+        PathBuf::from(&order.args[4]),
+        clarp_shim::lane::thread_lock(&locks, "thread")
+    );
+    assert_eq!(&order.args[5..], [shim, "opencode-turn", "opencode"]);
+    std::fs::remove_dir(locks).unwrap();
+}
+
 fn of(text: &str) -> Settings {
     Settings::of(Some(&text.parse::<toml::Table>().unwrap()))
 }

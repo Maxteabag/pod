@@ -2,7 +2,7 @@ use clarp_kernel::turn::TurnId;
 
 use super::*;
 
-fn order() -> ShimOrder {
+pub(crate) fn order() -> ShimOrder {
     ShimOrder {
         opening: None,
         named_session: None,

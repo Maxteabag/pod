@@ -215,8 +215,8 @@ of them is not done.
       meanwhile is left, as its id may name a process of another lane's scope. Only a kernel
       without process handles falls back to the id alone, right after the second look.
   - **The conversation's lock** (`clarp_shim::lane::thread_lock`) is the rule's other half.
-    - A per-turn process holds it shared, without waiting, for its whole life (`flock --shared
-      --nonblock`, `lane::codex::guard_exec`). Where a lane holds it, the per-turn process fails
+    - A per-turn process holds it shared, without waiting, for its whole life (`clarp-shim lock --shared
+      --nonblock`, `lane::guard_exec`). Where a lane holds it, the per-turn process fails
       at once rather than write beside it.
     - A lane holds it exclusive. It takes the lock before it touches the conversation in any way
       (a read, a resume, a prompt), and keeps it until its tool has been reaped.
@@ -496,15 +496,14 @@ serve would be one point of failure for every such agent.
   Clarp's sessions).
 - **Ready with no session.** The lane warms the agent's directory (`GET /session`), opens the
   event stream, weighs itself, and says `ready`.
-- **The hand-over.** A turn on its own serve runs under `flock --shared` on the session's lock
+- **The hand-over.** A turn on its own serve runs under `clarp-shim lock --shared` on the session's lock
   (`<run>/opencode-sessions/`). The lane takes that lock exclusive with its first claim, without
   waiting: while it is held the claim is refused before its spool exists, and the same attempt
   runs on its own serve at once. A lane that holds the session lets it go (retired) before a turn
   that must run on its own serve.
 - **The lock is taken whether or not the switch is on.** Every OpenCode or DeepSeek turn that
-  names a session runs under that `flock --shared --nonblock`, as Codex's exec turns do, so a
-  lane left from when the switch was on can never write beside it. The Host needs `flock`
-  (util-linux) for these turns.
+  names a session runs under that `clarp-shim lock --shared --nonblock`, as Codex's exec turns do, so a
+  lane left from when the switch was on can never write beside it. The shim takes the native lock before executing the tool.
 - **A turn on the lane.** The Host gives it only when the lane answers within 0.5 s, is free, was
   started with the same digest, and holds this session or none. The lane makes the spool, writes
   the session line and the same event lines `opencode-turn` prints, answers permissions and
@@ -597,7 +596,7 @@ Checked on 24 Nov 2026 against the Rust Host (the Python Host noted where it dif
   rewind). These need their own process, and the lane makes way first.
 - **Per-turn reminders** (persona, spoken, call). They travel in the stdin user line and
   survive. On a takeover they go into `--append-system-prompt`, which is covered above.
-- **`pool.guard_turn`** (`flock --shared` on the login lock for the process's life). An idle kept
+- **`pool.guard_turn`** (`clarp-shim lock --shared` on the login lock for the process's life). An idle kept
   process would hold the lock and block the seat switch. The driver passes the login lock and
   file to the lane instead, which holds the lock only while it holds a claim, as Codex's lane
   does.
