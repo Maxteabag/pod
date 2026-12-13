@@ -178,12 +178,21 @@ fn question_on(window: &crate::AppWindow, message: &str, card: &str) -> bool {
         .any(|row| row.id == message && row.artifacts.iter().any(|item| item.id == card))
 }
 
-fn visible_marks(window: &crate::AppWindow, id: &'static str) -> Vec<Rect> {
+enum Mark {
+    Dot,
+    Name,
+}
+
+// Mike is the only unread row in this stage. Locate the decorative
+// circle by type, keeping the spoken description on the row itself.
+fn visible_marks(window: &crate::AppWindow, mark: Mark) -> Vec<Rect> {
     ElementQuery::from_root(window)
         .match_predicate(move |e| {
-            e.accessible_id().is_some_and(|s| s == id)
-                && e.size().width > 0.0
-                && e.size().height > 0.0
+            let matches = match mark {
+                Mark::Dot => e.type_name().is_some_and(|s| s == "UnreadDot"),
+                Mark::Name => e.accessible_id().is_some_and(|s| s == "chat-row-name:mike"),
+            };
+            matches && e.size().width > 0.0 && e.size().height > 0.0
         })
         .find_all()
         .iter()
@@ -254,8 +263,8 @@ fn largest(out: &str, compact: bool) -> Stage {
                 })
                 .find_first()
                 .map(|e| rect(&e));
-            let dots = visible_marks(window, "chat-unread-dot:mike");
-            let labels = visible_marks(window, "chat-row-name:mike");
+            let dots = visible_marks(window, Mark::Dot);
+            let labels = visible_marks(window, Mark::Name);
             if compact {
                 let width = window.get_explorer_compact_width();
                 check(
@@ -832,7 +841,7 @@ pub(super) fn unread_check(out: String) {
                 return false;
             }
             check(
-                visible_marks(window, "chat-unread-dot:mike").is_empty(),
+                visible_marks(window, Mark::Dot).is_empty(),
                 "a remote read removes the compact dot and spoken mark together",
             );
             let Some(item) = ElementQuery::from_root(window)
