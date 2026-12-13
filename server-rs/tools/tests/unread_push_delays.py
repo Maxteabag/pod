@@ -916,7 +916,7 @@ def interrupted_action(binary, root, owner, relay, after, fail_recovery=False):
                 require(after, "a before-commit check requires preparation")
                 fleet.execute("BEGIN IMMEDIATE")
             else:
-                log = root / "data" / "agents" / agent["agent_id"] / "log.db"
+                log = root / "data" / "agents" / notice["agent_id"] / "log.db"
                 require(log.is_file(), "missing original actor database")
                 actor = locks.enter_context(contextlib.closing(sqlite3.connect(log)))
                 actor.execute("BEGIN IMMEDIATE")
@@ -1019,7 +1019,7 @@ def interrupted_undo(binary, root, owner, relay):
         until = held["undo_until"]
         relay.match(target, lambda p: p.get("kind") == "read" and p.get("decision_id") == card)
         fleet = locks.enter_context(contextlib.closing(sqlite3.connect(root / "data" / "fleet.db")))
-        log = root / "data" / "agents" / agent["agent_id"] / "log.db"
+        log = root / "data" / "agents" / notice["agent_id"] / "log.db"
         require(log.is_file(), "missing agent database")
         actor = locks.enter_context(contextlib.closing(sqlite3.connect(log)))
         actor.execute("BEGIN IMMEDIATE")
