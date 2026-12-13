@@ -341,3 +341,11 @@ msgstr "{0} av {1} merket"
 #. Organization settings, removing a framework deletes recorded reviews
 msgid "Remove these frameworks and delete their recorded reviews?"
 msgstr "Fjerne disse rammeverkene og slette de registrerte gjennomgangene?"
+
+#. Organization settings, verification of a setting or shared template
+msgid "Refresh Org Settings to verify the change before saving here."
+msgstr "Oppdater organisasjonsinnstillingene for å bekrefte endringen før du lagrer her."
+
+#. Organization settings, verification of a setting or shared template
+msgid "Shared template integrity · {}"
+msgstr "Integritet for delt mal · {}"
