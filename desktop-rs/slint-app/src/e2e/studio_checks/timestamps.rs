@@ -280,134 +280,135 @@ pub(super) fn round_trip(out: String) -> Vec<Stage> {
         let frame = frame.clone();
         let out = out.clone();
         let next = cases.get(step + 1).copied();
+        let unchanged = step > 0 && cases[step - 1].3 == visible
+            && (!visible || cases[step - 1].4 == h24);
         let mut ready = if step < 3 {
             Duration::from_millis(500)
         } else {
             Duration::ZERO
         };
         stages.push((
-        "same-chat timestamp defaults and overrides",
-        Box::new(move |app, w, elapsed| {
-            if elapsed < ready || headless::frames_drawn() <= frame.get() {
-                return false;
-            }
-            let when = format!("step {step} {action:?} {theme} override {stored:?} h24={h24}");
-            let evening = match (visible, h24) {
-                (false, _) => "",
-                (true, true) => "18:10",
-                (true, false) => "6:10 PM",
-            };
-            if w.get_surface() == "settings" {
-                if !w.get_settings_focused() {
+            "same-chat timestamp defaults and overrides",
+            Box::new(move |app, w, elapsed| {
+                if elapsed < ready || headless::frames_drawn() <= frame.get() {
                     return false;
                 }
-                let id = if matches!(action, Format) { "timeformat" } else { "timestamps" };
-                let current = w.get_setting_rows().row_data(w.get_setting_current() as usize);
-                if !current.is_some_and(|r| r.id == id) {
-                    check(false, &format!("{when} did not focus {id}"));
-                    return true;
-                }
-                let before = crate::view::sync_stats();
-                match action {
-                    Toggle => headless::press(" "),
-                    Delete => headless::press(Key::Delete),
-                    Section => headless::press_with(&[Key::Shift], Key::Delete),
-                    Format => headless::press(Key::Return),
-                    _ => unreachable!(),
-                }
-                // Closing Settings forces a Conversation update. It must not
-                // mask a missing Preferences update or stale presentation key.
-                let after = crate::view::sync_stats();
-                if id == "timeformat" {
-                    let stamp = w.get_chats().iter().find(|r| r.session == "mike").map(|r| normalized(&r.stamp));
-                    check(stamp.as_deref() == Some(if h24 {"18:10"} else {"6:10 PM"}),
-                        &format!("idle sidebar clock changed with transcript: {stamp:?}"));
-                }
-                let unchanged = cases[step - 1].3 == visible && (!visible || cases[step - 1].4 == h24);
-                check(
-                    crate::e2e::rows(w).last().is_some_and(|r| normalized(&r.stamp) == evening)
-                        && before.1 == after.1
-                        && (!unchanged || before == after),
-                    &format!("{when} projects before leaving Settings, row counts {before:?} → {after:?}"),
-                );
-                if id == "timestamps" {
+                let when = format!("step {step} {action:?} {theme} override {stored:?} h24={h24}");
+                let evening = match (visible, h24) {
+                    (false, _) => "",
+                    (true, true) => "18:10",
+                    (true, false) => "6:10 PM",
+                };
+                if w.get_surface() == "settings" {
+                    if !w.get_settings_focused() {
+                        return false;
+                    }
+                    let id = if matches!(action, Format) { "timeformat" } else { "timestamps" };
+                    let current = w.get_setting_rows().row_data(w.get_setting_current() as usize);
+                    if !current.is_some_and(|r| r.id == id) {
+                        check(false, &format!("{when} did not focus {id}"));
+                        return true;
+                    }
+                    let before = crate::view::sync_stats();
+                    match action {
+                        Toggle => headless::press(" "),
+                        Delete => headless::press(Key::Delete),
+                        Section => headless::press_with(&[Key::Shift], Key::Delete),
+                        Format => headless::press(Key::Return),
+                        _ => unreachable!(),
+                    }
+                    // Closing Settings forces a Conversation update. It must not
+                    // mask a missing Preferences update or stale presentation key.
+                    let after = crate::view::sync_stats();
+                    if id == "timeformat" {
+                        let stamp = w.get_chats().iter().find(|r| r.session == "mike").map(|r| normalized(&r.stamp));
+                        check(stamp.as_deref() == Some(if h24 {"18:10"} else {"6:10 PM"}),
+                            &format!("idle sidebar clock changed with transcript: {stamp:?}"));
+                    }
                     check(
-                        w.get_setting_rows().iter().any(|r| r.id == id && r.on == visible),
-                        &format!("{when} shows the effective toggle in Settings"),
+                        crate::e2e::rows(w).last().is_some_and(|r| normalized(&r.stamp) == evening)
+                            && before.1 == after.1
+                            && (!unchanged || before == after),
+                        &format!("{when} projects before leaving Settings, row counts {before:?} → {after:?}"),
+                    );
+                    if id == "timestamps" {
+                        check(
+                            w.get_setting_rows().iter().any(|r| r.id == id && r.on == visible),
+                            &format!("{when} shows the effective toggle in Settings"),
+                        );
+                    }
+                    crate::commands::run(&crate::e2e::app_now(), w, "chats");
+                    frame.set(headless::frames_drawn());
+                    ready = elapsed + Duration::from_millis(200);
+                    return false;
+                }
+                let Some(view) = app.active_view() else {
+                    return false;
+                };
+                let report = app.active_report();
+                let rows: Vec<_> = view.messages.iter().collect();
+                let (pane, original) = baseline.get_or_init(|| (view.clone(), rows.clone()));
+                {
+                    let engine = app.engine.borrow();
+                    check_saved(engine.settings(), stored, h24, &when);
+                    check(
+                        engine.reading_theme() == theme
+                            && app.prefs.borrow().timestamps == visible
+                            && prefs::choice_of(engine.settings(), "timeformat")
+                                == if h24 { "24h" } else { "12h" },
+                        &format!("{when} resolves timestamps to {visible}"),
                     );
                 }
-                crate::commands::run(&crate::e2e::app_now(), w, "chats");
-                frame.set(headless::frames_drawn());
-                ready = elapsed + Duration::from_millis(200);
-                return false;
-            }
-            let Some(view) = app.active_view() else {
-                return false;
-            };
-            let report = app.active_report();
-            let rows: Vec<_> = view.messages.iter().collect();
-            let (pane, original) = baseline.get_or_init(|| (view.clone(), rows.clone()));
-            {
-                let engine = app.engine.borrow();
-                check_saved(engine.settings(), stored, h24, &when);
                 check(
-                    engine.reading_theme() == theme
-                        && app.prefs.borrow().timestamps == visible
-                        && prefs::choice_of(engine.settings(), "timeformat")
-                            == if h24 { "24h" } else { "12h" },
-                    &format!("{when} resolves timestamps to {visible}"),
+                    view.session == "rachel"
+                        && view.id == pane.id
+                        && view.to_latest == pane.to_latest
+                        && !report.follows
+                        && !report.at_end
+                        && report.top == 0
+                        && !view.news,
+                    &format!(
+                        "{when} keeps the reader at the start without news ({report:?}, news={})",
+                        view.news
+                    ),
                 );
-            }
-            check(
-                view.session == "rachel"
-                    && view.id == pane.id
-                    && view.to_latest == pane.to_latest
-                    && !report.follows
-                    && !report.at_end
-                    && report.top == 0
-                    && !view.news,
-                &format!(
-                    "{when} keeps the reader at the start without news ({report:?}, news={})",
-                    view.news
-                ),
-            );
-            check(
-                rows.len() == EXTRA + 2
-                    && rows.len() == original.len()
-                    && rows.iter().zip(original.iter()).all(|(row, old)| {
-                        row.id == old.id
-                            && row.blocks == old.blocks
-                            && row.stamp.is_empty() != visible
-                    })
-                    && rows.last().is_some_and(|r| normalized(&r.stamp) == evening),
-                &format!("{when} updates clocks in place, including the off-screen evening message"),
-            );
-            check_clocks(app, w, visible, h24, &when);
-            if let Some(name) = ["studio", "terminal", "studio-return"].get(step) {
-                shot(&out, &format!("theme-clocks-{name}"));
-            } else if matches!(action, Format) && visible {
-                shot(&out, if h24 { "theme-clocks-24h" } else { "theme-clocks-12h" });
-            }
-            let Some((next, target, ..)) = next else {
-                stash_return(app, w, original);
-                return true;
-            };
-            match next {
-                Theme => app.engine.borrow_mut().set_reading_theme(target),
-                Shortcut => {
-                    crate::commands::run(&crate::e2e::app_now(), w, "setting:timestampsVisible");
+                check(
+                    rows.len() == EXTRA + 2
+                        && rows.len() == original.len()
+                        && rows.iter().zip(original.iter()).all(|(row, old)| {
+                            row.id == old.id
+                                && row.blocks == old.blocks
+                                && row.stamp.is_empty() != visible
+                        })
+                        && rows.last().is_some_and(|r| normalized(&r.stamp) == evening),
+                    &format!("{when} updates clocks in place, including the off-screen evening message"),
+                );
+                check_clocks(app, w, visible, h24, &when);
+                if let Some(name) = ["studio", "terminal", "studio-return"].get(step) {
+                    shot(&out, &format!("theme-clocks-{name}"));
+                } else if matches!(action, Format) && visible {
+                    shot(&out, if h24 { "theme-clocks-24h" } else { "theme-clocks-12h" });
                 }
-                Format => crate::settings_view::open_searched(app, w, "time format", &["timeformat"]),
-                Toggle | Delete | Section => {
-                    crate::settings_view::open_searched(app, w, "timestamps", &["timestamps"]);
+                let Some((next, target, ..)) = next else {
+                    stash_return(app, w, original);
+                    return true;
+                };
+                match next {
+                    Theme => app.engine.borrow_mut().set_reading_theme(target),
+                    Shortcut => {
+                        crate::commands::run(&crate::e2e::app_now(), w, "setting:timestampsVisible");
+                    }
+                    Format => crate::settings_view::open_searched(app, w, "time format", &["timeformat"]),
+                    Toggle | Delete | Section => {
+                        crate::settings_view::open_searched(app, w, "timestamps", &["timestamps"]);
+                    }
+                    Start => unreachable!(),
                 }
-                Start => unreachable!(),
-            }
-            crate::pump();
-            frame.set(headless::frames_drawn());
-            true
-        }),
-    ));
+                crate::pump();
+                frame.set(headless::frames_drawn());
+                true
+            }),
+        ));
     }
     stages
 }

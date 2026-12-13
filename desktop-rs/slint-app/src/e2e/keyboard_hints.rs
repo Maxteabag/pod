@@ -166,7 +166,7 @@ fn settings_toggle(out: Rc<String>, before: bool) -> Vec<Stage> {
 pub fn run(out: String) {
     let restart = std::env::var("CLARP_CHECK_PASS").as_deref() == Ok("restart");
     let out = Rc::new(out);
-    let previous = Rc::new(Cell::new(None::<(bool, f32, f32, f32)>));
+    let previous = Rc::new(Cell::new(None::<(bool, Rect, Rect, f32)>));
     let scene = |name: &'static str, keyboard: bool, hints: bool, next: fn(&AppWindow)| -> Stage {
         let (out, previous) = (out.clone(), previous.clone());
         (name, Box::new(move |app, w, elapsed| {
@@ -177,15 +177,23 @@ pub fn run(out: String) {
             let p = capture(w, &out, name, keyboard, hints);
             if let (Some(chat), Some(composer)) = (p.chat, p.composer) {
                 let bar = p.footer.map_or(0., |r| r.3);
-                let bottom = composer.1 + composer.3;
-                if let Some((mode, height, end, inset)) = previous.replace(Some((keyboard, chat.3, bottom, bar)))
-                    && mode == keyboard && inset != bar
+                if let Some((mode, old_chat, old_composer, old_bar)) =
+                    previous.replace(Some((keyboard, chat, composer, bar)))
+                    && mode == keyboard && old_bar != bar
                 {
-                    let delta = inset - bar;
-                    let extra = (chat.3 - height) / delta;
-                    check((bottom - end - delta).abs() <= 1.
-                            && if keyboard { extra > 1. } else { (extra - 1.).abs() < 0.04 },
-                          &format!("the footer and keyboard labels return space to chat: {delta} px, ratio {extra}"));
+                    let footer = old_bar - bar;
+                    let top = old_chat.1 - chat.1;
+                    let insert = old_composer.3 - composer.3;
+                    let gained = chat.3 - old_chat.3;
+                    let bottom = composer.1 + composer.3 - old_composer.1 - old_composer.3;
+                    let labels = if keyboard {
+                        top * footer > 0. && insert * footer > 0.
+                    } else {
+                        top.abs() < 1. && insert.abs() < 1.
+                    };
+                    check(labels && (bottom - footer).abs() <= 1.
+                            && (gained - footer - top - insert).abs() <= 1.,
+                          &format!("chat gains {gained}px from footer {footer}, title {top} and Insert {insert}"));
                 }
             }
             next(w);
