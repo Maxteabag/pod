@@ -165,7 +165,9 @@ def races(ui, host, relay, bridge, desk, live, stage):
     marker("Stream barrier")
     emit("roster-connected", controls="manual SSE ordering", real_http=True, previews=True)
     if stage != "roster":
-        return archive_races(ui, host, bridge, desk, create, reply, page_first=stage == "page-first")
+        return archive_races(ui, host, bridge, desk, create, reply,
+                             page_first=stage in ("page-first", "page-early"),
+                             open_early=stage == "page-early")
 
     # A portrait lookup returns 404 after deletion, but its response
     # reaches Android only after the list has admitted the replacement.
@@ -239,7 +241,7 @@ def races(ui, host, relay, bridge, desk, live, stage):
     archive_races(ui, host, bridge, desk, create, reply)
 
 
-def archive_races(ui, host, bridge, desk, create, reply, page_first=False):
+def archive_races(ui, host, bridge, desk, create, reply, page_first=False, open_early=False):
     def replace_in_archive():
         def count():
             return sum(r.get("archived_at") is not None for r in desk.request("/agents/snapshot")["agents"])
@@ -355,18 +357,20 @@ def archive_races(ui, host, bridge, desk, create, reply, page_first=False):
         emit("archive-page", stale=1, refreshed=bridge.archive_pages-pages-1, visible=True)
         next_owner, new_count = replace_in_archive()
 
-    before = bridge.full_lists
-    sessions_before = bridge.snapshots
-    bridge.send({"type": "agent-roster", "kind": "deleted", "session": "birch", "agent_id": birch["agent_id"]})
-    bridge.send({"type": "agent-roster", "kind": "created", "session": "birch",
-                 "agent_id": next_owner["agent_id"]})
-    bridge.send({"type": "agent-roster", "kind": "archive-changed", "session": "birch",
-                 "agent_id": next_owner["agent_id"]})
-    if page_first:
-        wait("active list after lifecycle delivery", lambda: bridge.snapshots > sessions_before)
-        bridge.send({"type": "transcript-updated", "session": "birch", "agent_id": next_owner["agent_id"]})
-    else:
-        wait("owner check despite an unchanged archive count", lambda: bridge.full_lists > before)
+    def deliver_replacement():
+        before = bridge.full_lists
+        sessions_before = bridge.snapshots
+        for kind, owner in (("deleted", birch), ("created", next_owner), ("archive-changed", next_owner)):
+            bridge.send({"type": "agent-roster", "kind": kind, "session": "birch",
+                         "agent_id": owner["agent_id"]})
+        if page_first:
+            wait("active list after lifecycle delivery", lambda: bridge.snapshots > sessions_before)
+            bridge.send({"type": "transcript-updated", "session": "birch", "agent_id": next_owner["agent_id"]})
+        else:
+            wait("owner check despite an unchanged archive count", lambda: bridge.full_lists > before)
+
+    if not open_early:
+        deliver_replacement()
     ui.labels("retire-old-archive", ["Conversation unavailable", "Return to Chats"],
               ["reply another-owner", "reply birch-unread", "Open Linden profile", "Open Aspen profile"])
     ui.save("archive-replacement")
@@ -390,7 +394,8 @@ def archive_races(ui, host, bridge, desk, create, reply, page_first=False):
             loading = ui.labels("reopen-aspen", ["Open Aspen profile"], ["Conversation unavailable"], timeout=15)
             ui.save("reopen-before-tail")
             inherited = any("reply birch-unread" in label for label, _, _ in loading)
-            emit("archive-reopen", old_reply=inherited, reads_before_display=len(bridge.reads)-1)
+            emit("archive-reopen", old_reply=inherited, reads_before_release=len(bridge.reads)-1,
+                 lifecycle_pending=open_early, prefetched=any("reply another-owner" in row[0] for row in loading))
             require(not inherited, "a fresh visit showed the previous owner's cached reply")
             assert_cursor(desk.row("birch"), 1, 0)
             check(len(bridge.reads), 1, "opening the replacement read a held response")
@@ -398,6 +403,10 @@ def archive_races(ui, host, bridge, desk, create, reply, page_first=False):
                   ["reply birch-unread", "Open Linden profile"])
         ui.save("reopen-after-tail")
         wait("replacement read receipt", lambda: desk.row("birch")["chat_cursor"]["read_through"] == 1)
+        if open_early:
+            deliver_replacement()
+            ui.labels("lifecycle-after-display", ["Open Aspen profile", "reply another-owner"],
+                      ["Conversation unavailable", "reply birch-unread"])
         check([row[1:] for row in bridge.reads],
               [("birch", 1, birch["agent_id"]), ("birch", 1, next_owner["agent_id"])],
               "one displayed read per owner")
@@ -406,7 +415,7 @@ def archive_races(ui, host, bridge, desk, create, reply, page_first=False):
 
 
 def exercise(stage, adb, shell, out):
-    require(stage in ("roster", "archive", "page-first"), "unrecognized roster scenario")
+    require(stage in ("roster", "archive", "page-first", "page-early"), "unrecognized roster scenario")
     ui = Android(adb, shell, out)
     with tempfile.TemporaryDirectory() as tmp, Relay() as relay:
         worker = threading.Thread(target=relay.serve_forever, daemon=True)
