@@ -282,9 +282,9 @@ a percentage of one logical CPU. Input, renderer and wall-clock figures
 describe software rendering in the foreground fixture. They do not
 measure a physical monitor or certify a different graphics driver.
 
-The native main window holds the insertion point steady after five
-seconds without editing. Typing, a pointer press or an input method
-event resumes the platform blink cycle. Focus stays in the field. This
+After five seconds without input or a change in caret position, the
+next native main window frame holds the insertion point steady. Typing,
+a pointer press or an input method event resumes the platform blink cycle. Focus stays in the field. This
 avoids continuous repaints even if the compositor needs the whole window
 for each blink. The headless software renderer uses its own window.
 
@@ -293,10 +293,12 @@ host with the release binary, the X11 opacity check dependencies and
 libXdamage. It opens a private 2400 × 1500 desktop, types into the two
 Frost themes at full and reduced window opacity and records the visible
 and hidden phases. The resting caret must match the visible pixels, the
-active window must stay focused with no redraws and less than 1% of a
-core over eight seconds, and typing again must advance the blinking
-caret. XDamage measures changed window content, independent of the
-software frame rate above.
+window must have focus at the end of the sample and use less than 1%
+of a core over eight seconds with no observed XDamage events. Typing
+again must advance the blinking caret. In translucent windows, the check
+also moves the caret by clicking the same field, waits for it to settle
+and replaces a selection. XDamage can coalesce changes, so the check
+measures idle window activity separately from frame rate.
 
 On Linux, add `--press` to a dense case to hold Send, measure its arrow
 before and during the press, then cancel outside the key. The hit area
