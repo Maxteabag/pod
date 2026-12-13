@@ -14,10 +14,15 @@ fn keyboard_mode_descriptions_fit_the_rendered_row() {
         let strings = fs::read_to_string(&catalog).unwrap();
         let mut checked = 0;
         for block in strings.split("\n\n").filter(|s| {
-            s.lines().any(|l| l == r#"msgid "Show keyboard hints""#
-                || l.starts_with(r#"msgid "Show the shortcut bar and, in keyboard mode,"#))
+            s.lines().any(|l| {
+                l == r#"msgid "Show keyboard hints""#
+                    || l.starts_with(r#"msgid "Show the shortcut bar and, in keyboard mode,"#)
+            })
         }) {
-            let line = block.lines().find_map(|s| s.strip_prefix("msgstr ")).unwrap();
+            let line = block
+                .lines()
+                .find_map(|s| s.strip_prefix("msgstr "))
+                .unwrap();
             let text: String = serde_json::from_str(line).unwrap();
             assert!(!text.is_empty(), "missing {locale} translation");
             let pixels = text.chars().count() as f32 * 12. * 0.60;
