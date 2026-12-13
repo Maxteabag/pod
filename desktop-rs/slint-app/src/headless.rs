@@ -388,6 +388,7 @@ pub fn click(x: f32, y: f32) {
     let Some(window) = window() else { return };
     let position = slint::LogicalPosition::new(x, y);
     window.dispatch_event(WindowEvent::PointerMoved { position });
+    crate::platform::desktop::pane_press();
     window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
     window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
 }

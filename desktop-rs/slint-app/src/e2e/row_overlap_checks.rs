@@ -93,13 +93,13 @@ struct Drawn {
     texts: Vec<Fit>,
 }
 
-fn rect(item: &ItemRc) -> (f32, f32, f32, f32) {
+pub(super) fn rect(item: &ItemRc) -> (f32, f32, f32, f32) {
     let geometry = item.geometry();
     let origin = item.map_to_window(geometry.origin);
     (origin.x, origin.y, geometry.size.width, geometry.size.height)
 }
 
-fn visit(item: &ItemRc, found: &mut dyn FnMut(&ItemRc) -> bool) {
+pub(super) fn visit(item: &ItemRc, found: &mut dyn FnMut(&ItemRc) -> bool) {
     if found(item) {
         return;
     }
@@ -110,7 +110,7 @@ fn visit(item: &ItemRc, found: &mut dyn FnMut(&ItemRc) -> bool) {
     }
 }
 
-fn id_of(item: &ItemRc) -> Option<String> {
+pub(super) fn id_of(item: &ItemRc) -> Option<String> {
     item.accessible_string_property(AccessibleStringProperty::Id).map(|id| id.to_string())
 }
 
