@@ -756,7 +756,15 @@ unit_sets() {
 }
 unit_option() {
     [ -f "$own_unit" ] || return 0
-    sed -n "s/^ExecStart=.* $1 \"\([^\"]*\)\".*/\1/;T;p;q" "$own_unit"
+    awk -v option="$1" '
+        /^ExecStart=/ && sub("^ExecStart=.* " option " \"", "") {
+            end = index($0, "\"")
+            if (end) {
+                print substr($0, 1, end - 1)
+                exit
+            }
+        }
+    ' "$own_unit"
 }
 # The world an agent's commands run in: the one this Host gave them before; at a first install
 # the one the Python Host on this machine gives them, so that an agent that moves finds what it
@@ -1965,6 +1973,13 @@ EOF
 </dict>
 </plist>
 EOF
+    # Keep the previous launch definition until the replacement answers. This
+    # restores service registration only. It does not roll back binaries or data.
+    previous_plist=""
+    if [ "$start" = 1 ] && [ "$files_only" = 0 ] && [ -f "$launchd_plist" ]; then
+        previous_plist="$(mktemp "$units/.clarp-host.previous.XXXXXX")"
+        cp -p "$launchd_plist" "$previous_plist"
+    fi
     mv -f "$launchd_plist.new" "$launchd_plist"
     if [ "$files_only" = 1 ]; then
         echo "files only: launchd was not asked"
@@ -1972,6 +1987,27 @@ EOF
     fi
     if [ "$start" = 1 ]; then
         uid="$(id -u)"
+        recover_launchd() {
+            local status="$1"
+            trap - EXIT
+            echo "install-host: upgrade failed after bootout. Trying to restore $launchd_label." >&2
+            if ! mv -f "$previous_plist" "$launchd_plist"; then
+                echo "install-host: could not restore $previous_plist. Trying the installed plist." >&2
+            fi
+            # A late failure may have left the replacement job registered.
+            # Never unload or kill a job that could already be serving requests.
+            if launchctl bootstrap "gui/$uid" "$launchd_plist" ||
+                launchctl print "gui/$uid/$launchd_label" >/dev/null 2>&1; then
+                launchctl kickstart "gui/$uid/$launchd_label" ||
+                    echo "install-host: recovery kickstart failed for $launchd_label" >&2
+            else
+                echo "install-host: recovery bootstrap failed for $launchd_plist" >&2
+            fi
+            exit "$status"
+        }
+        if [ -n "$previous_plist" ]; then
+            trap 'recover_launchd "$?"' EXIT
+        fi
         # launchctl bootout is asynchronous on macOS; wait for the prior service to
         # finish tearing down before calling bootstrap so upgrades do not hit
         # "Bootstrap failed: 5: Input/output error" or leave the old Host running.
@@ -1982,6 +2018,12 @@ EOF
             sleep 0.25
             tries=$((tries + 1))
         done
+        # An unregistered job can still hold the port. Never accept an unrelated
+        # Host's /host/start as evidence that this install started successfully.
+        if ! port_free "$listen"; then
+            echo "install-host: cannot bind $listen after 30 seconds. Check for a Host started outside launchd or another listener on port $port. Once free, retry the install." >&2
+            exit 1
+        fi
         boot_ok=0
         tries=0
         while [ "$tries" -lt 6 ]; do
@@ -1995,8 +2037,12 @@ EOF
         if [ "$boot_ok" != 1 ]; then
             launchctl bootstrap "gui/$uid" "$launchd_plist"
         fi
-        launchctl kickstart -k "gui/$uid/$launchd_label" 2>/dev/null || true
+        launchctl kickstart "gui/$uid/$launchd_label" 2>/dev/null || true
         if run="$(host_started "$listen" "$token")"; then
+            if [ -n "$previous_plist" ]; then
+                trap - EXIT
+                rm -f "$previous_plist"
+            fi
             echo "running: the Host answers on $listen, its start done (run $run)"
             [ "$version" = unknown ] || write_current "$version"
         else

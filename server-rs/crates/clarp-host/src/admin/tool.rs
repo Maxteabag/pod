@@ -193,6 +193,31 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
             },
         };
     }
+    // Only an explicitly supplied owner token can request an update. Never
+    // promote the installed tools token or retry a possibly accepted request.
+    if matches!(name.as_str(), "pod-admin" | "clarp-admin")
+        && argv == ["update"]
+        && owner_mode
+        && !env.contains_key(crate::turn_identity::TURN_ENV)
+        && !env.contains_key("CLAUDE_PWA_SESSION")
+        && !env.contains_key("CLARP_SESSION")
+    {
+        return match marked_request("POST", &address, "/server-update", token, true, Some(&json!({}))) {
+            Ok((200 | 202, body)) if body["ok"] == true => ToolOutcome {
+                exit: 0,
+                stdout: format!("{}\n", body["message"].as_str().unwrap_or("Update accepted.")),
+                stderr: String::new(),
+            },
+            Ok((409, _)) => unavailable(
+                "Use the Pod Host installer (install-from-release or install-host) on this machine.".into(),
+            ),
+            Ok((_, body)) => unavailable(
+                body["message"].as_str().or_else(|| body["error"].as_str())
+                    .unwrap_or("Host update refused.").into(),
+            ),
+            Err(why) => unavailable(why),
+        };
+    }
     let tell_user = matches!(name.as_str(), "pod-admin" | "clarp-admin")
         && argv.first().is_some_and(|arg| arg == "tell-user");
     let write_tool = is_write_tool(&name, &argv);

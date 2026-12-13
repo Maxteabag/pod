@@ -6,7 +6,7 @@ description: Diagnose, update, roll back, and repair a Pod installation. Use for
 # Pod Server Administration
 
 The Host is the Rust one: one `clarp-host` binary run as the `clarp-host.service`
-systemd user unit, installed by `server-rs/tools/install-host`. Everything it
+systemd user unit on Linux or the com.maxteabag.clarp-host launchd job on macOS, installed by `server-rs/tools/install-host`. Everything it
 keeps is under `~/.local/share/clarp-host` and `~/.config/clarp-host`.
 
 Where an install of issue 935 or later runs it, `clarp-host.socket` holds the
@@ -33,7 +33,7 @@ journalctl --user -u clarp-host.service --since -1h   # what it said
 pod-admin experience --open                         # what users are running into
 ```
 
-`pod-admin doctor`, `backup create|verify|restore`, `update`, `rollback` and
+`pod-admin doctor`, `backup create|verify|restore`, `rollback` and
 `skills repair-links` belonged to the retired Python Host. On the Rust Host they
 answer "not available on this Host yet (the Rust Host). Nothing was done." Use
 the routes below instead, and never hand-edit a release under
@@ -104,24 +104,37 @@ Show unavailable fields as unknown.
 
 ## Install a Host on a new machine
 
-On Linux with systemd and glibc 2.34+ (x86_64 or aarch64), as the user the Host is to run as,
+On Linux with systemd and glibc 2.34+ or macOS with launchd (x86_64 or aarch64), as the user the Host is to run as,
 in that user's login session:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Maxteabag/clarp/main/server-rs/tools/install-from-release | bash
+curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash
 ```
 
 It installs the newest `host-builds` pre-release (built from main), checks its
-`SHA256SUMS`, and starts the Host as the `clarp-host.service` user unit on
+`SHA256SUMS`, and starts the Host as a user service on
 `127.0.0.1:7690`. Options after `bash -s --` go to `server-rs/tools/install-host`;
-running it again updates in place. It needs `curl`, `python3` and a systemd
-user session, never uses sudo, and refuses root and macOS. Never run it on a
+running it again updates in place. It needs `curl`, `python3` and a login
+session, never uses sudo, and refuses root. Never run it on a
 machine whose Host someone else owns or deploys.
 
 ## Update a Host
 
-An update is the same install again, by whoever ships releases (not an agent
-on its own initiative): `install-from-release` once more, or, from a checkout
+On native release installs, an owner on iOS can open Settings → Software Update.
+`GET /server-update` checks the published release for five minutes at a time.
+`?force=1` checks again. Read `checked` and `can_update_in_app` before suggesting
+Update Pod. Older Hosts need one installer update first. Managed Hosts and Hosts
+with `CLARP_DISABLE_IN_APP_UPDATE=1` keep their existing deployment process.
+
+Only the owner can start `POST /server-update` with a full owner-paired device or
+administrator bearer token. In an owner terminal with the administrator token
+already supplied via `POD_HOST_TOKEN` or `CLARP_HOST_TOKEN`, `pod-admin update`
+uses the same route. Agents cannot start it. Acceptance means the update has
+started. Check `/server-info` after reconnecting to confirm the new version.
+The installation records the attempt in `run/self-update.json` and writes
+`logs/self-update.log` under the Host share directory.
+
+The release owner can also run `install-from-release` again or, from a checkout
 whose binaries were built by `server-rs/tools/build release`,
 `server-rs/tools/install-host --start`. What the installation was told before
 is kept in `install.conf`, so no option needs repeating; what is named now

@@ -135,61 +135,10 @@ async fn no_oracle(uri: Uri) -> ApiError {
     not_built_at(&uri, "The Oracle is")
 }
 
-// ---- the Host's own software and the skills of its agents' tools -----------------------------
-
-const INSTALLER_UPDATE_COMMAND: &str =
-    "curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash";
-const SOURCE_UPDATE_COMMAND: &str = "server-rs/tools/install-host --start";
-
-/// `GET /server-update`: who this Host is and whether a newer one is to be had. It is: who
-/// it is, as `GET /server-info` says; that nobody looked for a newer one; and that it is
-/// not updated from an app. Whoever installed it updates it, with the installer.
-async fn software(State(app): State<App>) -> Json<Value> {
-    let mut told = serde_json::to_value(crate::edge::identity(&app)).unwrap_or_else(|_| json!({}));
-    for (key, value) in [
-        ("checked", json!(false)),
-        ("latest_version", json!("")),
-        ("update_available", Value::Null),
-        ("update_method", json!("installer")),
-        ("can_update_in_app", json!(false)),
-        ("in_app_update_supported", json!(false)),
-        (
-            "status_message",
-            json!("Host updates are installed from the command line using the Pod Host installer."),
-        ),
-        (
-            "update_command",
-            json!(format!("{INSTALLER_UPDATE_COMMAND}  # or: {SOURCE_UPDATE_COMMAND}")),
-        ),
-    ] {
-        told[key] = value;
-    }
-    if told["image_version"].is_null() {
-        told["image_version"] = json!("");
-    }
-    Json(told)
-}
-
-async fn no_update() -> (StatusCode, Json<Value>) {
-    let message =
-        "In-app Host updates are not supported. Run the Pod Host installer on the Host machine.";
-    (
-        StatusCode::CONFLICT,
-        Json(json!({
-            "ok": false,
-            "can_update_in_app": false,
-            "update_method": "installer",
-            "update_command": INSTALLER_UPDATE_COMMAND,
-            "message": message,
-            "error": message,
-        })),
-    )
-}
-
 pub fn routes() -> Router<App> {
     Router::new()
         .merge(crate::harness_providers::routes())
-        .route("/server-update", get(software).post(no_update))
+        .merge(crate::server_update::routes())
         .route("/backend-auth", get(crate::logins::sign_in::read))
         .route(
             "/backend-auth/{action}",
@@ -208,27 +157,4 @@ pub fn routes() -> Router<App> {
         .route("/podcast-history/sources", get(podcast_sources))
         .route("/oracle/calls/status", get(oracle_calls))
         .route("/oracle/{*rest}", post(no_oracle))
-}
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn server_update_post_returns_clean_409_capability_response() {
-        let (status, Json(body)) = no_update().await;
-        assert_eq!(status, StatusCode::CONFLICT);
-        assert_eq!(body["ok"], json!(false));
-        assert_eq!(body["can_update_in_app"], json!(false));
-        assert_eq!(body["update_method"], json!("installer"));
-        assert!(
-            body["update_command"]
-                .as_str()
-                .unwrap()
-                .contains("install-from-release")
-        );
-        assert!(body["error"].as_str().unwrap().contains("not supported"));
-        assert_eq!(body["message"], body["error"]);
-    }
 }
