@@ -26,6 +26,22 @@ fn all_dense_controls_follow_the_shared_layout_contract() {
 fn defective_layouts_fail_even_if_documented_in_comments() {
     for (source, fault) in [
         (
+            "function reveal-picker-item() { if (root.picker-cursor >= root.picker-first-effort) { list.content-y = bottom; } }",
+            "picker reveal",
+        ),
+        (
+            r#"if Look.keyboard-focus: KeyTag { text: "ctrl+d"; }"#,
+            "inline hints",
+        ),
+        (
+            r#"Text { text: Look.keyboard-focus ? "Keep · Enter" : "Keep"; }"#,
+            "inline hints",
+        ),
+        (
+            "PreviewPanel { opacity: root.window-opacity; }",
+            "preview opacity",
+        ),
+        (
             "Rectangle { height: Grid.pixel; background: Palette.chrome-text.with-alpha(0.16); }",
             "header rim",
         ),
