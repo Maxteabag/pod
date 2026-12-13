@@ -287,9 +287,14 @@ budgets:
         self.assertEqual(self.proxy.writes, writes)
         updated = self.ctl(*command, "--etag", preview["etag"])
         self.assertEqual(self.proxy.writes, writes + 1)
+        self.assertEqual(self.ctl("apply", "-f", self.file, "--etag", plan["etag"], ok=False)["error"], "stale_etag")
+        self.assertEqual(self.proxy.writes, writes + 1)
         self.assertEqual({row["setting_key"] for row in updated["diagnostics"]
                           if row["control_type"] == "organizational" and row["current_value"] is not None},
                          {"attestations.soa", "attestations.custom.review"})
+        applied = self.ctl("apply", "-f", self.file, "--etag", updated["etag"])
+        self.assertEqual(applied["operations"][0]["reviews_to_remove"], ["attestations.custom.review"])
+        self.assertEqual(self.proxy.writes, writes + 2)
 
     def test_saved_plan_rejects_newly_available_fixes_without_writing(self):
         config = {"schema": "pod.apply/1", "compliance": {"frameworks": ["iso_27001"]},

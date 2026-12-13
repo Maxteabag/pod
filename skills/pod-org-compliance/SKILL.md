@@ -21,8 +21,9 @@ server. On older clients use the CLI. An older Org server's
    This replaces the framework list and keeps the custom rules. Disabling
    a framework deletes its recorded reviews. Preview with `--dry-run`,
    inspect `reviews_to_remove` and pass the preview's quoted `--etag` on save. For an
-   organization manifest preview `pod-ctl apply -f desired.json --dry-run`
-   before applying. See `org-rs/docs/compliance.md` for the JSON/YAML schema.
+   organization manifest preview `pod-ctl apply -f desired.json --dry-run`.
+   Keep the file unchanged and use `pod-ctl apply -f desired.json --etag "$quoted_etag"`
+   with the preview's top-level ETag. See `org-rs/docs/compliance.md` for the JSON/YAML schema.
 3. Save and inspect `pod-ctl compliance apply-fixes --dry-run > preview.json`.
    For approved changes use `pod-ctl compliance apply-fixes --apply --plan preview.json`.
    The CLI rejects changed previews before writing. It can change routing, tool approvals and service
