@@ -102,7 +102,7 @@ export component OrgRoutingTab inherits VerticalLayout {
                         placeholder-text: @tr("DLP fallback profile (pod-private)");
                     }
                 }
-                for issue in OrgCompliance.for-keys([root.scope-prefix + "gateway_url", root.scope-prefix + "dlp_fallback_profile", "gateway.credential_matches"]): InlineWarning { entry: issue; }
+                for issue in OrgCompliance.for-keys([root.scope-prefix + "gateway_url", root.scope-prefix + "dlp_fallback_profile", OrgGovBridge.routing-scope == "org" ? "gateway.credential_matches" : ""]): InlineWarning { entry: issue; }
             }
 
             // Abstract Profiles List & Editor
