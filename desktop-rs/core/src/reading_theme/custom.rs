@@ -1,6 +1,6 @@
 //! One replaceable Studio slot per desktop UI thread. Only validated values
 //! enter the slot. Editing a draft never changes the catalog.
-use super::{Object, Value, builtin_grammar, default_theme_id, theme, themes};
+use super::{Object, Value, builtin_grammar, default_theme_id, files, theme, themes};
 use crate::settings::Settings;
 use beauty_compiler::{Verified, grammar::Grammar};
 use std::{borrow::Cow, cell::RefCell};
@@ -50,6 +50,7 @@ fn custom() -> Option<Object> {
 pub fn available() -> impl Iterator<Item = Cow<'static, Object>> {
     themes()
         .iter()
+        .chain(files::installed().iter().map(|t| &t.spec))
         .map(Cow::Borrowed)
         .chain(custom().map(Cow::Owned))
 }
@@ -65,6 +66,7 @@ pub fn paint(id: &str) -> beauty_compiler::paint::Paint {
         return p;
     }
     super::generated::colors(id)
+        .or_else(|| files::find(id).map(|t| t.paint))
         .unwrap_or_else(|| super::generated::colors(default_theme_id()).unwrap())
 }
 
@@ -74,7 +76,9 @@ pub fn grammar(id: &str) -> Grammar {
     {
         return g;
     }
-    builtin_grammar(id).unwrap_or_else(|| builtin_grammar(default_theme_id()).unwrap())
+    builtin_grammar(id)
+        .or_else(|| files::find(id).map(|t| t.grammar))
+        .unwrap_or_else(|| builtin_grammar(default_theme_id()).unwrap())
 }
 
 #[cfg(test)]
@@ -83,6 +87,7 @@ mod tests {
 
     #[test]
     fn slot_is_replaceable_and_bad_reload_keeps_the_last_verified_theme() {
+        let presets = available().count();
         let mut spec = theme("swiss-editorial").clone();
         restore(Some(&Value::Object(spec.clone()))).unwrap();
         assert_eq!(effective(CUSTOM_ID)["id"], CUSTOM_ID);
@@ -90,9 +95,9 @@ mod tests {
         spec.remove("text");
         assert!(restore(Some(&Value::Object(spec))).is_err());
         assert_eq!(effective(CUSTOM_ID)["label"], "Swiss Editorial");
-        assert_eq!(available().count(), themes().len() + 1);
+        assert_eq!(available().count(), presets + 1);
         restore(None).unwrap();
-        assert_eq!(available().count(), themes().len());
+        assert_eq!(available().count(), presets);
         assert_eq!(effective(CUSTOM_ID)["id"], default_theme_id());
     }
 }
