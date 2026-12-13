@@ -12,6 +12,8 @@ use crate::{MessageRow, PaneView};
 
 mod layout;
 mod live;
+#[cfg(test)]
+mod projection_tests;
 mod thinking;
 mod transcript;
 
