@@ -1084,3 +1084,48 @@ def card_expiry(binary, root, owner, relay):
         check(len(clears()), 1, "one expired notice")
         require(clears()[0] >= deadline - .02, "premature expiry")
         require(host.row(session).get("archived_at") is not None, "expiry restored a chat")
+
+
+def personal_approvals(binary, root, owner, relay):
+    """Exercise the actual local approval list without a connector account or an external call."""
+    from unread_push_loopback import launch
+
+    route = "/connectors/lab-only/approvals"
+    arguments = {"place": "private fixture"}
+    with launch(binary, root, owner, relay) as host:
+        key = host.pair("Phone")
+        phone = Client(host.port, key)
+        check(phone.request(route)["approvals"], [], "new personal approvals list")
+        session = host.request("/agents", {"backend": "scripted", "name": "Clover"})["session"]
+        created = int(time.time() * 1000)
+        expires = created + 900_000
+        row = host.request("/decisions", {
+            "session": session, "title": "Connector approval", "question": "Allow lab-only to run fixture once?",
+            "context": json.dumps(arguments), "payload": {"oauth_connector": "lab-only", "tool": "fixture"},
+            "response_type": "approval", "expires_at": expires,
+        }, expected=(201,))["artifact"]["decision"]
+        card = row["decision_id"]
+        host.request("/agent-archive", {"session": session, "archived": True})
+    # Only simulate the bookkeeping normally done by the local broker after
+    # requesting a decision. The displayed arguments must come from the book.
+    store = root / "data" / "connectors.sqlite"
+    require(store.is_file(), "no local approvals store")
+    with contextlib.closing(sqlite3.connect(store)) as db:
+        db.execute("""INSERT INTO connector_approvals(
+            id,server_id,tool_name,arguments_json,requested_by_user_id,agent_id,status,expires_at,created_at,binding)
+            VALUES(?, 'lab-only', 'fixture', '{}', 'owner', ?, 'pending', ?, ?, 'offline fixture')""",
+                   (card, session, expires, created))
+        db.commit()
+    with launch(binary, root, owner, relay) as host:
+        phone = Client(host.port, key)
+        approvals = phone.request(route)["approvals"]
+        emit("personal-approvals", expected=1, visible=len(approvals))
+        check(len(approvals), 1, "one archived question on a cold personal Host")
+        approval, = approvals
+        check((approval["session"], approval["approval_id"], approval["revision"]),
+              (session, card, row["revision"]), "original approval identity")
+        check(approval["arguments"], arguments, "arguments recovered inside the local app")
+        withdraw(host, session, card)
+        check(phone.request(route)["approvals"], [], "resolved approval remained in the list")
+        require(phone.row(session).get("archived_at") is not None, "list restored the agent")
+        emit("personal-list-release", visible=0, restored=False, external_calls=0)
