@@ -98,69 +98,95 @@ pub fn tracing() -> bool {
     *ON.get_or_init(|| std::env::var("CLARP_KEY_TRACE").is_ok_and(|v| v == "1"))
 }
 
-/// Returns the currently selected substring from a focused Slint `TextInput`,
-/// if any.
+/// Consume a selection before shortcut lookup, even when copying fails or
+/// the field masks its value. Falling through could stop a busy agent.
+fn with_selection(window: &slint::Window, copy: impl FnOnce(&str)) -> bool {
+    let inner = i_slint_core::window::WindowInner::from_pub(window);
+    let Some(item) = inner.focus_item.borrow().upgrade() else { return false };
+    let Some(input) = item.downcast::<i_slint_core::items::TextInput>() else { return false };
+    let pin = input.as_pin_ref();
+    let (start, end) = pin.selection_anchor_and_cursor();
+    if start == end {
+        return false;
+    }
+    // Respect TextInput's password guard even for alternate copy chords.
+    if !pin.is_password() && let Some(selected) = pin.text().get(start..end) {
+        copy(selected);
+    }
+    true
+}
+
+#[cfg(feature = "e2e")]
 pub fn focused_selected_text(window: &slint::Window) -> Option<String> {
-    let inner = i_slint_core::window::WindowInner::from_pub(window);
-    let item = inner.focus_item.borrow().upgrade()?;
-    let input = item.downcast::<i_slint_core::items::TextInput>()?;
-    let pin = input.as_pin_ref();
-    let (anchor, cursor) = pin.selection_anchor_and_cursor();
-    if anchor == cursor {
-        return None;
-    }
-    let text = pin.text();
-    text.get(anchor..cursor).map(str::to_owned)
+    let mut selected = None;
+    with_selection(window, |text| selected = Some(text.to_owned()));
+    selected
 }
 
-/// Copies the active `TextInput` selection to BOTH the OS/Wayland clipboard
-/// (`platform::clipboard`, via `arboard` with `wayland-data-control`) AND
-/// Slint's backend clipboard (so pasting works across XWayland and Wayland
-/// apps as well as inside the same Slint window). Returns true when a
-/// selection was copied.
 pub fn copy_focused_selection(window: &slint::Window) -> bool {
-    let Some(selected) = focused_selected_text(window) else {
+    with_selection(window, |selected| {
+        if let Err(error) = super::clipboard::copy_in(Some(window), selected) {
+            eprintln!("clarp-slint: could not copy selection: {error}");
+        }
+    })
+}
+
+/// Deliver to the same editable item only. A pane can be reused for a
+/// different conversation while the clipboard owner is responding.
+pub fn paste_into_focused_text(window: &slint::Window, app: &crate::App, request: super::clipboard::Request) -> bool {
+    use i_slint_core::items::TextInput;
+    use i_slint_core::window::WindowInner;
+    use slint::ComponentHandle;
+
+    use super::clipboard::{self, Contents, Request};
+
+    let inner = WindowInner::from_pub(window);
+    let Some(item) = inner.focus_item.borrow().upgrade() else { return false };
+    let Some(input) = item.downcast::<TextInput>() else { return false };
+    if input.as_pin_ref().read_only() {
         return false;
-    };
-    let _ = crate::platform::clipboard::copy(&selected);
-    let inner = i_slint_core::window::WindowInner::from_pub(window);
-    inner
-        .context()
-        .platform()
-        .set_clipboard_text(&selected, i_slint_core::platform::Clipboard::DefaultClipboard);
+    }
+    let target = item.downgrade();
+    let session = app.active_session();
+    let pane = app.active_id();
+    let composer = app.active_report().composer_focused;
+    if request == Request::ImageOrText {
+        crate::scroll_journal::input(&pane);
+    }
+    clipboard::read(request, move |contents| {
+        let (Some(window), Some(item)) = (crate::window(), target.upgrade()) else { return };
+        let inner = WindowInner::from_pub(window.window());
+        if inner.focus_item.borrow().upgrade().as_ref() != Some(&item) {
+            return;
+        }
+        let Some(app) = crate::app() else { return };
+        if app.active_id() != pane || app.active_session() != session || app.active_report().composer_focused != composer {
+            return;
+        }
+        if let Contents::Image(png) = contents {
+            clipboard::attach_image(&mut app.engine.borrow_mut(), &session, png);
+            crate::pump_now(&app);
+            return;
+        }
+        if let Contents::Text(text) = contents {
+            insert_text(window.window(), &item, &text);
+        }
+    });
     true
 }
 
-/// Syncs text from the OS/Wayland clipboard (`platform::clipboard`) into
-/// Slint's backend clipboard before a paste so `Ctrl+V` inside an XWayland
-/// window receives text copied in native Wayland apps.
-pub fn sync_clipboard_for_paste(window: &slint::Window) {
-    if let Some(text) = crate::platform::clipboard::text() {
-        let inner = i_slint_core::window::WindowInner::from_pub(window);
-        inner
-            .context()
-            .platform()
-            .set_clipboard_text(&text, i_slint_core::platform::Clipboard::DefaultClipboard);
+/// Commit directly to the input. This uses Slint's insertion, selection,
+/// undo and edited callbacks without another clipboard read or key shortcut.
+fn insert_text(window: &slint::Window, item: &i_slint_core::items::ItemRc, text: &str) {
+    use i_slint_core::input::{InternalKeyEvent, KeyEventType};
+    let Some(input) = item.downcast::<i_slint_core::items::TextInput>() else { return };
+    if input.as_pin_ref().read_only() || !input.as_pin_ref().enabled() {
+        return;
     }
-}
-
-/// Pastes from the OS/Wayland clipboard directly into a focused editable
-/// `TextInput` (used for `Shift+Insert` / Omarchy Universal Paste `Super+V`).
-pub fn paste_into_focused_text(window: &slint::Window) -> bool {
+    let mut event = InternalKeyEvent { event_type: KeyEventType::CommitComposition, ..Default::default() };
+    event.key_event.text = text.into();
     let inner = i_slint_core::window::WindowInner::from_pub(window);
-    let Some(item) = inner.focus_item.borrow().upgrade() else {
-        return false;
-    };
-    let Some(input) = item.downcast::<i_slint_core::items::TextInput>() else {
-        return false;
-    };
-    let pin = input.as_pin_ref();
-    if pin.read_only() {
-        return false;
-    }
-    sync_clipboard_for_paste(window);
-    pin.paste(&inner.window_adapter(), &item);
-    true
+    item.borrow().as_ref().key_event(&event, &inner.window_adapter(), item);
 }
 
 /// What has the keyboard, for the trace: where it is in the window, what it

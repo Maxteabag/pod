@@ -481,12 +481,23 @@ pub fn capture_or_paste(app: &Rc<App>, pane_id: &str) {
     if session.is_empty() {
         return;
     }
-    let pasted = crate::platform::clipboard::paste_image(&mut app.engine.borrow_mut(), &session);
-    if pasted {
-        pump_now(app);
-        return;
-    }
-    let target_session = session;
+    use crate::platform::clipboard::{self, Contents, Request};
+    let pane = pane_id.to_owned();
+    clipboard::read(Request::Image, move |contents| {
+        let Some(app) = crate::app() else { return };
+        if app.session_of(&pane) != session {
+            return;
+        }
+        if let Contents::Image(png) = contents {
+            clipboard::attach_image(&mut app.engine.borrow_mut(), &session, png);
+            pump_now(&app);
+        } else {
+            capture_screenshot(session);
+        }
+    });
+}
+
+fn capture_screenshot(target_session: String) {
     let spawned = std::thread::Builder::new()
         .name("capture-screenshot".into())
         .spawn(move || {
