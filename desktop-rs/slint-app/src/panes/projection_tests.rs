@@ -1,7 +1,7 @@
 use clarp_core::{prefs, presentation, protocol::Message, settings::Settings};
 use slint::{Model, VecModel};
 
-use super::row_signature;
+use super::{PaneState, boxed_signature, live_source, row_signature};
 use crate::MessageRow;
 use crate::scroll_book::HeightBook;
 use crate::view::{RowCache, sync_rows};
@@ -94,4 +94,45 @@ fn switching_the_same_chat_remeasures_only_rows_whose_clock_changes() {
         assert_eq!(book.progress(), (2, 0));
     }
     assert_eq!(cache.built, 2, "no Markdown rebuilt");
+}
+
+#[test]
+fn a_clock_change_does_not_hide_concurrent_news_or_raise_news_by_itself() {
+    let mut pane = PaneState::new("pane");
+    pane.report.follows = false;
+    let mut row = MessageRow::default();
+    let band = |row: &MessageRow| boxed_signature(&signature(row), "bottom");
+    pane.shown
+        .push((Default::default(), false, band(&row), "reply".into()));
+    pane.record_tail();
+    row.stamp = "10:00".into();
+    pane.shown[0].2 = band(&row);
+    pane.record_tail();
+    assert!(!pane.view.news);
+
+    row.stamp = Default::default();
+    row.work_key = "work".into();
+    pane.shown[0].2 = band(&row);
+    pane.record_tail();
+    assert!(pane.view.news, "new work on the same row still counts");
+    row.stamp = "10:00".into();
+    pane.shown[0].2 = band(&row);
+    pane.record_tail();
+    assert!(pane.view.news, "changing themes leaves unread news alone");
+}
+
+#[test]
+fn a_new_revision_on_the_last_live_row_still_counts_as_news() {
+    let mut pane = PaneState::new("pane");
+    pane.report.follows = false;
+    let mut entry = clarp_core::live_present::Entry {
+        key: "live:message".into(),
+        ..Default::default()
+    };
+    pane.shown.push(live_source(&entry));
+    pane.record_tail();
+    entry.rev += 1;
+    pane.shown[0] = live_source(&entry);
+    pane.record_tail();
+    assert!(pane.view.news);
 }
