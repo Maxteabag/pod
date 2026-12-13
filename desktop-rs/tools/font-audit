@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Verify the shipped type inventory, desktop and lab imports and binary bytes."""
+from pathlib import Path
+import argparse
+import hashlib
+import mmap
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def audit(binary):
+    folder = ROOT / "assets/fonts"
+    entries = {name: sha for sha, name in re.findall(
+        r"^([a-f0-9]{64})\s+([\w-]+\.ttf)$", (folder/"SHA256SUMS").read_text(), re.M)}
+    names = {file.name for file in folder.glob("*.ttf")}
+    problems = []
+    if not names or names != set(entries):
+        problems.append("untracked or missing TTF in assets/fonts")
+    source = (ROOT / "slint-app/ui/theme.slint").read_text()
+    imports = re.findall(r'^import "../../assets/fonts/([\w-]+\.ttf)";$', source, re.M)
+    if sorted(names) != sorted(imports):
+        problems.append(f"Slint imports {len(imports)}/{len(names)} faces")
+    for project in ["slint-app", "component-lab"]:
+        if "EmbedResourcesKind::EmbedFiles" not in (ROOT/project/"build.rs").read_text():
+            problems.append(f"{project} must embed the original font bytes")
+    files = []
+    for name, digest in entries.items():
+        data = (folder / name).read_bytes()
+        if hashlib.sha256(data).hexdigest() != digest:
+            problems.append(f"changed font {name}")
+        files.append((name, data))
+    size = sum(len(data) for _, data in files)
+    if size > 2 * 1024**2:
+        problems.append(f"{size} bytes exceeds 2 MiB")
+    if binary:
+        with binary.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as blob:
+            for name, data in files:
+                if blob.find(data) < 0:
+                    problems.append(f"{name} absent from {binary.name}")
+        result = subprocess.run([binary.resolve(), "--font-licenses"], capture_output=True,
+                                timeout=10, check=False)
+        if result.returncode or result.stdout != (ROOT / "THIRD_PARTY_LICENSES").read_bytes():
+            problems.append("binary did not print the exact font licenses")
+    print(f"{len(entries)} static faces · {size:,} bytes · " +
+          (binary.name if binary else "source inventory"))
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    return int(bool(problems))
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("binary", type=Path, nargs="?")
+    sys.exit(audit(cli.parse_args().binary))
