@@ -26,6 +26,22 @@ fn all_dense_controls_follow_the_shared_layout_contract() {
 fn defective_layouts_fail_even_if_documented_in_comments() {
     for (source, fault) in [
         (
+            "background: root.multi-pane ? Palette.window : transparent;",
+            "split backdrop",
+        ),
+        (
+            "border-width: root.multi-pane ? Grid.pixel : 0px;",
+            "split chrome",
+        ),
+        (
+            "Text { accessible-id: \"pane-subtitle:\" + root.id; height: Grid.u7; }",
+            "header type",
+        ),
+        (
+            "property <string> body-family: root.fixed-pitch ? Palette.code-family : Palette.body-family;",
+            "reading type",
+        ),
+        (
             "if t.has-hover: Rectangle { width: tip.preferred-width; }",
             "tooltip layer",
         ),
