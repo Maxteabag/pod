@@ -133,6 +133,7 @@ export component AppWindow inherits Window {
 
     // ---- workspace & pane state
     in property <[PaneView]> panes;
+    in property <int> pane-press;
     in property <[SplitView]> splits;
     in property <[WorkspaceTab]> workspaces;
     in property <string> save-warning;
@@ -440,6 +441,7 @@ export component AppWindow inherits Window {
                         width: parent.width;
                         height: parent.height;
                         panes: root.panes;
+                        pane-press: root.pane-press;
                         splits: root.splits;
                         workspaces: root.workspaces;
                         save-warning: root.save-warning;
