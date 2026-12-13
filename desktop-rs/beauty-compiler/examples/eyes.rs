@@ -124,6 +124,42 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
     };
     let mut ring = vec![];
     if matches!(scene, "workspace" | "composer") {
+        // Sample the uninterrupted span between the name and the toolbar.
+        // A misplaced horizontal glint can cross both the name and icons
+        // even when every logical rectangle above passes the layout audit.
+        if let (Some(toggle), Some(title), Some(actions)) = (
+            f.item("header-sidebar-toggle:"),
+            f.item("pane-name:"),
+            f.item("pane-skills:"),
+        ) {
+            let start = ((title.right() + 24.) * scale).round() as u32;
+            let end = (((actions.0 - 24.) * scale).round() as u32).min(image.width());
+            let centre = ((toggle.1 + toggle.3 / 2.) * scale).round() as u32;
+            if end > start + 96 && centre > 8 && centre + 8 < image.height() {
+                let peak = (centre - 2..=centre + 2)
+                    .map(|row| {
+                        (start..end)
+                            .filter(|&x| {
+                                let rgb = image.get_pixel(x, row);
+                                [row - 5, row + 5].into_iter().all(|y| {
+                                    rgb.0
+                                        .into_iter()
+                                        .zip(image.get_pixel(x, y).0)
+                                        .any(|(a, b)| a.abs_diff(b) > 7)
+                                })
+                            })
+                            .count()
+                    })
+                    .max()
+                    .unwrap_or_default();
+                details["headerStrike"] = json!(peak);
+                if peak * 3 > (end - start) as usize {
+                    faults.push(format!(
+                        "header rim crosses the title line for {peak} pixels"
+                    ));
+                }
+            }
+        }
         if let Some(title) = f.item("pane-name:") {
             crop(
                 "pane",
@@ -159,12 +195,13 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
         }
         if let (Some(meter), Some(model)) = (f.item("composer-meter:"), f.item("composer-model:")) {
             let y = meter.1.min(model.1);
+            let left = f.item("composer-level:").map_or(meter.0, |bar| bar.0);
             crop(
                 "readout",
                 Box2(
-                    meter.0,
+                    left,
                     y,
-                    model.right() - meter.0,
+                    model.right() - left,
                     meter.bottom().max(model.bottom()) - y,
                 )
                 .pad(9.),

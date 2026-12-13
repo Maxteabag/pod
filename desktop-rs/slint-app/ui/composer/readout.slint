@@ -57,6 +57,12 @@ export component ComposerReadout inherits Rectangle {
         background: Palette.border;
     }
     if root.segmented: Rectangle {
+        accessible-role: progress-indicator;
+        accessible-id: "composer-level:" + root.pane-id;
+        accessible-label: root.meter;
+        accessible-value: root.meter-level;
+        accessible-value-minimum: 0;
+        accessible-value-maximum: 100;
         x: root.readout-start;
         y: (parent.height - self.height) / 2;
         width: Grid.u29;
