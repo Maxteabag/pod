@@ -228,6 +228,7 @@ fn is_coalesceable_get(url: &Url) -> bool {
 pub struct ApiClient {
     endpoint: Arc<RwLock<Endpoint>>,
     generation: Arc<AtomicU64>,
+    scope: Arc<AtomicU64>,
     api: reqwest::Client,
     media: reqwest::Client,
     runtime: Handle,
@@ -255,6 +256,13 @@ impl ApiClient {
     /// mailbox. The endpoint can change between delivery and that drain.
     pub fn generation(&self) -> u64 {
         self.generation.load(Ordering::SeqCst)
+    }
+
+    /// A reconnect keeps the event stream's cursor only within the
+    /// same Host and credential. Number changes of that identity apart
+    /// from ordinary retries of HTTP requests.
+    pub fn scope(&self) -> u64 {
+        self.scope.load(Ordering::SeqCst)
     }
 
     pub fn with_generation(runtime: Handle, sink: impl Fn(u64, ApiReply) + Send + Sync + 'static) -> Self {
@@ -312,6 +320,7 @@ impl ApiClient {
         Self {
             endpoint: Arc::default(),
             generation: Arc::default(),
+            scope: Arc::default(),
             api,
             media,
             runtime,
@@ -359,6 +368,7 @@ impl ApiClient {
             !same
         };
         if changed {
+            self.scope.fetch_add(1, Ordering::SeqCst);
             self.json_etag.lock().expect("etag lock").clear();
             self.conditional_etags.lock().expect("etag lock").clear();
             self.bytes_etag.lock().expect("etag lock").clear();

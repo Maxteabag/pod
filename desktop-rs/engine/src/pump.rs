@@ -10,7 +10,11 @@ impl Engine {
         while let Ok(message) = self.receiver.try_recv() {
             match message {
                 Message::Reply(generation, reply) if generation == self.api.generation() => self.handle_reply(reply),
-                Message::Sse(generation, signal) if generation == self.api.generation() => self.handle_sse(signal),
+                Message::Sse(generation, scope, signal) if scope == self.api.scope()
+                    && (generation == self.api.generation() || matches!(signal, clarp_net::SseSignal::Event(_))) =>
+                {
+                    self.handle_sse(signal);
+                }
                 Message::Reply(..) | Message::Sse(..) => continue,
                 Message::Credential { base, token } => self.credential_looked_up(&base, token),
                 Message::RoomsDue(generation) => {
