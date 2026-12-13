@@ -174,17 +174,16 @@ export component Composer inherits FocusScope {
 
     // Inline Model & Effort popover directly above the quiet inline model selector.
     model-menu := PopupWindow {
-        x: Math.max(Grid.u2, root.width - Grid.u146);
-        y: -self.height - Grid.u3;
-        width: Math.min(Grid.u140, root.width - Grid.u4);
-        // The popup window must own the viewport height. Its implicit
-        // height is the scroll widget's minimum, even for long catalogs.
-        height: model-body.height;
+        x: Math.max(0px, root.width - self.width - Space.tight);
+        y: Math.max(-self.height - Space.small, Space.tight - root.absolute-position.y);
+        width: Math.max(0px, Math.min(Grid.u150, root.width - Space.normal));
+        height: Math.min(picker.menu-height, Math.min(Design.viewport-height * 0.6, Grid.u200));
         close-policy: close-on-click-outside;
-        model-body := ComposerModelMenuBody {
-            available: Math.max(0px, root.absolute-position.y - Space.medium);
+        picker := ComposerModelMenuBody {
+            width: parent.width;
+            height: parent.height;
             pane-id: root.pane-id;
-            close-requested => { model-menu.close(); }
+            close-requested => { model-menu.close(); editor.focus(); }
         }
     }
 
