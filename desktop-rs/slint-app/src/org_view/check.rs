@@ -149,7 +149,7 @@ fn state_cleared(w: &AppWindow) {
 
 mod compliance;
 
-const STAGES: [&str; 43] = [
+const STAGES: [&str; 50] = [
     "signed out, both tabs hidden",
     "owner tabs and role options",
     "503 error and retry",
@@ -192,7 +192,14 @@ const STAGES: [&str; 43] = [
     "check refreshed attestation",
     "remediate transcription without changing the group draft",
     "require approval without losing MCP editor changes",
-    "request denied by server",
+    "block colliding server registration and review deletion",
+    "reopen the same organization and load policy",
+    "preserve the stored speech requirement on save",
+    "block a fix while an earlier editor write is pending",
+    "save group routing and switch scopes",
+    "read organization routing before the group save completes",
+    "ignore the old group response and load managed hosts",
+    "request a direct registry refresh after revocation",
 ];
 
 struct Check {
@@ -267,6 +274,18 @@ impl Check {
             assert!(b.get_busy());
             self.mark("second-routing");
             b.invoke_select_tab("routing".into());
+            return;
+        }
+        if self.stage == 45
+            && !c.get_loading()
+            && self.control.join("policy-saving").exists()
+            && !self.control.join("release-policy").exists()
+        {
+            let ui = w.global::<OrgCompliance>();
+            assert!(ui.get_editor_saving() && !ui.get_editable());
+            ui.invoke_fix("budgets.user.sky.enforcement".into());
+            assert!(c.get_question().is_empty());
+            self.mark("release-policy");
             return;
         }
         if c.get_loading() && self.stage != 23 || b.get_busy() {
@@ -726,7 +745,7 @@ impl Check {
                 cleared(&w);
                 join(&b, "owner");
             }
-            30..=43 => {
+            30..=50 => {
                 if !self.check_compliance() {
                     return;
                 }

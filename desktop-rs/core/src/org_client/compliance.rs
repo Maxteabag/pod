@@ -47,6 +47,8 @@ pub struct Posture {
     pub as_of_ms: i64,
     pub frameworks: Vec<String>,
     pub custom_rules: Value,
+    /// Raw Org choice, independent of effective group or classification policy.
+    pub configured_local_stt: Option<bool>,
     pub diagnostics: Vec<Diagnostic>,
     etag: String,
 }
@@ -221,6 +223,7 @@ impl Posture {
             as_of_ms: v["as_of_ms"].as_i64()?,
             frameworks: strings(&profile["frameworks"])?,
             custom_rules: custom_rules.clone(),
+            configured_local_stt: v["org_policy"]["require_local_stt"].as_bool(),
             diagnostics,
         })
     }
@@ -338,6 +341,23 @@ mod tests {
         v["framework_ids"] = json!([]);
         v["violated_frameworks"] = json!(["gdpr"]);
         assert!(Diagnostic::parse(&v).unwrap().framework_ids.is_empty());
+    }
+
+    #[test]
+    fn stored_policy_is_independent_of_the_effective_setting_and_pack_selection() {
+        let mut v = snapshot();
+        assert_eq!(
+            Posture::parse(&v, "team").unwrap().configured_local_stt,
+            None
+        );
+        v["diagnostics"] = json!([]);
+        for flag in [true, false] {
+            v["org_policy"] = json!({"require_local_stt":flag});
+            assert_eq!(
+                Posture::parse(&v, "team").unwrap().configured_local_stt,
+                Some(flag)
+            );
+        }
     }
 
     #[test]

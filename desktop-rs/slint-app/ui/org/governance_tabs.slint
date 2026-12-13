@@ -160,13 +160,17 @@ export component OrgPoliciesTab inherits VerticalLayout {
                 Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "confidential_local"; active: OrgBridge.policy-classification == "confidential_local"; clicked => { OrgBridge.policy-classification = "confidential_local"; } }
                 Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room;
                     // i18n: Organization policy editor, switch indicating whether transcription must happen locally, STT means speech to text
-                    label: self.active ? @tr("Local STT: Required") : @tr("Local STT: Optional");
+                    // i18n: Organization policy, choose explicitly if a legacy server cannot supply the stored flag
+                    label: OrgBridge.policy-target == "org" && !OrgBridge.policy-stt-known
+                        ? @tr("Choose local speech policy") : self.active ? @tr("Local STT: Required") : @tr("Local STT: Optional");
                     active: OrgBridge.policy-target == "group" ? OrgBridge.group-policy-require-local-stt : OrgBridge.policy-require-local-stt;
                     clicked => {
                         if OrgBridge.policy-target == "group" {
                             OrgBridge.group-policy-require-local-stt = !OrgBridge.group-policy-require-local-stt;
                         } else {
                             OrgBridge.policy-require-local-stt = !OrgBridge.policy-require-local-stt;
+                            OrgBridge.policy-stt-known = true;
+                            OrgBridge.policy-stt-edited = true;
                         }
                     }
                 }
@@ -191,7 +195,14 @@ export component OrgPoliciesTab inherits VerticalLayout {
             HorizontalLayout {
                 alignment: end;
                 // i18n: Organization policy editor, button applying rules at the selected scope
-                TextButton { text: @tr("Save Policy"); primary: true; enabled: OrgBridge.signed-in && !OrgBridge.busy && OrgCompliance.protected-tab != "policies"; clicked => { OrgBridge.save-policy(); } }
+                TextButton {
+                    text: @tr("Save Policy");
+                    primary: true;
+                    enabled: OrgBridge.signed-in && !OrgBridge.busy && !OrgCompliance.editor-saving
+                        && OrgCompliance.protected-tab != "policies"
+                        && (OrgBridge.policy-target == "group" || OrgBridge.policy-stt-known);
+                    clicked => { OrgBridge.save-policy(); }
+                }
             }
         }
 

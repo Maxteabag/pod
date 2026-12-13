@@ -393,6 +393,52 @@ async fn remediation_rechecks_live_configuration_preserves_unrelated_fields_and_
 }
 
 #[tokio::test]
+async fn policy_editor_receives_the_stored_setting_independently_of_applicable_checks() {
+    let org = Org::new();
+    let initial = org.read().await;
+    assert_eq!(initial["org_policy"], json!({"require_local_stt":false}));
+    let p = org
+        .select(json!({"frameworks":[], "custom_rules":{"require_local_stt":true}}))
+        .await;
+    org.write(
+        "remediate",
+        json!({"setting_key":"policies.require_local_stt"}),
+        &p,
+        200,
+    )
+    .await;
+    let unselected = org
+        .select(json!({"frameworks":[], "custom_rules":{}}))
+        .await;
+    assert_eq!(unselected["diagnostics"], json!([]));
+    assert_eq!(unselected["org_policy"], json!({"require_local_stt":true}));
+    let stale_save = Request::put("/v1/policies/org")
+        .header("authorization", format!("Bearer {}", org.token))
+        .header("if-match", p["etag"].as_str().unwrap())
+        .header("content-type", "application/json")
+        .body(Body::from(
+            r#"{"denied_domains":["sample.test"],"require_local_stt":false}"#,
+        ))
+        .unwrap();
+    assert_eq!(
+        org.app.clone().oneshot(stale_save).await.unwrap().status(),
+        412
+    );
+    assert_eq!(org.read().await["org_policy"]["require_local_stt"], true);
+    org.state.db.with_conn(|c| {
+        org_core::set_meta_conn(c,"org_policy",r#"{"data_classification":"confidential_local","denied_domains":["private-marker"]}"#)?;
+        Ok(())
+    }).unwrap();
+    let effective = org.select(json!({"frameworks":["gdpr"]})).await;
+    assert_eq!(effective["org_policy"], json!({"require_local_stt":false}));
+    assert_eq!(
+        row(&effective, "policies.require_local_stt")["current_value"],
+        true
+    );
+    assert!(!effective.to_string().contains("private-marker"));
+}
+
+#[tokio::test]
 async fn a_custom_threshold_does_not_enable_other_policy_changes() {
     let org = Org::new();
     let p = org

@@ -349,3 +349,11 @@ msgstr "Actualiza los ajustes de la organización para verificar el cambio antes
 #. Organization settings, verification of a setting or shared template
 msgid "Shared template integrity · {}"
 msgstr "Integridad de la plantilla compartida · {}"
+
+#. Organization settings, policy and server editors
+msgid "Choose local speech policy"
+msgstr "Elegir política de reconocimiento de voz local"
+
+#. Organization settings, policy and server editors
+msgid "Server ID already in use. Edit the listed server or choose another ID."
+msgstr "El ID del servidor ya está en uso. Edita el servidor de la lista o elige otro ID."

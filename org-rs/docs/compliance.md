@@ -124,7 +124,11 @@ dispatchers separately. The checks do not inspect users' conversations.
 
 Use the Org service directly. `GET /v1/org/compliance/posture` returns
 `schema`, `org_id`, `as_of_ms`, `revision`, `etag`, `available_frameworks`,
-`profile`, `collector`, `audit_chain`, `scope` and `diagnostics`. Each row
+`profile`, `org_policy`, `collector`, `audit_chain`, `scope` and `diagnostics`.
+For policy editors, `org_policy.require_local_stt` is the stored organization
+flag even if no check applies. The corresponding diagnostic evaluates effective
+enforcement, which also accounts for the organization's data classification.
+The posture excludes policy text and lists of blocked domains and tools. Each row
 includes `setting_key`, `control_type`, `evidence_source`, `current_value`, `required_value`,
 `status`, `severity`, `framework_ids`, `clauses`, `violated_frameworks`,
 `remediation_hint` and `remediation_action`. The framework IDs identify

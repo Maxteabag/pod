@@ -195,6 +195,8 @@ five operations. The personal Host contract is independent of this API.
 
 - `GET /posture` returns the selected profile, live diagnostics, collector
   freshness, audit head and the current organization configuration ETag.
+  Editors use the stored `org_policy.require_local_stt` flag independently
+  of the effective transcription check.
 - `PUT /frameworks` replaces the selected framework IDs and optionally
   replaces the entire custom rule set.
 - `POST /attestations` records a completed owner review for one active

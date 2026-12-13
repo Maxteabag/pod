@@ -164,6 +164,20 @@ impl OrgHttpClient {
         )
     }
 
+    /// Keep authorization loss distinct from a temporary refresh error.
+    pub async fn console_managed_hosts(
+        &self,
+    ) -> Result<Vec<clarp_core::org_client::OrgManagedHost>> {
+        let response = self
+            .console_response(self.api.list_managed_hosts(), 200)
+            .await?;
+        let object = response.as_object().ok_or(Failure::Invalid)?;
+        if !response["managed_hosts"].is_array() && !response["hosts"].is_array() {
+            return Err(Failure::Invalid);
+        }
+        Ok(clarp_core::org_client::parse_managed_hosts_list(object))
+    }
+
     pub async fn invitations(&self) -> Result<Vec<Invitation>> {
         rows(
             self.console("GET", "/v1/invites", None, None, 200).await?,
