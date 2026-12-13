@@ -4,6 +4,7 @@
 use super::{Engine, Incoming, Object, decisions::REPLAY_LIMIT, json};
 
 pub(super) struct Pending {
+    pub(super) scope: u64,
     event: Object,
     /// A snapshot that started before the conflicting event may still
     /// describe the old owner. Require one requested after that event.
@@ -80,10 +81,12 @@ impl Engine {
         let ambiguous = self.notification_features_stale() && !notice.decision_id.is_empty();
         // A confirmed predecessor can still be waiting on server-info.
         // Preserve arrival order for a competing reply as well as a card.
+        let scope = self.api.scope();
         let previous = (!owner.is_empty() && !conflicting)
             .then(|| {
                 self.notifications.pending.iter().rev().find(|p| {
-                    p.event.get("session").and_then(|s| s.as_str()) == Some(notice.session.as_str())
+                    p.scope == scope
+                        && p.event.get("session").and_then(|s| s.as_str()) == Some(notice.session.as_str())
                         && p.event.get("agent_id").and_then(|id| id.as_str())
                             == Some(owner.as_str())
                 })
@@ -112,13 +115,16 @@ impl Engine {
             pending.pop_front();
         }
         pending.push_back(Pending {
+            scope: self.api.scope(),
             event: event.clone(),
             after_snapshot,
         });
     }
 
     pub(crate) fn resume_notifications(&mut self, snapshot: Option<u64>) {
+        let scope = self.api.scope();
         let mut queued = std::mem::take(&mut self.notifications.pending);
+        queued.retain(|pending| pending.scope == scope);
         // A second device can read a replacement's alert before this
         // desktop learns the owner. Install its receipt before any popup.
         queued.make_contiguous().sort_by_key(|p| !p.is_read());

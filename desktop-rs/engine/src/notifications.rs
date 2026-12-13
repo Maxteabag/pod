@@ -81,6 +81,8 @@ pub(crate) struct Notifications {
     attempts: u32,
     action_targets: bool,
     storage_host: String,
+    // A same-credential reconnect can deliver queued alerts before server-info.
+    identified_scope: Option<u64>,
     // One high-water mark per Host, session, process generation and owner.
     boundaries: HashMap<(String, String, String, String), (u64, u64)>,
     // Unread contributors per chat. Keep only the maximum within each
@@ -412,6 +414,7 @@ impl Engine {
 
     /// A question that popped up is on this card.
     pub(crate) fn question_popup_on(&self, artifact_id: &str) -> bool {
+        let scope = self.api.scope();
         !artifact_id.is_empty()
             && (self
                 .notifications
@@ -422,7 +425,7 @@ impl Engine {
                     .notifications
                     .pending
                     .iter()
-                    .any(|pending| pending.question_on(artifact_id)))
+                    .any(|pending| pending.scope == scope && pending.question_on(artifact_id)))
     }
 
     /// The card of a question that popped up was read again (Updates reads
@@ -439,14 +442,16 @@ impl Engine {
             return;
         }
         let said = json::string(decision, "decision_id");
+        let scope = self.api.scope();
         let queued: Vec<_> = self
             .notifications
             .pending
             .iter()
+            .filter(|p| p.scope == scope)
             .filter_map(|p| p.closed(artifact_id, &said))
             .collect();
         for (session, id) in queued {
-            self.apply_read(&session, self.server_id.clone(), ReadTarget::Decision(id));
+            self.apply_read(&session, self.notification_host().to_owned(), ReadTarget::Decision(id));
         }
         let ended: Vec<Popup> = self
             .notifications
@@ -529,6 +534,7 @@ impl Engine {
 
     /// `/server-info` answered: whether the Host keeps settings per event.
     pub(crate) fn notifications_server_info(&mut self, info: &Object) {
+        self.notifications.identified_scope = Some(self.api.scope());
         self.notifications.refresh = None;
         self.notifications.probing = false;
         self.notifications.attempts = 0;

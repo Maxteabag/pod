@@ -22,7 +22,7 @@ impl Engine {
             incoming.unread = Some(false);
         }
         if self.notification_host_matches(event) {
-            incoming.host = self.server_id.clone();
+            incoming.host = self.notification_host().to_owned();
         }
         if (!self.notifications.offered && !self.has_chat_cursors()) || incoming.host.is_empty() {
             incoming.order = None;
