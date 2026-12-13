@@ -183,7 +183,7 @@ export component Composer inherits FocusScope {
         x: Math.max(0px, root.width - self.width - Space.tight);
         y: Math.max(-self.height - Space.small, Space.tight - root.absolute-position.y);
         width: Math.max(0px, Math.min(Grid.u150, root.width - Space.normal));
-        height: Math.min(picker.menu-height, Math.min(Design.viewport-height * 0.6, Grid.u200));
+        height: picker.menu-height;
         close-policy: close-on-click-outside;
         picker := ComposerModelMenuBody {
             width: parent.width;

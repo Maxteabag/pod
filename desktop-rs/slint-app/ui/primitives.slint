@@ -15,7 +15,7 @@ export component Surface inherits Rectangle {
     // exactly the verified raised layer and opacity, including in menus.
     background: root.canvas ? Palette.window
         : root.framed || root.opaque ? Palette.raised
-        : Design.glass ? Palette.raised.with-alpha(Design.surface-opacity)
+        : Design.glass ? Palette.raised.transparentize(1 - Design.surface-opacity)
         : Design.recessed ? Palette.sunken
         : Design.lifted || Design.borderless ? Palette.raised : Palette.window;
 }
@@ -96,7 +96,7 @@ export component Composer inherits Panel {
     background: Look.keyboard-focus ? Palette.window
         : !root.composer-raised ? transparent
         : Design.sheet && Palette.light && Design.surface-opacity == 1 ? Palette.sunken
-        : Palette.raised.with-alpha(Design.surface-opacity);
+        : Palette.raised.transparentize(1 - Design.surface-opacity);
     border-radius: Look.keyboard-focus ? Look.r-composer : root.composer-raised ? Design.composer-radius : 0px;
     border-width: Design.floating && !Look.keyboard-focus && !Design.borderless ? Design.stroke : 0px;
     border-color: root.editing ? Palette.accent.with-alpha(root.composer-glass ? 0.55 : 0.85)
@@ -112,7 +112,7 @@ export component Composer inherits Panel {
         x: root.border-radius;
         y: 0px;
         width: Math.max(0px, root.width - 2 * self.x);
-        height: Grid.pixel;
+        height: Grid.device;
         background: @linear-gradient(90deg,
             Defaults.media-white.with-alpha(0) 0%,
             Defaults.media-white.with-alpha(Palette.light ? 0.98 : 0.72) 28%,
@@ -153,9 +153,9 @@ export component MessageBubble inherits Rectangle {
     // stay opaque. The recessed readout uses a solid sunken backing.
     background: root.highlighted ? Palette.accent.with-alpha(0.14)
         : !root.card ? transparent
-        : root.outgoing ? Palette.bubble.with-alpha(Design.surface-opacity * root.arrival)
+        : root.outgoing ? Palette.bubble.transparentize(1 - Design.surface-opacity * root.arrival)
         : Design.tactile || Design.recessed ? Palette.sunken
-        : Palette.raised.with-alpha(Design.surface-opacity);
+        : Palette.raised.transparentize(1 - Design.surface-opacity);
     border-width: root.highlighted ? Math.max(Grid.u1, Design.stroke) : root.rim ? Design.stroke * root.arrival : 0px;
     border-color: root.highlighted ? Palette.accent
         : Design.tactile ? Palette.rule
@@ -173,7 +173,7 @@ export component MessageBubble inherits Rectangle {
         x: root.border-radius;
         y: 0px;
         width: Math.max(0px, parent.width - 2 * self.x);
-        height: Grid.pixel;
+        height: Grid.device;
         background: @linear-gradient(90deg,
             root.glint.with-alpha(0) 0%,
             root.glint.with-alpha(0.72 * root.arrival) 24%,

@@ -26,7 +26,7 @@ export component PaneHeader inherits Rectangle {
       y: Space.small;
       width: Math.max(0px, parent.width - 2 * self.x);
       height: Math.max(0px, parent.height - 2 * self.y);
-      background: Palette.raised.with-alpha(Design.surface-opacity);
+      background: Palette.raised.transparentize(1 - Design.surface-opacity);
       border-radius: Design.card;
       border-width: Design.stroke;
       border-color: Palette.chrome-text.with-alpha(0.16);
@@ -36,6 +36,7 @@ export component PaneHeader inherits Rectangle {
       Rectangle {
         x: Math.min(parent.width / 2, Design.card);
         width: Math.max(0px, parent.width - 2 * self.x);
+        y: 0px;
         height: Grid.device;
         background: @linear-gradient(90deg,
             Defaults.media-white.with-alpha(0) 0%,
@@ -46,7 +47,8 @@ export component PaneHeader inherits Rectangle {
     if Design.tactile && !Look.keyboard-focus: Rectangle {
       background: Palette.raised;
       Rectangle {
-        height: Grid.pixel;
+        y: 0px;
+        height: Grid.device;
         background: Palette.chrome-text.with-alpha(0.16);
       }
     }

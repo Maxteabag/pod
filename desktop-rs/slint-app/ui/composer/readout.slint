@@ -139,7 +139,7 @@ export component ComposerReadout inherits Rectangle {
             height: Math.min(parent.height, Math.max(ChromeText.note * 1.5 + Space.normal, parent.height - Space.medium));
             border-radius: Math.min(Design.inner, Grid.u4);
             background: model-touch.pressed ? Palette.control : model-box.model-lit ? Palette.hover
-                : model-box.model-glass ? Palette.control.with-alpha(Design.surface-opacity) : transparent;
+                : model-box.model-glass ? Palette.control.transparentize(1 - Design.surface-opacity) : transparent;
             border-width: model-keys.has-focus || (model-box.model-glass && !Design.borderless) ? Grid.pixel : 0px;
             border-color: model-keys.has-focus ? Palette.focus : Palette.chrome-text.with-alpha(0.18);
             animate background { duration: Design.feedback; easing: ease-out; }

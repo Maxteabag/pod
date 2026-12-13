@@ -1,5 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
 import { ChromeText } from "../theme.slint";
 import { Palette, Look } from "../theme.slint";
 import { MentionBridge } from "models.slint";
@@ -222,7 +223,14 @@ component PickerOption inherits Rectangle {
 export component ComposerModelMenuBody inherits Rectangle {
     in property <string> pane-id;
     callback close-requested();
-    out property <length> menu-height: picker-stack.preferred-height + 2 * Space.small;
+    // Fit complete rows at the keyboard reveal boundary. Subtract the
+    // trailing row gap once because the final model has no gap after it.
+    property <length> ceiling: Math.min(Design.viewport-height * 0.6, Grid.u200);
+    property <length> frame: 2 * Space.small;
+    property <length> whole-rows: Math.floor((self.ceiling - self.frame + Space.pin) / self.picker-stride)
+        * self.picker-stride - Space.pin;
+    out property <length> menu-height: Math.min(root.ceiling, root.frame +
+        Math.min(picker-stack.preferred-height, Math.max(root.picker-row-height, root.whole-rows)));
 
     // One focus order across the harness, model, effort and profile controls.
     // Keyboard navigation previews a choice without changing the active model.

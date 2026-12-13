@@ -2,6 +2,7 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { Backdrop, Design } from "design.slint";
 import { Surface, Panel, Button, Row as MenuRow, SectionHeader, ChromeLabel } from "primitives.slint";
 import { ListView } from "std-widgets.slint";
+import { TooltipArea } from "tooltip.slint";
 import { Field } from "fields.slint";
 import { Palette, Focus, FocusRing, Frame, PaneFrame, Look, ChromeText } from "theme.slint";
 import { ProfileBridge } from "profile.slint";
@@ -220,7 +221,9 @@ export component Sidebar inherits Surface {
                     // i18n: chat list, top button that starts a new chat (noun phrase)
                     accessible-label: @tr("New chat");
                     accessible-action-default => { root.new-agent(); }
+                    property <bool> show-plus: self.width >= new-title.preferred-width + 2 * Space.room + Grid.u7 + Space.normal;
                     Image {
+                        visible: parent.show-plus || !new-title.visible;
                         source: @image-url("icons/plus.svg");
                         width: Grid.u7;
                         height: Grid.u7;
@@ -229,17 +232,22 @@ export component Sidebar inherits Surface {
                         colorize: Palette.accent;
                     }
                     new-title := SectionHeader {
-                        x: Space.room + Grid.u7 + Space.normal;
+                        x: parent.show-plus ? Space.room + Grid.u7 + Space.normal : (parent.width - self.preferred-width) / 2;
                         y: Design.tactile && new-touch.pressed ? Grid.pixel : 0px;
                         animate y { duration: Design.feedback; easing: ease-out; }
                         height: parent.height;
-                        visible: parent.width >= self.x + self.preferred-width + Space.room;
+                        visible: parent.width >= self.preferred-width + 2 * Space.small;
                         // i18n: chat list, prominent button at the top of the sidebar that starts a new conversation
                         text: @tr("New chat");
                         font-family: Look.keyboard-focus ? Palette.chrome-family : Palette.display-family;
                         color: Palette.text;
                     }
-                    new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
+                    new-touch := TooltipArea {
+                        tip: new-title.visible ? "" : new-title.text;
+                        tip-below: true;
+                        mouse-cursor: pointer;
+                        clicked => { root.new-agent(); }
+                    }
                 }
                 if !Look.keyboard-focus && (root.minimal || root.compact): Button {
                     y: (parent.height - self.height) / 2;
@@ -290,7 +298,7 @@ export component Sidebar inherits Surface {
                 search := Field {
                     width: parent.width;
                     height: parent.height;
-                    background: Design.ruled && !self.has-focus ? transparent : Palette.control.with-alpha(Design.surface-opacity);
+                    background: Design.ruled && !self.has-focus ? transparent : Palette.control.transparentize(1 - Design.surface-opacity);
                     border-width: self.has-focus ? Math.max(Grid.pixel, Design.stroke)
                         : Design.ruled || Design.borderless ? 0px : Design.stroke;
                     search-icon: true;

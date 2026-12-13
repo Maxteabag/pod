@@ -88,11 +88,6 @@ export component Pane inherits Rectangle {
     border-radius: Look.keyboard-focus ? Design.fine : (root.multi-pane ? Design.chip : 0px);
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     clip: true;
-    // In Standard mode both transcripts share the same verified backdrop.
-    // A wash over an inactive pane would change the text contrast too.
-    property <float> dim-alpha: Look.keyboard-focus && !root.pane.active && !root.pane.is-artifact ? 0.14 : 0.0;
-    animate dim-alpha { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-
     function report() {
         root.reported(transcript.follow, transcript.at-end, transcript.offset, transcript.has-focus, composer.editor-focused, transcript.top-row);
     }
@@ -617,7 +612,7 @@ export component Pane inherits Rectangle {
           // After a send it shrinks from its height then, with a spring.
           height: root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
           clip: root.boxing || self.folded;
-          background: self.composer-dock ? Palette.raised.with-alpha(Design.surface-opacity) : transparent;
+          background: self.composer-dock ? Palette.raised.transparentize(1 - Design.surface-opacity) : transparent;
           if composer-box.composer-dock && !Design.borderless: Rectangle {
             x: 0px;
             y: 0px;
@@ -751,12 +746,4 @@ export component Pane inherits Rectangle {
         border-radius: Design.fine;
         background: Palette.accent;
     }
-    if root.dim-alpha > 0.001: Rectangle {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height;
-        background: Palette.window.with-alpha(root.dim-alpha);
-    }
 }
-
