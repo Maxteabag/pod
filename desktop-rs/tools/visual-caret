@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Check idle CPU and caret visibility in the real composited X11 window.
+
+From desktop-rs, with an optimized binary and the visual-opacity dependencies,
+run tools/visual-caret OUT. Uses a private X server, bus, home and test Host.
+Also needs libXdamage. Each run covers a rich 120-row conversation.
+"""
+
+import argparse
+from contextlib import ExitStack
+import ctypes as C
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import select
+import subprocess as sp
+import sys
+import tempfile
+import time
+from urllib.request import Request, urlopen
+
+WINDOW = (2400, 1500)
+# Inside the one-line editor, clear of the attach target and the send key.
+PATCH = (760, 86, 1000, 1392)
+SECONDS = 8
+HERE = Path(__file__).resolve()
+X11 = runpy.run_path('tools/visual-opacity')
+
+
+class Damage:
+    """Track changes anywhere in the window without causing a redraw."""
+
+    def __init__(self, ref, window):
+        x, d = ref.lib, ref.d
+        ext = C.CDLL('libXdamage.so.1')
+        display, xid = C.c_void_p, C.c_ulong
+        x.XConnectionNumber.argtypes = [display]
+        x.XPending.argtypes = [display]
+        x.XNextEvent.argtypes = [display, C.c_void_p]
+        ext.XDamageCreate.argtypes = [display, xid, C.c_int]
+        ext.XDamageCreate.restype = xid
+        ext.XDamageDestroy.argtypes = [display, xid]
+        ext.XDamageSubtract.argtypes = [display, xid, xid, xid]
+        ext.XDamageQueryExtension.argtypes = [display, C.c_void_p, C.c_void_p]
+        event, error = C.c_int(), C.c_int()
+        if not ext.XDamageQueryExtension(d, C.byref(event), C.byref(error)):
+            raise RuntimeError("XDamage is unavailable")
+        self.event = event.value
+        self.fd = x.XConnectionNumber(d)
+        self.x, self.d, self.ext = x, d, ext
+        self.handle = ext.XDamageCreate(d, int(window), 3)
+        x.XSync(d, 0)
+
+    def close(self):
+        self.ext.XDamageDestroy(self.d, self.handle)
+        self.x.XSync(self.d, 0)
+
+    def drain(self):
+        buf = (C.c_long * 24)()
+        count = 0
+        while self.x.XPending(self.d):
+            self.x.XNextEvent(self.d, C.byref(buf))
+            if C.c_int.from_buffer(buf).value == self.event:
+                count += 1
+                self.ext.XDamageSubtract(self.d, self.handle, 0, 0)
+                self.x.XSync(self.d, 0)
+        return count
+
+
+def idle(process, changes):
+    def cpu():
+        if process.poll() is not None:
+            raise RuntimeError("desktop closed during the idle sample")
+        stat = Path('/proc', str(process.pid), 'stat').read_text().rsplit(')', 1)[1].split()
+        return (int(stat[11]) + int(stat[12])) / os.sysconf('SC_CLK_TCK')
+
+    changes.drain()
+    start = time.monotonic()
+    initial = cpu()
+    count = 0
+    while True:
+        count += changes.drain()
+        elapsed = time.monotonic() - start
+        if elapsed >= SECONDS:
+            break
+        select.select([changes.fd], [], [], SECONDS - elapsed)
+    return dict(seconds=elapsed, cpuPercent=100 * (cpu() - initial) / elapsed, changes=count)
+
+
+def sample(frames):
+    width, height, x, y = PATCH
+    pixels = sp.check_output([
+        'ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'x11grab', '-framerate', '10',
+        '-video_size', f'{width}x{height}', '-draw_mouse', '0',
+        '-i', os.environ['DISPLAY'] + f'+{x},{y}', '-frames:v', str(frames),
+        '-threads', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'])
+    stride = width * height * 3
+    if len(pixels) != frames * stride:
+        raise RuntimeError("missing composer pixels")
+    return [pixels[i:i + stride] for i in range(0, len(pixels), stride)]
+
+
+def save(path, rgb):
+    width, height, _, _ = PATCH
+    sp.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
+            '-video_size', f'{width}x{height}', '-i', '-', '-frames:v', '1', '-threads', '1',
+            str(path)], input=rgb, check=True)
+
+
+def blink(out, name, light):
+    """Find the visible phase from ink changes, with no fixed caret coordinate."""
+    frames = sample(19)
+    phases = list(dict.fromkeys(frames))
+    edges = sum(a != b for a, b in zip(frames, frames[1:]))
+    if len(phases) != 2 or edges < 2:
+        raise RuntimeError(f"{name} expected an active blink, got {len(phases)} phases and {edges} edges")
+    off, on = sorted(phases, key=sum, reverse=light)
+    width = PATCH[0]
+    changed = [i // 3 for i in range(0, len(on), 3) if abs(off[i + 1] - on[i + 1]) > 45]
+    if not changed:
+        raise RuntimeError(f"{name} missing visible cursor ink")
+    xs = [i % width for i in changed]
+    ys = [i // width for i in changed]
+    w, h = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+    if not (1 <= w <= 5 and 16 <= h <= 42 and len(xs) >= .7 * w * h):
+        raise RuntimeError(f"{name} blink changed more or less than the caret, {w} x {h}")
+    save(out / (name + '-on.png'), on)
+    save(out / (name + '-off.png'), off)
+    return on, dict(x=min(xs), y=min(ys), width=w, height=h, transitions=edges)
+
+
+def pointer(*args):
+    sp.run(['xdotool', *args], check=True)
+
+
+def stop(proc):
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(5)
+        except sp.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def desktop(out, root, base, ref, binary, theme, level):
+    name = f'{theme}-{level}'
+    home = root / name
+    home.mkdir(mode=0o700)
+    prefs = home / 'prefs.json'
+    prefs.write_text(json.dumps({'appearance/readingTheme': theme, 'appearance/navRail': True,
+                                 'appearance/uiScale': 1, 'ui/interactionMode': 'standard',
+                                 'layout/explorerWidth': 260, 'appearance/windowOpacity': level}))
+    env = dict(os.environ, CLARP_BASE_URL=base, CLARP_SETTINGS=str(prefs),
+               CLARP_KEYRING='off', CLARP_TOKEN='probe-token', CLARP_TEST_FOREGROUND='1',
+               CLARP_AUDIO_OUTPUT='null', CLARP_LANGUAGE='en', WINIT_X11_SCALE_FACTOR='1.5',
+               SLINT_SCALE_FACTOR='1.5', HOME=str(home), XDG_RUNTIME_DIR=str(home))
+    for key in ('CONFIG', 'CACHE', 'DATA', 'STATE'):
+        env['XDG_' + key + '_HOME'] = str(home / key)
+    with ExitStack() as stack:
+        log = stack.enter_context((out / (name + '.log')).open('w'))
+        proc = sp.Popen([str(binary)], env=env, stdin=sp.DEVNULL, stdout=log, stderr=sp.STDOUT)
+        stack.callback(stop, proc)
+
+        def window():
+            if proc.poll() is not None:
+                raise RuntimeError("desktop closed before showing the window")
+            return sp.run(['xdotool', 'search', '--onlyvisible', '--pid', str(proc.pid),
+                           '--name', 'Pod'], stdout=sp.PIPE, text=True, check=False).stdout.strip()
+
+        win = X11['await_value'](window).splitlines()[0]
+        pointer('windowmove', win, '0', '0', 'windowsize', win, *map(str, WINDOW),
+                'windowfocus', win, 'mousemove', '1410', '652')
+        time.sleep(5)
+        changes = Damage(ref, win)
+        stack.callback(changes.close)
+        light = theme.endswith('-light')
+        pointer('type', '--delay', '110', 'Desk')
+        time.sleep(.3)
+        visible, before = blink(out, name + '-typing', light)
+        time.sleep(5)
+        resting = idle(proc, changes)
+        frames = sample(12)
+        save(out / (name + '-resting.png'), frames[0])
+        focused = sp.check_output(['xdotool', 'getwindowfocus'], text=True).strip() == win
+        pointer('type', '--delay', '110', 'top')
+        time.sleep(.3)
+        _, after = blink(out, name + '-resumed', light)
+        steady = all(frame == visible for frame in frames)
+        advanced = after['x'] - before['x'] > 15
+        passed = (resting['changes'] == 0 and resting['cpuPercent'] < 1 and steady and
+                  focused and advanced)
+        return dict(theme=theme, opacity=level, typing=before, idle=resting, focus=focused,
+                    visible=steady, resumed=after, advanced=advanced, passed=passed)
+
+
+def measure(out, binary, cases):
+    result = dict(binary=hashlib.sha256(binary.read_bytes()).hexdigest(),
+                  size=WINDOW, scale=1.5, patch=PATCH, runs=[], passed=False)
+    with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
+        root = Path(temp)
+        ref = X11['Reference']()
+        for command in (['xcompmgr', '-n'], ['/usr/bin/python3', 'tests/fake_host.py',
+                         '--port-file', str(root / 'port'), '--log', str(root / 'host-log')]):
+            proc = sp.Popen(command, stdin=sp.DEVNULL, stdout=sp.DEVNULL)
+            stack.callback(stop, proc)
+        X11['await_value'](ref.owner)
+        port = root / 'port'
+        X11['await_value'](lambda: port.is_file() and port.read_text().strip())
+        base = 'http://127.0.0.1:' + port.read_text().strip()
+        for key, args in [('activity', dict(working=0, jobs=0)), ('rich', dict(session='rachel', count=120)),
+                          ('agent', dict(session='rachel', set=dict(conversation_id='budget-rachel')))]:
+            with urlopen(Request(base + '/__control/' + key, data=json.dumps(args).encode(),
+                                 headers={'Content-Type': 'application/json'})):
+                pass
+        for theme, level in cases:
+            row = desktop(out, root, base, ref, binary, theme, level)
+            print(json.dumps(row), flush=True)
+            result['runs'].append(row)
+            (out / 'proof.json').write_text(json.dumps(result, indent=2))
+    result['passed'] = all(row['passed'] for row in result['runs'])
+    (out / 'proof.json').write_text(json.dumps(result, indent=2))
+    return int(not result['passed'])
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('out', type=Path)
+    cli.add_argument('--binary', type=Path, default=Path('target/release/clarp-slint'))
+    cli.add_argument('--isolated', action='store_true', help=argparse.SUPPRESS)
+    args = cli.parse_args()
+    out = args.out.resolve()
+    if not args.isolated:
+        out.mkdir(parents=True)
+        env = dict(os.environ)
+        env.pop('WAYLAND_DISPLAY', None)
+        return sp.call(['xvfb-run', '-a', '-s', f'-screen 0 {WINDOW[0]}x{WINDOW[1]}x24 -nolisten tcp',
+                        'dbus-run-session', '--config-file=tests/private-bus.conf', '--',
+                        sys.executable, str(HERE), str(out), '--binary', str(args.binary),
+                        '--isolated'], env=env, timeout=360)
+    return measure(out, args.binary, [('obsidian-frost-dark', 93), ('obsidian-frost-dark', 100),
+                                      ('obsidian-frost-light', 96), ('obsidian-frost-light', 100)])
+
+
+if __name__ == '__main__':
+    sys.exit(main())
