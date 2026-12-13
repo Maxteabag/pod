@@ -5,6 +5,9 @@
 //!     slint-app/tests/check.sh frame-budget /var/tmp/studio-budget
 //! ```
 //!
+//! `tools/theme-budget` runs the same three scenarios in fresh processes.
+//! Only its children set CLARP_BUDGET_SCENARIO to select a single window.
+//!
 //! Each invocation gets the regular foreground desktop and a private fake Host.
 //! Measure one loaded chat in three separate windows of time. The benchmark
 //! never asks for redraws while observing. Idle includes the focused composer.
@@ -34,6 +37,7 @@ use crate::headless::{self, Pacing};
 use crate::{App, AppWindow};
 
 const ROWS: usize = 120;
+const CONVERSATION: &str = "budget-rachel";
 const HZ: u32 = 60;
 const PARTIAL: Pacing = Pacing {
     partial: true,
@@ -51,6 +55,19 @@ enum Case {
 }
 
 impl Case {
+    const ALL: [Self; 3] = [Self::Idle, Self::Scroll, Self::Typing];
+
+    fn requested() -> Result<Vec<Self>, String> {
+        let Some(request) = std::env::var_os("CLARP_BUDGET_SCENARIO") else {
+            return Ok(Self::ALL.to_vec());
+        };
+        Self::ALL
+            .into_iter()
+            .find(|case| Some(case.name()) == request.to_str())
+            .map(|case| vec![case])
+            .ok_or_else(|| "expected CLARP_BUDGET_SCENARIO to be idle, scroll or typing".into())
+    }
+
     fn name(self) -> &'static str {
         match self {
             Self::Idle => "idle",
@@ -248,11 +265,19 @@ fn fixture(run: Rc<Run>) -> Stage {
             }
             app.engine.borrow_mut().set_reading_theme(&run.id);
             crate::pump();
-            let sent =
-                control("/__control/activity", &json!({"working": 0, "jobs": 0})).and_then(|()| {
+            // A fresh conversation ID displaces the two welcome messages
+            // even when the first /log completed before this setup.
+            let sent = control("/__control/activity", &json!({"working": 0, "jobs": 0}))
+                .and_then(|()| {
                     control(
                         "/__control/rich",
                         &json!({"session": "rachel", "count": ROWS}),
+                    )
+                })
+                .and_then(|()| {
+                    control(
+                        "/__control/agent",
+                        &json!({"session": "rachel", "set": {"conversation_id": CONVERSATION}}),
                     )
                 });
             if let Err(error) = sent {
@@ -280,9 +305,27 @@ fn settle(run: Rc<Run>) -> Stage {
             if run.aborted() {
                 return true;
             }
-            let loaded = app.engine.borrow().conversation("rachel").is_some_and(|c| {
-                !c.loading() && c.len() >= ROWS && c.rows().iter().any(|row| row.id == last)
-            });
+            // The production tail request reads 100 rows. Load the older
+            // page before placing the reader at the end and starting timers.
+            let (older, loaded) = app
+                .engine
+                .borrow()
+                .conversation("rachel")
+                .filter(|c| !c.loading() && c.conversation_id() == CONVERSATION)
+                .map(|c| {
+                    (
+                        c.has_more(),
+                        c.len() == ROWS
+                            && c.rows().first().is_some_and(|r| r.id == "rachel-0")
+                            && c.rows().last().is_some_and(|r| r.id == last),
+                    )
+                })
+                .unwrap_or_default();
+            if older && !loaded && elapsed < Duration::from_secs(12) {
+                app.engine.borrow_mut().load_older("rachel");
+                crate::pump();
+                return false;
+            }
             if loaded && prepared.is_none() {
                 prepared = Some(headless::frames_drawn());
                 headless::pointer_exit();
@@ -395,15 +438,23 @@ pub(super) fn run(out: String, requested: OsString) {
         || reading_theme::normalized_theme_id(&run.id) != run.id
     {
         run.abort("CLARP_BUDGET_THEME must name an available theme".into());
+    }
+    let cases = Case::requested().unwrap_or_else(|error| {
+        run.abort(error);
+        Vec::new()
+    });
+    if run.aborted() {
         run.document.borrow_mut()["status"] = json!("failed");
         run.save();
         return run_stages(Vec::new());
     }
     run.document.borrow_mut()["definition"] = json!(reading_theme::effective(&run.id).as_ref());
+    run.document.borrow_mut()["requestedScenarios"] =
+        json!(cases.iter().map(|case| case.name()).collect::<Vec<_>>());
     // Invalidate a previous result before a connection or stage can time out.
     run.save();
     let mut stages = vec![fixture(run.clone())];
-    for case in [Case::Idle, Case::Scroll, Case::Typing] {
+    for &case in &cases {
         stages.push(settle(run.clone()));
         stages.push(measure(run.clone(), case));
     }
@@ -420,7 +471,14 @@ pub(super) fn run(out: String, requested: OsString) {
             doc["scale"] = json!(scale);
             doc["roster"] = json!(app.engine.borrow().roster().agents().len());
             doc["rows"] = json!(app.active_messages().map(|rows| rows.row_count()));
-            let passed = exit_code() == 0;
+            let complete = cases
+                .iter()
+                .all(|case| doc["scenarios"][case.name()]["passed"].is_boolean());
+            check(complete, "all requested scenarios recorded a verdict");
+            let passed = exit_code() == 0
+                && cases
+                    .iter()
+                    .all(|case| doc["scenarios"][case.name()]["passed"] == true);
             doc["status"] = json!(if passed { "passed" } else { "failed" });
             doc["passed"] = json!(passed);
             drop(doc);
