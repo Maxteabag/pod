@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn conversation_branch_excludes_internal_rows_before_rekeying() {
+    fn conversation_branch_excludes_internal_rows_before_rekeying() -> Result<(), ApiError> {
         let public = user("u-source", "Public text");
         let mut coordination = user("u-hidden", "Coordination");
         coordination.coordination = Some("another-agent".into());
@@ -338,15 +338,17 @@ mod tests {
         for anchor in &hidden {
             assert!(excerpt(&[], anchor, false).is_err());
         }
-        let (rows, cut) = excerpt(&hidden, &public, false).unwrap();
+        let (rows, cut) = excerpt(&hidden, &public, false)?;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].text, "Public text");
         assert_ne!(rows[0].id, "u-source");
         assert!(!cut);
+        Ok(())
     }
 
     #[test]
-    fn conversation_branch_keeps_the_archive_boundary_across_repeated_restores() {
+    fn conversation_branch_keeps_the_archive_boundary_across_repeated_restores()
+    -> Result<(), ApiError> {
         use clarp_kernel::conversation::{Reply, Sender};
         let mut sent = user("u-sender", "From another agent");
         if let Entry::Message(m) = &mut sent.entry {
@@ -395,7 +397,9 @@ mod tests {
         ];
         for _ in 0..2 {
             for row in &mut rows {
-                let archived = versioned_to_message(row).unwrap();
+                let Some(archived) = versioned_to_message(row) else {
+                    panic!("the original row must remain archivable");
+                };
                 let imported = session_message_to_imported_row(&archived);
                 assert_eq!(imported.row["sender_agent_id"], "");
                 assert_eq!(imported.row["reply_to_agent_id"], "");
@@ -405,14 +409,16 @@ mod tests {
                 });
             }
             assert!(rows[..4].iter().all(|row| text_row(row).is_none()));
-            let (messages, _) = excerpt(&rows[..4], &rows[4], false).unwrap();
+            let (messages, _) = excerpt(&rows[..4], &rows[4], false)?;
             assert_eq!(messages.len(), 1);
             assert_eq!(messages[0].text, "Please compare the two versions");
         }
+        Ok(())
     }
 
     #[test]
-    fn restoring_distinguishes_the_sender_from_the_audience_and_keeps_prompt_placeholders() {
+    fn restoring_distinguishes_the_sender_from_the_audience_and_keeps_prompt_placeholders()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut relay = user("u-desk", "Visible message relayed by the desk");
         if let Entry::Message(message) = &mut relay.entry {
             message.origin = Origin::Agent {
@@ -421,11 +427,11 @@ mod tests {
         }
         for audience in [None, Some("desk".to_owned())] {
             relay.coordination = audience.clone();
-            let saved = versioned_to_message(&relay).unwrap();
-            let stored = serde_json::to_value(&saved).unwrap();
+            let saved = versioned_to_message(&relay).ok_or("missing relayed message")?;
+            let stored = serde_json::to_value(&saved)?;
             assert_eq!(stored["origin"], "agent");
             assert_eq!(stored.get("audience").is_some(), audience.is_some());
-            let loaded = serde_json::from_value(stored).unwrap();
+            let loaded = serde_json::from_value(stored)?;
             let restored = session_message_to_imported_row(&loaded);
             assert_eq!(restored.row["origin"], "agent");
             assert_eq!(
@@ -443,7 +449,7 @@ mod tests {
             row.coordination = (kind == "watcher").then(String::new);
             let expected = wire::row(&row);
             for _ in 0..2 {
-                let archived = versioned_to_message(&row).unwrap();
+                let archived = versioned_to_message(&row).ok_or("missing placeholder")?;
                 assert_ne!(archived.text, "Private housekeeping prompt");
                 let restored = session_message_to_imported_row(&archived);
                 assert_eq!(restored.row["text"], expected["text"]);
@@ -463,20 +469,21 @@ mod tests {
                 );
             }
         }
+        Ok(())
     }
 
     #[test]
-    fn conversation_branch_bounds_unicode_and_keeps_the_selected_message() {
+    fn conversation_branch_bounds_unicode_and_keeps_the_selected_message() -> Result<(), ApiError> {
         let text = "Ø".repeat(clarp_kernel::fork::SEED_MOST + 1);
         let (rows, cut) = excerpt(
             &[user("u-earlier", "earlier")],
             &user("u-cut", &text),
             false,
-        )
-        .unwrap();
+        )?;
         assert!(cut);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].text.chars().count(), clarp_kernel::fork::SEED_MOST);
         assert!(rows[0].text.ends_with('…'));
+        Ok(())
     }
 }
