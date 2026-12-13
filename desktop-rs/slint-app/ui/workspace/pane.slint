@@ -151,7 +151,9 @@ export component Pane inherits Rectangle {
         interval: 1ms;
         running: root.pending-focus != "";
         triggered => {
-            if (root.pane.shown && root.pane.active) {
+            // A newly opened menu takes priority over the deferred focus
+            // return from a profile or the previously active pane.
+            if (!composer.popup-active) {
                 if (root.pending-focus == "composer") { composer.focus(); } else { transcript.focus(); }
             }
             root.pending-focus = "";

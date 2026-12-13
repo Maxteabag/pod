@@ -301,9 +301,10 @@ pub fn sync_modules(app: &App, window: &AppWindow) {
 /// rows that show it.
 fn changed(app: &Rc<App>, window: &AppWindow, spec: &Spec) {
     app.engine.borrow_mut().reload_preferences();
-    if matches!(spec.name, "timestamps" | "timeformat") {
+    if matches!(spec.name, "timestamps" | "timeformat" | "windowopacity") {
         // Consume the queued Preferences change without forcing an update
-        // of every conversation. Each pane compares its presentation key.
+        // of every conversation. Clocks compare the presentation key,
+        // and dragging opacity does not change any transcript layout.
         crate::pump();
         crate::commands::show_hints(app, window);
         return;

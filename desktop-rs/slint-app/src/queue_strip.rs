@@ -30,9 +30,18 @@ pub fn shown(engine: &Engine) -> bool {
 /// Shows or hides the strip in every chat.
 pub fn set_shown(app: &App, on: bool) {
     app.engine.borrow_mut().settings_mut().set(SETTING, on);
-    // Layout-only changes reuse each existing composer's cached queue.
-    // Recompute the strip for all chats even when the Host stays quiet.
-    app.refresh(&[clarp_engine::Change::Preferences]);
+    // The visibility flag is part of the composer projection. A focus-only
+    // pane update skips it. Apply once per session, including hidden tabs.
+    let updates: Vec<_> = {
+        let panes = app.pane_state.borrow();
+        let mut seen = std::collections::HashSet::new();
+        panes.iter()
+            .map(|pane| &pane.session)
+            .filter(|session| !session.is_empty() && seen.insert(session.as_str()))
+            .map(|session| clarp_engine::Change::Composer(session.clone()))
+            .collect()
+    };
+    app.refresh(&updates);
 }
 
 thread_local! {
