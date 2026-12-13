@@ -632,3 +632,29 @@ fn queued_changed_roster_is_ignored_until_a_fresh_pairing() {
     assert!(app.snapshot_applied && app.roster().find("fresh").is_some());
     assert_eq!(dir.reopen().load_roster(A)["agents"][0]["session"], "fresh");
 }
+
+#[test]
+fn a_retired_write_does_not_hide_the_previous_credentials_unchanged_copy() {
+    let scratch = Scratch::new();
+    let mut app = scratch.engine(A);
+    let saved = page("original");
+    scratch.reopen().save(A, "chat", &saved).unwrap();
+    app.connect_to_server(A, "rotated");
+    let release = hold_worker(&app);
+    let due = pending(&mut app, "new");
+    app.sender.send(due).unwrap();
+    app.pump();
+    assert!(app.cache_saved_version.contains_key("chat"));
+    assert!(!app.cache_readable("chat"));
+    app.connect_to_server(A, "old");
+    assert!(!app.cache_readable("chat"), "a worker still owns a proposal");
+    release.send(()).unwrap();
+    drain(&app);
+    assert_eq!(scratch.reopen().load(A, "chat"), saved);
+    assert!(app.cache_readable("chat"));
+    app.evict_conversation("chat");
+    app.open_log("chat");
+    assert_eq!(app.conversations["chat"].rows()[0].text, "original");
+    app.connect_to_server(A, "rotated");
+    assert!(!app.cache_readable("chat"));
+}

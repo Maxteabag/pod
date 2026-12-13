@@ -167,6 +167,15 @@ impl CacheWriter {
     }
 
     pub fn save_cache_data(&self, session: &str, data: &CacheData) -> Result<(), String> {
+        self.save_cache_data_with_commit(session, data, || {})
+    }
+
+    /// Publish file ownership only for an actual rename. An abandoned writer
+    /// also returns success, but leaves the previous owner's file untouched.
+    /// The callback runs before the next writer can replace the same file.
+    pub fn save_cache_data_with_commit(
+        &self, session: &str, data: &CacheData, committed: impl FnOnce(),
+    ) -> Result<(), String> {
         if self.is_retired() {
             return Ok(());
         }
@@ -205,7 +214,11 @@ impl CacheWriter {
             return Err("transcript too large to cache".into());
         }
         let path = self.cache.path_for(base_url, session);
-        self.write_atomic(&path, &bytes)
+        self.write_with(&path, &bytes, |from, to| {
+            std::fs::rename(from, to)?;
+            committed();
+            Ok(())
+        })
     }
 
     fn write_atomic(&self, path: &Path, bytes: &[u8]) -> Result<(), String> {

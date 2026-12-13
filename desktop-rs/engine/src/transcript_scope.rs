@@ -2,8 +2,8 @@
 //! sign-in retires its delayed work without deleting its saved files.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use clarp_core::json::Object;
 use clarp_core::transcript_cache::CacheWriter;
@@ -31,13 +31,57 @@ struct ReusedKey {
     /// of server at the same address invalidates that assumption.
     original: Option<String>,
     /// A submitted save is not proof the old file has been replaced.
-    writes: HashMap<String, (String, Arc<AtomicBool>)>,
+    writes: HashMap<String, Arc<FileOwner>>,
+}
+
+struct FileOwner {
+    committed: Mutex<Option<String>>,
+    pending: AtomicUsize,
+}
+
+impl FileOwner {
+    fn readable(&self, credential: &str) -> bool {
+        // A worker updates the owner under the same staging lock as the
+        // rename. Never wait on that worker or expose ambiguous bytes.
+        self.pending.load(Ordering::Acquire) == 0
+            && self.committed.try_lock().is_ok_and(|owner| owner.as_deref() == Some(credential))
+    }
+}
+
+pub(crate) struct PendingWrite {
+    file: Arc<FileOwner>,
+    credential: Option<String>,
+}
+
+impl PendingWrite {
+    pub(crate) fn committed(mut self) {
+        *self.file.committed.lock().expect("cached transcript owner") = self.credential.take();
+    }
+}
+
+impl Drop for PendingWrite {
+    fn drop(&mut self) {
+        // Also runs on cancellation, a size rejection or a failed rename.
+        self.file.pending.fetch_sub(1, Ordering::Release);
+    }
 }
 
 impl ReusedKey {
+    fn writing(&mut self, session: &str, credential: &str) -> Option<PendingWrite> {
+        if self.readable(credential, session) {
+            return None;
+        }
+        let file = self.writes.entry(session.to_owned()).or_insert_with(|| Arc::new(FileOwner {
+            committed: Mutex::new(self.original.clone()),
+            pending: AtomicUsize::new(0),
+        }));
+        file.pending.fetch_add(1, Ordering::Relaxed);
+        Some(PendingWrite { file: file.clone(), credential: Some(credential.to_owned()) })
+    }
+
     fn readable(&self, credential: &str, session: &str) -> bool {
         match self.writes.get(session) {
-            Some((owner, saved)) => owner == credential && saved.load(Ordering::Acquire),
+            Some(file) => file.readable(credential),
             None => self.original.as_deref() == Some(credential),
         }
     }
@@ -269,17 +313,10 @@ impl Engine {
         });
     }
 
-    pub(crate) fn cache_receipt(&mut self, session: &str) -> Option<Arc<AtomicBool>> {
+    pub(crate) fn cache_receipt(&mut self, session: &str) -> Option<PendingWrite> {
         let key = self.transcript_scope.reused.get_mut(&self.cache_key)?;
         let credential = self.transcript_scope.credentials.get(&self.base_url)?;
-        match key.writes.get(session) {
-            Some((owner, receipt)) if owner == credential => return Some(receipt.clone()),
-            None if key.original.as_ref() == Some(credential) => return None,
-            _ => {}
-        }
-        let receipt = Arc::new(AtomicBool::new(false));
-        key.writes.insert(session.to_owned(), (credential.clone(), receipt.clone()));
-        Some(receipt)
+        key.writing(session, credential)
     }
 
     pub(crate) fn cache_readable(&self, session: &str) -> bool {
@@ -296,5 +333,35 @@ impl Engine {
         let original = key.original.as_ref() == Some(owner);
         let exceptions = key.writes.keys().filter(|s| key.readable(owner, s) != original).cloned().collect();
         (original, exceptions)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_or_late_proposal_preserves_the_last_committed_owner() {
+        let mut key = ReusedKey { original: Some("original".into()), ..Default::default() };
+        assert!(key.writing("chat", "original").is_none());
+        let first = key.writing("chat", "second").unwrap();
+        assert!(!key.readable("original", "chat"));
+        assert!(!key.readable("second", "chat"));
+        assert!(key.readable("original", "other"));
+        drop(first);
+        assert!(key.readable("original", "chat"));
+        let late = key.writing("chat", "second").unwrap();
+        let committed = key.writing("chat", "third").unwrap();
+        committed.committed();
+        assert!(!key.readable("third", "chat"));
+        drop(late);
+        assert!(key.readable("third", "chat"));
+        assert!(!key.readable("second", "chat"));
+        assert!(!key.readable("original", "chat"));
+        drop(key.writing("chat", "original").unwrap());
+        assert!(key.readable("third", "chat"));
+        key.writing("chat", "original").unwrap().committed();
+        assert!(key.readable("original", "chat"));
+        assert!(!key.readable("third", "chat"));
     }
 }
