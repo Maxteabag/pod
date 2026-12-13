@@ -44047,7 +44047,12 @@ fn a_call_clip_is_heard_for_its_captured_participant() {
     assert_eq!(last["stt"]["attempts"][0]["language"], "en");
     assert_eq!(last["stt"]["attempts"][0]["reason"], "transcription failed");
     assert!(!last.to_string().contains(PRIVATE));
-    let events = host.get("/voice-events?utterance_id=failed&event=error");
+    // The response can arrive before the fleet has persisted its timeline entry.
+    let failed_events = || host.get("/voice-events?utterance_id=failed&event=error");
+    wait_for("failed call transcription recorded", || {
+        !failed_events()["events"][0].is_null()
+    });
+    let events = failed_events();
     let error = &events["events"][0]["detail"];
     assert_eq!(
         error,
