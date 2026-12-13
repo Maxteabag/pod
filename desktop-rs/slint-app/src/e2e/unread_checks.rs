@@ -181,6 +181,8 @@ fn question_on(window: &crate::AppWindow, message: &str, card: &str) -> bool {
 enum Mark {
     Dot,
     Name,
+    RoomHeading,
+    RoomNumber,
 }
 
 // Mike is the only unread row in this stage. Locate the decorative
@@ -191,6 +193,8 @@ fn visible_marks(window: &crate::AppWindow, mark: Mark) -> Vec<Rect> {
             let matches = match mark {
                 Mark::Dot => e.type_name().is_some_and(|s| s == "UnreadDot"),
                 Mark::Name => e.accessible_id().is_some_and(|s| s == "chat-row-name:mike"),
+                Mark::RoomHeading => e.type_name().is_some_and(|s| s == "RoomHeading"),
+                Mark::RoomNumber => e.type_name().is_some_and(|s| s == "RoomUnreadValue"),
             };
             matches && e.size().width > 0.0 && e.size().height > 0.0
         })
@@ -283,6 +287,20 @@ fn largest(out: &str, compact: bool) -> Stage {
                     && (!compact || label.0 + label.2 <= dot.0 + 1.0)),
                 &format!(
                     "{name} has one visible dot and a name inside the row {row:?}, dots {dots:?}, names {labels:?}"
+                ),
+            );
+            let rooms = ElementQuery::from_root(window)
+                .match_predicate(|e| e.accessible_id().is_some_and(|id| id == "list-rooms"))
+                .find_first()
+                .map(|e| rect(&e));
+            let headings = visible_marks(window, Mark::RoomHeading);
+            let numbers = visible_marks(window, Mark::RoomNumber);
+            check(
+                matches!((rooms, &headings[..], &numbers[..]), (Some(row), [heading], [number])
+                    if within(heading, &row) && within(number, &row) && heading.2 >= 120.0
+                    && heading.3 >= 35.0 && number.1 >= heading.1 + heading.3 - 1.0),
+                &format!(
+                    "{name} wraps the room heading above the unread count, row {rooms:?}, heading {headings:?}, count {numbers:?}"
                 ),
             );
             shot(&folder, name);
