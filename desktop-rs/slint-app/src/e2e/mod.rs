@@ -96,6 +96,7 @@ mod all_hosts_checks;
 mod vim_checks;
 // ---- a send as it is drawn: the grace period and the send animation
 mod send_checks;
+mod feedback;
 // ---- an agent's background processes by keyboard: list, output, stop
 mod processes_checks;
 // ---- what Stop did, who stopped it and why (Host contract 61)
@@ -441,7 +442,11 @@ type Stage = (&'static str, Box<dyn FnMut(&crate::App, &crate::AppWindow, Durati
 
 /// Runs `stages` in order: each is polled every 100 ms until it returns
 /// true, and fails the run if it takes over 15 s.
-fn run_stages(mut stages: Vec<Stage>) {
+fn run_stages(stages: Vec<Stage>) {
+    run_with_timeout(stages, Duration::from_secs(15));
+}
+
+fn run_with_timeout(mut stages: Vec<Stage>, timeout: Duration) {
     let timer = slint::Timer::default();
     let since = Cell::new(Instant::now());
     let index = Cell::new(0usize);
@@ -454,7 +459,7 @@ fn run_stages(mut stages: Vec<Stage>) {
             return;
         };
         let elapsed = since.get().elapsed();
-        if elapsed > Duration::from_secs(15) {
+        if elapsed > timeout {
             check(false, &format!("timed out: {name} (active pane {:?}, report {:?}, panes {:?})", app.active_id(), app.active_report(), app.pane_drafts()));
             TIMER.with(|t| t.borrow_mut().take());
             finish();
@@ -695,6 +700,8 @@ pub fn start_check(name: &str, out: String) {
             row_overlap_checks::watch();
             live_checks::live_check(out)
         }
+        "feedback" => feedback::run(),
+        "feedback-switch" => feedback::switch(),
         "quiet-chat" => quiet_checks::quiet_chat_check(out),
         "agent-messages" => quiet_checks::agent_messages_check(out),
         "conversation-view" => conversation_checks::conversation_view_check(out),
