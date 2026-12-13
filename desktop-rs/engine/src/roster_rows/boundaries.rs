@@ -381,3 +381,87 @@ fn a_host_change_retires_the_outstanding_room_read_and_refresh_timer() {
     e.load_agent_conversations();
     assert!(e.rooms_in_flight);
 }
+
+fn identified_reader() -> Engine {
+    let mut e = delayed();
+    let base = url::Url::parse(&e.base_url).unwrap();
+    e.token = "initial".into();
+    e.api.set_endpoint(base, &e.token);
+    e.server_id = "known".into();
+    e.notifications_server_info(&event(
+        json!({"capabilities":{"features":["notification_events"]}}),
+    ));
+    assert!(e.notification_events_offered());
+    e
+}
+
+#[test]
+fn reconnect_keeps_order_for_an_enqueued_alert_and_its_covering_read() {
+    for read_queued in [false, true] {
+        let mut e = identified_reader();
+        let generation = e.api.generation();
+        let scope = e.api.scope();
+        let send = |e: &Engine, value: Value| {
+            e.sender
+                .send(crate::Message::Sse(
+                    generation,
+                    scope,
+                    clarp_net::SseSignal::Event(event(value)),
+                ))
+                .unwrap()
+        };
+        send(
+            &e,
+            json!({"type":"user-notification","session":"p","agent_id":"p1",
+            "notification_id":"before-read","unread":true,"preview":"Ready","alert":true,
+            "order_epoch":"one","event_at_ms":42,"event_seq":3}),
+        );
+        let read = json!({"type":"chat-read","session":"p","agent_id":"p1",
+            "order_epoch":"one","read_through_ms":42,"read_through_seq":3});
+        if read_queued {
+            send(&e, read.clone());
+        }
+        e.reconnect();
+        assert!(e.server_id.is_empty());
+        assert_eq!(e.api.scope(), scope);
+        assert_ne!(e.api.generation(), generation);
+        e.pump();
+        if !read_queued {
+            assert!(e.roster.find("p").unwrap().unread);
+            e.server_id = "known".into();
+            e.handle_event(&event(read));
+        }
+        assert!(!e.roster.find("p").unwrap().unread);
+        e.restore_notification_badges();
+        assert!(!e.roster.find("p").unwrap().unread);
+    }
+}
+
+#[test]
+fn an_alert_waiting_for_an_owner_does_not_cross_a_new_credentials_scope() {
+    for same in [true, false] {
+        let mut e = identified_reader();
+        e.snapshot_in_flight = true;
+        e.handle_event(&event(
+            json!({"type":"user-notification","session":"p","agent_id":"replacement",
+            "notification_id":"wait","unread":true,"alert":true,"preview":"Before reconnect",
+            "order_epoch":"one","event_at_ms":42,"event_seq":2}),
+        ));
+        let old = e.api.scope();
+        let base = e.base_url.clone();
+        e.connect_to_server(&base, if same { "initial" } else { "replacement" });
+        assert_eq!(old == e.api.scope(), same);
+        e.roster.apply_snapshot(&event(
+            json!({"agents":[{"session":"p","agent_id":"replacement"}]}),
+        ));
+        e.changes.clear();
+        e.settle_notification_owners(e.snapshot_generation);
+        assert_eq!(e.roster.find("p").unwrap().unread, same);
+        assert_eq!(
+            e.changes
+                .iter()
+                .any(|change| matches!(change, Change::Notification(_))),
+            same
+        );
+    }
+}

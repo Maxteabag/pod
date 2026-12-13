@@ -42,6 +42,9 @@ struct UnreadSource {
 #[derive(Default)]
 pub(crate) struct Notifications {
     storage_host: String,
+    // The last confirmed notification Host remains valid for events
+    // queued across a reconnect with the same URL and credential.
+    identified_scope: Option<u64>,
     // One high-water mark per Host, chat and process generation.
     boundaries: HashMap<(String, String, String), (u64, u64)>,
     // Unread contributors per chat. Keep only the maximum within each
@@ -52,7 +55,7 @@ pub(crate) struct Notifications {
     unread_owners: HashMap<String, String>,
     // A replacement can raise its first alert before its roster row
     // arrives. Wait for a snapshot requested after the alert.
-    awaiting_owner: Vec<(u64, Object)>,
+    awaiting_owner: Vec<(u64, u64, Object)>,
     /// The Host lists `notification_events`.
     offered: bool,
     /// Its settings document, once read.
@@ -354,6 +357,7 @@ impl Engine {
 
     /// `/server-info` answered: whether the Host keeps settings per event.
     pub(crate) fn notifications_server_info(&mut self, info: &Object) {
+        self.notifications.identified_scope = Some(self.api.scope());
         self.restore_notification_reads();
         let offered = self.module_enabled(clarp_core::modules::ClarpModule::Notifications)
             && info
@@ -492,7 +496,7 @@ impl Engine {
         {
             return false;
         }
-        self.notifications.awaiting_owner.push((self.snapshot_generation, event.clone()));
+        self.notifications.awaiting_owner.push((self.api.scope(), self.snapshot_generation, event.clone()));
         self.request_snapshot();
         true
     }
@@ -503,9 +507,12 @@ impl Engine {
         // this desktop discovered the new owner. Apply those reads first.
         let is_read = |event: &Object| matches!(event.get("type").and_then(Value::as_str),
             Some("agent-focus" | notify_events::CHAT_READ));
-        queued.sort_by_key(|(_, event)| !is_read(event));
+        queued.sort_by_key(|(_, _, event)| !is_read(event));
         let mut read_decisions = std::collections::HashSet::new();
-        for (previous, mut event) in queued {
+        for (scope, previous, mut event) in queued {
+            if scope != self.api.scope() {
+                continue;
+            }
             let session = json::string(&event, "session");
             if self.roster.find(&session).is_some_and(|a| a.agent_id == json::string(&event, "agent_id")) {
                 if is_read(&event) {
@@ -529,7 +536,7 @@ impl Engine {
                     self.notification_event(&event);
                 }
             } else if generation <= previous {
-                self.notifications.awaiting_owner.push((previous, event));
+                self.notifications.awaiting_owner.push((scope, previous, event));
             }
         }
     }
@@ -601,11 +608,19 @@ impl Engine {
         }
     }
 
+    fn notification_host(&self) -> &str {
+        if self.server_id.is_empty() && self.notifications.identified_scope == Some(self.api.scope()) {
+            &self.notifications.storage_host
+        } else {
+            &self.server_id
+        }
+    }
+
     /// SSE and HTTP belong to the authenticated connection. An optional
     /// identity claim can confirm that scope, but cannot choose another one.
     fn notification_host_matches(&self, event: &Object) -> bool {
-        !self.server_id.is_empty()
-            && event.get("server_instance_id").is_none_or(|id| id.as_str() == Some(self.server_id.as_str()))
+        let host = self.notification_host();
+        !host.is_empty() && event.get("server_instance_id").is_none_or(|id| id.as_str() == Some(host))
     }
 
     /// Clears local unread state for a chat the user just opened on this Host
@@ -627,7 +642,7 @@ impl Engine {
     }
 
     pub(crate) fn chat_read_event(&mut self, session: &str, event: &Object) {
-        let host = self.server_id.clone();
+        let host = self.notification_host().to_owned();
         if !self.notifications.offered || session.is_empty() || !self.notification_host_matches(event) {
             return;
         }
@@ -672,7 +687,7 @@ impl Engine {
     pub(crate) fn notification_event(&mut self, event: &Object) {
         let mut incoming = Incoming::parse(event);
         if self.notification_host_matches(event) {
-            incoming.host = self.server_id.clone();
+            incoming.host = self.notification_host().to_owned();
         }
         if !self.notifications.offered || incoming.host.is_empty() {
             incoming.order = None;
