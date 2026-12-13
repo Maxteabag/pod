@@ -155,14 +155,22 @@ impl Engine {
         }
     }
 
+    pub(crate) fn retire_for_lookup(&mut self) {
+        // A lookup may simply reinstall the same sign-in. Do not
+        // resurrect its timers unless both credential and Host match.
+        let owed = self.suspend_cache_timers();
+        self.retire_endpoint();
+        self.remember_cache_timers(owed);
+        self.reset_artifact_summary();
+        self.avatars.abandon_requests();
+    }
+
     pub(crate) fn look_up_credential(&mut self) {
         if self.removal_pending(&self.base_url) {
             return;
         }
         if self.api.resolve("/server-info").is_some() {
-            self.retire_endpoint();
-            self.reset_artifact_summary();
-            self.avatars.abandon_requests();
+            self.retire_for_lookup();
         } else if self.primary_lookup_pending() {
             // A second blank Connect can supersede the first before either
             // installs an endpoint. Its reply needs a distinct generation.
