@@ -184,6 +184,19 @@ pub fn branch_check(out: String) {
                     frame(&format!("fork-chat:{}", app.active_id())).is_some(),
                     "the full-width chat strip also offers a fork",
                 );
+                let hit = frame("msg-fork:r1").unwrap();
+                let bubble = frame("row:r1").unwrap();
+                let copy = frame("msg-copy:r1");
+                check(
+                    hit.2 >= 16.0
+                        && hit.3 >= 16.0
+                        && hit.0 >= 0.0
+                        && hit.0 + hit.2 <= bubble.0 + 0.5
+                        && copy.is_none_or(|other| hit.0 + hit.2 <= other.0 + 0.5),
+                    &format!(
+                        "the fork control fits outside the text and copy control {hit:?} {copy:?} {bubble:?}"
+                    ),
+                );
                 shot(&controls, "01-controls");
                 check(press("msg-fork:r1"), "Fork from here on the first message");
                 let engine = app.engine.borrow();

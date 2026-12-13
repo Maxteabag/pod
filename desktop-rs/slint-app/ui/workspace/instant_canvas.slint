@@ -1,3 +1,6 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
+import { Design } from "../design.slint";
 import { Palette, Look } from "../theme.slint";
 import { TipButton } from "../composer.slint";
 import { LaunchHub } from "../launch.slint";
@@ -13,10 +16,10 @@ component Starter inherits Rectangle {
     in property <bool> compact;
     horizontal-stretch: 1;
     min-width: 0px;
-    height: root.compact ? 44px : 62px;
-    border-radius: 12px;
+    height: root.compact ? Grid.u22 : Grid.u31;
+    border-radius: Design.card;
     background: touch.has-hover ? Palette.hover : Palette.raised;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: touch.has-hover ? Palette.accent.with-alpha(0.45) : Palette.rule;
     accessible-role: button;
     accessible-id: root.item.id;
@@ -24,12 +27,12 @@ component Starter inherits Rectangle {
     accessible-description: root.item.prompt;
     accessible-action-default => { LaunchHub.instant-starter(root.item.prompt); }
     VerticalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
+        padding-left: Space.gutter;
+        padding-right: Space.gutter;
         alignment: center;
-        spacing: 3px;
-        Text { text: root.item.title; color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; overflow: elide; }
-        if !root.compact: Text { text: root.item.prompt; color: Palette.muted; font-size: 11.5 * Look.unit; overflow: elide; }
+        spacing: Space.tight;
+        Text { text: root.item.title; color: Palette.text; font-size: ChromeText.label; font-weight: 600; overflow: elide; }
+        if !root.compact: Text { text: root.item.prompt; color: Palette.muted; font-size: ChromeText.small; overflow: elide; }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter(root.item.prompt); } }
 }
@@ -74,106 +77,106 @@ export component InstantCanvas inherits Rectangle {
     accessible-id: "instant-new-chat-canvas";
     // i18n: Instant New Chat Canvas accessibility label
     accessible-label: @tr("New chat");
-    property <length> stage-w: Math.min(self.width - 32px, 820px);
-    property <bool> narrow-stage: self.stage-w < 480px;
+    property <length> stage-w: Math.min(self.width - Grid.u16, Grid.u410);
+    property <bool> narrow-stage: self.stage-w < Grid.u240;
 
     // Compact top pill bar: Default Harness/Model, Directory, Optional Persona, More options…
     Rectangle {
         x: (parent.width - root.stage-w) / 2;
-        y: 12px;
+        y: Grid.u6;
         width: root.stage-w;
-        height: 36px;
+        height: Grid.u18;
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             alignment: start;
             // Harness · Model quick pill
             Rectangle {
-                height: 30px;
-                y: 3px;
-                width: Math.min(inst-llm-row.preferred-width, 230px);
-                border-radius: 15px;
+                height: Grid.u15;
+                y: Grid.optical3;
+                width: Math.min(inst-llm-row.preferred-width, Grid.u115);
+                border-radius: Design.card;
                 background: inst-llm-touch.has-hover ? Palette.hover : Palette.raised;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.rule;
                 accessible-role: button;
                 accessible-id: "instant-harness-pill";
                 accessible-label: LaunchHub.instant-tiered ? LaunchHub.instant-model-label : LaunchHub.instant-backend-label + " · " + LaunchHub.instant-model-label;
                 inst-llm-row := HorizontalLayout {
-                    padding-left: 11px;
-                    padding-right: 10px;
-                    spacing: 5px;
-                    Text { text: LaunchHub.instant-backend-label; min-width: 0px; overflow: elide; color: Palette.text; font-size: 12 * Look.unit; font-weight: 600; vertical-alignment: center; }
+                    padding-left: Space.medium;
+                    padding-right: Space.room;
+                    spacing: Space.small;
+                    Text { text: LaunchHub.instant-backend-label; min-width: 0px; overflow: elide; color: Palette.text; font-size: ChromeText.detail; font-weight: 600; vertical-alignment: center; }
                     if LaunchHub.instant-model-label != "" && LaunchHub.instant-model-label != LaunchHub.instant-backend-label: Text {
                         text: "· " + LaunchHub.instant-model-label;
                         color: Palette.muted;
-                        font-size: 11.5 * Look.unit;
+                        font-size: ChromeText.small;
                         vertical-alignment: center;
                         overflow: elide;
                     }
-                    Text { text: "↻"; color: Palette.faint; font-size: 11 * Look.unit; vertical-alignment: center; }
+                    Text { text: "↻"; color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; }
                 }
                 inst-llm-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-cycle-backend(); } }
             }
             // Working Directory pill
             Rectangle {
-                height: 30px;
-                y: 3px;
-                width: Math.min(inst-dir-row.preferred-width, 200px);
-                border-radius: 15px;
+                height: Grid.u15;
+                y: Grid.optical3;
+                width: Math.min(inst-dir-row.preferred-width, Grid.u100);
+                border-radius: Design.card;
                 background: inst-dir-touch.has-hover ? Palette.hover : Palette.raised;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.rule;
                 accessible-role: button;
                 accessible-id: "instant-directory-pill";
                 accessible-label: LaunchHub.instant-directory;
                 inst-dir-row := HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    spacing: 6px;
-                    Image { source: @image-url("../icons/folder.svg"); width: 13px; height: 13px; y: (parent.height - self.height) / 2; colorize: Palette.muted; }
-                    Text { text: LaunchHub.instant-directory-short; color: Palette.chrome-text; font-size: 11.5 * Look.unit; vertical-alignment: center; overflow: elide; }
+                    padding-left: Space.room;
+                    padding-right: Space.room;
+                    spacing: Space.small;
+                    Image { source: @image-url("../icons/folder.svg"); width: Grid.optical13; height: Grid.optical13; y: (parent.height - self.height) / 2; colorize: Palette.muted; }
+                    Text { text: LaunchHub.instant-directory-short; color: Palette.chrome-text; font-size: ChromeText.small; vertical-alignment: center; overflow: elide; }
                 }
                 inst-dir-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-pick-directory(); } }
             }
             // Optional Persona pill (hidden on very narrow panes)
             if !root.narrow-stage: Rectangle {
-                height: 30px;
-                y: 3px;
-                width: Math.min(inst-per-row.preferred-width, 160px);
-                border-radius: 15px;
+                height: Grid.u15;
+                y: Grid.optical3;
+                width: Math.min(inst-per-row.preferred-width, Grid.u80);
+                border-radius: Design.card;
                 background: inst-per-touch.has-hover ? Palette.hover : Palette.raised;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.rule;
                 accessible-role: button;
                 accessible-id: "instant-persona-pill";
                 // i18n: Quick chat setup, accessible name for having the app choose an agent persona
                 accessible-label: LaunchHub.instant-persona != "" ? LaunchHub.instant-persona : @tr("Auto persona");
                 inst-per-row := HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 9px;
-                    spacing: 5px;
-                    Image { source: @image-url("../icons/agent.svg"); width: 13px; height: 13px; y: (parent.height - self.height) / 2; colorize: Palette.muted; }
+                    padding-left: Space.room;
+                    padding-right: Space.room;
+                    spacing: Space.small;
+                    Image { source: @image-url("../icons/agent.svg"); width: Grid.optical13; height: Grid.optical13; y: (parent.height - self.height) / 2; colorize: Palette.muted; }
                     Text {
                         // i18n: Quick chat setup, compact choice for automatic persona selection
                         text: LaunchHub.instant-persona != "" ? LaunchHub.instant-persona : @tr("Auto");
                         color: Palette.muted;
-                        font-size: 11.5 * Look.unit;
+                        font-size: ChromeText.small;
                         vertical-alignment: center;
                         overflow: elide;
                     }
-                    Text { text: "▾"; color: Palette.faint; font-size: 10 * Look.unit; vertical-alignment: center; }
+                    Text { text: "▾"; color: Palette.faint; font-size: ChromeText.micro; vertical-alignment: center; }
                 }
                 inst-per-touch := TouchArea { mouse-cursor: pointer; clicked => { root.open-persona-popup(); } }
             }
             Rectangle { horizontal-stretch: 1; }
             // Full advanced launch dialog 1 click away ("More options…" / Ctrl+Shift+N)
             Rectangle {
-                height: 30px;
-                y: 3px;
-                width: inst-more-txt.preferred-width + 18px;
-                border-radius: 15px;
+                height: Grid.u15;
+                y: Grid.optical3;
+                width: inst-more-txt.preferred-width + Grid.u9;
+                border-radius: Design.card;
                 background: inst-more-touch.has-hover ? Palette.hover : transparent;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: inst-more-touch.has-hover ? Palette.border : transparent;
                 accessible-role: button;
                 accessible-id: "instant-more-options";
@@ -183,7 +186,7 @@ export component InstantCanvas inherits Rectangle {
                     // i18n: Quick chat setup, link to additional session options
                     text: @tr("More options…");
                     color: inst-more-touch.has-hover ? Palette.text : Palette.muted;
-                    font-size: 11.5 * Look.unit;
+                    font-size: ChromeText.small;
                     font-weight: 500;
                     horizontal-alignment: center;
                     vertical-alignment: center;
@@ -191,7 +194,7 @@ export component InstantCanvas inherits Rectangle {
                 inst-more-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.open-advanced-launch(); } }
             }
             if root.has-session: TipButton {
-                y: 2px;
+                y: Grid.u1;
                 icon: @image-url("../icons/rail-close.svg");
                 // i18n: Instant New Chat Canvas close button (returns to active chat)
                 label: @tr("Back to chat");
@@ -209,18 +212,18 @@ export component InstantCanvas inherits Rectangle {
         width: root.stage-w;
         height: self.preferred-height;
         x: (parent.width - self.width) / 2;
-        y: Math.max(60px, (parent.height - self.height) / 2);
-        spacing: 18px;
+        y: Math.max(Grid.u30, (parent.height - self.height) / 2);
+        spacing: Space.inset;
         alignment: center;
         VerticalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             alignment: center;
             HorizontalLayout {
                 alignment: center;
                 Image {
                     source: @image-url("../icons/clarp.svg");
-                    width: 36px;
-                    height: 36px;
+                    width: Grid.u18;
+                    height: Grid.u18;
                     colorize: Palette.accent;
                 }
             }
@@ -239,39 +242,39 @@ export component InstantCanvas inherits Rectangle {
                     // i18n: Quick chat setup, instructions before choosing an editable draft
                     : @tr("Pick a draft or type your own message. Send when you’re ready.");
                 color: Palette.muted;
-                font-size: 13 * Look.unit;
+                font-size: ChromeText.label;
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
         }
         if !root.has-draft && !LaunchHub.instant-launching && !root.narrow-stage: VerticalLayout {
-            spacing: 10px;
+            spacing: Space.room;
             HorizontalLayout {
-                spacing: 10px;
+                spacing: Space.room;
                 Starter { item: root.starters[0]; }
                 Starter { item: root.starters[1]; }
             }
             HorizontalLayout {
-                spacing: 10px;
+                spacing: Space.room;
                 Starter { item: root.starters[2]; }
                 Starter { item: root.starters[3]; }
             }
         }
         if !root.has-draft && !LaunchHub.instant-launching && root.narrow-stage: VerticalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             for suggestion in root.starters: Starter { item: suggestion; compact: true; }
         }
         if LaunchHub.instant-launching: Text {
             // i18n: Instant New Chat Canvas status line while creating the agent session
             text: @tr("Starting a chat with {}…", LaunchHub.instant-backend-label);
             color: Palette.accent;
-            font-size: 12 * Look.unit;
+            font-size: ChromeText.detail;
             horizontal-alignment: center;
         }
         if LaunchHub.instant-error != "": Text {
             text: LaunchHub.instant-error;
             color: Palette.warning;
-            font-size: 12 * Look.unit;
+            font-size: ChromeText.detail;
             horizontal-alignment: center;
             wrap: word-wrap;
         }

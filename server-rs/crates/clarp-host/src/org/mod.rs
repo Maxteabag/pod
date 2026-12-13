@@ -32,6 +32,9 @@ pub struct OrgState {
     desk: Arc<std::sync::OnceLock<front_desk::Client>>,
     generation: Arc<AtomicU64>,
     requires_bundle: Arc<AtomicBool>,
+    // Reuse only the speech transport. The current route and bearer are
+    // resolved separately for each upload and spoken line.
+    pub(crate) speech_http: Arc<std::sync::OnceLock<ureq::Agent>>,
 }
 
 impl OrgState {
@@ -360,8 +363,12 @@ pub fn maybe_spawn_bundle_poller(org_url: Option<&str>, org_state: OrgState) {
         return;
     };
     org_state.require_bundle();
-    if let Some(client) = front_desk::Client::new(&url, &host_token) {
-        let _ = org_state.desk.set(client);
+    if let Some(client) = front_desk::Client::new(&url, &host_token)
+        && org_state.desk.set(client).is_err()
+    {
+        // A second poller could install policy from a different account
+        // while requests still use the first client's credentials.
+        return;
     }
     let pinned_key = std::env::var("POD_ORG_PUBLIC_KEY")
         .or_else(|_| std::env::var("CLARP_ORG_PUBLIC_KEY"))

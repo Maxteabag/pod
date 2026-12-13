@@ -68,6 +68,9 @@ impl Host {
                 "127.0.0.1:0",
             ])
             .env("CLARP_HOST_TOKEN_ALIASES", ALIAS)
+            // The pilot disables per-agent prompt heartbeats. Reporting
+            // work to Org must continue independently of that setting.
+            .env("CLARP_HEARTBEATS_DISABLED", "1")
             .env("POD_HOST_MODE", "managed")
             .env("POD_ORG_TOKEN", "synthetic-org")
             .env("POD_ORG_URL", org)

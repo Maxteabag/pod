@@ -55,6 +55,7 @@ mod find_view;
 mod help;
 mod help_view;
 mod look;
+mod studio;
 mod mention_view;
 mod search_view;
 mod select_text;
@@ -104,6 +105,9 @@ pub use app::events::{audio_notices, pump, pump_now};
 pub(crate) use app::events::with_window;
 pub(crate) use app::refresh::sync_saved_hosts;
 pub(crate) use view::open_link;
+
+#[path = "../../slint_theme.rs"]
+mod slint_theme;
 
 slint::include_modules!();
 

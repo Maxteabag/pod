@@ -1,4 +1,7 @@
-import { Palette, Look } from "../theme.slint";
+import { Palette, ChromeText } from "../theme.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { Button, ChromeLabel } from "../primitives.slint";
 import { TipButton } from "../composer.slint";
 import { PaneView, ChatMenu } from "models.slint";
 
@@ -10,59 +13,60 @@ export component BranchStrip inherits Rectangle {
     property <int> at: root.pane.branch-index < root.pane.branch-links.length ? root.pane.branch-index : 0;
     property <bool> linked: root.pane.branch-links.length > 0;
     property <bool> lineage: root.linked || root.pane.branch-detached;
-    property <bool> narrow: self.width < 580px;
+    property <bool> narrow: self.width < Grid.u290;
     background: Palette.raised.with-alpha(0.42);
-    Rectangle { y: parent.height - 1px; height: 1px; background: Palette.border.with-alpha(0.7); }
+    Rectangle { y: parent.height - Grid.pixel; height: Grid.pixel; background: Palette.border.with-alpha(0.7); }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 10px;
-        spacing: 5px;
-        if root.pane.view-switch && (!root.lineage || root.width >= 320px): Rectangle {
-            height: 24px;
-            width: Math.min(root.lineage && root.narrow ? 100px : 128px, view-name.preferred-width + 26px);
-            border-radius: 6px;
-            background: change.has-hover ? Palette.hover : Palette.control;
-            accessible-role: button;
+        padding-left: Space.normal;
+        padding-right: Space.normal;
+        spacing: Space.tight;
+        if root.pane.view-switch && (!root.lineage || root.width >= Grid.u160): Button {
+            height: Design.target - Space.tight;
+            width: Math.min(root.lineage && root.narrow ? Grid.u50 : Grid.u65, view-name.preferred-width + Grid.u13);
+            hovered: change.has-hover;
+            down: change.pressed;
             accessible-id: "chat-detail:" + root.pane.id;
             // i18n: switches the same chat between replies and detailed work
             accessible-label: root.pane.replies-only ? @tr("Show Session with tool activity") : @tr("Show Conversation with replies");
             accessible-action-default => { ChatMenu.toggle-detail(root.pane.id); }
-            view-name := Text {
-                x: 8px;
-                width: parent.width - 22px;
+            view-name := ChromeLabel {
+                x: Grid.u4;
+                width: parent.width - Grid.u11;
                 text: root.pane.view-name;
                 color: Palette.chrome-text;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 font-weight: 550;
                 vertical-alignment: center;
                 overflow: elide;
             }
-            Image { source: @image-url("../icons/chevron-down.svg"); x: parent.width - 16px; width: 12px; height: 12px; colorize: Palette.muted; }
+            Image { source: @image-url("../icons/chevron-down.svg"); x: parent.width - Grid.u8; width: Grid.u6; height: Grid.u6; colorize: Palette.muted; }
             change := TouchArea { mouse-cursor: pointer; clicked => { ChatMenu.toggle-detail(root.pane.id); } }
         }
-        if root.linked: Rectangle {
+        if root.linked: Button {
             horizontal-stretch: 1;
             min-width: 0px;
-            border-radius: 6px;
-            background: jump.has-hover ? Palette.hover : Palette.accent.with-alpha(0.09);
-            accessible-role: button;
+            height: Design.target - Space.tight;
+            hovered: jump.has-hover;
+            down: jump.pressed;
+            tinted: true;
             accessible-id: "branch-jump:" + root.pane.id;
-            accessible-label: label.text;
+            accessible-label: root.pane.branch-links[root.at].label;
             accessible-action-default => { ChatMenu.follow-branch(root.pane.id, root.pane.branch-links[root.at].value, false); }
             Image {
-                visible: parent.width >= 64px;
-                x: 5px;
+                visible: parent.width >= Grid.u32;
+                x: Grid.optical5;
                 y: (parent.height - self.height) / 2;
-                width: 14px;
-                height: 14px;
+                width: Grid.u7;
+                height: Grid.u7;
                 source: @image-url("../icons/branch.svg");
                 colorize: Palette.accent;
             }
-            label := Text {
-                x: parent.width >= 64px ? 23px : 4px;
-                width: Math.max(0px, parent.width - self.x - 4px);
-                text: root.pane.branch-links[root.at].label;
-                font-size: 12 * Look.unit;
+            label := ChromeLabel {
+                x: parent.width >= Grid.u32 ? Grid.u12 : Grid.u2;
+                width: Math.max(0px, parent.width - self.x - Grid.u2);
+                text: parent.width < Grid.u95 && root.pane.branch-links[root.at].compact != ""
+                    ? root.pane.branch-links[root.at].compact : root.pane.branch-links[root.at].label;
+                font-size: ChromeText.detail;
                 color: Palette.accent;
                 font-weight: 600;
                 overflow: elide;
@@ -73,7 +77,7 @@ export component BranchStrip inherits Rectangle {
                 clicked => { ChatMenu.follow-branch(root.pane.id, root.pane.branch-links[root.at].value, false); }
             }
         }
-        if !root.linked: Text {
+        if !root.linked: ChromeLabel {
             horizontal-stretch: 1;
             min-width: 0px;
             // i18n: a fork still holds its copy after the source was removed or changed
@@ -81,13 +85,13 @@ export component BranchStrip inherits Rectangle {
                 // i18n: difference between two views of the same chat
                 : root.pane.replies-only ? @tr("Replies and progress") : @tr("Messages and tool activity");
             color: Palette.muted;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             vertical-alignment: center;
             overflow: elide;
         }
         if root.pane.history-offered: TipButton {
             width: self.captioned-width;
-            height: 25px;
+            height: Design.target - Space.tight;
             icon: @image-url("../icons/history.svg");
             // i18n: conversations of the same agent, separate from switching detail
             label: @tr("Saved chats");
@@ -99,7 +103,7 @@ export component BranchStrip inherits Rectangle {
         }
         if root.pane.branch-links.length > 1: TipButton {
             width: self.captioned-width;
-            height: 25px;
+            height: Design.target - Space.tight;
             icon: @image-url("../icons/chevron-right.svg");
             caption: (root.at + 1) + "/" + root.pane.branch-links.length;
             // i18n: cycle through related chats
@@ -111,7 +115,7 @@ export component BranchStrip inherits Rectangle {
         }
         if root.linked: TipButton {
             width: self.captioned-width;
-            height: 25px;
+            height: Design.target - Space.tight;
             icon: @image-url("../icons/compare.svg");
             // i18n: open a related conversation in an adjacent pane
             label: @tr("Compare side by side");
@@ -125,7 +129,7 @@ export component BranchStrip inherits Rectangle {
         }
         if root.pane.branches-offered: TipButton {
             width: self.captioned-width;
-            height: 25px;
+            height: Design.target - Space.tight;
             icon: @image-url("../icons/branch.svg");
             // i18n: create a separate idle conversation through the latest stored message
             label: @tr("Fork from here");

@@ -8,6 +8,17 @@ use crate::{App, Attachment, MessageRow, PaneView};
 
 use super::*;
 
+/// The Host puts the unique part of a generated session last. Use it
+/// in narrow comparisons, with the full address on the accessible link.
+fn fork_tag(session: &str) -> String {
+    let local=clarp_core::all_hosts::split(session).map_or(session, |(_, name)| name);
+    if local.chars().count() <= 8 {
+        return local.to_owned();
+    }
+    let start = local.char_indices().rev().nth(5).map_or(0, |(index, _)| index);
+    format!("…{}", &local[start..])
+}
+
 impl App {
     pub(super) fn pane_view(&self, pane: &PaneState) -> PaneView {
         let mut view = pane.view.clone();
@@ -50,6 +61,7 @@ impl App {
         view.replies_only = engine.chat_view_conversation(session);
         let mut links = Vec::new();
         view.branch_index = 0;
+        view.branch_tag = Default::default();
         view.branch_detached = agent.is_some_and(|a| a.branch_from.is_some());
         if view.branches_offered {
             let source = agent.and_then(|a| a.branch_from.as_ref());
@@ -63,10 +75,21 @@ impl App {
             }
             for relative in relatives {
                 let parent = source.is_some_and(|s| s.refers_to(relative));
-                if parent { view.branch_detached = false; }
+                if parent {
+                    view.branch_detached = false;
+                    if let Some(child) = agent
+                        && engine.roster().branch_links(&relative.session).iter().any(|sibling| {
+                            sibling.session != child.session
+                                && clarp_core::protocol::display_name(sibling) == clarp_core::protocol::display_name(child)
+                        })
+                    {
+                        view.branch_tag = fork_tag(session).into();
+                    }
+                }
                 let name = clarp_core::protocol::display_name(relative);
+                let duplicate = names.get(name).is_some_and(|count| *count > 1);
                 let disambiguated;
-                let name = if names.get(name).is_some_and(|count| *count > 1) {
+                let name = if duplicate {
                     disambiguated = format!("{} · {}", relative.session, name);
                     disambiguated.as_str()
                 } else {
@@ -83,6 +106,7 @@ impl App {
                     .filter(|origin| !parent && agent.is_some_and(|a| origin.refers_to(a)));
                 links.push(crate::BranchLink {
                     label: label.into(),
+                    compact: if duplicate { fork_tag(&relative.session).into() } else { Default::default() },
                     value: relative.session.as_str().into(),
                     cut: cut.map_or("", |origin| origin.message_id.as_str()).into(),
                     cut_revision: cut.map(|origin| origin.message_revision.to_string().into()).unwrap_or_default(),

@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look } from "theme.slint";
 import { TextButton } from "kit/buttons.slint";
 
@@ -10,9 +13,9 @@ export component FirstSteps inherits VerticalLayout {
     in-out property <bool> show-install;
     private property <bool> demo;
     private property <bool> reminder;
-    spacing: 10px;
+    spacing: Space.room;
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Space.normal;
         if root.invite-enabled: TextButton {
             // i18n: Welcome, button opening the organization invitation form
             text: @tr("Use an invite");
@@ -33,15 +36,15 @@ export component FirstSteps inherits VerticalLayout {
         background: Palette.sunken;
         border-radius: Look.r-card;
         VerticalLayout {
-            padding: 12px;
-            spacing: 6px;
+            padding: Space.medium;
+            spacing: Space.small;
             Text {
                 // i18n: Welcome, a sample message asking for an email
                 text: root.reminder ? @tr("Example · Draft a friendly reminder to send feedback by Friday.")
                     // i18n: Welcome, a sample user request based on fictional meeting notes
                     : @tr("Example · Turn these notes into a plan. Mia has the prices. Leo needs to book a room. We meet Friday.");
                 color: Palette.muted;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 wrap: word-wrap;
                 accessible-role: text;
                 accessible-label: self.text;
@@ -52,7 +55,7 @@ export component FirstSteps inherits VerticalLayout {
                     // i18n: Welcome, sample reply showing how a chat can turn notes into tasks
                     : @tr("Before Friday\n1. Mia, share the prices.\n2. Leo, book a room.\nOn Friday, compare prices and pick an option.");
                 color: Palette.text;
-                font-size: 13 * Look.unit;
+                font-size: ChromeText.label;
                 wrap: word-wrap;
                 accessible-role: text;
                 accessible-id: root.prefix + "demo-reply";
@@ -88,20 +91,20 @@ export component ComputerSetup inherits Rectangle {
     in property <bool> copied;
     callback copy-command();
     border-radius: Look.r-card;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.border;
     background: Palette.raised;
     min-width: 0px;
     VerticalLayout {
-        padding: 12px;
-        spacing: 8px;
+        padding: Space.medium;
+        spacing: Space.normal;
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             Text {
                 // i18n: Welcome, heading for the optional personal setup instructions
                 text: @tr("Setting up your own computer?");
                 color: Palette.chrome-text;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 font-weight: 600;
                 horizontal-stretch: 1;
                 vertical-alignment: center;
@@ -117,14 +120,14 @@ export component ComputerSetup inherits Rectangle {
             }
         }
         Rectangle {
-            border-radius: 6px;
-            border-width: 1px;
+            border-radius: Design.chip;
+            border-width: Grid.pixel;
             border-color: Palette.rule;
             background: Palette.sunken;
             min-width: 0px;
             clip: true;
             VerticalLayout {
-                padding: 8px;
+                padding: Space.normal;
                 TextInput {
                     text: root.command;
                     min-width: 0px;
@@ -132,7 +135,7 @@ export component ComputerSetup inherits Rectangle {
                     text-cursor-width: 0px;
                     wrap: char-wrap;
                     font-family: Palette.code-family;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     color: Palette.text;
                     accessible-id: root.prefix + "install-cmd";
                     // i18n: Welcome, accessibility label for the copyable command
@@ -143,7 +146,7 @@ export component ComputerSetup inherits Rectangle {
         Text {
             text: root.guidance;
             color: Palette.muted;
-            font-size: 12 * Look.unit;
+            font-size: ChromeText.detail;
             wrap: word-wrap;
         }
     }

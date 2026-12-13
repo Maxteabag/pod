@@ -74,3 +74,27 @@ verify a fresh report after rotation.
 Only the assigned member may enroll. Shared, disabled, automatic and guest
 assignments cannot use this endpoint. An independently enrolled personal
 device token has a different Host ID and cannot keep this assignment awake.
+
+## Scheduler and scale-to-zero behavior
+
+For a scheduled prompt, an external scheduler with a current authorized
+session calls the wake endpoint before the prompt is due. Wait for HTTP 200
+and then dispatch the prompt separately. An idle response means the Host is
+reachable and has no current work. A 502 means readiness is unconfirmed.
+The scheduler owns retries and prompt deduplication. Wake alone never
+queues a prompt or creates a keepalive lease.
+
+If a scheduled wake observes an idle Host that still has a lease, Org
+cancels its pending ping in the same transaction as the wake audit entry.
+An overlapping activity report or a successful competing read invalidates
+the old observation. A busy response preserves the next due time, and a
+failed wake leaves the existing keepalive schedule alone.
+
+For HTTP scale-to-zero, use one always-on Org replica and zero to one
+replicas per Host. A 600-second idle cooldown leaves room for the 90-second
+probe and bounded retries. The per-agent prompt setting
+`CLARP_HEARTBEATS_DISABLED=1` is independent of managed work reporting.
+Scale-in during inactivity is only one cause of shutdown. A restart,
+revision replacement, platform interruption or prolonged outage can still
+interrupt active work. Retain durable job state and verify recovery on
+the selected platform.

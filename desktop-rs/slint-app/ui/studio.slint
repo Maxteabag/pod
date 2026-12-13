@@ -1,0 +1,113 @@
+// i18n-screen: settings
+import { ChromeText } from "theme.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Modal } from "dialogs.slint";
+import { PlainEditor } from "fields.slint";
+import { TextButton } from "kit/buttons.slint";
+import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
+import { Palette, Look } from "theme.slint";
+import { SectionHeader } from "primitives.slint";
+
+export global Studio {
+    in-out property <string> source;
+    in property <int> epoch;
+    in property <string> feedback;
+    in property <string> name;
+    in property <bool> valid;
+    in property <bool> pending;
+    in property <bool> has-overrides;
+    in property <bool> memory-only;
+    in property <bool> save-failed;
+    in property <ThemeSample> sample;
+    callback edited(string);
+    callback apply();
+    callback load();
+    callback cancel();
+}
+
+export component ThemeStudio inherits Modal {
+    card-width: Grid.u370;
+    card-height: Grid.u340;
+    dismissed => { Studio.cancel(); }
+    VerticalLayout {
+        padding: Space.section;
+        spacing: Space.medium;
+        HorizontalLayout {
+            spacing: Space.medium;
+            // i18n: Settings, Theme Studio, title of the desktop theme editor
+            SectionHeader { text: @tr("Theme Studio"); font-size: 19 * Look.unit; horizontal-stretch: 1; }
+            // i18n: Settings, Theme Studio, button to open a local theme file, keep both format names
+            TextButton { text: @tr("Open JSON or TOML…"); clicked => { Studio.load(); } }
+        }
+        Text {
+            text: (Studio.memory-only
+                // i18n: Settings, Theme Studio, notice when the app has no persistent settings file
+                ? @tr("Applying replaces your custom theme for this session only.")
+                // i18n: Settings, Theme Studio, explanation above the theme source editor
+                : @tr("Edit a copy or paste a theme. Applying replaces your saved custom theme."))
+                // i18n: Settings, Theme Studio, warning before replacing an existing theme with personal overrides
+                + (Studio.has-overrides ? " " + @tr("By applying, you agree to clear this custom theme’s colour and font overrides. Other themes keep theirs.") : "");
+            font-size: ChromeText.label;
+            color: Palette.muted;
+            wrap: word-wrap;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            border-width: Grid.pixel;
+            border-radius: Look.r-control;
+            border-color: Studio.valid ? Palette.border : Palette.danger;
+            background: Palette.sunken;
+            PlainEditor {
+                x: Grid.u6; y: Grid.u5; width: parent.width - Grid.u12; height: parent.height - Grid.u10;
+                accessible-id: "studio-source";
+                // i18n: Settings, Theme Studio, accessibility label for the editable JSON or TOML document
+                accessible-label: @tr("Theme source");
+                text <=> Studio.source;
+                font-family: Palette.code-family;
+                font-size: ChromeText.label;
+                wrap: word-wrap;
+                init => { self.focus(); }
+                edited(source) => { Studio.edited(source); }
+            }
+        }
+        if Studio.valid: Rectangle {
+            height: Math.max(Grid.u38, 58 * Look.unit);
+            background: Studio.sample.paper;
+            border-radius: Studio.sample.radius;
+            HorizontalLayout {
+                padding: Space.medium;
+                spacing: Space.medium;
+                alignment: start;
+                ThemeSwatch { sample: Studio.sample; }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text { text: Studio.name; color: Studio.sample.ink; font-family: Studio.sample.family; font-size: ChromeText.heading; overflow: elide; }
+                    Text { text: Studio.sample.tagline; color: Studio.sample.link; font-family: Studio.sample.family; font-size: ChromeText.detail; overflow: elide; }
+                }
+            }
+        }
+        Text {
+            accessible-id: "studio-feedback";
+            text: Studio.feedback;
+            color: Studio.valid && !Studio.save-failed ? Palette.success : Palette.danger;
+            font-size: ChromeText.label;
+            wrap: word-wrap;
+            overflow: elide;
+            height: 60 * Look.unit;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Space.room;
+            // i18n: Settings, Theme Studio, button to dismiss the draft without saving
+            TextButton { text: @tr("Cancel"); clicked => { Studio.cancel(); } }
+            TextButton {
+                accessible-id: "studio-apply";
+                // i18n: Settings, Theme Studio, commit button, the longer variant also clears the old custom overrides
+                text: Studio.has-overrides ? @tr("Apply and clear overrides") : @tr("Apply theme");
+                primary: true;
+                enabled: Studio.valid && !Studio.pending;
+                clicked => { Studio.apply(); }
+            }
+        }
+    }
+}

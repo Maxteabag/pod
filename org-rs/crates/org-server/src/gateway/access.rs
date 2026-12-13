@@ -25,16 +25,19 @@ fn current(conn: &Connection, token: &str) -> Result<Principal, ApiError> {
     }
     // An access token must represent this user's device. Host tokens issued
     // by either enrollment path bind the user directly to a Host ID.
-    let bound = conn.query_row(
-        "SELECT EXISTS(
+    let bound = conn
+        .prepare_cached(
+            "SELECT EXISTS(
             SELECT 1 FROM tokens t LEFT JOIN devices d ON d.id=t.device_id
             WHERE t.token_hash=?1 AND t.user_id=?2 AND (
               (t.kind='access' AND t.host_id IS NULL AND d.user_id=t.user_id AND d.revoked=0)
               OR (t.kind='host' AND t.device_id IS NULL AND length(t.host_id)>0)
             ))",
-        params![sha256_hex(token.as_bytes()), principal.user_id],
-        |row| row.get::<_, bool>(0),
-    )?;
+        )?
+        .query_row(
+            params![sha256_hex(token.as_bytes()), principal.user_id],
+            |row| row.get::<_, bool>(0),
+        )?;
     if !bound {
         return Err(forbidden());
     }
@@ -76,11 +79,11 @@ impl Member {
             // A misprovisioned file must never send any organization token
             // (even one belonging to another user) to the adapter.
             let reused = self.state.db.with_conn(|conn| {
-                Ok(conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM tokens WHERE token_hash=?1)",
-                    [sha256_hex(credential.secret().as_bytes())],
-                    |row| row.get::<_, bool>(0),
-                )?)
+                Ok(conn
+                    .prepare_cached("SELECT EXISTS(SELECT 1 FROM tokens WHERE token_hash=?1)")?
+                    .query_row([sha256_hex(credential.secret().as_bytes())], |row| {
+                        row.get::<_, bool>(0)
+                    })?)
             })?;
             if reused {
                 return Err(unavailable());
@@ -183,7 +186,7 @@ impl Call {
     pub fn contains_secret_bytes(&self, bytes: &[u8]) -> bool {
         [self.credential.secret(), self.member.token.as_str()]
             .iter()
-            .any(|secret| bytes.windows(secret.len()).any(|w| w == secret.as_bytes()))
+            .any(|secret| memchr::memmem::find(bytes, secret.as_bytes()).is_some())
     }
 
     pub async fn check(self: &Arc<Self>, admission: bool) -> Result<(), ApiError> {

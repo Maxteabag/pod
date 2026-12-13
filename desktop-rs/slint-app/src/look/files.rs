@@ -203,16 +203,28 @@ pub(super) fn import(app: &Rc<App>, window: &AppWindow, path: &str) -> bool {
 /// read again and applied; a broken file is reported and changes nothing.
 pub fn watch(app: &Rc<App>) {
     let Some(path) = app.engine.borrow().settings().path().map(std::path::Path::to_path_buf) else { return };
-    let stamp = move || std::fs::metadata(&path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
-    SEEN.with(|s| *s.borrow_mut() = stamp());
+    // Include the inode on Unix so a same-length atomic replacement is
+    // visible even when the filesystem rounds modification timestamps.
+    #[cfg(unix)]
+    let inode = Cell::new(None);
+    // Cover a replacement between loading the settings and wiring the UI.
+    let first = Cell::new(true);
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(2), move || {
-        let now = stamp();
-        if SEEN.with(|s| *s.borrow() == now) {
-            return;
-        }
+        let metadata = std::fs::metadata(&path).ok();
+        let now = metadata.as_ref().and_then(|m| Some((m.modified().ok()?, m.len())));
+        let changed = first.replace(false) || SEEN.with(|s| *s.borrow() != now);
+        #[cfg(unix)]
+        let changed = {
+            let id = metadata.as_ref().map(std::os::unix::fs::MetadataExt::ino);
+            inode.replace(id) != id || changed
+        };
         SEEN.with(|s| *s.borrow_mut() = now);
-        crate::with_window(reload);
+        crate::with_window(|app, window| {
+            if changed || app.engine.borrow().settings().has_pending_theme() {
+                reload(app, window);
+            }
+        });
     });
     WATCH.with(|w| *w.borrow_mut() = Some(timer));
 }
@@ -231,6 +243,9 @@ pub fn reload(app: &Rc<App>, window: &AppWindow) {
         }
         Ok(keys) => {
             BROKEN.with(|b| b.set(false));
+            // Settings has already restored the slot, including a first
+            // custom selection adopted during an unrelated local save.
+            dismiss_stale_editor(app, window);
             let problems = prefs::problems(app.engine.borrow().settings());
             eprintln!("clarp-slint: settings file changed: {}", keys.join(", "));
             notice(problems);

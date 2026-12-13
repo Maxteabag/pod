@@ -14,7 +14,7 @@
 
 use std::rc::Rc;
 
-use clarp_core::tr;
+use clarp_core::{prefs as core_prefs, settings::Settings, tr};
 
 use crate::{App, AppWindow};
 
@@ -22,6 +22,7 @@ pub mod lanes;
 mod language;
 mod prefs;
 mod settings;
+pub(crate) mod themes;
 pub use settings::COORDINATION_LINE;
 mod entries;
 mod search;
@@ -29,8 +30,9 @@ mod search;
 #[cfg(test)]
 mod tests;
 
-#[allow(unused_imports)]
-pub use entries::{ENTRIES, entries, find, order};
+#[cfg(test)]
+use entries::entries;
+pub use entries::{find, order};
 pub use search::{as_typed, score};
 
 
@@ -69,7 +71,7 @@ pub struct Setting {
     /// Its section on the settings page ("APPEARANCE"); `SECTIONS` orders them.
     pub section: &'static str,
     pub control: Control,
-    /// What `reset` puts back: "on"/"off", or a choice's value. None: no reset.
+    /// A fixed reset value for controls without a reset callback.
     pub default: Option<String>,
     /// Listed only while this holds (a Host feature).
     pub shown: Option<Getter<bool>>,
@@ -112,18 +114,6 @@ impl Setting {
         Self::with(entry, section, Control::Choice { options: Rc::new(options), get: Rc::new(get), set: Rc::new(set) })
     }
 
-    /// A choice kept in the app's settings under `key`, as its value.
-    pub fn stored_choice(entry: Entry, section: &'static str, key: &'static str, options: Vec<Choice>, default: &'static str) -> Self {
-        Self::choice(
-            entry,
-            section,
-            move |_| options.clone(),
-            move |app| app.engine.borrow().settings().string(key, default),
-            move |app, _, value| app.engine.borrow_mut().settings_mut().set(key, value),
-        )
-        .default(default)
-    }
-
     /// A number from `min` to `max` in `step`s, shown with its `unit` ("px", "%", "").
     #[allow(clippy::too_many_arguments)]
     pub fn number(
@@ -140,22 +130,6 @@ impl Setting {
         Self::with(entry, section, Control::Number { get: Rc::new(get), set: Rc::new(set), min, max, step, unit })
     }
 
-    /// A number kept in the app's settings under `key`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn stored_number(entry: Entry, section: &'static str, key: &'static str, default: f64, min: f64, max: f64, step: f64, unit: &'static str) -> Self {
-        Self::number(
-            entry,
-            section,
-            move |app| app.engine.borrow().settings().get(key).and_then(serde_json::Value::as_f64).unwrap_or(default),
-            move |app, _, value| app.engine.borrow_mut().settings_mut().set(key, value),
-            min,
-            max,
-            step,
-            unit,
-        )
-        .default(number_text(default, step))
-    }
-
     pub fn action(entry: Entry, section: &'static str, run: impl Fn(&Rc<App>, &AppWindow) + 'static) -> Self {
         Self::with(entry, section, Control::Action { run: Rc::new(run) })
     }
@@ -167,6 +141,23 @@ impl Setting {
     /// Resets by running `reset` (when the default is not one fixed value).
     pub fn reset_with(self, reset: impl Fn(&Rc<App>, &AppWindow) + 'static) -> Self {
         Setting { reset_to: Some(Rc::new(reset)), ..self }
+    }
+
+    /// Inherit the current mode and theme again. Even a saved value matching
+    /// today's default must go, or it will pin the value on the next switch.
+    fn reset_preference(self) -> Self {
+        let spec = crate::look::pref_of(self.id()).expect("registered preference");
+        self.reset_with(move |app, window| {
+            // Avoid refreshing the entire window for each untouched row in a section.
+            let stored = {
+                let engine = app.engine.borrow();
+                let settings = engine.settings();
+                core_prefs::stored(settings, spec, &core_prefs::theme_of(settings)).is_some()
+            };
+            if stored {
+                crate::look::reset_pref(app, window, spec.name);
+            }
+        })
     }
 
     /// A number's range as something else says it now (its Host).
@@ -296,26 +287,45 @@ impl Setting {
         }
     }
 
-    /// A choice's options, or a number's steps (its current value among them).
+    /// A choice's options, or a number's steps including its current value and default.
     pub fn options(&self, app: &App) -> Vec<Choice> {
         match &self.control {
             Control::Choice { options, .. } => options(app),
             Control::Number { get, min, max, step, unit, .. } => {
-                let (min, max) = self.bounds(app, *min, *max);
-                steps(min, max, *step, get(app))
-                .into_iter()
-                .map(|value| {
-                    let choice = Choice::new(number_text(value, *step), shown_number(value, *step, unit));
-                    match &self.default {
-                        // i18n: Settings and Ctrl+K, list of a number setting's values, the line beside the default value
-                        Some(default) if *default == choice.value => choice.about(tr!("The default")),
-                        _ => choice,
-                    }
-                })
-                .collect()
+                let bounds = self.bounds(app, *min, *max);
+                let now = get(app);
+                self.number_options(app.engine.borrow().settings(), bounds, *step, unit, now)
             }
             _ => Vec::new(),
         }
+    }
+
+    fn number_options(
+        &self,
+        settings: &Settings,
+        (min, max): (f64, f64),
+        step: f64,
+        unit: &str,
+        now: f64,
+    ) -> Vec<Choice> {
+        let default = crate::look::pref_of(self.id())
+            .and_then(|spec| core_prefs::default_value(spec, &core_prefs::theme_of(settings)).as_f64())
+            .or_else(|| self.default.as_deref()?.parse().ok());
+        let values = steps(min, max, step, now);
+        let option = |value| Choice::new(number_text(value, step), shown_number(value, step, unit));
+        let mut choices: Vec<_> = values.iter().copied().map(option).collect();
+        if let Some(value) = default.filter(|v| (min..=max).contains(v)) {
+            // i18n: Settings and Ctrl+K, list of a number setting's values, the line beside the default value
+            let choice = option(value).about(tr!("The default"));
+            // Match the picker's precision, including fractional Studio font sizes.
+            if let Some(existing) = choices.iter_mut().find(|c| c.value == choice.value) {
+                *existing = choice;
+            } else {
+                // A theme's heading ratio can yield e.g. 178% on a 10% step.
+                choices.insert(values.partition_point(|v| *v < value), choice);
+            }
+        }
+        choices
     }
 
     /// Sets it from a stored value ("on"/"off", a choice's value), as a
@@ -389,10 +399,17 @@ impl Setting {
     }
 }
 
+/// Reset the selected theme's own preferences before switching themes.
+fn reset_order<'a>(all: &'a [Setting], section: &str) -> Vec<&'a Setting> {
+    let mut rows: Vec<_> = all.iter().filter(|s| s.section == section).collect();
+    rows.sort_by_key(|s| s.id() == "reading-theme");
+    rows
+}
+
 /// Puts every setting in `section` back to its default; how many changed.
 #[allow(dead_code)]
 pub fn reset_section(app: &Rc<App>, window: &AppWindow, section: &str) -> usize {
-    settings().iter().filter(|s| s.section == section).filter(|s| s.reset(app, window)).count()
+    reset_order(&settings(), section).into_iter().filter(|s| s.reset(app, window)).count()
 }
 
 /// Puts every setting in `section` belonging to `scope` back to its default; how many changed.
@@ -402,19 +419,11 @@ pub fn reset_section_in_scope(
     section: &str,
     scope: clarp_presenter::settings_layout::SettingScope,
 ) -> usize {
-    settings()
-        .iter()
-        .filter(|s| {
-            s.section == section
-                && clarp_presenter::settings_layout::scope_for(s.id(), s.section) == scope
-        })
+    reset_order(&settings(), section)
+        .into_iter()
+        .filter(|s| clarp_presenter::settings_layout::scope_for(s.id(), s.section) == scope)
         .filter(|s| s.reset(app, window))
         .count()
-}
-
-/// Puts every setting back to its default; how many it could.
-pub fn reset_all(app: &Rc<App>, window: &AppWindow) -> usize {
-    settings().iter().filter(|s| s.reset(app, window)).count()
 }
 
 thread_local! {

@@ -123,11 +123,20 @@ fn monospace(family: &str) -> bool {
     family == "monospace" || FONTS.with(|fonts| fonts.borrow().as_ref().is_some_and(|f| f.list.iter().any(|l| l.monospace && l.name == family)))
 }
 
-/// Interface font family: proportional sans-serif in Standard mode, and
-/// JetBrains Mono in Keyboard focus mode or terminal-styled themes.
+pub(crate) fn mono_family() -> &'static str {
+    ["JetBrains Mono", "Fira Code", "DejaVu Sans Mono", "Menlo", "Liberation Mono"]
+        .into_iter().find(|f| installed(f)).unwrap_or("monospace")
+}
+
+/// Resolve the interface family separately from the user's reading override.
 pub(crate) fn chrome_family(theme_id: &str, keyboard_focus: bool) -> String {
-    if keyboard_focus || theme_id == "hacker" {
-        return "JetBrains Mono".to_owned();
+    use beauty_compiler::grammar::Chrome;
+    let grammar = clarp_core::reading_theme::grammar(theme_id);
+    if keyboard_focus || grammar.chrome == Chrome::Mono {
+        return mono_family().to_owned();
+    }
+    if grammar.chrome == Chrome::Serif {
+        return theme_font(&clarp_core::reading_theme::effective(theme_id));
     }
     ["Inter", "Noto Sans", "Liberation Sans", "sans-serif"]
         .into_iter()
@@ -155,64 +164,26 @@ pub(crate) fn apply_app_theme(app: &crate::App, window: &AppWindow) {
     let chosen = crate::font_view::previewed().or_else(|| engine.font_override(&theme));
     drop(engine);
     apply_theme(window, &theme, chosen.as_ref());
+    // Font discovery and live font previews also invalidate saved row heights.
+    crate::look::apply(app, window);
 }
 
 pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOverride>) {
-    let theme = clarp_core::reading_theme::theme(id);
-    let pick = |key: &str| theme.get(key).and_then(|v| v.as_str()).and_then(color);
+    let active = clarp_core::reading_theme::effective(id);
+    let theme = active.as_ref();
+    let design = window.global::<crate::Design>();
+    let g = clarp_core::reading_theme::grammar(id);
+    crate::avatar_view::set_shape(g.avatar);
     let palette = window.global::<Palette>();
-    palette.set_light(theme.get("light").and_then(|v| v.as_bool()).unwrap_or(false));
-    let pairs: [(&str, &dyn Fn(slint::Color)); 20] = [
-        ("window", &|c| palette.set_window(c)),
-        ("raised", &|c| palette.set_raised(c)),
-        ("sunken", &|c| palette.set_sunken(c)),
-        ("control", &|c| palette.set_control(c)),
-        ("hover", &|c| palette.set_hover(c)),
-        ("border", &|c| palette.set_border(c)),
-        ("rule", &|c| palette.set_rule(c)),
-        ("text", &|c| palette.set_text(c)),
-        ("chromeText", &|c| palette.set_chrome_text(c)),
-        ("mutedText", &|c| palette.set_muted(c)),
-        ("faintText", &|c| palette.set_faint(c)),
-        ("accent", &|c| palette.set_accent(c)),
-        ("accentText", &|c| palette.set_accent_text(c)),
-        ("bubble", &|c| palette.set_bubble(c)),
-        ("success", &|c| palette.set_success(c)),
-        ("warning", &|c| palette.set_warning(c)),
-        ("danger", &|c| palette.set_danger(c)),
-        ("dangerSurface", &|c| palette.set_danger_surface(c)),
-        ("link", &|c| palette.set_link(c)),
-        ("selection", &|c| palette.set_selection(c)),
-    ];
-    // The focused frame's colour: the theme's own, else its accent.
-    if let Some(focus) = pick("focus").or_else(|| pick("accent")) {
-        palette.set_focus(focus);
-    }
-    // Text selection colours: the theme's own, else a translucent accent wash
-    // over the theme's normal text colour.
-    if pick("selection").is_none()
-        && let Some(accent) = pick("accent")
-    {
-        palette.set_selection(slint::Color::from_argb_u8(90, accent.red(), accent.green(), accent.blue()));
-    }
-    if let Some(text) = pick("selectedText").or_else(|| pick("text")) {
-        palette.set_selected_text(text);
-    }
-    for (key, apply) in pairs {
-        match pick(key) {
-            Some(value) => apply(value),
-            None if key != "selection" => eprintln!("clarp-slint: theme {id} has no colour {key}"),
-            None => {}
-        }
-    }
     // The standard widgets follow the theme's light or dark scheme.
     let light = theme.get("light").and_then(|v| v.as_bool()).unwrap_or(false);
+    palette.set_light(light);
     window.global::<WidgetPalette>().set_color_scheme(if light { slint::language::ColorScheme::Light } else { slint::language::ColorScheme::Dark });
     let font = resolved_font(theme, chosen);
     palette.set_body_size(font.size as f32);
-    // Code keeps JetBrains Mono unless the reader chose a monospace family.
+    // Code keeps its monospaced fallback unless the reader chose a monospace family.
     let own = chosen.is_some_and(|c| !c.family.is_empty()) && font.missing.is_none();
-    palette.set_code_family(if own && monospace(&font.family) { font.family.as_str() } else { "JetBrains Mono" }.into());
+    palette.set_code_family(if own && monospace(&font.family) { font.family.as_str() } else { mono_family() }.into());
     palette.set_body_family(font.family.into());
     let keyboard_focus = window.global::<crate::Look>().get_keyboard_focus();
     palette.set_chrome_family(chrome_family(id, keyboard_focus).into());
@@ -227,6 +198,6 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
         }
         _ => eprintln!("clarp-slint: theme {id} has no shimmer colours"),
     }
-    // The reader's own colours and size over the theme's.
-    crate::look::over_theme(window, id);
+    // Apply personal overrides before resolving the rail's count colours.
+    crate::slint_theme::apply(&palette, &design, id, || crate::look::over_theme(window, id));
 }
