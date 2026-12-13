@@ -1,6 +1,6 @@
 //! Check the shortest path from text to a painted edge, even if the
 //! intervening wrapper or the current theme has no stroke of its own.
-use super::{Node, binding, elements, length};
+use super::{K, Node, binding, elements, expression, length};
 
 fn branch_length(expr: &str, stroke: f32, fold: fn(f32, f32) -> f32) -> Option<f32> {
     let resolve = |part: &str| match part.rsplit('?').next()? {
@@ -67,6 +67,22 @@ fn composer_editor(editor: &Node) -> bool {
             )
 }
 
+// Inspect names in the expression, including conditional hints. Translated
+// string contents and comments containing the same words are not bindings.
+fn references_hint(element: &Node) -> bool {
+    element.children().any(|binding| {
+        binding.kind() == K::Binding
+            && binding.child_text(K::Identifier).as_deref() == Some("text")
+            && binding.descendants().any(|part| {
+                part.kind() == K::QualifiedName
+                    && matches!(
+                        expression(&part).rsplit('.').next(),
+                        Some("placeholder" | "placeholder-text")
+                    )
+            })
+    })
+}
+
 pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     let get = |key| binding(element, key);
     if component == "Design"
@@ -92,14 +108,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                 report("H: keep the editor away from its nearest painted edge");
             }
         }
-        "Text"
-            if get("text").is_some_and(|s| {
-                s.split(|c: char| !c.is_alphanumeric() && c != '-' && c != '.')
-                    .any(|token| {
-                        token.ends_with(".placeholder-text") || token.ends_with(".placeholder")
-                    })
-            }) =>
-        {
+        "Text" if references_hint(element) => {
             let centered = match component {
                 "PlainEditor" => {
                     get("y").as_deref() == Some("root.line-y(root.height,self.height)")
@@ -107,9 +116,12 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                             == Some("Math.min(root.height,self.preferred-height)")
                         && get("x").as_deref() == Some("scroll.x")
                         && get("width").as_deref() == Some("scroll.width")
+                        && get("wrap").as_deref() == Some("no-wrap")
                 }
                 _ => match get("y").as_deref() {
-                    None | Some("0px" | "0") => true,
+                    None | Some("0px" | "0") => {
+                        matches!(get("height").as_deref(), None | Some("parent.height"))
+                    }
                     Some("input.y") => {
                         get("height").as_deref()
                             == Some("root.leaf.multiline?self.preferred-height:parent.height")
