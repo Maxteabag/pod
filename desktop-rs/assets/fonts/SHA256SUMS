@@ -1,0 +1,30 @@
+# Run sha256sum --check SHA256SUMS from this directory.
+
+# Figtree 2.001
+# License https://raw.githubusercontent.com/erikdkennedy/figtree/032dfa7fe219ef3a02890d6d3add84eacc9aebfe/OFL.txt
+# License SHA-256 140d37233e7f3ce7313798befa9600893bcceaf41a55fa0fa5ad52f7f657a268
+# https://raw.githubusercontent.com/erikdkennedy/figtree/032dfa7fe219ef3a02890d6d3add84eacc9aebfe/fonts/ttf/Figtree-Regular.ttf
+448d74e778cc9774db27bd86cf451bba982b2e4dc348f610390eb6e3439cf6ca  Figtree-Regular.ttf
+# https://raw.githubusercontent.com/erikdkennedy/figtree/032dfa7fe219ef3a02890d6d3add84eacc9aebfe/fonts/ttf/Figtree-SemiBold.ttf
+35fc4508d627f8402a7d5ae91d842d1adb36846eea902c0a849642afecd0ac74  Figtree-SemiBold.ttf
+
+# Space Grotesk 2.000
+# License https://raw.githubusercontent.com/floriankarsten/space-grotesk/03507d024a01282884232081fc6011c09ff4e849/OFL.txt
+# License SHA-256 564ce565c371c5e5bbf286006565a7c9aa55a9f56e7ca58d56e05d649dd61a72
+# Static faces from https://fonts.google.com/download/list?family=Space+Grotesk
+# https://fonts.gstatic.com/s/spacegrotesk/v22/V8mQoQDjQSkFtoMM3T6r8E7mF71Q-gOoraIAEj7oUUsjNsFjTDJK.ttf
+637578d47b0e70e02b3eb5056847dd9add17bd683234d28f5d11a6cf66ff2725  SpaceGrotesk-Regular.ttf
+# https://fonts.gstatic.com/s/spacegrotesk/v22/V8mQoQDjQSkFtoMM3T6r8E7mF71Q-gOoraIAEj42VksjNsFjTDJK.ttf
+279a5d22b8ab377f41706af566610667db3941b069b50187b98af09ca3b08f91  SpaceGrotesk-SemiBold.ttf
+
+# Instrument Serif 1.000
+# License https://raw.githubusercontent.com/Instrument/instrument-serif/65c0ef225f386a3c7e87570a4aa9cc0262c2fd81/OFL.txt
+# License SHA-256 129ed7618959716959f2941fdd5b49e0ad6e6c1d78726761786a00253d865521
+# https://raw.githubusercontent.com/Instrument/instrument-serif/65c0ef225f386a3c7e87570a4aa9cc0262c2fd81/fonts/ttf/InstrumentSerif-Regular.ttf
+498efd461f6ddfcb7a111bf9a565709d2085d48201d501ead960d93e84ffbb88  InstrumentSerif-Regular.ttf
+
+# IBM Plex Mono 2.005
+# License https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-mono/fonts/complete/ttf/license.txt
+# License SHA-256 91c25c350d3cac39da2736d74f7ba37ef648f5237a4e330a240615bc8d8c4360
+# https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-mono/fonts/complete/ttf/IBMPlexMono-Regular.ttf
+7c6fbddca4b700be918f5f6183d9bd4464fa427fe435f0b480d77fe2bb8c5a43  IBMPlexMono-Regular.ttf
