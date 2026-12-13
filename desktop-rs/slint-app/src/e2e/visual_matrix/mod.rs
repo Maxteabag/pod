@@ -1,6 +1,7 @@
 //! One isolated theme, sidebar and scale per fake Host. tools/visual-matrix
 //! drives the product of those axes and verifies that every scene arrived.
 mod inspect;
+mod press;
 #[cfg(target_os = "linux")]
 pub(super) use inspect::budget_backdrop;
 
@@ -244,6 +245,7 @@ pub(super) fn start(out: String) {
         if scene == "picker" {
             picker::prepare(&mut stages);
         }
+        let key_out = case.out.clone();
         let case = case.clone();
         let mut frame = None;
         stages.push((
@@ -310,6 +312,12 @@ pub(super) fn start(out: String) {
                 true
             }),
         ));
+        if scene == "composer"
+            && super::dense_fixture()
+            && env::var_os("CLARP_VISUAL_PRESS").is_some()
+        {
+            press::exercise(&mut stages, &key_out);
+        }
         if scene == "picker" {
             picker::exercise(&mut stages);
         }
