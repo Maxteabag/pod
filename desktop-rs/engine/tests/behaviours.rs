@@ -68,6 +68,36 @@ fn a_growing_message_is_merged_by_id_and_revision() {
 }
 
 #[test]
+fn a_failed_settings_read_is_quiet_and_does_not_trigger_another_read() {
+    let host = Host::start_with("settings-outage", &["--chat-read-cursor"]);
+    let path = "/notification-settings";
+    host.control("/__control/fail", json!({"path":path, "status":503, "count":10}));
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.until("initial settings read", |_| !host.requests("GET", path).is_empty());
+    d.settle(Duration::from_millis(300));
+    assert!(d.engine.error().is_empty(), "{}", d.engine.error());
+    assert_eq!(host.requests("GET", path).len(), 1);
+    assert!(host.requests("POST", path).is_empty());
+    host.control("/__control/fail", json!({"path":path, "count":0}));
+    host.control("/__control/outage", json!({"seconds":0}));
+    d.until("settings restored after reconnect", |e| e.notification_settings().is_some());
+    assert!(d.engine.error().is_empty());
+
+    // An actual edit that the Host refuses must still report its error.
+    // Its recovery GET can fail too, without hiding the refusal or polling.
+    let before = host.requests("GET", path).len();
+    host.control("/__control/fail", json!({"path":path, "status":503, "count":10}));
+    d.engine.set_notification_event("not-an-event", false);
+    d.until("refusal and one refresh", |e| {
+        e.error().contains("HTTP 400") && host.requests("GET", path).len() > before
+    });
+    d.settle(Duration::from_millis(300));
+    assert!(d.engine.error().contains("HTTP 400"), "{}", d.engine.error());
+    assert_eq!(host.requests("GET", path).len(), before + 1);
+}
+
+#[test]
 fn one_event_stream_resumes_after_an_outage_and_ignores_unknown_events() {
     let host = Host::start("stream");
     let mut d = Driver::new(&host.base);

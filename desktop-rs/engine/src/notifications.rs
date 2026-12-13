@@ -28,6 +28,7 @@ mod routes;
 pub use routes::ClickState;
 
 const SETTINGS_TAG: &str = "notification-settings";
+const SETTINGS_WRITE_TAG: &str = "notification-settings-write";
 const UNDO_TAG: &str = "notify-undo:";
 /// The Host feature that holds an answer so it can be taken back.
 const UNDO_FEATURE: &str = "decision_undo";
@@ -195,7 +196,7 @@ impl Engine {
 
     fn post_notification_settings(&mut self, body: Value) {
         self.changes.push(Change::NotificationSettings);
-        self.api.post_json(SETTINGS_TAG, SETTINGS_PATH, body, None);
+        self.api.post_json(SETTINGS_WRITE_TAG, SETTINGS_PATH, body, None);
     }
 
     /// Asks the Host to mark the chat read; its receipt supplies the boundary.
@@ -597,7 +598,7 @@ impl Engine {
             self.accept_notification_features(generation, object);
             return true;
         }
-        if tag == SETTINGS_TAG {
+        if matches!(tag, SETTINGS_TAG | SETTINGS_WRITE_TAG) {
             self.take_notification_settings(object);
             return true;
         }
@@ -638,6 +639,11 @@ impl Engine {
             return true;
         }
         if tag == SETTINGS_TAG {
+            // A background read can fail as the stream drops. The next
+            // handshake refreshes it. Never retry a failed refresh in a loop.
+            return true;
+        }
+        if tag == SETTINGS_WRITE_TAG {
             // The Host kept what it had: read it again and say why.
             eprintln!("Engine: notification settings failed: {detail}");
             if self.notifications.offered && self.module_enabled(clarp_core::modules::ClarpModule::Notifications) {

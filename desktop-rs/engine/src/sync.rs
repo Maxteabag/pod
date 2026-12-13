@@ -201,6 +201,7 @@ impl Engine {
     }
 
     pub(crate) fn reset_for_reconnect(&mut self) {
+        self.reset_send_settings_requests();
         self.reset_visible_read_attempts();
         // The old stream's queued disconnect will expire with its
         // endpoint, so retire the connection indicator here.
