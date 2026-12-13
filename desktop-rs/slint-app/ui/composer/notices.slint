@@ -1,3 +1,4 @@
+import { TooltipArea } from "../tooltip.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
@@ -89,6 +90,7 @@ export component ComposerNotices inherits VerticalLayout {
         }
         Rectangle {
             height: Grid.u12;
+            y: (parent.height - self.height) / 2;
             width: cancel-tx.preferred-width + Grid.u6;
             border-radius: Look.r-chip;
             background: cancel-tx-touch.pressed ? Palette.control : cancel-tx-touch.has-hover ? Palette.hover : transparent;
@@ -279,27 +281,9 @@ export component ComposerNotices inherits VerticalLayout {
                 Text { text: "🔒"; font-size: ChromeText.caption; vertical-alignment: center; }
                 Text { text: MentionBridge.policy-label; color: Palette.muted; font-size: ChromeText.caption; font-weight: 500; vertical-alignment: center; overflow: elide; }
             }
-            pol-touch := TouchArea { }
-            if pol-touch.has-hover && MentionBridge.policy-tooltip != "": Rectangle {
-                width: Math.min(pol-tip.preferred-width + Grid.u8, Grid.u160);
-                height: pol-tip.preferred-height + Grid.u5;
-                x: parent.width - self.width;
-                y: -self.height - Grid.u3;
-                border-radius: Look.r-chip;
-                background: Palette.raised;
-                border-width: Grid.pixel;
-                border-color: Palette.border;
-                drop-shadow-blur: Grid.u5;
-                drop-shadow-color: Palette.shadow.with-alpha(0.220);
-                pol-tip := Text {
-                    x: Grid.u4;
-                    y: Grid.optical5;
-                    width: parent.width - Grid.u8;
-                    text: MentionBridge.policy-tooltip;
-                    color: Palette.text;
-                    font-size: ChromeText.note;
-                    wrap: word-wrap;
-                }
+            pol-touch := TooltipArea {
+                tip: MentionBridge.policy-tooltip;
+                end: true;
             }
         }
     }

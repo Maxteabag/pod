@@ -455,11 +455,14 @@ pub(super) fn sidebar_check(out: String) {
             check(pane.model.is_empty() && pane.effort.is_empty(), "the header then says the model is not reported and the effort is the default");
             if let Some(app) = crate::app() {
                 crate::commands::run(&app, window, "toggle-compact");
+                // The preceding keyboard navigation holds the list width.
+                // Release it before measuring the effect of the queue badge.
+                app.focus_composer();
             }
             true
         })),
-        ("compact", Box::new(move |_, window, elapsed| {
-            if !window.get_explorer_compact() || elapsed < Duration::from_millis(300) {
+        ("compact", Box::new(move |app, window, elapsed| {
+            if !window.get_explorer_compact() || window.get_sidebar_list_held() || app.list_frozen.get() || elapsed < Duration::from_millis(300) {
                 return false;
             }
             let width = window.get_explorer_compact_width();
@@ -486,7 +489,11 @@ pub(super) fn sidebar_check(out: String) {
             check(true, "Rachel's compact row marks one running helper and two processes, each with its own icon and count");
             let row = explorer_row("Rachel").unwrap_or_default();
             let inside = |m: &Rect| m.0 >= row.0 && m.0 + m.2 <= row.0 + row.2 && m.1 >= row.1 && m.1 + m.3 <= row.1 + row.3;
-            check(row.3 <= 40.0 && marks.iter().all(|m| inside(&m.2)), &format!("the marks fit inside the compact row {row:?}: {marks:?}"));
+            // The compact row reserves the chosen portrait plus the ring
+            // and selection border. Work marks must not increase its height.
+            let art = window.global::<crate::AvatarArt>();
+            let expected = art.get_compact() + 2. * art.get_ring_clearance();
+            check((row.3 - expected).abs() <= 0.5 && marks.iter().all(|m| inside(&m.2)), &format!("the marks fit inside the compact row {row:?}: {marks:?}"));
             // A helper leaves the Ctrl+J queue, which can take the last queue
             // number (and its badge) out of the compact width; the work marks
             // themselves add nothing.

@@ -112,8 +112,8 @@ impl Grammar {
         for (mode, width) in [("compact", 120.), ("narrow", 180.), ("wide", 300.)] {
             let primary = width - 2. * 8. - 6. - target;
             // Outer list padding plus the widest inset in either keyboard mode.
-            let inset = if width < 180. { 4. + 2. } else { 8. + 10. };
-            let scope = (width - 2. * inset - 2. * 2. - 3. * 2.) / 4.;
+            let inset = if width < 180. { 4. } else { 8. + 10. };
+            let scope = (width - 2. * inset - 2. * 4. - 3. * 2.) / 4.;
             if primary < target || scope < 24. {
                 return Err(format!(
                     "{mode} sidebar leaves {primary}px for New chat and {scope}px per filter"

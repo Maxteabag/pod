@@ -54,6 +54,8 @@ host_args=(); [ "$name" = startup ] && host_args=(--roster 100)
 # frame-budget: a real fleet on a laptop's panel (2400x1500 px).
 # explorer: a fleet longer than the explorer shows.
 [ "$name" = explorer ] && host_args=(--roster 180)
+# Exercise fractional device-pixel rounding and the picker's viewport cap.
+[ "$name" = chrome ] && export CLARP_HEADLESS_SIZE="${CLARP_HEADLESS_SIZE:-1280x600@1.25}"
 [ "$name" = frame-budget ] && { host_args=(--roster 180); export CLARP_HEADLESS_SIZE=1600x1000@1.5; }
 cp slint-app/docs/screens/markdown-paper.png "$scratch/photo.png"
 # The "microphone": a second of tone, never the user's device.
