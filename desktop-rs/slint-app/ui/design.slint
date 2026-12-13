@@ -75,11 +75,14 @@ export global Design {
     // Before scaling by the reader's chat zoom. The copy that flies from
     // the editor uses these same insets at its destination.
     out property <length> message-y: self.log ? Grid.u1 : Grid.u2 + self.gap / 2 + self.inset / 2;
-    out property <length> message-x: self.log ? Grid.u4 : self.message-y + Grid.u2;
+    out property <length> message-x: self.log ? Grid.u4
+        : self.editorial ? (self.borderless || self.ruled ? 0px : Space.large)
+        : self.tactile ? Space.medium : self.message-y + Grid.u2;
     // ScrollBook caches the height of each message. Invalidate it even when a
     // studio edit leaves font size, window width and user preferences intact.
     out property <string> layout-key: self.material + "/" + self.panel-chrome + "/" + self.composer-style
         + "/" + self.sidebar-style + "/" + self.display-face + "/" + self.stroke / Grid.pixel + "/" + self.stream + "/" + self.rhythm + "/" + self.leading
+        + "/" + (self.message-x / Grid.pixel) + "/" + (self.message-y / Grid.pixel)
         + "/" + self.ui-leading + "/" + self.ratio + "/" + self.chrome + "/" + self.weight
         + "/" + (self.tracking / Grid.pixel) + "/" + (self.inset / Grid.pixel) + "/" + (self.target / Grid.pixel);
 }
