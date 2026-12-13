@@ -27,6 +27,21 @@ fn placeholders_need_centered_text_and_room_inside_the_border() {
 }
 
 #[test]
+fn placeholder_clearance_includes_fixed_hairlines_and_recessed_inputs() {
+    // An unpainted wrapper must not hide the outside stroke. A theme can
+    // request zero panel stroke while fields still draw a one-pixel line.
+    for broken in [
+        "component Field inherits Rectangle { border-width: Grid.pixel; Rectangle { border-width: 0px; Text { x: Space.tight; text: root.placeholder-text; vertical-alignment: center; } } }",
+        "global Design { out property <length> input-inset: self.stroke + Space.medium; }",
+        "global Look { out property <length> editor-air: Design.tactile ? Space.room : 0px; }",
+        "component Field inherits Rectangle { border-width: root.focused ? Grid.pixel : 0px; Text { x: Space.medium; text: root.placeholder-text; vertical-alignment: center; } }",
+        "component Field inherits Rectangle { Text { text: root.placeholder-text; y: parent.height - self.height; vertical-alignment: center; } }",
+    ] {
+        assert!(purity::inspect(broken).is_err_and(|e| e.contains("H:")), "accepted {broken}");
+    }
+}
+
+#[test]
 fn hover_layer_is_unique_and_last_in_each_window() {
     for body in [
         "MediaPlayer {}",
