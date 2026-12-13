@@ -13,6 +13,8 @@ use tokio::time::Instant;
 
 const PROVIDER_WAIT: Duration = Duration::from_secs(20);
 
+// Allocate the selected protocol state once at setup. A smaller provider
+// need not reserve space for the other provider's response history.
 enum Provider {
     ElevenLabs(Box<ElevenSession>),
     OpenAI(Box<realtime::Session>),

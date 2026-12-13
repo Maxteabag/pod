@@ -1,0 +1,22 @@
+{
+  "seed": 1937741,
+  "records": 2448,
+  "wireRate": 24000,
+  "synthesisRate": 22050,
+  "maximumWireErrorDb": 0.0006823388553733878,
+  "wireSha": "2612cc6d07c7483bf093c73897bd8322e81ea691ab97bd108d67d08ba2b16815",
+  "sha256": "48aab888868b6817b41b047259e681bd6ccc4aa1e40c78dd347fe7a619c65c3f",
+  "decoded": {
+    "cooling": "51bf20745035601fa55e546aaf88d6251fb961f8b8af5bfa6efcd95660de8bca",
+    "secondwindow": "6c99cf403b82f1abd396cb12a5ba93160dec8904a4009cf9fb787e0b5558fb26",
+    "windscreen": "b521be7167e5d957edacacb52eee6e837d9e90e838ee51d867ecb3e413ed63a0",
+    "highwind": "7b9a7adf564f58ddd4e32e5b121bc7bff0f93236f211c69957303ad028e1cfd9",
+    "wipers": "f23c402a6a044bc77ba69358b16b48b672bd39659b07a9f7cc3a0639a7eb70ff",
+    "indicator": "29744fcb3d8e9c4efdf77cc811bc886a95f1515bd1d490266019d1b81397bd73",
+    "raincity": "952021e5e76a0f0c140e5e746092fb8120adc0ff6d987a281d3d795f6456603a",
+    "airflow": "1015f11f47668f75ce59f95c8add37a0513d8d6bc8aa2e8da2f3efee6ff236c9",
+    "wetroad": "59291c969fe3af01e28b0511ad4fcf96f044c60503083cd6e2a11503ee67e5e9"
+  },
+  "casesSha": "9c7b7c8a59a1f1734bb4f73646ad27de284ecf0d9ec9b19f117a2ee4fdba8522",
+  "ffmpeg": "6.1.1-3ubuntu5"
+}

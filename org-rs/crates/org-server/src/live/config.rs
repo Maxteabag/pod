@@ -103,6 +103,12 @@ impl Config {
         format!("wss://{host}{LIVE_PATH}")
     }
 
+    /// The public model ID comes from the same configuration used for the
+    /// upstream session. Never send the project path or endpoint to the Host.
+    pub fn model_header(&self) -> Option<HeaderValue> {
+        HeaderValue::from_str(&self.model).ok()
+    }
+
     pub fn setup(&self) -> Value {
         let model = format!(
             "projects/{}/locations/{}/publishers/google/models/{}",

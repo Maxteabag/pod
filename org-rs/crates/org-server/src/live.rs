@@ -141,8 +141,13 @@ async fn upgrade(
     })
     .await
     .map_err(|_| unavailable())??;
-    Ok(ws
+    let model = config.model_header();
+    let mut response = ws
         .max_message_size(LIMIT)
         .max_frame_size(LIMIT)
-        .on_upgrade(move |client| relay::run(client, account, config, auth)))
+        .on_upgrade(move |client| relay::run(client, account, config, auth));
+    if let Some(model) = model {
+        response.headers_mut().insert("x-pod-live-model", model);
+    }
+    Ok(response)
 }

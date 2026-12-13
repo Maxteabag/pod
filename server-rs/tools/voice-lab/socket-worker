@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Network-isolated paired fixture. Explicitly mount only the built binaries
+# and these three Python files, with fresh local test settings for every turn.
+set -euo pipefail
+[[ $# = 3 ]]
+host=$(realpath -e "$1")
+shim="$(dirname "$host")/clarp-shim"
+tests=$(realpath -e "$2")
+driver="$(dirname "$(realpath -e "$0")")/socket_host.py"
+[[ $(basename "$host") == clarp-host && -x "$host" && -x "$shim" ]]
+engine=(docker --host unix:///var/run/docker.sock)
+image=$("${engine[@]}" image inspect --format '{{.Id}}' "$3")
+[[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]]
+files=()
+for name in oracle_live_loopback.py audio_central_loopback.py; do
+    [[ -f "$tests/$name" ]]
+    files+=(--mount "type=bind,src=$tests/$name,dst=/opt/fixture/$name,readonly")
+done
+exec "${engine[@]}" run --rm --init --pull=never --read-only --network none \
+    --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,exec,mode=1777 \
+    --ulimit nofile=65536:65536 --user "$(id -u):$(id -g)" -i \
+    --mount "type=bind,src=$host,dst=/opt/bin/clarp-host,readonly" \
+    --mount "type=bind,src=$shim,dst=/opt/bin/clarp-shim,readonly" \
+    --mount "type=bind,src=$driver,dst=/opt/fixture/socket_host.py,readonly" \
+    "${files[@]}" --workdir /tmp --entrypoint /usr/bin/env "$image" -i HOME=/tmp PATH=/usr/bin:/bin \
+    python3 -B -u /opt/fixture/socket_host.py

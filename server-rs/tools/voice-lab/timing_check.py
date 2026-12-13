@@ -15,7 +15,7 @@ from score import events, replay
 from transport import RATES, SCENES, apple_wire, read, require, returned
 
 
-def packets(root, folder, rate, delays):
+def packets(root, folder, rate, delays, *, tap_ms=40, multilingual=False):
     """Match source identifiers and ensure no earlier press changed the stream."""
     all_rows = [row for row in read(root / "cases.jsonl") if row["noise"] in SCENES]
     groups = {}
@@ -30,7 +30,10 @@ def packets(root, folder, rate, delays):
         labels = all_rows if delay is None else timed
         rows = read(folder / (name + ".jsonl"))
         for row, info, (pcm, drain) in zip(
-            labels, rows, apple_wire(folder, rate, labels, delay), strict=True
+            labels,
+            rows,
+            apple_wire(folder, rate, labels, delay, tap_ms=tap_ms),
+            strict=True,
         ):
             if not row["speech"]:
                 continue
@@ -49,6 +52,11 @@ def packets(root, folder, rate, delays):
     # Apply exactly the source permutation used by the microphone worker.
     order = [r for r in all_rows if r["speech"] and r["snr"] in (None, 0, 10, 20)]
     np.random.default_rng(71).shuffle(order)
+    if multilingual:
+        require(
+            not delays and len(order) == 192, "expected automatic multilingual input"
+        )
+        return order, groups
     return [r for r in order if r["language"] == "en"], groups
 
 
@@ -72,7 +80,7 @@ def history(detector, rows, captures):
             yield events(block[1:])
 
 
-def verify(row, delay, trial, info, wire, edges):
+def verify_input(row, delay, trial, info, wire, edges, *, multilingual=False):
     rate = info["rate"]
     require(
         trial["captureRate"] == rate
@@ -154,14 +162,23 @@ def verify(row, delay, trial, info, wire, edges):
             "untimed input received credit",
         )
         return
-    reply = answer(trial["recognized"], "en")
+    detected = trial["decodedLanguage"] if multilingual else "en"
+    require(isinstance(detected, str) and detected, "missing decoder language")
+    reply = answer(trial["recognized"], detected)
     intent = {
         "No new messages.": "read",
         "I cannot check the weather offline.": "weather",
         "Stopped.": "stop",
         "Please repeat that.": "repeat",
+        "Stoppet.": "stop",
+        "Ingen nye meldinger.": "read",
+        "Jeg er frakoblet.": "weather",
+        "Kan du gjenta det?": "repeat",
     }[reply]
-    expected = {1: "read", 4: "stop", 7: "weather"}[row["phrase"]]
+    commands = {1: "read", 4: "stop", 7: "weather"}
+    if multilingual:
+        commands.update({0: "read", 6: "stop", 2: None, 8: None})
+    expected = commands[row["phrase"]]
     require(
         trial["reply"] == reply
         and trial["intent"] == intent
@@ -176,6 +193,12 @@ def verify(row, delay, trial, info, wire, edges):
         and trial["replyPackets"] == (trial["replyFrames"] + 959) // 960,
         "unexpected packetization",
     )
+
+
+def verify(row, delay, trial, info, wire, edges):
+    verify_input(row, delay, trial, info, wire, edges)
+    if not trial["timed"]:
+        return
     for mode, hold in [("burst", 0), ("paced", 20)]:
         observed = trial[mode]
         require(

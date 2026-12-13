@@ -723,6 +723,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("session_history_origins", 251),
     ("oracle_handoff_resume_receipt", 252),
     ("oracle_gemini_playback_drain", 252),
+    ("oracle_managed_model_receipt", 252),
     ("tts_google_chirp_locales", 252),
     ("oracle_openai_realtime", 252),
     ("teams", 1),

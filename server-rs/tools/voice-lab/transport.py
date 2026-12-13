@@ -58,7 +58,7 @@ def returned(pcm, linear):
     return np.column_stack((x[::3], (x[1::3] + x[2::3]) * np.float32(0.5))).ravel()
 
 
-def apple_wire(root, rate, cases, delay=None):
+def apple_wire(root, rate, cases, delay=None, *, tap_ms=40):
     name = str(rate) if delay is None else f"{rate}-done-{delay}"
     metadata = read(root / f"{name}.jsonl")
     wire = np.memmap(root / f"{name}.pcm", mode="r", dtype="<i2")
@@ -73,7 +73,7 @@ def apple_wire(root, rate, cases, delay=None):
             "wrong wire order",
         )
         target = length * rate // 16000
-        tap = max(480, int(rate * 0.04))
+        tap = max(480, int(rate * tap_ms / 1000))
         require(delivery.get("doneDelayMs") == delay, "mismatched Done delay")
         if delay is not None:
             require(delay >= 0, "negative button delay")

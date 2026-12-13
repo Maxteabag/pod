@@ -44,6 +44,9 @@ class Exchange:
         self.cost = []
         self.packets = 0
         self.metadata = None
+        self.setup()
+
+    def setup(self):
         empty = self.event(
             "begin", "session.start", session={"instructions": "Be brief."}
         )
@@ -227,7 +230,7 @@ class Exchange:
 class Capture:
     """Look up complete, precomputed Apple microphone captures by fixture offset."""
 
-    def __init__(self, root, folder, rate, delays):
+    def __init__(self, root, folder, rate, delays, *, tap_ms=40):
         from transport import SCENES, apple_wire, read
 
         self.packets = {}
@@ -241,7 +244,7 @@ class Capture:
             labels = all_cases if delay is None else timed
             name = str(rate) if delay is None else f"{rate}-done-{delay}"
             records = read(folder / f"{name}.jsonl")
-            wires = apple_wire(folder, rate, labels, delay)
+            wires = apple_wire(folder, rate, labels, delay, tap_ms=tap_ms)
             for label, info, (data, drain) in zip(labels, records, wires, strict=True):
                 key = (label["offset"], delay)
                 require(key not in self.packets, "duplicate capture")
