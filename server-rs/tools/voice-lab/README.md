@@ -62,6 +62,34 @@ is installed without its training dependencies. The listening mixes from
 `audit.py natural --controls` also need ffmpeg. They write level-adjusted MP3
 copies. These are never used for scoring.
 
+## What changes a decision
+
+A stream has its own filter state, pitch history and adaptive noise floor.
+At 16 kHz, each decision consumes 320 samples. The detector compares
+300–3400 Hz energy with full-band power, checks all four quarters of the
+frame and measures periodicity over a fixed 20 ms window. It follows
+falling power quickly and rising power more slowly, especially during
+voiced frames. Three strong votes can start speech. Weaker evidence can
+sustain it, and the normal hangover is 24 frames (480 ms).
+
+On a wideband input, three diffuse frames or a stationary hiss can defer
+the start. A low motor needs 12 observed frames before a small power change
+at the same spectral shape can be vetoed. A new spectral edge can use the
+preceding votes. A run of weak residual pitch can outlast the speaker.
+After 48 frames without distinct speech evidence, it stops extending the
+hangover. If that closes the gate while the background persists, a fresh
+voiced peak or 24 quiet frames can rearm it. The 8 kHz profile retains its
+separate upper-harmonic test because telephone filtering removes much of
+the evidence used to recognize wind.
+
+The playback-reference experiment compares 40 ms of synchronized signal
+at delays from 0 through 200 ms. A match vetoes acoustic evidence. The
+mobile listener still owns the speech boundary, and the Host can use later
+speech in a personal Gemini call to defer an action for clarification.
+An acoustic edge cannot identify the person speaking or give permission
+to act. Compare the same-frame noise control, split count and unfinished
+turns alongside each improvement to the missed-start rate.
+
 ## Measurement contract
 
 - Each case is 16 kHz mono. The two columns of little-endian Float32 are the

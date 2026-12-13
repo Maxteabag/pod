@@ -190,9 +190,20 @@ pub struct Detector {
     upper: Option<(SpeechBand, [f32; FRAME])>,
     history: [f32; FRAME],
     floor: f32,
-    powers: [f32; 6],
+    powers: [f32; 12],
+    slopes: [f32; 12],
+    harmonic: u8,
+    vowel: u8,
+    observed: u8,
+    previous_pitch: f32,
+    raw_silence: u8,
+    suppressed: bool,
     state: State,
     recent_band: u8,
+    diffuse_frames: u8,
+    texture: u8,
+    pitched: u8,
+    recent_voice: u8,
     confirmed_ms: u16,
 }
 
@@ -203,9 +214,20 @@ impl Default for Detector {
             upper: None,
             history: [0.0; FRAME],
             floor: 1e-6,
-            powers: [-1.0; 6],
+            powers: [-1.0; 12],
+            slopes: [0.0; 12],
+            harmonic: 0,
+            vowel: 0,
+            observed: 0,
+            previous_pitch: 0.,
+            raw_silence: 0,
+            suppressed: false,
             state: State::Quiet(0),
             recent_band: 0,
+            diffuse_frames: 0,
+            texture: 0,
+            pitched: 0,
+            recent_voice: 0,
             confirmed_ms: 0,
         }
     }
@@ -252,6 +274,7 @@ impl Detector {
         let mut quarter = [0.0; 4];
         let mut last = (0.0, 0.0);
         let (mut raw_diff, mut band_diff) = (0.0, 0.0);
+        let (mut last_step, mut curvature) = (0.0, 0.0);
         self.history.copy_within(FRAME / 2.., 0);
         for (i, &x) in samples.iter().enumerate() {
             let x = normalized(x);
@@ -261,7 +284,12 @@ impl Detector {
             quarter[i / 80] += y * y;
             if i > 0 {
                 raw_diff += (x - last.0) * (x - last.0);
-                band_diff += (y - last.1) * (y - last.1);
+                let step = y - last.1;
+                band_diff += step * step;
+                if i > 1 {
+                    curvature += (step - last_step) * (step - last_step);
+                }
+                last_step = step;
             }
             last = (x, y);
             if i % 2 == 1 {
@@ -314,15 +342,123 @@ impl Detector {
         // Steady low harmonics can survive both pitch and rumble checks.
         // Defer just the decision edge. Keep the accumulated evidence so
         // a later vowel can still trigger on its own frame.
+        let slope = band_diff / sum.max(1e-10);
         if self.powers[0] < 0.0 {
             self.powers.fill(power);
+            self.slopes.fill(slope);
         }
+        self.slopes.rotate_left(1);
+        self.slopes[11] = slope;
         self.powers.rotate_left(1);
-        self.powers[5] = power;
-        let maximum = self.powers.iter().fold(0_f32, |a, b| a.max(*b));
-        let minimum = self.powers.iter().fold(f32::MAX, |a, b| a.min(*b));
+        self.powers[11] = power;
+        let maximum = self.powers[6..].iter().fold(0_f32, |a, b| a.max(*b));
+        let minimum = self.powers[6..].iter().fold(f32::MAX, |a, b| a.min(*b));
+        let low = minimum.min(self.powers[4]).min(self.powers[5]);
+        let changing = maximum.max(self.powers[4]).max(self.powers[5]) > 4.0 * low;
         let varying = maximum > 1.4 * minimum || fraction > 0.8 || band_diff > 0.09 * sum;
-        let event = self.transition(strong, weak, varying || self.upper.is_some());
+        // Hiss and gusts can produce accidental pitch peaks. High energy
+        // outside the speech band or sharp changes in its first differences
+        // are grounds to defer an onset for as long as all three frames
+        // show poor pitch coherence. An 8 kHz input lacks the comparison band.
+        let diffuse = self.upper.is_none()
+            && !echo
+            && ((periodicity < 0.75 && raw_diff > 5.0 * band_diff)
+                || (periodicity < 0.6 && curvature > 0.7 * band_diff));
+        self.diffuse_frames = if diffuse {
+            (self.diffuse_frames + 1).min(3)
+        } else {
+            0
+        };
+        // Moving air can hold a weak pitch through an entire drive. A
+        // voiced peak or an upper harmonic within the last 160 ms allows
+        // entry. Silence and matching speaker output supply no evidence.
+        let distinct = periodicity >= 0.8
+            || band_diff >= 0.12 * sum
+            || (band_diff > 1e-10 && curvature >= 0.5 * band_diff);
+        self.texture = if !echo && sum > 1e-10 && distinct {
+            8
+        } else {
+            self.texture.saturating_sub(1)
+        };
+        // A quiet low vowel can still stand out above a steady noise
+        // bed. Allow 6 dB of level movement with a correlated frame.
+        self.pitched = if !echo && periodicity >= 0.65 {
+            8
+        } else {
+            self.pitched.saturating_sub(1)
+        };
+        // A fast onset can precede clear pitch in wind or during overlap.
+        // An energy rise concentrated in the band, a decaying harmonic
+        // or a sharp upper consonant can complete the attack. Such frames
+        // by themselves cannot prolong a weak pitch during hangover.
+        let fresh = raw_diff < band_diff
+            || (power > 3.0 * low && slope < 0.055)
+            || (power > 4.0 * low && raw_diff < 1.25 * band_diff)
+            || (band_diff > 0.08 * sum && curvature > 0.30 * band_diff);
+        // Road hiss can sit almost entirely inside the voice band. Defer
+        // high, stationary spectra until a harmonic, a threefold power change
+        // or a change of spectral shape breaks that steady background.
+        self.harmonic = if !echo && periodicity >= 0.7 {
+            12
+        } else {
+            self.harmonic.saturating_sub(1)
+        };
+        let valley = self.slopes.iter().copied().fold(f32::MAX, f32::min);
+        let peak = self.slopes.iter().copied().fold(0.0, f32::max);
+        let floor = self.powers.iter().copied().fold(f32::MAX, f32::min);
+        let ceiling = self.powers.iter().copied().fold(0.0, f32::max);
+        let steady =
+            valley >= 0.10 && self.harmonic == 0 && ceiling < 3.0 * floor && peak < 2.0 * valley;
+        let clear = self.diffuse_frames < 3 && !steady;
+        let plausible =
+            self.upper.is_some() || (clear && (self.texture > 0 || (changing && self.pitched > 0)));
+        // A moving low vowel can arrive just as the gust ends.
+        let onset = plausible || (clear && fresh) || (changing && slope < 0.055);
+        // A motor can be strongly periodic throughout the whole window.
+        // Veto low steady tones only after observing a full history.
+        // A falling pitch score releases the veto at the first mixed frame.
+        self.observed = (self.observed + 1).min(12);
+        let motor = self.upper.is_none()
+            && self.observed == 12
+            && slope < 0.12
+            && ceiling <= 6.0 * floor
+            && self.previous_pitch - periodicity <= 0.10
+            && periodicity >= 0.55
+            && peak - valley < 0.30 * valley.max(0.04);
+        self.previous_pitch = periodicity;
+        // Closing on a sustained background must not repeatedly reopen
+        // on that same sound. Re-arm after quiet or a clear new vowel.
+        self.vowel = if !echo && periodicity > 0.8 {
+            8
+        } else {
+            self.vowel.saturating_sub(1)
+        };
+        self.raw_silence = if weak {
+            0
+        } else {
+            (self.raw_silence + 1).min(24)
+        };
+        if self.raw_silence == 24 || self.vowel > 0 {
+            self.suppressed = false;
+        }
+        // Never let a weak residual pitch hold a stream indefinitely.
+        // Preserve the ordinary hangover after this evidence runs out.
+        self.recent_voice = if plausible {
+            48
+        } else {
+            self.recent_voice.saturating_sub(1)
+        };
+        // Count the onset frames while the attack is still accumulating.
+        // They can only earn pause credit after admission.
+        let continuing = weak && (self.recent_voice > 0 || matches!(self.state, State::Quiet(_)));
+        let event = self.transition(
+            strong,
+            continuing,
+            !self.suppressed && !motor && onset && (varying || self.upper.is_some()),
+        );
+        if event == Event::End {
+            self.suppressed = self.raw_silence < 24;
+        }
         // A two-note horn can be more periodic than a vowel. To adjust a
         // playback wait, require some higher-frequency energy within 60 ms.
         // This does not change either speech edge.
@@ -338,7 +474,7 @@ impl Detector {
         } else {
             self.recent_band.saturating_sub(1)
         };
-        self.confirmed_ms = if weak {
+        self.confirmed_ms = if continuing {
             (self.confirmed_ms + 20).min(200)
         } else {
             0
@@ -388,9 +524,9 @@ impl Detector {
             .fold(0_f32, f32::max)
     }
 
-    fn transition(&mut self, strong: bool, weak: bool, varying: bool) -> Event {
+    fn transition(&mut self, strong: bool, weak: bool, can_start: bool) -> Event {
         match self.state {
-            State::Quiet(n) if strong && n >= 2 && varying => {
+            State::Quiet(n) if strong && n >= 2 && can_start => {
                 self.state = State::Speaking(0);
                 Event::Start
             }
@@ -503,6 +639,75 @@ mod tests {
             }
         }
         assert!((0..6).any(|_| detector.process(&tone(650.0)).event == Event::Start));
+    }
+
+    #[test]
+    fn changing_the_gain_of_a_periodic_motor_does_not_supply_a_new_voice() {
+        let mut detector = Detector::default();
+        let low = tone(100.);
+        let high = tone(600.);
+        let engine = std::array::from_fn(|i| low[i] + high[i]);
+        for _ in 0..48 {
+            assert_eq!(detector.process(&engine).event, Event::None);
+        }
+        let rising = engine.map(|v| 1.5 * v);
+        for _ in 0..5 {
+            assert_eq!(detector.process(&rising).event, Event::None);
+        }
+        // Previous attack votes still count at this distinct edge.
+        assert_eq!(detector.process(&tone(950.)).event, Event::Start);
+    }
+
+    #[test]
+    fn a_long_noisy_tail_closes_once_and_rearms_for_the_next_vowel() {
+        let mut detector = Detector::default();
+        let first = tone(650.0);
+        let second = tone(950.0);
+        // Two voiced bursts separated by 4.8 s of low-pass air noise.
+        // Without a separate release rule it holds one capture throughout.
+        let mut rng = 1_u32;
+        let (mut a, mut b) = (0.0_f32, 0.0_f32);
+        let mut starts = Vec::new();
+        let mut stops = Vec::new();
+        for i in 0..286 {
+            let frame = match i {
+                0..6 => first,
+                6..246 => std::array::from_fn(|_| {
+                    rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let x = ((rng >> 16) as f32 - 32_768.0) / 32_768.0;
+                    a = 0.32 * x + 0.68 * a;
+                    b = 0.32 * a + 0.68 * b;
+                    0.25 * b
+                }),
+                246..256 => second,
+                _ => [0.0; FRAME],
+            };
+            match detector.process(&frame).event {
+                Event::Start => starts.push(i + 1),
+                Event::End => stops.push(i + 1),
+                Event::None => {}
+            }
+        }
+        assert_eq!(starts, [3, 249]);
+        assert!(matches!(stops.as_slice(), [30..=110, 280]));
+    }
+
+    #[test]
+    fn diffuse_gust_defers_only_the_entry_edge() {
+        let mut detector = Detector::default();
+        let mut rng = 1_u32;
+        for _ in 0..3 {
+            let frame = std::array::from_fn(|i| {
+                rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let air = ((rng >> 16) as f32 - 32_768.0) / 32_768.0;
+                let wave = (std::f32::consts::TAU * 350.0 * i as f32 / 16_000.0).sin();
+                0.08 * (wave + 1.1 * air)
+            });
+            let evidence = detector.process(&frame);
+            assert!(evidence.periodicity > 0.55);
+            assert_eq!(evidence.event, Event::None);
+        }
+        assert_eq!(detector.process(&tone(950.0)).event, Event::Start);
     }
 
     #[test]
