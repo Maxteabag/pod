@@ -1202,3 +1202,55 @@ def card_lifetime(binary, root, owner, relay):
             require(apple_rows == [(current, False), (current, True)], "Apple stale token or duplicate")
             require(google_rows == [(token, False), (token, True)], "Android stale token or duplicate")
             emit("lifetime-complete", rotated=2, alerts=2, clears=2, stale=0, duplicates=0, hard_restarts=2)
+
+
+def disconnected_withdrawal(binary, root, owner, relay):
+    """A lost HTTP waiter must not strand the prepared phone dismissals."""
+    import http.client
+    from unread_push_loopback import launch
+    from unread_push_fcm import Fcm
+
+    with Fcm(relay) as fcm, launch(binary, root, owner, relay) as host:
+        phone, android = [Client(host.port, host.pair(n)) for n in ("Apple", "Android")]
+        target = grant(relay, "a" * 64, 1)
+        phone.register("a" * 64, target)
+        token = "android-disposable-disconnect"
+        fcm.register(android, token)
+        session = host.request("/agents", {"backend": "scripted", "name": "Orchid"})["session"]
+        card = ask(host, session, "offline")
+        notice = relay.accepted_for(target, "decision_id", card)
+        fcm.wait(token, notice)
+        path = "/artifacts/" + notice["artifact_id"]
+        action = "/decisions/" + card + "/withdraw"
+        log = root / "data" / "agents" / notice["agent_id"] / "log.db"
+        require(log.is_file(), "agent log is missing")
+        with contextlib.closing(sqlite3.connect(log)) as actor, contextlib.closing(
+                sqlite3.connect((root / "data" / "fleet.db").as_uri() + "?mode=ro", uri=True)) as db:
+            actor.execute("BEGIN IMMEDIATE")
+            with contextlib.closing(http.client.HTTPConnection("127.0.0.1", host.port, timeout=10)) as connection:
+                connection.request("POST", action, json.dumps({"session": session}), host.headers)
+                wait_until(lambda: bool((pending_owner(db, card) or {}).get("closing")), "prepared action", 4)
+                check(host.request(path)["artifact"]["decision"]["status"], "pending", "agent commit not held")
+            # The request was accepted and prepared. Drop the caller but keep
+            # the Host running. Two independent reads pass while the actor waits.
+            for _ in range(2):
+                check(host.request(path)["artifact"]["decision"]["status"], "pending", "lost the hold")
+            actor.rollback()
+            wait_until(lambda: host.request(path)["artifact"]["decision"]["status"] == "cancelled", "agent write")
+            def count():
+                apple = sum(item["payload"].get("kind") == "read" and item["payload"].get("decision_id") == card
+                            for _, item in relay.accepted.events)
+                google = sum(row[2].get("kind") == "read" and row[2].get("decision_id") == card
+                             for row in fcm.calls.events)
+                return apple, google
+            try:
+                wait_until(lambda: count() == (1, 1) and pending_owner(db, card) is None, "disconnected dismissal")
+            finally:
+                emit("disconnected-action", committed=True, apple=count()[0], android=count()[1],
+                     indexed=pending_owner(db, card) is not None)
+            check(host.request(action, {"session": session})["changed"], False, "repeated withdrawal")
+            receipt = host.mark(session)
+            relay.accepted_read(target, receipt)
+            fcm.wait(token, receipt)
+            check(count(), (1, 1), "duplicate dismissal on a repeated withdrawal")
+            emit("disconnect-finished", repeated=True, duplicate_clears=0)
