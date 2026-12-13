@@ -3,6 +3,7 @@ pub mod color;
 #[cfg(feature = "slint-audit")]
 mod dense;
 pub mod generate;
+pub mod geometry;
 pub mod grammar;
 pub mod paint;
 #[cfg(feature = "slint-audit")]
