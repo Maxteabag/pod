@@ -22,7 +22,10 @@ fn accepts(doc: &Object) {
 
 fn rejects(doc: &Object, context: &[&str]) {
     let message = validate(doc.clone()).unwrap_err();
-    assert_eq!(parse(&serde_json::to_string(doc).unwrap()).unwrap_err(), message);
+    assert_eq!(
+        parse(&serde_json::to_string(doc).unwrap()).unwrap_err(),
+        message
+    );
     for part in ["selection against", "ΔL", "ΔE00"].iter().chain(context) {
         assert!(message.contains(*part), "missing {part} in {message}");
     }
@@ -79,5 +82,34 @@ fn translucent_card_can_fail_with_both_opaque_colours_safe() {
     accepts(&doc);
     // At 70% over black even ideal rounding gives #0e0e0e, ΔL 0.03862.
     doc["grammar"]["surfaceOpacity"] = json!(0.70);
-    rejects(&doc, &["bubble", "surfaceOpacity", "window", "backdropGradient"]);
+    rejects(
+        &doc,
+        &["bubble", "surfaceOpacity", "window", "backdropGradient"],
+    );
+}
+
+#[test]
+fn glass_must_check_mixed_rounding_even_if_both_extrema_pass() {
+    let mut doc = draft("#000027");
+    doc["grammar"]["stream"] = json!("bubble");
+    doc.insert("bubble".into(), json!("#152139"));
+    wash(&mut doc, ["#000000"; 3]);
+    accepts(&doc);
+    // The bounding colours #0e1727 and #0f1829 give ΔE00 8.56 and 8.26.
+    // Rounding 70% over black to #0f1728 gives just 7.93.
+    doc["grammar"]["surfaceOpacity"] = json!(0.70);
+    rejects(
+        &doc,
+        &["bubble", "surfaceOpacity", "window", "backdropGradient"],
+    );
+}
+
+#[test]
+fn texture_cannot_mix_unrelated_channels_from_different_levels() {
+    let mut doc = draft("#000029");
+    wash(&mut doc, ["#130140"; 3]);
+    // Each of the five actual colours gives ΔE00 >= 8.36. Combining
+    // the brightest green with the darkest red and blue would give 7.71.
+    doc["grammar"]["texture"] = json!("fine-noise");
+    accepts(&doc);
 }
