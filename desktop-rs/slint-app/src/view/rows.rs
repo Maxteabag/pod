@@ -203,11 +203,9 @@ pub(crate) fn send_status_due(pending_for: std::time::Duration) -> Result<(), st
     if pending_for >= SEND_STATUS_GRACE { Ok(()) } else { Err(SEND_STATUS_GRACE - pending_for) }
 }
 
-/// "HH:MM" in local time for an RFC 3339 stamp.
+/// The same local clock and language as the chat list.
 pub(crate) fn message_stamp(timestamp: &str) -> String {
-    chrono::DateTime::parse_from_rfc3339(timestamp)
-        .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
-        .unwrap_or_default()
+    clarp_core::time_format::clock_time(timestamp, &chrono::Local)
 }
 
 pub(crate) fn message_row(
@@ -395,12 +393,8 @@ struct RowSource {
 pub(crate) struct RowCache {
     rows: std::collections::HashMap<String, (RowSource, MessageRow)>,
     image_host: Option<String>,
-    image_session: String,
-    image_agent: String,
-    image_pairing: Option<clarp_engine::MediaPairing>,
-    pub(crate) image_revision: u64,
-    /// Indices in the final (spliced) model, never copies of the pictures.
-    pub(crate) image_rows: Vec<usize>,
+    /// Travels with stashed rows. A format change only replaces their stamps.
+    clock: Option<(bool, &'static str)>,
     /// Live item rows (docs/live-items.md): key → the entry's signature
     /// (revision, status, revealed text, …) and the row built from it.
     live: std::collections::HashMap<String, (String, MessageRow)>,
@@ -474,6 +468,9 @@ impl RowCache {
             self.image_session = session.to_owned();
             self.image_pairing = pairing;
         }
+        let clock = crate::look::clock_key();
+        let reformat = self.clock.replace(clock) != Some(clock);
+        let pictures = crate::artifacts_view::pictures_landed();
         let mut kept = std::collections::HashMap::with_capacity(presented.len());
         let rows = presented
             .iter()
@@ -489,7 +486,12 @@ impl RowCache {
                         && source.highlight.as_ref() == marked
                         && source.row == *row
                 });
-                let (id, (source, shown)) = reused.unwrap_or_else(|| {
+                let (id, (source, shown)) = if let Some((id, (source, mut shown))) = reused {
+                    if reformat {
+                        shown.stamp = message_stamp(&row.message.timestamp).into();
+                    }
+                    (id, (source, shown))
+                } else {
                     self.built += 1;
                     let shown = with_highlight(marked, || message_row(row, always, expanded, session, image_host));
                     let images = slint::Model::iter(&shown.blocks).any(|b| b.kind == "images");
@@ -506,7 +508,7 @@ impl RowCache {
                         id_str.to_owned(),
                         (RowSource { row: row.clone(), always, open, prompt_open, images, highlight: marked.cloned() }, shown),
                     )
-                });
+                };
                 let copy = shown.clone();
                 kept.insert(id, (source, shown));
                 copy

@@ -678,7 +678,7 @@ impl App {
     }
 
     /// What a transcript's rows depend on among the preferences.
-    pub(super) fn presentation_key(&self, session: &str) -> (i32, bool, bool, bool, (bool, bool, bool)) {
+    pub(super) fn presentation_key(&self, session: &str) -> PresentationKey {
         let engine = self.engine.borrow();
         // The quiet line where agent messages were (#653) is drawn or not.
         let line = engine.chat_hidden_coordination(session) && engine.settings().boolean(crate::catalogue::COORDINATION_LINE, true);
@@ -690,7 +690,8 @@ impl App {
         let busy = conversation && engine.roster().find(session).is_some_and(|a| a.busy);
         // A stall puts the box in even where no turn would (#249).
         let stalled = busy && engine.roster().find(session).and_then(clarp_core::stall::stop_offered).is_some();
-        (engine.chat_activity_mode(session), engine.show_when_ready(), self.prefs.borrow().timestamps, line, (conversation, busy, stalled))
+        let clock = self.prefs.borrow().timestamps.then(crate::look::clock_key);
+        (engine.chat_activity_mode(session), engine.show_when_ready(), clock, line, (conversation, busy, stalled))
     }
 
     /// Puts the live rows where the turn happened (`Presented::anchors`):

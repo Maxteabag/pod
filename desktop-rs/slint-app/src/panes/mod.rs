@@ -143,6 +143,9 @@ pub(crate) struct StashedChat {
     heights: crate::scroll_book::SavedHeights,
 }
 
+// A hidden clock has no format dependency.
+type PresentationKey = (i32, bool, Option<(bool, &'static str)>, bool, (bool, bool, bool));
+
 pub struct PaneState {
     pub id: String,
     pub session: String,
@@ -154,8 +157,7 @@ pub struct PaneState {
     book: crate::scroll_book::HeightBook,
     /// The presentation settings the rows were last presented with; a
     /// preference change re-presents only when these moved.
-    #[allow(clippy::type_complexity)]
-    presented_with: Option<(i32, bool, bool, bool, (bool, bool, bool))>,
+    presented_with: Option<PresentationKey>,
     /// Conversation view (#702): older pages read this visit to fill a
     /// short screen, by the chat and view they were read for.
     fill: (String, u32),
@@ -224,7 +226,7 @@ impl PaneState {
     /// timestamp visibility leave the same content below the reader.
     fn record_tail(&mut self) {
         let tail = self.shown.last().map(|(source, _, signature, key)| {
-            // Only durable rows use row_signature's leading HH:MM field.
+            // Only durable rows use row_signature's leading clock field.
             // Live and other synthetic signatures keep their first field.
             let content = if source.source_row == usize::MAX {
                 signature.as_str()
