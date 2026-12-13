@@ -13,8 +13,8 @@ pub(super) fn composer_check(out: String) {
             if !open {
                 return false;
             }
-            // The loopback Host otherwise shares our filesystem and
-            // legitimately sends the original local path without upload.
+            // The fake Host listens on loopback. Exercise the upload path
+            // even though a loopback Host normally reads files in place.
             app.engine.borrow_mut().set_shared_filesystem(false);
             check(!app.engine.borrow().shared_filesystem(), "use a remote attachment path");
             app_now().focus_composer();
