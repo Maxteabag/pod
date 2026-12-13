@@ -329,3 +329,56 @@ impl Engine {
         CheckingOwner(generation, id)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_unconsumed_negative_lookup_does_not_borrow_a_later_success() {
+        let mut engine = Engine::new(
+            crate::Config {
+                base_url: "http://127.0.0.1:1".into(),
+                token: String::new(),
+                settings: clarp_core::settings::Settings::in_memory(),
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap();
+        engine.connected = true;
+        engine.server_id = "home".into();
+        engine.server_info_loaded = true;
+        engine.notifications.action_targets = true;
+        let generation = engine.notifications.generation;
+        for id in 1..=2 {
+            engine.notifications.routes.lookups.insert(
+                id,
+                Lookup {
+                    session: "mike".into(),
+                    agent: "a2".into(),
+                    full_list: false,
+                    newer_verified: false,
+                    result: None,
+                },
+            );
+        }
+        engine.finish_owner_lookup("1", Err(404));
+        let found = json!({"session":"mike","agent_id":"a2","archived_at":1700000000});
+        engine.finish_owner_lookup("2", Ok(found.as_object().unwrap()));
+        let mut consume = |id| {
+            engine.check_notification_click(
+                "mike",
+                "home",
+                "a2",
+                Some(ClickState::CheckingOwner(generation, id)),
+            )
+        };
+        assert_eq!(consume(2), ClickState::Ready);
+        assert_eq!(consume(1), ClickState::Rejected);
+    }
+}

@@ -234,15 +234,27 @@ fn a_second_open_looks_up_its_owner_after_the_click_even_with_a_list_in_flight()
 
 #[test]
 fn muting_an_unselected_archive_cannot_preempt_its_earlier_guarded_read() {
-    unselected_actions(false);
+    unselected_actions(History::Archived);
 }
 
 #[test]
 fn an_archive_after_both_clicks_keeps_the_same_pending_read() {
-    unselected_actions(true);
+    unselected_actions(History::ArchiveAfterClicks);
 }
 
-fn unselected_actions(archive_later: bool) {
+#[test]
+fn a_new_empty_archive_retires_the_held_active_answer_even_without_a_delete_event() {
+    unselected_actions(History::ArchiveThenDelete);
+}
+
+enum History {
+    Archived,
+    ArchiveAfterClicks,
+    ArchiveThenDelete,
+}
+
+fn unselected_actions(history: History) {
+    let archive_later = !matches!(history, History::Archived);
     let (host, mut d) = if archive_later {
         let host = Host::start_with("unselected-while-active", &["--chat-read-cursor"]);
         host.control("/__control/roster-rows", json!({"active_only":true}));
@@ -287,6 +299,25 @@ fn unselected_actions(archive_later: bool) {
         json!({"session":"mike","muted":true,"if_agent_id":"a2"})
     );
     assert!(host.requests("POST", "/chat-read").is_empty());
+    if matches!(history, History::ArchiveThenDelete) {
+        host.control(
+            "/__control/remove-agent",
+            json!({"session":"mike","announce":false}),
+        );
+        d.engine.refresh_agents();
+        d.until("new active list and an empty archive", |e| {
+            e.archived_count() == 0 && e.roster().find("mike").is_none()
+        });
+        host.control(RELEASE, json!({}));
+        assert_eq!(
+            verify_click(&mut d, "mike", HOME, "a2", held),
+            ClickState::Rejected
+        );
+        assert!(!d.engine.notification_target_matches("mike", HOME, "a2"));
+        assert_eq!(d.engine.selected_session(), "rachel");
+        assert!(host.requests("POST", "/chat-read").is_empty());
+        return;
+    }
     host.control(RELEASE, json!({}));
     assert_eq!(
         verify_click(&mut d, "mike", HOME, "a2", held),
