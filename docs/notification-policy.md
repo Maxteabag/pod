@@ -161,6 +161,12 @@ for the matching transcript before suppressing alerts or marking replies
 read. The temporary view of the latest messages while paging back to a
 search result also leaves them unread.
 
+Opening a cached chat begins a new check against the Host. A transcript
+request sent before this visit can update the cached rows, but the
+desktop waits for a response to a request sent for this visit before
+acknowledging it. Even an empty response must prompt a fresh display check.
+This also applies to an archived chat with no visible roster entry.
+
 ## Notifications per event (contract 227)
 
 The Rust Host lets the owner choose what notifies them, event by event and per
@@ -540,6 +546,26 @@ still authorize its earlier clear, even if the session now names a new
 agent. It cannot authorize a new alert.
 The sender claims a record before network submission, so a lost response
 cannot authorize a duplicate.
+
+For a pending question the Host indexes the immutable owner and card ID.
+A phone can open that card directly after a restart without first fetching
+the chat. A personal connector approval also appears in its pending list.
+The notification contains the question and a route to the full card.
+The operation arguments and the approval buttons stay in the app.
+
+Before an answer, dismissal or withdrawal can change the agent's book,
+the Host records the intended phone recipients. The final fleet write
+retires the pending lookup and queues the silent dismissals together.
+If a restart interrupts that handoff, recovery checks the decision in
+the original book. A withdrawal that never committed must leave the
+question open. A committed withdrawal must dismiss it on the original
+phones. A failed local recovery can retry without resubmitting the answer.
+
+When a question expires, the Host removes its pending lookup and sends a
+targeted dismissal. An answer's Undo hold is independent of this deadline.
+A held answer can still be withdrawn from a busy agent's queue after the
+hold ends. Undo restores the question's original expiry. Connector
+approvals take effect immediately and do not offer Undo.
 
 A time-sensitive question with an expiration has its own dispatch on each
 phone. This lets a short-lived question reach the provider while another
