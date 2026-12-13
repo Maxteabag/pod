@@ -1081,6 +1081,37 @@ include one 20 ms silent preamble. When comparing the two paths, disclose
 the preamble and subtract it from measured event times. Never publish
 these audio files in a lab report.
 
+### Recorded speech, longer echoes and route changes
+
+Reuse the 48 clean foreground clips in `competing`. This experiment gives
+each driver a different recorded voice in the other language as the
+speaker reference. A repeated voice track has a short pause and tapered
+joins. The optional echo gate receives the same reference for each
+matched pair. Under `drop`, the simulated feed loses half a second of
+reference while the speaker continues to play.
+
+```sh
+for path in short long motion clock switch drop clipped two; do
+    group="recorded-echo-$path"
+    env/bin/python echo_routes.py competing "$group" "$path"
+    env/bin/python score.py "$group" ./acoustic raw
+    env/bin/python parity.py "$group" raw ./native-replay
+done
+```
+
+Budget about 4.1 GB for the eight interleaved PCM files. Each path has
+192 pairs at 20, 10, 0 and −5 dB. The ratio compares foreground speech
+to the combined echo and road noise over the labelled speech interval.
+The ordinary delay lies between 56 and 164 ms. Long delay lies between
+224 and 296 ms. The other paths introduce movement, a 120 ppm clock
+difference, an output switch, missing reference, saturation or a second
+arrival. Preserve recording identity when comparing the same prompt over
+different levels or paths. Record missed, delayed and split utterances
+as well as the number and duration of control triggers. An opening at the
+same instant as an opening in its no-driver control is ambiguous. This
+tests the synchronized reference input offline. It cannot certify speaker
+isolation on a running phone.
+
 ## Time the paired Host and concurrent player
 
 The paired test adds two real WebSocket connections to the controlled
