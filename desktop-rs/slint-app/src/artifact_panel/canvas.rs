@@ -483,7 +483,9 @@ fn request(app: &Rc<App>, window: &AppWindow, action: Request, prompt: String) {
             let (title, verb) = match action {
                 // i18n: confirm the recipient of a standalone document request
                 Request::Draft => (clarp_core::tr!("Add to composer?"), clarp_core::tr!("Add")),
+                // i18n: Canvas confirmation title and button to send a revision request.
                 Request::Revise => (clarp_core::tr!("Send revision request?"), clarp_core::tr!("Send")),
+                // i18n: Canvas confirmation title and button to request an audio overview.
                 Request::Audio => (clarp_core::tr!("Request Audio Overview?"), clarp_core::tr!("Send")),
             };
             crate::look::confirm_callback(

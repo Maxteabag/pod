@@ -122,6 +122,7 @@ impl Empty {
             // i18n: video player error: the player did not start
             return Err(format!(
                 "{}: {}",
+                // i18n: Playback error before the underlying video player error detail.
                 clarp_core::tr!("Couldn't start the video player"),
                 error_text(lib, code)
             ));
@@ -144,6 +145,7 @@ impl Empty {
             // i18n: video player error: the video drawing did not start
             return Err(format!(
                 "{}: {}",
+                // i18n: Playback error before the underlying video renderer error detail.
                 clarp_core::tr!("Couldn't start the video renderer"),
                 error_text(lib, code)
             ));

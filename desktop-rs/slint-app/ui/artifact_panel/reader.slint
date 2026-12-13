@@ -170,6 +170,7 @@ export component ReportNavigator inherits Rectangle {
                 text <=> ArtifactPanelBridge.reader-text;
                 // i18n: search the text on the pages shown in the PDF preview
                 placeholder-text: ArtifactPanelBridge.reader-plain ? ArtifactPanelBridge.reader-plain-label
+                    // i18n: Search field placeholder for the current PDF preview or report.
                     : root.pdf ? @tr("Find in PDF preview") : @tr("Find in report");
                 accessible-label: self.placeholder-text;
                 horizontal-stretch: 1;

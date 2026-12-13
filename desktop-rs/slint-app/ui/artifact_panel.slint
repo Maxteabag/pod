@@ -726,6 +726,7 @@ export component ArtifactSidePanel inherits Rectangle {
                         accessible-id: self.visible ? "table" : "";
                         // i18n: number of columns in the table shown in the reader
                         accessible-label: self.visible
+                            // i18n: Table accessibility label announcing the number of columns.
                             ? @tr("{n} column" | "{n} columns" % viewport.entries[0].columns.length) : "";
                         changed jump => {
                             if (self.visible && ArtifactPanelBridge.reader-target == 0) {

@@ -193,6 +193,7 @@ fn media_fields(item: &mut ArtifactItem) {
     } else {
         item.media_state = "idle".into();
         item.media_text = Default::default();
+        // i18n: Button on an idle audio card that starts playback.
         item.action = tr!("verb" => "Play").into();
         return;
     };
@@ -286,6 +287,7 @@ pub fn card_with_overrides(
     if item.kind == "audio" && !item.action.is_empty() {
         if item.player_key.is_empty() {
             item.action = Default::default();
+            // i18n: Audio card status when the source cannot be opened.
             item.media_text = tr!("Audio unavailable").into();
         } else {
             media_fields(&mut item);
