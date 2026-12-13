@@ -4,6 +4,7 @@ import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, RevealText } from "../theme.slint";
 import { MentionBridge } from "models.slint";
+import { TooltipArea } from "../tooltip.slint";
 
 // Calm transient notices, refined stop whisper pill, active mode chips,
 // org policy badge, and route chip rendered cleanly above the composer capsule.
@@ -281,10 +282,7 @@ export component ComposerNotices inherits VerticalLayout {
                 Text { text: "🔒"; font-size: ChromeText.caption; vertical-alignment: center; }
                 Text { text: MentionBridge.policy-label; color: Palette.muted; font-size: ChromeText.caption; font-weight: 500; vertical-alignment: center; overflow: elide; }
             }
-            pol-touch := TooltipArea {
-                tip: MentionBridge.policy-tooltip;
-                end: true;
-            }
+            pol-touch := TooltipArea { tip: MentionBridge.policy-tooltip; }
         }
     }
     // Where Enter sends: another agent's chat, named in the draft.
