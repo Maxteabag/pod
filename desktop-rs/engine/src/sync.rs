@@ -179,7 +179,6 @@ impl Engine {
     }
 
     pub(crate) fn reset_transient_state(&mut self) {
-        self.reset_visible_read_attempts();
         self.reset_transcript_images();
         self.suspend_updates();
         self.suspend_publications();
@@ -196,6 +195,8 @@ impl Engine {
         self.archived_generation += 1;
         self.freshness.abandoned();
         self.changes.push(Change::RosterFreshness);
+        // Reads and log requests share the HTTP connection being replaced.
+        self.reset_visible_read_attempts();
         self.pending_log_mode.clear();
         for session in std::mem::take(&mut self.log_in_flight) {
             self.with_conversation(&session, |c| c.set_loading(false));
