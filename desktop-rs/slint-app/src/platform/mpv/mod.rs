@@ -37,7 +37,7 @@ pub(super) const ERROR_GENERIC: c_int = -20;
 /// The protocol mpv reads the Host's media through.
 const PROTOCOL: &str = "clarp-media";
 /// Aligned byte-range slab size (512 KiB).
-pub(super) const CHUNK: u64 = 512 << 10;
+pub(crate) const CHUNK: u64 = 512 << 10;
 /// Bounded RAM budget for cached media slabs across active and recent streams (16 MiB).
 pub(super) const SLAB_CACHE_MAX_BYTES: usize = 16 << 20;
 /// Maximum file lengths remembered alongside cached media slabs.
