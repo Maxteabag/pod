@@ -181,6 +181,8 @@ def paired(stage, ui, host, relay, fcm, bridge, root=None):
             return cold_mark(ui, bridge, name, row, reply)
         if stage == "priority":
             return priority(ui, host, relay, fcm, token, desktop, live, name, root)
+        if stage in ("visit-cover", "visit-tap"):
+            return visit_lifetime(ui, host, desktop, bridge, name, reply, cover=stage == "visit-cover")
         if stage == "badge":
             def read(agent):
                 ui.inject(fcm.wait(token, desktop.mark(agent))[2])
@@ -284,6 +286,62 @@ def paired(stage, ui, host, relay, fcm, bridge, root=None):
         emit("android-tail", unread=0, read_through=17)
         require(was_hidden, "a muted row retained its badge")
         require(len(seen) == 1 and len(seen[0]["messages"]) == 2, "duplicate or missed system notification")
+
+
+def visit_lifetime(ui, host, desk, bridge, session, reply, *, cover):
+    """A temporary cover preserves the visit. A fresh notification tap starts another."""
+    original = reply("original-maple")
+    desk.mark(session)
+    ui.labels("maple-ready", ["Maple", "reply original-maple"], ["unread"])
+    ui.tap("Maple")
+    ui.labels("old-visit", ["Open Maple profile", "reply original-maple"])
+    host.request("/agents/" + session, method="DELETE")
+    ui.labels("old-removed", ["Conversation unavailable", "Return to Chats"])
+    host.request("/agents", {"session": session, "name": "Oak", "backend": "scripted"})
+    current = reply("new-oak")
+    require(current["agent_id"] != original["agent_id"], "replacement needs a distinct owner")
+    check(current["session"], session, "reused name")
+
+    # Use the app's real notification and its Android PendingIntent. The
+    # iPhone and Google transports are not contacted by this runner.
+    ui.inject(current)
+    banner, = wait("the new owner's Android notice", lambda: ui.delivered(session))
+    check(banner["messages"], ["reply new-oak"], "unread replacement")
+    ui.labels("old-visit-retired", ["Conversation unavailable", "Return to Chats"])
+    check(desk.row(session)["chat_cursor"], {"latest": 1, "read_through": 0}, "before any user choice")
+    if cover:
+        ui.shell("am", "start", "-W", "-a", "android.intent.action.SEND", "-t", "text/plain",
+                 "--es", "android.intent.extra.TEXT", "Temporary", "-n", MAIN)
+        ui.labels("incoming-share", ["Share to a chat", "Cancel sharing", "Temporary", "Oak"])
+        ui.save("temporary-share")
+        ui.tap("Cancel sharing")
+
+        def behind_cover():
+            labels = [s for s, _, _ in ui.read()]
+            return labels if "Return to Chats" in labels or "Open Oak profile" in labels else None
+
+        restored = wait("previous visit after cancelling sharing", behind_cover)
+        ui.save("after-cover")
+        emit("android-cover", inherited="Open Oak profile" in restored, reads=len(bridge.reads))
+        require("Return to Chats" in restored and "Open Oak profile" not in restored,
+                "cancelling a share implicitly selected a replacement")
+        check(desk.row(session)["chat_cursor"], {"latest": 1, "read_through": 0}, "after temporary cover")
+        require(not bridge.reads, "a temporary cover acknowledged the replacement")
+    ui.shell("cmd", "statusbar", "expand-notifications")
+    ui.labels("replacement-notice", ["reply new-oak"])
+    ui.save("replacement-notice")
+    ui.tap("reply new-oak")
+    try:
+        ui.labels("verified-visit", ["Open Oak profile", "reply new-oak"],
+                  ["Conversation unavailable", "reply original-maple"], timeout=25)
+    finally:
+        emit("android-verified-tap", opened=any(s == "Open Oak profile" for s, _, _ in ui.last),
+             reads=len(bridge.reads), cover=cover)
+    ui.save("verified-visit")
+    wait("displayed replacement acknowledged", lambda: desk.row(session)["chat_cursor"]["read_through"] == 1)
+    check([row[1:] for row in bridge.reads], [(session, 1, current["agent_id"])], "one verified replacement read")
+    wait("read notification removed", lambda: not ui.delivered(session))
+    emit("android-visit-complete", reads=1, cover=cover, previous_reply=False, active_notices=0)
 
 
 def priority(ui, host, relay, fcm, token, desk, live, session, root):
