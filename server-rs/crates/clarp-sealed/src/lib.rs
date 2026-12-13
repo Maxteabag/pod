@@ -263,6 +263,12 @@ pub const ABSENT: &[(&str, &str)] = &[
 /// a marker, a word of a protocol, a file's name.
 pub const NOT_READ: &[&str] = &[
     "ASKED_AS",
+    // Native artifact hooks receive these from the current action and artifact
+    // after env_clear. The Host does not read them from its own environment.
+    "CLARP_ACTION",
+    "CLARP_PAYLOAD",
+    "POD_ARTIFACT_ID",
+    "POD_ARTIFACT_SESSION",
     "CLARP_",
     "CLAUDE_PWA_",
     "CLAUDE_PWA_EXTRA",
