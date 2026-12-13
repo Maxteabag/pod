@@ -91,7 +91,7 @@ def runs(indexes):
 
 def font_inventory():
     folder = ROOT / "assets/fonts"
-    for family in ("Figtree", "Instrument Serif", "Space Grotesk", "IBM Plex Mono"):
+    for family in ("Figtree", "Instrument Serif", "Space Grotesk", "IBM Plex Mono", "Atkinson Hyperlegible Next"):
         faces = sorted(folder.glob(family.replace(" ", "") + "-*.ttf"))
         require(faces, family)
         yield dict(family=family, weights=", ".join(f.stem.split("-")[-1] for f in faces),

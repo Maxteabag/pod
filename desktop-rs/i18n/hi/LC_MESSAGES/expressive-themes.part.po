@@ -1,0 +1,47 @@
+#. Appearance, Terminal preset description
+msgid "IBM Plex Mono and lavender on dark indigo."
+msgstr "गहरे इंडिगो पर IBM Plex Mono और हल्का बैंगनी रंग।"
+
+#. Appearance, Paper preset description
+msgid "Instrument Serif on warm sepia paper for long chapters."
+msgstr "लंबे अध्याय पढ़ने के लिए हल्के भूरे काग़ज़ पर Instrument Serif।"
+
+#. Appearance, Dusk preset description
+msgid "Instrument Serif in warm off-white on the dark palette. A book at night."
+msgstr "रात में पढ़ने के लिए गहरे रंग पर हल्के क्रीम रंग में Instrument Serif।"
+
+#. Appearance, Hacker preset description
+msgid "Green phosphor and square corners in IBM Plex Mono."
+msgstr "IBM Plex Mono के साथ चमकीला हरा रंग और चौकोर कोने।"
+
+#. Appearance, Swiss Editorial preset description
+msgid "Vermilion marks and serif titles on warm paper."
+msgstr "गर्म रंग के काग़ज़ पर सिंदूरी निशान और सेरिफ़ शीर्षक।"
+
+#. Appearance, Teenage Tactile preset description
+msgid "Amber meters and graphite keys on a dot grid."
+msgstr "बिंदुओं के ग्रिड पर अंबर रंग के मीटर और ग्रेफ़ाइट रंग की कुंजियाँ।"
+
+#. Appearance, Midnight Jazz Noir preset description
+msgid "Aged brass and fine serifs on coffee linen."
+msgstr "कॉफ़ी के रंग के लिनन पर पुराने पीतल की चमक और महीन सेरिफ़।"
+
+#. Appearance, Obsidian Frost Dark preset description
+msgid "Cyan glass over midnight blue and violet."
+msgstr "गहरे नीले और बैंगनी रंग पर फ़िरोज़ी काँच।"
+
+#. Appearance, Obsidian Frost Light preset description
+msgid "Jade and lilac glass with sapphire controls."
+msgstr "हल्के हरे और बकाइन रंग के काँच पर नीलम जैसे नीले कंट्रोल।"
+
+#. Appearance, Zen Dark preset description
+msgid "Warm clay and ivory on soft charcoal."
+msgstr "मुलायम गहरे धूसर रंग पर मिट्टी और हाथीदाँत के रंग।"
+
+#. Appearance, Zen Light preset description
+msgid "Charcoal and terracotta on warm white."
+msgstr "हल्के क्रीम रंग पर कोयले और पकी मिट्टी के रंग।"
+
+#. Appearance, Nocturne Studio preset description
+msgid "Ivory titles under a brass reading lamp."
+msgstr "पीतल के रीडिंग लैंप तले हाथीदाँत के रंग के शीर्षक।"

@@ -153,7 +153,7 @@ const SPECS_A: &[Spec] = &[
         description: en::tr!("Font family for code blocks, commands and tool output"),
         aliases: &["monospace", "mono font", "code typeface", "terminal font", "fixed width"],
         section: TYPOGRAPHY,
-        kind: Kind::Text { default: "JetBrains Mono" },
+        kind: Kind::Text { default: "IBM Plex Mono" },
         scope: G,
     },
     Spec {

@@ -1,0 +1,47 @@
+#. Appearance, Terminal preset description
+msgid "IBM Plex Mono and lavender on dark indigo."
+msgstr "深靛蓝底色，搭配 IBM Plex Mono 字体和薰衣草紫。"
+
+#. Appearance, Paper preset description
+msgid "Instrument Serif on warm sepia paper for long chapters."
+msgstr "暖褐色纸张搭配 Instrument Serif，适合长文阅读。"
+
+#. Appearance, Dusk preset description
+msgid "Instrument Serif in warm off-white on the dark palette. A book at night."
+msgstr "深色底上的暖白色 Instrument Serif，适合夜读。"
+
+#. Appearance, Hacker preset description
+msgid "Green phosphor and square corners in IBM Plex Mono."
+msgstr "磷光绿、直角和 IBM Plex Mono 等宽字体。"
+
+#. Appearance, Swiss Editorial preset description
+msgid "Vermilion marks and serif titles on warm paper."
+msgstr "暖色纸张上点缀朱红标记和衬线标题。"
+
+#. Appearance, Teenage Tactile preset description
+msgid "Amber meters and graphite keys on a dot grid."
+msgstr "琥珀色仪表和石墨灰按键，衬以点阵网格。"
+
+#. Appearance, Midnight Jazz Noir preset description
+msgid "Aged brass and fine serifs on coffee linen."
+msgstr "咖啡色亚麻底纹，搭配古铜色和精细衬线。"
+
+#. Appearance, Obsidian Frost Dark preset description
+msgid "Cyan glass over midnight blue and violet."
+msgstr "午夜蓝和紫罗兰色之上的青色玻璃。"
+
+#. Appearance, Obsidian Frost Light preset description
+msgid "Jade and lilac glass with sapphire controls."
+msgstr "翡翠绿和淡紫色玻璃，搭配宝蓝色控件。"
+
+#. Appearance, Zen Dark preset description
+msgid "Warm clay and ivory on soft charcoal."
+msgstr "柔和的炭灰底色，配以暖陶色和象牙白。"
+
+#. Appearance, Zen Light preset description
+msgid "Charcoal and terracotta on warm white."
+msgstr "暖白底色搭配炭灰和陶土红。"
+
+#. Appearance, Nocturne Studio preset description
+msgid "Ivory titles under a brass reading lamp."
+msgstr "黄铜阅读灯下的象牙白标题。"

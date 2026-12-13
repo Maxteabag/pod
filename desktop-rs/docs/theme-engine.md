@@ -101,7 +101,10 @@ starting point. An object containing just these settings is incomplete.
 - `displayFace` selects `sans` (Figtree), `serif` (Instrument Serif),
   `grotesque` (Space Grotesk) or `mono` (IBM Plex Mono). It defaults to
   the chrome family category. Keep `fontFamilies` for body text. The
-  desktop embeds the four families and keeps system fonts available.
+  desktop embeds these four families plus Atkinson Hyperlegible Next.
+  Every built-in starts with an embedded face. Older selections still
+  appear in fallback order. File themes and personal font choices can
+  continue to prefer system faces.
   Unsupported scripts, emoji and missing glyphs can still trigger system
   fallback. Use `clarp-slint --font-licenses` to read the included notices.
 - `texture` defaults to `none`. Choose `paper-grain`, `dot-grid`, `linen`,
