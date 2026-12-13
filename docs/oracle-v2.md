@@ -197,11 +197,20 @@ through a pending action. It gives a late syllable two quiet intervals for
 the final words to arrive, up to 20 seconds if activity continues. If no
 words arrive, the Host requests the full statement again. It cannot infer
 who spoke from the signal or guarantee the order of provider transcripts.
-Interruption retires words and proposed work already queued on the input
-side. A new microphone packet can restore capture.
+A partial transcript accounts for samples already observed. Later voiced
+frames in the same burst renew the wait even without a second onset. A
+receipt from a superseded request cannot consume the new request's wait.
+
+Interruption retires queued words and proposed work on the input side.
+Quiet pre-roll still reaches the provider. After a cut, silent packets and
+an end marker alone cannot restore transcript authority. The Host waits
+for audible PCM or, on the managed path, explicit new text. Road noise
+can also be audible. This check cannot identify a delayed, unlabelled
+transcript once new audio has arrived.
 
 The managed gateway also fences queued text, audio and explicit end markers
-on a handoff. Its resampler does not carry samples across the boundary.
+on a handoff. It ends an open audio stream at the cut and clears the
+resampler history.
 The Host rechecks the contact's cloud speech setting and the managed lease
 when releasing a result, including after a blocked phone cue.
 

@@ -69,6 +69,9 @@ enum Microphone {
     Streaming(Duration),
     Paused,
     Interrupted,
+    // Continue forwarding quiet pre-roll after a cut. It can need an
+    // end marker without authorizing any late transcripts or functions.
+    Priming(Duration),
     Held,
     // A prior input cannot share a transcription stream with new work.
     HeldWithInput,
@@ -126,8 +129,7 @@ impl Second {
         self.machine.interrupt();
         self.machine.retire_input();
         if let Destination::Managed(_, input) = &mut self.destination {
-            input.retire();
-            return Vec::new();
+            return input.retire();
         }
         let end = self.end_input();
         if self.microphone == Microphone::Paused {
@@ -180,8 +182,25 @@ impl Second {
         effects
     }
 
+    fn audio_written(&mut self, frame: &Value, now: Duration) {
+        let cut = matches!(
+            self.microphone,
+            Microphone::Interrupted | Microphone::Priming(_)
+        );
+        self.microphone = if cut
+            && !frame["realtimeInput"]["audio"]["data"]
+                .as_str()
+                .and_then(clarp_kernel::python::b64decode)
+                .is_some_and(|pcm| clarp_kernel::oracle::conversation::audible(&pcm))
+        {
+            Microphone::Priming(now)
+        } else {
+            Microphone::Streaming(now)
+        };
+    }
+
     fn pause_at(&mut self, now: Duration) -> Option<Effect> {
-        let Microphone::Streaming(last) = self.microphone else {
+        let (Microphone::Streaming(last) | Microphone::Priming(last)) = self.microphone else {
             return None;
         };
         if now.saturating_sub(last) <= Duration::from_secs(1) {
@@ -191,11 +210,12 @@ impl Second {
     }
 
     fn end_input(&mut self) -> Option<Effect> {
-        if !matches!(self.microphone, Microphone::Streaming(_)) {
-            return None;
-        }
         // A failed end write is terminal. Never retry a possibly delivered end.
-        self.microphone = Microphone::Paused;
+        self.microphone = match self.microphone {
+            Microphone::Streaming(_) => Microphone::Paused,
+            Microphone::Priming(_) => Microphone::Interrupted,
+            _ => return None,
+        };
         Some(Effect::Send(serde_json::json!({
             "realtimeInput": {"audioStreamEnd": true}
         })))
@@ -413,12 +433,11 @@ impl Upstream {
             && second.personal()
         {
             second.machine.withhold_answer(id);
-            if matches!(
-                second.microphone,
-                Microphone::Streaming(_) | Microphone::Paused
-            ) {
-                second.microphone = Microphone::Interrupted;
-            }
+            second.microphone = match second.microphone {
+                Microphone::Streaming(last) => Microphone::Priming(last),
+                Microphone::Paused => Microphone::Interrupted,
+                other => other,
+            };
         }
     }
 
@@ -631,7 +650,7 @@ impl Upstream {
                         && !managed
                         && let Protocol::Gemini(second) = &mut self.protocol
                     {
-                        second.microphone = Microphone::Streaming(second.opened.elapsed());
+                        second.audio_written(&value, second.opened.elapsed());
                     }
                     if sent.is_err() && !may_drop_audio {
                         return Err(());
