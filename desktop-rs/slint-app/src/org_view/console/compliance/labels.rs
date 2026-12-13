@@ -116,6 +116,14 @@ fn scoped_title(key: &str) -> String {
         // i18n: Organization settings, name of the members.*.remaining_access control with its target ID
         return tr!("Remaining member access · {}", target);
     }
+    if let Some(target) = id("connectors.", ".require_approval_for_writes") {
+        // i18n: Organization settings, approval for connector writes
+        return tr!("Connector write approval · {}", target);
+    }
+    if let Some(target) = id("connectors.", ".https") {
+        // i18n: Organization settings, security of connector and issuer URLs
+        return tr!("Connector HTTPS · {}", target);
+    }
     if let Some(target) = id("skills.", ".digest_matches") {
         // i18n: Organization settings, name of the skills.*.digest_matches control with its target ID
         return tr!("Skill content integrity · {}", target);
@@ -246,6 +254,11 @@ mod tests {
             ("routing.allow_raw_models", "Allow direct model selection"),
             ("routing.gateway_url", "Model gateway URL"),
             ("routing.raw_model_grants", "Direct model access grants"),
+            (
+                "connectors.docs.v2.require_approval_for_writes",
+                "Connector write approval · docs.v2",
+            ),
+            ("connectors.docs.v2.https", "Connector HTTPS · docs.v2"),
             (
                 "artifact_types.report.digest_matches",
                 "Shared template integrity · report",

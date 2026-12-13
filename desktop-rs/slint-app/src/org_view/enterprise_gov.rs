@@ -24,6 +24,14 @@ mod session;
 use session::{EDITORS, Read};
 pub(super) use session::{allowed, clear, invalidate_read, replace_servers, restricted};
 
+/// The general busy indicator can change when another tab loads. Keep
+/// this write visible to remediation until its own response arrives.
+pub(super) fn editor_client(w: &AppWindow, client: super::OrgHttpClient) -> super::OrgHttpClient {
+    let ui = w.global::<crate::OrgCompliance>();
+    ui.set_editor_saving(true);
+    client.for_editor(&ui.get_editor_etag())
+}
+
 pub(super) fn sync_governance_roles(window: &AppWindow, role: &str, admin_groups: &[String]) {
     let gov = window.global::<OrgGovBridge>();
     gov.set_is_org_admin(gov_presenter::is_org_admin(role));
@@ -248,7 +256,7 @@ pub(super) fn run_refresh_managed_hosts(window: &AppWindow) {
     }
     let Some(read) = Read::start(window, "managed-hosts") else { return };
     runtime.spawn(async move {
-        let res = client.list_managed_hosts().await;
+        let res = client.console_managed_hosts().await;
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = read.finish() else { return };
             match res {
@@ -270,7 +278,9 @@ pub(super) fn run_refresh_managed_hosts(window: &AppWindow) {
                     });
                     set_busy(&window, false);
                 }
-                Err(err) => set_error(&window, err),
+                Err(clarp_net::org_console::Failure::Denied) => super::console::denied(&window),
+                // i18n: Organization, request failed. Reload only reads the latest server data.
+                Err(_) => set_error(&window, clarp_core::tr!("Request failed. Reload to check the latest data.")),
             }
         });
     });
@@ -445,6 +455,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
     gov.on_save_gov_mcp(|| {
         let Some(window) = crate::window() else { return };
         if !allowed(&window, "mcp") || window.global::<OrgBridge>().get_busy()
+            || window.global::<crate::OrgCompliance>().get_editor_saving()
             || window.global::<crate::OrgCompliance>().get_protected_tab() == "mcp"
         {
             return;
@@ -453,6 +464,13 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         let g = window.global::<OrgGovBridge>();
         let edit_id = g.get_mcp_edit_id().to_string();
         let id = g.get_mcp_id().to_string();
+        // POST replaces an existing registration. Never turn a draft
+        // into an update after a refresh reveals that the ID is taken.
+        if edit_id.is_empty() && EDITORS.with_borrow(|s| s.gov_mcp_servers.iter().any(|server| server.id == id.trim())) {
+            // i18n: Organization, an existing server must be selected explicitly for editing
+            set_error(&window, clarp_core::tr!("Server ID already in use. Edit the listed server or choose another ID."));
+            return;
+        }
         let name = g.get_mcp_name().to_string();
         if id.trim().is_empty() || name.trim().is_empty() {
             set_error(&window, "Enter MCP server ID and display name.");
@@ -487,6 +505,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         };
         set_busy(&window, true);
         let generation = super::console::epoch();
+        let client = editor_client(&window, client);
         runtime.spawn(async move {
             let res = if !edit_id.trim().is_empty() {
                 client.update_mcp_server(&edit_id, &req).await
@@ -496,6 +515,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             let _ = slint::invoke_from_event_loop(move || {
                 if generation != super::console::epoch() { return; }
                 let Some(window) = crate::window() else { return };
+                window.global::<crate::OrgCompliance>().set_editor_saving(false);
                 match res {
                     Ok(srv) => {
                         window.global::<OrgGovBridge>().invoke_clear_mcp_form();
@@ -613,6 +633,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
     gov.on_save_routing(|| {
         let Some(window) = crate::window() else { return };
         if !allowed(&window, "routing") || window.global::<OrgBridge>().get_busy()
+            || window.global::<crate::OrgCompliance>().get_editor_saving()
             || window.global::<crate::OrgCompliance>().get_protected_tab() == "routing"
         {
             return;
@@ -634,8 +655,9 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             dlp_fallback_profile: (!fallback.is_empty()).then_some(fallback),
             profiles,
         };
-        set_busy(&window, true);
+        let Some(ticket) = Read::start(&window, "routing") else { return };
         let generation = super::console::epoch();
+        let client = editor_client(&window, client);
         runtime.spawn(async move {
             let res = if scope == "group" {
                 client.set_group_routing(&group_slug, &policy).await
@@ -645,6 +667,14 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             let _ = slint::invoke_from_event_loop(move || {
                 if generation != super::console::epoch() { return; }
                 let Some(window) = crate::window() else { return };
+                window.global::<crate::OrgCompliance>().set_editor_saving(false);
+                if ticket.finish().is_none() { return; }
+                let g = window.global::<OrgGovBridge>();
+                if g.get_routing_scope() != scope.as_str()
+                    || (scope == "group" && g.get_routing_group_slug() != group_slug.as_str()) {
+                    window.global::<OrgBridge>().set_busy(false);
+                    return;
+                }
                 match res {
                     Ok(saved) => {
                         EDITORS.with(|s| s.borrow_mut().routing_profiles = saved.profiles);

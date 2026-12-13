@@ -393,6 +393,133 @@ async fn remediation_rechecks_live_configuration_preserves_unrelated_fields_and_
 }
 
 #[tokio::test]
+async fn policy_editor_receives_the_stored_setting_independently_of_applicable_checks() {
+    let org = Org::new();
+    let initial = org.read().await;
+    assert_eq!(initial["org_policy"], json!({"require_local_stt":false}));
+    let p = org
+        .select(json!({"frameworks":[], "custom_rules":{"require_local_stt":true}}))
+        .await;
+    org.write(
+        "remediate",
+        json!({"setting_key":"policies.require_local_stt"}),
+        &p,
+        200,
+    )
+    .await;
+    let unselected = org
+        .select(json!({"frameworks":[], "custom_rules":{}}))
+        .await;
+    assert_eq!(unselected["diagnostics"], json!([]));
+    assert_eq!(unselected["org_policy"], json!({"require_local_stt":true}));
+    let stale_save = Request::put("/v1/policies/org")
+        .header("authorization", format!("Bearer {}", org.token))
+        .header("if-match", p["etag"].as_str().unwrap())
+        .header("content-type", "application/json")
+        .body(Body::from(
+            r#"{"denied_domains":["sample.test"],"require_local_stt":false}"#,
+        ))
+        .unwrap();
+    assert_eq!(
+        org.app.clone().oneshot(stale_save).await.unwrap().status(),
+        412
+    );
+    assert_eq!(org.read().await["org_policy"]["require_local_stt"], true);
+    org.state.db.with_conn(|c| {
+        org_core::set_meta_conn(c,"org_policy",r#"{"data_classification":"confidential_local","denied_domains":["private-marker"]}"#)?;
+        Ok(())
+    }).unwrap();
+    let effective = org.select(json!({"frameworks":["gdpr"]})).await;
+    assert_eq!(effective["org_policy"], json!({"require_local_stt":false}));
+    assert_eq!(
+        row(&effective, "policies.require_local_stt")["current_value"],
+        true
+    );
+    assert!(!effective.to_string().contains("private-marker"));
+}
+
+#[tokio::test]
+async fn connector_write_approval_honors_pending_work_and_retains_existing_consent() {
+    let org = Org::new();
+    let prior = org.select(json!({"frameworks":["iso_27001"], "custom_rules":{"require_tool_write_approval":true}})).await;
+    let spec = json!({"id":"notes.v2","name":"Private catalog name",
+        "url":"https://service.example.test/mcp","read_only_tools":["get"],
+        "require_approval_for_writes":false});
+    let request = Request::put("/v1/connectors/notes.v2")
+        .header("authorization", format!("Bearer {}", org.token))
+        .header("content-type", "application/json")
+        .body(Body::from(spec.to_string()))
+        .unwrap();
+    let response = org.app.clone().oneshot(request).await.unwrap();
+    assert!(response.status().is_success());
+    let key = "connectors.notes.v2.require_approval_for_writes";
+    let open = org.read().await;
+    assert_ne!(open["etag"], prior["etag"]);
+    assert_eq!(row(&open, key)["status"], "non_compliant");
+    assert_eq!(
+        row(&open, key)["remediation_action"]["body"]["setting_key"],
+        key
+    );
+    assert_eq!(
+        row(&open, "connectors.notes.v2.https")["status"],
+        "compliant"
+    );
+    assert!(!open.to_string().contains("service.example.test"));
+    assert!(!open.to_string().contains("Private catalog name"));
+    org.state
+        .db
+        .with_conn(|c| {
+            c.execute(
+                "INSERT INTO connector_pending(who,id,state,secret,expires)
+             VALUES('user','notes.v2','pending-private',X'0102',?1)",
+                [now_ms() / 1000 + 600],
+            )?;
+            c.execute(
+                "INSERT INTO connector_grants(who,id,secret,login)
+             VALUES('user','notes.v2',X'0102','private-login')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let blocked = org.read().await;
+    assert_eq!(blocked["etag"], open["etag"]);
+    assert!(row(&blocked, key)["remediation_action"].is_null());
+    org.write("remediate", json!({"setting_key":key}), &open, 409)
+        .await;
+    org.state
+        .db
+        .with_conn(|c| {
+            assert_eq!(
+                c.execute(
+                    "DELETE FROM connector_pending WHERE state='pending-private'",
+                    []
+                )?,
+                1
+            );
+            Ok(())
+        })
+        .unwrap();
+    org.write("remediate", json!({"setting_key":key}), &open, 200)
+        .await;
+    let fixed = org.read().await;
+    assert_ne!(fixed["etag"], open["etag"]);
+    assert_eq!(row(&fixed, key)["status"], "compliant");
+    assert!(!fixed.to_string().contains("private-login"));
+    org.state.db.with_conn(|c| {
+        let (grant,raw):(Vec<u8>,String)=c.query_row(
+           "SELECT g.secret,c.config FROM connector_grants g JOIN connector_catalog c USING(id) WHERE id='notes.v2'",
+           [],|r|Ok((r.get(0)?,r.get(1)?)))?;
+        assert_eq!(grant,[1,2]);
+        let actual:Value=serde_json::from_str(&raw)?;
+        assert_eq!(actual["require_approval_for_writes"], true);
+        assert_eq!(actual["read_only_tools"],spec["read_only_tools"]);
+        assert_eq!(actual["url"],spec["url"]);
+        Ok(())
+    }).unwrap();
+}
+
+#[tokio::test]
 async fn a_custom_threshold_does_not_enable_other_policy_changes() {
     let org = Org::new();
     let p = org

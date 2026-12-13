@@ -16,6 +16,8 @@ server. On older clients use the CLI. An older Org server's
 
 1. Read `pod-ctl compliance status --json`. Check the organization ID,
    selected frameworks, observation time and each control's evidence.
+   For an editor, `org_policy.require_local_stt` is the stored Org choice.
+   Classification can impose local transcription even when this flag is off.
 2. For an authorized selection use
    `pod-ctl compliance frameworks set eu_ai_act,gdpr,iso_27001,iso_42001`.
    This replaces the framework list and keeps the custom rules. Disabling
@@ -26,7 +28,8 @@ server. On older clients use the CLI. An older Org server's
    with the preview's top-level ETag. See `org-rs/docs/compliance.md` for the JSON/YAML schema.
 3. Save and inspect `pod-ctl compliance apply-fixes --dry-run > preview.json`.
    For approved changes use `pod-ctl compliance apply-fixes --apply --plan preview.json`.
-   The CLI rejects changed previews before writing. It can change routing, tool approvals and service
+   The CLI rejects changed previews before writing. It can change routing,
+   tool and connector write approvals and service
    availability. Recheck outstanding findings. A stale revision requires
    a fresh preview. Never invent an owner, approval, date or infrastructure
    observation to clear a warning.

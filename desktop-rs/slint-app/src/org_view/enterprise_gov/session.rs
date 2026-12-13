@@ -123,6 +123,9 @@ pub(in crate::org_view) fn clear(w: &AppWindow) {
     g.set_prof_default(false);
     g.set_prof_local_only(false);
     let b = w.global::<OrgBridge>();
+    let ui = w.global::<OrgCompliance>();
+    ui.set_editor_saving(false);
+    ui.set_editor_etag("".into());
     b.set_approvals(Default::default());
     b.set_policy_target("org".into());
     b.set_policy_group_slug("".into());
@@ -133,5 +136,7 @@ pub(in crate::org_view) fn clear(w: &AppWindow) {
     b.set_policy_rule_text("".into());
     b.set_policy_rule_enforcement("deny".into());
     b.set_policy_require_local_stt(false);
+    b.set_policy_stt_known(false);
+    b.set_policy_stt_edited(false);
     b.set_group_policy_require_local_stt(false);
 }

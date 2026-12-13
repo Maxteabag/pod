@@ -314,6 +314,9 @@ fn run(w: &AppWindow, op: Operation) {
     if let Operation::Compliance(Some(change)) = &op
         && let Some(key) = change.remediation_key()
     {
+        if ui.get_editor_saving() {
+            return;
+        }
         super::enterprise_gov::invalidate_read(w);
         ui.set_pending_fix(key.into());
     }

@@ -63,6 +63,7 @@ pub(super) fn refresh(w: &AppWindow) {
         || !matches!(
             tab.as_str(),
             "connect"
+                | "connectors"
                 | "members"
                 | "budgets"
                 | "policies"
@@ -108,7 +109,12 @@ pub(super) fn refresh(w: &AppWindow) {
                 && b.get_user_role() == cfg.role.as_str()
             {
                 match result {
-                    Ok((posture, _)) => publish(&w, index(&posture)),
+                    Ok((posture, _)) => {
+                        if matches!(tab.as_str(), "policies" | "routing" | "mcp") {
+                            compliance::observe_editor(&w, &posture, false);
+                        }
+                        publish(&w, index(&posture));
+                    }
                     Err(super::Failure::Denied) => super::denied(&w),
                     Err(_) => {}
                 }
@@ -125,6 +131,7 @@ pub(super) fn wire(w: &AppWindow) {
         let ui = w.global::<OrgCompliance>();
         if !c.get_editable()
             || w.global::<OrgBridge>().get_busy()
+            || ui.get_editor_saving()
             || ui.get_dirty()
             || !ui.get_editing().is_empty()
             || w.get_surface() != "organization"

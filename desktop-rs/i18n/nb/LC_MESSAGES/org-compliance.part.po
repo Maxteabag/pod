@@ -349,3 +349,19 @@ msgstr "Oppdater organisasjonsinnstillingene for å bekrefte endringen før du l
 #. Organization settings, verification of a setting or shared template
 msgid "Shared template integrity · {}"
 msgstr "Integritet for delt mal · {}"
+
+#. Organization settings, policy and server editors
+msgid "Choose local speech policy"
+msgstr "Velg retningslinje for lokal talegjenkjenning"
+
+#. Organization settings, policy and server editors
+msgid "Server ID already in use. Edit the listed server or choose another ID."
+msgstr "Server-ID-en er allerede i bruk. Rediger serveren i listen eller velg en annen ID."
+
+#. Organization settings, connector policy and endpoint controls
+msgid "Connector write approval · {}"
+msgstr "Skrivegodkjenning for kobling · {}"
+
+#. Organization settings, connector policy and endpoint controls
+msgid "Connector HTTPS · {}"
+msgstr "HTTPS for kobling · {}"

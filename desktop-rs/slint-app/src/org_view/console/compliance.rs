@@ -228,6 +228,19 @@ fn include_approvals(approvals: &mut Vec<String>, allowed: &[String]) {
     }
 }
 
+/// Keep the stored flag separate from the user's effective bundle. A
+/// group requirement must never silently become an organization policy.
+pub(super) fn observe_editor(w: &AppWindow, posture: &Posture, settled: bool) {
+    let ui = w.global::<OrgCompliance>();
+    ui.set_editor_etag(posture.etag.clone().into());
+    let b = w.global::<OrgBridge>();
+    if settled || !b.get_policy_stt_edited() {
+        b.set_policy_stt_known(posture.configured_local_stt.is_some());
+        b.set_policy_require_local_stt(posture.configured_local_stt.unwrap_or_default());
+        b.set_policy_stt_edited(false);
+    }
+}
+
 /// Use the fresh read even after an uncertain response. The notice still
 /// needs a valid receipt. A failed read leaves the affected save disabled
 /// until the next successful refresh or a session reset.
@@ -235,6 +248,7 @@ pub(super) fn sync_editor(w: &AppWindow, posture: &Posture, servers: Option<Vec<
     use super::super::enterprise_gov;
     let ui = w.global::<OrgCompliance>();
     let key = ui.get_pending_fix();
+    observe_editor(w, posture, key == "policies.require_local_stt");
     if key.is_empty() {
         return;
     }
@@ -249,7 +263,6 @@ pub(super) fn sync_editor(w: &AppWindow, posture: &Posture, servers: Option<Vec<
         .find(|d| d.setting_key == key.as_str());
     let flag = current.and_then(|d| d.current_value.as_bool());
     match (key.as_str(), flag) {
-        ("policies.require_local_stt", Some(value)) => b.set_policy_require_local_stt(value),
         ("routing.managed_mode", Some(value)) if g.get_routing_scope() == "org" => {
             g.set_routing_managed_mode(value)
         }
@@ -263,8 +276,7 @@ pub(super) fn sync_editor(w: &AppWindow, posture: &Posture, servers: Option<Vec<
             .strip_prefix("mcps.")
             .and_then(|s| s.strip_suffix(".requires_approval_tools"));
         if let Some(id) = id
-            && (g.get_mcp_edit_id() == id
-                || (g.get_mcp_edit_id().is_empty() && g.get_mcp_id() == id))
+            && g.get_mcp_edit_id() == id
         {
             if let Some(server) = servers.iter().find(|s| s.id == id) {
                 use clarp_presenter::org::split_csv;
