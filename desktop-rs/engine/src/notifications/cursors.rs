@@ -426,15 +426,13 @@ impl Engine {
             *pending = Some((session.to_owned(), chosen));
             return;
         }
-        let mut body = json!({"session": session});
         if self.notifications.cursors.enabled {
-            if !explicit {
-                return;
+            if explicit {
+                self.api.focus_without_read(session);
             }
-            body["read"] = json!(false);
+        } else {
+            self.api.select_chat(session);
         }
-        self.api
-            .post_json(&format!("select:{session}"), "/select", body, None);
     }
 
     /// Returns whether the event is already covered, or None for a legacy
