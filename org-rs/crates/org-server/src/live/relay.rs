@@ -148,7 +148,9 @@ async fn pump(
                 }
                 let input = oracle.accept_host_frame(&frame)?;
                 account.check().await?;
-                bounded_write(vertex.send(Wire::text(input.to_string()))).await?;
+                if let Some(input) = input {
+                    bounded_write(vertex.send(Wire::text(input.to_string()))).await?;
+                }
             }
             message = vertex.next() => {
                 let message = message.ok_or(())?.map_err(|_| ())?;
