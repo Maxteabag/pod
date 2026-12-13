@@ -495,6 +495,15 @@ pub fn whole(rows: Vec<(String, Value)>, observed_at: &str) -> Value {
 mod grok_muse_vectors {
     use super::*;
     #[test]
+    fn grok_47_variants_are_declared_once() {
+        let card = declared("grok");
+        let models = card["models"].as_array().unwrap();
+        for id in ["grok-4.7", "grok-4.7-build-fast"] {
+            assert_eq!(models.iter().filter(|model| model["id"] == id).count(), 1);
+        }
+    }
+
+    #[test]
     fn model_lists_match_the_reference_parsers() {
         let fixture: Value = serde_json::from_str(include_str!(
             "../../clarp-kernel/tests/fixtures/backend-grok-vectors.json"
