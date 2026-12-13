@@ -126,7 +126,10 @@ fn kept_origins(payload: &Map<String, Value>) -> Vec<String> {
 /// The policy a browser is given for a page: nothing from outside but data it carries
 /// itself, and connections only to the origins the artifact names.
 pub fn content_security_policy(payload: &Map<String, Value>) -> String {
-    let origins = kept_origins(payload);
+    policy_for(&kept_origins(payload))
+}
+
+fn policy_for(origins: &[String]) -> String {
     let connect = if origins.is_empty() {
         "'none'".to_string()
     } else {
@@ -148,27 +151,56 @@ fn escaped(text: &str) -> String {
         .replace('\'', "&#x27;")
 }
 
-/// A page as a browser is given it: the artifact's HTML between the policy, what the page
-/// is told it may reach, and a note for the reader of what that is. Answers the page and
-/// the policy for the header it is served with.
-pub fn rendered(payload: &Map<String, Value>, content: &str) -> (String, String) {
-    let policy = content_security_policy(payload);
-    let origins = kept_origins(payload);
+// Only the validated origins affect the wrapper. The shared version never
+// holds a page, an origin or any other part of an artifact.
+struct Wrapper {
+    header: String,
+    notice: String,
+    policy: String,
+}
+
+fn wrapper(origins: &[String]) -> Wrapper {
+    let policy = policy_for(origins);
     let capabilities = json!({ "network": origins }).to_string();
     let reaches = if origins.is_empty() {
         "External connections blocked".to_string()
     } else {
         origins.join("<br>")
     };
-    let page = format!(
+    let header = format!(
         "<!doctype html><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"{}\">\
-         <script>window.clarpForm={{capabilities:{capabilities}}};</script>{content}\
-         <details style=\"position:fixed;top:8px;right:8px;background:white;color:black;\
-         padding:6px;font:14px system-ui\"><summary>Network access</summary>{reaches}</details>",
+         <script>window.clarpForm={{capabilities:{capabilities}}};</script>",
         escaped(&policy)
     );
-    (page, format!("sandbox allow-scripts; {policy}"))
+    let notice = format!(
+        "<details style=\"position:fixed;top:8px;right:8px;background:white;color:black;\
+         padding:6px;font:14px system-ui\"><summary>Network access</summary>{reaches}</details>"
+    );
+    Wrapper {
+        header,
+        notice,
+        policy: format!("sandbox allow-scripts; {policy}"),
+    }
+}
+
+/// A page as a browser is given it: the artifact's HTML between the policy, what the page
+/// is told it may reach, and a note for the reader of what that is. Answers the page and
+/// the policy for the header it is served with.
+pub fn rendered(payload: &Map<String, Value>, content: &str) -> (String, String) {
+    static OFFLINE: std::sync::OnceLock<Wrapper> = std::sync::OnceLock::new();
+    let origins = kept_origins(payload);
+    let custom;
+    let parts = if origins.is_empty() {
+        OFFLINE.get_or_init(|| wrapper(&[]))
+    } else {
+        custom = wrapper(&origins);
+        &custom
+    };
+    // Size the large allocation from the actual fragments. Appending the
+    // final notice after a large page can otherwise double its capacity.
+    let page = [parts.header.as_str(), content, parts.notice.as_str()].concat();
+    (page, parts.policy.clone())
 }
 
 /// A payload with what a report may leave out filled in: its empty answer schema, and its
