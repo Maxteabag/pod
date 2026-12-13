@@ -3402,7 +3402,9 @@ class Handler(BaseHTTPRequestHandler):
                 if ordered.pop("hold", False) and not chat_read_release.wait(15):
                     return self.reply(503, {"error": "fixture did not release chat-read"})
                 receipt.update(ordered)
-            return self.reply(200, {"ok": True, **receipt})
+            self.reply(200, {"ok": True, **receipt})
+            record({"method": "RESPONSE", "path": url.path, "status": 200, "at": time.time()})
+            return
         if url.path == "/tool-explanations/settings":
             for key in ("enabled", "detail_level"):
                 if key in body:

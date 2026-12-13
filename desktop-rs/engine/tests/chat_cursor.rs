@@ -510,6 +510,67 @@ fn a_renewed_host_probe_cannot_duplicate_a_visible_read_in_flight() {
 }
 
 #[test]
+fn reconnect_drops_the_previous_http_receipt_and_waits_for_a_visible_frame() {
+    let host = Host::start_with("held-across-reconnect", &["--chat-read-cursor"]);
+    // Keep the snapshot unread. The first receipt exists only on the old
+    // HTTP connection and must not stand in for the new endpoint's state.
+    host.control("/__control/agent", json!({"session":"rachel","set":{
+        "chat_cursor":cursor(1,0), "chat_cursor_message_id":"r2","chat_cursor_message_revision":2
+    }}));
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.until("loaded unread reply", |e| {
+        e.selected_session() == "rachel"
+            && e.selected_chat_unread()
+            && e.conversation("rachel")
+                .is_some_and(|log| !log.loading() && log.index_of("r2").is_some())
+    });
+    let mut held = receipt(1);
+    held["hold"] = json!(true);
+    host.control("/__control/chat-read-receipt", held);
+    d.engine.read_visible_chat("rachel");
+    d.until("first request sent", |_| {
+        !host.requests("POST", "/chat-read").is_empty()
+    });
+    assert!(host.requests("RESPONSE", "/chat-read").is_empty());
+
+    d.changes.clear();
+    d.engine.reconnect();
+    host.control("/__control/release-chat-read", json!({}));
+    d.until_within(
+        "original HTTP receipt and new connection",
+        Duration::from_secs(15),
+        |e, changes| {
+            !host.requests("RESPONSE", "/chat-read").is_empty()
+                && e.connected()
+                && e.connection_state() == "live"
+                && changes
+                    .iter()
+                    .any(|change| matches!(change, Change::ServerInfo))
+        },
+    );
+    deliver(&mut d, &host, &[]);
+    assert!(d.engine.selected_chat_unread());
+    assert_eq!(host.requests("POST", "/chat-read").len(), 1);
+
+    host.control("/__control/chat-read-receipt", receipt(1));
+    visible_receipt(
+        &mut d,
+        "rachel",
+        "newly displayed reply",
+        Duration::from_secs(15),
+    );
+    let reads = host.requests("POST", "/chat-read");
+    assert_eq!(reads.len(), 2);
+    for read in reads {
+        assert_eq!(
+            read["body"],
+            json!({"session":"rachel","agent_id":"a1","if_latest":1})
+        );
+    }
+}
+
+#[test]
 fn an_empty_delta_wakes_the_displayed_tail_in_active_and_archived_chats() {
     use clarp_engine::ClickState;
     for archived in [false, true] {
