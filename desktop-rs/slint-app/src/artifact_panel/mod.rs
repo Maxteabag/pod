@@ -7,7 +7,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -88,9 +87,6 @@ thread_local! {
     /// Whether the currently displayed panel item is an HTML / SVG artifact
     /// eligible for the lazy embedded WebView.
     static CURRENT_IS_HTML: Cell<bool> = const { Cell::new(false) };
-    /// Cached local path for the currently displayed PDF/file artifact, used
-    /// only when the user explicitly clicks "Open in external app".
-    static CURRENT_EXTERNAL_PATH: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     /// Context for the chat message currently inspected in the panel (so the
     /// header "Save as artifact" button can save it).
     static CURRENT_MESSAGE: RefCell<Option<MessageContext>> = const { RefCell::new(None) };

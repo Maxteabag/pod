@@ -39,7 +39,7 @@ impl PictureKey {
 }
 
 const PICTURES_CAP: usize = 64;
-pub(super) const PICTURES_MAX_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const PICTURES_MAX_BYTES: usize = 32 * 1024 * 1024;
 
 /// The longest side a full-screen lightbox picture is kept at, in pixels.
 const PICTURE_SIDE: u32 = 2048;
