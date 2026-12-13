@@ -837,3 +837,67 @@ the two excerpts. Report controls that trigger, misses and the delay of
 each paired onset separately for each cut and background. The acoustic
 start at the artificial cut is the target. A clipped vowel and its trailing
 silence cannot measure the endpoint of the original utterance.
+
+### Fixed language versus automatic recognition
+
+Use the `response.jsonl` from the 192 timed attempts and a paired English file
+from `overlap.py` on the identical source audio. The unpaced comparison
+keeps all failures. It reconstructs the first closed speech interval, with
+the original priming frame and one second of pre-roll. It checks the
+recognizer input hash against every paired English attempt. Each additional
+decoder gets a constant language on the whole set without access to the
+prompt or expected language per clip.
+
+```sh
+HF_HUB_OFFLINE=1 env/bin/python language_replay.py natural ./acoustic \
+    stt/bin/python response.jsonl pairs.jsonl fixed-languages.jsonl
+```
+
+The two forced options are Norwegian (`no`) and English (`en`). In this
+text-only comparison, `timed` marks a nonempty decoder answer, keeping the
+same row convention as the primary run. The new arms do not measure latency.
+Use a new output file for a different decoder, model or fixture generation.
+A partially completed file can resume if its prior case order and input
+hashes match. No recognized text is written to the additional results.
+This experiment does not compare cloud providers.
+
+### Microphone capture with a changing playback reference
+
+The extra speaker-path test starts with the twelve clean recordings from
+`natural`. Each has a different assistant utterance. It pairs the microphone
+mix with an identical control lacking the driver. The six simulated paths
+are a fixed delay, motion, saturation, strong reflection, missing playback
+samples and a long delay. Two seeds (52817 and 90359) and 0, 10 and 20 dB
+of speech relative to the returning speaker give 432 pairs. The control
+includes no other ambient noise. The `path` field distinguishes conditions.
+The `echo` label keeps them out of the generic vehicle aggregate.
+
+```sh
+env/bin/python echo_paths.py paths natural
+env/bin/python score.py paths ./acoustic raw
+env/bin/python parity.py paths raw ./native-replay
+```
+
+The optional calibration experiment estimates a transfer function from
+two seconds of simulated prior noise and pickup on the same synthetic
+route. The estimator never receives the true delay or test speech.
+The reference is shifted so that the strongest path can fall inside the
+search window. The filter variant also applies a short, causal estimate
+of the impulse response. The stale variant deliberately reuses an estimate
+from another path. These operations leave every microphone sample intact.
+
+```sh
+for mode in delay filter stale; do
+    set="paths-$mode"
+    env/bin/python echo_calibration.py "$set" natural paths "$mode"
+    env/bin/python score.py "$set" ./acoustic adjusted
+    env/bin/python parity.py "$set" adjusted ./native-replay
+    cp paths/raw.npy "$set/"
+    env/bin/python compare.py "$set" raw adjusted > "$set/changes.json"
+done
+```
+
+The probe and route information are private lab inputs. No calibration
+signal is sent to a device. This analysis cannot justify recording over the
+phone's built-in speaker. A missing reference or a changed route can leave
+the microphone with unrelated sound.
