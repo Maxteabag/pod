@@ -17,6 +17,13 @@ export component PaneHeader inherits Rectangle {
     property <bool> compact-artifacts: self.width < Grid.u215;
     property <bool> show-skills-pill: !Look.keyboard-focus && self.width >= Grid.u190;
     property <bool> menu-in-header: !Look.keyboard-focus || !Look.keyboard-hints;
+    // A minimum split can be about 100px across. Keep a single row
+    // with separate profile, Artifacts and menu targets. Reserve 48px
+    // for the portrait, compact warning and the gaps between targets.
+    property <bool> tiny: Look.keyboard-focus && !Look.keyboard-hints && self.width < Grid.u90;
+    property <length> small-button: Math.min(Math.max(0px, (self.width - Space.tight) / 3),
+        Math.clamp((self.width - Grid.u24) / 2, Grid.u12, Grid.u14));
+    property <length> small-left: Math.max(0px, self.width - 2 * self.small-button - Space.tight);
     property <length> menu-width: root.menu-in-header ? Grid.u21 : Grid.u4;
     property <length> actions-width: self.menu-width + header-artifacts.width + (self.show-skills-pill ? header-skills.width + Grid.u3 : 0px) + Grid.u6;
     // Reserve space before eliding the name. The two gaps consume
@@ -88,16 +95,58 @@ export component PaneHeader inherits Rectangle {
       }
     }
     header-avatar := AgentAvatar {
-      x: Look.keyboard-focus ? Grid.u4 : Grid.u24;
+      x: root.tiny ? Space.pin : Look.keyboard-focus ? Grid.u4 : Grid.u24;
       y: (parent.height - self.height) / 2;
-      size: Look.keyboard-focus ? Grid.u11 : Grid.u12;
+      size: root.tiny ? Math.min(Grid.u11, Math.max(0px, root.small-left - Space.tight))
+          : Look.keyboard-focus ? Grid.u11 : Grid.u12;
       portrait: root.pane.portrait;
       name: root.pane.name;
       initial: root.pane.initial;
       symbol: root.pane.symbol;
       initial-color: Palette.chrome-text;
     }
+    if root.tiny: TooltipArea {
+      x: 0px;
+      width: Math.max(0px, root.small-left - Space.pin);
+      height: root.height;
+      tip: root.pane.name + (root.header-info != "" ? " · " + root.header-info : "")
+          + (root.pane.meter != "" ? " · " + root.pane.meter : "");
+      tip-below: true;
+      tip-align: "start";
+      accessible-role: button;
+      accessible-label: self.tip;
+      accessible-id: "pane-portrait:" + root.pane.id;
+      mouse-cursor: pointer;
+      clicked => { ProfileBridge.open-for-pane(root.pane.id); }
+      accessible-action-default => { self.dismiss(); ProfileBridge.open-for-pane(root.pane.id); }
+    }
+    if root.tiny && root.pane.meter != "" && (root.pane.meter-warn || root.small-left >= Grid.u32): Rectangle {
+      // Always signal a real warning, even when there is not enough
+      // room for a percentage. The profile tip retains the full reading.
+      property <length> free: root.small-left - header-avatar.x - header-avatar.width - Space.tight;
+      property <bool> mark: root.pane.meter-warn && (self.free < ChromeText.note * 3 || root.pane.meter-level < 80);
+      width: Math.min(Math.max(0px, root.small-left - Space.pin),
+          self.mark ? Grid.u7 : Math.max(0px, self.free));
+      height: self.mark ? Grid.u7 : Look.header-title-height;
+      x: root.small-left - Space.pin - self.width;
+      y: (parent.height - self.height) / 2;
+      background: self.mark ? Palette.warning : transparent;
+      border-radius: Math.min(Design.chip, self.height / 2);
+      Text {
+        text: parent.mark ? "!" : root.pane.meter-level >= 0 ? root.pane.meter-level + "%" : root.pane.meter;
+        color: parent.mark ? Palette.window : root.pane.meter-warn ? Palette.warning : Palette.muted;
+        font-size: parent.mark ? Grid.optical11 : ChromeText.note;
+        font-weight: parent.mark ? 700 : 500;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+        overflow: elide;
+        accessible-role: text;
+        accessible-id: "composer-meter:" + root.pane.id;
+        accessible-label: root.pane.meter;
+      }
+    }
     header-name := Text {
+      visible: !root.tiny;
       x: header-avatar.x + header-avatar.width + Grid.u4;
       y: (parent.height - (root.header-info == "" ? self.height : Look.header-stack)) / 2;
       height: Look.header-title-height;
@@ -117,7 +166,7 @@ export component PaneHeader inherits Rectangle {
       name-touch := TouchArea { mouse-cursor: pointer; clicked => { ProfileBridge.open-for-pane(root.pane.id); } }
     }
     // Without the Insert hint, keep the context meter beside the agent name.
-    if Look.keyboard-focus && !Look.keyboard-hints && root.pane.meter != "": Text {
+    if Look.keyboard-focus && !Look.keyboard-hints && !root.tiny && root.pane.meter != "": Text {
       x: header-name.x + header-name.width + Space.normal;
       y: header-name.y;
       width: Math.max(0px, header-artifacts.x - self.x - Space.normal);
@@ -165,7 +214,7 @@ export component PaneHeader inherits Rectangle {
         tip-below: true;
       }
     }
-    if root.header-info != "": Text {
+    if !root.tiny && root.header-info != "": Text {
       x: header-name.x;
       y: header-name.y + header-name.height + Space.pin;
       height: Look.header-note-height;
@@ -240,9 +289,10 @@ export component PaneHeader inherits Rectangle {
       property <bool> compact: parent.compact-artifacts;
       property <bool> active-bg: ArtifactPanelBridge.open && root.pane.active;
       property <bool> lit: self.active-bg || art-touch.has-hover;
-      x: Math.max(header-avatar.x + header-avatar.width + Grid.u4, parent.width - root.menu-width - self.width - (Look.keyboard-focus ? 0px : Grid.u2));
+      x: root.tiny ? root.small-left
+          : Math.max(header-avatar.x + header-avatar.width + Grid.u4, parent.width - root.menu-width - self.width - (Look.keyboard-focus ? 0px : Grid.u2));
       y: (parent.height - self.height) / 2;
-      width: header-art-row.preferred-width;
+      width: root.tiny ? root.small-button : header-art-row.preferred-width;
       height: Grid.u14;
       border-radius: self.lit ? Look.r-control : 0px;
       border-width: self.lit ? Grid.pixel : 0px;
@@ -257,8 +307,9 @@ export component PaneHeader inherits Rectangle {
       accessible-value: root.pane.artifact-count;
       accessible-action-default => { ArtifactPanelBridge.open-chat-artifacts(root.pane.session); }
       header-art-row := HorizontalLayout {
-        padding-left: Space.normal;
-        padding-right: Space.normal;
+        alignment: center;
+        padding-left: root.tiny ? 0px : Space.normal;
+        padding-right: root.tiny ? 0px : Space.normal;
         spacing: Space.small;
         Image {
           y: (parent.height - self.height) / 2;
@@ -275,7 +326,7 @@ export component PaneHeader inherits Rectangle {
           font-weight: 500;
           vertical-alignment: center;
         }
-        if root.pane.artifact-count > 0: Rectangle {
+        if !root.tiny && root.pane.artifact-count > 0: Rectangle {
           y: (parent.height - self.height) / 2;
           height: Grid.u8;
           width: Math.max(Grid.u8, art-badge.preferred-width + Grid.u4);
@@ -291,13 +342,16 @@ export component PaneHeader inherits Rectangle {
           }
         }
       }
-      art-touch := TouchArea {
+      art-touch := TooltipArea {
+        tip: root.tiny ? header-artifacts.accessible-label + " · " + root.pane.artifact-count : "";
+        tip-below: true;
         mouse-cursor: pointer;
         clicked => { ArtifactPanelBridge.open-chat-artifacts(root.pane.session); }
       }
     }
     if root.menu-in-header: TipButton {
-      x: parent.width - self.width - Grid.u4;
+      width: root.tiny ? root.small-button : Grid.u16;
+      x: parent.width - self.width - (root.tiny ? Space.pin : Grid.u4);
       y: (parent.height - self.height) / 2;
       corner-radius: Look.r-control;
       tip-below: true;
