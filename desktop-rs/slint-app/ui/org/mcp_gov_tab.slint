@@ -1,5 +1,6 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
+import { OrgCompliance, InlineWarning } from "compliance.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
@@ -112,6 +113,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
                     }
                 }
 
+                for issue in OrgCompliance.for-keys(["mcps.unapproved_servers"]): InlineWarning { entry: issue; }
                 if OrgGovBridge.gov-mcp-servers.length == 0: Text {
                     // i18n: Organization MCP tab empty state when no MCP servers exist
                     text: @tr("No MCP servers configured yet.");
@@ -138,6 +140,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
                             // i18n: Organization MCP tab row button to delete a server (verb)
                             TextButton { text: @tr("Delete"); danger: true; clicked => { OrgGovBridge.delete-gov-mcp(srv.id); } }
                         }
+                        for issue in OrgCompliance.for-keys(["mcps." + srv.id + ".https", "mcps." + srv.id + ".requires_approval_tools"]): InlineWarning { entry: issue; }
                         if srv.description != "": Text { text: srv.description; color: Palette.chrome-text; font-size: ChromeText.detail; wrap: word-wrap; }
                         Text { text: srv.transport + " · " + srv.endpoint-label; color: Palette.muted; font-family: Palette.code-family; font-size: ChromeText.small; wrap: word-wrap; }
                         if srv.allowed-tools != "": Text { text: "Allowed tools: " + srv.allowed-tools; color: Palette.chrome-text; font-size: ChromeText.small; wrap: word-wrap; }
@@ -222,6 +225,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
                         placeholder-text: @tr("Tools requiring approval (comma-separated)");
                     }
                 }
+                for issue in OrgCompliance.for-keys([OrgGovBridge.mcp-edit-id == "" ? "" : "mcps." + OrgGovBridge.mcp-edit-id + ".requires_approval_tools"]): InlineWarning { entry: issue; }
                 Field {
                     text <=> OrgGovBridge.mcp-auth-header;
                     input-type: password;

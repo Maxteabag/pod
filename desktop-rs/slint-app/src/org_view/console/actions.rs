@@ -2,12 +2,14 @@ use super::*;
 use clarp_presenter::org::split_csv;
 use slint::Model;
 
-fn ask(w: &AppWindow, op: Operation, question: String) {
+pub(super) fn ask(w: &AppWindow, op: Operation, question: String) {
     let c = w.global::<OrgConsole>();
     if !c.get_editable() || w.global::<OrgBridge>().get_active_tab() != op.tab() {
         return;
     }
     let label = match &op {
+        // i18n: Organization settings, confirm applying the proposed change
+        Operation::Compliance(Some(_)) => tr!("Remediate"),
         // i18n: Members, final button to confirm ending access for a departing member
         Operation::RevokeAccess(_, Revocation::Offboard) => tr!("Offboard"),
         // i18n: Members, final button to confirm disabling an account

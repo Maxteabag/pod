@@ -1,5 +1,6 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
+import { OrgCompliance, InlineWarning } from "compliance.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
@@ -115,6 +116,7 @@ export component OrgSkillsTab inherits VerticalLayout {
                                 clicked => { OrgGovBridge.delete-gov-skill(sk.id); }
                             }
                         }
+                        for issue in OrgCompliance.for-keys(["skills." + sk.id + ".digest_matches"]): InlineWarning { entry: issue; }
                         if sk.description != "": Text {
                             text: sk.description;
                             color: Palette.chrome-text;

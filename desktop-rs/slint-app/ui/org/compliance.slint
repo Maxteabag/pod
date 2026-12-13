@@ -1,0 +1,298 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ScrollView, CheckBox } from "std-widgets.slint";
+import { Palette } from "../theme.slint";
+import { Field } from "../fields.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { Badge } from "../kit/chips.slint";
+import { OrgBridge, OrgCard } from "models.slint";
+import { OrgConsole, ConsoleBar, ConsoleText } from "console.slint";
+
+export struct FrameworkRow { id: string, label: string, selected: bool, counts: string }
+export struct ControlRow {
+    key: string, title: string, label: string, tone: string, severity: string, hint: string,
+    current: string, required: string, frameworks: string, clauses: string, fixable: bool,
+}
+
+export global OrgCompliance {
+    in property <string> summary;
+    in property <string> custom-counts;
+    in property <[FrameworkRow]> frameworks;
+    in property <[ControlRow]> settings;
+    in property <[ControlRow]> attestations;
+    in property <bool> dirty;
+    in property <string> editing;
+    in-out property <string> owner;
+    in-out property <string> reviewed;
+    in-out property <string> expires;
+    in property <string> validation;
+    out property <bool> editable: OrgConsole.editable && self.summary != "" && self.editing == "";
+    in property <int> warning-revision;
+    pure callback warnings([string], int, bool) -> [ControlRow];
+    public pure function for-keys(keys: [string]) -> [ControlRow] {
+        return self.warnings(keys, self.warning-revision, OrgConsole.allowed);
+    }
+    callback toggle(int, bool);
+    callback save-frameworks();
+    callback fix(string);
+    callback review-inline(string);
+    callback edit(string);
+    callback attest();
+}
+
+// Only flagged controls produce rows. A missing or unavailable check never
+// marks the setting as passing.
+export component InlineWarning inherits VerticalLayout {
+    in property <ControlRow> entry;
+    spacing: Space.tight;
+    HorizontalLayout {
+        spacing: Space.small;
+        Badge {
+            accessible-role: text;
+            accessible-id: "org-warning:" + root.entry.key;
+            accessible-label: root.entry.title + " · " + root.entry.label;
+            horizontal-stretch: 0;
+            label: root.entry.label;
+            tone: root.entry.tone;
+            dot: true;
+        }
+        ConsoleText { text: root.entry.title; font-weight: 600; horizontal-stretch: 1; }
+        if root.entry.fixable: TextButton {
+            accessible-id: "org-inline-fix:" + root.entry.key;
+            // i18n: Organization settings, opens a confirmation before remediation
+            text: @tr("Fix");
+            enabled: OrgConsole.editable && !OrgBridge.busy && !OrgCompliance.dirty && OrgCompliance.editing == "";
+            clicked => { OrgCompliance.review-inline(root.entry.key); }
+        }
+    }
+    if root.entry.clauses != "": ConsoleText { text: root.entry.clauses; color: Palette.muted; }
+    if root.entry.hint != "": ConsoleText { text: root.entry.hint; }
+}
+
+component ReviewForm inherits VerticalLayout {
+    spacing: Space.small;
+    // i18n: Organization settings, name of the person responsible for the attestation
+    ConsoleText { text: @tr("Owner"); }
+    Field {
+        input-id: "attestation-owner";
+        enabled: OrgConsole.editable;
+        text <=> OrgCompliance.owner;
+    }
+    // i18n: Organization settings, dates are recorded at the start of the given UTC day
+    ConsoleText { text: @tr("Review and expiry dates (YYYY-MM-DD, 00:00 UTC)"); }
+    HorizontalLayout {
+        spacing: Space.normal;
+        VerticalLayout {
+            // i18n: Organization settings, date of last review
+            ConsoleText { text: @tr("Reviewed"); }
+            Field {
+                input-id: "attestation-reviewed";
+                text <=> OrgCompliance.reviewed;
+                enabled: OrgConsole.editable;
+            }
+        }
+        VerticalLayout {
+            // i18n: Organization settings, date the attestation expires
+            ConsoleText { text: @tr("Expires"); }
+            Field {
+                input-id: "attestation-expires";
+                text <=> OrgCompliance.expires;
+                enabled: OrgConsole.editable;
+            }
+        }
+    }
+    if OrgCompliance.validation != "": ConsoleText {
+        text: OrgCompliance.validation;
+        color: Palette.danger;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: Space.small;
+        TextButton {
+            // i18n: Organization settings, discard the review draft
+            text: @tr("Cancel");
+            enabled: OrgConsole.editable;
+            clicked => { OrgCompliance.edit(""); }
+        }
+        TextButton {
+            accessible-id: "attestation-save";
+            // i18n: Organization settings, register the review for this control
+            text: @tr("Record attestation");
+            primary: true;
+            enabled: OrgConsole.editable;
+            clicked => { OrgCompliance.attest(); }
+        }
+    }
+}
+
+component Setting inherits VerticalLayout {
+    in property <ControlRow> entry;
+    in property <bool> organizational;
+    spacing: Space.small;
+    HorizontalLayout {
+        spacing: Space.normal;
+        ConsoleText { text: root.entry.title; font-weight: 600; horizontal-stretch: 1; }
+        Badge {
+            horizontal-stretch: 0;
+            label: root.entry.label;
+            tone: root.entry.tone;
+            dot: true;
+        }
+        if root.entry.fixable: TextButton {
+            accessible-id: "fix-" + root.entry.key;
+            // i18n: Organization settings, opens a confirmation before remediation
+            text: @tr("Fix");
+            enabled: OrgCompliance.editable && !OrgCompliance.dirty;
+            clicked => { OrgCompliance.fix(root.entry.key); }
+        }
+        if root.organizational && OrgCompliance.editing != root.entry.key: TextButton {
+            accessible-id: "attest-" + root.entry.key;
+            // i18n: Organization settings, opens the attestation editor
+            text: @tr("Attest");
+            enabled: OrgCompliance.editable && !OrgCompliance.dirty;
+            clicked => { OrgCompliance.edit(root.entry.key); }
+        }
+    }
+    ConsoleText {
+        accessible-id: "control-key:" + root.entry.key;
+        accessible-role: text;
+        text: root.entry.key;
+        color: Palette.muted;
+        font-family: Palette.code-family;
+        wrap: word-wrap;
+    }
+    ConsoleText {
+        // i18n: Organization settings, technical value or recorded owner review
+        text: root.organizational ? root.entry.current : @tr("Current: {}", root.entry.current);
+    }
+    // i18n: Organization settings, expected value of a control
+    ConsoleText { text: @tr("Required: {}", root.entry.required); }
+    ConsoleText {
+        color: Palette.muted;
+        // i18n: Organization settings, severity assigned by server
+        text: @tr("Severity: {}", root.entry.severity);
+    }
+    if root.entry.frameworks != "": ConsoleText {
+        // i18n: Organization settings, frameworks associated with this control
+        text: @tr("Frameworks: {}", root.entry.frameworks);
+    }
+    if root.entry.clauses != "": ConsoleText {
+        // i18n: Organization settings, references for the applicable rules
+        text: @tr("Clauses: {}", root.entry.clauses);
+    }
+    if root.entry.hint != "": Rectangle {
+        background: Palette.sunken;
+        VerticalLayout {
+            padding: Space.normal;
+            spacing: Space.tight;
+            ConsoleText {
+                // i18n: Organization settings, the server explains how to address this finding
+                text: @tr("Next step");
+                font-weight: 600;
+            }
+            ConsoleText { text: root.entry.hint; }
+        }
+    }
+    if root.organizational && OrgCompliance.editing == root.entry.key: ReviewForm {}
+    Rectangle { height: Grid.pixel; background: Palette.rule; }
+}
+
+export component ComplianceTab inherits VerticalLayout {
+    in property <bool> active;
+    min-width: 0px;
+    min-height: 0px;
+    spacing: Space.normal;
+    Timer {
+        interval: 60s;
+        running: root.active && OrgCompliance.editable && !OrgCompliance.dirty && OrgConsole.error == "";
+        triggered => { OrgBridge.select-tab("compliance"); }
+    }
+    ConsoleBar {}
+    HorizontalLayout {
+        spacing: Space.normal;
+        ConsoleText {
+            horizontal-stretch: 1;
+            text: OrgCompliance.summary;
+            font-weight: 600;
+        }
+        TextButton {
+            // i18n: Organization settings, discard pending checkbox edits
+            text: OrgCompliance.dirty ? @tr("Discard changes") : @tr("Refresh");
+            enabled: OrgConsole.editable && OrgCompliance.editing == "";
+            clicked => { OrgBridge.select-tab("compliance"); }
+        }
+    }
+    ScrollView {
+        min-width: 0px;
+        min-height: 0px;
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+        content-height: column.preferred-height;
+        column := VerticalLayout {
+            width: parent.width;
+            spacing: Space.room;
+            padding-right: Space.normal;
+            OrgCard {
+                // i18n: Organization settings, choose the rules to evaluate
+                title: @tr("Compliance profile");
+                // i18n: Organization settings, scope of the technical checks
+                subtitle: @tr("These checks assess configured rules. They do not establish legal compliance or certification.");
+                for item[index] in OrgCompliance.frameworks: HorizontalLayout {
+                    spacing: Space.normal;
+                    CheckBox {
+                        accessible-id: "framework-" + item.id;
+                        text: item.label;
+                        checked: item.selected;
+                        enabled: OrgCompliance.editable;
+                        toggled => { OrgCompliance.toggle(index, self.checked); }
+                    }
+                    if item.counts != "": ConsoleText {
+                        text: item.counts;
+                        horizontal-alignment: right;
+                        horizontal-stretch: 1;
+                        color: Palette.muted;
+                    }
+                }
+                if OrgCompliance.custom-counts != "": HorizontalLayout {
+                    spacing: Space.normal;
+                    // i18n: Organization settings, read-only counts for administrator-defined rules
+                    ConsoleText { text: @tr("Custom rules"); }
+                    ConsoleText {
+                        text: OrgCompliance.custom-counts;
+                        horizontal-alignment: right;
+                        horizontal-stretch: 1;
+                        color: Palette.muted;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    TextButton {
+                        accessible-id: "save-frameworks";
+                        // i18n: Organization settings, apply selected frameworks without changing custom rules
+                        text: @tr("Save frameworks");
+                        primary: true;
+                        enabled: OrgCompliance.editable && OrgCompliance.dirty;
+                        clicked => { OrgCompliance.save-frameworks(); }
+                    }
+                }
+            }
+            if OrgCompliance.summary != "": OrgCard {
+                // i18n: Organization settings, controls managed by software
+                title: @tr("Technical settings");
+                if OrgCompliance.settings.length == 0: ConsoleText {
+                    // i18n: Organization settings, empty list of technical controls
+                    text: @tr("No technical checks reported");
+                }
+                for row in OrgCompliance.settings: Setting { entry: row; }
+            }
+            if OrgCompliance.summary != "": OrgCard {
+                // i18n: Organization settings, controls requiring human review
+                title: @tr("Organizational attestations");
+                if OrgCompliance.attestations.length == 0: ConsoleText {
+                    // i18n: Organization settings, empty list of organizational controls
+                    text: @tr("No organizational controls reported");
+                }
+                for row in OrgCompliance.attestations: Setting { entry: row; organizational: true; }
+            }
+        }
+    }
+}

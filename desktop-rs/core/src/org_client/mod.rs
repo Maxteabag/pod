@@ -5,6 +5,7 @@
 //! `clarp_net::org::OrgHttpClient` executes these requests and streams room events.
 
 
+pub mod compliance;
 pub mod console;
 mod enterprise;
 mod http;
