@@ -230,7 +230,6 @@ export component AppWindow inherits Window {
     callback select-message(string, string);
     callback silence();
     callback cancel-transcription(string);
-    callback paste-image(string) -> bool;
     callback pane-reported(string, bool, bool, length, bool, bool, int);
     callback switch-workspace(string);
     callback create-workspace();
@@ -508,7 +507,6 @@ export component AppWindow inherits Window {
                         select-message(id, message) => { root.select-message(id, message); }
                         silence => { root.silence(); }
                         cancel-transcription(id) => { root.cancel-transcription(id); }
-                        paste-image(id) => { return root.paste-image(id); }
                         reported(id, follows, at-end, offset, transcript, composer, top) => {
                             root.pane-reported(id, follows, at-end, offset, transcript, composer, top);
                         }

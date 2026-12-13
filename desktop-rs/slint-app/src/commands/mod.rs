@@ -377,15 +377,17 @@ thread_local! {
 /// A key the window saw before any control: true when a binding ran.
 pub fn shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, repeat: bool) -> bool {
     use crate::platform::keyboard;
+    let start = keyboard::tracing().then(std::time::Instant::now);
     let used = run_shortcut(text, control, alt, shift, meta, repeat);
-    if keyboard::tracing() {
+    if let Some(start) = start {
+        let handler_us = start.elapsed().as_micros();
         let held = keyboard::Modifiers { control, alt, shift, meta };
         let chord = keymap::chord(text, held.shortcut_control(), alt, shift).unwrap_or_default();
         let (state, focus) = match (crate::app(), crate::window()) {
             (Some(app), Some(window)) => (context(&app, &window).to_string(), keyboard::focus_described(window.window())),
             _ => (String::new(), String::new()),
         };
-        eprintln!("key-trace: pressed {} {held:?} repeat={repeat} chord={chord:?} state={state} -> {} (keyboard: {focus})", keyboard::code_points(text), if used { "taken" } else { "passed on" });
+        eprintln!("key-trace: pressed {} {held:?} repeat={repeat} chord={chord:?} state={state} -> {} handler_us={handler_us} (keyboard: {focus})", keyboard::code_points(text), if used { "taken" } else { "passed on" });
     }
     used
 }
@@ -409,23 +411,21 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
     // On macOS Cmd and the Control key are both Ctrl here.
     let control = held.shortcut_control();
     let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return false };
-    // Universal copy/paste before keymap lookup:
-    // - Ctrl+C, Ctrl+Shift+C, and Ctrl+Insert (Omarchy/Hyprland Universal Copy
-    //   Super+C) copy any focused TextInput selection directly to BOTH the
-    //   Wayland/OS clipboard (arboard) and Slint's backend clipboard.
-    // - Shift+Insert (Omarchy/Hyprland Universal Paste Super+V) pastes from
-    //   the Wayland/OS clipboard into any focused editable TextInput.
-    // - Ctrl+V syncs the Wayland/OS clipboard into Slint's clipboard first.
+    // A selection takes precedence over stop-agent. Each copy has one
+    // owner, including Ctrl+Insert from a desktop universal-copy binding.
     let is_insert = text == slint::SharedString::from(slint::platform::Key::Insert).as_str();
     let is_copy_chord = control && !alt && (text.eq_ignore_ascii_case("c") || is_insert);
     if is_copy_chord && crate::platform::keyboard::copy_focused_selection(window.window()) {
         return true;
     }
-    if shift && !control && !alt && is_insert && crate::platform::keyboard::paste_into_focused_text(window.window()) {
-        return true;
-    }
-    if control && !alt && !shift && text.eq_ignore_ascii_case("v") {
-        crate::platform::keyboard::sync_clipboard_for_paste(window.window());
+    let paste = held.control && !alt && !shift && text.eq_ignore_ascii_case("v");
+    let paste_text = shift && !control && !alt && is_insert;
+    if paste || paste_text {
+        use crate::platform::clipboard::Request;
+        let request = if paste && app.active_report().composer_focused { Request::ImageOrText } else { Request::Text };
+        if crate::platform::keyboard::paste_into_focused_text(window.window(), &app, request) {
+            return true;
+        }
     }
     let Some(chord) = keymap::chord(text, control, alt, shift) else { return false };
     let native = window.global::<crate::NativeBridge>();

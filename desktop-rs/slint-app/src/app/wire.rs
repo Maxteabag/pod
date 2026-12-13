@@ -248,16 +248,6 @@ fn wire_workspace_and_composer(window: &AppWindow) {
     window.on_select_message(|pane, id| {
         with_window(|app, window| select_text::open_message(app, window, &pane, &id))
     });
-    window.on_paste_image(|pane| {
-        scroll_journal::input(&pane);
-        let Some(app) = crate::app() else { return false };
-        let session = app.session_of(&pane);
-        let pasted = platform::clipboard::paste_image(&mut app.engine.borrow_mut(), &session);
-        if pasted {
-            pump_now(&app);
-        }
-        pasted
-    });
     window.on_silence(|| {
         platform::audio::with(platform::audio::Audio::silence);
     });

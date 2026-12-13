@@ -289,7 +289,6 @@ dependencies = [
  "parking_lot",
  "percent-encoding",
  "windows-sys 0.52.0",
- "wl-clipboard-rs",
  "x11rb",
 ]
 
@@ -1119,6 +1118,7 @@ dependencies = [
  "fontdb",
  "futures-util",
  "gtk",
+ "i-slint-backend-selector",
  "i-slint-backend-testing",
  "i-slint-core",
  "image",
@@ -1135,8 +1135,11 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
+ "wayland-client",
+ "wayland-protocols",
  "windows 0.62.2",
  "windows-sys 0.61.2",
+ "wl-clipboard-rs",
  "wry",
  "zbus",
 ]
