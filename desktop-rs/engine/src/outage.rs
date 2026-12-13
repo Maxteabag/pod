@@ -547,6 +547,6 @@ impl Engine {
             return;
         }
         self.outage.retry += 1;
-        self.api.get("server-info", "/server-info", &[]);
+        self.request_server_info();
     }
 }

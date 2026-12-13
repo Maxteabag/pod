@@ -207,6 +207,10 @@ pub struct PaneState {
 }
 
 impl PaneState {
+    pub(crate) fn card_models(&self) -> impl Iterator<Item = &VecModel<crate::ArtifactItem>> {
+        self.cards.values().map(Rc::as_ref)
+    }
+
     pub fn is_shown(&self) -> bool {
         self.view.shown
     }

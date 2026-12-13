@@ -30,6 +30,39 @@ from urllib.parse import parse_qs, unquote, urlparse
 TOKEN = "probe-token"
 
 
+def reader_pdf(page_count=41):
+    """Small, valid, numbered pages. The last one exceeds the inline preview."""
+    kids = b" ".join(b"%d 0 R" % (4 + 2 * i) for i in range(page_count))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Count %d /Kids [%s] >>" % (page_count, kids),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    for i in range(page_count):
+        objects.append(
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 144 180] /Contents %d 0 R "
+            b"/Resources << /Font << /F1 3 0 R >> >> >>" % (5 + 2 * i)
+        )
+        stream = (
+            b"0.0 0.%d 0.46 rg 8 8 128 164 re f\n"
+            b"BT /F1 11 Tf 1 1 1 rg 20 138 Td (FIELD NOTES) Tj "
+            b"/F1 32 Tf 0 -90 Td (%02d) Tj ET\n" % (i % 7 + 1, i + 1)
+        )
+        objects.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream")
+    document = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for index, data in enumerate(objects, start=1):
+        offsets.append(len(document))
+        document.extend(b"%d 0 obj\n" % index + data + b"\nendobj\n")
+    xref = len(document)
+    size = len(offsets) + 1
+    document.extend(b"xref\n0 %d\n0000000000 65535 f \n" % size)
+    for offset in offsets:
+        document.extend(b"%010d 00000 n \n" % offset)
+    document.extend(b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (size, xref))
+    return bytes(document)
+
+
 def solid_png(width, height, rgba):
     """A tiny valid PNG, built with the standard library."""
     import struct
@@ -1361,9 +1394,28 @@ def native_spec(revision):
                         {"type": "code", "body": "node_status(2)"}]}]}]}]}
 
 
-def native_item(session, revision):
-    bound = native_spec(revision)
-    payload = {"schema": "pod_ui_v1", "revision": revision, "has_command": True,
+def native_timing_spec(revision):
+    """A long canvas with one visible action on the table tab. Its receipt is static."""
+    stations = [{"title": f"Station {i:03}", "subtitle": f"Sector {i % 7}", "value": f"{i} ms"}
+                for i in range(240)]
+    events = [{"title": f"Reading {i:03}", "subtitle": f"10:{i:02} UTC", "tone": "good"}
+              for i in range(60)]
+    rows = [[f"{'West' if i % 2 else 'East'} {i:03}", 240 - i + 100 * (revision - 1)]
+            for i in range(240)]
+    return {"header": {"title": "Station monitor"}, "blocks": [
+        {"type": "tabs", "id": "view", "items": [
+            {"id": "list", "title": "Stations", "blocks": [{"type": "list", "items": stations}]},
+            {"id": "events", "title": "Timeline", "blocks": [{"type": "timeline", "items": events}]},
+            {"id": "grid", "title": "Table", "blocks": [
+                {"type": "buttons", "items": [{"label": "Probe node", "style": "primary",
+                    "action": {"type": "action", "id": "probe", "payload": {"node": 2}}}]},
+                {"type": "table", "id": "nodes", "headers": ["Station", "Load"], "dense": True,
+                 "sortable": True, "filterable": True, "rows": rows}]}]}]}
+
+
+def native_item(session, revision, *, timings=False):
+    bound = native_timing_spec(revision) if timings else native_spec(revision)
+    payload = {"schema": "pod_ui_v1", "revision": revision, "has_command": not timings,
                "has_action_command": True, "desktop_layout": bound,
                "spec": {"blocks": [{"body": "Mobile only"}]},
                "definition": {"spec": {"blocks": [{"body": "Unbound {{secret}}"}]}}}
@@ -1376,9 +1428,18 @@ def artifact_fixtures(kind, session, now_ms):
     them: long titles, failed and expired states, missing parts."""
     s = session
     day = 86_400_000
+    if kind == "card-playback":
+        return [
+            {"artifact_id": "card-" + kind, "session": s, "title": "Test " + kind, "type": kind,
+             "url": "/media/playback-" + kind, "duration_ms": ms, "file_name": name,
+             "status": "completed" if kind == "audio" else "ready"}
+            for kind, ms, name in [("video", 12000, "cards.mp4"), ("audio", 6000, "cards.mp3")]
+        ]
     if kind == "native_ui":
         native_ui["enabled"] = True
         return [native_item(s, 1)]
+    if kind == "native-ui-timings":
+        return [native_item(s, 1, timings=True)]
     if kind == "countdown":
         return [
             {"artifact_id": "cd-launch", "type": "countdown", "status": "active", "session": s,
@@ -1820,6 +1881,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_response(206)
             self.send_header("Content-Range", f"bytes {first}-{last}/{total}")
+        self.send_header("Cache-Control", "private, max-age=31536000, immutable")
+        self.send_header("ETag", '"' + hashlib.sha256(data).hexdigest() + '"')
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(last - first + 1))
@@ -2128,6 +2191,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"events": events})
         if url.path == "/media/pdf1":
             return self.reply_bytes(200, b"%PDF-1.4 fixture contract", "application/pdf")
+        if url.path == "/media/reader.pdf":
+            return self.reply_bytes(200, reader_pdf(), "application/pdf")
+        if url.path == "/media/inline-early":
+            time.sleep(1.5)
+            return self.reply_bytes(200, solid_png(2400, 1200, (45, 155, 90, 255)), "image/png")
+        if url.path == "/media/inline-collision":
+            if server_id == "fake-host-2":
+                return self.reply_bytes(200, solid_png(330, 200, (40, 120, 200, 255)), "image/png")
+            if self.headers.get("Authorization") == f"Bearer {PAIRED_TOKEN}":
+                return self.reply_bytes(200, solid_png(710, 200, (40, 200, 120, 255)), "image/png")
+            return self.reply_bytes(200, solid_png(280, 200, (200, 80, 40, 255)), "image/png")
+        if url.path == "/media/reader.png":
+            return self.reply_bytes(200, solid_png(1440, 960, (36, 123, 156, 255)), "image/png")
         if url.path == "/media/csv1":
             return self.reply_bytes(200, b"region,q3\nNordics,150\n", "text/csv")
         if url.path in ("/media/all-hosts-primary-first", "/media/all-hosts-peer-first"):
@@ -3022,7 +3098,7 @@ class Handler(BaseHTTPRequestHandler):
             with state_lock:
                 native_ui["org_connected"] = body.get("org_connected", True)
                 found = next(a for a in artifacts if a["artifact_id"] == "native-health")
-                found.update(native_item(found["session"], body["revision"]))
+                found.update(native_item(found["session"], body["revision"], timings=body.get("timings", False)))
                 if "title" in body:
                     found["title"] = body["title"]
                 if "type_id" in body:
@@ -3639,6 +3715,12 @@ def become_peer():
         "tia": [{"id": "t1", "role": "assistant", "text": "Tia here", "revision": 1, "timestamp": stamp}],
     })
     attention[:] = []
+    if os.environ.get("CLARP_TEST_INLINE_PHOTOS"):
+        turns["nova"][1]["text"] = "![Peer](/media/inline-collision)"
+    if os.environ.get("CLARP_TEST_CARD_PLAYBACK"):
+        rows, made = artifact_chat("nova", ["card-playback"], int(time.time() * 1000))
+        turns["nova"] = [dict(row, revision=i) for i, row in enumerate(rows[-2:], 1)]
+        artifacts[:] = [dict(made[-1], artifact_id="peer-audio")]
 
 
 def become_rich():

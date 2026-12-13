@@ -58,8 +58,10 @@ fn third_party() -> Vec<Value> {
 /// bridge, links that leave it open in a new tab.
 fn check_report_page(page: &str) {
     let head = page.split("\r\n\r\n").next().unwrap_or_default().to_ascii_lowercase();
-    check(head.contains(&format!("content-security-policy: {}", crate::form_server::REPORT_POLICY.to_ascii_lowercase())),
-        "the report's policy comes as a header, out of its HTML's reach");
+    let policy = format!("content-security-policy: {}", crate::form_server::REPORT_POLICY.to_ascii_lowercase());
+    check(head.split("\r\n").any(|line| line == policy)
+        && head.split("\r\n").any(|line| line == "connection: close"),
+        "the report policy and connection close occupy separate complete header lines");
     check(page.contains(crate::form_server::REPORT_POLICY) && !page.contains("clarpForm") && page.contains("a.target = '_blank'"),
         "a bridge-free page whose links away open in a new tab");
 }
@@ -204,6 +206,7 @@ fn launched(what: &'static str, before: Rc<Cell<usize>>, content: &'static str) 
             }
             return false;
         }
+        check(launches.len() == before.get() + 1, &format!("{what}: one action opens exactly one browser window"));
         let (pid, args) = launches.last().cloned().unwrap_or_default();
         let page = browser_page(&pid);
         check(args.iter().any(|a| a == "--new-window") && page.starts_with("HTTP/1.1 200") && page.len() > 1_158_099
@@ -225,7 +228,7 @@ fn big_report_stages(_out: &str) -> Vec<Stage> {
     let rss = Rc::new(Cell::new(0u64));
     let rss2 = rss.clone();
     let seen = Rc::new(Cell::new(0usize));
-    let cells: Vec<Rc<Cell<usize>>> = (0..9).map(|_| seen.clone()).collect();
+    let cells: Vec<Rc<Cell<usize>>> = (0..8).map(|_| seen.clone()).collect();
     let mut stages = load_chat("art-big", &["html_big"]);
     let c0 = cells[0].clone();
     stages.extend::<Vec<Stage>>(vec![
@@ -331,23 +334,17 @@ fn big_report_stages(_out: &str) -> Vec<Stage> {
             true
         })),
         launched("a report with a grant", cells[6].clone(), "Agentretten"),
-        ("pointer click", Box::new({
-            let before = cells[7].clone();
-            move |app, window, _| {
-                app.focus_transcript();
-                let mut clicked = None;
-                for y in (300..=700).rev().step_by(12) {
-                    crate::e2e::click_at(window, 560.0, y as f32);
-                    if browser_launches().len() > before.get() {
-                        clicked = Some(y);
-                        break;
-                    }
-                }
-                check(clicked.is_some(), &format!("a real click on the latest big card opens it (at y {clicked:?})"));
-                true
-            }
+        ("pointer click", Box::new(move |app, window, _| {
+            app.focus_transcript();
+            let Some((x, y, width, height)) = crate::artifacts_view::card_rect(app, "big-net") else {
+                return false;
+            };
+            // The browser records a launch only after it has read the page.
+            // Click the mounted card once and let the next stage await that log.
+            crate::e2e::click_at(window, x + width / 2.0, y + height / 2.0);
+            true
         })),
-        launched("pointer", cells[8].clone(), "Agentretten"),
+        launched("pointer", cells[7].clone(), "Agentretten"),
         ("alive", Box::new(move |_, window, _| {
             let grew = rss_kb().saturating_sub(rss2.get());
             check(shown(window) == (true, false), &format!("Clarp is alive and shown after every route; memory grew {grew} kB"));

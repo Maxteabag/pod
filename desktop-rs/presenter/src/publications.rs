@@ -264,6 +264,10 @@ pub fn shortcut_hints(playing: bool, viewing_image: bool) -> Vec<(&'static str, 
             ("J/L", tr!("{} s", 10)),
             // i18n: artifacts gallery video player, shortcut bar label: M mutes the sound (imperative verb)
             ("M", tr!("verb" => "Mute")),
+            // i18n: artifacts player, shortcut bar label for cycling playback rates
+            ("S", tr!("Playback speed")),
+            // i18n: media player, opens a small window for the current item
+            ("P", tr!("Float player")),
             // i18n: artifacts gallery video player, shortcut bar label: F toggles full screen (noun)
             ("F", tr!("Fullscreen")),
             // i18n: shortcut bar label: Esc closes the panel (imperative verb)
@@ -461,7 +465,11 @@ mod tests {
 
     #[test]
     fn shortcut_hints_differ_for_player_image_viewer_and_list() {
-        assert_eq!(shortcut_hints(true, false).len(), 6);
+        let player = shortcut_hints(true, false);
+        assert_eq!(
+            player.iter().map(|(key, _)| *key).collect::<Vec<_>>(),
+            ["Space", "←/→", "J/L", "M", "S", "P", "F", "Esc"]
+        );
         assert_eq!(shortcut_hints(false, true).len(), 2);
         assert_eq!(shortcut_hints(false, false).len(), 6);
     }

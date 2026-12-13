@@ -34,6 +34,7 @@ pub mod lanes;
 mod form_events;
 pub use form_events::{FormEventStore, FormEvents};
 mod voice;
+pub use voice::{DictationAgent, MediaPairing};
 mod narrator;
 mod outage;
 mod host_status;
@@ -61,7 +62,7 @@ mod roster_rows;
 mod teams;
 pub mod transit;
 mod updates;
-pub use updates::{StatusTone, TranscriptImageReply, TranscriptImageRequest};
+pub use updates::{MediaCard, StatusTone, TranscriptImageReply, TranscriptImageRequest};
 mod viewport;
 mod artifact_summary;
 mod native_ui;
@@ -71,6 +72,7 @@ pub use render_spec::{FormState, FormView};
 pub use artifact_summary::Hydration;
 pub mod workspace;
 mod conversations;
+mod transcript_scope;
 mod replies;
 mod sse;
 mod state;
@@ -86,7 +88,8 @@ use clarp_core::features::DesktopFeatureRegistry;
 use clarp_core::json::Object;
 use clarp_core::roster::Roster;
 use clarp_core::settings::{Settings, normalized_base_url};
-use clarp_net::{ApiClient, ApiReply, SseClient, SseSignal};
+use clarp_core::transcript_cache::CacheWriter;
+use clarp_net::{ApiClient, ApiReply, ReplyScope, SseClient, SseSignal};
 use serde_json::Value;
 
 /// A send not confirmed by `/log` within this window is marked failed.
@@ -209,11 +212,11 @@ pub enum Change {
 }
 
 enum Message {
-    Reply(ApiReply),
+    Reply(ReplyScope, ApiReply),
     Edge(managed_edge::Update),
     Sse(SseSignal),
-    Credential { base: String, token: String },
-    SnapshotDue,
+    Credential { base: String, token: String, generation: u64 },
+    SnapshotDue(u64),
     PortraitRetry(String),
     /// The back-off after a failed snapshot is over (its token).
     SnapshotRetryDue(u64),
@@ -222,8 +225,8 @@ enum Message {
     DraftsDue(u64),
     PanesWritten(clarp_core::panes::WriteResult),
     Narrator(narrator::NarratorTimer),
-    CredentialStored { base: String, result: Result<(), String> },
-    CredentialRemoved { base: String, result: Result<(), String> },
+    CredentialStored { base: String, generation: u64, result: Result<(), String> },
+    CredentialRemoved { base: String, generation: u64, result: Result<(), String> },
     /// Look again for a created session the roster did not show yet.
     CreatedAgentDue(String),
     UpdatesDue,
@@ -234,9 +237,9 @@ enum Message {
     /// Portraits rounded and written (or not) off the UI thread.
     PortraitsCached(Vec<avatars::Cached>),
     /// A chat's transcript is due to be cached.
-    CacheSaveDue(String),
+    CacheSaveDue { session: String, token: Arc<CacheWriter> },
     /// Every cached chat, read for message search off the UI thread.
-    SearchCache(Result<Vec<(String, Vec<clarp_core::protocol::Message>)>, String>),
+    SearchCache { read: Arc<str>, chats: search::CachedChats },
     /// A form's queued events are due to be sent.
     FormEventsDue { key: String, token: u64 },
     /// A saved Host's device token, looked up for reading it as a peer.
@@ -371,13 +374,14 @@ impl CachedPresentation {
 pub(crate) struct PendingSend {
     pub(crate) client_id: String,
     pub(crate) body: Value,
+    pub(crate) dictation: Option<voice::DictationRecipient>,
 }
 
 pub struct Engine {
     base_url: String,
     token: String,
     settings: Settings,
-    runtime: Arc<tokio::runtime::Runtime>,
+    runtime: Arc<EngineRuntime>,
     sender: Sender<Message>,
     receiver: Receiver<Message>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -467,6 +471,9 @@ pub struct Engine {
     /// One agent's change patched or read alone (issue 841).
     roster_rows: roster_rows::RosterRows,
     transcript_cache: Option<clarp_core::transcript_cache::TranscriptCache>,
+    transcript_scope: transcript_scope::TranscriptScope,
+    /// A timer belongs to one sign-in, including its ordinary reconnects.
+    cache_save_token: Option<Arc<CacheWriter>>,
     /// Chats with a cache write scheduled, when each was last written, and the
     /// durable conversation version last queued for persistence.
     cache_save_due: HashSet<String>,
@@ -504,6 +511,9 @@ pub struct Engine {
     loaded_skills: loaded_skills::LoadedSkillsState,
     keyring: bool,
     has_stored_credential: bool,
+    // The one-shot peer lookup can arrive even after removal or re-pairing.
+    // Keep the normalized address so only fresh primary results refill it.
+    credential_removals: HashMap<String, connection::Removal>,
     /// Optional requests whose failure was already logged once.
     quiet_failures: HashSet<String>,
     stops: stop::Stops,
@@ -523,6 +533,9 @@ pub struct Engine {
 
     // panels
     updates: updates::Updates,
+    // Connection-owned requests survive an artifact-only scope reset.
+    transcript_images: std::collections::HashMap<String, Option<updates::ImageResult>>,
+    media_identity: u64,
     stories: stories::Stories,
     artifact_summary: artifact_summary::ArtifactSummary,
     native_canvas: Option<NativeCanvas>,
@@ -554,6 +567,21 @@ pub struct Engine {
     cache_key: String,
 }
 
+// A repaired peer can still be saving a token when it becomes the primary.
+// Keep storage ordering with the runtime shared by all of this window's Hosts.
+pub(crate) struct EngineRuntime {
+    runtime: tokio::runtime::Runtime,
+    credential_tasks: std::sync::Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
+}
+
+impl std::ops::Deref for EngineRuntime {
+    type Target = tokio::runtime::Runtime;
+
+    fn deref(&self) -> &Self::Target {
+        &self.runtime
+    }
+}
+
 impl Engine {
     /// `wake` is called from any thread whenever there is something to
     /// [`pump`](Self::pump); it must only schedule the pump on the UI thread.
@@ -564,13 +592,14 @@ impl Engine {
             .enable_all()
             .build()
             .map_err(|e| format!("cannot start the network runtime: {e}"))?;
+        let runtime = EngineRuntime { runtime, credential_tasks: Default::default() };
         let engine = Self::build(config, Arc::new(runtime), Arc::new(wake));
         Ok(engine)
     }
 
     /// An engine on `runtime`, waking the UI with `wake` (a peer shares the
     /// primary's).
-    pub(crate) fn build(config: Config, runtime: Arc<tokio::runtime::Runtime>, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+    pub(crate) fn build(config: Config, runtime: Arc<EngineRuntime>, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
         let (sender, receiver) = channel();
         let post = |sender: Sender<Message>, wake: Arc<dyn Fn() + Send + Sync>| {
             move |message: Message| {
@@ -580,7 +609,9 @@ impl Engine {
             }
         };
         let reply_post = post(sender.clone(), wake.clone());
-        let api = ApiClient::new(runtime.handle().clone(), move |reply| reply_post(Message::Reply(reply)));
+        let api = ApiClient::new_scoped(runtime.handle().clone(), move |scope, reply| {
+            reply_post(Message::Reply(scope, reply))
+        });
         let sse_post = post(sender.clone(), wake.clone());
         let sse = SseClient::new(runtime.handle().clone(), clarp_core::endpoint::SseTiming::default(), move |signal| {
             sse_post(Message::Sse(signal))
@@ -681,6 +712,8 @@ impl Engine {
             chat_view: chat_view::ChatView::default(),
             roster_rows: roster_rows::RosterRows::default(),
             transcript_cache: config.transcript_cache.clone().map(clarp_core::transcript_cache::TranscriptCache::new),
+            transcript_scope: Default::default(),
+            cache_save_token: None,
             cache_save_due: HashSet::new(),
             cache_saved_at: HashMap::new(),
             cache_saved_version: HashMap::new(),
@@ -697,6 +730,7 @@ impl Engine {
             loaded_skills: loaded_skills::LoadedSkillsState::default(),
             keyring,
             has_stored_credential: false,
+            credential_removals: HashMap::new(),
             quiet_failures: HashSet::new(),
             stops: stop::Stops::default(),
             retries: turn_retry::Retries::default(),
@@ -719,6 +753,8 @@ impl Engine {
             send_while_working: send_while_working::SendWhileWorking::default(),
             // panels
             updates: Default::default(),
+            transcript_images: Default::default(),
+            media_identity: 0,
             stories,
             artifact_summary: Default::default(),
             native_canvas: None,

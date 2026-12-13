@@ -9,9 +9,22 @@ use serde_json::{Value, json};
 use crate::{Change, Engine, Message};
 use super::{FIRST_UPDATES_DELAY, Feed, Owed, StatusTone};
 
+fn image_change(tag: &str) -> Change {
+    if tag.starts_with("transcript-image:inline:") { Change::Media } else { Change::Updates }
+}
+
 impl Engine {
+    fn current_artifact_tag<'a>(&self, tag: &'a str) -> Option<&'a str> {
+        let Some(rest) = tag.strip_prefix("artifact-scope:") else { return Some(tag) };
+        let (epoch, tag) = rest.split_once(':')?;
+        (epoch.parse::<u64>().ok() == Some(self.updates.host_epoch)).then_some(tag)
+    }
+
     pub(crate) fn updates_json(&mut self, tag: &str, object: &Object) -> bool {
-        if let Some(current) = self.current_list(tag) {
+        let Some(tag) = self.current_artifact_tag(tag) else { return true };
+        if let Some(n) = tag.strip_prefix("media-check:") {
+            self.finish_media_check(n, object.get("artifact"), false);
+        } else if let Some(current) = self.current_list(tag) {
             let Some(feed) = current else { return true };
             let mut stale = false;
             match feed {
@@ -23,7 +36,10 @@ impl Engine {
                     }
                 }
                 Feed::Jobs => self.apply_job_list(object),
-                Feed::Artifacts => stale = self.apply_artifact_list(object),
+                Feed::Artifacts => {
+                    stale = self.apply_artifact_list(object);
+                    self.observe_media_page();
+                }
             }
             self.finish_list(feed);
             if stale {
@@ -36,10 +52,15 @@ impl Engine {
                 update_feeds::flatten(&mut item);
             }
             if item["artifact_id"] == artifact_id {
+                if !item["deleted_at"].is_null() {
+                    self.remove_deleted_artifact(artifact_id);
+                    return true;
+                }
                 self.question_card_read(artifact_id, object);
                 let item = self.summarize_item(item);
                 self.patch_artifact(artifact_id, Some(item));
             } else {
+                self.observe_media_item(artifact_id, None);
                 eprintln!("Updates: artifact {artifact_id} came without an artifact; reloading the list");
                 self.request_list(Feed::Artifacts, false);
             }
@@ -67,8 +88,7 @@ impl Engine {
             self.load_updates();
         } else if tag.starts_with("artifact-discard:") {
             let Some(artifact_id) = self.updates.take_discard(tag) else { return true };
-            self.patch_artifact(artifact_id, None);
-            self.changes.push(Change::Updates);
+            self.remove_deleted_artifact(artifact_id);
             self.load_updates();
         } else if let Some(rest) = tag.strip_prefix("form-submit:") {
             let mut parts = rest.splitn(3, '|');
@@ -89,6 +109,7 @@ impl Engine {
         } else if tag.starts_with("save-artifact:") {
             if let Some(artifact) = object.get("artifact").cloned()
                 && let Some(id) = artifact.get("artifact_id").and_then(Value::as_str).map(str::to_owned)
+                && !self.artifact_gone(&id)
             {
                 self.patch_artifact(&id, Some(artifact));
             }
@@ -118,15 +139,17 @@ impl Engine {
         true
     }
 
+    /// Move the original buffer through the UI-thread pump to the decoder.
+    pub(crate) fn transcript_image_bytes(&mut self, tag: &str, bytes: Vec<u8>) {
+        if let Some(reply) = self.transcript_images.get_mut(tag) {
+            *reply = Some(Ok(bytes));
+            self.changes.push(image_change(tag));
+        }
+    }
+
     /// An artifact's bytes arrived.
     pub(crate) fn updates_bytes(&mut self, tag: &str, bytes: &[u8]) -> bool {
-        if tag.starts_with("transcript-image:") {
-            if let Some(reply) = self.updates.transcript_images.get_mut(tag) {
-                *reply = Some(Ok(bytes.to_vec()));
-                self.changes.push(Change::Updates);
-            }
-            return true;
-        }
+        let Some(tag) = self.current_artifact_tag(tag) else { return true };
         let Some(key) = artifact_bytes_key(tag) else { return false };
         self.updates.put_artifact_bytes(key, Ok(bytes.to_vec()));
         self.changes.push(Change::Updates);
@@ -134,16 +157,21 @@ impl Engine {
     }
 
     pub(crate) fn updates_failure(&mut self, tag: &str, detail: &str, status: u16) -> bool {
+        let Some(tag) = self.current_artifact_tag(tag) else { return true };
         if tag.starts_with("transcript-image:") {
-            if let Some(reply) = self.updates.transcript_images.get_mut(tag) {
-                *reply = Some(Err(detail.to_owned()));
-                self.changes.push(Change::Updates);
+            if let Some(reply) = self.transcript_images.get_mut(tag) {
+                *reply = Some(Err((detail.to_owned(), status)));
+                self.changes.push(image_change(tag));
             }
             return true;
         }
         if let Some(key) = artifact_bytes_key(tag) {
             self.updates.put_artifact_bytes(key, Err(detail.to_owned()));
             self.changes.push(Change::Updates);
+            return true;
+        }
+        if let Some(n) = tag.strip_prefix("media-check:") {
+            self.finish_media_check(n, None, status == 404);
             return true;
         }
         let unsupported = update_feeds::is_unsupported_representation(status, detail);
@@ -163,13 +191,15 @@ impl Engine {
         } else if tag.starts_with("artifact-item:") {
             let Some((artifact_id, mut again)) = self.updates.take_item(tag) else { return true };
             if status == 404 {
-                self.patch_artifact(artifact_id, None);
+                self.remove_deleted_artifact(artifact_id);
+                return true;
             } else if unsupported && !self.updates.plain_artifacts {
                 eprintln!("Updates: the Host refused representation={} for an artifact; asking in full", update_feeds::FLAT_REPRESENTATION);
                 self.updates.plain_artifacts = true;
                 again = true;
             } else {
                 // The list catches up instead, within its interval.
+                self.observe_media_item(artifact_id, None);
                 eprintln!("Updates: artifact {artifact_id} not read ({detail}); reloading the list");
                 self.request_list(Feed::Artifacts, false);
             }
@@ -245,8 +275,8 @@ impl Engine {
                         self.request_list(Feed::Attention, false);
                     }
                 }
-                // The Host names the artifact: read it alone. Before the
-                // first list there is nothing to patch; that list has it.
+                // A canvas refresh also supplies the row for this Host.
+                // Otherwise read just the named item whenever it is in use.
                 "artifact-created" | "artifact-updated" => {
                     let id = event.get("artifact_id").and_then(Value::as_str).unwrap_or("");
                     if self.native_updated(id) {
@@ -258,15 +288,14 @@ impl Engine {
                         self.fetch_local_artifact(id);
                         return;
                     }
-                    if !self.needs_artifacts_and_attention_feed() {
+                    if !self.needs_artifacts_and_attention_feed() && !self.watches_media(id) {
                         return;
                     }
-                    match event.get("artifact_id").and_then(Value::as_str).unwrap_or("") {
+                    match id {
                         "" => self.request_list(Feed::Artifacts, false),
-                        // Before the first list only an open question's card is
-                        // read (its popup closes once it is answered elsewhere).
+                        // A native detail can populate Updates before its first list.
                         id if self.updates.feeds[Feed::Artifacts as usize].generation == 0 => {
-                            if self.question_popup_on(id) {
+                            if self.question_popup_on(id) || self.watches_media(id) || self.has_native_row(id) {
                                 self.fetch_local_artifact(id);
                             }
                         }
@@ -274,12 +303,10 @@ impl Engine {
                     }
                 }
                 "artifact-deleted" => {
-                    if !self.needs_artifacts_and_attention_feed() {
-                        return;
-                    }
-                    match event.get("artifact_id").and_then(Value::as_str).unwrap_or("") {
+                    let id = event.get("artifact_id").and_then(Value::as_str).unwrap_or("");
+                    match id {
                         "" => self.request_list(Feed::Artifacts, false),
-                        id => self.patch_artifact(id, None),
+                        id => self.remove_deleted_artifact(id),
                     }
                 }
                 _ => {}
@@ -370,6 +397,10 @@ impl Engine {
     /// The reply's list, when it is the one in flight.
     fn current_list(&mut self, tag: &str) -> Option<Option<Feed>> {
         let rest = tag.strip_prefix("updates:")?;
+        let Some((rest, epoch)) = rest.rsplit_once(':') else { return Some(None) };
+        if epoch.parse::<u64>().ok() != Some(self.updates.host_epoch) {
+            return Some(None);
+        }
         let (name, generation) = rest.split_once(':').unwrap_or((rest, ""));
         let feed = Feed::named(name);
         let current = feed.zip(generation.parse::<u64>().ok()).filter(|(feed, generation)| {
@@ -429,6 +460,12 @@ impl Engine {
         stale
     }
 
+    /// A named deletion is authoritative across both lists on this Host.
+    /// Patching also records a removal over any older Updates list in flight.
+    pub(crate) fn remove_deleted_artifact(&mut self, id: &str) {
+        self.patch_artifact(id, None);
+    }
+
     /// One artifact as the Host has it now (`None`: gone) into the list.
     pub(crate) fn patch_artifact(&mut self, artifact_id: &str, item: Option<Value>) {
         let mut item = item.filter(|row| row["deleted_at"].is_null());
@@ -438,15 +475,20 @@ impl Engine {
             }
             self.reconcile_native_item(item);
         } else {
+            // SSE, canvas reads, item reads, hydration and discard receipts
+            // all retire the same state, even for a publication-only row.
             self.updates.items_pending.remove(artifact_id);
+            self.updates.items_owed.remove(artifact_id);
+            self.retire_deleted_body(artifact_id);
             self.updates.discards.remove(artifact_id);
             self.updates.remove_artifact_status(artifact_id);
             self.remove_publication_artifact(artifact_id);
             if self.native_canvas.as_ref().is_some_and(|c| c.id == artifact_id) {
                 self.native_canvas = None;
-                self.changes.push(Change::Updates);
             }
+            self.changes.push(Change::Updates);
         }
+        self.observe_media_item(artifact_id, item.as_ref());
         if self.updates.feeds[Feed::Artifacts as usize].pending {
             self.updates.item_overrides.insert(artifact_id.to_owned(), item.clone());
         }

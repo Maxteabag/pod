@@ -1,17 +1,17 @@
 //! Lazy embedded `wry` WebView mounted inside `ArtifactSidePanel`'s preview
 //! body for HTML reports, interactive HTML forms, and SVGs.
 //!
-//! Strict zero-overhead lifecycle:
+//! Renderer lifecycle:
 //! - Nothing (no GTK, no WebKit, no WebView2, no WKWebView) is initialized at
 //!   app startup.
-//! - A child WebView is created ONLY when the side panel is open on an HTML
-//!   artifact, on the Preview tab, with `inpanelwebview` effectively enabled,
-//!   and with no Slint overlay/dialog/command-palette covering it.
+//! - A library offering HTML or a pending HTML read can prepare a single
+//!   invisible, empty child. It receives no page, URL capability or draft.
+//!   Only a visible, enabled, uncovered preview can navigate it.
 //! - Switching to the Source tab or opening an overlay immediately hides the
 //!   WebView so native child surfaces never z-order over Slint overlays.
 //! - Closing the panel, switching to a non-HTML artifact, or disabling
 //!   `inpanelwebview` (e.g. switching to Keyboard focus mode under `auto`)
-//!   drops the WebView completely, freeing its process memory and CPU.
+//!   drops the live page completely. Memory pressure releases the blank too.
 //! - On headless/software backends or Wayland (where `wry::build_as_child` has
 //!   no embeddable parent window handle), this module never panics and returns
 //!   a clean fallback so the panel shows its summary and "Open in browser".
@@ -151,7 +151,7 @@ mod imp {
     struct LiveWebView {
         webview: WebView,
         url: String,
-        allowed_url: std::sync::Arc<std::sync::Mutex<String>>,
+        allowed_url: std::sync::Arc<std::sync::Mutex<std::sync::Arc<str>>>,
         phys: PhysicalBounds,
         zoom: f64,
         visible: bool,
@@ -163,6 +163,75 @@ mod imp {
         static LIVE: RefCell<Option<LiveWebView>> = const { RefCell::new(None) };
         #[cfg(target_os = "linux")]
         static GTK_READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    struct Blank {
+        parent: slint::Weak<AppWindow>,
+        child: LiveWebView,
+    }
+
+    thread_local! {
+        static PREPARED: RefCell<Option<Blank>> = const { RefCell::new(None) };
+        static QUEUED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// The platform requires construction on the window thread. First finish
+    /// the current presentation and start its HTTP request, then check that
+    /// there is still a reason to initialize the renderer.
+    pub(crate) fn prepare_when(wanted: impl FnOnce(&crate::App, &AppWindow) -> bool + 'static) {
+        if is_alive() || PREPARED.with_borrow(Option::is_some) || QUEUED.replace(true) {
+            return;
+        }
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if !QUEUED.replace(false) { return; }
+            let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
+            if window.global::<crate::ChatLook>().get_window_shown()
+                && !window.window().is_minimized()
+                && clarp_core::prefs::in_panel_webview_enabled(app.engine.borrow().settings())
+                && wanted(&app, &window)
+                && is_supported(&window)
+            {
+                prepare_blank(&window);
+            }
+        });
+    }
+
+    pub(crate) fn release_blank() {
+        QUEUED.set(false);
+        let prior = PREPARED.with_borrow_mut(Option::take);
+        if prior.is_some() {
+            drop(prior);
+            #[cfg(target_os = "linux")]
+            flush_gtk();
+        }
+    }
+
+    fn prepare_blank(window: &AppWindow) -> bool {
+        if is_alive() || PREPARED.with_borrow(Option::is_some) { return false; }
+        let bounds = PreviewBounds { x: 0.0, y: 0.0, width: 40.0, height: 40.0 };
+        if !matches!(sync(window, true, true, "about:blank", bounds, 1.0), MountOutcome::Active) {
+            return false;
+        }
+        let Some(child) = LIVE.with_borrow_mut(Option::take) else { return false };
+        if child.visible || child.url != "about:blank" { return false; }
+        PREPARED.set(Some(Blank { parent: window.as_weak(), child }));
+        true
+    }
+
+    #[cfg(feature = "e2e")]
+    pub(crate) fn prepare_test_child(window: &AppWindow) -> bool {
+        prepare_blank(window)
+    }
+
+    #[cfg(feature = "e2e")]
+    pub(crate) fn test_blank_ready() -> bool {
+        PREPARED.with_borrow(|slot| {
+            let Some(blank) = slot else { return false };
+            #[cfg(target_os = "linux")]
+            if blank.child.gtk_pump.is_some() { return false; }
+            !blank.child.visible && blank.child.url == "about:blank"
+                && blank.child.allowed_url.lock().is_ok_and(|url| url.as_ref() == "about:blank")
+        })
     }
 
     fn window_physical_bounds(window: &AppWindow, bounds: PreviewBounds) -> PhysicalBounds {
@@ -420,6 +489,20 @@ mod imp {
         webview.set_bounds(to_rect(phys)).map_err(|e| e.to_string())
     }
 
+    pub fn displays(url: &str) -> bool {
+        LIVE.with(|slot| slot.borrow().as_ref().is_some_and(|page| page.url == url))
+    }
+
+    #[cfg(feature = "e2e")]
+    pub(crate) fn test_visit() -> Option<std::sync::Arc<str>> {
+        LIVE.with(|slot| {
+            let live = slot.borrow();
+            let page = live.as_ref()?;
+            let url = page.allowed_url.lock().ok()?.clone();
+            Some(url)
+        })
+    }
+
     pub fn is_alive() -> bool {
         LIVE.with(|l| l.borrow().is_some())
     }
@@ -521,6 +604,15 @@ mod imp {
             return MountOutcome::Hidden;
         }
 
+        if url != "about:blank" && !is_alive() {
+            QUEUED.set(false);
+            if let Some(blank) = PREPARED.with_borrow_mut(Option::take)
+                && blank.parent.upgrade().is_some_and(|parent| std::ptr::eq(parent.window(), window.window()))
+            {
+                LIVE.set(Some(blank.child));
+            }
+        }
+
         // Update existing live WebView in place.
         let updated = LIVE.with(|l| {
             let mut slot = l.borrow_mut();
@@ -529,10 +621,12 @@ mod imp {
             };
             if live.url != url {
                 if let Ok(mut guard) = live.allowed_url.lock() {
-                    *guard = url.to_owned();
+                    *guard = std::sync::Arc::from(url);
                 }
                 if let Err(error) = live.webview.load_url(url) {
                     eprintln!("clarp-slint: webview load_url failed: {error}");
+                    // Do not keep displaying the preceding report as the new one.
+                    return false;
                 } else {
                     live.url = url.to_owned();
                 }
@@ -563,6 +657,8 @@ mod imp {
             return MountOutcome::Active;
         }
 
+        if is_alive() { teardown(); }
+
         // Lazy spawn: only reached when visible, enabled, and supported.
         if !is_supported(window) {
             return MountOutcome::Fallback(UNAVAILABLE_HINT);
@@ -574,18 +670,18 @@ mod imp {
             return MountOutcome::Fallback(UNAVAILABLE_HINT);
         }
 
-        let allowed_url = std::sync::Arc::new(std::sync::Mutex::new(url.to_owned()));
+        let allowed_url = std::sync::Arc::new(std::sync::Mutex::new(std::sync::Arc::<str>::from(url)));
         let nav_allowed = allowed_url.clone();
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             window.window().with_winit_window(|w| {
-                WebViewBuilder::new()
+                let builder = WebViewBuilder::new()
                     .with_incognito(true)
                     .with_url(url)
                     .with_bounds(to_rect(phys))
                     .with_transparent(false)
                     .with_background_color((255, 255, 255, 255))
                     .with_focused(false)
-                    .with_visible(true)
+                    .with_visible(url != "about:blank")
                     .with_navigation_handler(move |target| {
                         let current = nav_allowed
                             .lock()
@@ -595,7 +691,14 @@ mod imp {
                             clarp_core::links::WebViewNavigation::Allow => true,
                             clarp_core::links::WebViewNavigation::OpenExternal => {
                                 let _ = slint::invoke_from_event_loop(move || {
-                                    crate::view::open_link(&target);
+                                    // A navigation queued before a close or
+                                    // A → B → A switch belongs to the old load.
+                                    let active = LIVE.with(|slot| slot.borrow().as_ref().is_some_and(|live| {
+                                        live.visible && live.allowed_url.lock().is_ok_and(|url| {
+                                            std::sync::Arc::ptr_eq(&url, &current)
+                                        })
+                                    }));
+                                    if active { crate::view::open_link(&target); }
                                 });
                                 false
                             }
@@ -603,8 +706,36 @@ mod imp {
                         }
                     })
                     .with_new_window_req_handler(|_url, _features| wry::NewWindowResponse::Deny)
-                    .with_download_started_handler(|_url, _path| false)
-                    .build_as_child(w)
+                    .with_download_started_handler(|_url, _path| false);
+                #[cfg(target_os = "linux")]
+                let builder = if url == "about:blank" {
+                    // Stop idle GTK ticks once the empty document finishes.
+                    // A late callback must never stop a live or newer child.
+                    let identity = std::sync::Arc::downgrade(&allowed_url);
+                    builder.with_on_page_load_handler(move |stage, url| {
+                        if matches!(stage, wry::PageLoadEvent::Finished) && url == "about:blank" {
+                            let identity = identity.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                PREPARED.with_borrow_mut(|pending| {
+                                    if let Some(blank) = pending
+                                        && identity.ptr_eq(&std::sync::Arc::downgrade(&blank.child.allowed_url))
+                                    {
+                                        blank.child.gtk_pump = None;
+                                    }
+                                });
+                            });
+                        }
+                    })
+                } else {
+                    builder
+                };
+                #[cfg(feature = "e2e")]
+                let builder = if std::env::var("CLARP_TEST_PRIVATE_X11").as_deref() == Ok("1") {
+                    builder.with_document_title_changed_handler(crate::e2e::web_timing::on_title)
+                } else {
+                    builder
+                };
+                builder.build_as_child(w)
             })
         }));
 
@@ -623,7 +754,7 @@ mod imp {
                         allowed_url,
                         phys,
                         zoom: applied_zoom,
-                        visible: true,
+                        visible: url != "about:blank",
                         #[cfg(target_os = "linux")]
                         gtk_pump,
                     });
@@ -646,6 +777,25 @@ mod imp {
 #[cfg(not(feature = "embedded-webview"))]
 mod imp {
     use super::*;
+
+    pub(crate) fn prepare_when(_wanted: impl FnOnce(&crate::App, &AppWindow) -> bool + 'static) {}
+    pub(crate) fn release_blank() {}
+
+    #[cfg(feature = "e2e")]
+    pub(crate) fn prepare_test_child(_window: &AppWindow) -> bool { false }
+    #[cfg(feature = "e2e")]
+    pub(crate) fn test_blank_ready() -> bool { false }
+
+    pub fn is_supported(_window: &AppWindow) -> bool {
+        false
+    }
+
+    pub fn displays(_url: &str) -> bool {
+        false
+    }
+
+    #[cfg(feature = "e2e")]
+    pub(crate) fn test_visit() -> Option<std::sync::Arc<str>> { None }
 
     pub fn is_alive() -> bool {
         false
@@ -677,7 +827,11 @@ mod imp {
     }
 }
 
-pub use imp::{is_alive, reclaim_host_focus, set_bounds, set_zoom, sync, teardown};
+#[cfg(feature = "e2e")]
+pub(crate) use imp::{prepare_test_child, test_blank_ready, test_visit};
+
+pub(crate) use imp::{prepare_when, release_blank};
+pub use imp::{displays, is_alive, is_supported, reclaim_host_focus, set_bounds, set_zoom, sync, teardown};
 
 /// Pure decision helper for whether an overlay/surface is covering the side
 /// panel and must hide any native child WebView.
@@ -693,70 +847,4 @@ pub fn is_covered(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn preview_bounds_usability_and_diff() {
-        assert!(!PreviewBounds::default().is_usable());
-        assert!(!PreviewBounds { x: 0.0, y: 0.0, width: 10.0, height: 100.0 }.is_usable());
-        let a = PreviewBounds { x: 600.0, y: 72.0, width: 480.0, height: 700.0 };
-        let b = PreviewBounds { x: 600.4, y: 72.2, width: 480.0, height: 700.0 };
-        let c = PreviewBounds { x: 610.0, y: 72.0, width: 470.0, height: 700.0 };
-        assert!(a.is_usable());
-        assert!(!a.differs_from(b));
-        assert!(a.differs_from(c));
-    }
-
-    #[test]
-    fn physical_bounds_scales_logical_coords_by_ui_and_dpi_scale() {
-        // 1440x900 window at default uiScale = 1.15 -> logical 1252.17 x 782.61
-        let docked = PreviewBounds { x: 776.0, y: 87.0, width: 476.0, height: 696.0 };
-        let phys = to_physical_bounds(docked, 1.15, 1440, 900);
-        assert_eq!(phys, PhysicalBounds { x: 892, y: 100, width: 547, height: 800 });
-
-        // Fullscreen at uiScale = 1.15 fills the exact physical width and clamps height cleanly.
-        let full = PreviewBounds { x: 0.0, y: 87.0, width: 1252.2, height: 695.7 };
-        let phys_full = to_physical_bounds(full, 1.15, 1440, 900);
-        assert_eq!(phys_full, PhysicalBounds { x: 0, y: 100, width: 1440, height: 800 });
-
-        // HiDPI 1.5x monitor * 1.15 uiScale = 1.725 on 1920x1200.
-        let hidpi = PreviewBounds { x: 0.0, y: 80.0, width: 1113.04, height: 615.65 };
-        let phys_hidpi = to_physical_bounds(hidpi, 1.725, 1920, 1200);
-        assert_eq!(phys_hidpi, PhysicalBounds { x: 0, y: 138, width: 1920, height: 1062 });
-    }
-
-    #[test]
-    fn physical_bounds_rejects_unusable_and_clamps_overflow() {
-        assert_eq!(to_physical_bounds(PreviewBounds::default(), 1.15, 1440, 900), PhysicalBounds::default());
-        let overflow = PreviewBounds { x: 1000.0, y: 700.0, width: 800.0, height: 500.0 };
-        let phys = to_physical_bounds(overflow, 1.15, 1440, 900);
-        assert_eq!(phys.x, 1150);
-        assert_eq!(phys.y, 805);
-        assert_eq!(phys.x as u32 + phys.width, 1440);
-        assert_eq!(phys.y as u32 + phys.height, 900);
-    }
-
-    #[test]
-    fn overlay_coverage_rules_hide_native_webview() {
-        assert!(!is_covered("", false, "chats", false, false));
-        assert!(!is_covered("report", false, "chats", false, false));
-        assert!(is_covered("help", false, "chats", false, false));
-        assert!(is_covered("connection", false, "chats", false, false));
-        assert!(is_covered("", true, "chats", false, false));
-        assert!(is_covered("", false, "settings", false, false));
-        assert!(is_covered("", false, "chats", true, false));
-        assert!(is_covered("", false, "chats", false, true));
-    }
-
-    #[test]
-    fn zoom_clamping_and_linux_hidpi_ratio() {
-        assert_eq!(clamp_zoom(0.1), 0.5);
-        assert_eq!(clamp_zoom(5.0), 3.0);
-        assert_eq!(clamp_zoom(f64::NAN), 1.0);
-        assert!((effective_linux_zoom(1.0, 1.0, 1) - 1.0).abs() < 1e-6);
-        assert!((effective_linux_zoom(1.2, 1.0, 1) - 1.2).abs() < 1e-6);
-        assert!((effective_linux_zoom(1.0, 1.5, 1) - 1.5).abs() < 1e-6);
-        assert!((effective_linux_zoom(1.2, 1.5, 1) - 1.8).abs() < 1e-6);
-    }
-}
+mod tests;

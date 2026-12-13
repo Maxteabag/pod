@@ -196,14 +196,21 @@ async fn signed_profiles_control_selection_snapshot_and_backend_http() {
     );
     let approved = get("/agent-model-options?session=scholar").await;
     assert!(approved["providers"].get("codex").is_some());
+    // Raw access still enforces a discovered backend catalogue. Exercise
+    // the approved picker choice even when this machine has the CLI installed.
+    let raw_model = approved["providers"]["codex"]["models"][0]["id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .unwrap_or("custom-deployment");
     let raw = request(
         &host,
         "/agents",
-        json!({"name":"Developer","backend":"codex","model":"custom-deployment"}),
+        json!({"name":"Developer","backend":"codex","model":raw_model}),
         200,
     )
     .await;
-    assert_eq!(raw["agent"]["model"], "custom-deployment");
+    assert_eq!(raw["agent"]["backend"], "codex");
+    assert_eq!(raw["agent"]["model"], raw_model);
     assert!(raw["agent"].get("model_label").is_none());
     install(&app, &endpoint, false, "Étude");
     assert!(

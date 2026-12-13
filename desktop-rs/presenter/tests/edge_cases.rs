@@ -146,7 +146,7 @@ fn artifact_card_handles_file_video_audio_directory_and_code_change_edge_cases()
     assert!(file_missing_url.action.is_empty());
 
     let audio_ok = project_artifact_card(
-        &json!({"artifact_id": "2", "type": "audio", "url": "/media/clip.mp3", "duration_ms": 125_000}),
+        &json!({"artifact_id": "2", "type": "audio", "url": "/media/clip", "duration_ms": 125_000, "status": "completed", "updated_at": 42}),
         |_| false,
     );
     assert_eq!(audio_ok.media_length, "2:05");

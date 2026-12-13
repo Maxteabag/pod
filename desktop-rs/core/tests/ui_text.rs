@@ -139,7 +139,7 @@ fn allowed(lines: &[&str], line: usize) -> Option<bool> {
 /// (issue #888). File, the literal as written, the catalogue entry.
 const WAITING: &[(&str, &str, &str)] = &[
     ("engine/src/artifact_summary.rs", "{message} (HTTP {status})", "CL-078"),
-    ("engine/src/form_events.rs", "{message} (HTTP {status})", "CL-078"),
+    ("engine/src/form_events/replies.rs", "{message} (HTTP {status})", "CL-078"),
     ("engine/src/replies.rs", "{message} (HTTP {status})", "CL-078"),
     ("engine/src/panels.rs", "{message} (HTTP {status})", "CL-078"),
     ("engine/src/profile.rs", "HTTP {status}", "CL-078"),

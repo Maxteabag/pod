@@ -305,6 +305,8 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // keys never reach.
             // i18n: Keys (key context “Chat”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It opens the card under the keyboard
             b("artifact-open", &["O"], tr!("verb" => "Open"), true, Artifact, false),
+            // i18n: Keys, open the selected audio or video card in a separate player
+            b("artifact-expand", &["Shift+O"], tr!("Open in floating player"), false, Artifact, false),
             // An HTML report's whole page, pictures and all, in the browser.
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview.
             b("open-in-browser", &["B"], tr!("Open in browser"), false, Artifact, false),

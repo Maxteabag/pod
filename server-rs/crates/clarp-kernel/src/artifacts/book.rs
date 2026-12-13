@@ -114,7 +114,13 @@ impl ArtifactBook {
 
     /// The artifact with this id, when it was not discarded.
     pub fn get(&self, artifact_id: &str) -> Option<&Artifact> {
-        self.any(artifact_id)
+        self.shared(artifact_id).map(Arc::as_ref)
+    }
+
+    /// The current publication, for readers that need its identity across asynchronous work.
+    pub fn shared(&self, artifact_id: &str) -> Option<&Arc<Artifact>> {
+        self.artifacts
+            .get(artifact_id)
             .filter(|artifact| artifact.deleted_at.is_none())
     }
 

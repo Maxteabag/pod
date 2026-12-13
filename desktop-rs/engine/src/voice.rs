@@ -2,13 +2,88 @@
 //! of `AudioController`): where the Host is, the clips it announces or has
 //! waiting for the open chat, and delivering a dictation as a message.
 
-use clarp_core::json::Object;
+use clarp_core::{all_hosts, json::Object, protocol::display_name};
 use serde_json::Value;
 use url::Url;
 
 use crate::{Change, Engine};
 
+#[cfg(test)]
+mod tests;
+
+/// An opaque stamp for reuse of a media client. Re-pairing or rebuilding
+/// a peer engine retires it even if the URL and credentials are unchanged.
+#[derive(Clone)]
+pub struct MediaPairing {
+    owner: std::sync::Weak<dyn Send + Sync>,
+    generation: u64,
+    identity: u64,
+}
+
+impl MediaPairing {
+    /// Reinstalling an endpoint advances its generation even on the same
+    /// client. A recording also checks the verified scope before delivery.
+    pub fn same_client(&self, other: &Self) -> bool {
+        self.owner.ptr_eq(&other.owner) && self.identity == other.identity
+    }
+}
+
+impl PartialEq for MediaPairing {
+    fn eq(&self, other: &Self) -> bool {
+        self.same_client(other) && self.generation == other.generation
+    }
+}
+impl Eq for MediaPairing {}
+
+impl std::hash::Hash for MediaPairing {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        // Match Weak::ptr_eq, ignoring trait object metadata. The weak
+        // reference keeps the address unique without retaining credentials.
+        std::ptr::hash(self.owner.as_ptr().cast::<()>(), state);
+        state.write_u64(self.generation);
+        state.write_u64(self.identity);
+    }
+}
+
+/// A missing row cannot stand in for a legacy agent with no ID.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DictationAgent {
+    Pending,
+    Id(String),
+    LegacyName(String),
+}
+
+/// A queued send stays on its issuing engine. Keep the local identity so
+/// that the peer can recheck it after the primary removes the qualification.
+#[derive(PartialEq, Eq)]
+pub(crate) struct DictationRecipient {
+    scope: String,
+    identity: u64,
+    agent: DictationAgent,
+}
+
+pub(crate) struct Dictation<'a> {
+    pub trace: &'a str,
+    pub transcription: &'a str,
+    pub hands_free: bool,
+    pub recipient: DictationRecipient,
+}
+
 impl Engine {
+    pub fn media_pairing_for(&self, session: &str) -> Option<MediaPairing> {
+        let engine = match self.peer_ref(session) {
+            Some(Some((peer, _))) => peer,
+            Some(None) => return None,
+            None => self,
+        };
+        if engine.token.is_empty() { return None; }
+        Some(MediaPairing {
+            owner: engine.api.media_owner(),
+            generation: engine.api.media_generation(),
+            identity: engine.media_identity,
+        })
+    }
+
     /// The Host and token audio uses; None while there is none.
     pub fn endpoint(&self) -> Option<(Url, String)> {
         let url = Url::parse(&self.base_url).ok().filter(|u| u.host_str().is_some_and(|h| !h.is_empty()))?;
@@ -54,11 +129,62 @@ impl Engine {
         true
     }
 
-    /// A finished dictation goes to the chat it was recorded for, else the
-    /// selection (C++ `deliverDictation`).
+    /// Only the destination Host's current snapshot (or its validated 304)
+    /// can confirm a retained chat. A merged or archived row alone cannot.
+    pub fn dictation_agent(&self, session: &str) -> Option<DictationAgent> {
+        let (owner, local) = match self.peer_ref(session) {
+            Some(peer) => peer?,
+            None => (self, session),
+        };
+        if local.trim().is_empty() || local.starts_with('@') || local.starts_with("pair:")
+            || owner.token.is_empty() || owner.connection_state() == "unauthorized"
+        {
+            return None;
+        }
+        // Reinstall clears roster_loaded but deliberately retains the rows.
+        // snapshot_applied also rules out a retired or disk-only snapshot.
+        if owner.verified_artifact_scope().is_none() || !owner.roster_loaded || !owner.snapshot_applied {
+            return Some(DictationAgent::Pending);
+        }
+        let host = all_hosts::split(session).map(|(id, _)| id);
+        if host.is_some_and(|id| id != owner.server_id()) {
+            return None;
+        }
+        let row = owner.roster.find(local)?;
+        let visible = self.roster().find(session)?;
+        if row.agent_id.is_empty() {
+            return (visible.agent_id.is_empty() && row.persona == visible.persona)
+                .then(|| DictationAgent::LegacyName(display_name(row).to_owned()));
+        }
+        if row.agent_id.trim().is_empty() {
+            return None;
+        }
+        let agrees = match host {
+            Some(id) => all_hosts::split(&visible.agent_id) == Some((id, row.agent_id.as_str())),
+            None => visible.agent_id == row.agent_id,
+        };
+        agrees.then(|| DictationAgent::Id(row.agent_id.clone()))
+    }
+
+    pub(crate) fn dictation_recipient(&self, session: &str) -> Option<DictationRecipient> {
+        let agent = self.dictation_agent(session)?;
+        if agent == DictationAgent::Pending {
+            return None;
+        }
+        let owner = self.artifact_host(session)?;
+        let scope = owner.verified_artifact_scope()?.to_owned();
+        Some(DictationRecipient { scope, identity: owner.media_identity, agent })
+    }
+
+    /// Called under the same engine borrow that checked the recording.
+    /// Bind even a legacy dictation that has neither trace nor transcription ID.
     pub fn send_dictation(&mut self, text: &str, trace: &str, transcription: &str, hands_free: bool, target: &str) {
+        if self.verified_artifact_scope().is_none() || self.transcript_image_pairing("").is_none() {
+            return;
+        }
         let session = clarp_core::protocol::voice_delivery_session(target, &self.selected).to_owned();
-        self.send_with_voice(&session, text, false, trace, transcription, hands_free);
+        let Some(recipient) = self.dictation_recipient(&session) else { return };
+        self.send_with_voice(&session, text, false, Some(Dictation { trace, transcription, hands_free, recipient }));
     }
 }
 

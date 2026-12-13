@@ -132,6 +132,17 @@ fn id_of(row: &Value) -> &str {
 impl Engine {
     // ---- queries ---------------------------------------------------------
 
+    /// Opaque owner key for in-memory state. A reconnect suspends access
+    /// until the same server, address and credential are verified again.
+    pub fn verified_artifact_scope(&self) -> Option<&str> {
+        let s = &self.artifact_summary;
+        (s.ready && !s.scope.is_empty()).then_some(s.scope.as_str())
+    }
+
+    pub(crate) fn artifact_gone(&self, id: &str) -> bool {
+        self.artifact_summary.gone.contains(id)
+    }
+
     /// Lists ask for summary rows: advertised and not refused.
     pub fn artifact_summary_enabled(&self) -> bool {
         self.artifact_summary.advertised && !self.artifact_summary.refused
@@ -139,7 +150,7 @@ impl Engine {
 
     /// Where the artifact's omitted body stands.
     pub fn artifact_hydration(&self, artifact_id: &str) -> Hydration {
-        if let Some(peer) = self.owner_ref(artifact_id) {
+        if let Some(peer) = self.artifact_peer_ref(artifact_id) {
             return peer.map_or(Hydration::Unknown, |(engine, _)| engine.artifact_hydration(artifact_id));
         }
         self.local_hydration(artifact_id)
@@ -150,7 +161,14 @@ impl Engine {
         if s.gone.contains(artifact_id) {
             return Hydration::Gone;
         }
-        let Some(row) = self.updates.artifacts().iter().find(|a| id_of(a) == artifact_id) else { return Hydration::Unknown };
+        let Some(row) = self.updates.artifacts().iter().find(|a| id_of(a) == artifact_id) else {
+            // Publication pages request whole items. Summary hydration
+            // only has a list marker to reconcile for an Updates row.
+            return match self.local_publication_artifact(artifact_id) {
+                Some(row) if summary::complete(row) => Hydration::Ready,
+                _ => Hydration::Unknown,
+            };
+        };
         if summary::complete(row) {
             return Hydration::Ready;
         }
@@ -170,7 +188,7 @@ impl Engine {
 
     /// `GET /artifacts/<id>` hydrations sent for this artifact.
     pub fn artifact_hydrations_sent(&self, artifact_id: &str) -> u64 {
-        on_peer!(self.owner_ref(artifact_id), |engine, _local| engine.artifact_hydrations_sent(artifact_id));
+        on_peer!(self.artifact_peer_ref(artifact_id), |engine, _local| engine.artifact_hydrations_sent(artifact_id));
         self.artifact_summary.sent.get(artifact_id).copied().unwrap_or(0)
     }
 
@@ -180,13 +198,16 @@ impl Engine {
     /// history): reads what its row left out unless it is already there or
     /// on its way. Asking again after a failure retries.
     pub fn need_artifact(&mut self, artifact_id: &str) -> Hydration {
-        if let Some(peer) = self.owner_mut(artifact_id) {
+        if let Some(peer) = self.artifact_peer_mut(artifact_id) {
             return peer.map_or(Hydration::Unknown, |(engine, _)| engine.need_artifact(artifact_id));
         }
         self.need_local_artifact(artifact_id)
     }
 
     pub fn need_selected_artifact(&mut self, session: &str, id: &str) -> Hydration {
+        if self.selected_artifact(session, id).is_none() {
+            return Hydration::Unknown;
+        }
         match self.peer_mut(session) {
             Some(Some((peer, _))) => peer.need_local_artifact(id),
             Some(None) => Hydration::Unknown,
@@ -195,7 +216,7 @@ impl Engine {
     }
 
     fn need_local_artifact(&mut self, artifact_id: &str) -> Hydration {
-        if artifact_id.is_empty() {
+        if artifact_id.is_empty() || !self.artifact_identity_ready() {
             return Hydration::Unknown;
         }
         let state = self.local_hydration(artifact_id);
@@ -212,8 +233,21 @@ impl Engine {
 
     /// The view that needed it is done with it.
     pub fn release_artifact(&mut self, artifact_id: &str) {
-        on_peer!(self.owner_mut(artifact_id), |engine, _local| engine.release_artifact(artifact_id));
+        on_peer!(self.artifact_peer_mut(artifact_id), |engine, _local| engine.release_local_artifact(artifact_id));
         self.release_local_artifact(artifact_id);
+    }
+
+    /// A delayed close must release the engine that started hydration,
+    /// even if another Host now lists that id (or no Host does).
+    pub fn release_artifact_for_owner(&mut self, id: &str, origin: &str, pairing: Option<&crate::MediaPairing>) {
+        let matches = |engine: &Engine| {
+            engine.form_event_origin() == origin && engine.media_pairing_for("").as_ref() == pairing
+        };
+        if matches(self) {
+            self.release_local_artifact(id);
+        } else if let Some(peer) = self.peers.list.iter_mut().find(|p| matches(&p.engine)) {
+            peer.engine.release_local_artifact(id);
+        }
     }
 
     pub fn release_selected_artifact(&mut self, session: &str, id: &str) {
@@ -231,8 +265,8 @@ impl Engine {
         }
     }
 
-    /// The report viewer shows this artifact (None: closed). Its body is
-    /// kept whole: read now, and again when its marker changes.
+    /// Keep the report's id only on the engine displaying it. A peer
+    /// report must never pin a future primary row with the same id.
     pub fn set_artifact_in_view(&mut self, artifact_id: Option<&str>) {
         self.set_report_in_view(artifact_id, None);
     }
@@ -240,27 +274,27 @@ impl Engine {
     /// A merged list's selection is a qualified session plus an ID. Route
     /// the body request and its release on the same connection as the row.
     pub fn set_report_in_view(&mut self, id: Option<&str>, session: Option<&str>) {
-        let peer_id = match session {
-            Some(session) => clarp_core::all_hosts::split(session).map(|(host, _)| host.to_owned()),
-            None => id.and_then(|id| self.owner_ref(id).flatten()).map(|(peer, _)| peer.server_id.clone()),
+        let id = id.filter(|id| !id.is_empty());
+        let owner = id.and_then(|id| match session {
+            Some(session) => self.selected_artifact(session, id).map(|(engine, _)| engine),
+            None => self.form_owner(id),
+        }).map(|engine| engine.api.media_owner());
+        let update = |engine: &mut Engine| {
+            let next = id.filter(|_| owner.as_ref().is_some_and(|o| o.ptr_eq(&engine.api.media_owner())));
+            if engine.artifact_summary.in_view.as_deref() == next {
+                return;
+            }
+            if let Some(previous) = engine.artifact_summary.in_view.take() {
+                engine.release_local_artifact(&previous);
+            }
+            if let Some(id) = next {
+                engine.artifact_summary.in_view = Some(id.to_owned());
+                engine.need_local_artifact(id);
+            }
         };
+        update(self);
         for peer in &mut self.peers.list {
-            let on_peer = peer_id.as_deref() == Some(peer.server_id.as_str());
-            peer.engine.set_local_in_view(if on_peer { id } else { None });
-        }
-        self.set_local_in_view(if peer_id.is_none() { id } else { None });
-    }
-
-    fn set_local_in_view(&mut self, artifact_id: Option<&str>) {
-        let next = artifact_id.filter(|id| !id.is_empty()).map(str::to_owned);
-        if self.artifact_summary.in_view == next {
-            return;
-        }
-        if let Some(previous) = std::mem::replace(&mut self.artifact_summary.in_view, next.clone()) {
-            self.release_local_artifact(&previous);
-        }
-        if let Some(id) = next {
-            self.need_local_artifact(&id);
+            update(&mut peer.engine);
         }
     }
 
@@ -417,13 +451,13 @@ impl Engine {
             }
         }
         *self.updates.artifacts_mut() = rows;
-        // A read for a row that has moved on (newer updated_at, version or
-        // digest) is retired: its reply is dropped. So is a failure.
+        // Retire reads and failures when the marker changes or disappears.
+        // A late hydration 404 must not delete a replacement native canvas.
         let s = &mut self.artifact_summary;
         let retired: Vec<String> = s
             .in_flight
             .iter()
-            .filter(|(key, n)| s.requests.get(*n).and_then(|r| current.get(&r.artifact_id)).is_some_and(|now| now != *key))
+            .filter(|(key, n)| s.requests.get(*n).and_then(|r| current.get(&r.artifact_id)) != Some(*key))
             .map(|(key, _)| key.clone())
             .collect();
         for key in retired {
@@ -431,7 +465,7 @@ impl Engine {
                 s.requests.remove(&n);
             }
         }
-        s.failed.retain(|id, failed| current.get(id).is_none_or(|now| *now == failed.0));
+        s.failed.retain(|id, failed| current.get(id).is_some_and(|now| *now == failed.0));
         for request in needed {
             let s = &self.artifact_summary;
             if s.in_flight.contains_key(&request.key) || s.failed.contains_key(&request.artifact_id) {
@@ -591,16 +625,22 @@ impl Engine {
                 // i18n: error banner: an artifact the user had open is gone; {} is "This artifact" or its quoted title
                 self.set_error(&tr!("{} was deleted on the Host", named));
             }
-            self.artifact_summary.cache.remove_artifact(&id);
-            self.artifact_summary.gone.insert(id.clone());
-            self.artifact_summary.wanted.remove(&id);
-            self.artifact_summary.unpinned.remove(&id);
-            self.updates.artifacts_mut().retain(|a| id_of(a) != id);
-            self.changes.push(Change::Updates);
+            self.remove_deleted_artifact(&id);
             return true;
         }
         let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
         self.hydration_failed(&id, &key, &detail)
+    }
+
+    pub(crate) fn retire_deleted_body(&mut self, id: &str) {
+        let s = &mut self.artifact_summary;
+        s.cache.remove_artifact(id);
+        s.gone.insert(id.to_owned());
+        s.wanted.remove(id);
+        s.unpinned.remove(id);
+        s.failed.remove(id);
+        s.requests.retain(|_, request| request.artifact_id != id);
+        s.in_flight.retain(|_, n| s.requests.contains_key(n));
     }
 
     fn hydration_failed(&mut self, artifact_id: &str, key: &str, why: &str) -> bool {
@@ -612,33 +652,67 @@ impl Engine {
 
     // ---- the connection ----------------------------------------------------
 
+    /// During a reconnect, a retained row cannot be served until the
+    /// endpoint has confirmed the same identity again.
+    pub(crate) fn artifact_identity_ready(&self) -> bool {
+        self.artifact_summary.ready || (self.artifact_summary.scope.is_empty() && self.updates.initial_host())
+    }
+
+    pub(crate) fn clear_host_artifacts(&mut self) {
+        self.reset_artifact_summary();
+        let s = &mut self.artifact_summary;
+        // Keep next_request monotonic: replies may already be queued.
+        s.scope.clear();
+        s.cache.clear();
+        s.unpinned.clear();
+        s.refetched.clear();
+        s.wanted.clear();
+        s.gone.clear();
+        s.sent.clear();
+        s.in_view = None;
+        self.reset_native_host();
+        self.changes.push(Change::Processes);
+    }
+
     /// `/server-info` answered: whether this Host offers summary rows, and
     /// whose cache this is (another Host or credential empties it).
     pub(crate) fn artifact_summary_server_info(&mut self, info: &Object) {
-        let scope = summary::scope(&json::string(info, "server_id"), &self.base_url, &self.token);
+        let server = json::string(info, "server_id");
+        let scope = summary::scope(&server, &self.base_url, &self.token);
         if !self.artifact_summary.scope.is_empty() && self.artifact_summary.scope != scope {
-            self.reset_native_host();
+            // A credential change already retired the old connection. Only
+            // different server IDs invalidate reads on the new connection.
+            if self.artifact_summary.scope.rsplit_once('|').is_some_and(|(id, _)| id != server) {
+                self.reset_transcript_images();
+                self.media_identity = self.media_identity.wrapping_add(1);
+                self.api.discard_host_bytes();
+            }
+            // A new Host can answer at the same address. Full rows and
+            // publication books have no omission marker to invalidate.
+            self.clear_host_artifacts();
         }
+        self.set_avatar_scope((!server.trim().is_empty()).then(|| scope.clone()), true);
         let s = &mut self.artifact_summary;
         s.advertised = summary::advertised(info);
         s.refused = false;
         s.ready = true;
         if s.scope != scope {
-            if !s.cache.is_empty() {
-                eprintln!("Artifacts: another Host or credential; dropping {} cached bodies", s.cache.len());
-            }
-            s.cache.clear();
-            s.unpinned.clear();
-            s.refetched.clear();
             s.scope = scope;
             self.api.clear_conditional_etags();
         }
         self.reconcile_artifacts();
+        self.resume_update_reads();
+        self.resume_publications();
     }
 
     /// Another Host or token: nothing in flight survives, and nothing is
     /// read until `/server-info` says whose cache it is.
     pub(crate) fn reset_artifact_summary(&mut self) {
+        self.updates.identifying |= !self.artifact_summary.scope.is_empty();
+        if self.updates.retire_reads() {
+            self.changes.push(Change::Updates);
+        }
+        self.suspend_publications();
         let s = &mut self.artifact_summary;
         s.advertised = false;
         s.refused = false;

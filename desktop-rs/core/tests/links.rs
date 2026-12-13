@@ -89,6 +89,22 @@ fn artifact_id_and_cache_paths_block_traversal_and_nul() {
 }
 
 #[test]
+fn a_copy_never_replaces_another_pairings_or_revisions_path() {
+    use clarp_core::links::artifact_copy_path;
+    use std::path::Path;
+
+    let copy = |host, id, data| artifact_copy_path(Path::new("/cache"), host, id, "a.pdf", data);
+    let first = copy("host-a", "clip", b"before").unwrap();
+    assert_eq!(copy("host-a", "clip", b"before").unwrap(), first);
+    assert_ne!(copy("host-b", "clip", b"before").unwrap(), first);
+    assert_ne!(copy("host-a", "clip", b"after").unwrap(), first);
+    assert_ne!(copy("host-ac", "lip", b"before").unwrap(), first);
+    assert!(copy("host-a", "../clip", b"before").is_err());
+    assert!(first.starts_with("/cache/artifacts"));
+    assert_eq!(first.file_name().unwrap(), "a.pdf");
+}
+
+#[test]
 fn opener_target_and_artifact_safety_reject_flags_schemes_and_executables() {
     use clarp_core::links::{
         WebViewNavigation, classify_webview_navigation, is_safe_openable_artifact,

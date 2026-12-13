@@ -218,7 +218,7 @@ impl<K: Eq + Hash + Clone, V> LruCache<K, V> {
     pub(crate) fn insert_with_evict(&mut self, key: K, value: V, evictable: impl Fn(&V) -> bool) {
         let tick = self.next_tick();
         self.entries.insert(key, (value, tick));
-        while self.entries.len() > self.cap {
+        while self.len() > self.cap {
             let victim = self
                 .entries
                 .iter()

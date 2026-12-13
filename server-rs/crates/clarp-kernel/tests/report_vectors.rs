@@ -81,6 +81,28 @@ fn a_page_is_served_as_the_python_host_serves_it() {
 }
 
 #[test]
+fn warm_report_wrappers_keep_origin_grants_and_page_content_separate() {
+    let granted = json!({"connect_origins":["https://project.example"]});
+    let offline = json!({});
+    let malformed = json!({"connect_origins":["http://invalid.example"]});
+    let body = "<p>private contents</p>".repeat(100_000);
+    for permitted in [false, true, false, true] {
+        let payload = if permitted { &granted } else { &offline };
+        let content = if permitted { body.as_str() } else { "<p>offline</p>" };
+        let (page, policy) = rendered(payload.as_object().unwrap(), content);
+        assert_eq!(page.matches(content).count(), 1);
+        assert_eq!(page.contains("private contents"), permitted);
+        assert_eq!(page.contains("project.example"), permitted);
+        assert_eq!(policy.contains("project.example"), permitted);
+        assert_eq!(policy.contains("connect-src 'none'"), !permitted);
+        assert_eq!(
+            rendered(malformed.as_object().unwrap(), "no grant"),
+            rendered(offline.as_object().unwrap(), "no grant")
+        );
+    }
+}
+
+#[test]
 fn a_payload_is_a_report_or_a_form_or_is_refused_in_the_python_hosts_words() {
     let vectors = vectors();
     let payloads = vectors["payloads"].as_array().unwrap();

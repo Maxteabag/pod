@@ -33,8 +33,7 @@ impl App {
                     platform::audio::with(platform::audio::Audio::silence);
                 }
                 Change::Endpoint => {
-                    // The open video read from the Host that was.
-                    playback::close();
+                    playback::endpoint_changed();
                     let endpoint = self.engine.borrow().endpoint();
                     platform::audio::with(|audio| match &endpoint {
                         Some((url, token)) => audio.set_endpoint(Some(url.clone()), token),
@@ -56,6 +55,20 @@ impl App {
                 }
                 _ => {}
             }
+        }
+        // Check mounted output even with the Updates surface disabled.
+        if changes.iter().any(|c| matches!(c,
+            Change::Roster | Change::Connection | Change::HostStatus | Change::ServerInfo
+                | Change::Publications | Change::Hosts | Change::PeerRepaired(_) | Change::Updates
+        )) {
+            playback::check_route(self);
+        }
+        // Peer identification is reported as a merged roster change.
+        if changes.iter().any(|c| matches!(c,
+            Change::Endpoint | Change::ServerInfo | Change::Connection | Change::Roster
+                | Change::Archive | Change::PeerRepaired(_)
+        )) {
+            platform::audio::with(|audio| audio.recheck_dictations(&self.engine.borrow(), changes));
         }
         if sync_live {
             let live_path = {
@@ -147,36 +160,26 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
                 }
             }
             Notice::Error(message) => app.engine.borrow_mut().report_error(&message),
-            Notice::Transcribed {
-                text,
-                trace,
-                transcription,
-                hands_free,
-                target,
-            } => {
+            Notice::Dictation(tag) => {
                 let session = {
                     let mut engine = app.engine.borrow_mut();
-                    let session = clarp_core::protocol::voice_delivery_session(
-                        &target,
-                        engine.selected_session(),
-                    )
-                    .to_owned();
+                    let Some((target, transcript)) =
+                        platform::audio::with(|audio| audio.take_dictation(&engine, &tag)).flatten()
+                    else { continue };
                     engine.send_dictation(
-                        &text,
-                        &trace,
-                        &transcription,
-                        hands_free,
+                        &transcript.text,
+                        &transcript.trace,
+                        &transcript.transcription,
+                        transcript.hands_free,
                         &target,
                     );
-                    session
+                    target
                 };
-                if !text.trim().is_empty() && !session.is_empty() {
-                    app.scroll_after_send_for_session(&session);
-                }
+                app.scroll_after_send_for_session(&session);
             }
             Notice::Changed => {
                 app.voice_state();
-                artifacts_view::media_changed(&app);
+                artifacts_view::media_changed();
                 playback::refresh_overlays(&app);
                 platform::publish_playback();
             }

@@ -15,12 +15,17 @@ export global PlaybackBridge {
     // The newest picture drawn.
     in property <image> frame;
     in property <bool> has-frame;
+    in property <image> waveform;
+    in property <bool> has-waveform;
     in property <bool> playing;
     in property <bool> preparing;
     // Seconds; a duration of 0 is not known yet.
     in property <float> position;
     in property <float> duration;
     in property <float> volume: 100;
+    in property <float> rate: 1;
+    in property <bool> has-rate;
+    in property <int> item-generation;
     in property <bool> muted;
     in property <bool> has-volume;
     // The picture fills the window.
@@ -41,9 +46,13 @@ export global PlaybackBridge {
     callback toggle();
     callback seek-to(float);
     callback seek-by(float);
+    callback preview-seek(float, bool);
+    callback finish-seek(float, bool);
+    callback cycle-rate();
     callback toggle-mute();
     callback set-volume(float);
     callback toggle-fullscreen();
+    callback toggle-floating();
     callback silence-audio-queue();
     // The picture's surface in physical pixels.
     callback surface-resized(int, int);
@@ -66,14 +75,39 @@ component Track inherits Rectangle {
     in property <float> maximum: 1;
     in property <string> label;
     callback moved(float);
-    height: Grid.u9;
+    callback preview(float, bool);
+    callback commit(float, bool);
+    in property <bool> scrub;
+    private property <bool> dragging;
+    private property <float> target;
+    private property <int> item: PlaybackBridge.item-generation;
+    changed item => { root.dragging = false; }
+    out property <float> displayed: root.dragging ? root.target : root.value;
+    property <bool> wave: root.scrub && PlaybackBridge.has-waveform;
+    height: root.wave ? Grid.u15 : Grid.u9;
     accessible-role: slider;
     accessible-label: root.label;
-    accessible-value: root.value;
+    accessible-value: root.displayed;
     accessible-value-maximum: root.maximum;
     accessible-value-minimum: 0;
-    property <float> share: root.maximum > 0 ? Math.clamp(root.value / root.maximum, 0, 1) : 0;
-    Rectangle {
+    property <float> share: root.maximum > 0 ? Math.clamp(root.displayed / root.maximum, 0, 1) : 0;
+    // The waveform is drawn once. Scrubbing moves the clip and thumb.
+    if root.wave: Image {
+        source: PlaybackBridge.waveform;
+        image-fit: fill;
+        colorize: Defaults.media-white.with-alpha(0.396);
+    }
+    if root.wave: Rectangle {
+        width: root.width * root.share;
+        clip: true;
+        Image {
+            width: root.width;
+            source: PlaybackBridge.waveform;
+            image-fit: fill;
+            colorize: Palette.accent;
+        }
+    }
+    if !root.wave: Rectangle {
         y: (parent.height - self.height) / 2;
         height: Grid.u2;
         border-radius: Design.fine;
@@ -94,15 +128,26 @@ component Track inherits Rectangle {
         background: Palette.accent;
     }
     touch := TouchArea {
-        mouse-cursor: pointer;
+        enabled: !root.scrub || PlaybackBridge.has-rate;
+        mouse-cursor: self.enabled ? pointer : default;
         pointer-event(event) => {
-            if (event.kind == PointerEventKind.down && root.maximum > 0) {
-                root.moved(Math.clamp(self.mouse-x / self.width, 0, 1) * root.maximum);
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left
+                && root.maximum > 0 && self.width > 0px) {
+                root.target = Math.clamp(self.mouse-x / self.width, 0, 1) * root.maximum;
+                if (root.scrub) {
+                    root.dragging = true;
+                    root.preview(root.target, true);
+                } else { root.moved(root.target); }
+            } else if (root.dragging && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel)) {
+                root.dragging = false;
+                root.commit(root.target, event.kind == PointerEventKind.cancel);
             }
         }
         moved => {
-            if (self.pressed && root.maximum > 0) {
-                root.moved(Math.clamp(self.mouse-x / self.width, 0, 1) * root.maximum);
+            if (self.pressed && root.maximum > 0 && self.width > 0px) {
+                root.target = Math.clamp(self.mouse-x / self.width, 0, 1) * root.maximum;
+                if (root.dragging) { root.preview(root.target, false); }
+                else if (!root.scrub) { root.moved(root.target); }
             }
         }
     }
@@ -111,10 +156,11 @@ component Track inherits Rectangle {
 // The player: the picture (or, for audio, its title), and below it play or
 // pause, the time to seek along, sound and fullscreen. Space plays and
 // pauses, ←/→ seek 5 s (Shift 30 s), J/L 10 s, Home/End, ↑/↓ volume,
-// M mute, F fullscreen; Escape leaves fullscreen, else closes the viewer.
+// M mute, S playback speed, P floating player, F fullscreen; Escape leaves fullscreen, else closes the viewer.
 export component MediaPlayer inherits Rectangle {
     // The instance that covers the window in fullscreen (app.slint).
     in property <bool> fills-window;
+    in property <bool> floating;
     in property <bool> reduced-motion;
     public function focus-keys() { keys.focus(); }
     property <bool> video: PlaybackBridge.kind == "video";
@@ -338,9 +384,14 @@ export component MediaPlayer inherits Rectangle {
             height: Grid.u20;
             background: Defaults.media-base.with-alpha(0.910);
             HorizontalLayout {
+                // The transport adapts to the assigned width. Its own
+                // responsive controls cannot determine the player width.
+                x: 0px;
+                width: parent.width;
+                height: parent.height;
                 padding-left: Space.normal;
                 padding-right: Space.normal;
-                spacing: Space.normal;
+                spacing: root.width < Grid.u215 ? Grid.optical3 : Space.normal;
                 alignment: stretch;
                 IconButton {
                     y: (parent.height - self.height) / 2;
@@ -353,20 +404,22 @@ export component MediaPlayer inherits Rectangle {
                     clicked => { root.focus-keys(); PlaybackBridge.toggle(); }
                 }
                 Text {
-                    text: PlaybackBridge.clock(PlaybackBridge.position);
+                    text: PlaybackBridge.clock(timeline.displayed);
                     color: Palette.chrome-text;
                     font-family: Palette.code-family;
                     font-size: ChromeText.note;
                     vertical-alignment: center;
                 }
-                Track {
+                timeline := Track {
                     y: (parent.height - self.height) / 2;
                     horizontal-stretch: 1;
+                    scrub: true;
                     // i18n: media player, accessibility label of the seek bar (noun: where in the clip playback is)
                     label: @tr("Position");
                     value: PlaybackBridge.position;
                     maximum: PlaybackBridge.duration;
-                    moved(to) => { root.focus-keys(); PlaybackBridge.seek-to(to); }
+                    preview(to, start) => { if (start) { root.focus-keys(); } PlaybackBridge.preview-seek(to, start); }
+                    commit(to, cancel) => { PlaybackBridge.finish-seek(to, cancel); }
                 }
                 Text {
                     text: PlaybackBridge.duration > 0 ? PlaybackBridge.clock(PlaybackBridge.duration) : "--:--";
@@ -374,6 +427,29 @@ export component MediaPlayer inherits Rectangle {
                     font-family: Palette.code-family;
                     font-size: ChromeText.note;
                     vertical-alignment: center;
+                }
+                if PlaybackBridge.has-rate: Rectangle {
+                    width: Grid.u25;
+                    y: (parent.height - self.height) / 2;
+                    height: Grid.u14;
+                    border-radius: Look.r-control;
+                    background: rate-touch.has-hover ? Palette.hover : Palette.control;
+                    accessible-role: button;
+                    // i18n: media player, cycles the playback rate with the S key. {} is the current rate, e.g. 1.25×.
+                    accessible-label: @tr("Playback speed {} (S)", rate-label.text);
+                    accessible-action-default => { root.focus-keys(); PlaybackBridge.cycle-rate(); }
+                    rate-label := Text {
+                        text: PlaybackBridge.rate + "×";
+                        color: Palette.chrome-text;
+                        font-family: "JetBrains Mono";
+                        font-size: 11 * Look.unit;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    rate-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.focus-keys(); PlaybackBridge.cycle-rate(); }
+                    }
                 }
                 if PlaybackBridge.has-volume: IconButton {
                     y: (parent.height - self.height) / 2;
@@ -385,14 +461,24 @@ export component MediaPlayer inherits Rectangle {
                         : @tr("Mute (M)");
                     clicked => { root.focus-keys(); PlaybackBridge.toggle-mute(); }
                 }
-                if PlaybackBridge.has-volume: Track {
+                if PlaybackBridge.has-volume && root.width >= Grid.u245: Track {
                     y: (parent.height - self.height) / 2;
-                    width: Grid.u36;
+                    width: Math.clamp(root.width - Grid.u180, Grid.u16, Grid.u36);
                     // i18n: media player, accessibility label of the volume slider (noun)
                     label: @tr("Volume");
                     value: PlaybackBridge.muted ? 0 : PlaybackBridge.volume;
                     maximum: 100;
                     moved(to) => { root.focus-keys(); PlaybackBridge.set-volume(to); }
+                }
+                if PlaybackBridge.has-rate: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.floating ? @image-url("icons/dock-player.svg") : @image-url("icons/float-player.svg");
+                    tip: root.floating
+                        // i18n: media player, move playback back to the main window. P is the key.
+                        ? @tr("Return to player (P)")
+                        // i18n: media player, open an always-on-top window. P is the key.
+                        : @tr("Float player (P)");
+                    clicked => { PlaybackBridge.toggle-floating(); }
                 }
                 if root.video: IconButton {
                     y: (parent.height - self.height) / 2;
@@ -407,4 +493,21 @@ export component MediaPlayer inherits Rectangle {
             }
         }
     }
+}
+
+
+// Both windows use the same controls and the same current playback owner.
+export component FloatingPlayer inherits Window {
+    title: PlaybackBridge.title;
+    always-on-top: true;
+    min-width: Grid.u175;
+    min-height: Grid.u80;
+    preferred-width: Grid.u222;
+    preferred-height: PlaybackBridge.kind == "audio" ? Grid.u88 : Grid.u145;
+    background: Defaults.media-black;
+    player := MediaPlayer {
+        floating: true;
+        fills-window: PlaybackBridge.fullscreen;
+    }
+    init => { player.focus-keys(); }
 }
