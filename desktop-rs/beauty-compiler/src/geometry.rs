@@ -58,6 +58,16 @@ impl Box2 {
             && library.right() + 2. <= menu.0 + 0.5
     }
 
+    /// The bundled mono face advances six tenths of an em per
+    /// unshaped ASCII glyph. A readout needs its entire advance.
+    pub fn fits_mono_ascii(self, glyphs: usize, em: f32) -> bool {
+        self.3 > 0.
+            && glyphs > 0
+            && em.is_finite()
+            && em > 0.
+            && self.2 + 0.5 >= glyphs as f32 * em * 0.6
+    }
+
     fn inset(self, child: Self) -> f32 {
         (child.0 - self.0)
             .min(child.1 - self.1)
@@ -267,6 +277,16 @@ pub fn ink_ratio(pixels: impl Iterator<Item = crate::color::Rgb>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_small_log_keeps_a_short_prompt_and_its_time_readable() {
+        let clipped = Box2(350., 82., 25., 16.);
+        let complete = Box2(334., 82., 57., 16.);
+        for (glyphs, em) in [(5, 15.), (8, 11.)] {
+            assert!(!clipped.fits_mono_ascii(glyphs, em));
+            assert!(complete.fits_mono_ascii(glyphs, em));
+        }
+    }
 
     #[test]
     fn narrow_header_rejects_lost_warnings_and_colliding_actions() {
