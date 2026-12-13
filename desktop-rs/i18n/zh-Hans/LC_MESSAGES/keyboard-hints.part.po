@@ -1,5 +1,0 @@
-msgid "Show keyboard mode hints"
-msgstr "显示键盘模式提示"
-
-msgid "Show the shortcut bar and key labels in Keyboard mode. Shortcuts still work when hidden."
-msgstr "在键盘模式下显示快捷键栏和按键标签。隐藏后仍可使用快捷键。"

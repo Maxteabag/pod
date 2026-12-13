@@ -56,6 +56,7 @@ The Rust desktop also has Settings → Appearance → Window opacity
 reading limit can raise the applied percentage. Personal color overrides
 keep the window opaque. Blur depends on the window system and compositor.
 The theme’s own `surfaceOpacity` changes panel fills separately.
-Settings → Keyboard → Show keyboard mode hints (`appearance/keyboardHints`,
-default on) controls the bottom shortcuts and inline key labels in Keyboard
-focus mode. Standard mode has a separate Shortcut bar setting.
+Settings → Keyboard → Show keyboard hints (`appearance/shortcutsVisible`)
+controls the shortcut bar and, in Keyboard mode, the inline key labels.
+Ctrl+Shift+K changes the same preference. An explicit choice applies in both
+modes. Reset restores on for Keyboard mode and off for Standard.

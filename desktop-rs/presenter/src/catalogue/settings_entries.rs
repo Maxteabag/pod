@@ -269,7 +269,7 @@ pub const SHORTCUT_BAR: Entry = keyed(e(
     "keyboard",
     // i18n: Settings > Keyboard, description of Show keyboard hints. Chat, Insert and Explorer are pane labels.
     en::tr!("Show the shortcut bar and, in keyboard mode, the Chat, Insert and Explorer labels."),
-    shown!["shortcut bar", "keyboard mode hints", "minimal keyboard mode", "keybindings", "key bindings", "hints", "status bar", "bottom bar", "shortcuts", "footer"],
+    shown!["shortcut bar", "keyboard mode hints", "minimal keyboard mode", "keyboard hints", "keybindings", "key bindings", "hints", "status bar", "bottom bar", "shortcuts", "footer"],
 ), &["shortcut-bar"]);
 
 pub const MINIMAL_UI: Entry = e(

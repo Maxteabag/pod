@@ -150,9 +150,9 @@ pub(in crate::e2e) fn settings_check(out: String) {
             check(row(w, "voice-provider").is_none() && !w.get_setting_rows().iter().any(|r| r.label == "Diagnostics" && r.kind == "info"),
                 "Client excludes Host speech and health");
             check(row(w, "ui-scale").is_some() && row(w, "windowopacity").is_some_and(|r| r.kind == "number")
-                && row(w, "keyboardhints").is_some_and(|r| r.kind == "toggle" && r.on),
-                "Scale, window opacity and Keyboard mode hints are primary Client settings");
-            check_group(w, LAYOUT, &["nav-rail", "shortcut-bar"], false);
+                && row(w, "shortcut-bar").is_some_and(|r| r.kind == "toggle" && !r.on),
+                "Scale, window opacity and Show keyboard hints are primary Client settings");
+            check_group(w, LAYOUT, &["nav-rail"], false);
             check_group(w, KEYBOARD, &["live-preview", "double-press"], false);
             check(row(w, "explorer").is_none(), "The temporary sidebar switch stays out of Settings");
             shot(&client, "settings-01");
@@ -216,16 +216,16 @@ pub(in crate::e2e) fn settings_check(out: String) {
             true
         })),
         ("layout expanded", Box::new(|_, w, _| {
-            check_group(w, LAYOUT, &["nav-rail", "shortcut-bar"], true);
+            check_group(w, LAYOUT, &["nav-rail"], true);
             check(row(w, "shortcut-bar").is_some_and(|r| !r.on) && !w.get_shortcuts_visible(),
-                "Standard shortcut bar starts hidden even with Keyboard mode hints enabled");
+                "Standard mode inherits a hidden shortcut bar");
             check(row(w, "explorer").is_none() && row(w, "live-preview").is_none(),
                 "Opening Layout leaves the sidebar command and advanced keyboard controls out");
             headless::press(Key::Return);
             true
         })),
         ("layout collapsed", Box::new(|_, w, _| {
-            check_group(w, LAYOUT, &["nav-rail", "shortcut-bar"], false);
+            check_group(w, LAYOUT, &["nav-rail"], false);
             if let Some((x, y, width, height)) = labelled("Keyboard") {
                 click_at(w, x + width / 2., y + height / 2.);
             } else {
@@ -234,7 +234,7 @@ pub(in crate::e2e) fn settings_check(out: String) {
             true
         })),
         ("keyboard category", Box::new(|_, w, _| {
-            check(w.get_settings_category() == "keyboard" && row(w, "keyboardhints").is_some()
+            check(w.get_settings_category() == "keyboard" && row(w, "shortcut-bar").is_some()
                 && row(w, "windowopacity").is_none(), "Keyboard filters out Appearance");
             check_group(w, KEYBOARD, &["live-preview", "double-press"], false);
             // The list ends in Advanced keyboard after the key reference.
@@ -339,7 +339,7 @@ pub(in crate::e2e) fn settings_check(out: String) {
         })),
         ("client restored", Box::new(|_, w, _| {
             check_scope(w, "client");
-            check_group(w, LAYOUT, &["nav-rail", "shortcut-bar"], false);
+            check_group(w, LAYOUT, &["nav-rail"], false);
             check_group(w, KEYBOARD, &["live-preview", "double-press"], true);
             headless::press("/");
             true

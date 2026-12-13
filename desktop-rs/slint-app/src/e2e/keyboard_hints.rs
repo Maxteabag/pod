@@ -96,7 +96,11 @@ fn capture(w: &AppWindow, out: &str, name: &str, keyboard: bool, hints: bool) ->
     } else {
         check(p.legends.is_empty(), "no inline key legends");
     }
-    for area in [p.chat, p.composer] {
+    let folded = keyboard && !hints && !report().composer_focused && app_now().active_draft().is_empty();
+    if folded {
+        check(p.composer.is_none_or(|r| r.3 == 0.), "the unused Insert row is gone");
+    }
+    for area in std::iter::once(p.chat).chain((!folded).then_some(p.composer)) {
         check(area.is_some_and(|r| r.2 > 0. && r.3 > 0. && within(&r, &screen)
             && r.1 + r.3 <= p.footer.map_or(screen.3, |bar| bar.1) + 1.), "content fits above the footer");
     }
@@ -113,7 +117,7 @@ fn settings_toggle(out: Rc<String>, before: bool) -> Vec<Stage> {
             if w.get_surface() != "settings" || !w.get_settings_focused() {
                 return false;
             }
-            check(w.get_setting_rows().iter().any(|r| r.id == "keyboardhints"),
+            check(w.get_setting_rows().iter().any(|r| r.id == "shortcut-bar"),
                   "the toggle is on the main Settings page");
             headless::press("/");
             true
@@ -137,7 +141,7 @@ fn settings_toggle(out: Rc<String>, before: bool) -> Vec<Stage> {
                 return false;
             }
             let row = w.get_setting_rows().row_data(w.get_setting_current() as usize);
-            let found = row.is_some_and(|r| r.id == "keyboardhints" && r.kind == "toggle" && r.on == before);
+            let found = row.is_some_and(|r| r.id == "shortcut-bar" && r.kind == "toggle" && r.on == before);
             check(found, "Enter finds the Keyboard toggle with its current value");
             let mut probe = Probe::default();
             probe.visit(ItemRc::new_root(WindowInner::from_pub(w.window()).component()), &app_now().active_id(), false);
@@ -151,7 +155,7 @@ fn settings_toggle(out: Rc<String>, before: bool) -> Vec<Stage> {
             true
         })),
         ("hints changed", Box::new(move |_, w, _| {
-            check(w.get_setting_rows().iter().any(|r| r.id == "keyboardhints" && r.on != before),
+            check(w.get_setting_rows().iter().any(|r| r.id == "shortcut-bar" && r.on != before),
                   "Space changes the Keyboard setting in place");
             headless::press(Key::Escape);
             true
@@ -178,8 +182,10 @@ pub fn run(out: String) {
                     && mode == keyboard && inset != bar
                 {
                     let delta = inset - bar;
-                    check((chat.3 - height - delta).abs() <= 1. && (bottom - end - delta).abs() <= 1.,
-                          &format!("the whole footer height returns to chat: {delta} px"));
+                    let extra = (chat.3 - height) / delta;
+                    check((bottom - end - delta).abs() <= 1.
+                            && if keyboard { extra > 1. } else { (extra - 1.).abs() < 0.04 },
+                          &format!("the footer and keyboard labels return space to chat: {delta} px, ratio {extra}"));
                 }
             }
             next(w);
@@ -195,12 +201,12 @@ pub fn run(out: String) {
         stages.push(scene("09-keyboard-shortcut", true, false, |w| {
             check(crate::commands::run(&app_now(), w, "mode-standard"), "switch to Standard");
         }));
-        stages.push(scene("10-standard-kept", false, true, |_| toggle_bar()));
-        stages.push(scene("11-standard-off", false, false, |w| {
+        stages.push(scene("10-standard-kept", false, false, |_| toggle_bar()));
+        stages.push(scene("11-standard-on", false, true, |w| {
             check(crate::commands::run(&app_now(), w, "mode-keyboard"), "return to Keyboard");
         }));
-        stages.push(scene("12-minimal-kept", true, false, |_| toggle_bar()));
-        stages.push(scene("13-keyboard-on", true, true, |w| {
+        stages.push(scene("12-keyboard-kept", true, true, |_| toggle_bar()));
+        stages.push(scene("13-keyboard-off", true, false, |w| {
             check(crate::commands::run(&app_now(), w, "mode-standard"), "return to Standard");
         }));
         stages.push(scene("14-standard-still-off", false, false, |_| {}));

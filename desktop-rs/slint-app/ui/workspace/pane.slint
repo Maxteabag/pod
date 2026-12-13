@@ -601,15 +601,15 @@ export component Pane inherits Rectangle {
           min-width: 0px;
           accessible-role: groupbox;
           accessible-id: "composer-box:" + root.pane.id;
-          // Keyboard focus folds to "[i] Insert" until focused or holding
-          // a draft. Standard keeps the editor in the transcript column.
+          // Fold to the Insert label or zero height without hints. Keep
+          // the editor mounted so i still takes focus in a folded pane.
           property <bool> folded: Look.keyboard-focus && !composer.editor-focused && composer.draft == "" && root.pane.read-only-host == "";
           property <length> card-width: Look.reading-lane(transcript.width);
           property <bool> composer-dock: self.available && !Look.keyboard-focus && Design.docked;
           property <length> composer-top: Look.keyboard-focus ? Frame.top : self.composer-dock ? Space.tight : Space.normal;
           property <length> composer-bottom: Look.keyboard-focus ? Frame.bottom : self.composer-dock ? Space.tight
               : Design.sheet && Design.borderless ? Space.large : Space.medium;
-          property <length> natural: !self.available ? 0px : self.folded ? Grid.u8
+          property <length> natural: !self.available ? 0px : self.folded ? Frame.top
               : composer.preferred-height + self.composer-top + self.composer-bottom;
           // After a send it shrinks from its height then, with a spring.
           height: root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;

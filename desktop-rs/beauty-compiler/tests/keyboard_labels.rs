@@ -10,11 +10,16 @@ fn keyboard_mode_descriptions_fit_the_rendered_row() {
     for locale in ["nb", "es", "fr"] {
         let catalog = Path::new("../i18n")
             .join(locale)
-            .join("LC_MESSAGES/keyboard-hints.part.po");
+            .join("LC_MESSAGES/clarp-slint.po");
         let strings = fs::read_to_string(&catalog).unwrap();
         let mut checked = 0;
-        for line in strings.lines().filter_map(|s| s.strip_prefix("msgstr ")) {
+        for block in strings.split("\n\n").filter(|s| {
+            s.lines().any(|l| l == r#"msgid "Show keyboard hints""#
+                || l.starts_with(r#"msgid "Show the shortcut bar and, in keyboard mode,"#))
+        }) {
+            let line = block.lines().find_map(|s| s.strip_prefix("msgstr ")).unwrap();
             let text: String = serde_json::from_str(line).unwrap();
+            assert!(!text.is_empty(), "missing {locale} translation");
             let pixels = text.chars().count() as f32 * 12. * 0.60;
             if pixels > 836. {
                 crowded.push(format!("{locale} needs {pixels:.1}px on the 836px line"));

@@ -416,7 +416,7 @@ const SPECS_A: &[Spec] = &[
         label: en::tr!("Show keyboard hints"),
         // i18n: Settings > Keyboard, description of Show keyboard hints. Chat, Insert and Explorer are pane labels.
         description: en::tr!("Show the shortcut bar and, in keyboard mode, the Chat, Insert and Explorer labels."),
-        aliases: &["shortcut bar", "keyboard mode hints", "minimal keyboard mode", "key hints", "keybindings bar", "status line", "status bar", "footer", "hints", "hide", "show"],
+        aliases: &["shortcut bar", "keyboard mode hints", "minimal keyboard mode", "keyboard hints", "key hints", "keybindings bar", "status line", "status bar", "footer", "hints", "hide", "show"],
         section: LAYOUT,
         kind: toggle(true),
         scope: G,

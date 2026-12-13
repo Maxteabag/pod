@@ -255,18 +255,6 @@ pub(super) const SPECS_B: &[Spec] = &[
         scope: G,
     },
     Spec {
-        name: "keyboardhints",
-        key: "appearance/keyboardHints",
-        // i18n: Settings > Keyboard, switch for the shortcut strip and key labels in Keyboard mode
-        label: en::tr!("Show keyboard mode hints"),
-        // i18n: Settings > Keyboard, the key bindings remain active when the switch is off
-        description: en::tr!("Show the shortcut bar and key labels in Keyboard mode. Shortcuts still work when hidden."),
-        aliases: &["keyboard hints", "minimalistic keyboard mode", "key labels", "shortcut bar", "vim hints"],
-        section: BEHAVIOUR,
-        kind: toggle(true),
-        scope: G,
-    },
-    Spec {
         name: "modulespreset",
         key: MODULE_PRESET_KEY,
         // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Choose which app sections stay active (Simple: Chats only; Standard: Chats and Updates; Everything: all tabs)
