@@ -58,8 +58,24 @@ impl Service {
         tool: &'static str,
         command: Vec<String>,
         clock: Arc<dyn Clock + Send + Sync>,
-        login_lock: Option<std::path::PathBuf>,
+        lock: Option<(std::path::PathBuf, &std::path::Path)>,
     ) -> Arc<Self> {
+        let mut command = command;
+        let login_lock = lock.map(|(path, shim)| {
+            if !command.is_empty() {
+                command.splice(
+                    ..0,
+                    [
+                        shim.to_string_lossy().into_owned(),
+                        "lock".into(),
+                        "--exclusive".into(),
+                        "--no-fork".into(),
+                        path.to_string_lossy().into_owned(),
+                    ],
+                );
+            }
+            path
+        });
         let pool = if tool == "codex" {
             Pool::for_codex()
         } else {
@@ -87,17 +103,10 @@ impl Service {
     }
 
     /// Hold an OS lock in the tool process. It survives a Host restart with the shim.
-    pub fn guard_turn(&self, order: &mut clarp_actor::ShimOrder) {
-        let Some(path) = &self.login_lock else { return };
-        let program = std::mem::replace(&mut order.program, "flock".into());
-        let args = std::mem::take(&mut order.args);
-        order.args = vec![
-            "--shared".into(),
-            "--no-fork".into(),
-            path.to_string_lossy().into_owned(),
-            program,
-        ];
-        order.args.extend(args);
+    pub fn guard_turn(&self, order: &mut clarp_actor::ShimOrder, shim: &std::path::Path) {
+        if let Some(path) = &self.login_lock {
+            crate::launcher::guard_order(order, shim, path, &["--shared"]);
+        }
     }
 
     /// Provider one-shots hold the same shared lock as a turn for their full call.
@@ -361,21 +370,7 @@ impl Service {
         let spawned = std::thread::Builder::new()
             .name(format!("{}-accounts-selector", self.tool))
             .spawn(move || {
-                let command = if let Some(lock) = &service.login_lock
-                    && !service.command.is_empty()
-                {
-                    let mut args = vec![
-                        "flock".into(),
-                        "--exclusive".into(),
-                        "--no-fork".into(),
-                        lock.to_string_lossy().into_owned(),
-                    ];
-                    args.extend(service.command.iter().cloned());
-                    args
-                } else {
-                    service.command.clone()
-                };
-                let verdict = selected(&command, &models, service.selector_most);
+                let verdict = selected(&service.command, &models, service.selector_most);
                 let said = match &verdict {
                     Verdict::All => "an account serves",
                     Verdict::Only(_) => "the account now active serves some of the models",
@@ -483,6 +478,40 @@ impl Pooled for OfAgent {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turns_and_selectors_use_opposite_sides_of_the_same_login_lock() {
+        let shim = std::path::Path::new("/release/clarp-shim");
+        let pool = |command| {
+            Service::with_lock(
+                "claude",
+                command,
+                Arc::new(clarp_ports::clock::SystemClock),
+                Some(("/login".into(), shim)),
+            )
+        };
+        let service = pool(vec!["selector".into(), "pick".into()]);
+        assert_eq!(
+            service.command,
+            [
+                "/release/clarp-shim",
+                "lock",
+                "--exclusive",
+                "--no-fork",
+                "/login",
+                "selector",
+                "pick"
+            ]
+        );
+        let mut order = crate::launcher::test_order();
+        service.guard_turn(&mut order, shim);
+        assert_eq!(order.program, "/release/clarp-shim");
+        assert_eq!(
+            order.args,
+            ["lock", "--shared", "--no-fork", "/login", "claude", "-p"]
+        );
+        assert!(!pool(Vec::new()).has_selector());
+    }
 
     fn script(dir: &std::path::Path, name: &str, body: &str) -> Vec<String> {
         let path = dir.join(name);

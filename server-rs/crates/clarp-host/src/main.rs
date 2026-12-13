@@ -170,30 +170,7 @@ async fn serve(config: Config) -> Result<(), String> {
     let (speaks, to_speak) = clarp_host::voice::mouth();
     // What turns used is taken from the first moment on, and kept once the fleet is there.
     let (tally, used) = clarp_host::usage::tally();
-    // Where this Host runs the owner's selectors of accounts itself: a pool for each tool
-    // the owner has a selector for.
-    let pools: Vec<Arc<clarp_host::pool::Service>> =
-        if config.accounts == clarp_kernel::recovery::Accounts::Select {
-            let owners = OwnerFile::new(config.speech_keys.clone()).read();
-            let selectors = owners.as_ref().map(clarp_host::owner::selectors);
-            let mut made = selectors.unwrap_or_default();
-            if !config.seats_tool.is_empty() {
-                for tool in ["claude", "codex"] {
-                    if !made.iter().any(|(t, _)| *t == tool) {
-                        made.push((tool, Vec::new()));
-                    }
-                }
-            }
-            made.into_iter()
-                .map(|(tool, command)| {
-                    let lock = (!config.seats_tool.is_empty())
-                        .then(|| config.data_dir.join(format!("account-{tool}.lock")));
-                    clarp_host::pool::Service::with_lock(tool, command, clock.clone(), lock)
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+    let pools = boot_support::account_pools(&config, &clock);
     let gallery =
         clarp_host::gallery::Writer::start(gallery_res?).map_err(|error| error.to_string())?;
     let features = Arc::new(features_res?);

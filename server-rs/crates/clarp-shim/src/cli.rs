@@ -11,22 +11,27 @@ use nix::sys::signal::Signal;
 /// first.
 const SERVED: [&str; 2] = ["opencode-turn", clarp_acp::agy::DRIVER];
 
-/// Whether the tool is run through one of the shim's own drivers ([`SERVED`]): its first word,
-/// or the program's first word under the `flock --shared --nonblock --no-fork LOCK` an OpenCode
-/// turn's session lock puts before it (issue 763).
-pub(crate) fn served(program: &str, args: &[String]) -> bool {
-    let first = if Path::new(program)
-        .file_name()
-        .is_some_and(|name| name == "flock")
-        && args
-            .get(..3)
-            .is_some_and(|flags| flags == ["--shared", "--nonblock", "--no-fork"])
-    {
-        args.get(5)
-    } else {
-        args.first()
-    };
-    first.is_some_and(|word| SERVED.contains(&word.as_str()))
+/// A login lock can wrap a session lock. Older orders use the external lock command.
+pub(crate) fn served<'a>(mut program: &'a str, mut args: &'a [String]) -> bool {
+    loop {
+        let wrapped = match Path::new(program)
+            .file_name()
+            .and_then(|name| name.to_str())
+        {
+            Some("flock") => args,
+            Some("clarp-shim") if args.first().is_some_and(|arg| arg == "lock") => &args[1..],
+            _ => {
+                return args
+                    .first()
+                    .is_some_and(|word| SERVED.contains(&word.as_str()));
+            }
+        };
+        let Ok(lock) = crate::lock::parse(wrapped) else {
+            return false;
+        };
+        program = lock.program;
+        args = lock.args;
+    }
 }
 
 pub(crate) struct Args {
