@@ -360,10 +360,6 @@ impl Engine {
     }
 
     fn start_peer(&mut self, base: &str, token: &str) {
-        self.start_peer_replacing(base, token, None);
-    }
-
-    fn start_peer_replacing(&mut self, base: &str, token: &str, replaced: Option<&mut Engine>) {
         let base = base.to_owned();
         if base == self.base_url || self.peers.list.iter().any(|p| p.url == base) {
             return;
@@ -373,9 +369,6 @@ impl Engine {
             return;
         }
         let mut engine = self.peer_engine(&base, token, &saved.server_id);
-        if let Some(previous) = replaced {
-            engine.inherit_peer_cache(previous);
-        }
         engine.start();
         eprintln!("Engine: reading {} as a peer Host ({})", saved.label(), base);
         self.peers.list.push(Peer { url: base, label: saved.label(), server_id: saved.server_id.clone(), engine: Box::new(engine), handed_over: false, repair: None, settled: false });
@@ -407,12 +400,8 @@ impl Engine {
             form_events: None,
         };
         let mut engine = Engine::build(config, self.runtime.clone(), self.wake.clone());
-        // Forget must also reach writes dispatched by a since-dropped peer.
-        engine.transcript_cache.clone_from(&self.transcript_cache);
         engine.peer = true;
-        if !server_id.is_empty() {
-            engine.cache_key = format!("clarp-server:{server_id}");
-        }
+        engine.share_peer_cache(self, server_id);
         engine
     }
 
@@ -484,7 +473,6 @@ impl Engine {
             peer.handed_over = false;
             accepted.changes.push(Change::ServerInfo);
             peer.engine.retire_cache_work();
-            accepted.inherit_peer_cache(&mut peer.engine);
             peer.engine = accepted;
             // A replacement can repeat both the server id and list counter.
             self.peers.updates_stamp = None;

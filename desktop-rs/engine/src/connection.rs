@@ -377,16 +377,17 @@ impl Engine {
                 server_ids.push(saved.server_id);
             }
         }
+        let mut keys = vec![self.base_url.clone()];
+        if !self.cache_key.is_empty() && self.cache_key != self.base_url {
+            keys.push(self.cache_key.clone());
+        }
+        keys.extend(server_ids.iter().map(|id| id.trim()).filter(|id| !id.is_empty()).map(|id| format!("clarp-server:{id}")));
         if let Some(cache) = &self.transcript_cache {
-            cache.forget_host(&self.base_url);
-            if !self.cache_key.is_empty() && self.cache_key != self.base_url {
-                cache.forget_host(&self.cache_key);
-            }
-            for id in &server_ids {
-                cache.forget_host(&format!("clarp-server:{id}"));
+            for key in &keys {
+                cache.forget_host(key);
             }
         }
-        self.forget_cached_rows();
+        self.forget_cached_rows(keys);
         self.forget_notification_reads(&server_ids);
     }
 
