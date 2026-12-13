@@ -105,6 +105,11 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        // A cancelled repair or discarded alias may share its disk key
+        // with a surviving peer. Revoke only this engine's queued work.
+        if self.peer && let Some(writer) = &self.cache_save_token {
+            writer.retire();
+        }
         // A removed peer shares the primary runtime. Its socket tasks can
         // outlive the last UI route to the peer unless detached here.
         self.api.discard_host_bytes();

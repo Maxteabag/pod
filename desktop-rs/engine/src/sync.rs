@@ -37,7 +37,7 @@ impl Engine {
             return;
         }
         let Some(cache) = self.transcript_cache.clone() else { return };
-        let snapshot = cache.load_roster(&self.cache_key);
+        let snapshot = if self.cached_roster_readable() { cache.load_roster(&self.cache_key) } else { Object::new() };
         if !snapshot.is_empty() && self.roster.agents().is_empty() {
             self.mutate_roster(|r| r.apply_snapshot(&snapshot));
             self.changes.push(Change::Roster);
@@ -95,7 +95,7 @@ impl Engine {
             }
             let cached = cache.load(&self.cache_key, &session);
             if !cached.is_empty() {
-                self.with_conversation(&session, |c| c.restore_cache_snapshot(&cached));
+                self.restore_cached_log(&session, &cached);
             }
         }
     }
