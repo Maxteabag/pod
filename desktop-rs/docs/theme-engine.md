@@ -1,6 +1,6 @@
 # Desktop theme engine
 
-The Rust desktop offers 26 bundled presets. Open **Settings → Appearance → Theme** or
+The Rust desktop offers 31 bundled presets. Open **Settings → Appearance → Theme** or
 search for **reading theme** in **Ctrl+K**. The picker shows the active choice,
 a sample of each palette, its typeface and a description. Search also matches
 material, density, stream and type categories. Enter applies the selection to
@@ -71,15 +71,64 @@ requires the following groups.
   `link`, `accent`, `accentText`, `focus`, `danger`, `success`, `warning`,
   `selection` and `selectedText`.
 - The top-level `radius` must equal `grammar.inner + grammar.inset`.
-  Geometry uses even inner radii 0–16, even insets 0–8, a stroke of 1 or 2
+  Geometry uses even inner radii 0–16, even insets 0–8, a stroke of 0, 1 or 2
   and even targets 32–48. The header must also fit the largest tested type.
 - Material is `flat`, `lifted`, `recessed` or `glass`. Rhythm is `compact`,
-  `regular` or `airy`. Stream is `editorial`, `bubble` or `log`. Chrome is
+  `regular` or `airy`. Stream is `editorial`, `bubble`, `log` or `tactile`. Chrome is
   `sans`, `mono` or `serif`. Avatar is `round`, `soft` or `tile`. All five
   field names are lowercase.
 - Type uses `weight` 500–800, `tracking` −0.5–1, `ratio` 1.125–1.333,
   `leading` 1.35–1.6 and `uiLeading` 1.2–1.4. Duration is an integer
   `duration` in milliseconds from 80 to 400, with `damping` 0.8–1.2.
+
+## Expressive materials
+
+These optional settings live inside `grammar`. Old files keep working without
+a schema version or migration. Use a complete object from the catalog as a
+starting point. An object containing just these settings is incomplete.
+
+- `panelChrome` defaults to `borderless`, `hairline` or `framed` for stroke
+  0, 1 or 2 respectively. If specified, both fields must agree. Borderless
+  themes require a directed OKLab lightness step of at least 0.035 between
+  sunken, canvas, raised and control. Adjacent contrast must stay at or below
+  1.5:1, including the extremes of the wash, grain and glass.
+- `composerStyle` selects `floating`, `docked` or `sheet`. `sidebarStyle`
+  selects `floating`, `ruled` or `slot`. Both default to `floating`.
+  The dock can span the pane while the editable surface still follows the
+  transcript lane. The composer uses an even inset at least four pixels
+  larger than its stroke. Its corner radius follows that actual inset.
+- `displayFace` selects `sans` (Figtree), `serif` (Instrument Serif),
+  `grotesque` (Space Grotesk) or `mono` (IBM Plex Mono). It defaults to
+  the chrome family category. Keep `fontFamilies` for body text. The
+  desktop embeds the four families and keeps system fonts available.
+  Unsupported scripts, emoji and missing glyphs can still trigger system
+  fallback. Use `clarp-slint --font-licenses` to read the included notices.
+- `texture` defaults to `none`. Choose `paper-grain`, `dot-grid`, `linen`,
+  `fine-noise` or `ambient-glow` to add depth. Each sample is within 1.05:1
+  contrast of its local base. The sidebar uses its own sunken base.
+- `surfaceOpacity` is between 0.70 and 1.0, default 1.0. This changes the
+  fill, keeping text and icons opaque. The compiler checks source-over
+  bounds including byte rounding. A manual change to the underlying
+  palette disables decorative layers to keep the chosen colors visible.
+- `backdropGradient` is optional. Use `linear` or `radial` with exactly
+  three opaque sRGB stops. The radial light starts near the upper left.
+  This example comes from Obsidian Frost Dark.
+
+```json
+{
+  "kind": "radial",
+  "stops": ["#042c38", "#14223e", "#2a1843"]
+}
+```
+
+Both renderer and validator use a 513-entry sRGB ramp. The middle stop is
+entry 256. Checking all entries catches a contrast dip between acceptable
+stops. The luminance span across the ramp must stay within 0.10. Texture
+bounds, opacity, WCAG and absolute APCA Lc are checked before a preset
+enters the catalog. The renderer retains one native-resolution image for
+each of the canvas and sidebar. A resize, scale change or material edit
+replaces the affected image. Scrolling moves the rows over that static layer.
+There is no live backdrop blur. The separate specular edge carries no text.
 
 ## Build and runtime
 
@@ -183,3 +232,27 @@ The core `theme_proofs` example emits JSON. With that output and the matrix,
 `tools/theme-showcase OUT/manifest.json proofs.json report.html` verifies
 the captures and builds the offline comparison with FFmpeg. Add
 `--studio DIR` for the screenshots from the separate `theme-studio` check.
+
+
+## Dense layout checks
+
+Use the same Linux build host for both passes. Build the desktop with
+`e2e` and the `beauty-compiler` examples `eyes` and `inspect_theme`
+through the remote wrapper. `tools/font-audit target/debug/clarp-slint`
+checks the binary against every original face and the license file.
+
+Run `tools/visual-ratchet OUT` on the build host. Select a case with
+`--theme teenage-tactile --layout compact --scale 1`. The window is
+1360 × 850 logical pixels at 2× device scale. `--installed FILE` adds
+one JSON document or array to the private test profile. The check keeps
+the real workspace, multiline composer, hovered control, long picker,
+item geometry and original pixel crops. A failed case keeps its evidence
+and fails the run. Audit an archived case again with the `eyes` example
+and the case directory as its argument. Use the original failed frames
+in the comparison, even when the error is fixed.
+
+For steady-state cost, build an optimized E2E executable and run
+`tools/theme-budget OUT obsidian-frost-dark` on the build host. Idle is
+a percentage of one logical CPU. Input, renderer and wall-clock figures
+describe software rendering in the foreground fixture. They do not
+measure a physical monitor or certify a different graphics driver.
