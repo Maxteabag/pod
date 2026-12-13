@@ -8,7 +8,7 @@ use crate::{
 
 mod backdrop;
 mod verify;
-pub use backdrop::raster;
+pub use backdrop::{raster, raster_into};
 pub use verify::{Proof, proof, summary, validate};
 
 // Each half of the ramp can represent every byte transition. In particular
