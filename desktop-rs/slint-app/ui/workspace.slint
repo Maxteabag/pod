@@ -103,7 +103,7 @@ export component Workspace inherits Rectangle {
     callback talk(string);
     callback toggle-sidebar();
     property <length> gap: Math.clamp(Look.pane-gap, 0px, Space.panel);
-    // Keep a single Standard-mode pane flush at y=0 so its 44px header hairline
+    // Keep a single Standard-mode pane flush at y=0 so its header hairline
     // aligns pixel-for-pixel with the sidebar and artifact panel headers.
     property <length> active-gap: (root.splits.length > 0 || Look.keyboard-focus) ? root.gap : 0px;
     // In Standard mode, hide the top workspace tab strip while there is only

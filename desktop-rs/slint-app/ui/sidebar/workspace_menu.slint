@@ -1,3 +1,5 @@
+import { ScrollView } from "std-widgets.slint";
+import { TooltipArea } from "../tooltip.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
@@ -67,31 +69,12 @@ component FooterIconButton inherits Rectangle {
         background: Palette.accent;
     }
 
-    touch := TouchArea {
+    touch := TooltipArea {
+        tip: root.suppress-tip ? "" : root.tip;
+        start: root.tip-align == "start";
+        end: root.tip-align == "end";
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
-    }
-
-    if touch.has-hover && !root.suppress-tip && root.tip != "": Rectangle {
-        x: root.tip-align == "start" ? 0px
-            : root.tip-align == "end" ? parent.width - self.width
-            : (parent.width - self.width) / 2;
-        y: -Grid.u15;
-        width: tip-lbl.preferred-width + Grid.u7;
-        height: Grid.u12;
-        border-radius: Design.chip;
-        background: Palette.raised;
-        border-width: Grid.pixel;
-        border-color: Palette.border;
-        drop-shadow-blur: Grid.u5;
-        drop-shadow-color: Palette.shadow.with-alpha(0.220);
-        tip-lbl := Text {
-            text: root.tip;
-            color: Palette.text;
-            font-size: ChromeText.note;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
     }
 }
 
@@ -199,7 +182,7 @@ export component WorkspacePopover inherits Rectangle {
 
     card := Rectangle {
         width: Math.min(Grid.u114, parent.width - Grid.u8);
-        height: menu-col.preferred-height;
+        height: workspace-scroll.height;
         x: (parent.width - self.width) / 2;
         y: Math.max(Grid.u4, parent.height - self.height - Grid.u24);
         border-radius: Look.r-card;
@@ -216,146 +199,155 @@ export component WorkspacePopover inherits Rectangle {
         // Keep clicks inside the card from dismissing the backdrop.
         TouchArea { }
 
-        menu-col := VerticalLayout {
-            padding: Space.small;
-            spacing: Space.pin;
-
-            HorizontalLayout {
-                padding-left: Space.room;
-                padding-right: Space.room;
-                height: Grid.u11;
-                Text {
-                    // i18n: sidebar footer popover, subtle header above workspace surface destinations
-                    text: @tr("Workspace");
-                    color: Palette.faint;
-                    font-size: ChromeText.note;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-            }
-
-            for item in root.items: Rectangle {
-                property <bool> is-active: root.surface == item.action;
-                height: Grid.u16;
-                border-radius: Look.r-control;
-                background: row-touch.pressed ? Palette.control
-                    : is-active ? Palette.accent.with-alpha(0.14)
-                    : row-touch.has-hover ? Palette.hover
-                    : transparent;
-                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                accessible-role: button;
-                accessible-id: item.accessible-id;
-                accessible-label: item.tip;
-                accessible-action-default => {
-                    root.dismiss();
-                    root.open-surface(item.action);
-                }
+        workspace-scroll := ScrollView {
+            height: Math.min(Math.max(0px, root.height - Grid.u28), workspace-scroll-col.preferred-height);
+            width: parent.width;
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+            content-height: workspace-scroll-col.preferred-height;
+            workspace-scroll-col := VerticalLayout {
+                width: workspace-scroll.visible-width;
+                height: self.preferred-height;
+                padding: Space.small;
+                spacing: Space.pin;
 
                 HorizontalLayout {
                     padding-left: Space.room;
                     padding-right: Space.room;
-                    spacing: Space.room;
-                    RailIcon {
-                        icon-key: item.icon-key;
-                        width: Grid.optical15;
-                        height: Grid.optical15;
-                        y: (parent.height - self.height) / 2;
-                        colorize: is-active ? Palette.accent : row-touch.has-hover ? Palette.text : Palette.muted;
-                    }
+                    height: Grid.u11;
                     Text {
-                        text: item.tip;
-                        color: is-active ? Palette.text : Palette.chrome-text;
-                        font-size: ChromeText.hint;
-                        font-weight: is-active ? 600 : 400;
+                        // i18n: sidebar footer popover, subtle header above workspace surface destinations
+                        text: @tr("Workspace");
+                        color: Palette.faint;
+                        font-size: ChromeText.note;
+                        font-weight: 600;
                         vertical-alignment: center;
-                        horizontal-stretch: 1;
                         overflow: elide;
                     }
-                    if item.badge-kind == "intentions" && root.intentions-attention > 0: Rectangle {
-                        y: (parent.height - self.height) / 2;
-                        min-width: Grid.u9;
-                        height: Grid.u9;
-                        border-radius: Design.control;
-                        background: Palette.accent;
-                        HorizontalLayout {
-                            padding-left: Space.small;
-                            padding-right: Space.small;
-                            Text {
-                                text: root.intentions-attention > 9 ? "9+" : root.intentions-attention;
-                                color: Palette.accent-text;
-                                font-size: ChromeText.micro;
-                                font-weight: 700;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
+                }
+
+                for item in root.items: Rectangle {
+                    property <bool> is-active: root.surface == item.action;
+                    height: Grid.u16;
+                    border-radius: Look.r-control;
+                    background: row-touch.pressed ? Palette.control
+                        : is-active ? Palette.accent.with-alpha(0.14)
+                        : row-touch.has-hover ? Palette.hover
+                        : transparent;
+                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    accessible-role: button;
+                    accessible-id: item.accessible-id;
+                    accessible-label: item.tip;
+                    accessible-action-default => {
+                        root.dismiss();
+                        root.open-surface(item.action);
+                    }
+
+                    HorizontalLayout {
+                        padding-left: Space.room;
+                        padding-right: Space.room;
+                        spacing: Space.room;
+                        RailIcon {
+                            icon-key: item.icon-key;
+                            width: Grid.optical15;
+                            height: Grid.optical15;
+                            y: (parent.height - self.height) / 2;
+                            colorize: is-active ? Palette.accent : row-touch.has-hover ? Palette.text : Palette.muted;
+                        }
+                        Text {
+                            text: item.tip;
+                            color: is-active ? Palette.text : Palette.chrome-text;
+                            font-size: ChromeText.hint;
+                            font-weight: is-active ? 600 : 400;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        if item.badge-kind == "intentions" && root.intentions-attention > 0: Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            min-width: Grid.u9;
+                            height: Grid.u9;
+                            border-radius: Design.control;
+                            background: Palette.accent;
+                            HorizontalLayout {
+                                padding-left: Space.small;
+                                padding-right: Space.small;
+                                Text {
+                                    text: root.intentions-attention > 9 ? "9+" : root.intentions-attention;
+                                    color: Palette.accent-text;
+                                    font-size: ChromeText.micro;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
                             }
+                        }
+                    }
+
+                    row-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.dismiss();
+                            root.open-surface(item.action);
                         }
                     }
                 }
 
-                row-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.dismiss();
-                        root.open-surface(item.action);
-                    }
-                }
-            }
-
-            Rectangle {
-                height: Grid.optical9;
                 Rectangle {
-                    y: Grid.u2;
-                    x: Grid.u3;
-                    width: parent.width - Grid.u6;
-                    height: Grid.pixel;
-                    background: Palette.rule;
-                }
-            }
-
-            Rectangle {
-                height: Grid.u16;
-                border-radius: Look.r-control;
-                background: rail-touch.pressed ? Palette.control
-                    : rail-touch.has-hover ? Palette.hover
-                    : transparent;
-                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                accessible-role: button;
-                accessible-id: "workspace-menu-show-rail";
-                // i18n: sidebar footer popover, menu item that turns the left navigation rail on
-                accessible-label: @tr("Show navigation rail");
-                accessible-action-default => {
-                    root.dismiss();
-                    root.show-nav-rail();
-                }
-
-                HorizontalLayout {
-                    padding-left: Space.room;
-                    padding-right: Space.room;
-                    spacing: Space.room;
-                    Image {
-                        source: @image-url("../icons/sidebar.svg");
-                        width: Grid.optical15;
-                        height: Grid.optical15;
-                        y: (parent.height - self.height) / 2;
-                        colorize: rail-touch.has-hover ? Palette.text : Palette.muted;
-                    }
-                    Text {
-                        // i18n: sidebar footer popover, menu item that turns the left navigation rail on
-                        text: @tr("Show navigation rail");
-                        color: Palette.chrome-text;
-                        font-size: ChromeText.hint;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        overflow: elide;
+                    height: Grid.optical9;
+                    Rectangle {
+                        y: Grid.u2;
+                        x: Grid.u3;
+                        width: parent.width - Grid.u6;
+                        height: Grid.pixel;
+                        background: Palette.rule;
                     }
                 }
 
-                rail-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
+                Rectangle {
+                    height: Grid.u16;
+                    border-radius: Look.r-control;
+                    background: rail-touch.pressed ? Palette.control
+                        : rail-touch.has-hover ? Palette.hover
+                        : transparent;
+                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    accessible-role: button;
+                    accessible-id: "workspace-menu-show-rail";
+                    // i18n: sidebar footer popover, menu item that turns the left navigation rail on
+                    accessible-label: @tr("Show navigation rail");
+                    accessible-action-default => {
                         root.dismiss();
                         root.show-nav-rail();
+                    }
+
+                    HorizontalLayout {
+                        padding-left: Space.room;
+                        padding-right: Space.room;
+                        spacing: Space.room;
+                        Image {
+                            source: @image-url("../icons/sidebar.svg");
+                            width: Grid.optical15;
+                            height: Grid.optical15;
+                            y: (parent.height - self.height) / 2;
+                            colorize: rail-touch.has-hover ? Palette.text : Palette.muted;
+                        }
+                        Text {
+                            // i18n: sidebar footer popover, menu item that turns the left navigation rail on
+                            text: @tr("Show navigation rail");
+                            color: Palette.chrome-text;
+                            font-size: ChromeText.hint;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                    }
+
+                    rail-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.dismiss();
+                            root.show-nav-rail();
+                        }
                     }
                 }
             }

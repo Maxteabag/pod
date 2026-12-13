@@ -1,3 +1,4 @@
+import { TooltipArea } from "../tooltip.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChromeText, ChatLook } from "../theme.slint";
@@ -60,8 +61,8 @@ export component PaneHeader inherits Rectangle {
     }
     header-name := Text {
       x: header-avatar.x + header-avatar.width + Grid.u4;
-      // Centered cleanly when single-line; optically balanced top when a host/availability note shows.
-      y: root.header-info != "" ? (Look.keyboard-focus ? Grid.pixel : Grid.optical5) : (parent.height - self.height) / 2;
+      // Center the name and optional subtitle together at any header height.
+      y: (parent.height - self.height - (root.header-info != "" ? Grid.u7 + Grid.pixel : 0px)) / 2;
       height: Look.keyboard-focus ? Grid.u8 : Grid.u9;
       width: Math.min(self.preferred-width, Math.max(0px, parent.width - self.x - root.actions-width));
       text: root.pane.name;
@@ -115,32 +116,15 @@ export component PaneHeader inherits Rectangle {
         Text { text: "🔒"; font-size: ChromeText.micro; vertical-alignment: center; }
         Text { text: MentionBridge.policy-label; color: Palette.muted; font-size: ChromeText.caption; vertical-alignment: center; overflow: elide; }
       }
-      hdr-pol-touch := TouchArea { }
-      if hdr-pol-touch.has-hover && MentionBridge.policy-tooltip != "": Rectangle {
-        width: Math.min(hdr-pol-tip.preferred-width + Grid.u8, Grid.u150);
-        height: hdr-pol-tip.preferred-height + Grid.u5;
-        x: 0px;
-        y: parent.height + Grid.u3;
-        border-radius: Design.chip;
-        background: Palette.raised;
-        border-width: Grid.pixel;
-        border-color: Palette.border;
-        drop-shadow-blur: Grid.u5;
-        drop-shadow-color: Palette.shadow.with-alpha(0.220);
-        hdr-pol-tip := Text {
-          x: Grid.u4;
-          y: Grid.optical5;
-          width: parent.width - Grid.u8;
-          text: MentionBridge.policy-tooltip;
-          color: Palette.text;
-          font-size: ChromeText.note;
-          wrap: word-wrap;
-        }
+      hdr-pol-touch := TooltipArea {
+          tip: MentionBridge.policy-tooltip;
+          below: true;
+          start: true;
       }
     }
     if root.header-info != "": Text {
       x: header-name.x;
-      y: Look.keyboard-focus ? Grid.optical17 : Grid.u12;
+      y: header-name.y + header-name.height + Grid.pixel;
       height: Grid.u7;
       width: Math.max(0px, parent.width - self.x - root.actions-width);
       text: root.header-info;

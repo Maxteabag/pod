@@ -1,3 +1,4 @@
+import { TooltipArea } from "../tooltip.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Palette, Look, ChatLook } from "../theme.slint";
@@ -40,31 +41,13 @@ export component IconButton inherits Rectangle {
         animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
 
-    touch := TouchArea {
+    touch := TooltipArea {
+        tip: root.tooltip-text;
+        below: true;
+        end: root.align-tip-end;
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
-    }
-
-    if touch.has-hover && root.tooltip-text != "": Rectangle {
-        x: root.align-tip-end ? (parent.width - self.width) : (parent.width - self.width) / 2;
-        y: parent.height + Grid.u3;
-        width: icon-tip.preferred-width + Grid.u7;
-        height: Grid.u12;
-        border-radius: Look.r-chip;
-        background: Palette.raised;
-        border-width: Grid.pixel;
-        border-color: Palette.border;
-        drop-shadow-blur: Grid.u5;
-        drop-shadow-color: Palette.shadow.with-alpha(0.220);
-        z: 100;
-        icon-tip := Text {
-            text: root.tooltip-text;
-            color: Palette.text;
-            font-size: ChromeText.note;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
     }
 }
 
