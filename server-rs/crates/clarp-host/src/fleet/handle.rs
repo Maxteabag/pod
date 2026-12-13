@@ -304,7 +304,11 @@ impl FleetHandle {
         &self,
         record: AgentRecord,
     ) -> Result<Result<Adopted, String>, Unavailable> {
-        self.ask(|answer| Ask::Adopt { record, answer }).await
+        self.ask(|answer| Ask::Adopt {
+            record: Box::new(record),
+            answer,
+        })
+        .await
     }
 
     pub async fn stored_agent(&self, id: String) -> Result<Option<AgentRecord>, Unavailable> {

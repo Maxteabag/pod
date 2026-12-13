@@ -56,7 +56,7 @@ impl Cache {
         let prior = held.and_then(|tag| {
             ring.iter()
                 .rev()
-                .find(|b| b.scope == next.scope && &b.tag == tag && b.exact.as_deref() == base_hash)
+                .find(|b| b.scope == next.scope && b.tag == tag && b.exact.as_deref() == base_hash)
                 .map(|b| b.bytes.clone())
         });
         ring.retain(|b| b.scope != next.scope || b.tag != next.tag || b.exact != next.exact);

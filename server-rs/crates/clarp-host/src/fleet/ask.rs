@@ -83,7 +83,7 @@ pub(super) enum Ask {
     },
     /// An agent that comes from another Host, as it was known there.
     Adopt {
-        record: AgentRecord,
+        record: Box<AgentRecord>,
         answer: Answer<Result<Adopted, String>>,
     },
     StoredAgent {

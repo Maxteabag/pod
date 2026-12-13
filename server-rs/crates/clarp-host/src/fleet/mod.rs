@@ -402,7 +402,7 @@ impl Fleet {
                     let _ = answer.send(self.ensure_oracle_internal(backend, model, effort));
                 }
                 Ask::Adopt { record, answer } => {
-                    let _ = answer.send(Ok(self.adopt(record)));
+                    let _ = answer.send(Ok(self.adopt(*record)));
                 }
                 Ask::StoredAgent { id, answer } => {
                     let _ = answer.send(self.stored_agent(&id));
