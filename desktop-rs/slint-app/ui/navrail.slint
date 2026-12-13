@@ -64,7 +64,9 @@ component RailButton inherits Rectangle {
     accessible-value: root.badge > 0 ? "" + root.badge : "";
     accessible-action-default => { touch.dismiss(); root.clicked(); }
     touch := TooltipArea {
-        tip: root.tip;
+        // Speech and the hover label retain the full value, including
+        // totals too long for the small mark beside the icon.
+        tip: root.badge > 99 ? root.tip + " · " + root.badge : root.tip;
         tip-beside: true;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -74,7 +76,7 @@ component RailButton inherits Rectangle {
         muted: root.muted;
         width: Grid.optical19;
         height: Grid.optical19;
-        x: (parent.width - self.width) / 2;
+        x: (parent.width - self.width) / 2 - (root.badge > 99 ? Space.room : root.badge > 9 ? Space.small : 0px);
         y: (parent.height - self.height) / 2;
         colorize: root.selected ? Palette.text : touch.has-hover ? Palette.chrome-text : Palette.muted;
         animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -83,16 +85,16 @@ component RailButton inherits Rectangle {
         // Keep the top-right square of the Artifacts glyph unobscured.
         x: parent.width - self.width;
         y: Grid.u2;
-        width: Math.max(Grid.u8, count.preferred-width + Grid.u2);
+        width: root.badge > 99 ? Grid.u12 : root.badge > 9 ? Grid.u10 : Grid.u8;
         height: Grid.u8;
         border-radius: Design.control;
         background: root.alert-badge ? Palette.alert-surface : Palette.count-surface;
-        count := Text {
-            text: root.badge;
+        Text {
+            text: root.badge > 99 ? "99+" : root.badge;
             color: root.alert-badge ? Palette.alert-text : Palette.count-text;
             horizontal-alignment: center;
             vertical-alignment: center;
-            font-size: ChromeText.micro;
+            font-size: Math.min(ChromeText.micro, Grid.u6);
         }
     }
 }
@@ -184,50 +186,73 @@ export component NavRail inherits Rectangle {
             background: Palette.rule;
         }
     }
-    Rectangle {
+    // Primary actions and the footer share a single height budget. Keep
+    // their normal size when possible, then reduce the gap and scroll
+    // to keep every control reachable at the minimum target size.
+    property <int> action-count: root.primary-items.length + root.footer-items.length + 1;
+    property <length> room: Math.max(0px, root.height - Look.header-height);
+    property <length> gap: root.room >= root.action-count * (Grid.u12 + Space.tight) + 2 * Space.tight
+        ? Space.tight : Space.pin;
+    property <length> target: Math.clamp(
+        Grid.u1 * Math.floor((root.room - 2 * root.gap) / root.action-count / Grid.u1) - root.gap,
+        Grid.u12, Grid.u20);
+    property <length> pitch: root.target + root.gap;
+
+    function fit-offset() {
+        track.content-y = Math.clamp(track.content-y, Math.min(0px, track.height - track.content-height), 0px);
+    }
+    changed active-primary-index => {
+        if (root.active-primary-index >= 0 && track.height > 0px) {
+            track.content-y = Look.reveal(track.content-y, root.gap + root.active-primary-index * root.pitch,
+                root.target, track.height, track.content-height);
+        }
+    }
+    track := Flickable {
         x: 0px;
         y: Look.header-height;
-        width: parent.width;
-        height: primary-col.preferred-height;
-        primary-col := VerticalLayout {
-            padding: Space.tight;
-            spacing: Space.tight;
-            alignment: start;
-            for item in root.primary-items: RailButton {
-                icon-key: item.icon-key;
-                tip: item.tip;
-                show-indicator: false;
-                accessible-id: item.accessible-id;
-                // Unclassified and future counts are passive by default.
-                alert-badge: item.badge-kind == "attention" || item.badge-kind == "intentions";
-                badge: item.badge-kind == "artifacts" ? root.artifacts-count
-                    : item.badge-kind == "attention" ? root.attention
-                    : item.badge-kind == "intentions" ? root.intentions-attention
-                    : item.badge;
-                selected: item.action-kind == "surface" ? root.surface == item.action
-                    : item.action == "toggle-artifacts" ? root.artifacts-open
-                    : item.selected;
-                clicked => { root.item-clicked(item.action-kind, item.action); }
-            }
+        width: root.width;
+        height: root.room;
+        content-width: self.width;
+        content-height: Math.max(self.height, root.action-count * root.pitch + 2 * root.gap);
+        interactive: self.content-height > self.height;
+        changed height => { root.fit-offset(); }
+        changed content-height => { root.fit-offset(); }
+
+        for item[index] in root.primary-items: RailButton {
+            x: Space.tight;
+            y: root.gap + index * root.pitch;
+            height: root.target;
+            icon-key: item.icon-key;
+            tip: item.tip;
+            show-indicator: false;
+            accessible-id: item.accessible-id;
+            // Unclassified and future counts are passive by default.
+            alert-badge: item.badge-kind == "attention" || item.badge-kind == "intentions";
+            badge: item.badge-kind == "artifacts" ? root.artifacts-count
+                : item.badge-kind == "attention" ? root.attention
+                : item.badge-kind == "intentions" ? root.intentions-attention
+                : item.badge;
+            selected: item.action-kind == "surface" ? root.surface == item.action
+                : item.action == "toggle-artifacts" ? root.artifacts-open
+                : item.selected;
+            clicked => { root.item-clicked(item.action-kind, item.action); }
         }
-        // Gliding active accent indicator pill across primary navigation items.
+        // Keep the moving selection mark centred on the actual target.
         Rectangle {
-            x: Grid.u2;
+            x: Space.tight;
             width: Grid.optical3;
             height: Grid.u10;
-            y: Grid.u2 + Math.max(0, root.active-primary-index) * Grid.u22 + Grid.u5;
+            y: root.gap + Math.max(0, root.active-primary-index) * root.pitch + (root.target - self.height) / 2;
             border-radius: Design.fine;
             background: Palette.accent;
             opacity: root.active-primary-index >= 0 ? 1 : 0;
             animate y { duration: Design.duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             animate opacity { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         }
-    }
-    VerticalLayout {
-        y: parent.height - self.preferred-height;
-        padding: Space.tight;
-        spacing: Space.tight;
-        for item in root.footer-items: RailButton {
+        for item[index] in root.footer-items: RailButton {
+            x: Space.tight;
+            y: track.content-height - (root.footer-items.length + 1 - index) * root.pitch;
+            height: root.target;
             icon-key: item.icon-key;
             muted: root.muted;
             accessible-id: item.accessible-id;
@@ -250,8 +275,10 @@ export component NavRail inherits Rectangle {
             clicked => { root.item-clicked(item.action-kind, item.action); }
         }
         Rectangle {
+            x: Space.tight;
+            y: track.content-height - root.pitch;
             width: Grid.u24;
-            height: Grid.u20;
+            height: root.target;
             border-radius: host-touch.has-hover || host-touch.pressed ? Look.r-control : 0px;
             background: host-touch.pressed ? Palette.control : host-touch.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -276,6 +303,14 @@ export component NavRail inherits Rectangle {
                 clicked => { root.open-connection(); }
             }
         }
+    }
+    if track.content-height > track.height && track.height > 0px: Rectangle {
+        x: parent.width - self.width - Grid.pixel;
+        y: track.y - track.content-y * track.height / track.content-height;
+        width: Space.pin;
+        height: track.height * (track.height / track.content-height);
+        background: Palette.muted;
+        border-radius: Design.fine;
     }
     // Single crisp vertical separator on the rail's trailing edge.
     Rectangle {
