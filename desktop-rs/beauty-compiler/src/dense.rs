@@ -72,6 +72,27 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
             }
             K::Element => {
                 let id = binding(&node, "accessible-id");
+                if id == "\"list-rooms\"" && !binding(&node, "label").contains('?') {
+                    reject(
+                        problems,
+                        "compact rooms · use a shorter label when the column narrows",
+                    );
+                }
+                if binding(&node, "text") == "root.count"
+                    && let Some(parent) = parents(&node).next()
+                    && parent.children().any(|child| {
+                        child.kind() == K::ConditionalElement
+                            && expression(&child).contains("root.unread")
+                    })
+                    && !node.ancestors().take_while(|n| n != &parent).any(|n| {
+                        n.kind() == K::ConditionalElement && expression(&n).contains("root.unread")
+                    })
+                {
+                    reject(
+                        problems,
+                        "duplicate counts · suppress the total when it repeats the unread count",
+                    );
+                }
                 let background = binding(&node, "background");
                 if background.contains("multi-pane") && background.contains("Palette.window") {
                     reject(
