@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::Duration;
 
 use clarp_core::endpoint::{error_message, normalize_base, redirect_is_no_less_safe, resolve, same_origin};
 use clarp_core::json::Object;
+use clarp_core::media::{MAX_INLINE_MEDIA_BYTES, MAX_PORTRAIT_BYTES};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, ETAG, HeaderMap, HeaderValue, IF_NONE_MATCH};
 use reqwest::{Method, StatusCode, redirect};
 use serde_json::Value;
@@ -51,13 +52,31 @@ pub const MEDIA_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ApiReply {
-    Json { tag: String, object: Object },
+    /// Shared with the conditional cache and any other waiters for this GET.
+    Json { tag: String, object: Arc<Object> },
     NotModified { tag: String },
     /// A portrait request could not allocate a local socket.
     PortraitSocketUnavailable { tag: String, message: String },
     Bytes { tag: String, bytes: Vec<u8>, content_type: String },
     Failed { tag: String, message: String, status: u16 },
 }
+
+/// The client and endpoint installation that issued a queued request.
+/// Clones share an identity. Two independent clients can have the same
+/// generation, even for different Hosts.
+#[derive(Debug, Clone)]
+pub struct ReplyScope {
+    client: Weak<AtomicU64>,
+    generation: u64,
+}
+
+impl PartialEq for ReplyScope {
+    fn eq(&self, other: &Self) -> bool {
+        self.generation == other.generation && self.client.ptr_eq(&other.client)
+    }
+}
+
+impl Eq for ReplyScope {}
 
 #[derive(Default)]
 struct Endpoint {
@@ -69,6 +88,19 @@ struct Endpoint {
 struct CachedBytes {
     bytes: Vec<u8>,
     content_type: String,
+}
+
+#[derive(Clone)]
+struct CachedJson<V> {
+    issued: u64,
+    body: V,
+}
+
+type JsonCache<V> = Arc<Mutex<EtagCache<CachedJson<V>>>>;
+
+struct JsonRead {
+    issued: u64,
+    validator: Option<HeaderValue>,
 }
 
 struct CachedEntry<V> {
@@ -153,16 +185,35 @@ impl<V: Clone> EtagCache<V> {
     }
 }
 
-type Sink = Arc<dyn Fn(ApiReply) + Send + Sync>;
+type Sink = Arc<dyn Fn(ReplyScope, ApiReply) + Send + Sync>;
 type JsonInFlightKey = (u64, String, Option<Duration>, bool);
 type BytesInFlightKey = (u64, String);
 
-fn oversized_picture() -> ApiReply {
-    ApiReply::Failed { tag: String::new(), message: "Inline picture exceeds the size limit".into(), status: 413 }
+fn picture_too_large(tag: &str, length: usize) -> bool {
+    (length > MAX_INLINE_MEDIA_BYTES && tag.starts_with("transcript-image:inline:"))
+        || (length > MAX_PORTRAIT_BYTES && tag.starts_with("avatar:"))
+}
+
+fn oversized_picture(tag: String) -> ApiReply {
+    let message = if tag.starts_with("avatar:") {
+        "Portrait exceeds the size limit"
+    } else {
+        "Inline picture exceeds the size limit"
+    };
+    ApiReply::Failed { tag, message: message.into(), status: 413 }
+}
+
+// Only take the waiter lock when a limit is crossed, even if a file
+// consumer keeps a much larger body streaming.
+fn next_picture_limit(length: usize) -> usize {
+    [MAX_INLINE_MEDIA_BYTES, MAX_PORTRAIT_BYTES].into_iter().filter(|&limit| limit >= length).min().unwrap_or(usize::MAX)
 }
 
 struct ByteRead {
     waiters: Vec<String>,
+    /// Length at the last limit crossing. Late joins must observe it even
+    /// if the stream stalls or the last file waiter leaves immediately.
+    checked_length: usize,
     abandoned: Arc<AtomicBool>,
     // Removing the last waiter drops the sender, interrupting even a
     // blocked connect or response body read.
@@ -245,8 +296,8 @@ pub struct ApiClient {
     runtime: Handle,
     sink: Sink,
     traffic: Arc<Mutex<BTreeMap<&'static str, Traffic>>>,
-    json_etag: Arc<Mutex<EtagCache<Object>>>,
-    conditional_etags: Arc<Mutex<EtagCache<()>>>,
+    json_etag: JsonCache<Arc<Object>>,
+    conditional_etags: JsonCache<()>,
     bytes_etag: Arc<Mutex<EtagCache<CachedBytes>>>,
     in_flight_json: Arc<Mutex<HashMap<JsonInFlightKey, Vec<String>>>>,
     in_flight_bytes: Arc<Mutex<HashMap<BytesInFlightKey, ByteRead>>>,
@@ -259,7 +310,14 @@ enum Body {
 }
 
 impl ApiClient {
+    /// For immediate consumption. Queueing callers use [`Self::new_scoped`].
     pub fn new(runtime: Handle, sink: impl Fn(ApiReply) + Send + Sync + 'static) -> Self {
+        Self::new_scoped(runtime, move |_, reply| sink(reply))
+    }
+
+    /// Queue the scope with each reply and compare it with [`Self::reply_scope`]
+    /// when draining the queue, before applying any part of the reply.
+    pub fn new_scoped(runtime: Handle, sink: impl Fn(ReplyScope, ApiReply) + Send + Sync + 'static) -> Self {
         let api = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(CONNECT_TIMEOUT)
@@ -339,24 +397,32 @@ impl ApiClient {
         }
     }
 
+    /// The currently installed endpoint, without retaining this client or its bearer.
+    pub fn reply_scope(&self) -> ReplyScope {
+        ReplyScope { client: Arc::downgrade(&self.generation), generation: self.media_generation() }
+    }
+
     pub fn set_endpoint(&self, base: Url, token: &str) {
         let normalized = normalize_base(base);
         let auth_header = (!token.is_empty())
             .then(|| HeaderValue::from_str(&format!("Bearer {token}")).ok())
             .flatten();
-        let changed = {
-            let mut endpoint = self.endpoint.write().expect("endpoint lock");
-            let same = endpoint.base.as_ref() == Some(&normalized) && endpoint.auth_header == auth_header;
-            endpoint.base = Some(normalized);
-            endpoint.auth_header = auth_header;
-            // A generation cannot become visible with the old credential.
-            self.generation.fetch_add(1, Ordering::SeqCst);
-            self.cancel_byte_reads();
-            if !same {
-                self.bytes_etag.lock().expect("etag lock").clear();
-            }
-            !same
-        };
+        let mut endpoint = self.endpoint.write().expect("endpoint lock");
+        let same = endpoint.base.as_ref() == Some(&normalized) && endpoint.auth_header == auth_header;
+        endpoint.base = Some(normalized);
+        endpoint.auth_header = auth_header;
+        // A generation cannot become visible with the old credential.
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.cancel_byte_reads();
+        if !same {
+            self.bytes_etag.lock().expect("etag lock").clear();
+        }
+        self.reset_json(!same);
+    }
+
+    // Under the endpoint write lock, before a new request can read a
+    // previous credential's validator or register its own waiters.
+    fn reset_json(&self, changed: bool) {
         if changed {
             self.json_etag.lock().expect("etag lock").clear();
             self.conditional_etags.lock().expect("etag lock").clear();
@@ -375,19 +441,13 @@ impl ApiClient {
     }
 
     pub fn get(&self, tag: &str, path: &str, query: &[(&str, &str)]) {
-        let url = self.resolve(path).map(|mut url| {
-            if !query.is_empty() {
-                url.query_pairs_mut().clear().extend_pairs(query);
-            }
-            url
-        });
-        self.send_json(tag, Method::GET, url, Body::None, None, false);
+        self.send_json(tag, Method::GET, path, query, Body::None, None, false);
     }
 
     /// A GET that fails with a timeout once `timeout` passes without the
     /// whole reply (body included).
     pub fn get_with_timeout(&self, tag: &str, path: &str, timeout: Duration) {
-        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout), false);
+        self.send_json(tag, Method::GET, path, &[], Body::None, Some(timeout), false);
     }
 
     /// A conditional GET that stores only the response's `ETag` (never a
@@ -395,13 +455,14 @@ impl ApiClient {
     /// 304 so callers that already hold the applied state skip JSON decoding
     /// and state diffing altogether.
     pub fn get_if_modified_with_timeout(&self, tag: &str, path: &str, timeout: Duration) {
-        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout), true);
+        self.send_json(tag, Method::GET, path, &[], Body::None, Some(timeout), true);
     }
 
     /// Drops the stored conditional `ETag` for `path`, forcing the next
     /// conditional GET to fetch a full `200 OK` body.
     pub fn clear_conditional_etag(&self, path: &str) {
-        if let Some(url) = self.resolve(path) {
+        let endpoint = self.endpoint.read().expect("endpoint lock");
+        if let Some(url) = endpoint.base.as_ref().and_then(|base| resolve(base, path)) {
             self.conditional_etags.lock().expect("etag lock").remove(url.as_str());
         }
     }
@@ -412,7 +473,7 @@ impl ApiClient {
     }
 
     pub fn post_json(&self, tag: &str, path: &str, body: Value, timeout: Option<Duration>) {
-        self.send_json(tag, Method::POST, self.resolve(path), Body::Json(body), timeout, false);
+        self.send_json(tag, Method::POST, path, &[], Body::Json(body), timeout, false);
     }
 
     /// Creates a new artifact on the Host (`POST /artifacts`).
@@ -499,23 +560,23 @@ impl ApiClient {
     }
 
     pub fn put_json(&self, tag: &str, path: &str, body: Value) {
-        self.send_json(tag, Method::PUT, self.resolve(path), Body::Json(body), None, false);
+        self.send_json(tag, Method::PUT, path, &[], Body::Json(body), None, false);
     }
 
     pub fn delete(&self, tag: &str, path: &str) {
-        self.send_json(tag, Method::DELETE, self.resolve(path), Body::None, None, false);
+        self.send_json(tag, Method::DELETE, path, &[], Body::None, None, false);
     }
 
     /// A DELETE that says which run it means (a background job's
     /// `expected_generation`).
     pub fn delete_json(&self, tag: &str, path: &str, body: Value) {
-        self.send_json(tag, Method::DELETE, self.resolve(path), Body::Json(body), None, false);
+        self.send_json(tag, Method::DELETE, path, &[], Body::Json(body), None, false);
     }
 
     pub fn post_bytes(&self, tag: &str, path: &str, body: Vec<u8>, content_type: &str, headers: &[(&str, &str)]) {
         let headers = headers.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
         let body = Body::Bytes { body, content_type: content_type.to_owned(), headers };
-        self.send_json(tag, Method::POST, self.resolve(path), body, None, false);
+        self.send_json(tag, Method::POST, path, &[], body, None, false);
     }
 
     fn cancel_byte_reads(&self) {
@@ -548,7 +609,7 @@ impl ApiClient {
         };
         let Some(url) = url else {
             drop(endpoint);
-            (self.sink)(ApiReply::Failed { tag, message: "Refusing cross-origin authenticated media".into(), status: 0 });
+            self.deliver(generation, ApiReply::Failed { tag, message: "Refusing cross-origin authenticated media".into(), status: 0 });
             return;
         };
         let cache_key = url.as_str().to_owned();
@@ -557,11 +618,19 @@ impl ApiClient {
         let abandoned = {
             let mut in_flight = self.in_flight_bytes.lock().expect("in-flight lock");
             if let Some(read) = in_flight.get_mut(&coalescing_key) {
-                read.waiters.push(tag);
+                if picture_too_large(&tag, read.checked_length) {
+                    drop(in_flight);
+                    drop(endpoint);
+                    self.deliver(generation, oversized_picture(tag));
+                } else {
+                    read.waiters.push(tag);
+                }
                 return;
             }
             let abandoned = Arc::new(AtomicBool::new(false));
-            in_flight.insert(coalescing_key.clone(), ByteRead { waiters: vec![tag], abandoned: abandoned.clone(), _cancel: cancel });
+            in_flight.insert(coalescing_key.clone(), ByteRead {
+                waiters: vec![tag], checked_length: 0, abandoned: abandoned.clone(), _cancel: cancel,
+            });
             abandoned
         };
         drop(endpoint);
@@ -598,16 +667,17 @@ impl ApiClient {
         });
     }
 
-    /// Keep streaming only for other consumers of the same response.
-    /// A late inline join is checked again before fanout.
-    fn detach_oversized_pictures(&self, generation: u64, path: &str, abandoned: &AtomicBool) -> bool {
+    /// Publish the crossing and detach exactly the waiters over their own
+    /// limit in one critical section. Never call the sink under this lock.
+    fn detach_oversized_pictures(&self, generation: u64, path: &str, abandoned: &AtomicBool, length: usize) -> bool {
         let key = (generation, path.to_owned());
         let (photos, keep) = {
             let mut reads = self.in_flight_bytes.lock().expect("in-flight lock");
             let Some(read) = reads.get_mut(&key) else { return false };
             if !std::ptr::eq(read.abandoned.as_ref(), abandoned) { return false; }
+            read.checked_length = length;
             let (photos, others) = std::mem::take(&mut read.waiters).into_iter()
-                .partition::<Vec<_>, _>(|tag| tag.starts_with("transcript-image:inline:"));
+                .partition::<Vec<_>, _>(|tag| picture_too_large(tag, length));
             read.waiters = others;
             let keep = !read.waiters.is_empty();
             if !keep {
@@ -616,8 +686,11 @@ impl ApiClient {
             }
             (photos, keep)
         };
-        self.deliver_all(generation, photos, oversized_picture());
-        keep
+        for tag in photos {
+            self.deliver(generation, oversized_picture(tag));
+        }
+        // A sink may have released the file while receiving a rejection.
+        keep && !abandoned.load(Ordering::Relaxed)
     }
 
     async fn execute_get_bytes(
@@ -692,6 +765,7 @@ impl ApiClient {
             }
             let mut response = response;
             let mut bytes = Vec::new();
+            let mut limit = next_picture_limit(0);
             loop {
                 match response.chunk().await {
                     Ok(Some(chunk)) => {
@@ -699,20 +773,15 @@ impl ApiClient {
                             return ApiReply::Failed { tag: String::new(), message: "Cancelled".into(), status: 0 };
                         }
                         let length = bytes.len().saturating_add(chunk.len());
-                        if length > clarp_core::media::MAX_INLINE_MEDIA_BYTES
-                            && bytes.len() <= clarp_core::media::MAX_INLINE_MEDIA_BYTES
-                            && !self.detach_oversized_pictures(generation, cache_key, abandoned)
-                        {
-                            return oversized_picture();
+                        if length > limit {
+                            if !self.detach_oversized_pictures(generation, cache_key, abandoned, length) {
+                                return oversized_picture(String::new());
+                            }
+                            limit = next_picture_limit(length);
                         }
                         if length > bytes.capacity() {
                             let capacity = length.max(bytes.capacity().saturating_mul(2));
-                            let target = if length <= clarp_core::media::MAX_INLINE_MEDIA_BYTES {
-                                capacity.min(clarp_core::media::MAX_INLINE_MEDIA_BYTES)
-                            } else {
-                                capacity
-                            };
-                            bytes.reserve_exact(target - bytes.len());
+                            bytes.reserve_exact(capacity.min(limit) - bytes.len());
                         }
                         bytes.extend_from_slice(&chunk);
                     }
@@ -747,7 +816,7 @@ impl ApiClient {
 
     fn deliver(&self, generation: u64, reply: ApiReply) {
         if generation == self.generation.load(Ordering::SeqCst) {
-            (self.sink)(reply);
+            (self.sink)(ReplyScope { client: Arc::downgrade(&self.generation), generation }, reply);
         }
     }
 
@@ -755,14 +824,19 @@ impl ApiClient {
         if generation != self.generation.load(Ordering::SeqCst) || tags.is_empty() {
             return;
         }
-        let last = tags.len() - 1;
+        // Check the final body too (including cache hits). Move it to the
+        // last eligible consumer, even if bounded tags follow that waiter.
+        let (length, last) = match &reply {
+            ApiReply::Bytes { bytes, .. } => (bytes.len(), tags.iter().rposition(|tag| !picture_too_large(tag, bytes.len()))),
+            _ => (0, Some(tags.len() - 1)),
+        };
         let mut reply = Some(reply);
         for (index, tag) in tags.into_iter().enumerate() {
-            let mut item = if tag.starts_with("transcript-image:inline:")
-                && matches!(reply.as_ref(), Some(ApiReply::Bytes { bytes, .. }) if bytes.len() > clarp_core::media::MAX_INLINE_MEDIA_BYTES)
-            {
-                oversized_picture()
-            } else if index == last {
+            if picture_too_large(&tag, length) {
+                self.deliver(generation, oversized_picture(tag));
+                continue;
+            }
+            let mut item = if Some(index) == last {
                 reply.take().expect("reply present")
             } else {
                 reply.as_ref().expect("reply present").clone()
@@ -781,7 +855,7 @@ impl ApiClient {
                 | ApiReply::Bytes { tag: t, .. }
                 | ApiReply::Failed { tag: t, .. } => *t = tag,
             }
-            (self.sink)(item);
+            self.deliver(generation, item);
         }
     }
 
@@ -794,21 +868,29 @@ impl ApiClient {
         }
     }
 
-    fn send_json(&self, tag: &str, method: Method, url: Option<Url>, body: Body, timeout: Option<Duration>, tag_only: bool) {
+    #[allow(clippy::too_many_arguments)]
+    fn send_json(
+        &self, tag: &str, method: Method, path: &str, query: &[(&str, &str)],
+        body: Body, timeout: Option<Duration>, tag_only: bool,
+    ) {
         let tag = tag.to_owned();
-        let Some(url) = url else {
+        // Resolve and register against one installation. A concurrent
+        // re-pair must never combine the old URL with a new bearer.
+        let endpoint = self.endpoint.read().expect("endpoint lock");
+        let generation = self.media_generation();
+        let Some(mut url) = endpoint.base.as_ref().and_then(|base| resolve(base, path)) else {
+            drop(endpoint);
             // i18n: error banner: no Host address is saved on this computer
-            (self.sink)(ApiReply::Failed { tag, message: tr!("No Host endpoint is configured"), status: 0 });
+            self.deliver(generation, ApiReply::Failed { tag, message: tr!("No Host endpoint is configured"), status: 0 });
             return;
         };
-        let generation = self.generation.load(Ordering::SeqCst);
-        let (_, auth) = self.snapshot();
+        if !query.is_empty() {
+            url.query_pairs_mut().clear().extend_pairs(query);
+        }
         let is_get = method == Method::GET;
-        let route = is_get.then(|| traffic_route(&url)).flatten();
         let timeout = timeout.filter(|t| !t.is_zero());
-        let cache_key = is_get.then(|| url.as_str().to_owned());
         let coalescing_key = (is_get && is_coalesceable_get(&url))
-            .then(|| (generation, cache_key.clone().expect("GET has cache key"), timeout, tag_only));
+            .then(|| (generation, url.as_str().to_owned(), timeout, tag_only));
         if let Some(ref key) = coalescing_key {
             let mut in_flight = self.in_flight_json.lock().expect("in-flight lock");
             if let Some(waiters) = in_flight.get_mut(key) {
@@ -817,18 +899,13 @@ impl ApiClient {
             }
             in_flight.insert(key.clone(), vec![tag.clone()]);
         }
-        let cached_etag = cache_key.as_deref().and_then(|key| {
-            if tag_only {
-                self.conditional_etags.lock().expect("etag lock").etag(key)
-            } else {
-                self.json_etag.lock().expect("etag lock").etag(key)
-            }
-        });
+        let auth = endpoint.auth_header.clone();
+        let read = is_get.then(|| self.begin_json_read(url.as_str(), tag_only));
+        drop(endpoint);
         let this = self.clone();
         self.runtime.spawn(async move {
-            let reply = if is_get {
-                let key = cache_key.as_deref().expect("GET has cache key");
-                this.execute_get_json(&tag, url, auth, key, cached_etag, route, timeout, tag_only).await
+            let reply = if let Some(read) = read {
+                this.execute_get_json(&tag, url, auth, generation, read, timeout, tag_only).await
             } else {
                 this.execute_mutate_json(&tag, method, url, auth, body, timeout).await
             };
@@ -905,6 +982,9 @@ fn queue_chip_error(body: &[u8], fallback: &str) -> String {
 mod tests;
 
 #[cfg(test)]
+mod json_scope;
+
+#[cfg(test)]
 mod picture_pairing_tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -941,15 +1021,173 @@ mod picture_pairing_tests {
         client.get_bytes("transcript-image:inline:large", path);
         client.get_bytes("file", path);
         let old = client.in_flight_bytes.lock().unwrap()[&key].abandoned.clone();
-        assert!(client.detach_oversized_pictures(key.0, &key.1, &old));
+        assert!(client.detach_oversized_pictures(key.0, &key.1, &old, MAX_INLINE_MEDIA_BYTES + 1));
         assert!(matches!(replies.try_recv(), Ok(ApiReply::Failed { tag, status: 413, .. })
             if tag == "transcript-image:inline:large"));
         assert_eq!(client.in_flight_bytes.lock().unwrap()[&key].waiters, ["file"]);
         client.abandon_bytes("file");
         client.get_bytes("transcript-image:inline:new", path);
-        assert!(!client.detach_oversized_pictures(key.0, &key.1, &old));
+        assert!(!client.detach_oversized_pictures(key.0, &key.1, &old, MAX_INLINE_MEDIA_BYTES + 1));
         assert_eq!(client.in_flight_bytes.lock().unwrap()[&key].waiters, ["transcript-image:inline:new"]);
         assert!(replies.try_recv().is_err());
+    }
+
+    fn rejected_picture(reply: ApiReply) -> String {
+        let ApiReply::Failed { tag, status: 413, .. } = reply else { panic!("expected a size rejection") };
+        tag
+    }
+
+    #[tokio::test]
+    async fn a_late_picture_cannot_keep_an_oversized_file_read_alive() {
+        let (sent, mut replies) = tokio::sync::mpsc::unbounded_channel();
+        let client = ApiClient::new(Handle::current(), move |reply| sent.send(reply).unwrap());
+        client.set_endpoint(Url::parse("https://same.invalid").unwrap(), "token");
+        let path = "/media/shared";
+        let key = (client.media_generation(), client.resolve(path).unwrap().to_string());
+        let length = MAX_INLINE_MEDIA_BYTES.max(MAX_PORTRAIT_BYTES) + 1;
+        for tags in [["avatar:old", "transcript-image:inline:one"], ["transcript-image:inline:one", "avatar:old"]] {
+            for tag in tags {
+                client.get_bytes(tag, path);
+            }
+            client.get_bytes("file", path);
+            let read = client.in_flight_bytes.lock().unwrap()[&key].abandoned.clone();
+            client.abandon_bytes("avatar:old");
+            assert!(client.detach_oversized_pictures(key.0, &key.1, &read, length));
+            assert_eq!(rejected_picture(replies.try_recv().unwrap()), "transcript-image:inline:one");
+            for tag in ["avatar:late", "transcript-image:inline:late"] {
+                client.get_bytes(tag, path);
+                assert_eq!(rejected_picture(replies.try_recv().unwrap()), tag);
+            }
+            assert_eq!(client.in_flight_bytes.lock().unwrap()[&key].waiters, ["file"]);
+            client.abandon_bytes("file");
+            assert!(read.load(Ordering::Relaxed));
+            assert!(client.in_flight_bytes.lock().unwrap().is_empty());
+            assert!(replies.try_recv().is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_size_rejection_can_release_the_last_file_from_the_sink() {
+        for late in [false, true] {
+            let client = Arc::new_cyclic(|weak: &std::sync::Weak<ApiClient>| {
+                let weak = weak.clone();
+                ApiClient::new(Handle::current(), move |reply| {
+                    let client = weak.upgrade().unwrap();
+                    assert_eq!(rejected_picture(reply), "avatar:one");
+                    assert!(client.endpoint.try_write().is_ok());
+                    assert!(client.in_flight_bytes.try_lock().is_ok());
+                    client.abandon_bytes("file");
+                })
+            });
+            client.set_endpoint(Url::parse("https://same.invalid").unwrap(), "token");
+            let path = "/media/shared";
+            let key = (client.media_generation(), client.resolve(path).unwrap().to_string());
+            client.get_bytes("file", path);
+            if !late {
+                client.get_bytes("avatar:one", path);
+            }
+            let read = client.in_flight_bytes.lock().unwrap()[&key].abandoned.clone();
+            assert_eq!(client.detach_oversized_pictures(key.0, &key.1, &read, MAX_PORTRAIT_BYTES + 1), late);
+            if late {
+                client.get_bytes("avatar:one", path);
+            }
+            assert!(read.load(Ordering::Relaxed));
+            assert!(client.in_flight_bytes.lock().unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn final_fanout_moves_the_body_only_to_eligible_waiters_in_either_order() {
+        let (sent, mut replies) = tokio::sync::mpsc::unbounded_channel();
+        let client = ApiClient::new(Handle::current(), move |reply| sent.send(reply).unwrap());
+        let generation = client.media_generation();
+        let inline = "transcript-image:inline:one";
+        let avatar = "avatar:one";
+        let file = "transcript-image:full";
+        for (tag, limit) in [(inline, MAX_INLINE_MEDIA_BYTES), (avatar, MAX_PORTRAIT_BYTES)] {
+            assert!(!picture_too_large(tag, limit));
+            assert!(picture_too_large(tag, limit + 1));
+        }
+        for tags in [[file, avatar, inline], [inline, avatar, file]] {
+            let waiters = || tags.into_iter().map(str::to_owned).collect();
+            client.deliver_all(generation, waiters(), ApiReply::Bytes {
+                tag: String::new(), bytes: vec![42], content_type: "image/png".into(),
+            });
+            for expected in tags {
+                assert!(matches!(replies.try_recv(), Ok(ApiReply::Bytes { tag, bytes, .. })
+                    if tag == expected && bytes == [42]));
+            }
+            let bytes = vec![0; MAX_INLINE_MEDIA_BYTES.max(MAX_PORTRAIT_BYTES) + 1];
+            let original = bytes.as_ptr();
+            client.deliver_all(generation, waiters(), ApiReply::Bytes {
+                tag: String::new(), bytes, content_type: "image/png".into(),
+            });
+            for tag in tags {
+                let reply = replies.try_recv().unwrap();
+                if tag == file {
+                    let ApiReply::Bytes { tag, bytes, .. } = reply else { panic!("missing file") };
+                    assert_eq!(tag, file);
+                    assert_eq!(bytes.as_ptr(), original, "no spare copy for a rejected waiter");
+                } else {
+                    assert_eq!(rejected_picture(reply), tag);
+                }
+            }
+            assert!(replies.try_recv().is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn oversized_mixed_pictures_settle_before_eof_and_only_a_file_keeps_streaming() {
+        for with_file in [false, true] {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let (sent, mut replies) = tokio::sync::mpsc::unbounded_channel();
+                let client = ApiClient::new(Handle::current(), move |reply| sent.send(reply).unwrap());
+                client.set_endpoint(Url::parse(&format!("http://{}", server.local_addr().unwrap())).unwrap(), "token");
+                let path = "/media/large";
+                let mut tags = ["avatar:one", "transcript-image:inline:one"];
+                if with_file {
+                    tags.reverse();
+                }
+                for tag in tags {
+                    client.get_bytes(tag, path);
+                }
+                if with_file {
+                    client.get_bytes("file", path);
+                }
+                let (mut stream, _) = server.accept().await.unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(stream.read_u8().await.unwrap());
+                }
+                // Withhold the tail until the two bounded waiters have settled.
+                let length = MAX_INLINE_MEDIA_BYTES.max(MAX_PORTRAIT_BYTES) + 1;
+                let header = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", length + 4);
+                stream.write_all(header.as_bytes()).await.unwrap();
+                let block = vec![42; 64 * 1024];
+                for offset in (0..length).step_by(block.len()) {
+                    stream.write_all(&block[..block.len().min(length - offset)]).await.unwrap();
+                }
+                let mut failed = [rejected_picture(replies.recv().await.unwrap()), rejected_picture(replies.recv().await.unwrap())];
+                failed.sort();
+                tags.sort();
+                assert_eq!(failed, tags);
+                if with_file {
+                    client.get_bytes("avatar:late", path);
+                    assert_eq!(rejected_picture(replies.try_recv().unwrap()), "avatar:late");
+                    stream.write_all(b"tail").await.unwrap();
+                    let ApiReply::Bytes { tag, bytes, .. } = replies.recv().await.unwrap() else { panic!("missing file") };
+                    assert_eq!(tag, "file");
+                    assert_eq!(bytes.len(), length + 4);
+                    assert!(bytes[..length].iter().all(|&b| b == 42));
+                    assert_eq!(&bytes[length..], b"tail");
+                } else {
+                    assert!(matches!(stream.read(&mut [0u8; 1]).await, Ok(0) | Err(_)));
+                }
+                assert!(client.in_flight_bytes.lock().unwrap().is_empty());
+                assert!(replies.try_recv().is_err());
+            }).await.expect("picture waiters settled before the tail");
+        }
     }
 
     #[tokio::test]

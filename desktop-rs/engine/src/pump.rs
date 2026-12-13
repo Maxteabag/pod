@@ -9,7 +9,13 @@ impl Engine {
     pub fn pump(&mut self) -> Vec<Change> {
         while let Ok(message) = self.receiver.try_recv() {
             match message {
-                Message::Reply(reply) => self.handle_reply(reply),
+                Message::Reply(scope, reply) => {
+                    // An earlier item in this very pump can replace the
+                    // endpoint. Check each answer before any observer runs.
+                    if scope == self.api.reply_scope() {
+                        self.handle_reply(reply);
+                    }
+                }
                 Message::Sse(signal) => {
                     // stop() queues its disconnect after the old stream's
                     // final events. Only that disconnect still applies.
@@ -18,6 +24,7 @@ impl Engine {
                     }
                 }
                 Message::Credential { base, token, generation } => {
+                    self.finish_primary_lookup(&base, generation, &token);
                     if generation == self.api.media_generation() {
                         self.credential_looked_up(&base, token);
                     }
@@ -27,7 +34,10 @@ impl Engine {
                         self.load_agent_conversations();
                     }
                 }
-                Message::SnapshotDue => {
+                Message::SnapshotDue(generation) => {
+                    if generation != self.api.media_generation() {
+                        continue;
+                    }
                     self.snapshot_scheduled = false;
                     if self.connection_state != "pairing" {
                         if (!self.connected && self.outage_active())
@@ -52,14 +62,10 @@ impl Engine {
                 Message::IntentionsDue => self.intentions_due(),
                 Message::PortraitRetry(tag) => self.retry_portrait(&tag),
                 Message::PortraitsCached(cached) => cached.into_iter().for_each(|c| self.portrait_cached(c)),
-                Message::CacheSaveDue(session) => self.cache_save_due(&session),
+                Message::CacheSaveDue { session, token } => self.cache_save_due(&session, token),
                 Message::SearchCache(chats) => self.search_cache_read(chats),
                 Message::FormEventsDue { key, token } => self.form_events_due(&key, token),
-                Message::PeerCredential { base, token, generation } => {
-                    if !self.credential_removals.contains_key(&base) {
-                        self.peer_credential(&base, token, generation);
-                    }
-                }
+                Message::PeerCredential { base, token, generation } => self.peer_credential(&base, token, generation),
                 Message::PeersDue(generation) => self.peers_due(generation),
                 Message::OutageGraceDue(epoch) => self.outage_grace_due(epoch),
                 Message::ServerInfoRetryDue(attempt) => self.server_info_retry_due(attempt),

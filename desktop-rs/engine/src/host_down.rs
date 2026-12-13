@@ -11,6 +11,7 @@
 //! "Since" survives a restart: the last time each Host answered is kept in
 //! the settings (`hostDown/lastOk/<base URL>`).
 
+use std::sync::Weak;
 use std::time::{Duration, Instant};
 
 use clarp_core::host_down::{self, Action, AddressKind, Attempt, Context, DeviceNetwork, Reason};
@@ -18,11 +19,27 @@ use clarp_net::probe::Probe;
 
 use crate::{Change, Engine, Message};
 
+#[cfg(test)]
+mod credential_tests;
+
 /// The setting holding when a Host last answered (ms since the epoch).
 const LAST_OK: &str = "hostDown/lastOk/";
 
 /// While a Host answers, when it did is saved at most this often.
 const LAST_OK_SAVE: Duration = Duration::from_secs(300);
+
+/// The same address can move between engines, each with its own sequence
+/// of endpoint generations. Keep neither the client nor its bearer alive.
+struct ProbeSource {
+    client: Weak<dyn Send + Sync>,
+    generation: u64,
+}
+
+impl ProbeSource {
+    fn current(&self, engine: &Engine) -> bool {
+        self.client.ptr_eq(&engine.api.media_owner()) && self.generation == engine.api.media_generation()
+    }
+}
 
 struct Down {
     since_ms: i64,
@@ -31,7 +48,7 @@ struct Down {
     last: Option<Attempt>,
     reason: Reason,
     next_at: Option<Instant>,
-    in_flight: bool,
+    in_flight: Option<ProbeSource>,
     /// The last probe answered: its engine is connecting again.
     answered: bool,
 }
@@ -50,10 +67,19 @@ struct Watch {
     contract: Option<u32>,
 }
 
+impl Watch {
+    fn advance(&mut self, serial: &mut u64) {
+        *serial += 1;
+        self.generation = *serial;
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct HostDown {
     pub(crate) started: bool,
     watches: Vec<Watch>,
+    /// A watch recreated for the same URL must not reuse old probe or timer ids.
+    serial: u64,
     network: DeviceNetwork,
     fingerprint: Option<String>,
 }
@@ -117,16 +143,36 @@ impl Engine {
         self.peers.list.iter().find(|p| p.url == url).map(|p| p.label.clone()).unwrap_or_else(|| url.to_owned())
     }
 
+    /// While a keyring lookup or pairing exchange owns the connection, a
+    /// saved-key flag is no authority to send an anonymous probe. An existing
+    /// tokenless stream can still recover from a disconnect.
+    fn can_probe(&self) -> bool {
+        !self.token.is_empty() || (self.connection_state == "reconnecting" && self.api.resolve("/server-info").is_some())
+    }
+
+    /// Keep the panel and its outage clock. Neither a queued answer nor a
+    /// timer behind the new credential in the inbox may start another read.
+    pub(crate) fn suspend_primary_probe(&mut self) {
+        if let Some(watch) = self.host_down.watches.iter_mut().find(|w| w.url == self.base_url)
+            && let Some(down) = watch.down.as_mut()
+        {
+            down.in_flight = None;
+            down.next_at = None;
+            down.answered = false;
+            watch.advance(&mut self.host_down.serial);
+            self.changes.push(Change::HostDown);
+        }
+    }
+
     /// Every Host this engine reads, and whether each answers now (None:
     /// still connecting for the first time, or not set up).
     fn host_states(&self) -> Vec<(String, Option<bool>)> {
         let mut states = Vec::new();
         if !self.base_url.is_empty() {
-            let configured = !self.token.is_empty() || self.has_stored_credential;
             let state = match self.connection_state.as_str() {
+                _ if self.primary_lookup_pending() => None,
                 "live" => Some(true),
-                "offline" | "unauthorized" if configured => Some(false),
-                "reconnecting" => Some(false),
+                "offline" | "unauthorized" | "reconnecting" if self.can_probe() => Some(false),
                 _ => None,
             };
             states.push((self.base_url.clone(), state));
@@ -134,7 +180,7 @@ impl Engine {
         for peer in &self.peers.list {
             let state = match peer.engine.connection_state() {
                 "live" => Some(true),
-                "offline" | "reconnecting" | "unauthorized" if peer.settled => Some(false),
+                "offline" | "reconnecting" | "unauthorized" if peer.settled && peer.engine.can_probe() => Some(false),
                 _ => None,
             };
             states.push((peer.url.clone(), state));
@@ -154,6 +200,7 @@ impl Engine {
         let expected_count = usize::from(!self.base_url.is_empty()) + self.peers.list.len();
         if self.host_down.watches.len() == expected_count
             && (self.base_url.is_empty() || self.connection_state == "live")
+            && (!self.token.is_empty() || !self.primary_lookup_pending())
             && self.peers.list.iter().all(|p| p.engine.connection_state() == "live")
         {
             let mut offset = 0usize;
@@ -187,6 +234,8 @@ impl Engine {
             }
         }
         let states = self.host_states();
+        let unpaired = self.token.is_empty() && !self.primary_lookup_pending()
+            && matches!(self.connection_state.as_str(), "offline" | "unauthorized");
         self.host_down.watches.retain(|w| states.iter().any(|(url, _)| *url == w.url));
         let mut probe = Vec::new();
         let mut timers = Vec::new();
@@ -214,7 +263,7 @@ impl Engine {
                     let save = watch.saved_at.is_none_or(|at| now.duration_since(at) >= LAST_OK_SAVE);
                     watch.seen_live = true;
                     if watch.down.take().is_some() {
-                        watch.generation += 1;
+                        watch.advance(&mut self.host_down.serial);
                         watch.back_until = Some(now + host_down::BACK_ONLINE_FOR);
                         timers.push(Message::HostBackOnlineDue { url: url.clone(), generation: watch.generation });
                         changed = true;
@@ -226,14 +275,23 @@ impl Engine {
                 }
                 Some(false) if watch.down.is_none() => {
                     let since_ms = if watch.seen_live { wall } else { watch.last_ok_ms.unwrap_or(wall) };
-                    watch.generation += 1;
                     watch.back_until = None;
-                    watch.down = Some(Down { since_ms, attempts: 0, backoff_step: 0, last: None, reason: Reason::Unknown, next_at: None, in_flight: false, answered: false });
+                    watch.down = Some(Down { since_ms, attempts: 0, backoff_step: 0, last: None, reason: Reason::Unknown, next_at: None, in_flight: None, answered: false });
                     if let Some(at) = watch.last_ok_ms {
                         self.settings.set(&format!("{LAST_OK}{url}"), at);
                     }
                     probe.push(url.clone());
                     changed = true;
+                }
+                // A probe or retry was retired during replacement. If the
+                // new connection fails too, resume its own outage watch.
+                Some(false) if watch.down.as_ref().is_some_and(|d| d.in_flight.is_none() && d.next_at.is_none()) => {
+                    probe.push(url.clone());
+                }
+                // If no credential was found, let the connection page
+                // offer pairing instead of leaving a suspended panel up.
+                None if unpaired && *url == self.base_url => {
+                    changed |= watch.down.take().is_some();
                 }
                 _ => {}
             }
@@ -255,15 +313,19 @@ impl Engine {
     /// One probe of `url`, off the UI thread; `host_probed` takes its answer.
     fn probe_host(&mut self, url: &str) {
         let Some(engine) = self.watched_engine(url) else { return };
-        let (token, expected) = (engine.token.clone(), engine.server_id.clone());
+        let target = engine.can_probe().then(|| {
+            let source = ProbeSource { client: engine.api.media_owner(), generation: engine.api.media_generation() };
+            (source, engine.token.clone(), engine.server_id.clone())
+        });
         let Some(watch) = self.host_down.watches.iter_mut().find(|w| w.url == url) else { return };
         let Some(down) = watch.down.as_mut() else { return };
-        if down.in_flight {
+        if down.in_flight.is_some() {
             return;
         }
-        down.in_flight = true;
         down.next_at = None;
-        watch.generation += 1;
+        let Some((source, token, expected)) = target else { return };
+        down.in_flight = Some(source);
+        watch.advance(&mut self.host_down.serial);
         let generation = watch.generation;
         let (sender, wake, base) = (self.sender.clone(), self.wake.clone(), url.to_owned());
         self.runtime.spawn(async move {
@@ -277,10 +339,13 @@ impl Engine {
 
     pub(crate) fn host_probed(&mut self, url: &str, generation: u64, probe: Probe) {
         let Some(index) = self.host_down.watches.iter().position(|w| w.url == url && w.generation == generation) else { return };
+        let Some(source) = self.host_down.watches[index].down.as_mut().and_then(|d| d.in_flight.take()) else { return };
+        if !self.watched_engine(url).is_some_and(|engine| engine.can_probe() && source.current(engine)) {
+            return;
+        }
         let context = self.reason_context(url);
         let watch = &mut self.host_down.watches[index];
         let Some(down) = watch.down.as_mut() else { return };
-        down.in_flight = false;
         down.attempts += 1;
         down.backoff_step += 1;
         let delay = host_down::backoff(down.backoff_step);
@@ -298,7 +363,7 @@ impl Engine {
                 down.last = Some(attempt);
             }
         }
-        watch.generation += 1;
+        watch.advance(&mut self.host_down.serial);
         let generation = watch.generation;
         // The Host answers: its own engine connects again (or wakes a
         // sleeping SSE backoff loop immediately if already reconnecting).
@@ -356,7 +421,7 @@ impl Engine {
             (_, true) => (Reason::Unknown, watch.last_ok_ms.unwrap_or_default(), HostDownStatus::BackOnline, String::new()),
             (Some(down), false) => {
                 let status = match down.next_at {
-                    _ if down.in_flight || down.answered || down.attempts == 0 => HostDownStatus::Reconnecting,
+                    _ if down.in_flight.is_some() || down.answered || down.attempts == 0 => HostDownStatus::Reconnecting,
                     Some(at) => HostDownStatus::RetryIn(at.saturating_duration_since(now)),
                     None => HostDownStatus::Reconnecting,
                 };
@@ -406,6 +471,9 @@ impl Engine {
     /// Try again: `url` is probed at once, its backoff from the start, and
     /// any sleeping SSE reconnect loop wakes immediately.
     pub fn host_try_again(&mut self, url: &str) {
+        if !self.watched_engine(url).is_some_and(Engine::can_probe) {
+            return;
+        }
         self.host_down.network = clarp_net::device::network();
         if let Some(engine) = self.watched_engine_mut(url) {
             engine.retry_stream_now();
@@ -414,10 +482,9 @@ impl Engine {
             && let Some(down) = watch.down.as_mut()
         {
             down.backoff_step = 0;
-            if down.in_flight {
+            if down.in_flight.is_some() {
                 return;
             }
-            watch.generation += 1;
             self.probe_host(url);
         }
     }

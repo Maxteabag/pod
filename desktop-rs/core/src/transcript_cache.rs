@@ -4,8 +4,10 @@
 //! restores into another Host's chat. Every entry is refetched when missing,
 //! so writes are an atomic replace, not a synced save.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -14,24 +16,53 @@ use crate::conversation::CacheData;
 use crate::json::Object;
 use crate::protocol::Message;
 
-static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
-
-fn next_temp_suffix(kind: &str) -> String {
-    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    format!("{kind}.tmp.{}.{seq}", std::process::id())
-}
-
 pub const MAX_CACHE_BYTES: u64 = 8 * 1024 * 1024;
 pub const SAVE_DELAY_MS: u64 = 250;
 
 #[derive(Debug, Clone)]
 pub struct TranscriptCache {
     root: PathBuf,
+    writers: Arc<Mutex<HashMap<String, Weak<Staging>>>>,
+}
+
+/// Capture when a connection opens, before dispatching any deferred work.
+/// Saves through a retired writer are discarded.
+#[derive(Debug)]
+pub struct CacheWriter {
+    cache: TranscriptCache,
+    base_url: String,
+    staging: Arc<Staging>,
+}
+
+/// Overlapping writes for this key share one temporary name so Forget
+/// can revoke even a rename about to run.
+#[derive(Debug)]
+struct Staging {
+    temporary: PathBuf,
+    retired: AtomicBool,
+    writing: Mutex<()>,
 }
 
 impl TranscriptCache {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self { root: root.into(), writers: Default::default() }
+    }
+
+    /// Acquire on the same thread that calls `forget_host`, then move the
+    /// writer to workers. Clones of the cache share retirement by key.
+    pub fn writer(&self, base_url: &str) -> CacheWriter {
+        let mut writers = self.writers.lock().expect("cache writers");
+        let entry = writers.entry(base_url.to_owned()).or_default();
+        let staging = entry.upgrade().unwrap_or_else(|| {
+            let staging = Arc::new(Staging {
+                temporary: self.root.join(format!("transcript.tmp.{}", uuid::Uuid::new_v4())),
+                retired: AtomicBool::new(false),
+                writing: Mutex::new(()),
+            });
+            *entry = Arc::downgrade(&staging);
+            staging
+        });
+        CacheWriter { cache: self.clone(), base_url: base_url.to_owned(), staging }
     }
 
     pub fn root(&self) -> &Path {
@@ -98,7 +129,7 @@ impl TranscriptCache {
         if base_url.is_empty() || session.is_empty() || snapshot.is_empty() {
             return Err("nothing to cache".into());
         }
-        std::fs::create_dir_all(&self.root).map_err(|e| format!("{}: {e}", self.root.display()))?;
+        let writer = self.writer(base_url);
         let mut bytes = Vec::with_capacity(256);
         bytes.extend_from_slice(br#"{"schema":1,"base_url":"#);
         serde_json::to_writer(&mut bytes, base_url).map_err(|e| e.to_string())?;
@@ -111,16 +142,29 @@ impl TranscriptCache {
             return Err("transcript too large to cache".into());
         }
         let path = self.path_for(base_url, session);
-        self.write_atomic(&path, "json", &bytes)
+        writer.write_atomic(&path, &bytes)
     }
 
     /// Streams durable [`CacheData`] directly into JSON bytes without
     /// constructing an intermediate `serde_json::Value` tree per message.
     pub fn save_cache_data(&self, base_url: &str, session: &str, data: &CacheData) -> Result<(), String> {
+        self.writer(base_url).save_cache_data(session, data)
+    }
+}
+
+impl CacheWriter {
+    pub fn is_retired(&self) -> bool {
+        self.staging.retired.load(Ordering::Acquire)
+    }
+
+    pub fn save_cache_data(&self, session: &str, data: &CacheData) -> Result<(), String> {
+        if self.is_retired() {
+            return Ok(());
+        }
+        let base_url = self.base_url.as_str();
         if base_url.is_empty() || session.is_empty() {
             return Err("nothing to cache".into());
         }
-        std::fs::create_dir_all(&self.root).map_err(|e| format!("{}: {e}", self.root.display()))?;
         let mut bytes = Vec::with_capacity(data.turns.len().saturating_mul(256) + 256);
         bytes.extend_from_slice(br#"{"schema":1,"base_url":"#);
         serde_json::to_writer(&mut bytes, base_url).map_err(|e| e.to_string())?;
@@ -151,32 +195,70 @@ impl TranscriptCache {
         if bytes.len() as u64 > MAX_CACHE_BYTES {
             return Err("transcript too large to cache".into());
         }
-        let path = self.path_for(base_url, session);
-        self.write_atomic(&path, "json", &bytes)
+        let path = self.cache.path_for(base_url, session);
+        self.write_atomic(&path, &bytes)
     }
 
-    fn write_atomic(&self, path: &Path, kind: &str, bytes: &[u8]) -> Result<(), String> {
+    fn write_atomic(&self, path: &Path, bytes: &[u8]) -> Result<(), String> {
+        self.write_with(path, bytes, |from, to| std::fs::rename(from, to))
+    }
+
+    fn write_with(&self, path: &Path, bytes: &[u8], rename: impl FnOnce(&Path, &Path) -> std::io::Result<()>) -> Result<(), String> {
         #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
-        let temporary = path.with_extension(next_temp_suffix(kind));
-        let written = std::fs::write(&temporary, bytes);
+        // Forget never takes this lock. Serialization stays outside it.
+        let _writing = self.staging.writing.lock().expect("cache staging");
+        if self.is_retired() {
+            return Ok(());
+        }
+        let root = self.cache.root();
+        std::fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
+        let temporary = &self.staging.temporary;
+        let written = std::fs::write(temporary, bytes);
         #[cfg(unix)]
-        let written = written.and_then(|()| std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)));
-        let written = written.and_then(|()| std::fs::rename(&temporary, path));
+        let written = written.and_then(|()| std::fs::set_permissions(temporary, std::fs::Permissions::from_mode(0o600)));
+        if self.is_retired() {
+            return self.staging.discard_temporary();
+        }
+        let written = written.and_then(|()| rename(temporary, path));
         if let Err(error) = written {
-            if let Err(cleanup) = std::fs::remove_file(&temporary)
-                && cleanup.kind() != std::io::ErrorKind::NotFound
-            {
+            if let Err(cleanup) = self.staging.discard_temporary() {
                 return Err(format!("{}: {error}; and {cleanup}", path.display()));
+            }
+            if self.is_retired() && error.kind() == std::io::ErrorKind::NotFound {
+                return Ok(());
             }
             return Err(format!("{}: {error}", path.display()));
         }
         Ok(())
     }
+}
 
+impl Staging {
+    fn discard_temporary(&self) -> Result<(), String> {
+        if let Err(error) = std::fs::remove_file(&self.temporary)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(format!("{}: {error}", self.temporary.display()));
+        }
+        Ok(())
+    }
+}
+
+impl TranscriptCache {
     /// Removes everything cached for `base_url`: every chat and its agent
     /// list. Forgetting a Host's sign-in leaves none of its words on disk.
     pub fn forget_host(&self, base_url: &str) {
+        // Unlink the source before listing destinations. If rename won, the
+        // scan sees its result. Otherwise the retired worker cannot publish,
+        // even if it had passed its last check. A new writer has a new name.
+        let staging = self.writers.lock().expect("cache writers").remove(base_url);
+        if let Some(staging) = staging.and_then(|s| s.upgrade()) {
+            staging.retired.store(true, Ordering::Release);
+            if let Err(error) = staging.discard_temporary() {
+                eprintln!("TranscriptCache: could not discard {error}");
+            }
+        }
         let sessions = self.all(base_url).unwrap_or_else(|error| {
             eprintln!("TranscriptCache: could not list {base_url}: {error}");
             Vec::new()
@@ -229,10 +311,19 @@ impl TranscriptCache {
     }
 
     pub fn save_roster(&self, base_url: &str, snapshot: &Object) -> Result<(), String> {
+        self.writer(base_url).save_roster(snapshot)
+    }
+}
+
+impl CacheWriter {
+    pub fn save_roster(&self, snapshot: &Object) -> Result<(), String> {
+        if self.is_retired() {
+            return Ok(());
+        }
+        let base_url = self.base_url.as_str();
         if base_url.is_empty() || snapshot.is_empty() {
             return Err("nothing to cache".into());
         }
-        std::fs::create_dir_all(&self.root).map_err(|e| format!("{}: {e}", self.root.display()))?;
         let mut bytes = Vec::with_capacity(256);
         bytes.extend_from_slice(br#"{"schema":1,"base_url":"#);
         serde_json::to_writer(&mut bytes, base_url).map_err(|e| e.to_string())?;
@@ -242,8 +333,8 @@ impl TranscriptCache {
         if bytes.len() as u64 > MAX_CACHE_BYTES {
             return Err("roster snapshot too large to cache".into());
         }
-        let path = self.roster_path_for(base_url);
-        self.write_atomic(&path, "roster", &bytes)
+        let path = self.cache.roster_path_for(base_url);
+        self.write_atomic(&path, &bytes)
     }
 }
 
@@ -297,6 +388,36 @@ mod tests {
     use super::*;
     use crate::conversation::{Conversation, LoadKind};
     use serde_json::json;
+
+    #[test]
+    fn forget_revokes_a_staged_rename_without_losing_the_replacement() {
+        let dir = std::env::temp_dir().join(format!("clarp-staged-{}", uuid::Uuid::new_v4()));
+        let cache = TranscriptCache::new(&dir);
+        let key = "clarp-server:alpha";
+        let old = cache.writer(key);
+        let chat = |text: &str| json!({"turns": [{"text": text}]}).as_object().unwrap().clone();
+        let stale = json!({"agents": [{"session": "old"}]});
+        let fresh = json!({"agents": [{"session": "fresh"}]});
+        cache.save(key, "chat", &chat("old")).unwrap();
+        old.save_roster(stale.as_object().unwrap()).unwrap();
+        let path = cache.path_for(key, "chat");
+        let bytes = std::fs::read(&path).unwrap();
+        // Stop after the last retirement check, with the staging lock held.
+        old.write_with(&path, &bytes, |from, to| {
+            assert!(from.exists());
+            cache.forget_host(key);
+            assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+            cache.save(key, "chat", &chat("fresh")).unwrap();
+            cache.save_roster(key, fresh.as_object().unwrap()).unwrap();
+            std::fs::rename(from, to)
+        }).unwrap();
+        old.save_roster(stale.as_object().unwrap()).unwrap();
+        let reopened = TranscriptCache::new(&dir);
+        assert_eq!(reopened.load(key, "chat"), chat("fresh"));
+        assert_eq!(reopened.load_roster(key), *fresh.as_object().unwrap());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn save_cache_data_matches_cache_snapshot_structurally() {
