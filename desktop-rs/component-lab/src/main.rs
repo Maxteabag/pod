@@ -105,10 +105,18 @@ struct SymmetryReport {
     ink_right_margin_dp: f32,
     horizontal_asymmetry_dp: f32,
     bands: Vec<Band>,
+    calibration_fonts: Option<CalibrationFonts>,
     // Keep the original fixed-width samples for direct comparison.
     raw_slices: Vec<Band>,
     missing_layout: Option<&'static str>,
     symmetric: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct CalibrationFonts {
+    body: String,
+    chrome: String,
+    code: String,
 }
 
 fn color_dist(a: Rgba<u8>, b: Rgba<u8>) -> u32 {
@@ -147,18 +155,26 @@ fn analyze_and_annotate(
         min_y = 0; max_y = h.saturating_sub(1);
     }
 
-    // 2. Sample interior fill color from just inside the top-center of the box.
+    // 2. Vote along the inset perimeter. A raised letter at the top
+    // center must not turn its own foreground into the sampled fill.
     let inset = (3.0 * scale).round() as u32;
-    let sample_x = (min_x + max_x) / 2;
-    let sample_y = (min_y + inset).min(max_y);
-    let fill = *img.get_pixel(sample_x, sample_y);
-
-    // 3. Find inner ink pixels (foreground text/icons inside the inset interior).
     let ix0 = (min_x + inset).min(max_x);
     let ix1 = max_x.saturating_sub(inset).max(ix0);
     let iy0 = (min_y + inset).min(max_y);
     let iy1 = max_y.saturating_sub(inset).max(iy0);
+    let mut perimeter = std::collections::BTreeMap::new();
+    let mut sample = |x, y| *perimeter.entry(img.get_pixel(x, y).0).or_insert(0u32) += 1;
+    for x in ix0..=ix1 {
+        sample(x, iy0);
+        sample(x, iy1);
+    }
+    for y in iy0 + 1..iy1 {
+        sample(ix0, y);
+        sample(ix1, y);
+    }
+    let fill = perimeter.into_iter().max_by_key(|(_, n)| *n).map_or(bg, |(c, _)| Rgba(c));
 
+    // 3. Measure the complete foreground inside the rim.
     let (mut ink_x0, mut ink_x1, mut ink_y0, mut ink_y1) = (w, 0u32, h, 0u32);
     for y in iy0..=iy1 {
         for x in ix0..=ix1 {
@@ -283,6 +299,7 @@ fn analyze_and_annotate(
         horizontal_asymmetry_dp: (h_asym * 100.0).round() / 100.0,
         bands,
         raw_slices,
+        calibration_fonts: None,
         missing_layout,
         symmetric,
     };
@@ -489,7 +506,13 @@ fn render_story(
     };
 
     let img = render_image(sw, cw, ch, scale);
-    let (report, guide) = analyze_and_annotate(story, theme, scale, &img);
+    let (mut report, guide) = analyze_and_annotate(story, theme, scale, &img);
+    let palette = window.global::<Palette>();
+    report.calibration_fonts = Some(CalibrationFonts {
+        chrome: palette.get_chrome_family().into(),
+        body: palette.get_body_family().into(),
+        code: palette.get_code_family().into(),
+    });
     img.save(out_dir.join(format!("{story}.png"))).expect("save clean png");
     guide.save(out_dir.join(format!("{story}.guides.png"))).expect("save guide png");
     report

@@ -207,8 +207,57 @@ impl<F: Fn(u32, u32) -> bool> Measure<F> {
         ])
     }
 
+    // The typing indicator is transparent. Read its complete silhouette,
+    // including the outer halves of the last dot and of the leading text.
+    fn typing(&self, slices: &[Band]) -> Verdict {
+        let f = self.frame;
+        let mut columns: Vec<Area> = Vec::new();
+        for x in f.l..=f.r {
+            let Some(column) = self.bounds(Area { l: x, r: x, ..f }) else {
+                continue;
+            };
+            if let Some(last) = columns.last_mut().filter(|c| c.r + 1 == x) {
+                last.r = x;
+                last.t = last.t.min(column.t);
+                last.b = last.b.max(column.b);
+            } else {
+                columns.push(column);
+            }
+        }
+        let [caption @ .., a, b, c] = columns.as_slice() else {
+            return Err("missing typing dots");
+        };
+        let Some(last) = caption.last() else {
+            return Err("missing typing label");
+        };
+        let dots = [*a, *b, *c];
+        let close = |pixels: f32, expected: f32| (pixels / self.scale - expected).abs() <= 1.25;
+        if !dots
+            .iter()
+            .all(|d| close(d.width() as f32, 6.) && close(d.height() as f32, 6.))
+            || !dots
+                .windows(2)
+                .all(|pair| close(pair[1].cx() - pair[0].cx(), 12.))
+        {
+            return Err("typing requires three equal, evenly separated dots");
+        }
+        let mut bands = slices.to_vec();
+        let label = self
+            .bounds(Area { r: last.r, ..f })
+            .ok_or("missing typing label")?;
+        bands.push(self.band("caption", label, f.cy()));
+        for (name, dot) in ["first", "second", "third"].into_iter().zip(dots) {
+            bands.push(self.band(name, dot, f.cy()));
+        }
+        Ok(bands)
+    }
+
     pub fn roles(&self, story: &str, content: Area, slices: &[Band]) -> Verdict {
         match story {
+            "working-pill" | "working-pill-shimmer" if slices.len() != 3 => {
+                Err("working row requires icon, title and details")
+            }
+            "typing-indicator" => self.typing(slices),
             "status-pill" | "kit-badge" => self.pair("dot", content),
             "kit-chip" => self.pair("key", content),
             "kit-icon-text-button" => self.pair("icon", content),

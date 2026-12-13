@@ -184,6 +184,24 @@ For dimensions that depend on the rendered window, run
 on the build machine with the E2E binary. The checks inspect the actual
 control boxes and rendered ring pixels across the sidebar layouts.
 
+## Short labels and ink measurements
+
+The build reads vertical glyph extents from each embedded font. For a
+single-line `ControlLabel`, the baseline and the highest and lowest ink
+in the word determine its vertical offset. This keeps the full word
+centered even when it includes a descender. The offset stays within the
+available space. The renderer handles unsupported characters, combining
+marks and font families outside the compiled Latin tables normally.
+
+The component lab uses fixed calibration faces and records their names
+alongside its measurements. The full desktop captures exercise the actual
+theme families. The lab retains the three horizontal slices for inspection
+and measures complete icons, labels and keys. In a stacked card the title
+and key share a line, the key frames its digit, the divider spans the
+content width and the body balances the title. Missing ink fails the
+check. Vertical margin difference and band drift must each stay within
+1.25 logical pixels, and left/right margin difference within 2.5.
+
 ## Counts and alerts
 
 A total, including the four-square Artifacts count, defaults to
