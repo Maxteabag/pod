@@ -153,11 +153,19 @@ fn an_old_portrait_row_cannot_replace_the_new_owner_after_a_snapshot() {
     listed(&mut d);
     assert!(d.engine.roster().find("mike").unwrap().unread);
     host.control(ROSTER, json!({"hold":true}));
-    let before = host.requests("GET", "/agents/snapshot").len();
+    // The new snapshot supersedes the old request. A later portrait
+    // invalidation queues one row read behind it, so seeing that request
+    // proves the held reply drained without requiring another snapshot.
+    let before = host.requests("GET", path).len();
+    host.control(
+        "/__control/event",
+        json!({"type":"agent-roster", "kind":"portrait-selected",
+               "session":"mike", "agent_id":"next"}),
+    );
     host.control(RELEASE, json!({}));
-    d.until("old row either applied or reconciled", |e| {
+    d.until("old row drained before refreshing the new owner", |e| {
         e.roster().find("mike").is_some_and(|a| a.agent_id == "a2")
-            || host.requests("GET", "/agents/snapshot").len() > before
+            || host.requests("GET", path).len() > before
     });
     let row = d.engine.roster().find("mike").unwrap();
     assert_eq!(row.agent_id, "next");
