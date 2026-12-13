@@ -107,13 +107,6 @@ export component AppWindow inherits Window {
     in property <float> window-opacity: 1;
     background: root.window-opacity < 1 ? transparent : Palette.window;
     init => { Design.viewport-height = root.height; }
-    // Runs only for a palette swap. Normal hover motion returns
-    // on the following tick, without an idle timer or a full-window fade.
-    Timer {
-        interval: 16ms;
-        running: Design.changing-palette;
-        triggered => { Design.changing-palette = false; }
-    }
     changed height => { Design.viewport-height = root.height; }
     // Interface chrome uses Palette.chrome-family (proportional sans-serif in
     // Standard mode, IBM Plex Mono in Keyboard focus mode); the reading theme

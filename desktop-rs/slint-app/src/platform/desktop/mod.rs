@@ -257,7 +257,11 @@ fn watch_window() {
                     i_slint_core::properties::evaluate_no_tracking(|| inner.ensure_tree_instantiated());
                     crate::scroll_journal::frame_drawn();
                 }
-                if let Err(error) = slint::invoke_from_event_loop(crate::perf::redraw_finished) {
+                let finish_palette = crate::view::finish_palette_frame();
+                if let Err(error) = slint::invoke_from_event_loop(move || {
+                    crate::perf::redraw_finished();
+                    finish_palette();
+                }) {
                     eprintln!("clarp-slint: dropped a frame's clock: {error}");
                 }
             }

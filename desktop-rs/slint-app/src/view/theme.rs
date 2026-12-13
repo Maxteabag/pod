@@ -164,6 +164,26 @@ pub(crate) fn apply_app_theme(app: &crate::App, window: &AppWindow) {
     crate::look::apply(app, window);
 }
 
+thread_local! {
+    // Slint computes animation details when the binding is first drawn.
+    // A timer can expire before a busy event loop draws the new palette.
+    static PALETTE_CHANGE: std::cell::Cell<(u64, bool)> = const { std::cell::Cell::new((0, false)) };
+}
+
+/// Capture the pending transition at frame start. Only a paint of that
+/// generation may re-enable hover animation, including after rapid switches.
+pub(crate) fn finish_palette_frame() -> impl FnOnce() + Send + 'static {
+    let (generation, pending) = PALETTE_CHANGE.get();
+    move || {
+        if pending && PALETTE_CHANGE.get() == (generation, true)
+            && let Some(window) = crate::window()
+        {
+            PALETTE_CHANGE.set((generation, false));
+            window.global::<crate::Design>().set_changing_palette(false);
+        }
+    }
+}
+
 pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOverride>) {
     let active = clarp_core::reading_theme::effective(id);
     let theme = active.as_ref();
@@ -174,6 +194,7 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     // The standard widgets follow the theme's light or dark scheme.
     let light = theme.get("light").and_then(|v| v.as_bool()).unwrap_or(false);
     if light != palette.get_light() {
+        PALETTE_CHANGE.set((PALETTE_CHANGE.get().0.wrapping_add(1), true));
         design.set_changing_palette(true);
     }
     palette.set_light(light);
