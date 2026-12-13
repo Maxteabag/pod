@@ -9,6 +9,8 @@ pub(super) type Reference<'a> = (&'static str, &'a str);
 
 #[derive(Serialize)]
 pub(super) struct Finding {
+    #[serde(flatten)]
+    guidance: Option<&'static super::guidance::Guidance>,
     pub setting_key: String,
     pub status: &'static str,
     control_type: &'static str,
@@ -36,13 +38,15 @@ impl Finding {
     ) -> Self {
         let clauses: Vec<_> = refs.iter().map(|(_, c)| c.to_string()).collect();
         let framework_ids = refs.iter().map(|(id, _)| *id).collect();
+        let key = key.into();
         let (status, severity) = match passes {
             Some(true) => ("compliant", "info"),
             Some(false) => ("non_compliant", "high"),
             None => ("warning", "medium"),
         };
         Self {
-            setting_key: key.into(),
+            guidance: super::guidance::lookup(&key),
+            setting_key: key,
             status,
             severity,
             control_type: "technical",
@@ -81,6 +85,7 @@ impl Finding {
             self.current_value["group_slug"] = Value::Null;
         }
         if hidden_id || hidden_group {
+            self.guidance = None;
             self.remediation_action = None;
             self.fix = None;
             self.remediation_hint = "Review this identifier privately. Gateway credentials are unavailable or match the identifier.";
@@ -129,6 +134,7 @@ fn attestations(
         let valid = record["expires_at_ms"].as_i64().is_some_and(|t| t > now)
             && record["reviewed_at_ms"].as_i64().is_some_and(|t| t <= now);
         out.push(Finding {
+            guidance: super::guidance::lookup(&key),
             setting_key: key,
             control_type: "organizational",
             evidence_source: "owner_review",

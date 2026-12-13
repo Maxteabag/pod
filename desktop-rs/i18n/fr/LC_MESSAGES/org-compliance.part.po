@@ -22,53 +22,17 @@ msgstr "Corriger"
 msgid "Attest"
 msgstr "Attester"
 
-#. Organization settings, current value of a control
-msgid "Current: {}"
-msgstr "Valeur actuelle : {}"
-
-#. Organization settings, expected value of a control
-msgid "Required: {}"
-msgstr "Valeur requise : {}"
-
-#. Organization settings, severity assigned by server
-msgid "Severity: {}"
-msgstr "Gravité : {}"
-
-#. Organization settings, references for the applicable rules
-msgid "Clauses: {}"
-msgstr "Clauses : {}"
-
 #. Organization settings, discard pending checkbox edits
 msgid "Discard changes"
 msgstr "Annuler les modifications"
-
-#. Organization settings, choose the rules to evaluate
-msgid "Compliance profile"
-msgstr "Profil de conformité"
-
-#. Organization settings, scope of the technical checks
-msgid "These checks assess configured rules. They do not establish legal compliance or certification."
-msgstr "Ces contrôles évaluent les règles configurées. Ils ne prouvent ni la conformité juridique ni la certification."
 
 #. Organization settings, apply selected frameworks without changing custom rules
 msgid "Save frameworks"
 msgstr "Enregistrer les référentiels"
 
-#. Organization settings, controls managed by software
-msgid "Technical settings"
-msgstr "Paramètres techniques"
-
-#. Organization settings, empty list of technical controls
-msgid "No technical checks reported"
-msgstr "Aucun contrôle technique signalé"
-
 #. Organization settings, controls requiring human review
 msgid "Organizational attestations"
 msgstr "Attestations organisationnelles"
-
-#. Organization settings, empty list of organizational controls
-msgid "No organizational controls reported"
-msgstr "Aucun contrôle organisationnel signalé"
 
 #. Organization, admin settings and compliance profile
 msgid "Org Settings"
@@ -89,10 +53,6 @@ msgstr "Règle non respectée"
 #. Organization settings, an owner must attest to the control
 msgid "Attestation required"
 msgstr "Attestation requise"
-
-#. Organization settings, snapshot time, controls needing attention and total
-msgid "Checked {0} · {1} of {2} flagged"
-msgstr "Vérification du {0} · {1} sur {2} à examiner"
 
 #. Organization settings, the write succeeded and checks were refreshed
 msgid "Saved and refreshed"
@@ -295,14 +255,6 @@ msgid "Group data classification · {}"
 msgstr "Classification des données du groupe · {}"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "Frameworks: {}"
-msgstr "Référentiels : {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Next step"
-msgstr "Étape suivante"
-
-#. Organization settings, compliance checks and owner reviews
 msgid "Custom rules"
 msgstr "Règles personnalisées"
 
@@ -365,3 +317,79 @@ msgstr "Approbation des écritures du connecteur · {}"
 #. Organization settings, connector policy and endpoint controls
 msgid "Connector HTTPS · {}"
 msgstr "HTTPS du connecteur · {}"
+
+#. Organization settings, compliance dashboard
+msgid "Without it: {}"
+msgstr "Sans cette mesure : {}"
+
+#. Organization settings, compliance dashboard
+msgid "With it: {}"
+msgstr "Avec cette mesure : {}"
+
+#. Organization settings, compliance dashboard
+msgid "How to fix"
+msgstr "Comment corriger"
+
+#. Organization settings, compliance dashboard
+msgid "Open tab"
+msgstr "Ouvrir l’onglet"
+
+#. Organization settings, compliance dashboard
+msgid "No controls match these filters."
+msgstr "Aucun contrôle ne correspond aux filtres."
+
+#. Organization settings, compliance dashboard
+msgid "Selected control checks and recorded reviews only. No legal certification."
+msgstr "Contrôles sélectionnés et examens enregistrés uniquement. Aucune certification juridique."
+
+#. Organization settings, compliance dashboard
+msgid "Passing"
+msgstr "Validés"
+
+#. Organization settings, compliance dashboard
+msgid "Frameworks"
+msgstr "Référentiels"
+
+#. Organization settings, compliance dashboard
+msgid "Action needed"
+msgstr "Action requise"
+
+#. Organization settings, compliance dashboard
+msgid "Custom"
+msgstr "Personnalisé"
+
+#. Organization settings, compliance dashboard
+msgid "Where: {}"
+msgstr "Emplacement : {}"
+
+#. Organization settings, compliance dashboard
+msgid "All passing · {}"
+msgstr "Tous validés · {}"
+
+#. Organization settings, compliance dashboard
+msgid "{} to fix"
+msgstr "{} à corriger"
+
+#. Organization settings, compliance dashboard
+msgid "Action needed · {0} of {1}"
+msgstr "Action requise · {0} sur {1}"
+
+#. Organization settings, compliance dashboard
+msgid "All clear"
+msgstr "Tout est en ordre"
+
+#. Organization settings, compliance dashboard
+msgid "No controls reported"
+msgstr "Aucun contrôle signalé"
+
+#. Organization settings, compliance dashboard
+msgid "Unrestricted"
+msgstr "Sans restriction"
+
+#. Organization settings, compliance dashboard
+msgid "Active: {0} · Accepted: {1}"
+msgstr "Actif : {0} · Accepté : {1}"
+
+#. Organization settings, compliance dashboard
+msgid "Missing approvals: {}"
+msgstr "Approbations manquantes : {}"

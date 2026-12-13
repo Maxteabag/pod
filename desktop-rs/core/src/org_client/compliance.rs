@@ -38,6 +38,11 @@ pub struct Diagnostic {
     pub clauses: Vec<String>,
     pub severity: String,
     pub remediation_hint: Option<String>,
+    pub where_to_change: Option<String>,
+    pub action_steps: Option<String>,
+    pub example_risk: Option<String>,
+    pub example_compliant: Option<String>,
+    pub target_tab: Option<String>,
     pub can_remediate: bool,
 }
 
@@ -186,6 +191,25 @@ impl Diagnostic {
             clauses,
             severity: text(&v["severity"])?,
             remediation_hint: text(&v["remediation_hint"]),
+            where_to_change: text(&v["where_to_change"]),
+            action_steps: text(&v["action_steps"]),
+            example_risk: text(&v["example_risk"]),
+            example_compliant: text(&v["example_compliant"]),
+            target_tab: text(&v["target_tab"]).filter(|tab| {
+                matches!(
+                    tab.as_str(),
+                    "routing"
+                        | "policies"
+                        | "mcp"
+                        | "connectors"
+                        | "budgets"
+                        | "members"
+                        | "skills"
+                        | "artifacts"
+                        | "compliance"
+                        | "settings"
+                )
+            }),
             can_remediate,
         })
     }
@@ -330,6 +354,19 @@ mod tests {
                  "violated_frameworks":[],"clauses":[],"remediation_action":null}
             ]
         })
+    }
+
+    #[test]
+    fn optional_guidance_only_links_known_editors() {
+        let mut row = snapshot()["diagnostics"][0].clone();
+        assert!(Diagnostic::parse(&row).unwrap().target_tab.is_none());
+        row["target_tab"] = json!("unknown");
+        assert!(Diagnostic::parse(&row).unwrap().target_tab.is_none());
+        row["target_tab"] = json!("policies");
+        row["action_steps"] = json!("Set to internal.");
+        let parsed = Diagnostic::parse(&row).unwrap();
+        assert_eq!(parsed.target_tab.as_deref(), Some("policies"));
+        assert_eq!(parsed.action_steps.as_deref(), Some("Set to internal."));
     }
 
     #[test]

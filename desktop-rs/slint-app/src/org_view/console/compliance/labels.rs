@@ -205,6 +205,23 @@ pub(super) fn value(v: &Value) -> String {
         // i18n: Organization settings, a control has a negative boolean value
         Value::Bool(false) => tr!("answer" => "No"),
         Value::String(s) if !s.is_empty() => s.clone(),
+        Value::Object(_) if v["enforcement"].is_string() => value(&v["enforcement"]),
+        // i18n: Organization settings, tool server with no explicit allowlist
+        Value::Object(_) if v["unrestricted"] == true => tr!("Unrestricted"),
+        Value::Object(_) if v["missing_approvals"].is_number() => {
+            // i18n: Organization settings, count of tools lacking approval
+            tr!("Missing approvals: {}", value(&v["missing_approvals"]))
+        }
+        Value::Object(_) if v["active_member"].is_boolean() => {
+            // i18n: Organization settings, desk ownership and acceptance
+            tr!(
+                "Active: {0} · Accepted: {1}",
+                value(&v["active_member"]),
+                value(&v["accepted"])
+            )
+        }
+        // i18n: Organization settings, unknown structured observation
+        Value::Object(_) | Value::Array(_) => tr!("No data"),
         _ => v.to_string(),
     }
 }

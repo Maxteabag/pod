@@ -15,6 +15,7 @@ From desktop-rs on the build machine:
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -122,6 +123,10 @@ class Fixture:
                          control_type="technical", current_value=fixed, required_value=True,
                          framework_ids=["gdpr", "gdpr"], violated_frameworks=[] if fixed else ["GDPR Art. 5/28/44"],
                          clauses=["GDPR Art. 5/28/44"] * 2, severity="info" if fixed else "high",
+                         where_to_change="Model Routing -> Model Routing Policy", target_tab="routing",
+                         action_steps="Review direct grants, set an HTTPS gateway and one default tier, then turn Managed mode on. Use Fix when offered.",
+                         example_risk="A payroll analyst sends customer records to a personal model.",
+                         example_compliant="The default payroll route uses the approved EU AI Gateway.",
                          remediation_hint=hint,
                          remediation_action=None if fixed or withdrawn else dict(
                              method="POST", path=base + "remediate", body=dict(setting_key="routing.managed_mode"))),
@@ -129,6 +134,10 @@ class Fixture:
                          control_type="technical", current_value=None, required_value=True,
                          violated_frameworks=[], framework_ids=["custom"], clauses=["custom.require_eu_residency"], severity="medium",
                          remediation_action=None,
+                         where_to_change="Deployment Collector / Infrastructure",
+                         action_steps="Move storage and processing to approved EU regions and restrict egress accordingly. Refresh signed collector evidence.",
+                         example_risk="Payroll backups leave the approved region.",
+                         example_compliant="Processing and backups stay in approved EU regions.",
                          remediation_hint="Verify storage and processing locations."),
                     dict(setting_key="members.offboarding_sla_ms", status="warning", control_type="technical",
                          current_value=None, required_value=60000, severity="medium", framework_ids=["custom"],
@@ -149,6 +158,11 @@ class Fixture:
                                             expires_at_ms=4102444800000) if reviewed else None,
                          required_value="current owner review", framework_ids=["gdpr"], violated_frameworks=[], clauses=["GDPR Art. 32"],
                          severity="info" if reviewed else "medium",
+                         where_to_change="Org Settings -> Compliance -> Organizational Attestations",
+                         target_tab="compliance",
+                         action_steps="Reconcile active privileges with approved job roles and resolve exceptions. Choose Attest and record the owner, review date and future expiry.",
+                         example_risk="A transferred employee retains payroll access.",
+                         example_compliant="The reviewer confirms payroll access was removed.",
                          remediation_hint="Record the completed access review.",
                          remediation_action=None)])
         assert revision == f'"revision:{step}"'
@@ -434,8 +448,10 @@ def run(scratch, out, size, mode):
         worker.start()
         try:
             wrapper = scratch / "checked"
+            theme = os.environ.get("ORG_CHECK_THEME", "studio-dark")
+            assert theme in ("studio-light", "studio-dark")
             wrapper.write_text(
-                '#!/bin/sh\n"$@"\nrc=$?\necho "$rc" > "$CLARP_ORG_CONTROL/exit"\nexit "$rc"\n'
+                '#!/bin/sh\n"$@" --theme ' + theme + '\nrc=$?\necho "$rc" > "$CLARP_ORG_CONTROL/exit"\nexit "$rc"\n'
             )
             wrapper.chmod(0o700)
             env = dict(CLARP_CHECK_WRAP=str(wrapper), PATH="/usr/local/bin:/usr/bin:/bin", HOME=str(scratch), LANG="C.UTF-8",

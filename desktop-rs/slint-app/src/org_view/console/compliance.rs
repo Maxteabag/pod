@@ -59,6 +59,8 @@ pub(super) fn control(d: &Diagnostic) -> ControlRow {
         })
         .collect::<Vec<_>>()
         .join(", ");
+    let current = labels::current(d);
+    let required = labels::value(&d.required_value);
     ControlRow {
         key: d.setting_key.clone().into(),
         title: diagnostic_title(d).into(),
@@ -70,10 +72,22 @@ pub(super) fn control(d: &Diagnostic) -> ControlRow {
         } else {
             d.remediation_hint.as_deref().unwrap_or_default().into()
         },
-        current: labels::current(d).into(),
-        required: labels::value(&d.required_value).into(),
+        compact: current.chars().count() + required.chars().count() < 28,
+        current: current.into(),
+        required: required.into(),
         frameworks: frameworks.into(),
         clauses: d.clauses.join(" · ").into(),
+        location: d.where_to_change.as_deref().unwrap_or_default().into(),
+        // Org Settings is the compliance tab in this shell.
+        target_tab: match d.target_tab.as_deref() {
+            Some("settings") => "compliance",
+            Some(tab) => tab,
+            None => "",
+        }
+        .into(),
+        steps: d.action_steps.as_deref().unwrap_or_default().into(),
+        risk: d.example_risk.as_deref().unwrap_or_default().into(),
+        protected_example: d.example_compliant.as_deref().unwrap_or_default().into(),
         fixable: d.can_remediate,
     }
 }
@@ -92,13 +106,17 @@ pub(super) fn clear(w: &AppWindow) {
     close_editor(&ui);
     ui.set_dirty(false);
     ui.set_summary("".into());
+    ui.set_checked("".into());
+    ui.set_pack("".into());
+    ui.set_status_filter("".into());
+    ui.set_progress(0.);
     ui.set_custom_counts("".into());
     ui.set_frameworks(Default::default());
     ui.set_settings(Default::default());
     ui.set_attestations(Default::default());
 }
 
-fn framework_counts(posture: &Posture, id: &str) -> String {
+fn framework_counts(posture: &Posture, id: &str) -> (usize, usize) {
     let mut total = 0;
     let mut flagged = 0;
     for d in &posture.diagnostics {
@@ -109,6 +127,10 @@ fn framework_counts(posture: &Posture, id: &str) -> String {
             }
         }
     }
+    (flagged, total)
+}
+
+fn counts((flagged, total): (usize, usize)) -> String {
     // i18n: Organization settings, number of flagged controls and total for this framework
     tr!("{0} of {1} flagged", flagged, total)
 }
@@ -118,18 +140,74 @@ fn framework_rows(posture: &Posture) -> Vec<FrameworkRow> {
         .iter()
         .map(|&(id, label)| {
             let selected = posture.frameworks.iter().any(|key| key == id);
+            let (flagged, total) = framework_counts(posture, id);
             FrameworkRow {
+                flagged: flagged > 0,
+                badge: if !selected || total == 0 {
+                    Default::default()
+                } else if flagged == 0 {
+                    // i18n: Organization settings, all reported checks passed
+                    tr!("All clear").into()
+                } else {
+                    // i18n: Organization settings, flagged control count
+                    tr!("{} to fix", flagged).into()
+                },
                 id: id.into(),
                 label: label.into(),
                 selected,
                 counts: if selected {
-                    framework_counts(posture, id).into()
+                    counts((flagged, total)).into()
                 } else {
                     Default::default()
                 },
             }
         })
         .collect()
+}
+
+fn render(ui: &OrgCompliance<'_>, posture: &Posture) {
+    let pack = ui.get_pack();
+    let filter = ui.get_status_filter();
+    let mut settings = Vec::new();
+    let mut attestations = Vec::new();
+    let mut total = 0;
+    let mut issues = 0;
+    for d in &posture.diagnostics {
+        if !pack.is_empty() && !d.framework_ids.iter().any(|id| id == pack.as_str()) {
+            continue;
+        }
+        total += 1;
+        let passed = d.status == Status::Compliant;
+        if !passed {
+            issues += 1;
+        }
+        if (filter == "passing" && !passed) || (filter == "action" && passed) {
+            continue;
+        }
+        if d.organizational {
+            attestations.push(control(d));
+        } else {
+            settings.push(control(d));
+        }
+    }
+    ui.set_settings(model(settings));
+    ui.set_attestations(model(attestations));
+    ui.set_progress(if total == 0 {
+        0.
+    } else {
+        (total - issues) as f32 / total as f32
+    });
+    let headline = if total == 0 {
+        // i18n: Organization settings, no applicable findings
+        tr!("No controls reported")
+    } else if issues == 0 {
+        // i18n: Organization settings, passing controls
+        tr!("All passing · {}", total)
+    } else {
+        // i18n: Organization settings, controls needing action out of total
+        tr!("Action needed · {0} of {1}", issues, total)
+    };
+    ui.set_summary(headline.into());
 }
 
 pub(super) fn apply(w: &AppWindow, posture: Posture, result: ChangeResult) {
@@ -146,36 +224,22 @@ pub(super) fn apply(w: &AppWindow, posture: Posture, result: ChangeResult) {
             .iter()
             .any(|d| d.framework_ids.iter().any(|k| k == "custom"))
         {
-            framework_counts(&posture, "custom").into()
+            counts(framework_counts(&posture, "custom")).into()
         } else {
             Default::default()
         },
     );
-    let mut settings = Vec::new();
-    let mut attestations = Vec::new();
-    let mut issues = 0;
-    for d in &posture.diagnostics {
-        if d.status != Status::Compliant {
-            issues += 1;
-        }
-        if d.organizational {
-            attestations.push(control(d));
-        } else {
-            settings.push(control(d));
-        }
+    let pack = ui.get_pack();
+    let selected = if pack == "custom" {
+        !ui.get_custom_counts().is_empty()
+    } else {
+        posture.frameworks.iter().any(|id| id == pack.as_str())
+    };
+    if !selected {
+        ui.set_pack("".into());
     }
-    ui.set_settings(model(settings));
-    ui.set_attestations(model(attestations));
-    ui.set_summary(
-        // i18n: Organization settings, snapshot time, controls needing attention and total
-        tr!(
-            "Checked {0} · {1} of {2} flagged",
-            format_ts_ms(posture.as_of_ms),
-            issues,
-            posture.diagnostics.len()
-        )
-        .into(),
-    );
+    ui.set_checked(format_ts_ms(posture.as_of_ms).into());
+    render(&ui, &posture);
     DATA.with_borrow_mut(|d| d.posture = Some(posture));
     match result {
         ChangeResult::Read => {}
@@ -300,6 +364,20 @@ pub(super) fn sync_editor(w: &AppWindow, posture: &Posture, servers: Option<Vec<
 
 pub(super) fn wire(w: &AppWindow) {
     let ui = w.global::<OrgCompliance>();
+    ui.on_filter(|pack, status| {
+        let Some(w) = crate::window() else { return };
+        let ui = w.global::<OrgCompliance>();
+        if !ui.get_editable() {
+            return;
+        }
+        DATA.with_borrow(|d| {
+            if let Some(posture) = &d.posture {
+                ui.set_pack(pack);
+                ui.set_status_filter(status);
+                render(&ui, posture);
+            }
+        });
+    });
     ui.on_toggle(|index, selected| {
         let Some(w) = crate::window() else { return };
         let ui = w.global::<OrgCompliance>();

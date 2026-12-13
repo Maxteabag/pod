@@ -22,53 +22,17 @@ msgstr "Rett"
 msgid "Attest"
 msgstr "Bekreft"
 
-#. Organization settings, current value of a control
-msgid "Current: {}"
-msgstr "Nåværende verdi: {}"
-
-#. Organization settings, expected value of a control
-msgid "Required: {}"
-msgstr "Krav: {}"
-
-#. Organization settings, severity assigned by server
-msgid "Severity: {}"
-msgstr "Alvorlighetsgrad: {}"
-
-#. Organization settings, references for the applicable rules
-msgid "Clauses: {}"
-msgstr "Bestemmelser: {}"
-
 #. Organization settings, discard pending checkbox edits
 msgid "Discard changes"
 msgstr "Forkast endringer"
-
-#. Organization settings, choose the rules to evaluate
-msgid "Compliance profile"
-msgstr "Etterlevelsesprofil"
-
-#. Organization settings, scope of the technical checks
-msgid "These checks assess configured rules. They do not establish legal compliance or certification."
-msgstr "Kontrollene vurderer de valgte reglene. De dokumenterer verken lovmessig etterlevelse eller sertifisering."
 
 #. Organization settings, apply selected frameworks without changing custom rules
 msgid "Save frameworks"
 msgstr "Lagre rammeverk"
 
-#. Organization settings, controls managed by software
-msgid "Technical settings"
-msgstr "Tekniske innstillinger"
-
-#. Organization settings, empty list of technical controls
-msgid "No technical checks reported"
-msgstr "Ingen tekniske kontroller rapportert"
-
 #. Organization settings, controls requiring human review
 msgid "Organizational attestations"
 msgstr "Organisatoriske bekreftelser"
-
-#. Organization settings, empty list of organizational controls
-msgid "No organizational controls reported"
-msgstr "Ingen organisatoriske kontroller rapportert"
 
 #. Organization, admin settings and compliance profile
 msgid "Org Settings"
@@ -89,10 +53,6 @@ msgstr "Oppfyller ikke regelen"
 #. Organization settings, an owner must attest to the control
 msgid "Attestation required"
 msgstr "Krever bekreftelse"
-
-#. Organization settings, snapshot time, controls needing attention and total
-msgid "Checked {0} · {1} of {2} flagged"
-msgstr "Kontrollert {0} · {1} av {2} merket"
 
 #. Organization settings, the write succeeded and checks were refreshed
 msgid "Saved and refreshed"
@@ -295,14 +255,6 @@ msgid "Group data classification · {}"
 msgstr "Dataklassifisering for gruppe · {}"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "Frameworks: {}"
-msgstr "Rammeverk: {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Next step"
-msgstr "Neste steg"
-
-#. Organization settings, compliance checks and owner reviews
 msgid "Custom rules"
 msgstr "Egendefinerte regler"
 
@@ -365,3 +317,79 @@ msgstr "Skrivegodkjenning for kobling · {}"
 #. Organization settings, connector policy and endpoint controls
 msgid "Connector HTTPS · {}"
 msgstr "HTTPS for kobling · {}"
+
+#. Organization settings, compliance dashboard
+msgid "Without it: {}"
+msgstr "Uten tiltaket: {}"
+
+#. Organization settings, compliance dashboard
+msgid "With it: {}"
+msgstr "Med tiltaket: {}"
+
+#. Organization settings, compliance dashboard
+msgid "How to fix"
+msgstr "Slik retter du det"
+
+#. Organization settings, compliance dashboard
+msgid "Open tab"
+msgstr "Åpne fane"
+
+#. Organization settings, compliance dashboard
+msgid "No controls match these filters."
+msgstr "Ingen kontroller samsvarer med filtrene."
+
+#. Organization settings, compliance dashboard
+msgid "Selected control checks and recorded reviews only. No legal certification."
+msgstr "Kun valgte kontroller og registrerte gjennomganger. Ingen juridisk sertifisering."
+
+#. Organization settings, compliance dashboard
+msgid "Passing"
+msgstr "Godkjent"
+
+#. Organization settings, compliance dashboard
+msgid "Frameworks"
+msgstr "Rammeverk"
+
+#. Organization settings, compliance dashboard
+msgid "Action needed"
+msgstr "Tiltak kreves"
+
+#. Organization settings, compliance dashboard
+msgid "Custom"
+msgstr "Egendefinert"
+
+#. Organization settings, compliance dashboard
+msgid "Where: {}"
+msgstr "Sted: {}"
+
+#. Organization settings, compliance dashboard
+msgid "All passing · {}"
+msgstr "Alle godkjent · {}"
+
+#. Organization settings, compliance dashboard
+msgid "{} to fix"
+msgstr "{} å rette"
+
+#. Organization settings, compliance dashboard
+msgid "Action needed · {0} of {1}"
+msgstr "Tiltak kreves · {0} av {1}"
+
+#. Organization settings, compliance dashboard
+msgid "All clear"
+msgstr "Alt i orden"
+
+#. Organization settings, compliance dashboard
+msgid "No controls reported"
+msgstr "Ingen kontroller rapportert"
+
+#. Organization settings, compliance dashboard
+msgid "Unrestricted"
+msgstr "Ubegrenset"
+
+#. Organization settings, compliance dashboard
+msgid "Active: {0} · Accepted: {1}"
+msgstr "Aktiv: {0} · Godtatt: {1}"
+
+#. Organization settings, compliance dashboard
+msgid "Missing approvals: {}"
+msgstr "Manglende godkjenninger: {}"

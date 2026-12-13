@@ -64,6 +64,31 @@ class CommandTest(unittest.TestCase):
         return json.loads(cmd.stdout)
 
 
+class Guide(CommandTest):
+    def test_offline_catalog_matches_server(self):
+        catalog = json.loads((ROOT / "org-rs/crates/org-server/src/usage/compliance/guidance.json").read_text())
+        report = self.ctl("compliance", "guide")
+        self.assertTrue(report["offline"])
+        self.assertEqual(len(report["frameworks"]), 8)
+        for pack in report["frameworks"]:
+            expected = {key: meta for key, meta in catalog.items() if pack["id"] in meta["references"]}
+            self.assertTrue(expected)
+            self.assertEqual(set(expected), {r["setting_key"] for r in pack["controls"]})
+            for row in pack["controls"]:
+                ref = expected[row["setting_key"]]
+                self.assertEqual(row["clauses"], [ref["references"][pack["id"]]])
+                for field in ("where_to_change", "target_tab", "action_steps", "example_risk", "example_compliant"):
+                    self.assertEqual(row[field], ref[field])
+
+    def test_guide_filter_without_credentials(self):
+        args = ("compliance", "guide", "--framework", "eu_ai_act")
+        self.assertEqual([g["id"] for g in self.ctl(*args)["frameworks"]], ["eu_ai_act"])
+        text = subprocess.check_output([CLI, *args], env=self.env, text=True)
+        self.assertIn("Without it:", text)
+        self.assertIn("AI literacy", text)
+        self.assertNotIn("GDPR", text)
+
+
 class Control(CommandTest):
     def setUp(self):
         super().setUp()
@@ -194,6 +219,30 @@ class Control(CommandTest):
         self.assertEqual(self.ctl("apply", "-f", self.file, ok=False)["error"], "readback_mismatch")
         self.assertEqual(self.proxy.writes, 1)
 
+    def test_compliance_checklist(self):
+        self.ctl("compliance", "frameworks", "set", "gdpr,eu_ai_act")
+        writes = self.proxy.writes
+        args = ("compliance", "checklist", "--framework", "gdpr", "--only-flagged")
+        report = self.ctl(*args)
+        self.assertEqual([p["id"] for p in report["frameworks"]], ["gdpr"])
+        group = report["frameworks"][0]
+        self.assertGreater(group["passing"], 0)
+        self.assertEqual(group["flagged"], len(group["controls"]))
+        for control in group["controls"]:
+            self.assertIn("gdpr", control["framework_ids"])
+            self.assertNotEqual(control["status"], "compliant")
+            self.assertTrue(control["example_risk"])
+        text = subprocess.check_output([CLI, *args], env=self.env, text=True)
+        self.assertIn("[SIGN-OFF DUE]", text)
+        self.assertNotIn("[PASS]", text)
+        self.assertNotIn("AI literacy", text)
+        self.assertIn("Where:", text)
+        for flag in ("--text", "--human"):
+            full = subprocess.check_output([CLI, "compliance", "status", flag], env=self.env, text=True)
+            self.assertIn("[PASS]", full)
+            self.assertIn("AI literacy", full)
+        self.assertEqual(self.proxy.writes, writes)
+
     def test_compliance_reconciliation_signed_evidence_and_fixes(self):
         self.file = self.root / "profile.yml"
         self.file.write_text("""schema: pod.apply/1
@@ -223,6 +272,9 @@ budgets:
         self.assertEqual(self.ctl("compliance", "status")["etag"], selected["etag"])
         key = "budgets.user." + self.owner + ".enforcement"
         before = self.proxy.writes
+        checklist = subprocess.check_output([CLI, "compliance", "checklist", "--framework", "custom"],
+                                            env=self.env, text=True)
+        self.assertIn(f"pod-ctl compliance apply-fixes --setting-key {key} --apply", checklist)
         dry = self.ctl("compliance", "apply-fixes", "--dry-run")
         self.assertEqual(self.proxy.writes, before)
         self.assertEqual([r["setting_key"] for r in dry["operations"]], [key])

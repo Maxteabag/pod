@@ -81,7 +81,24 @@ impl Check {
                 );
                 assert_eq!(ui.get_custom_counts(), "6 of 7 flagged");
                 assert!(item(&w, "control-key:routing.managed_mode").is_some());
-                self.shot("profile");
+                if ui.get_pack().is_empty() {
+                    self.shot("profile");
+                    click(&w, "filter-gdpr");
+                    assert_eq!(ui.get_pack(), "gdpr");
+                    assert!(!ui.get_dirty());
+                    return false;
+                }
+                assert_eq!(ui.get_settings().row_count(), 1);
+                assert_eq!(ui.get_attestations().row_count(), 1);
+                assert!(item(&w, "open-routing.managed_mode").is_some());
+                assert!(!ui.get_settings().row_data(0).unwrap().risk.is_empty());
+                self.shot("gdpr");
+                click(&w, "status-passing");
+                assert_eq!(ui.get_settings().row_count(), 0);
+                assert_eq!(ui.get_attestations().row_count(), 0);
+                click(&w, "status-action");
+                assert_eq!(ui.get_settings().row_count(), 1);
+                ui.invoke_filter("".into(), "".into());
                 click(&w, "framework-eu_ai_act");
                 assert!(ui.get_dirty());
                 ui.invoke_save_frameworks();
