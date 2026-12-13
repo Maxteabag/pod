@@ -1,0 +1,420 @@
+//! Organization settings and attestation editor. The console owns the
+//! session generation, request serialization and single-use confirmation.
+mod labels;
+
+use super::*;
+use crate::{ControlRow, FrameworkRow, OrgCompliance};
+use chrono::{NaiveDate, Utc};
+use clarp_core::org_client::compliance::{Diagnostic, FRAMEWORKS, Status};
+use clarp_presenter::org::format_ts_ms;
+use slint::Model;
+use std::borrow::Cow;
+
+/// The budget editor identifies groups by slug. Only the explicit association
+/// from the server can connect it to an ID-based diagnostic. This key is for
+/// presentation only, never for a write.
+pub(super) fn editor_key(d: &Diagnostic) -> Option<Cow<'_, str>> {
+    let key = d.setting_key.as_str();
+    if key.starts_with("budgets.group.") && key.ends_with(".enforcement") {
+        let slug = d.current_value["group_slug"].as_str()?;
+        if slug.is_empty() || slug.trim() != slug {
+            return None;
+        }
+        return Some(Cow::Owned(format!("budgets.group.{slug}.enforcement")));
+    }
+    Some(Cow::Borrowed(key))
+}
+
+fn diagnostic_title(d: &Diagnostic) -> String {
+    match editor_key(d) {
+        Some(key) => labels::title(&key),
+        // i18n: Organization settings, group budget with a withheld group slug
+        None => tr!("Group budget enforcement · {}", tr!("Protected identifier")),
+    }
+}
+
+pub(super) fn control(d: &Diagnostic) -> ControlRow {
+    let (label, tone) = match d.status {
+        // i18n: Organization settings, one control meets its configured rule
+        Status::Compliant => (tr!("Meets rule"), "good"),
+        // i18n: Organization settings, warning badge
+        Status::Warning => (tr!("Warning"), "warn"),
+        // i18n: Organization settings, badge for a failing control
+        Status::NonCompliant => (tr!("Rule unmet"), "danger"),
+        // i18n: Organization settings, an owner must attest to the control
+        Status::AttestationRequired => (tr!("Attestation required"), "warn"),
+    };
+    let frameworks = d
+        .framework_ids
+        .iter()
+        .map(|id| {
+            if id == "custom" {
+                // i18n: Organization settings, rules defined by the administrator
+                return tr!("Custom rules");
+            }
+            FRAMEWORKS
+                .iter()
+                .find(|(key, _)| *key == id.as_str())
+                .map_or_else(|| id.clone(), |(_, label)| (*label).to_owned())
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    ControlRow {
+        key: d.setting_key.clone().into(),
+        title: diagnostic_title(d).into(),
+        label: label.into(),
+        tone: tone.into(),
+        severity: labels::severity(&d.severity).into(),
+        hint: if d.status == Status::Compliant {
+            Default::default()
+        } else {
+            d.remediation_hint.as_deref().unwrap_or_default().into()
+        },
+        current: labels::current(d).into(),
+        required: labels::value(&d.required_value).into(),
+        frameworks: frameworks.into(),
+        clauses: d.clauses.join(" · ").into(),
+        fixable: d.can_remediate,
+    }
+}
+
+fn close_editor(ui: &OrgCompliance<'_>) {
+    ui.set_editing("".into());
+    ui.set_owner("".into());
+    ui.set_reviewed("".into());
+    ui.set_expires("".into());
+    ui.set_validation("".into());
+}
+
+pub(super) fn clear(w: &AppWindow) {
+    DATA.with_borrow_mut(|d| d.posture = None);
+    let ui = w.global::<OrgCompliance>();
+    close_editor(&ui);
+    ui.set_dirty(false);
+    ui.set_summary("".into());
+    ui.set_custom_counts("".into());
+    ui.set_frameworks(Default::default());
+    ui.set_settings(Default::default());
+    ui.set_attestations(Default::default());
+}
+
+fn framework_counts(posture: &Posture, id: &str) -> String {
+    let mut total = 0;
+    let mut flagged = 0;
+    for d in &posture.diagnostics {
+        if d.framework_ids.iter().any(|framework| framework == id) {
+            total += 1;
+            if d.status != Status::Compliant {
+                flagged += 1;
+            }
+        }
+    }
+    // i18n: Organization settings, number of flagged controls and total for this framework
+    tr!("{0} of {1} flagged", flagged, total)
+}
+
+fn framework_rows(posture: &Posture) -> Vec<FrameworkRow> {
+    FRAMEWORKS
+        .iter()
+        .map(|&(id, label)| {
+            let selected = posture.frameworks.iter().any(|key| key == id);
+            FrameworkRow {
+                id: id.into(),
+                label: label.into(),
+                selected,
+                counts: if selected {
+                    framework_counts(posture, id).into()
+                } else {
+                    Default::default()
+                },
+            }
+        })
+        .collect()
+}
+
+pub(super) fn apply(w: &AppWindow, posture: Posture, result: ChangeResult) {
+    let ui = w.global::<OrgCompliance>();
+    let c = w.global::<OrgConsole>();
+    c.set_notice("".into());
+    close_editor(&ui);
+    ui.set_dirty(false);
+    let rows = framework_rows(&posture);
+    ui.set_frameworks(model(rows));
+    ui.set_custom_counts(
+        if posture
+            .diagnostics
+            .iter()
+            .any(|d| d.framework_ids.iter().any(|k| k == "custom"))
+        {
+            framework_counts(&posture, "custom").into()
+        } else {
+            Default::default()
+        },
+    );
+    let mut settings = Vec::new();
+    let mut attestations = Vec::new();
+    let mut issues = 0;
+    for d in &posture.diagnostics {
+        if d.status != Status::Compliant {
+            issues += 1;
+        }
+        if d.organizational {
+            attestations.push(control(d));
+        } else {
+            settings.push(control(d));
+        }
+    }
+    ui.set_settings(model(settings));
+    ui.set_attestations(model(attestations));
+    ui.set_summary(
+        // i18n: Organization settings, snapshot time, controls needing attention and total
+        tr!(
+            "Checked {0} · {1} of {2} flagged",
+            format_ts_ms(posture.as_of_ms),
+            issues,
+            posture.diagnostics.len()
+        )
+        .into(),
+    );
+    DATA.with_borrow_mut(|d| d.posture = Some(posture));
+    match result {
+        ChangeResult::Read => {}
+        // i18n: Organization settings, the write succeeded and checks were refreshed
+        ChangeResult::Saved => c.set_notice(tr!("Saved and refreshed").into()),
+        ChangeResult::Conflict => c.set_error(
+            // i18n: Organization settings, the revision changed before the write
+            tr!("Settings changed elsewhere. Review the updated checks before trying again.")
+                .into(),
+        ),
+        ChangeResult::Unconfirmed => {
+            // i18n: Organization settings, failed or ambiguous response followed by a successful read
+            c.set_error(tr!("Change unconfirmed. Check the refreshed values below.").into())
+        }
+    }
+}
+
+fn date_ms(s: &str) -> Option<i64> {
+    Some(
+        NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
+            .ok()?
+            .and_hms_opt(0, 0, 0)?
+            .and_utc()
+            .timestamp_millis(),
+    )
+}
+
+fn prepare_fix(p: &Posture, key: &str) -> Option<(Operation, String)> {
+    let change = p.remediate(key)?;
+    let d = p.diagnostics.iter().find(|d| d.setting_key == key)?;
+    // i18n: Organization settings, explicit confirmation with key, existing and required values
+    let mut question = tr!(
+        "Change {0} from {1} to {2} for this organization?",
+        format!("{} ({key})", diagnostic_title(d)),
+        labels::current(d),
+        labels::value(&d.required_value)
+    );
+    if let Some(hint) = &d.remediation_hint {
+        question.push('\n');
+        question.push_str(hint);
+    }
+    Some((Operation::Compliance(Some(change)), question))
+}
+
+pub(super) fn wire(w: &AppWindow) {
+    let ui = w.global::<OrgCompliance>();
+    ui.on_toggle(|index, selected| {
+        let Some(w) = crate::window() else { return };
+        let ui = w.global::<OrgCompliance>();
+        if !ui.get_editable() {
+            return;
+        }
+        let rows = ui.get_frameworks();
+        if let Some(mut row) = rows.row_data(index as usize) {
+            row.selected = selected;
+            rows.set_row_data(index as usize, row);
+            ui.set_dirty(true);
+        }
+    });
+    ui.on_save_frameworks(|| {
+        let Some(w) = crate::window() else { return };
+        let ui = w.global::<OrgCompliance>();
+        if !ui.get_dirty() || !ui.get_editable() {
+            return;
+        }
+        let selected: Vec<_> = ui
+            .get_frameworks()
+            .iter()
+            .filter(|r| r.selected)
+            .map(|r| r.id)
+            .collect();
+        let ids: Vec<_> = selected.iter().map(|id| id.as_str()).collect();
+        if let Some(change) = DATA.with_borrow(|d| d.posture.as_ref()?.set_frameworks(&ids)) {
+            run(&w, Operation::Compliance(Some(change)));
+        }
+    });
+    ui.on_fix(|key| {
+        let Some(w) = crate::window() else { return };
+        let ui = w.global::<OrgCompliance>();
+        if !ui.get_editable() || ui.get_dirty() {
+            return;
+        }
+        if let Some((op, question)) = DATA.with_borrow(|d| prepare_fix(d.posture.as_ref()?, &key)) {
+            actions::ask(&w, op, question);
+        }
+    });
+    ui.on_edit(|key| {
+        let Some(w) = crate::window() else { return };
+        let ui = w.global::<OrgCompliance>();
+        if !w.global::<OrgConsole>().get_editable() || ui.get_dirty() {
+            return;
+        }
+        close_editor(&ui);
+        if !key.is_empty() {
+            ui.set_editing(key);
+            ui.set_reviewed(Utc::now().format("%Y-%m-%d").to_string().into());
+        }
+    });
+    ui.on_attest(|| {
+        let Some(w) = crate::window() else { return };
+        let ui = w.global::<OrgCompliance>();
+        let now = Utc::now().timestamp_millis();
+        let change = DATA.with_borrow(|d| {
+            let reviewed = date_ms(&ui.get_reviewed())?;
+            let expires = date_ms(&ui.get_expires())?;
+            if reviewed > now || expires <= now {
+                return None;
+            }
+            d.posture
+                .as_ref()?
+                .attest(&ui.get_editing(), &ui.get_owner(), reviewed, expires)
+        });
+        if let Some(change) = change {
+            run(&w, Operation::Compliance(Some(change)));
+        } else {
+            ui.set_validation(
+                // i18n: Organization settings, a new attestation needs an owner and valid UTC dates
+                tr!("Enter an owner, a review date up to today and a future expiry date.").into(),
+            );
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn displays_badges_clauses_and_prepares_a_specific_confirmation() {
+        let mut v = json!({
+            "org_id":"team","as_of_ms":10,"etag":"revision",
+            "profile":{"frameworks":["iso_9001"],"custom_rules":{}},
+            "diagnostics":[{"setting_key":"routing.managed_mode","status":"non_compliant",
+                "control_type":"technical","current_value":false,"required_value":true,
+                "violated_frameworks":["A","B"],"framework_ids":["iso_9001"],"clauses":["A","B"],"severity":"high",
+                "remediation_hint":"Verify the gateway first.",
+                "remediation_action":{"method":"POST","path":"/v1/org/compliance/remediate","body":{"setting_key":"routing.managed_mode"}}}]
+        });
+        for (status, tone, fixable) in [
+            ("non_compliant", "danger", true),
+            ("warning", "warn", true),
+            ("compliant", "good", false),
+        ] {
+            v["diagnostics"][0]["status"] = json!(status);
+            let p = Posture::parse(&v, "team").unwrap();
+            let row = control(&p.diagnostics[0]);
+            assert_eq!(row.tone.as_str(), tone);
+            assert_eq!(row.clauses.as_str(), "A · B");
+            assert_eq!(row.frameworks.as_str(), "ISO 9001");
+            assert_eq!(row.fixable, fixable);
+            let pending = prepare_fix(&p, "routing.managed_mode");
+            assert_eq!(pending.is_some(), fixable);
+            if let Some((op, question)) = pending {
+                assert_eq!(op.tab(), "compliance");
+                assert!(
+                    [
+                        "Managed model routing",
+                        "No",
+                        "Yes",
+                        "Verify the gateway first."
+                    ]
+                    .iter()
+                    .all(|s| question.contains(s))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn manual_checks_show_instructions_and_owner_review_details_without_a_fix() {
+        let mut v = json!({
+            "org_id":"team","as_of_ms":10,"etag":"revision",
+            "profile":{"frameworks":["gdpr"],"custom_rules":{}},
+            "diagnostics":[{"setting_key":"attestations.dpia","status":"attestation_required",
+                "control_type":"organizational","current_value":null,"required_value":"current owner review",
+                "violated_frameworks":[],"framework_ids":["gdpr"],"clauses":["ref"],"severity":"medium",
+                "remediation_action":null,"remediation_hint":"Ask the reviewer for evidence."}]
+        });
+        let display = |v: &serde_json::Value| {
+            let p = Posture::parse(v, "team").unwrap();
+            let d = &p.diagnostics[0];
+            assert!(prepare_fix(&p, &d.setting_key).is_none());
+            control(d)
+        };
+        let missing = display(&v);
+        assert_eq!(missing.hint, "Ask the reviewer for evidence.");
+        assert_eq!(missing.current, "No attestation recorded");
+        assert_eq!(missing.required, "current owner review");
+        assert_eq!(missing.frameworks, "GDPR");
+        assert_eq!(missing.severity, "Medium");
+        assert!(!missing.fixable);
+
+        let row = &mut v["diagnostics"][0];
+        row["current_value"] = json!({"owner":"Lee","reviewed_at_ms":1735689600000_i64,
+            "expires_at_ms":4102444800000_i64,"recorded_by":"private"});
+        row["status"] = json!("compliant");
+        row["severity"] = json!("info");
+        let reviewed = display(&v);
+        assert!(reviewed.current.contains("Lee") && reviewed.current.contains("2025"));
+        assert!(reviewed.current.contains("2100") && reviewed.current.contains("UTC"));
+        assert!(!reviewed.current.contains("private"));
+        assert_eq!(reviewed.severity, "Informational");
+        assert!(reviewed.hint.is_empty());
+    }
+
+    #[test]
+    fn framework_counts_include_passing_checks_and_pending_reviews_once_each() {
+        let mut v = json!({
+            "org_id":"team","as_of_ms":10,"etag":"revision",
+            "profile":{"frameworks":["gdpr","iso_9001"],"custom_rules":{}},
+            "diagnostics":[]
+        });
+        for (key, status, ids) in [
+            ("one", "non_compliant", vec!["gdpr", "gdpr", "iso_9001"]),
+            ("two", "compliant", vec!["gdpr"]),
+            ("three", "attestation_required", vec!["iso_9001"]),
+        ] {
+            v["diagnostics"].as_array_mut().unwrap().push(json!({
+                "setting_key":key, "status":status,
+                "control_type":if key == "three" {"organizational"} else {"technical"},
+                "current_value":null, "required_value":true, "framework_ids":ids,
+                "violated_frameworks":["A"],"clauses":["A","A"],"severity":"medium",
+                "remediation_action":null
+            }));
+        }
+        let p = Posture::parse(&v, "team").unwrap();
+        let rows = framework_rows(&p);
+        assert_eq!(rows[1].counts, "1 of 2 flagged");
+        assert_eq!(rows[4].counts, "2 of 2 flagged");
+        let row = control(&p.diagnostics[0]);
+        assert_eq!(row.frameworks, "GDPR, ISO 9001");
+        assert_eq!(row.clauses, "A");
+    }
+
+    #[test]
+    fn reviews_use_midnight_utc_and_reject_invalid_dates() {
+        assert_eq!(date_ms("1970-01-02"), Some(86_400_000));
+        assert_eq!(date_ms("2025-02-29"), None);
+        assert_eq!(date_ms(""), None);
+    }
+}

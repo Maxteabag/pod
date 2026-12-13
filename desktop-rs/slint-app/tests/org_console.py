@@ -54,6 +54,63 @@ class Fixture:
         self.writes = []
         self.after_offboard = []
         self.after_invite = []
+        self.compliance_revision = 1
+        self.read_revisions = []
+
+    def compliance(self, verb, path, body, revision):
+        base = "/v1/org/compliance/"
+        step = self.compliance_revision
+        if verb == "GET":
+            assert path == base + "posture" and revision is None
+            self.read_revisions.append(step)
+            fixed = step >= 3
+            reviewed = step >= 4
+            return 200, dict(
+                org_id="team", as_of_ms=1735689600000, etag=f'"revision:{step}"',
+                profile=dict(frameworks=["gdpr"] if step == 1 else ["eu_ai_act", "gdpr"], custom_rules={"extra": True}),
+                diagnostics=[
+                    dict(setting_key="routing.managed_mode", status="compliant" if fixed else "non_compliant",
+                         control_type="technical", current_value=fixed, required_value=True,
+                         framework_ids=["gdpr", "gdpr"], violated_frameworks=[] if fixed else ["A", "B"],
+                         clauses=["A", "B", "A"], severity="info" if fixed else "high",
+                         remediation_hint="Check the gateway before enabling managed routing.",
+                         remediation_action=None if fixed else dict(method="POST", path=base + "remediate",
+                                                                    body=dict(setting_key="routing.managed_mode"))),
+                    dict(setting_key="infrastructure.eu_residency", status="warning",
+                         control_type="technical", current_value=None, required_value=True,
+                         violated_frameworks=[], framework_ids=["custom"], clauses=["D"], severity="medium",
+                         remediation_action=None,
+                         remediation_hint="Verify storage and processing locations."),
+                    *[dict(setting_key=key, status="warning", control_type="technical",
+                           current_value=value, required_value=True, severity="medium",
+                           framework_ids=["custom"], violated_frameworks=[], clauses=["Manual review"],
+                           remediation_action=None, remediation_hint=hint)
+                      for key, value, hint in [
+                          ("members.offboarding_sla_ms", None, "Measure the time to revoke access."),
+                          ("budgets.atomic", None, "Check budget reservations."),
+                          ("budgets.user.sky.enforcement", "soft", "Review the spending limit."),
+                          ("budgets.group.g1.enforcement", {"group_slug": self.cap_group}, "Review the group limit."),
+                          ("mcps.api.v2.requires_approval_tools", None, "Check allowed tools."),
+                          ("policies.require_local_stt", False, "Review local transcription."),
+                      ]],
+                    dict(setting_key="attestations.access_review", status="compliant" if reviewed else "attestation_required",
+                         control_type="organizational",
+                         current_value=dict(owner="Lee", reviewed_at_ms=1735689600000,
+                                            expires_at_ms=4102444800000) if reviewed else None,
+                         required_value="current owner review", framework_ids=["gdpr"], violated_frameworks=[], clauses=["C"],
+                         severity="info" if reviewed else "medium",
+                         remediation_hint="Record the completed access review.",
+                         remediation_action=None)])
+        assert revision == f'"revision:{step}"'
+        assert (verb, path, body) == {
+            1: ("PUT", base + "frameworks", dict(frameworks=["eu_ai_act", "gdpr"])),
+            2: ("POST", base + "remediate", dict(setting_key="routing.managed_mode")),
+            3: ("POST", base + "attestations", dict(setting_key="attestations.access_review", owner="Lee",
+                                                   reviewed_at_ms=1735689600000, expires_at_ms=4102444800000)),
+        }[step]
+        assert self.read_revisions[-1] == step
+        self.compliance_revision += 1
+        return 200, dict(ok=True, org_id="team", etag=f'"revision:{self.compliance_revision}"')
 
     def revocation(self, offboard):
         for invite in self.invites:
@@ -67,9 +124,9 @@ class Fixture:
     def respond(self, verb, path, token, body, if_match):
         assert path.startswith("/team/")
         path = path.removeprefix("/team")
-        if self.mode in STALE_RECEIPTS and self.calls["POST", "/v1/invites"]:
+        if self.mode in STALE_RECEIPTS and self.calls["POST", "/v1/invites"] and not path.startswith("/v1/org/compliance/"):
             self.after_invite.append((verb, path))
-        if self.calls["POST", "/v1/users/sky/offboard"]:
+        if self.calls["POST", "/v1/users/sky/offboard"] and not path.startswith("/v1/org/compliance/"):
             self.after_offboard.append((verb, path))
         self.calls[verb, path] += 1
         if (verb, path) == ("GET", "/healthz"):
@@ -92,6 +149,15 @@ class Fixture:
         assert self.users[key]["role"] in ("org_owner", "org_admin")
         if verb != "GET":
             self.writes.append((verb, path, key, body))
+        if path.startswith("/v1/org/compliance/"):
+            return self.compliance(verb, path, body, if_match)
+        if verb == "GET" and path == "/v1/routing/org":
+            return 200, {"managed_mode": self.compliance_revision >= 3}
+        if verb == "GET" and path == "/v1/mcp/servers":
+            return 200, dict(servers=[dict(id=key, name=key.title(), transport="streamable_http",
+                                           scope="org", policy="approved") for key in ["api.v2", "other"]])
+        if verb == "GET" and path in ("/v1/approvals", "/v1/skills", "/v1/bundle"):
+            return 200, {}
         if path == "/v1/users" and verb == "GET":
             if self.mode in STALE_RECEIPTS and not self.users["sky"]["active"]:
                 return 503, {}
@@ -228,7 +294,10 @@ class Fixture:
         assert self.after_offboard[:2] == [("GET", "/v1/users"), ("GET", "/v1/invites")]
         if self.mode == "reload-failure":
             assert self.after_offboard[2:4] == self.after_offboard[:2]
-        assert len(self.writes) == 8 and all(w[2] == "owner" for w in self.writes)
+        assert self.read_revisions[-4:] == [1, 2, 3, 4], self.read_revisions
+        assert self.calls["GET", "/v1/org/compliance/posture"] > 4
+        assert self.calls["POST", "/v1/org/compliance/remediate"] == 1
+        assert len(self.writes) == 11 and all(w[2] == "owner" for w in self.writes)
         assert not self.users["sky"]["active"] and self.users["sky"]["role"] == "group_admin"
         assert self.budgets["sky"]["monthly_usd"] == 3.5
         expected_reads = {"legacy": 2, "settled": 5, "reload-failure": 5}.get(self.mode, 4)
@@ -260,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
         except (BrokenPipeError, ConnectionResetError):
-            if not delayed:
+            if not delayed and not self.path.endswith("/compliance/posture"):
                 raise
         finally:
             if delayed:

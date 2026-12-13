@@ -1,6 +1,7 @@
 //! Authenticated admin operations. Keep status codes separate from server
 //! text, which may contain personal data or single-use credentials.
 use super::org::OrgHttpClient;
+use clarp_core::org_client::compliance::{Posture, Write};
 use clarp_core::org_client::{OrgApiRequest, OrgInviteCreated, console::*};
 use serde_json::Value;
 
@@ -256,5 +257,51 @@ impl OrgHttpClient {
         Budget::parse(&response["budget"])
             .filter(|row| &row.target == target)
             .ok_or(Failure::Invalid)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ChangeResult {
+    Read,
+    Saved,
+    Conflict,
+    Unconfirmed,
+}
+
+impl OrgHttpClient {
+    /// Always read the authoritative state after a write, even if the
+    /// response was lost. Never retry a mutation on a newer revision.
+    pub async fn compliance(
+        &self,
+        org_id: &str,
+        change: Option<Write>,
+    ) -> Result<(Posture, ChangeResult)> {
+        let mut receipt = None;
+        let mut result = if let Some(change) = &change {
+            let req = self
+                .api
+                .compliance_write(org_id, change.clone())
+                .ok_or(Failure::Invalid)?;
+            match self.send_raw(req).await {
+                Ok((401 | 403, _, _)) => return Err(Failure::Denied),
+                Ok((409 | 412, _, _)) => ChangeResult::Conflict,
+                Ok((200..=299, _, body)) => {
+                    receipt = serde_json::from_str::<Value>(&body).ok();
+                    ChangeResult::Unconfirmed
+                }
+                _ => ChangeResult::Unconfirmed,
+            }
+        } else {
+            ChangeResult::Read
+        };
+        let req = self.api.compliance_posture().ok_or(Failure::Invalid)?;
+        let value = self.console_response(req, 200).await?;
+        let posture = Posture::parse(&value, org_id).ok_or(Failure::Invalid)?;
+        if let (Some(change), Some(receipt)) = (change, receipt)
+            && change.confirmed(&receipt, &posture)
+        {
+            result = ChangeResult::Saved;
+        }
+        Ok((posture, result))
     }
 }

@@ -70,6 +70,9 @@ thread_local! {
 
 fn set_busy(window: &AppWindow, busy: bool) {
     window.global::<OrgBridge>().set_busy(busy);
+    if !busy {
+        console::refresh_warnings(window);
+    }
 }
 
 fn set_error(window: &AppWindow, msg: impl Into<String>) {
@@ -83,6 +86,7 @@ fn set_status(window: &AppWindow, msg: impl Into<String>) {
     bridge.set_busy(false);
     bridge.set_error_message(SharedString::new());
     bridge.set_status_message(msg.into().into());
+    console::refresh_warnings(window);
 }
 
 
@@ -239,6 +243,7 @@ pub fn wire(window: &AppWindow) {
         if tab_str != "rooms" {
             stop_room_stream();
         }
+        console::clear_warnings(&window);
         window.global::<OrgBridge>().set_active_tab(tab);
         console::select(&window);
         let signed_in = STATE.with(|s| s.borrow().config.has_session());
@@ -285,6 +290,7 @@ pub fn clear_if_hidden(window: &AppWindow) {
         return;
     }
     stop_room_stream();
+    console::clear_warnings(window);
 }
 
 /// Refreshes whichever Organization sub-tab is currently visible (`F5`).
@@ -293,7 +299,7 @@ pub fn refresh_active(window: &AppWindow) {
         return;
     }
     match window.global::<OrgBridge>().get_active_tab().as_str() {
-        "members" | "budgets" => console::select(window),
+        tab if console::is_tab(tab) => console::select(window),
         "rooms" => run_refresh_rooms(window),
         "agents" => run_refresh_agents(window),
         "artifacts" => run_refresh_artifacts(window),

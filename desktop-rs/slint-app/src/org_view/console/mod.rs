@@ -1,23 +1,31 @@
 //! Privileged organization state is transient. A verified profile opens the
 //! console. A new session invalidates the entire model and its in-flight work.
 mod actions;
+mod compliance;
+mod inline;
 mod rows;
 
 use super::{STATE, set_error};
 use crate::{AppWindow, OrgBridge, OrgConsole};
 use clarp_core::{
-    org_client::{OrgConfig, OrgInviteCreated, console::*},
+    org_client::{
+        OrgConfig, OrgInviteCreated,
+        compliance::{Posture, Write},
+        console::*,
+    },
     tr,
 };
 use clarp_net::{
     org::OrgHttpClient,
-    org_console::{Failure, GroupDirectory, Revocation, RevocationReceipt},
+    org_console::{ChangeResult, Failure, GroupDirectory, Revocation, RevocationReceipt},
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 
 #[derive(Default)]
 struct Data {
+    posture: Option<Posture>,
+    inline_review: Option<String>,
     members: Vec<Member>,
     invites: Vec<Invitation>,
     budgets: Vec<Budget>,
@@ -52,7 +60,7 @@ pub(super) fn epoch() -> u64 {
 }
 
 pub(super) fn is_tab(tab: &str) -> bool {
-    matches!(tab, "members" | "budgets")
+    matches!(tab, "members" | "budgets" | "compliance")
 }
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
@@ -81,6 +89,8 @@ pub(super) fn reset(w: &AppWindow) {
     }
     let b = w.global::<OrgBridge>();
     let c = w.global::<OrgConsole>();
+    compliance::clear(w);
+    inline::clear(w);
     c.set_verified_url("".into());
     c.set_loading(false);
     c.set_question("".into());
@@ -139,6 +149,7 @@ pub(super) fn denied(w: &AppWindow) {
 }
 
 enum Operation {
+    Compliance(Option<Write>),
     Members,
     Spending,
     Create(Invite),
@@ -149,6 +160,7 @@ enum Operation {
 }
 
 enum Reply {
+    Compliance(Posture, ChangeResult),
     Members(Vec<Member>, Vec<Invitation>),
     Spending {
         members: Vec<Member>,
@@ -166,12 +178,17 @@ enum Reply {
 impl Operation {
     fn tab(&self) -> &'static str {
         match self {
+            Self::Compliance(_) => "compliance",
             Self::Spending | Self::Save(..) => "budgets",
             _ => "members",
         }
     }
     async fn execute(self, client: OrgHttpClient, cfg: OrgConfig) -> Result<Reply, Failure> {
         match self {
+            Self::Compliance(change) => {
+                let (posture, result) = client.compliance(&cfg.org_id, change).await?;
+                Ok(Reply::Compliance(posture, result))
+            }
             Self::Members | Self::Spending => {
                 let members = client.members().await?;
                 if !members
@@ -224,6 +241,16 @@ impl Operation {
     }
 }
 
+pub(super) fn clear_warnings(w: &AppWindow) {
+    inline::clear(w);
+}
+
+pub(super) fn refresh_warnings(w: &AppWindow) {
+    if !is_tab(&w.global::<OrgBridge>().get_active_tab()) {
+        inline::refresh(w);
+    }
+}
+
 pub(super) fn select(w: &AppWindow) {
     let c = w.global::<OrgConsole>();
     // Refresh can arrive during the read following a write. Keep its
@@ -235,9 +262,13 @@ pub(super) fn select(w: &AppWindow) {
     c.set_confirm_label("".into());
     c.set_notice("".into());
     c.set_access_notice("".into());
-    DATA.with_borrow_mut(|d| d.pending = None);
+    DATA.with_borrow_mut(|d| {
+        d.pending = None;
+        d.inline_review = None;
+    });
     let b = w.global::<OrgBridge>();
     match b.get_active_tab().as_str() {
+        "compliance" => run(w, Operation::Compliance(None)),
         "members" => run(w, Operation::Members),
         "budgets" => run(w, Operation::Spending),
         _ => {}
@@ -295,7 +326,9 @@ fn complete(generation: u64, tab: &str, creating: bool, reply: Result<Reply, Fai
     c.set_loading(false);
     DATA.with_borrow_mut(|d| d.task = None);
     let changed_tab = b.get_active_tab() != tab;
+    let review = DATA.with_borrow_mut(|d| d.inline_review.take());
     let prior_notice = c.get_notice();
+    let refresh = reply.is_ok() && tab != "compliance";
     let reload = match reply {
         Ok(reply) => apply(&w, reply),
         Err(Failure::Denied) => {
@@ -309,7 +342,11 @@ fn complete(generation: u64, tab: &str, creating: bool, reply: Result<Reply, Fai
         }
         Err(_) => {
             c.set_notice("".into());
-            let message = if creating {
+            let message = if tab == "compliance" {
+                compliance::clear(&w);
+                // i18n: Organization settings, never automatically repeat an unconfirmed change
+                tr!("Could not verify the latest settings. Reload before making another change.")
+            } else if creating {
                 // i18n: Members, invite response lost. Read the list before attempting another creation.
                 tr!("Invite unconfirmed. Reload the list before creating another.")
             } else if !c.get_access_notice().is_empty() {
@@ -332,6 +369,15 @@ fn complete(generation: u64, tab: &str, creating: bool, reply: Result<Reply, Fai
         select(&w);
     } else if let Some(read) = reload {
         run(&w, read);
+    } else if refresh {
+        inline::refresh(&w);
+    } else if let Some(key) = review
+        && tab == "compliance"
+        && c.get_error().is_empty()
+    {
+        // Only the newly read offer can populate a confirmation. The
+        // editor warning by itself never authorizes a write.
+        w.global::<crate::OrgCompliance>().invoke_fix(key.into());
     }
 }
 
@@ -360,6 +406,7 @@ fn apply(w: &AppWindow, reply: Reply) -> Option<Operation> {
     let c = w.global::<OrgConsole>();
     let b = w.global::<OrgBridge>();
     match reply {
+        Reply::Compliance(posture, result) => compliance::apply(w, posture, result),
         Reply::Members(members, invites) => {
             let closed = DATA.with_borrow_mut(|d| {
                 d.members = members;
@@ -475,4 +522,6 @@ fn apply(w: &AppWindow, reply: Reply) -> Option<Operation> {
 
 pub(super) fn wire(w: &AppWindow) {
     actions::wire(w);
+    compliance::wire(w);
+    inline::wire(w);
 }
