@@ -99,7 +99,9 @@ impl App {
             plan.needs_archived_rebuild(changes, any_archived_selected, selected_is_archived)
         });
         // New portraits alone: the list changes once they are decoded, at most every 100 ms.
-        let portraits_only = plan.portraits_only;
+        // A Preferences-only change can be coalesced with a portrait or
+        // selection update. Neither fast path writes the rendered stamp.
+        let portraits_only = plan.portraits_only && !clock_changed;
         if (chats_changed || rooms_changed || archived_changed)
             && portraits_only
             && !avatar_view::portraits_due(self, window.get_explorer_compact())
@@ -124,7 +126,8 @@ impl App {
                 }
             } else {
                 if chats_changed {
-                    let patched_in_place = plan.selection_only_chats(changes)
+                    let patched_in_place = !clock_changed
+                        && plan.selection_only_chats(changes)
                         && self.patch_selected_chat(&selected);
                     if !patched_in_place {
                         let chats = self.chat_rows(&self.engine.borrow(), &window);
