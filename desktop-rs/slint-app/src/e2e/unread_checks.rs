@@ -157,11 +157,14 @@ fn decision(id: &str, owner: &str) {
 }
 
 fn place_question(app: &crate::App, owner: &str, id: &str) {
+    // The selected chat already has two replies from 09:00 and 09:01.
+    // This decision belongs to the 10:00 turn on 29 September 2026.
     send(
         "/__control/artifacts",
         json!({"session":"mike","artifacts":[{
             "artifact_id":id, "type":"decision", "status":"ready", "title":"Confirm",
-            "session":"mike","agent_id":owner,"updated_at":1000,"created_at":999,
+            "session":"mike","agent_id":owner,"source_trace_id":id,
+            "updated_at":1_790_676_000_000_i64,"created_at":1_790_675_999_000_i64,
             "decision":{"decision_id":id,"revision":1,"question":"Continue?",
                 "status":"pending","response_type":"approval"}
         }]}),
@@ -801,7 +804,7 @@ pub(super) fn unread_check(out: String) {
             send(
                 "/__control/turns",
                 json!({"session":"mike","turns":[
-                    {"id":"former-reply","role":"assistant","text":"Original reply"}
+                    {"id":"former-reply","role":"assistant","text":"Original reply","trace_id":"original-question"}
                 ]}),
             );
             place_question(app, "other", "original-question");
@@ -837,7 +840,7 @@ pub(super) fn unread_check(out: String) {
             send(
                 "/__control/turns",
                 json!({"session":"mike","turns":[
-                    {"id":"later-reply","role":"assistant","text":"A different chat"}
+                    {"id":"later-reply","role":"assistant","text":"A different chat","trace_id":"new-question"}
                 ]}),
             );
             send(
