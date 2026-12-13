@@ -63,7 +63,7 @@ impl Engine {
                 Message::PortraitRetry(tag) => self.retry_portrait(&tag),
                 Message::PortraitsCached(cached) => cached.into_iter().for_each(|c| self.portrait_cached(c)),
                 Message::CacheSaveDue { session, token } => self.cache_save_due(&session, token),
-                Message::SearchCache(chats) => self.search_cache_read(chats),
+                Message::SearchCache { read, chats } => self.search_cache_read(read, chats),
                 Message::FormEventsDue { key, token } => self.form_events_due(&key, token),
                 Message::PeerCredential { base, token, generation } => self.peer_credential(&base, token, generation),
                 Message::PeersDue(generation) => self.peers_due(generation),

@@ -68,6 +68,7 @@ impl Engine {
         self.sse.stop();
         self.server_info_loaded = false;
         self.reset_form_events();
+        self.retire_cache_work();
         self.reset_outage();
         self.changes.push(Change::Endpoint);
     }
@@ -97,7 +98,6 @@ impl Engine {
         self.rooms.clear();
         self.conversations.clear();
         self.conversation_lru.clear();
-        self.reset_cache_saves();
         if !self.selected.is_empty() {
             self.selected.clear();
             self.changes.push(Change::Selection);
@@ -380,7 +380,7 @@ impl Engine {
                 cache.forget_host(&format!("clarp-server:{id}"));
             }
         }
-        self.reset_cache_saves();
+        self.forget_cached_rows();
         self.forget_notification_reads(&server_ids);
     }
 
