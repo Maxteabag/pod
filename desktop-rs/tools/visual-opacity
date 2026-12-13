@@ -97,13 +97,102 @@ def sample(reference, out, name):
                 chat=region(395, 110, 855, 592), dock=region(485, 765, 600, 45))
 
 
+def exercise_settings(path, out, proof, log):
+    """Use actual key and pointer events in a 1280 × 800 Frost Dark window."""
+    def settings():
+        return json.loads(path.read_text())
+
+    def key(chord):
+        sp.run(["xdotool", "key", "--clearmodifiers", chord], check=True)
+        time.sleep(.55)
+
+    def shot(name):
+        time.sleep(.85)
+        capture(out, name)
+        value = settings().get(KEY, 100)
+        print(name, value, flush=True)
+        return value
+
+    def colors(on):
+        # A personal color blocks the effect. Confirming the 100% presented
+        # value must preserve the user's request for when the block clears.
+        marker = "settings file changed"
+        before = log.read_text().count(marker)
+        prefs = settings()
+        if on:
+            prefs["appearance/colorOverrides"] = {proof["theme"]: {"raised": "#443322"}}
+        else:
+            prefs.pop("appearance/colorOverrides", None)
+        temporary = path.with_suffix(".new")
+        temporary.write_text(json.dumps(prefs))
+        temporary.replace(path)
+        await_value(lambda: log.read_text().count(marker) > before)
+        time.sleep(.6)
+
+    key("ctrl+comma")
+    key("slash")
+    sp.run(["xdotool", "type", "--delay", "50", "window opacity"], check=True)
+    shot("query")
+    key("Return")
+    key("Left")
+    step = shot("step")
+    key("Return")
+    sp.run(["xdotool", "type", "--delay", "100", "93"], check=True)
+    shot("preset")
+    key("Return")
+    applied = shot("applied")
+    key("Right")
+    moved = shot("after-pick")
+    key("Return")
+    key("Escape")
+    key("Left")
+    escaped = shot("after-escape")
+    colors(True)
+    was = shot("blocked")
+    key("Left")
+    after_step = shot("blocked-step")
+    key("Return")
+    key("Return")
+    after_confirm = shot("blocked-confirm")
+    colors(False)
+    restored = shot("restored")
+
+    # Filtered to a single row. Run one continuous drag, including a midpoint.
+    def pointer(*events):
+        sp.run(["xdotool", *events], check=True)
+
+    pointer("mousemove", "1043", "227", "mousedown", "1")
+    time.sleep(.35)
+    pointer("mousemove", "1087", "227")
+    mid = shot("drag-middle")
+    pointer("mousemove", "1140", "227")
+    time.sleep(.35)
+    pointer("mouseup", "1")
+    upper = shot("drag-end")
+    pointer("mousemove", "1039", "227", "click", "1")
+    lower = shot("track-click")
+    key("Delete")
+    reset = shot("reset")
+    proof.update(step=step, applied=applied, afterPick=moved, afterEscape=escaped,
+                 blocked=[was, after_step, after_confirm, restored], track=[mid, upper, lower],
+                 reset=reset, passed=(step == 99 and applied == 93 and moved == 94
+                    and escaped == was == after_step == after_confirm == restored == 93
+                    and 95 <= mid <= 98 and upper == 100 and lower == 93 and reset == 100))
+    (out/"proof.json").write_text(json.dumps(proof, indent=2))
+    return int(not proof["passed"])
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('out', type=Path)
     cli.add_argument('--theme', default='obsidian-frost-dark')
     cli.add_argument('--isolated', action='store_true', help=argparse.SUPPRESS)
-    cli.add_argument("--preview", action="store_true", help="sample the preview manager card and perimeter at 99%")
+    check = cli.add_mutually_exclusive_group()
+    check.add_argument("--controls", action="store_true", help="exercise native Settings on Frost Dark")
+    check.add_argument("--preview", action="store_true", help="sample the preview manager card and perimeter at 99%")
     args = cli.parse_args()
+    if args.controls and args.theme != "obsidian-frost-dark":
+        cli.error("--controls uses the default obsidian-frost-dark fixture")
     out = args.out.resolve()
     if not args.isolated:
         out.mkdir(parents=True)
@@ -112,7 +201,7 @@ def main():
         return sp.call(['xvfb-run', '-a', '-s', f'-screen 0 {WIDTH}x{HEIGHT}x24 -nolisten tcp',
                         'dbus-run-session', '--config-file=tests/private-bus.conf', '--',
                         sys.executable, str(Path(__file__).resolve()), str(out), '--isolated',
-                        '--theme', args.theme, *(['--preview'] if args.preview else [])], env=env, timeout=300)
+                        '--theme', args.theme, *(['--preview'] if args.preview else ['--controls'] if args.controls else [])], env=env, timeout=300)
     binary = Path('target') / os.getenv('CLARP_CHECK_PROFILE', 'debug') / 'clarp-slint'
     with binary.open('rb') as source:
         digest = hashlib.file_digest(source, 'sha256').hexdigest()
@@ -160,6 +249,8 @@ def main():
                     'windowfocus',win,'mousemove','8','8'],check=True)
             time.sleep(4)
             proof = dict(binary=digest, theme=args.theme, window=win, compositor=owner)
+            if args.controls:
+                return exercise_settings(path, out, proof, out/"app.log")
             if args.preview:
                 # In a large window the outer area is the modal scrim.
                 # At 99% it must transmit the same 2–3 levels as the card.
