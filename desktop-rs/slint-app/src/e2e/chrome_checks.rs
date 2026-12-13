@@ -22,10 +22,38 @@ fn counts(header: i32) {
     );
 }
 
+fn meter_box(app: &crate::App, window: &crate::AppWindow) -> beauty_compiler::geometry::Box2 {
+    let region = |name: &str| {
+        let (x, y, w, h) = rect(&element(&format!("{name}:{}", app.active_id())));
+        beauty_compiler::geometry::Box2(x, y, w, h)
+    };
+    let meter = region("composer-meter");
+    let title = region("pane-name");
+    let actions = region("pane-artifacts");
+    check(meter.beside_title(title, actions, window.window().scale_factor()),
+        &format!("context {meter:?} sits between the name {title:?} and Artifacts {actions:?}"));
+    meter
+}
+
+fn warning_ink(path: &str, meter: beauty_compiler::geometry::Box2, window: &crate::AppWindow) {
+    let image = image::open(path).unwrap().into_rgb8();
+    let color = window.global::<crate::Palette>().get_warning();
+    let expected = [color.red(), color.green(), color.blue()];
+    let scale = window.window().scale_factor();
+    let px = |p: f32| (p * scale).round() as u32;
+    let count = (px(meter.1)..px(meter.bottom()).min(image.height())).map(|y| {
+        (px(meter.0)..px(meter.right()).min(image.width())).filter(|x| {
+            image.get_pixel(*x, y).0.into_iter().zip(expected).all(|(a,b)| a.abs_diff(b) <= 42)
+        }).count()
+    }).sum::<usize>();
+    check(count >= 6, &format!("the warning remains visible at narrow widths ({count} ink pixels)"));
+}
+
 pub(super) fn workspace_chrome(out: String) {
     let before = Rc::new(Cell::new(None));
     let measured = before.clone();
     let frame = out.clone();
+    let narrow = out.clone();
     run_stages(vec![
         ("load artifacts", Box::new(|app, window, _| {
             if !report().composer_focused || view().session != "rachel" || app.engine.borrow().updates_loading() {
@@ -94,15 +122,7 @@ pub(super) fn workspace_chrome(out: String) {
             check(chat.1 < old.1 && top < explorer && chat.3 - old.3 > 2. * folded,
                 &format!("Chat and Explorer move up and the transcript reclaims both labels and the footer: {old:?} → {chat:?}"));
             check(spoken_drawn(&format!("chat-menu:{}", app.active_id())), "the chat menu stays available");
-            let region = |name: &str| {
-                let (x, y, w, h) = rect(&element(&format!("{name}:{}", app.active_id())));
-                beauty_compiler::geometry::Box2(x, y, w, h)
-            };
-            let meter = region("composer-meter");
-            let title = region("pane-name");
-            let actions = region("pane-artifacts");
-            check(meter.beside_title(title, actions, window.window().scale_factor()),
-                &format!("the context meter {meter:?} fits between the name {title:?} and Artifacts {actions:?}"));
+            meter_box(app, window);
             shot(&out, "keyboard-hints-off");
             headless::press_with(&[Key::Shift], ":");
             true
@@ -143,6 +163,24 @@ pub(super) fn workspace_chrome(out: String) {
             counts(2);
             check(window.get_panes().iter().any(|p| !p.shown && p.session == "mike" && p.artifact_count == 0),
                 "returning keeps the other workspace's chat header independent");
+            window.invoke_setting_changed("shortcut-bar".into(), 0);
+            control("/__control/agent", &serde_json::json!({
+                "session":"rachel", "set":{
+                    "persona":"Rachel with a long descriptive role in this workspace ".repeat(4),
+                    "context_tokens":850_000, "context_window":1_000_000
+                }
+            })).unwrap();
+            window.window().set_size(slint::LogicalSize::new(720., 640.));
+            true
+        })),
+        ("context warning with long name", Box::new(move |app, window, elapsed| {
+            if view().name.len() < 100 || !view().meter_warn || elapsed < Duration::from_millis(800) {
+                return false;
+            }
+            check(!window.get_shortcuts_visible(), "the meter is in the header");
+            shot(&narrow, "keyboard-narrow-meter");
+            let bounds = meter_box(app, window);
+            warning_ink(&format!("{narrow}/keyboard-narrow-meter.png"), bounds, window);
             true
         })),
     ]);
