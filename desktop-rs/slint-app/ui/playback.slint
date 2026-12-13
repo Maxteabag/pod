@@ -94,15 +94,25 @@ component Track inherits Rectangle {
     property <float> share: root.maximum > 0 ? Math.clamp(root.displayed / root.maximum, 0, 1) : 0;
     // The waveform is drawn once. Scrubbing moves the clip and thumb.
     if root.wave: Image {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
         source: PlaybackBridge.waveform;
         image-fit: fill;
-        colorize: Defaults.media-white.with-alpha(0.396);
+        colorize: Palette.faint.with-alpha(0.64);
     }
     if root.wave: Rectangle {
+        x: 0px;
+        y: 0px;
         width: root.width * root.share;
+        height: root.height;
         clip: true;
         Image {
+            x: 0px;
+            y: 0px;
             width: root.width;
+            height: root.height;
             source: PlaybackBridge.waveform;
             image-fit: fill;
             colorize: Palette.accent;
@@ -112,7 +122,7 @@ component Track inherits Rectangle {
         y: (parent.height - self.height) / 2;
         height: Grid.u2;
         border-radius: Design.fine;
-        background: Defaults.media-white.with-alpha(0.220);
+        background: Palette.muted.with-alpha(0.50);
         Rectangle {
             x: 0;
             width: parent.width * root.share;
@@ -177,7 +187,7 @@ export component MediaPlayer inherits Rectangle {
             PlaybackBridge.surface-resized(Math.round(surface.width / Grid.device), Math.round(surface.height / Grid.device));
         }
     }
-    background: Defaults.media-black;
+    background: root.video ? Defaults.media-black : Palette.window;
     clip: true;
     accessible-role: groupbox;
     accessible-label: root.video
@@ -237,7 +247,7 @@ export component MediaPlayer inherits Rectangle {
                 width: said.preferred-width + Grid.u12;
                 height: said.preferred-height + Grid.u7;
                 border-radius: Design.fine;
-                background: Defaults.media-black.with-alpha(0.690);
+                background: Palette.raised;
                 said := Text {
                     text: PlaybackBridge.message;
                     color: Palette.warning;
@@ -383,7 +393,8 @@ export component MediaPlayer inherits Rectangle {
         }
         Rectangle {
             height: Grid.u20;
-            background: Defaults.media-base.with-alpha(0.910);
+            // Keep the transport independent of the movie's current pixels.
+            background: Palette.raised;
             HorizontalLayout {
                 // The transport adapts to the assigned width. Its own
                 // responsive controls cannot determine the player width.
