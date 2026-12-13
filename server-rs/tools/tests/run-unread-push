@@ -36,7 +36,7 @@ if [[ ${1:-} = --mobile ]]; then
 fi
 if [[ ${1:-} = --worker ]]; then
     worker=$(realpath -e "$2")
-    [[ ${args[2]:-} = --mobile || (${#args[@]} = 0 && ${3:-} = --race && ${4:-} =~ ^(choices|grouping)$) ]]
+    [[ ${args[2]:-} = --mobile || (${#args[@]} = 0 && ${3:-} = --race && ${4:-} =~ ^(choices|grouping|connector-card)$) ]]
     [[ -f $worker/scripts/push-lab/paired-peer.mjs ]]
     [[ -f $worker/package.json && -d $worker/migrations && -d $worker/node_modules ]]
     for part in package.json wrangler.jsonc tsconfig.json src test scripts/push-lab scripts/voice-lab migrations node_modules; do

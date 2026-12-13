@@ -76,13 +76,15 @@ unrelated selected chat in place and send one guarded request for each action.
 
 Use `--desktop /path/to/chat_cursor-... --race archive-click` to check archived notification actions against a real disposable Host. The desktop opens four archived chats, three with names that overlap fixed HTTP routes. The paired phone must receive one silent clear per visible reply. After deletion and recreation, a click for the previous owner must leave the new unread mark alone.
 
-Pass one `--race` name per invocation. The `handoff`, `portrait`, `choices` and `grouping` cases use the FCM fixture image described above. Every case uses new synthetic pairings and a fresh disposable database.
+Pass one `--race` name per invocation. The `handoff`, `portrait`, `choices`, `grouping` and `connector-card` cases use the FCM fixture image described above. Every case uses new synthetic pairings and a fresh disposable database.
 
-For the actual relay acceptance limit, supply `--worker /path/to/worker`
-directly after the image, followed by `--race choices` or `--race grouping`.
-These two cases use the local Worker dependencies described above, a test
+For signed relay delivery, supply `--worker /path/to/worker` directly after
+the image, followed by `--race choices`, `--race grouping` or `--race connector-card`.
+These cases use the local Worker dependencies described above, a test
 installation and its signed frames. They do not require the mobile binary.
-Each checks the complete decision labels, priority and identity against FCM.
+The first two check the decision labels, priority and identity against FCM.
+The last verifies both providers deliver a link to the full card and then
+clear just that decision on resolution.
 
 - `--race archive` aligns the due times of 16 committed reminders after stopping the Host. Eight archived chats each have two waiting recipients. A later marker orders the check after all claims. Only this focused case advances the due times. The longer `--reminders` case verifies the real interval.
 - `--race card-clear` withdraws a delivered decision and reads its chat while Apple submissions are blocked. After restart the two original phones must each get both distinct dismissals. The third phone joined later.

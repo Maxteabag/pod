@@ -640,7 +640,7 @@ def covered_refusal(binary, root, owner, relay):
         relay.check_unique()
 
 
-def connector_card(binary, root, owner, relay):
+def connector_card(binary, root, owner, relay, signed=False):
     """A synthetic connector card is open-only even after an archived restart."""
     from unread_push_loopback import launch
     from unread_push_fcm import Fcm
@@ -658,8 +658,8 @@ def connector_card(binary, root, owner, relay):
         with launch(binary, root, owner, relay) as host, contextlib.closing(Stream(host)) as stream:
             pairings = [host.pair(n) for n in ("Desktop", "Phone", "Android")]
             desktop, phone, android = [Client(host.port, k) for k in pairings]
-            target = grant(relay, "a" * 64, 1)
-            phone.register("a" * 64, target)
+            target = relay.target if signed else grant(relay, "a" * 64, 1)
+            phone.register("a" * 64, target, "sandbox")
             token = "android-disposable-approval"
             fcm.register(android, token)
             session = host.request("/agents", {"name": "Clover", "backend": "scripted"})["session"]
@@ -701,11 +701,22 @@ def connector_card(binary, root, owner, relay):
             phone.request(request + "/undo", {"expected_revision": resolved["revision"]}, expected=(409,))
             require(phone.row(session).get("archived_at") is not None, "answer restored the chat")
             require(not phone.row(session).get("chat_cursor"), "answer changed the chat unread position")
-            check(sum(item["pushType"] == "alert" and item["payload"].get("decision_id") == decision
-                      for _, item in relay.accepted.events), 1, "duplicate Apple question")
+
+            def dismisses_card(frame):
+                return frame.get("kind") == "read" and frame.get("decision_id") == decision
+
+            apple_clear = relay.match(target, dismisses_card)
+            android_clear = fcm.calls.wait(
+                lambda row: row[1] == token and row[3] == 200 and dismisses_card(row[2]), "Android card clear",
+            )[2]
+            for frame in (apple_clear, android_clear):
+                check(frame["session"], session, "dismissal session")
+                require(not ({"chat_cursor", "read_through_seq"} & frame.keys()), "card cleared a reply")
+            check(relay.check_unique(), 1, "one Apple question")
+            check(sum(dismisses_card(row[2]) for row in fcm.calls.events), 1, "one Android card dismissal")
             check(sum(row[2].get("decision_id") == decision and row[2].get("kind") != "read"
                       for row in fcm.calls.events), 1, "duplicate Android question")
-            emit("connector-resolution", immediate=True, undo_refused=True, restored=False)
+            emit("connector-resolution", immediate=True, undo_refused=True, restored=False, targeted_clears=2)
 
 
 def cold_card(binary, root, owner, relay):

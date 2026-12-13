@@ -233,15 +233,20 @@ class PairedRelay:
         return len(rows)
 
 
-def signed_budget(binary, worker, case):
+def signed_decisions(binary, worker, case):
     """Compare the signed Apple frame after the Worker with the actual FCM map."""
+    from unread_push_delays import connector_card
     from unread_push_fcm import choice_budget, grouping_budget
-    probe = {"choices": choice_budget, "grouping": grouping_budget}[case]
+    probe, expected = {
+        "choices": (choice_budget, (2, 0)),
+        "grouping": (grouping_budget, (2, 0)),
+        "connector-card": (connector_card, (1, 1)),
+    }[case]
     with contextlib.ExitStack() as stack:
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         relay = PairedRelay(worker, stack)
         probe(binary, root, secrets.token_hex(24), relay, signed=True)
-        relay.finish((2, 0), "signed-" + case)
+        relay.finish(expected, "signed-" + case)
 
 
 def signed_clients(binary, desktop, mobile, worker):
