@@ -1,0 +1,30 @@
+import { Grid } from "@beauty/tokens.slint";
+import { MeasureRow, ScrollBook } from "models.slint";
+import { TranscriptRow } from "row.slint";
+
+// i18n-screen: chat
+
+// Measure each batch at the visible width so the scroll book can place unseen rows.
+export component TranscriptMeasure inherits Rectangle {
+    in property <[MeasureRow]> measure;
+    in property <string> pane-id;
+    in property <bool> branches-offered;
+    in property <string> backend;
+
+    visible: false;
+    height: 0;
+    for m in root.measure: TranscriptRow {
+        measuring: true;
+        x: 0;
+        y: 0;
+        width: root.width;
+        message: m.row;
+        branches-offered: root.branches-offered;
+        backend: root.backend;
+        list-width: root.width;
+        property <length> natural: self.preferred-height;
+        property <string> report: m.batch + ":" + m.row.id + ":" + (self.natural / Grid.pixel) + ":" + (root.width / Grid.pixel);
+        init => { ScrollBook.measured(root.pane-id, m.batch, m.row.id, self.natural, root.width); }
+        changed report => { ScrollBook.measured(root.pane-id, m.batch, m.row.id, self.natural, root.width); }
+    }
+}

@@ -354,7 +354,37 @@ pub(super) async fn get_artifact(
     if let Some(artifact_id) = rest.strip_suffix("/export") {
         return export(&app, artifact_id.trim_matches('/'), &principal, presented);
     }
-    let Some(mut row) = find(&app, rest) else {
+    let mut found = find(&app, rest);
+    if found.is_none() && !rest.contains('/') {
+        // A notification can be the very first access to an archived card.
+        // Do not load every dormant transcript to locate one artifact.
+        let owners = app
+            .fleet
+            .decision_agents(crate::fleet::decision_index::Lookup::Artifact(
+                rest.to_owned(),
+            ))
+            .await?;
+        if let [owner] = owners.as_slice() {
+            let reader = crate::bound_privacy::reader_of(&app, Some(&principal), &headers).await?;
+            let directory = app.fleet.directory();
+            if let Some(member) = directory.by_id(owner)
+                && crate::bound_privacy::may_read(&reader, &member.record)
+            {
+                if member.agent.books_if_loaded().is_none() {
+                    let _ = member.agent.queue().await?;
+                }
+                let current = app.fleet.directory();
+                if current
+                    .by_id(owner)
+                    .is_some_and(|m| crate::bound_privacy::may_read(&reader, &m.record))
+                {
+                    found = find(&app, rest)
+                        .filter(|row| row["agent_id"].as_str() == Some(owner.as_str()));
+                }
+            }
+        }
+    }
+    let Some(mut row) = found else {
         return Err(refused(StatusCode::NOT_FOUND, "artifact not found"));
     };
     hydrate_plan_row(&app, &mut row).await;

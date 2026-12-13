@@ -181,6 +181,9 @@ fn question_on(window: &crate::AppWindow, message: &str, card: &str) -> bool {
 enum Mark {
     Dot,
     Name,
+    RoomHeading,
+    RoomNumber,
+    RoomTotal,
 }
 
 // Mike is the only unread row in this stage. Locate the decorative
@@ -191,6 +194,9 @@ fn visible_marks(window: &crate::AppWindow, mark: Mark) -> Vec<Rect> {
             let matches = match mark {
                 Mark::Dot => e.type_name().is_some_and(|s| s == "UnreadDot"),
                 Mark::Name => e.accessible_id().is_some_and(|s| s == "chat-row-name:mike"),
+                Mark::RoomHeading => e.type_name().is_some_and(|s| s == "RoomHeading"),
+                Mark::RoomNumber => e.type_name().is_some_and(|s| s == "RoomUnreadValue"),
+                Mark::RoomTotal => e.type_name().is_some_and(|s| s == "RoomTotal"),
             };
             matches && e.size().width > 0.0 && e.size().height > 0.0
         })
@@ -202,6 +208,7 @@ fn visible_marks(window: &crate::AppWindow, mark: Mark) -> Vec<Rect> {
 
 fn largest(out: &str, compact: bool) -> Stage {
     let folder = out.to_owned();
+    let mut original = None;
     let name = if compact {
         "maximum-compact"
     } else {
@@ -220,15 +227,43 @@ fn largest(out: &str, compact: bool) -> Stage {
             {
                 return false;
             }
-            let actual = [
-                window.get_triage_working(),
-                window.get_triage_needs(),
-                window.get_triage_snoozed(),
-            ];
-            // Width stress. Keep the original roster and return the exact counts.
-            window.set_triage_working(35);
-            window.set_triage_needs(123);
-            window.set_triage_snoozed(8);
+            // save_frame copies the last completed draw. Keep the large
+            // counts in the model until the renderer has presented them.
+            let Some((frame, original_rooms, original_count, actual)) = original.as_ref() else {
+                shot(&folder, name);
+                let rooms = window.get_rooms();
+                let Some(room) = rooms.row_data(0) else {
+                    check(
+                        false,
+                        "the large number check needs the room from the fixture",
+                    );
+                    return true;
+                };
+                let actual = [
+                    window.get_triage_working(),
+                    window.get_triage_needs(),
+                    window.get_triage_snoozed(),
+                ];
+                original = Some((
+                    headless::frames_drawn(),
+                    rooms,
+                    window.get_unread_rooms(),
+                    actual,
+                ));
+                window.set_triage_working(35);
+                window.set_triage_needs(123);
+                window.set_triage_snoozed(8);
+                window.set_rooms(slint::ModelRc::new(slint::VecModel::from(vec![room; 234])));
+                window.set_unread_rooms(123);
+                return false;
+            };
+            if headless::frames_drawn() <= *frame {
+                return false;
+            }
+            check(
+                window.get_rooms().row_count() == 234 && window.get_unread_rooms() == 123,
+                &format!("{name} drew a new frame with both large counts"),
+            );
             check_controls(
                 window,
                 name,
@@ -285,7 +320,32 @@ fn largest(out: &str, compact: bool) -> Stage {
                     "{name} has one visible dot and a name inside the row {row:?}, dots {dots:?}, names {labels:?}"
                 ),
             );
-            shot(&folder, name);
+            let rooms = ElementQuery::from_root(window)
+                .match_predicate(|e| e.accessible_id().is_some_and(|id| id == "list-rooms"))
+                .find_first()
+                .map(|e| rect(&e));
+            let headings = visible_marks(window, Mark::RoomHeading);
+            let numbers = visible_marks(window, Mark::RoomNumber);
+            check(
+                matches!((rooms, &headings[..], &numbers[..]), (Some(row), [heading], [number])
+                    if within(heading, &row) && within(number, &row) && heading.2 >= 120.0
+                    && heading.3 >= 35.0 && number.1 >= heading.1 + heading.3 - 1.0),
+                &format!(
+                    "{name} wraps the room heading above the unread count, row {rooms:?}, heading {headings:?}, count {numbers:?}"
+                ),
+            );
+            shot(&folder, &format!("{name}-counts"));
+            let totals = visible_marks(window, Mark::RoomTotal);
+            check(
+                matches!((rooms, &totals[..], &numbers[..]), (Some(row), [total], [count])
+                    if within(total, &row) && within(count, &row)
+                    && total.0 + total.2 < count.0 && total.2 >= 24.0 && count.2 >= 24.0),
+                &format!(
+                    "{name} keeps 123 unread separate from 234 rooms, total {totals:?}, count {numbers:?}"
+                ),
+            );
+            window.set_rooms(original_rooms.clone());
+            window.set_unread_rooms(*original_count);
             window.set_triage_working(actual[0]);
             window.set_triage_needs(actual[1]);
             window.set_triage_snoozed(actual[2]);
@@ -325,16 +385,17 @@ fn translated(
     controls: [&'static str; 7],
 ) -> Stage {
     let out = out.to_owned();
-    let mut chosen = false;
+    let mut before_language = None;
     (
         tag,
         Box::new(move |_, window, _| {
-            if !chosen {
+            let Some(frame) = before_language else {
+                before_language = Some(headless::frames_drawn());
                 crate::settings_view::pick(&app_now(), window, "language", tag);
-                chosen = true;
                 return false;
-            }
-            if clarp_core::i18n::current() != tag
+            };
+            if headless::frames_drawn() <= frame
+                || clarp_core::i18n::current() != tag
                 || row_description(window).as_deref() != Some(label)
             {
                 return false;

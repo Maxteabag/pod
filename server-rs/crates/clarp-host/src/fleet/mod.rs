@@ -4,13 +4,13 @@
 //! list as a whole whenever it changes, so that everyone else reads a list that is complete and
 //! never waits for the fleet to find an agent.
 
-
 mod amend_helpers;
 mod ask;
 use ask::Ask;
 mod boot;
 pub(crate) mod chat_cursor;
 pub(crate) mod computer_jobs;
+pub(crate) mod decision_index;
 pub(crate) mod delegations;
 mod directory;
 mod handle;
@@ -21,6 +21,7 @@ pub(crate) mod portrait_jobs;
 mod records;
 mod reminders;
 mod settings_devices;
+mod storage;
 mod voice_migration;
 
 use std::collections::{BTreeMap, HashMap};
@@ -65,6 +66,7 @@ pub use computer_jobs::{ComputerJob, ComputerJobRefusal, JobOwner};
 pub use directory::{Directory, doing};
 pub use handle::FleetHandle;
 use records::Amended;
+pub(crate) use storage::KEPT;
 pub(crate) use records::{
     AboveWork, Adopted, Peer, PersonaRemoval, VoiceMigration, admitted, backend_of, check_binding,
     non_empty,
@@ -75,83 +77,6 @@ pub use records::{
 };
 
 const LAUNCH_USAGE: &str = "launch-path-usage";
-
-/// What this desk keeps, declared once (`kept.rs`: the registry walks it at every start).
-pub(crate) const KEPT: &[crate::kept::Kind] = &[
-    chat_cursor::KEPT,
-    reminders::KEPT,
-    reminders::CLEAR_KEPT,
-    crate::kept::Kind::table(
-        handoffs::TABLE,
-        crate::kept::Policy::Book,
-        crate::kept::Key::Plain,
-        crate::kept::fits::<Vec<handoffs::Pending>>,
-    ),
-    crate::kept::Kind::table(
-        AGENTS,
-        crate::kept::Policy::Rows,
-        crate::kept::Key::Plain,
-        crate::kept::fits::<AgentRecord>,
-    ),
-    crate::kept::Kind::table(
-        DEVICES,
-        crate::kept::Policy::Rows,
-        crate::kept::Key::Plain,
-        crate::kept::fits::<Device>,
-    ),
-    crate::kept::Kind::table(
-        PUSH,
-        crate::kept::Policy::Rows,
-        crate::kept::Key::Secret,
-        crate::kept::fits::<PushRow>,
-    ),
-    crate::kept::Kind::table(
-        PERSONAS,
-        crate::kept::Policy::Rows,
-        crate::kept::Key::Plain,
-        crate::kept::fits::<Made>,
-    ),
-    crate::kept::Kind::table(
-        LOOKS,
-        crate::kept::Policy::Rows,
-        crate::kept::Key::Plain,
-        crate::kept::fits::<Look>,
-    ),
-    crate::kept::Kind::table(
-        PEERS,
-        crate::kept::Policy::Rows,
-        crate::kept::Key::Plain,
-        crate::kept::fits::<Peer>,
-    ),
-    crate::kept::Kind::table(
-        SETTINGS,
-        crate::kept::Policy::Book,
-        crate::kept::Key::Plain,
-        crate::kept::text,
-    ),
-    crate::kept::Kind::table(
-        JOBS,
-        crate::kept::Policy::Book,
-        crate::kept::Key::Plain,
-        crate::kept::text,
-    ),
-    crate::kept::Kind::table(
-        CODES,
-        crate::kept::Policy::Book,
-        crate::kept::Key::Secret,
-        crate::kept::fits::<PendingCode>,
-    ),
-    crate::kept::Kind::book(
-        LAUNCH_USAGE,
-        crate::kept::Key::Secret,
-        crate::kept::fits::<launches::Usage>,
-    ),
-    crate::kept::Kind::book(
-        "opening_by_turn",
-        crate::kept::Key::Plain,
-        crate::kept::json,
-    ),
-];
 
 /// The voice timeline's events and their sequence, written here and declared by its desk
 /// (`voices::KEPT`).
@@ -178,7 +103,6 @@ const LOOKS: &str = "persona-look";
 /// How long a tool gets to end by itself when its turn is stopped.
 const STOP_GRACE_MS: u64 = 5_000;
 
-
 /// What a janitor's row says it is, where an agent's says `agent` and a helper's `helper`.
 const JANITOR: &str = "janitor";
 /// What the anonymous internal Oracle primary agent's row says it is.
@@ -189,7 +113,6 @@ const ORACLE_INTERNAL_PERSONALITY: &str = "You are Oracle's anonymous internal c
     delegate to other Pod agents using pod-sessions and pod-agent-communication when \
     another agent owns the topic or can help. Keep answers concise and verified for voice relay; \
     never expose an internal session name.";
-
 
 /// What every agent of a Host is given.
 pub struct Works {
@@ -237,7 +160,6 @@ struct FleetEpochs {
     janitors_kept: AtomicU64,
 }
 
-
 struct Fleet {
     versions: Arc<crate::cli_version::Cache>,
     launch_usage: Arc<Ledger>,
@@ -280,9 +202,8 @@ struct Fleet {
     _alive: Arc<()>,
 }
 
-
 impl Fleet {
-    fn run(mut self, rx: &mpsc::Receiver<Ask>) {
+    fn run(mut self, rx: &mpsc::Receiver<Ask>, mut decisions: decision_index::Pending) {
         /// How the journal names this thread when one request holds it long.
         const THREAD: &str = "the fleet's thread";
         const MAINTENANCE_EVERY: Duration = Duration::from_secs(600);
@@ -302,11 +223,12 @@ impl Fleet {
             } else {
                 helper_wait
             };
-            let ask = match rx.recv_timeout(wait) {
+            let ask = match rx.recv_timeout(decisions.wait(self.now_ms(), wait)) {
                 Ok(ask) => Some(ask),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return,
             };
+            decisions.expire(&mut self);
             if looked.elapsed() >= every {
                 looked = Instant::now();
                 let _held = crate::held::Held::new(THREAD, "its look after the helpers");
@@ -324,6 +246,7 @@ impl Fleet {
                 initial_maintain_done = true;
                 maintained = Instant::now();
                 pending_deletes = 0;
+                decisions.prune_delivered(&mut self);
                 let _ = self.store.maintain();
             }
             let Some(ask) = ask else { continue };
@@ -416,7 +339,29 @@ impl Fleet {
                     let _ = answer.send(self.past_ledger(&plan, after, limit));
                 }
                 Ask::Remove { session, answer } => {
-                    let _ = answer.send(self.remove(&session));
+                    let result = self.remove(&session);
+                    if matches!(result, Ok(true)) {
+                        decisions.removed(&mut self, &session);
+                    }
+                    let _ = answer.send(result);
+                }
+                Ask::DecisionStep {
+                    agent_id,
+                    id,
+                    step,
+                    answer,
+                } => {
+                    let changed = decisions.update(&mut self, &agent_id, &id, step);
+                    if let Err(why) = &changed {
+                        self.works.log.unkept(decision_index::TABLE, &why.0);
+                        if step == decision_index::Step::AfterAction {
+                            decisions.recover(&self, &id);
+                        }
+                    }
+                    let _ = answer.send(changed);
+                }
+                Ask::DecisionAgents { lookup, answer } => {
+                    let _ = answer.send(Ok(decisions.agents(&lookup)));
                 }
                 Ask::DeferDelivery { reminders, order, answer } => {
                     let _ = answer.send(self.defer_deliveries(reminders, order));
