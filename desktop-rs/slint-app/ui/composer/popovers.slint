@@ -231,20 +231,49 @@ export component ComposerModelMenuBody inherits Rectangle {
     property <int> picker-first-effort: root.picker-first-model + MentionBridge.model-labels.length;
     property <int> picker-profile: root.picker-first-effort + MentionBridge.effort-labels.length;
     property <int> picker-active: MentionBridge.model-index;
-    property <int> picker-cursor;
+    property <int> picker-cursor: -1;
     property <bool> picker-navigating;
     property <length> picker-row-height: Math.max(Grid.u16, ChromeText.detail * 1.5 + Space.normal);
     property <length> picker-stride: root.picker-row-height + Space.pin;
+    property <length> picker-backend-y;
+    property <length> picker-effort-y;
     changed picker-active => { root.reset-picker(); }
     changed picker-first-model => { root.reset-picker(); }
     changed picker-first-effort => { root.reset-picker(); }
     changed picker-profile => { root.reset-picker(); }
     function reset-picker() {
         root.picker-navigating = false;
-        root.picker-cursor = root.picker-first-model + Math.max(0,
-            Math.min(root.picker-active, MentionBridge.model-labels.length - 1));
+        // A retired tier has no checkmark. Keep the cursor unset until the
+        // user navigates, including when Profile is the only action.
+        root.picker-cursor = root.picker-active >= 0 && root.picker-active < MentionBridge.model-labels.length
+            ? root.picker-first-model + root.picker-active : -1;
         picker-scroll.content-y = 0px;
         root.reveal-picker-item();
+    }
+    pure function picker-item-top(at: int) -> length {
+        if (at < root.picker-first-model) { return root.picker-backend-y; }
+        if (at < root.picker-first-effort) {
+            return picker-list.y + (at - root.picker-first-model) * root.picker-stride;
+        }
+        if (at < root.picker-profile) { return root.picker-effort-y; }
+        return picker-profile-row.y;
+    }
+    pure function picker-can-activate() -> bool {
+        let at = root.picker-cursor;
+        if (at < 0 || at > root.picker-profile || picker-scroll.visible-width <= 0px) { return false; }
+        // Without a navigation highlight the target must still be checked.
+        if (!root.picker-navigating) {
+            let model = at >= root.picker-first-model && at < root.picker-first-effort
+                && at - root.picker-first-model == root.picker-active;
+            let effort = at >= root.picker-first-effort && at < root.picker-profile
+                && at - root.picker-first-effort == MentionBridge.effort-index;
+            if (!model && !effort) { return false; }
+        }
+        // A wheel or scrollbar can move the target away without moving
+        // the keyboard cursor. Only activate a row still in the viewport.
+        let top = root.picker-item-top(at) + picker-scroll.content-y;
+        return top >= -Grid.optical0_5
+            && top + root.picker-row-height <= picker-scroll.visible-height + Grid.optical0_5;
     }
     function reveal-picker-item() {
         if (picker-scroll.visible-height <= 0px) { return; }
@@ -254,7 +283,7 @@ export component ComposerModelMenuBody inherits Rectangle {
         } else if (root.picker-cursor >= root.picker-first-effort) {
             picker-scroll.content-y = bottom;
         } else {
-            let top = picker-list.y + (root.picker-cursor - root.picker-first-model) * root.picker-stride;
+            let top = root.picker-item-top(root.picker-cursor);
             let limit = picker-scroll.visible-height - top - root.picker-row-height;
             picker-scroll.content-y = Math.clamp(Math.min(limit, Math.max(-top, picker-scroll.content-y)), bottom, 0px);
         }
@@ -326,12 +355,13 @@ export component ComposerModelMenuBody inherits Rectangle {
         capture-key-pressed(event) => {
             if (event.text == Key.Escape) { root.close-requested(); return accept; }
             if (event.text == Key.Return || event.text == " ") {
-                if (!event.repeat) { root.choose-picker-item(root.picker-cursor); }
+                if (!event.repeat && root.picker-can-activate()) { root.choose-picker-item(root.picker-cursor); }
                 return accept;
             }
             if (event.text == Key.Tab || event.text == Key.Backtab) {
                 let backwards = event.text == Key.Backtab || event.modifiers.shift;
-                root.move-picker(Math.mod(root.picker-cursor + (backwards ? root.picker-profile : 1), root.picker-profile + 1));
+                root.move-picker(root.picker-cursor < 0 ? (backwards ? root.picker-profile : 0)
+                    : Math.mod(root.picker-cursor + (backwards ? root.picker-profile : 1), root.picker-profile + 1));
                 return accept;
             }
             let in-models = root.picker-cursor >= root.picker-first-model && root.picker-cursor < root.picker-first-effort;
@@ -373,6 +403,9 @@ export component ComposerModelMenuBody inherits Rectangle {
                     // i18n: composer model popover caption: AI harness / provider
                     Text { text: @tr("HARNESS"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
                     HorizontalLayout {
+                        property <length> row-top: parent.y + self.y;
+                        init => { root.picker-backend-y = self.row-top; }
+                        changed row-top => { root.picker-backend-y = self.row-top; }
                         spacing: Space.tight;
                         for b-label[bi] in MentionBridge.backend-labels: PickerOption {
                             height: root.picker-row-height;
@@ -443,6 +476,9 @@ export component ComposerModelMenuBody inherits Rectangle {
                     // i18n: composer model popover caption: reasoning effort
                     Text { text: @tr("EFFORT"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
                     HorizontalLayout {
+                        property <length> row-top: parent.y + self.y;
+                        init => { root.picker-effort-y = self.row-top; }
+                        changed row-top => { root.picker-effort-y = self.row-top; }
                         spacing: Space.tight;
                         for e-label[ei] in MentionBridge.effort-labels: PickerOption {
                             height: root.picker-row-height;
@@ -462,7 +498,7 @@ export component ComposerModelMenuBody inherits Rectangle {
                     overflow: elide;
                 }
                 Rectangle { height: Grid.pixel; background: Palette.rule; }
-                Rectangle {
+                picker-profile-row := Rectangle {
                     height: root.picker-row-height;
                     border-radius: Look.r-chip;
                     border-width: root.picker-navigating && root.picker-cursor == root.picker-profile ? Grid.pixel : 0px;
