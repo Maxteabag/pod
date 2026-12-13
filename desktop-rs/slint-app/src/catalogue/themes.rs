@@ -66,7 +66,7 @@ fn choice(theme: &Object) -> Choice {
         },
     );
     if let Some(grammar) = theme.get("grammar") {
-        for key in ["material", "rhythm", "stream", "chrome"] {
+        for key in ["material", "rhythm", "stream", "chrome", "texture", "sidebarStyle", "composerStyle", "panelChrome", "displayFace"] {
             if let Some(value) = grammar.get(key).and_then(Value::as_str) {
                 words.push(' ');
                 words.push_str(value);

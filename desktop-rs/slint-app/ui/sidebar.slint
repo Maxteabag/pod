@@ -1,5 +1,5 @@
 import { Space, Grid } from "@beauty/tokens.slint";
-import { Design } from "design.slint";
+import { Backdrop, Design } from "design.slint";
 import { Surface, Panel, Button, Row as MenuRow, SectionHeader, ChromeLabel } from "primitives.slint";
 import { ListView } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
@@ -17,6 +17,7 @@ import { SidebarFooterStrip, WorkspacePopover } from "sidebar/workspace_menu.sli
 export { ChatRow, RowChoice, RowMenu }
 
 export component Sidebar inherits Surface {
+    if Design.backdrop-key != "" && Design.texture != "none": Backdrop { sidebar: true; width: root.width; height: root.height; }
     in property <[ChatRow]> rows;
     in property <[ChatRow]> rooms;
     in property <[ChatRow]> archived;

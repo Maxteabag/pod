@@ -99,7 +99,7 @@ fn picker_marks_the_live_default_even_when_current_and_default_are_between_steps
     marked(&settings, "messagespacing", "12");
     marked(&settings, "font-size", "16");
     marked(&settings, "radius", "0");
-    marked(&settings, "scrollbarwidth", "4");
+    marked(&settings, "scrollbarwidth", "3");
     marked(&settings, "headingscale", "178");
     core_prefs::set_text(&mut settings, "headingscale", "173").unwrap();
     marked(&settings, "headingscale", "178");

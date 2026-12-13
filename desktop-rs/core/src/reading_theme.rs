@@ -187,6 +187,7 @@ pub fn options() -> Vec<Value> {
 }
 
 pub use beauty_compiler::paint::count_for_overrides;
+pub use beauty_compiler::surfaces::raster;
 pub use beauty_compiler::readability::{contrast, lightness, rgb};
 
 /// Theme names that are product names: shown as they are in every language,
