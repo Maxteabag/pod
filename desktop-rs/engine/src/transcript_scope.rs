@@ -20,6 +20,9 @@ pub(crate) struct TranscriptScope {
     /// issuing connection confirms the saved id.
     peer_verified: bool,
     pending_logs: HashSet<String>,
+    // Unlike provisional replies these were earned while identified.
+    // A second reconnect must not erase the first retry's obligations.
+    owed_logs: HashSet<String>,
     pending_roster: Option<Object>,
     prior_logs: HashSet<String>,
     prior_snapshot: Option<u64>,
@@ -98,11 +101,37 @@ impl Engine {
         self.order_check.clear();
         self.catching_up.clear();
         self.roster_saved = false;
+        self.transcript_scope.owed_logs.clear();
         self.transcript_scope.pending_logs.clear();
         self.transcript_scope.pending_roster = None;
         self.transcript_scope.prior_logs.clear();
         self.transcript_scope.prior_snapshot = None;
         self.retire_local_search();
+    }
+
+    pub(crate) fn suspend_cache_timers(&mut self) -> HashSet<String> {
+        self.check_cache_retirement();
+        let mut owed = std::mem::take(&mut self.transcript_scope.owed_logs);
+        owed.extend(self.cache_save_due.drain());
+        owed
+    }
+
+    pub(crate) fn remember_cache_timers(&mut self, owed: HashSet<String>) {
+        self.transcript_scope.owed_logs.extend(owed);
+    }
+
+    pub(crate) fn protect_cache_timers(&self, sessions: &mut HashSet<String>) {
+        sessions.extend(self.transcript_scope.owed_logs.iter().cloned());
+        sessions.extend(self.transcript_scope.pending_logs.iter().cloned());
+    }
+
+    fn resume_cache_timers(&mut self) {
+        if self.transcript_scope.owed_logs.is_empty() || self.cache_writer().is_none() {
+            return;
+        }
+        for session in std::mem::take(&mut self.transcript_scope.owed_logs) {
+            self.schedule_cache_save(&session);
+        }
     }
 
     fn retire_cached_rows(&mut self) {
@@ -160,7 +189,7 @@ impl Engine {
             // Retain the token to observe Forget through an alias, including
             // while this peer is offline. Only cache_writer permits writes.
             self.transcript_scope.peer_verified = false;
-            self.transcript_scope.pending_logs = std::mem::take(&mut self.cache_save_due);
+            self.transcript_scope.owed_logs.extend(self.cache_save_due.drain());
             self.transcript_scope.pending_roster = None;
         }
         self.bind_cache_writer();
@@ -175,6 +204,8 @@ impl Engine {
                 self.retire_cache_work();
                 self.transcript_scope.peer_verified = false;
                 self.bind_cache_writer();
+            } else if previous_id.is_empty() {
+                self.resume_cache_timers();
             }
             return false;
         }
@@ -213,6 +244,9 @@ impl Engine {
             for session in std::mem::take(&mut self.transcript_scope.pending_logs) {
                 self.schedule_cache_save(&session);
             }
+        }
+        if !changed {
+            self.resume_cache_timers();
         }
         changed
     }

@@ -658,3 +658,67 @@ fn a_retired_write_does_not_hide_the_previous_credentials_unchanged_copy() {
     app.connect_to_server(A, "rotated");
     assert!(!app.cache_readable("chat"));
 }
+
+#[test]
+fn repeated_peer_reconnects_preserve_a_verified_save_until_identity_returns() {
+    let dir = Scratch::new();
+    let app = dir.engine(A);
+    let mut peer = app.peer_engine(B, "peer", "alpha");
+    peer.reconnect();
+    identify(&mut peer, "alpha");
+    let _earlier = pending(&mut peer, "verified");
+    for _ in 0..2 {
+        peer.reconnect();
+        assert!(!peer.cache_save_due.contains("chat"));
+        peer.evict_inactive_conversations(0);
+        assert!(peer.conversations.contains_key("chat"));
+        assert!(peer.cache_writer().is_none());
+    }
+    identify(&mut peer, "alpha");
+    assert!(peer.cache_save_due.contains("chat"));
+    let writer = peer.cache_save_token.clone().unwrap();
+    peer.cache_save_due("chat", writer);
+    drain(&peer);
+    assert_eq!(dir.reopen().load(ALPHA, "chat")["turns"][0]["text"], "verified");
+}
+
+#[test]
+fn same_address_lookup_resumes_only_a_matching_verified_save() {
+    for (credential, id, saved) in [("old", "alpha", true), ("new", "alpha", false), ("old", "other", false)] {
+        let dir = Scratch::new();
+        let mut app = dir.engine(A);
+        identify(&mut app, "alpha");
+        let old = pending(&mut app, "resident");
+        app.retire_for_lookup();
+        assert!(app.cache_save_due.is_empty());
+        assert!(app.protected_conversation_sessions().contains("chat"));
+        app.credential_looked_up(A, credential.to_owned());
+        app.sender.send(old).unwrap();
+        app.pump();
+        assert!(app.cache_save_due.is_empty());
+        identify(&mut app, id);
+        assert_eq!(app.cache_save_due.contains("chat"), saved);
+    }
+}
+
+#[test]
+fn a_reverified_visible_chat_requests_a_full_page_even_at_the_same_head() {
+    let dir = Scratch::new();
+    let mut app = dir.engine(A);
+    identify(&mut app, "alpha");
+    app.roster.apply_snapshot(json!({"agents":[{"session":"chat","head_revision":1,
+        "conversation_id":"same"}]}).as_object().unwrap());
+    app.selected = "chat".to_owned();
+    app.apply_log("chat", &page("previous"), LoadKind::Tail);
+    app.apply_log("hidden", &page("other"), LoadKind::Tail);
+    app.connect_to_server(A, "new");
+    assert!(app.conversations["chat"].needs_fresh_log());
+    identify(&mut app, "alpha");
+    assert!(app.log_in_flight.contains("chat"));
+    assert!(!app.log_in_flight.contains("hidden"));
+    assert!(!app.pending_log_mode.contains_key("chat"));
+    app.handle_json("log-replace:chat", &page("current"));
+    assert!(!app.conversations["chat"].needs_fresh_log());
+    assert_eq!(app.conversations["chat"].rows()[0].text, "current");
+    assert!(app.cache_save_due.contains("chat"));
+}

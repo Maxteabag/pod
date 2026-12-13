@@ -170,6 +170,7 @@ impl Engine {
         protected.extend(self.log_in_flight.iter().cloned());
         protected.extend(self.pending_log_mode.keys().cloned());
         protected.extend(self.cache_save_due.iter().cloned());
+        self.protect_cache_timers(&mut protected);
         protected.extend(self.deliveries.values().map(|(s, _)| s.clone()));
         protected.extend(self.send_owners.values().map(|(s, _)| s.clone()));
         protected.extend(self.send_in_flight.keys().cloned());
