@@ -152,6 +152,13 @@ fn paste(w: &AppWindow, spec: &Object) {
     headless::press_with(&[Key::Control], "v");
 }
 
+/// Clipboard delivery and theme validation can both finish after a UI tick.
+/// Never accept the previous draft's success or failure for the next edit.
+fn evaluated(w: &AppWindow, expected: &str) -> bool {
+    let studio = w.global::<Studio>();
+    studio.get_source() == expected && !studio.get_pending()
+}
+
 fn check_source(w: &AppWindow, spec: &Object) {
     let expected = serde_json::to_string_pretty(spec).unwrap();
     check(
@@ -447,7 +454,9 @@ pub(super) fn start(out: String) {
         (
             "rejected",
             Box::new(move |_, w, elapsed| {
-                if elapsed < Duration::from_millis(500) {
+                if elapsed < Duration::from_millis(500)
+                    || !evaluated(w, &serde_json::to_string_pretty(&unreadable()).unwrap())
+                {
                     return false;
                 }
                 check_source(w, &unreadable());
@@ -477,6 +486,9 @@ pub(super) fn start(out: String) {
         (
             "edit JSON",
             Box::new(|_, w, _| {
+                if !evaluated(w, &serde_json::to_string_pretty(&fern()).unwrap()) {
+                    return false;
+                }
                 check_preview(w, &fern());
                 headless::press(Key::Backspace);
                 true
@@ -487,10 +499,11 @@ pub(super) fn start(out: String) {
             Box::new(|_, w, _| {
                 let studio = w.global::<Studio>();
                 let json = serde_json::to_string_pretty(&fern()).unwrap();
+                if !evaluated(w, json.strip_suffix('}').unwrap()) {
+                    return false;
+                }
                 check(
-                    studio.get_source() == json.strip_suffix('}').unwrap()
-                        && !studio.get_valid()
-                        && feedback_shows(w, "JSON"),
+                    !studio.get_valid() && feedback_shows(w, "JSON"),
                     "deleting the closing brace invalidates the preview",
                 );
                 headless::press("}");
@@ -500,6 +513,9 @@ pub(super) fn start(out: String) {
         (
             "apply corrected document",
             Box::new(|app, w, _| {
+                if !evaluated(w, &serde_json::to_string_pretty(&fern()).unwrap()) {
+                    return false;
+                }
                 check_preview(w, &fern());
                 check_saved(app, w, reading_theme::theme(PRESET), "Before Apply");
                 click_apply(w, true);
@@ -534,7 +550,9 @@ pub(super) fn start(out: String) {
         (
             "apply replacement",
             Box::new(move |app, w, elapsed| {
-                if elapsed < Duration::from_millis(500) {
+                if elapsed < Duration::from_millis(500)
+                    || !evaluated(w, &serde_json::to_string_pretty(&juniper()).unwrap())
+                {
                     return false;
                 }
                 check_preview(w, &juniper());
