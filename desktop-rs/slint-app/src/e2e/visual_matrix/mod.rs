@@ -60,14 +60,28 @@ impl Case {
         };
         // Compare both the literal input (the driver checks this against
         // disk) and the verified bytes. An OKLCH-only change is observable.
-        let source = [
-            include_str!("../../../../core/src/reading_themes.json"),
-            include_str!("../../../../core/src/personalities.json"),
-        ]
-        .into_iter()
-        .flat_map(|doc| serde_json::from_str::<Vec<beauty_compiler::Object>>(doc).unwrap())
-        .find(|item| item["id"] == theme)
-        .or_else(|| installed.then(|| reading_theme::theme(&theme).clone()))
+        let source = if installed {
+            let path = env::var_os("CLARP_TEST_THEME_FILE").ok_or("missing theme fixture")?;
+            let input = fs::read_to_string(path).map_err(|e| e.to_string())?;
+            let doc: serde_json::Value = serde_json::from_str(input.trim_start_matches('\u{feff}'))
+                .map_err(|e| e.to_string())?;
+            let entries = match doc {
+                serde_json::Value::Array(items) => items,
+                item => vec![item],
+            };
+            entries
+                .into_iter()
+                .find(|v| v["id"] == theme)
+                .and_then(|v| v.as_object().cloned())
+        } else {
+            [
+                include_str!("../../../../core/src/reading_themes.json"),
+                include_str!("../../../../core/src/personalities.json"),
+            ]
+            .into_iter()
+            .flat_map(|doc| serde_json::from_str::<Vec<beauty_compiler::Object>>(doc).unwrap())
+            .find(|item| item["id"] == theme)
+        }
         .ok_or("missing source document")?;
         let normalized = beauty_compiler::validate(source.clone())?;
         if normalized.spec != *reading_theme::theme(&theme) {
