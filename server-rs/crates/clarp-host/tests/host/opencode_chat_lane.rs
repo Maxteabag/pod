@@ -454,6 +454,8 @@ class H(BaseHTTPRequestHandler):
                         stored_user(sid, body["messageID"])
                     stored.append((body["messageID"], word))
                 self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
+                if word.startswith("tardy-"):
+                    note("tardy-accepted", body["messageID"])
                 return
             # As OpenCode does on its first start: its default configuration, its plugins'
             # package file and its .gitignore, in the global configuration folder.
@@ -2236,11 +2238,20 @@ fn a_steer_stored_only_after_the_go_on_message_runs_once() {
     lane_ready(&socket);
 
     host.send("kai", "compactq-g", "g");
-    wait_for("the summary", || {
+    // The provider can start the summary before the Host has seen the
+    // lane accept input. Keep the summary open until both are observable.
+    wait_for("the summary on a steerable turn", || {
         world.place.root.join("summarizing-g").exists()
+            && host.get("/turn-queue?session=kai")["steerable"] == true
     });
-    host.send("kai", "tardy-s", "s");
-    wait_for("the steer", || steers(&world).len() == 1);
+    assert_eq!(host.send("kai", "tardy-s", "s")["queued"], true);
+    // The request log is written before the handler even queues the late
+    // write. Let the summary end only once the POST has actually returned.
+    wait_for("the accepted steer", || {
+        let seen = steers(&world);
+        seen.len() == 1
+            && seen[0].get(1).is_some_and(|id| world.lines("tardy-accepted") == [id.as_str()])
+    });
     let steered = steers(&world)[0][1].clone();
     std::fs::write(world.place.root.join("summarized-g"), "").unwrap();
     wait_for("the steer taken back", || {
