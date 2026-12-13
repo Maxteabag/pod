@@ -221,7 +221,11 @@ impl Phone {
         assert_eq!(sent["trace_id"], trace);
         let path = timeout(Duration::from_secs(45), self.clip_path(trace))
             .await
-            .unwrap_or_else(|_| panic!("missing audio after {:?}", provider.calls.lock().unwrap()));
+            .unwrap_or_else(|_| Err("missing audio".to_owned()))
+            .unwrap_or_else(|why| {
+                let services = provider.calls.lock().unwrap().clone();
+                panic!("{why} after {services:?}")
+            });
         assert!(path.starts_with("/audio/") && !path.contains('?'));
         let anonymous = self
             .http
@@ -241,7 +245,7 @@ impl Phone {
         provider.decode_retained(&clip.bytes().await.unwrap())
     }
 
-    async fn clip_path(&self, trace: &str) -> String {
+    async fn clip_path(&self, trace: &str) -> Result<String, String> {
         loop {
             let log = expect_json(
                 self.get("/log")
@@ -250,6 +254,9 @@ impl Phone {
             )
             .await;
             let rows = log["turns"].as_array().unwrap();
+            if let Some(why) = turn_failure(rows, trace) {
+                return Err(why);
+            }
             if let Some(i) = rows.iter().position(|row| row["id"] == "u-question") {
                 assert_eq!(rows[i]["role"], "user");
                 assert_eq!(rows[i]["trace_id"], trace);
@@ -259,12 +266,8 @@ impl Phone {
                     .take_while(|r| r["role"] != "user")
                     .filter(|r| r["role"] == "assistant" && r["trace_id"] == trace)
                 {
-                    match reply["turn"]["status"].as_str() {
-                        Some("completed") => {}
-                        Some("failed" | "cancelled") => {
-                            panic!("voice turn failed or was cancelled")
-                        }
-                        _ => continue,
+                    if reply["turn"]["status"] != "completed" {
+                        continue;
                     }
                     assert_eq!(reply["text"], ANSWER);
                     let response = self
@@ -285,7 +288,7 @@ impl Phone {
                             assert_eq!(clips[0]["session"], self.session);
                             assert_eq!(clips[0]["trace_id"], trace);
                             assert_eq!(clips[0]["type"], "audio");
-                            return text(&clips[0], "url").to_owned();
+                            return Ok(text(&clips[0], "url").to_owned());
                         }
                     }
                 }
@@ -293,4 +296,76 @@ impl Phone {
             sleep(Duration::from_millis(100)).await;
         }
     }
+}
+
+// A turn with no answer closes on the question. A later failure may close
+// on a notice instead. Only report protocol words, never the row or reason.
+fn turn_failure(rows: &[Value], trace: &str) -> Option<String> {
+    rows.iter().find_map(|row| {
+        let turn = row.get("turn")?;
+        if row["trace_id"] != trace && turn["turn_id"] != trace {
+            return None;
+        }
+        let status = turn["status"].as_str()?;
+        if !matches!(status, "failed" | "interrupted" | "replaced" | "cancelled") {
+            return None;
+        }
+        let kind = turn["kind"]
+            .as_str()
+            .filter(|kind| {
+                matches!(
+                    *kind,
+                    "account_plan"
+                        | "auth"
+                        | "connection"
+                        | "ended_from_outside"
+                        | "folder_missing"
+                        | "interrupted"
+                        | "invalid_request"
+                        | "not_started"
+                        | "prompt_too_long"
+                        | "provider_mismatch"
+                        | "refused"
+                        | "runner_exit"
+                        | "session_locked"
+                        | "timeout"
+                        | "transient"
+                        | "usage_limit"
+                )
+            })
+            .unwrap_or("unknown");
+        Some(format!("voice turn status={status} kind={kind}"))
+    })
+}
+
+#[test]
+fn a_voice_turn_can_fail_on_the_question_before_any_answer() {
+    let question = json!({
+        "id":"u-question", "role":"user", "trace_id":"utterance",
+        "turn":{"status":"failed", "kind":"usage_limit", "reason":"private detail"}
+    });
+    let rows = [question];
+    assert_eq!(turn_failure(&rows, "another"), None);
+    assert_eq!(
+        turn_failure(&rows, "utterance").as_deref(),
+        Some("voice turn status=failed kind=usage_limit")
+    );
+}
+
+#[test]
+fn a_closing_notice_identifies_the_turn_without_printing_free_text() {
+    let mut rows = [
+        json!({"role":"user", "trace_id":"utterance"}),
+        json!({"trace_id":"other", "turn":{"status":"failed", "kind":"auth"}}),
+        json!({"origin":"system", "turn":{"turn_id":"utterance", "kind":"private detail"}}),
+    ];
+    for status in ["interrupted", "replaced", "cancelled", "failed"] {
+        rows[2]["turn"]["status"] = json!(status);
+        assert_eq!(
+            turn_failure(&rows, "utterance"),
+            Some(format!("voice turn status={status} kind=unknown"))
+        );
+    }
+    rows[2]["turn"]["status"] = json!("completed");
+    assert_eq!(turn_failure(&rows, "utterance"), None);
 }

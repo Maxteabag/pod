@@ -386,6 +386,9 @@ impl App {
         }
         whole.lap("switcher");
         self.voice(changes);
+        if changes.iter().any(|c| matches!(c, Change::Endpoint)) {
+            crate::connectors::reset_host();
+        }
         if changes.iter().any(|c| matches!(c, Change::Endpoint | Change::Hosts | Change::Publications))
             && !changes.contains(&Change::Updates)
         {

@@ -25,22 +25,27 @@ pub(super) async fn list_approvals(
                     s.scope
              FROM mcp_approvals a
              JOIN mcp_servers s ON s.id = a.server_id
-             ORDER BY a.created_at DESC",
+             UNION ALL SELECT id,server_id,tool_name,arguments_json,requested_by_user_id,
+                    agent_id,status,resolved_by_user_id,resolved_at,created_at,'org'
+             FROM connector_approvals WHERE expires_at > ?1 ORDER BY 10 DESC",
         )?;
-        let mut rows = stmt.query([])?;
+        let mut rows = stmt.query([now_ms()])?;
         let mut out = desk_cards::inbox(conn, &principal)?;
         while let Some(r) = rows.next()? {
             let scope: String = r.get(10)?;
             let req_uid: String = r.get(4)?;
+            let approval_id: String = r.get(0)?;
             if req_uid != principal.user_id {
-                if !principal.can_manage_scope(&scope) {
+                if !principal.can_manage_scope(&scope)
+                    || (approval_id.starts_with("oauth_") && !principal.is_human())
+                {
                     continue;
                 }
                 managed.insert(scope);
             }
             let args_json: String = r.get(3)?;
             out.push(serde_json::to_value(ApprovalCardView {
-                approval_id: r.get(0)?,
+                approval_id,
                 server_id: r.get(1)?,
                 tool_name: r.get(2)?,
                 arguments: serde_json::from_str(&args_json).unwrap_or(Value::Null),
@@ -116,8 +121,13 @@ pub(super) async fn resolve_approval(
     let (server_id, tool_name, resolved_by, now) = state
         .db
         .write(|conn| {
-            let principal = session.principal(conn)?;
-            let Some(card) = Card::load(conn, &id)? else {
+            let connector = id.starts_with("oauth_");
+            let (principal, card) = if connector {
+                (session.admin(conn)?, Card::connector(conn, &id)?)
+            } else {
+                (session.principal(conn)?, Card::load(conn, &id)?)
+            };
+            let Some(card) = card else {
                 return Err(ApiError::not_found(
                     "approval_not_found",
                     "approval card not found",
@@ -138,16 +148,23 @@ pub(super) async fn resolve_approval(
             let now = now_ms();
             if card.expired(conn, now)? {
                 conn.execute(
-                    "UPDATE mcp_approvals SET status='expired'
-                     WHERE id=?1 AND status='pending'",
+                    if connector {
+                        "UPDATE connector_approvals SET status='expired' WHERE id=?1 AND status='pending'"
+                    } else {
+                        "UPDATE mcp_approvals SET status='expired' WHERE id=?1 AND status='pending'"
+                    },
                     [&id],
                 )?;
                 return Ok(None);
             }
             let changed = conn.execute(
-                "UPDATE mcp_approvals
-                 SET status=?1, resolved_by_user_id=?2, resolved_at=?3
-                 WHERE id=?4 AND status='pending'",
+                if connector {
+                    "UPDATE connector_approvals SET status=?1, resolved_by_user_id=?2, resolved_at=?3
+                     WHERE id=?4 AND status='pending'"
+                } else {
+                    "UPDATE mcp_approvals SET status=?1, resolved_by_user_id=?2, resolved_at=?3
+                     WHERE id=?4 AND status='pending'"
+                },
                 params![normalized, principal.user_id, now, id],
             )?;
             if changed != 1 {
@@ -213,14 +230,32 @@ struct Card {
 }
 
 impl Card {
+    // Share the decision queue and its checks, never execution authority.
+    // The gateway calls only load(), which cannot see a connector grant.
+    fn connector(conn: &Connection, id: &str) -> Result<Option<Self>, ApiError> {
+        Self::query(
+            conn,
+            id,
+            "SELECT server_id, 'org', tool_name, arguments_json, requested_by_user_id,
+                    resolved_by_user_id, status, expires_at, created_at
+             FROM connector_approvals WHERE id=?1",
+        )
+    }
+
     fn load(conn: &Connection, id: &str) -> Result<Option<Self>, ApiError> {
-        Ok(conn.query_row(
+        Self::query(
+            conn,
+            id,
             "SELECT a.server_id, s.scope, a.tool_name, a.arguments_json, a.requested_by_user_id,
                     a.resolved_by_user_id, a.status, a.expires_at, a.created_at
              FROM mcp_approvals a JOIN mcp_servers s ON s.id=a.server_id
              WHERE a.id=?1",
-            [id],
-            |row| {
+        )
+    }
+
+    fn query(conn: &Connection, id: &str, sql: &str) -> Result<Option<Self>, ApiError> {
+        Ok(conn
+            .query_row(sql, [id], |row| {
                 let expires_at = row.get::<_, i64>(7)?;
                 Ok(Self {
                     server: row.get(0)?,
@@ -236,8 +271,8 @@ impl Card {
                         row.get::<_, i64>(8)?.saturating_add(APPROVAL_TTL_MS)
                     },
                 })
-            },
-        ).optional()?)
+            })
+            .optional()?)
     }
 
     fn expired(&self, conn: &Connection, now: i64) -> Result<bool, ApiError> {
