@@ -340,6 +340,10 @@ dialog[open] {display:flex;flex-direction:column}
       <div id="observations"></div>
     </section>
 
+    <section id="controls" hidden>
+      <div class="eyebrow">Live controls</div><h2>How the window responds</h2>
+      <div id="control-pairs"></div>
+    </section>
     <section id="contrast" aria-labelledby="contrast-title">
       <div class="split heading">
         <div><div class="eyebrow">02 &nbsp; / &nbsp; Compiler measurements</div><h2 id="contrast-title">Contrast and depth</h2></div>
@@ -354,6 +358,7 @@ dialog[open] {display:flex;flex-direction:column}
           </div>
         </div>
         <dl id="values" class="metrics"></dl>
+        <p id="floor"></p>
         <div class="split">
           <div>
             <span class="formula">(Y<sub>lighter</sub> + 0.05) / (Y<sub>darker</sub> + 0.05)</span>
@@ -567,7 +572,7 @@ function pair(container, item, title, crop = false) {
   container.replaceChildren();
   const frames = {};
   for (const side of sides) {
-    const original = side === 'before' ? item.beforeName : item.name;
+    const original = side === 'before' ? item.beforeName : (item.afterName || item.name);
     const caption = !crop && original ? sideName(side) + ' · ' + original : sideName(side);
     const diagnostic = crop ? item[side === 'before' ? 'red' : 'green'] : '';
     const pane = add(container, 'figure');
@@ -690,6 +695,7 @@ function proof() {
   const list = $('values');
   const exact = $('precision').getAttribute('aria-pressed') === 'true';
   const data = themes[current].proof;
+  $('floor').textContent = 'Window opacity range for ' + themes[current].name + ' · ' + themes[current].minimum + '% to 100%. The optional window effect has a separate reading limit for text over an unknown desktop.';
   list.dataset.exact = String(exact);
   list.replaceChildren();
   for (const [key, label, places, unit] of measures) {
@@ -906,6 +912,15 @@ function notes() {
   $('binary').textContent = evidence.binary;
   for (const note of limits) add($('limits'), 'li', note);
   if (!limits.length) add($('limits'), 'li', 'No limitations were listed for this run.');
+}
+for (const item of evidence.controls || []) {
+  $('controls').hidden = false;
+  const article = add($('control-pairs'), 'article', undefined, 'finding');
+  const head = add(article, 'div', undefined, 'split finding-head');
+  add(head, 'h3', item.name);
+  add(head, 'p', item.detail);
+  const shots = add(article, 'div', undefined, 'pair');
+  pair(shots, item, item.name);
 }
 notes();
 catalog();

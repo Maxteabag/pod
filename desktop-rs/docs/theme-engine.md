@@ -287,10 +287,16 @@ New presets name the earlier design used for comparison. The preview
 width controls the size of the full views, and the detail crops keep
 their original PNG pixels.
 
+Include `--hints DIR` for the two-pass keyboard fixture, `--opacity DIR` for
+the compositor capture and `--keys CASE` for a Tactile case recorded with
+`--press`. Keep the keyboard fixture next to its `binary.sha` receipt and
+the key case under its `index.json` so the report can check executable
+identity before pairing the frames.
+
 ## The window and keyboard
 
-In Settings → Appearance, drag **Window opacity**. In any window size, click its value or
-press Enter to see the percentages available for this theme. The arrows
+In Settings → Appearance, drag **Window opacity**. In any window size,
+click its value or press Enter to see the percentages available for this theme. The arrows
 change it in one-point steps. Delete restores 100%. Ctrl+K also finds
 the setting. The value applies to the main window as one image, including
 the transcript and controls. Slint draws its opaque background normally
@@ -317,7 +323,11 @@ the active theme’s limit. Unsupported renderers can stay opaque. Use
 `tools/visual-opacity OUT` in a Linux build environment with a private X
 server and xcompmgr to measure the actual window over changing black and
 white backgrounds. This is a separate check from the internal glass
-surface tests in the headless renderer.
+surface tests in the headless renderer. Use `--preview` with a fresh
+output directory to sample the preview manager perimeter and card at
+99%. Use `--controls` with Frost Dark to type in the Settings search,
+select a preset, drag the slider and verify keyboard focus, temporary
+color overrides and reset using real input.
 
 In Settings → Keyboard, turn off **Show keyboard mode hints** for more
 chat space. The option defaults to on. It controls the persistent bottom
