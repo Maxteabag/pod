@@ -256,14 +256,17 @@ export component Composer inherits FocusScope {
     }
     // Leave space for the editor in narrow splits with several actions visible.
     property <length> action-size: Math.clamp(root.width / 8, Grid.u16, Design.target);
-    property <length> composer-side-air: Design.sheet && Design.borderless && !Look.keyboard-focus ? Space.small : 0px;
+    property <length> composer-side-air: Look.sheet-air;
     property <length> composer-span: Math.max(0px, root.width - 2 * (Design.clearance + root.composer-side-air));
     property <bool> composer-voice-shown: (root.recording || root.voice-input) && !root.typing
         && (!root.busy || root.width >= Grid.u160);
     property <int> composer-actions: (root.composer-voice-shown ? 1 : 0)
         + (!root.typing && root.busy ? 1 : 0) + (root.sendable ? 1 : 0);
+    property <length> editor-reserve: Math.max(Look.editor-minimum, Math.min(Grid.u70, root.width * 0.20));
+    property <bool> stack-actions: !Look.keyboard-focus && root.active
+        && root.composer-span < root.editor-reserve + 3 * root.action-size + 2 * Design.gap + Space.tight;
     property <length> composer-inline-room: Math.max(0px, root.composer-span - root.action-size - 2 * Design.gap
-        - root.composer-actions * (root.action-size + Space.tight) - Math.min(Grid.u70, root.width * 0.20));
+        - root.composer-actions * (root.action-size + Space.tight) - root.editor-reserve);
     // Hardware has its own display while writing. Other themes return the
     // inline space to the editor. A managed tier stays reachable in a split.
     property <bool> composer-strip: Design.tactile || (root.tiered && root.composer-inline-room < Grid.u36);
@@ -385,8 +388,11 @@ export component Composer inherits FocusScope {
                         }
                     }
                 }
-                HorizontalLayout {
-                    spacing: Look.keyboard-focus ? Space.tight : Design.gap;
+                // In a very narrow split the same focused editor spans the
+                // line above the keys. Never destroy and recreate its caret.
+                if root.stack-actions: Rectangle { height: editor.height; }
+                input-row := HorizontalLayout {
+                    spacing: Look.keyboard-focus || root.stack-actions ? Space.tight : Design.gap;
                     if !Look.keyboard-focus && root.active: VerticalLayout {
                         horizontal-stretch: 0;
                         alignment: root.typing ? end : center;
@@ -406,51 +412,57 @@ export component Composer inherits FocusScope {
                     }
                     // Size from the same editor in every mode so the caret,
                     // wrapping and send animation all use its actual bounds.
-                    editor-well := Rectangle {
+                    editor-slot := Rectangle {
                         min-width: 0px;
                         horizontal-stretch: 1;
-                        height: editor.height;
-                        property <bool> inset-editor: Design.tactile && !Look.keyboard-focus;
-                        property <length> text-inset: self.inset-editor ? Space.room : 0px;
-                        background: self.inset-editor ? Palette.sunken : transparent;
-                        border-width: self.inset-editor && !Design.borderless ? Grid.pixel : 0px;
-                        border-color: editor.has-focus ? Palette.accent.with-alpha(0.45) : Palette.shadow;
-                        border-radius: Design.inner;
-                        if editor-well.inset-editor: TouchArea {
-                            mouse-cursor: text;
-                            clicked => { editor.focus(); }
-                        }
-                        editor := PlainEditor {
-                            x: editor-well.text-inset;
-                            y: 0px;
-                            width: Math.max(0px, editor-well.width - 2 * editor-well.text-inset);
-                            center-single-line: !Look.keyboard-focus;
-                            vertical-pad: Look.keyboard-focus ? 0px : Grid.u3;
-                            text <=> root.draft;
-                            placeholder-text: Look.keyboard-focus ? "" : (root.agent-name != ""
-                                // i18n: composer, placeholder of the message editor in Standard mode; {} is the agent's name
-                                ? @tr("Message {}…", root.agent-name)
-                                // i18n: composer, placeholder of the message editor in Standard mode when no agent name is set
-                                : @tr("Reply…"));
-                            enabled: root.active;
-                            wrap: word-wrap;
-                            font-size: Palette.body-size;
-                            // Match the typeface used by the sent copy and its destination.
-                            font-family: Palette.body-family;
-                            // Keep a single line level with the adjacent controls.
-                            height: clamp(
-                                self.text-height + (Look.keyboard-focus ? 0px : Grid.u6),
-                                Look.keyboard-focus ? Palette.body-size * 1.6 : Math.max(root.action-size, Palette.body-size * Design.leading + Grid.u3),
-                                Look.keyboard-focus ? Grid.u120 : Grid.u90
-                            );
-                            // i18n: composer, accessibility label of the message editor; {} is the agent's name
-                            accessible-label: @tr("Message to {}", root.agent-name);
-                            accessible-id: "composer-editor";
-                            edited(text) => {
-                                root.edited(text);
-                                MentionBridge.scan(root.pane-id, text, self.cursor);
+                        height: root.stack-actions ? root.action-size : editor.height;
+                        editor-well := Rectangle {
+                            x: root.stack-actions ? -editor-slot.x : 0px;
+                            y: root.stack-actions ? -editor.height - Design.gap : 0px;
+                            width: root.stack-actions ? input-row.width : editor-slot.width;
+                            height: editor.height;
+                            property <bool> inset-editor: Design.tactile && !Look.keyboard-focus;
+                            property <length> text-inset: Math.min(Look.editor-air, Math.max(0px, (self.width - Grid.u24) / 2));
+                            background: self.inset-editor ? Palette.sunken : transparent;
+                            border-width: self.inset-editor && !Design.borderless ? Grid.pixel : 0px;
+                            border-color: editor.has-focus ? Palette.accent.with-alpha(0.45) : Palette.shadow;
+                            border-radius: Design.inner;
+                            if editor-well.inset-editor: TouchArea {
+                                mouse-cursor: text;
+                                clicked => { editor.focus(); }
                             }
-                            cursor-moved(at) => { MentionBridge.scan(root.pane-id, self.text, at); }
+                            editor := PlainEditor {
+                                x: editor-well.text-inset;
+                                y: 0px;
+                                width: Math.max(0px, editor-well.width - 2 * editor-well.text-inset);
+                                center-single-line: !Look.keyboard-focus;
+                                vertical-pad: Look.keyboard-focus ? 0px : Grid.u3;
+                                text <=> root.draft;
+                                placeholder-text: Look.keyboard-focus ? "" : (root.agent-name != ""
+                                    // i18n: composer, placeholder of the message editor in Standard mode; {} is the agent's name
+                                    ? @tr("Message {}…", root.agent-name)
+                                    // i18n: composer, placeholder of the message editor in Standard mode when no agent name is set
+                                    : @tr("Reply…"));
+                                enabled: root.active;
+                                wrap: word-wrap;
+                                font-size: Palette.body-size;
+                                // Match the typeface used by the sent copy and its destination.
+                                font-family: Palette.body-family;
+                                // Keep a single line level with the adjacent controls.
+                                height: clamp(
+                                    self.text-height + (Look.keyboard-focus ? 0px : Grid.u6),
+                                    Look.keyboard-focus ? Palette.body-size * 1.6 : Math.max(root.action-size, Palette.body-size * Design.leading + Grid.u3),
+                                    Look.keyboard-focus ? Grid.u120 : Grid.u90
+                                );
+                                // i18n: composer, accessibility label of the message editor; {} is the agent's name
+                                accessible-label: @tr("Message to {}", root.agent-name);
+                                accessible-id: "composer-editor";
+                                edited(text) => {
+                                    root.edited(text);
+                                    MentionBridge.scan(root.pane-id, text, self.cursor);
+                                }
+                                cursor-moved(at) => { MentionBridge.scan(root.pane-id, self.text, at); }
+                            }
                         }
                     }
                     // Keep a single-line draft level with the actions. As the
