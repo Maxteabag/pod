@@ -1,7 +1,7 @@
 //! A bootstrap token supplied by a deployment must never be echoed back.
 use org_core::{get_meta_conn, random_token_hex, sha256_hex, Db};
-use std::process::{Command, Stdio};
 use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 #[test]
