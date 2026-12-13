@@ -72,6 +72,19 @@ if [ "$name" = audio-timings ]; then
         -af "volume='between(t,2,4)':eval=frame" "$CLARP_TEST_AUDIO" || exit 1
     cp "$CLARP_TEST_AUDIO" "$out/audio-fixture.mp3" || exit 1
 fi
+if [ "$name" = hd-timings ]; then
+    host=""
+    # Stage one independently verified clip, identical across paired builds.
+    [[ ${CLARP_HD_CLIP:-} = /* && ${CLARP_CHECK_PROFILE:-} = release ]] || {
+        echo "FAIL hd-timings needs CLARP_HD_CLIP=/absolute/clip.mp4 and CLARP_CHECK_PROFILE=release" >&2
+        exit 1
+    }
+    export CLARP_LANGUAGE=en CLARP_HEADLESS_SIZE=1280x800 CLARP_BUDGET_CLOCK=display
+    export CLARP_TEST_VIDEO="$scratch/clip.mp4"
+    unset CLARP_TEST_VIDEO_SOUND_FILE
+    cp -- "$CLARP_HD_CLIP" "$CLARP_TEST_VIDEO" || exit 1
+    cp -- "$CLARP_HD_CLIP.json" "$CLARP_TEST_VIDEO.json" || exit 1
+fi
 if [ "$name" = scrub-timings ]; then
     host="" # The cleanup trap is already active if fixture generation fails.
     # Burn a nine-bit picture number into testsrc2. Each bit has a white
