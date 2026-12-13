@@ -195,7 +195,7 @@ fn one_policy_request_per_open_burst_and_no_stale_success_or_failure() {
         .receiver
         .try_iter()
         .filter_map(|m| match m {
-            Message::Reply(ApiReply::Failed { tag, .. }) => Some(tag),
+            Message::Reply(_, ApiReply::Failed { tag, .. }) => Some(tag),
             _ => None,
         })
         .collect();
@@ -545,7 +545,7 @@ fn relaunch_revalidates_a_repaired_legacy_queue_before_the_first_retry() {
     live.form_events_due(&key, token);
     let tag = format!("form-events:{key}:{token}");
     assert!(live.receiver.try_iter().any(|message| matches!(
-        message, Message::Reply(ApiReply::Failed { tag: sent, status: 0, .. }) if sent == tag
+        message, Message::Reply(_, ApiReply::Failed { tag: sent, status: 0, .. }) if sent == tag
     )));
     assert_eq!(
         lock(&source).logs[&key]
