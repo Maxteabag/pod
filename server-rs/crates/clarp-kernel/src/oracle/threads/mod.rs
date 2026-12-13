@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::conversation::{Claim, digest};
-use super::delegations::Delegation;
+use super::delegations::{Delegation, Status};
 use super::relay;
 use crate::python;
 
@@ -223,6 +223,24 @@ impl Begun {
     fn name(&self) -> String {
         format!("{}:{}:{}", self.thread_id, self.revision, self.action_index)
     }
+
+    /// Recover only the work named by this tool and its original place.
+    fn handed<'a>(&self, owner: &str, book: &'a [Delegation]) -> Option<&'a Delegation> {
+        let replaced = match self.tool.as_str() {
+            "delegate_to_agent" | "investigate_with_oracle" => false,
+            "cancel_agent" => {
+                let args: Value = serde_json::from_str(&self.arguments_json).ok()?;
+                if !python::truthy(&args["request"]) {
+                    return None;
+                }
+                true
+            }
+            _ => return None,
+        };
+        let id = operation_id(owner, &self.call_id, replaced);
+        let work = book.iter().find(|work| work.delegation_id == id)?;
+        (work.owner_principal == owner).then_some(work)
+    }
 }
 
 impl Linked {
@@ -234,6 +252,75 @@ impl Linked {
 impl Told {
     fn name(&self) -> String {
         format!("{}:{}:{}", self.thread_id, self.source_kind, self.source_id)
+    }
+}
+
+/// The one tool still running at takeover. Bind its place to the actual
+/// request, including the unique reference file added after admission.
+/// This is only a lookup key, never a receipt or permission to dispatch.
+#[derive(Serialize, Deserialize)]
+pub struct PendingOperation {
+    call_id: String,
+    request_hash: String,
+}
+
+impl PendingOperation {
+    pub fn launched(tool: &str, call_id: &str, arguments: &Value) -> Option<Self> {
+        if !matches!(
+            tool,
+            "investigate_with_oracle" | "delegate_to_agent" | "cancel_agent"
+        ) {
+            return None;
+        }
+        let request = python::strip(arguments["request"].as_str()?);
+        (!request.is_empty()).then(|| Self {
+            call_id: call_id.to_owned(),
+            request_hash: digest(request),
+        })
+    }
+
+    pub fn remember(self, state: &mut Value) {
+        state["pending_operation"] = json!(self);
+    }
+
+    /// Only a fresh, owner-verified link can extend the previous call's
+    /// work. Leave the time alone so the usual resume window still applies.
+    fn recovered(state: &mut Value, work: &Delegation, replaced: bool, book: &[Delegation]) {
+        let ids = |key: &str| -> BTreeSet<String> {
+            state[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        };
+        let mut current = ids("call_work");
+        if replaced {
+            // As in Conversation::supersede, silence only the stopped
+            // agent's unread results, before adding its replacement.
+            let mut silenced = ids("silenced_results");
+            let sent = ids("results_sent");
+            for row in book {
+                if row.owner_principal == work.owner_principal
+                    && row.session == work.session
+                    && row.delegation_id != work.delegation_id
+                    && matches!(row.status, Status::Completed | Status::Failed)
+                    && current.contains(&row.delegation_id)
+                    && !sent.contains(&row.delegation_id)
+                {
+                    silenced.insert(row.delegation_id.clone());
+                }
+            }
+            if !silenced.is_empty() {
+                state["silenced_results"] = json!(silenced);
+            }
+        }
+        // A failed row can also result from a refusal before admission.
+        if work.status.active() || work.status == Status::Completed {
+            current.insert(work.delegation_id.clone());
+            state["call_work"] = json!(current);
+        }
     }
 }
 
@@ -620,13 +707,42 @@ impl Memory {
             let found = book.iter().find(|row| row.delegation_id == operation_id);
             found.map(|row| row.owner_principal.clone())
         };
-        let begun: Vec<Begun> = self
+        let finish = |memory: &mut Self, row: &Begun, work: &Delegation| {
+            let place = (row.revision, row.action_index);
+            let result =
+                json!({ "status": work.status.word(), "operation_id": work.delegation_id });
+            memory.finish(opened, place, &result, &owner_of, now_ms)
+        };
+        let mut begun: Vec<Begun> = self
             .admissions(opened, None)?
             .into_iter()
             .cloned()
             .collect();
+        // Resolve the one outstanding action before unrelated history can
+        // fail to link. A previous write may have kept the receipt itself
+        // but stopped before saving the updated checkpoint.
+        let pending = self
+            .owned(opened, false)?
+            .state
+            .get("pending_operation")
+            .and_then(|value| serde_json::from_value::<PendingOperation>(value.clone()).ok());
+        if let Some(action) = pending {
+            let mut state = self.load(opened)?;
+            if let Some(fields) = state.as_object_mut() {
+                fields.shift_remove("pending_operation");
+            }
+            if let Some(at) = begun.iter().position(|row| row.call_id == action.call_id) {
+                let row = begun.remove(at);
+                if let Some(work) = row.handed(opened.owner, book)
+                    && action.request_hash == digest(&work.request_text)
+                {
+                    finish(self, &row, work)?;
+                    PendingOperation::recovered(&mut state, work, row.tool == "cancel_agent", book);
+                }
+            }
+            self.save(opened, &state, now_ms)?;
+        }
         for row in begun {
-            let place = (row.revision, row.action_index);
             if row.completed {
                 let result = row.result_json.as_deref().unwrap_or("null");
                 let result: Value = serde_json::from_str(result).unwrap_or(Value::Null);
@@ -637,20 +753,8 @@ impl Memory {
                 }
                 continue;
             }
-            let arguments: Value = serde_json::from_str(&row.arguments_json).unwrap_or(Value::Null);
-            let operation_id = match row.tool.as_str() {
-                "delegate_to_agent" | "investigate_with_oracle" => {
-                    operation_id(opened.owner, &row.call_id, false)
-                }
-                "cancel_agent" if python::truthy(&arguments["request"]) => {
-                    operation_id(opened.owner, &row.call_id, true)
-                }
-                _ => continue,
-            };
-            let handed = book.iter().find(|work| work.delegation_id == operation_id);
-            if let Some(work) = handed.filter(|work| work.owner_principal == opened.owner) {
-                let result = json!({ "status": work.status.word(), "operation_id": operation_id });
-                self.finish(opened, place, &result, &owner_of, now_ms)?;
+            if let Some(work) = row.handed(opened.owner, book) {
+                finish(self, &row, work)?;
             }
         }
         Ok(())
