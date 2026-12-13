@@ -1,0 +1,195 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Field } from "../fields.slint";
+import { Palette, ChromeText } from "../theme.slint";
+import { NativeBridge } from "models.slint";
+import { DashToneBadge } from "cards.slint";
+import { NativeBody } from "body.slint";
+import { NativeButton } from "controls.slint";
+
+export component NativeCanvas inherits VerticalLayout {
+    vertical-stretch: 1;
+    spacing: Design.gap;
+    padding: Space.medium;
+    property <int> scroll-request: NativeBridge.scroll-request;
+    changed scroll-request => {
+        let delta = NativeBridge.scroll-delta;
+        view.content-y = Math.clamp(view.content-y - delta * view.visible-height,
+            Math.min(0px, view.visible-height - view.content-height), 0px);
+    }
+    HorizontalLayout {
+        spacing: Space.small;
+        alignment: start;
+        NativeButton {
+            // i18n: Native artifact canvas. Button to fetch fresh data.
+            text: @tr("Refresh");
+            enabled: !NativeBridge.busy && !NativeBridge.loading;
+            clicked => { NativeBridge.refresh(); }
+        }
+        if !NativeBridge.saving && NativeBridge.saved == "" && NativeBridge.shareable == "": NativeButton {
+            // i18n: Native artifact canvas. Button to reuse the layout as a named type.
+            text: @tr("Save as Type");
+            primary: true;
+            accessible-description: NativeBridge.type-name + " · " + NativeBridge.type-id;
+            enabled: !NativeBridge.busy && !NativeBridge.loading && NativeBridge.revision != "";
+            clicked => { NativeBridge.save(); }
+        }
+        NativeButton {
+            // i18n: Native artifact canvas. Button to close the editor.
+            text: NativeBridge.saving ? @tr("Cancel") :
+                // i18n: Native artifact canvas. Button to name or copy the layout.
+                NativeBridge.saved != "" || NativeBridge.shareable != "" ? @tr("Save copy…") : @tr("Name…");
+            // i18n: Native artifact canvas. Hint for the two required fields.
+            accessible-description: @tr("Choose a type ID and display name");
+            enabled: !NativeBridge.busy && NativeBridge.revision != "";
+            clicked => {
+                if (NativeBridge.saving) { NativeBridge.cancel-naming(); }
+                else { NativeBridge.saving = true; }
+            }
+        }
+        if !NativeBridge.saving && NativeBridge.shareable != "": NativeButton {
+            // i18n: Native artifact canvas. Button to share a type with the organization.
+            text: @tr("Share with Org");
+            accessible-description: NativeBridge.shareable;
+            enabled: !NativeBridge.busy;
+            clicked => { NativeBridge.share(); }
+        }
+    }
+    if !NativeBridge.saving && NativeBridge.shareable != "": Text {
+        // i18n: Native artifact canvas. Sharing confirmation. {} is the type name.
+        text: @tr("Sharing {} includes template text and action arguments. Live data and commands stay here.", NativeBridge.shareable);
+        font-size: ChromeText.small;
+        color: Palette.muted;
+        wrap: word-wrap;
+    }
+    if NativeBridge.recipient != "": VerticalLayout {
+        spacing: Space.small;
+        Text {
+            // i18n: Native artifact canvas. Confirmation question. {} is the recipient.
+            text: @tr("Send message to {}?", NativeBridge.recipient);
+            font-size: ChromeText.label;
+            font-weight: Design.weight;
+            color: Palette.text;
+            wrap: word-wrap;
+        }
+        preview := ScrollView {
+            height: Grid.u48;
+            content-width: self.visible-width;
+            content-height: message.preferred-height;
+            message := Text {
+                width: preview.visible-width;
+                text: NativeBridge.prompt;
+                font-size: ChromeText.label;
+                color: Palette.chrome-text;
+                wrap: char-wrap;
+            }
+        }
+        HorizontalLayout {
+            spacing: Space.small;
+            alignment: end;
+            NativeButton {
+                // i18n: Native artifact canvas. Button that dismisses the confirmation.
+                text: @tr("Cancel");
+                clicked => { NativeBridge.answer-send(false); }
+            }
+            NativeButton {
+                // i18n: Native artifact canvas. Button that confirms delivery.
+                text: @tr("Send message");
+                primary: true;
+                enabled: !NativeBridge.busy && !NativeBridge.loading;
+                clicked => { NativeBridge.answer-send(true); }
+            }
+        }
+    }
+    if NativeBridge.saving: VerticalLayout {
+        spacing: Space.small;
+        Field {
+            text <=> NativeBridge.type-id;
+            // i18n: Native artifact canvas. Placeholder for a stable type identifier.
+            placeholder-text: @tr("Type ID");
+            accessible-label: self.placeholder-text;
+            input-id: "native-type-id";
+            edited(value) => { NativeBridge.type-id-edited = true; }
+            changed has-focus => { NativeBridge.keyboard = self.has-focus; }
+        }
+        Field {
+            text <=> NativeBridge.type-name;
+            // i18n: Native artifact canvas. Placeholder for the type name shown to people.
+            placeholder-text: @tr("Display name");
+            accessible-label: self.placeholder-text;
+            input-id: "native-type-name";
+            edited(value) => { NativeBridge.type-name-edited = true; }
+            changed has-focus => { NativeBridge.keyboard = self.has-focus; }
+        }
+        NativeButton {
+            // i18n: Native artifact canvas. Button to save the edited type.
+            text: @tr("Save type");
+            primary: true;
+            enabled: !NativeBridge.busy && !NativeBridge.loading && NativeBridge.type-id != "" && NativeBridge.type-name != "";
+            clicked => { NativeBridge.save(); }
+        }
+    }
+    HorizontalLayout {
+        spacing: Design.gap;
+        Text {
+            // i18n: Native artifact canvas. Busy status for an action or refresh.
+            text: NativeBridge.busy ? @tr("Working…") : NativeBridge.loading ? @tr("Updating…") : NativeBridge.revision;
+            color: Palette.muted;
+            font-size: ChromeText.note;
+        }
+        Text {
+            text: NativeBridge.error != "" ? NativeBridge.error : NativeBridge.message;
+            color: NativeBridge.error != "" ? Palette.danger : Palette.success;
+            font-size: ChromeText.detail;
+            horizontal-stretch: 1;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+    }
+    view := ScrollView {
+        accessible-role: groupbox;
+        accessible-id: "native-scroll-viewport";
+        // i18n: Native artifact canvas. Accessibility label for the content region.
+        accessible-label: @tr("Artifact content");
+        vertical-stretch: 1;
+        content-height: content.preferred-height;
+        content-width: Math.max(self.visible-width, content.min-width);
+        content := VerticalLayout {
+            alignment: start;
+            spacing: Space.room;
+            padding-right: Space.tight;
+            if NativeBridge.title != "" || NativeBridge.badge != "": HorizontalLayout {
+                spacing: Design.gap;
+                Text {
+                    text: NativeBridge.title;
+                    font-size: ChromeText.title;
+                    color: Palette.text;
+                    font-weight: Design.weight;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+                if NativeBridge.badge != "": DashToneBadge { label: NativeBridge.badge; tone: NativeBridge.tone; }
+            }
+            if NativeBridge.subtitle != "": Text {
+                text: NativeBridge.subtitle;
+                font-size: ChromeText.label;
+                color: Palette.muted;
+                wrap: word-wrap;
+            }
+            if NativeBridge.bands.length == 0 && NativeBridge.revision != "" && NativeBridge.title == "" && NativeBridge.subtitle == "": Text {
+                // i18n: Native artifact canvas. Empty state before readings arrive.
+                text: @tr("No readings yet");
+                color: Palette.muted;
+                font-size: ChromeText.control;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            NativeBody {
+                bands: NativeBridge.bands;
+                artifact: true;
+                available-width: view.visible-width - Grid.u2;
+            }
+        }
+    }
+}

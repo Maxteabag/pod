@@ -28,8 +28,8 @@ networks:
 services:
   pod-org-server:
     build:
-      context: ../..
-      dockerfile: deploy/Dockerfile
+      context: ../../..
+      dockerfile: org-rs/deploy/Dockerfile
     image: pod-org-host:local
     container_name: pod-org-server
     restart: unless-stopped

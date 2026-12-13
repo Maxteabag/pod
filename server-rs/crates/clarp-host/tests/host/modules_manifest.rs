@@ -322,6 +322,7 @@ fn install_host_wires_clarp_aliases_alongside_pod_and_never_installs_bare_pod() 
         "agent-bg",
         "agent-tasks",
         "agent-artifacts",
+        "connectors",
         "story",
         "sub-agent",
         "media-publish",

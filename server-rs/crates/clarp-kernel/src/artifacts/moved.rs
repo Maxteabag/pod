@@ -121,6 +121,10 @@ impl ArtifactBook {
         }
         let payload = shown.get("payload").and_then(Value::as_object);
         let mut payload = payload.cloned().unwrap_or_default();
+        if kind == clarp_artifacts::native_ui::KIND {
+            payload = clarp_artifacts::native_ui::imported(&payload)
+                .map_err(|message| Refused { why: super::Why::Value, message })?;
+        }
         // A page is kept beside the log, and the artifact names it: its own, and every one
         // it had.
         let (mut page, mut pages, mut was) = (None, Vec::new(), Vec::new());

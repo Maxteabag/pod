@@ -1,0 +1,240 @@
+use super::*;
+use serde_json::json;
+
+fn sample() -> Definition {
+    Definition::parse(json!({
+        "spec":{"header":{"title":"Ready {{ ready }} / {{capacity}}"},
+            "blocks":[{"type":"progress","items":[{"label":"Nodes","value":"{{ready}}","max":100}]},
+            {"type":"actions","items":[{"label":"Check","action":{"type":"action","id":"check","payload":{"team":"{{team}}"}}}]}]},
+        "desktop_layout":{"blocks":[{"type":"split","items":[{"blocks":[{"type":"table","headers":["Node","Age"],"rows":"{{nodes}}"}]},
+            {"blocks":[{"type":"tabs","items":[{"id":"more","title":"More","blocks":[]}]}]}]}]},
+        "parameters":{"ready":"number","nodes":"array"},
+        "command":"./read","action_command":"./check","refresh_interval_sec":15
+    })).unwrap()
+}
+fn data() -> Fields {
+    json!({"ready":4,"capacity":10,"nodes":[["Alfa",3]],"team":"{{ready}}"})
+        .as_object()
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn desktop_only_authorizes_just_its_effective_controls() {
+    let layout = json!({"blocks":[{"type":"actions","items":[
+        {"label":"Inspect","action":{"id":"inspect"}}
+    ]}]});
+    let overrides = json!({"blocks":[{"type":"card","body":"No action"}]});
+    for (raw, allowed) in [
+        (
+            json!({"desktop_only":true,"spec":layout,"desktop_layout":overrides}),
+            false,
+        ),
+        (json!({"desktop_only":true,"desktop":layout}), true),
+        (
+            json!({"desktop_only":true,"spec":overrides,"desktop":layout}),
+            true,
+        ),
+        (json!({"spec":layout,"desktop_layout":overrides}), true),
+    ] {
+        let payload = Definition::parse(raw)
+            .unwrap()
+            .instance(Fields::new(), 1)
+            .unwrap();
+        assert_eq!(offers_action(&payload, "inspect", &json!({})), allowed);
+    }
+}
+
+#[test]
+fn key_value_aliases_have_one_inert_wire_format_after_binding() {
+    let def = Definition::parse(json!({"spec":{"blocks":[
+        {"type":"key_value","items":[{"title":"Workers","value":3}]},
+        {"type":"kv","items":"{{rows}}"}
+    ]}}))
+    .unwrap();
+    let rows = json!([{"title":"City","value":"Oslo"}]);
+    let data = json!({"rows":rows}).as_object().unwrap().clone();
+    let bound = def.instance(data, 1).unwrap();
+    assert_eq!(
+        bound["spec"]["blocks"],
+        json!([
+            {"type":"kv","items":[{"label":"Workers","value":3}]},
+            {"type":"kv","items":[{"label":"City","value":"Oslo"}]}
+        ])
+    );
+    let mut bad = rows;
+    bad[0]["action"] = json!({"id":"inspect"});
+    assert!(
+        def.instance(json!({"rows":bad}).as_object().unwrap().clone(), 2)
+            .is_err()
+    );
+}
+
+#[test]
+fn bind_panes_once_and_change_only_this_instance() {
+    let def = sample();
+    let first = def.instance(data(), 1).unwrap();
+    let next = updated(
+        &first,
+        &json!({"expected_revision":1,"data_patch":{"ready":8}}),
+    )
+    .unwrap();
+    assert_eq!(first["revision"], 1);
+    assert_eq!(next["revision"], 2);
+    assert_eq!(first["spec"]["header"]["title"], "Ready 4 / 10");
+    assert_eq!(next["spec"]["blocks"][0]["items"][0]["value"], 8);
+    assert_eq!(
+        next["desktop_layout"]["blocks"][0]["items"][0]["blocks"][0]["rows"][0][1],
+        3
+    );
+    assert!(offers_action(&next, "check", &json!({"team":"{{ready}}"})));
+    assert!(!offers_action(&next, "check", &json!({"team":"8"})));
+    assert!(!offers_action(&next, "other", &json!({})));
+    assert!(
+        updated(&next, &json!({"data":{},"expected_revision":1}))
+            .unwrap_err()
+            .contains("conflict")
+    );
+    assert!(updated(&next, &json!({"data_patch":{"ready":"9"}})).is_err());
+    assert!(updated(&next, &json!({"payload_patch":{"revision":100}})).is_err());
+    assert!(updated(&next, &json!({"data_patch":{"nodes":[[1]]}})).is_err());
+    assert_eq!(definition(&next).unwrap(), def);
+}
+
+#[test]
+fn hooks_never_travel_with_a_shared_definition_or_import() {
+    let first = sample().instance(data(), 7).unwrap();
+    let clean = imported(&first).unwrap();
+    assert_eq!(clean["has_command"], false);
+    assert_eq!(clean["has_action_command"], false);
+    assert_eq!(clean["revision"], 7);
+    let mut wire = Value::Object(first);
+    redact(&mut wire);
+    assert!(!wire.to_string().contains("./check"));
+    assert_eq!(wire["definition"], json!(sample().portable()));
+    assert!(wire["definition"].get("data").is_none());
+    assert_eq!(wire["has_action_command"], true);
+}
+
+#[test]
+fn reject_bad_templates_links_and_over_expansion() {
+    for block in [
+        json!({"type":"webview"}),
+        json!({"type":"card","body":"{{missing"}),
+        json!({"type":"actions","items":[{"label":"bad","action":{"type":"open_url","url":"javascript:void(0)"}}]}),
+        json!({"type":"tabs","items":[{"id":"one","title":"A","blocks":[]},{"id":"one","title":"B","blocks":[]}]}),
+    ] {
+        assert!(Definition::parse(json!({"spec":{"blocks":[block]}})).is_err());
+    }
+    let def = Definition::parse(
+        json!({"spec":{"blocks":[{"type":"card","body":"{{team}}".repeat(100)}]}}),
+    )
+    .unwrap();
+    let mut d = data();
+    d.insert("team".into(), json!("x".repeat(20_000)));
+    assert!(def.instance(d, 1).is_err());
+}
+
+#[test]
+fn native_ui_desktop_only_needs_just_one_layout_and_ignores_hidden_controls() {
+    let def=Definition::parse(json!({"desktop_only":true,"desktop":{"blocks":[
+        {"title":"Implicit dashboard card","body":"A note"},
+        {"type":"card","body":"Another note","blocks":[{"type":"buttons","items":[{"label":"Hidden","action":{"id":"run"}}]}]}
+    ]}})).unwrap();
+    let payload = def.instance(Fields::new(), 1).unwrap();
+    assert_eq!(payload["desktop_only"], true);
+    assert_eq!(payload["spec"]["blocks"][0]["body"], "A note");
+    assert!(!offers_action(&payload, "run", &json!({})));
+}
+
+#[test]
+fn native_ui_bad_bound_header_does_not_poison_a_mobile_decoder() {
+    let def = Definition::parse(json!({"spec":{"header":{"title":"{{caption}}"}}})).unwrap();
+    let mut fields = Fields::new();
+    fields.insert("caption".into(), json!(42));
+    assert!(def.instance(fields, 1).is_err());
+}
+
+#[test]
+fn native_ui_sharing_identifies_the_exact_local_snapshot_and_never_an_org_copy() {
+    let mut def = sample();
+    def.name = "Lab".into();
+    def.type_id = "workers".into();
+    let local = def.instance(data(), 1).unwrap();
+    let remote = def.portable().instance_from(data(), 1, "org").unwrap();
+    assert_eq!(local["portable_digest"], def.portable().portable_digest());
+    assert_eq!(remote["source"], "org");
+    for instance in [remote, imported(&local).unwrap()] {
+        assert!(instance.get("portable_digest").is_none());
+        let next = updated(&instance, &json!({"data_patch":{"ready":6}})).unwrap();
+        assert_eq!(next["source"], instance["source"]);
+        assert!(next.get("portable_digest").is_none());
+    }
+    def.spec["header"]["title"] = json!("Replacement");
+    assert_ne!(local["portable_digest"], def.portable_digest());
+}
+
+#[test]
+fn native_ui_digest_is_order_independent_and_code_samples_escape_tokens() {
+    let first = Definition::parse(
+        json!({"spec":{"blocks":[{"type":"code","body":r"\{{example}} {{caption}}"}]}}),
+    )
+    .unwrap();
+    let second = Definition::parse(
+        json!({"spec":{"blocks":[{"body":r"\{{example}} {{caption}}","type":"code"}]}}),
+    )
+    .unwrap();
+    assert_eq!(first.portable_digest(), second.portable_digest());
+    let fields = json!({"caption":"{{this_is_data}}"})
+        .as_object()
+        .unwrap()
+        .clone();
+    let result = first.instance(fields, 1).unwrap();
+    assert_eq!(
+        result["spec"]["blocks"][0]["body"],
+        "{{example}} {{this_is_data}}"
+    );
+}
+
+#[test]
+fn native_ui_gallery_is_a_valid_portable_layout_for_both_widths() {
+    let raw: Value = serde_json::from_str(include_str!(
+        "../../../../../contract/fixtures/pod-ui-gallery.json"
+    ))
+    .unwrap();
+    let def = Definition::parse(raw.clone()).unwrap();
+    assert_eq!(def.portable(), def);
+    let view = def.instance(Fields::new(), 1).unwrap();
+    for key in ["spec", "desktop_layout"] {
+        assert_eq!(view[key], raw[key]);
+    }
+    assert!(offers_action(&view, "check", &json!({"zone":2})));
+    assert!(!offers_action(&view, "check", &json!({"zone":"2"})));
+}
+
+#[test]
+fn native_ui_shared_parser_keeps_aliases_and_rejects_hidden_hooks_before_sending() {
+    let mut raw = json!({"schema":"pod_ui_v1","type_id":"lab","name":"Lab","spec":{
+        "header":"{{heading}}",
+        "blocks":[
+            {"type":"table","headers":["Worker"],"items":"{{nodes}}"},
+            {"type":"list","rows":"{{work}}"}
+        ]
+    }});
+    let def = Definition::from_catalog("lab", &raw).unwrap();
+    let fields = json!({"heading":{"title":"Workers"},"nodes":[["Alfa"]],
+        "work":[{"title":"Worker 1","action":{"id":"details"}}]})
+    .as_object()
+    .unwrap()
+    .clone();
+    let instance = def.instance_from(fields, 1, "org").unwrap();
+    assert_eq!(instance["spec"]["header"]["title"], "Workers");
+    assert_eq!(instance["spec"]["blocks"][0]["rows"][0][0], "Alfa");
+    assert_eq!(
+        instance["spec"]["blocks"][1]["items"][0]["action"]["type"],
+        "action"
+    );
+    assert!(Definition::from_catalog("wrong", &raw).is_err());
+    raw["spec"]["blocks"][1]["action_command"] = json!("not portable");
+    assert!(Definition::from_catalog("lab", &raw).is_err());
+}

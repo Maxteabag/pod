@@ -7,17 +7,81 @@ use std::time::Duration;
 
 use chrono::Utc;
 use clarp_core::json;
-use clarp_engine::Change;
+use clarp_engine::{Change, Engine, publications::Kind};
 use clarp_presenter::artifacts_library::{self as presenter, ArtifactFilter};
 use serde_json::Value;
 use slint::ComponentHandle;
 
 use crate::{App, AppWindow, ArtifactLibraryItem, ArtifactsLibraryBridge, model_sync, pump_now};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArtifactList {
+    Updates,
+    Publications,
+}
+
+/// A second click is a confirmation only for the same row, Host credential
+/// and timestamp. Each list keeps its own armed row.
+#[derive(PartialEq, Eq)]
+pub(crate) struct DeleteTarget {
+    list: ArtifactList,
+    id: String,
+    session: String,
+    scope: String,
+    updated_at: i64,
+}
+
+impl DeleteTarget {
+    fn read(engine: &Engine, list: ArtifactList, id: &str, session: &str) -> Option<Self> {
+        if id.is_empty() || engine.library_discard_pending(session, id) {
+            return None;
+        }
+        let updated_at = match list {
+            ArtifactList::Updates => {
+                let row = engine.library_artifact(id, session)?;
+                if matches!(row["type"].as_str(), Some("decision" | "question")) {
+                    return None;
+                }
+                row["updated_at"].as_i64().unwrap_or_else(|| json::js_number(row.get("updated_at")) as i64)
+            }
+            ArtifactList::Publications => engine.publications(session).iter()
+                .find(|item| item.artifact_id == id && item.kind != Kind::Decision)?
+                .updated_at,
+        };
+        Some(Self {
+            list,
+            id: id.to_owned(),
+            session: session.to_owned(),
+            scope: engine.artifact_host_scope(session)?,
+            updated_at,
+        })
+    }
+
+    pub(crate) fn armed_row<'a>(armed: &'a mut Option<Self>, engine: &Engine) -> Option<(&'a str, &'a str)> {
+        if armed.as_ref().is_some_and(|target| {
+            Self::read(engine, target.list, &target.id, &target.session).as_ref() != Some(target)
+        }) {
+            *armed = None;
+        }
+        armed.as_ref().map(|target| (target.id.as_str(), target.session.as_str()))
+    }
+
+    pub(crate) fn press(armed: &mut Option<Self>, engine: &mut Engine, list: ArtifactList, id: &str, session: &str) {
+        let target = Self::read(engine, list, id, session);
+        if let Some(previous) = armed.take()
+            && target.as_ref() == Some(&previous)
+        {
+            engine.discard_library_artifact(session, id, previous.updated_at);
+        } else {
+            *armed = target;
+        }
+    }
+}
+
 thread_local! {
     static FILTER: Cell<ArtifactFilter> = const { Cell::new(ArtifactFilter::All) };
     static QUERY: RefCell<String> = const { RefCell::new(String::new()) };
-    static ARMED_DELETE: RefCell<Option<String>> = const { RefCell::new(None) };
+    static ARMED_DELETE: RefCell<Option<DeleteTarget>> = const { RefCell::new(None) };
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
 }
 
@@ -43,9 +107,9 @@ pub fn wire(window: &AppWindow) {
             show(&app, &window);
         }
     });
-    bridge.on_open_artifact(|id| {
+    bridge.on_open_artifact(|id, session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            open_artifact(&app, &window, &id);
+            open_artifact(&app, &window, &id, &session);
         }
     });
     bridge.on_open_chat(|session| {
@@ -53,9 +117,9 @@ pub fn wire(window: &AppWindow) {
             crate::updates_view::open_chat(&app, &window, &session);
         }
     });
-    bridge.on_delete_artifact(|id| {
+    bridge.on_delete_artifact(|id, session| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            delete_artifact(&app, &window, &id);
+            delete_artifact(&app, &window, &id, &session);
         }
     });
     bridge.on_cancel_delete_artifact(|| {
@@ -84,15 +148,28 @@ pub fn show(app: &App, window: &AppWindow) {
     }
     let filter = FILTER.with(Cell::get);
     let query = QUERY.with(|q| q.borrow().clone());
-    let armed = ARMED_DELETE.with(|a| a.borrow().clone());
+    let armed = ARMED_DELETE.with_borrow_mut(|slot| {
+        DeleteTarget::armed_row(slot, &app.engine.borrow()).map(|(id, session)| (id.to_owned(), session.to_owned()))
+    });
     let vm = {
         let engine = app.engine.borrow();
-        presenter::project_artifacts_library(&*engine, filter, &query, armed.as_deref(), Utc::now())
+        presenter::project_artifacts_library(
+            &*engine,
+            filter,
+            &query,
+            armed.as_ref().map(|(id, _)| id.as_str()),
+            Utc::now(),
+        )
     };
     let rows: Vec<ArtifactLibraryItem> = vm
         .items
         .into_iter()
         .map(|a| ArtifactLibraryItem {
+            confirm_delete: a.confirm_delete && armed.as_ref().is_some_and(|(_, session)| *session == a.session),
+            deleting: app
+                .engine
+                .borrow()
+                .library_discard_pending(&a.session, &a.id),
             id: a.id.into(),
             kind: a.kind.into(),
             raw_kind: a.raw_kind.into(),
@@ -108,8 +185,6 @@ pub fn show(app: &App, window: &AppWindow) {
             progress: a.progress.into(),
             can_open: a.can_open,
             can_delete: a.can_delete,
-            confirm_delete: a.confirm_delete,
-            deleting: a.deleting,
         })
         .collect();
     let bridge = window.global::<ArtifactsLibraryBridge>();
@@ -189,47 +264,30 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
     }
 }
 
-fn open_artifact(app: &App, window: &AppWindow, artifact_id: &str) {
+fn open_artifact(app: &App, window: &AppWindow, artifact_id: &str, session: &str) {
     if artifact_id.is_empty() {
         return;
     }
-    let raw_kind = app
+    let Some(row) = app
         .engine
         .borrow()
-        .artifact_by_id(artifact_id)
-        .and_then(|v| v.get("type").and_then(Value::as_str).map(str::to_owned))
-        .unwrap_or_default();
-    match raw_kind.as_str() {
-        "video" | "audio" | "directory" | "workflow_run" => {
-            crate::artifacts_view::open(app, window, artifact_id);
+        .library_artifact(artifact_id, session)
+        .cloned()
+    else {
+        return;
+    };
+    match row.get("type").and_then(Value::as_str) {
+        Some("video" | "audio" | "directory" | "workflow_run") => {
+            crate::artifacts_view::open_row(app, window, artifact_id, row);
         }
-        _ => {
-            crate::artifact_panel::open_artifact(app, window, artifact_id);
-        }
+        _ => crate::artifact_panel::open_artifact_row(app, window, artifact_id, row),
     }
 }
 
-fn delete_artifact(app: &Rc<App>, window: &AppWindow, artifact_id: &str) {
-    if artifact_id.is_empty() {
-        return;
-    }
-    let already_armed = ARMED_DELETE.with(|a| a.borrow().as_deref() == Some(artifact_id));
-    if !already_armed {
-        ARMED_DELETE.with(|a| *a.borrow_mut() = Some(artifact_id.to_owned()));
-        show(app, window);
-        return;
-    }
-    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
-    let updated_at = {
-        let engine = app.engine.borrow();
-        engine
-            .artifact_by_id(artifact_id)
-            .map(|v| json::js_number(v.get("updated_at")) as i64)
-            .unwrap_or(0)
-    };
-    app.engine
-        .borrow_mut()
-        .discard_artifact(artifact_id, updated_at);
+fn delete_artifact(app: &Rc<App>, window: &AppWindow, artifact_id: &str, session: &str) {
+    ARMED_DELETE.with_borrow_mut(|armed| {
+        DeleteTarget::press(armed, &mut app.engine.borrow_mut(), ArtifactList::Updates, artifact_id, session);
+    });
     show(app, window);
     pump_now(app);
 }

@@ -31,6 +31,7 @@ pub use browser::{
     html_report, open, open_in_browser, open_in_browser_here, rich_html, serve_html_url,
     settle_hydration,
 };
+pub(crate) use browser::open_row;
 pub use downloads::settle_downloads;
 pub(crate) use downloads::open_artifact_externally;
 pub use navigation::{
@@ -66,6 +67,14 @@ pub fn artifact_item(artifact: &Value) -> ArtifactItem {
     let first_row: Vec<slint::SharedString> =
         vm.first_row.into_iter().map(slint::SharedString::from).collect();
     let mut item = ArtifactItem {
+        native_metrics: if vm.native_metrics.is_empty() {
+            slint::ModelRc::default()
+        } else {
+            slint::ModelRc::new(slint::VecModel::from(vm.native_metrics.into_iter().map(|m|
+                crate::DashMetricTile {
+                    label: m.label.into(), value: m.value.into(), delta: m.delta.into(), tone: m.tone.into(),
+                }).collect::<Vec<_>>()))
+        },
         id: vm.id.into(),
         label: vm.label.into(),
         kind: vm.kind.into(),
@@ -301,6 +310,7 @@ pub fn update_cards(model: &slint::VecModel<ArtifactItem>, cards: Vec<ArtifactIt
         if let Some(old) = model.row_data(index) {
             crate::model_sync::reuse_nested_model_rc(&old.hints, &mut card.hints);
             crate::model_sync::reuse_nested_model_rc(&old.options, &mut card.options);
+            crate::model_sync::reuse_nested_model_rc(&old.native_metrics, &mut card.native_metrics);
             crate::model_sync::reuse_nested_model_rc(&old.head, &mut card.head);
             crate::model_sync::reuse_nested_model_rc(&old.first_row, &mut card.first_row);
             if old != card {
@@ -439,7 +449,12 @@ fn pump() {
 }
 
 fn artifact(app: &App, id: &str) -> Option<Value> {
-    let found = app.engine.borrow().artifact_by_id(id);
+    if *app.overlay.borrow() == "report" && crate::updates_view::current_report() == id {
+        return crate::updates_view::current_report_row(app, id);
+    }
+    let session = app.active_session();
+    let engine = app.engine.borrow();
+    let found = engine.library_artifact(id, &session).cloned().or_else(|| engine.artifact_by_id(id));
     if found.is_none() {
         eprintln!("clarp-slint: no artifact {id}");
     }
@@ -453,15 +468,28 @@ pub fn plan_steps_markdown(app: &App, artifact_id: &str) -> String {
     presenter::plan_steps_markdown(&artifact)
 }
 
+/// Compose the reader from a single selected row. The fallback report
+/// sanitizes links with this row's Host, even when another Host owns its ID too.
+pub(crate) fn report_detail(
+    row: &Value, id: &str, hydration: clarp_engine::Hydration, origin: &str,
+) -> Option<clarp_core::json::Object> {
+    let report = clarp_core::text::report_for_artifact(std::slice::from_ref(row), id, origin);
+    if row["type"] == "research" {
+        return presenter::project_artifact_detail(row, id, hydration, report, opens_in_browser);
+    }
+    presenter::project_artifact_detail(row, id, hydration, None, opens_in_browser).or(report)
+}
+
+pub(crate) fn row_detail(app: &App, id: &str, row: &Value) -> Option<clarp_core::json::Object> {
+    let engine = app.engine.borrow();
+    let session = row.get("session").and_then(Value::as_str).unwrap_or_default();
+    let (item, state, origin) = engine.selected_report_row(session, id)?;
+    report_detail(item, id, state, origin)
+}
+
+#[cfg(feature = "e2e")]
 pub fn detail(app: &App, id: &str) -> Option<clarp_core::json::Object> {
-    let (artifact, hydration, report) = {
-        let engine = app.engine.borrow();
-        let artifact = engine.artifact_by_id(id)?;
-        let hydration = engine.artifact_hydration(id);
-        let report = engine.report_for_artifact(id);
-        (artifact, hydration, report)
-    };
-    presenter::project_artifact_detail(&artifact, id, hydration, report, opens_in_browser)
+    row_detail(app, id, &artifact(app, id)?)
 }
 
 pub fn bind(window: &AppWindow) {

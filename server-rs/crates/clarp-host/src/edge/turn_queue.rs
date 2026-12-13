@@ -69,15 +69,11 @@ async fn shown(
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "unknown session"))?;
     let mut whole = member.agent.shown().await?;
     let view = member.agent.view();
-    let model = if member.record.model.is_empty() {
-        view.status.answered_by.as_deref().unwrap_or("")
-    } else {
-        member.record.model.as_str()
-    };
-    if let Some(tokens) = view.status.context_tokens {
+    let (context_tokens, context_window) = crate::wire::context_meter(&member.record, &view.status);
+    if let Some(tokens) = context_tokens {
         whole["context_tokens"] = json!(tokens);
     }
-    if let Some(window) = crate::wire::effective_context_window(&member.record.backend, model) {
+    if let Some(window) = context_window {
         whole["context_window"] = json!(window);
     }
     let quota = crate::quota::rows(&app).await;

@@ -617,3 +617,78 @@ impl Engine {
     // ---- pumping -------------------------------------------------------------
 
 }
+
+#[cfg(test)]
+mod native_ui_scope {
+    use super::*;
+
+    fn test_engine(host: &str) -> Engine {
+        let mut engine = Engine::new(
+            Config {
+                base_url: "http://127.0.0.1:1".into(),
+                token: String::new(),
+                settings: Settings::in_memory(),
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap();
+        engine.server_id = host.into();
+        engine.updates.artifacts_mut().push(json!({
+            "artifact_id":"shared-id","type":"native_ui","session":"lab","title":host,
+            "payload":{"schema":"pod_ui_v1","revision":1,"spec":{"header":{"title":host}}}
+        }));
+        engine
+    }
+
+    #[test]
+    fn native_ui_merged_library_opens_and_discards_on_the_chosen_host_only() {
+        let mut home = test_engine("primary");
+        let other = test_engine("remote");
+        home.peers.enabled = true;
+        home.peers.list.push(Peer {
+            url: other.base_url.clone(),
+            label: "Remote".into(),
+            server_id: "remote".into(),
+            engine: Box::new(other),
+            handed_over: false,
+            repair: None,
+            settled: true,
+        });
+        home.rebuild_merged();
+        let remote = all_hosts::qualify("remote", "lab");
+        let local = home.library_artifact("shared-id", "lab").unwrap().clone();
+        let peer = home.library_artifact("shared-id", &remote).unwrap().clone();
+        home.open_native_canvas(&peer);
+        assert!(home.native_canvas.is_none());
+        assert_eq!(
+            home.native_canvas()
+                .unwrap()
+                .artifact
+                .as_ref()
+                .unwrap()
+                .title,
+            "remote"
+        );
+        assert_eq!(home.native_session("lab").as_deref(), Some(remote.as_str()));
+        home.open_native_canvas(&local);
+        assert!(home.peers.list[0].engine.native_canvas.is_none());
+        assert_eq!(
+            home.native_canvas()
+                .unwrap()
+                .artifact
+                .as_ref()
+                .unwrap()
+                .title,
+            "primary"
+        );
+        home.discard_library_artifact("lab", "shared-id", 1);
+        assert!(home.library_discard_pending("lab", "shared-id"));
+        assert!(!home.library_discard_pending(&remote, "shared-id"));
+        home.discard_library_artifact(&remote, "shared-id", 1);
+        assert!(home.library_discard_pending(&remote, "shared-id"));
+    }
+}

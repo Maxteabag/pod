@@ -61,6 +61,7 @@ impl HostHooks {
 #[derive(Clone)]
 pub struct AppState {
     pub db: Db,
+    pub connectors: pod_oauth::Broker,
     pub org_id: String,
     pub org_name: String,
     pub signing_key: Arc<OrgSigningKey>,
@@ -83,7 +84,7 @@ impl AppState {
             crypto::clear_staging(data_dir)?;
             OrgSigningKey::load_or_generate(&data_dir.join("org.key"))
         })?);
-        Self::init_with_db(db, signing_key, org_name, bootstrap_token)
+        Self::init_with_db(db, signing_key, Some(data_dir), org_name, bootstrap_token)
     }
 
     pub fn new_in_memory(org_name: &str) -> Result<Self, ApiError> {
@@ -97,22 +98,27 @@ impl AppState {
     ) -> Result<(Self, Option<String>), ApiError> {
         let db = Db::open_in_memory()?;
         let signing_key = Arc::new(OrgSigningKey::generate_ephemeral()?);
-        Self::init_with_db(db, signing_key, Some(org_name), Some(bootstrap_token))
+        Self::init_with_db(db, signing_key, None, Some(org_name), Some(bootstrap_token))
     }
 
     /// Explicitly opts an in-memory test `AppState` into talking to local `127.0.0.1` / `localhost`
     /// mock servers (OIDC IdP or upstream MCP). Never called by `AppState::open` / `pod-org-host`.
     pub fn with_test_loopback_outbound(mut self) -> Self {
         self.allow_loopback_outbound = true;
+        self.connectors.with_test_loopback();
         self
     }
 
     fn init_with_db(
         db: Db,
         signing_key: Arc<OrgSigningKey>,
+        data_dir: Option<&Path>,
         org_name_opt: Option<&str>,
         bootstrap_token_opt: Option<&str>,
     ) -> Result<(Self, Option<String>), ApiError> {
+        // Verify any existing connector key before rotating bootstrap state.
+        let connectors = pod_oauth::Broker::new(db.conn.clone(), data_dir, false)
+            .map_err(|_| ApiError::internal("connector store unavailable"))?;
         // Concurrent first starts must agree on one durable organization ID.
         let (org_id, org_name, plain_bootstrap) = db.write(|conn| {
             let org_id = match get_meta_conn(conn, "org_id")? {
@@ -169,6 +175,7 @@ impl AppState {
             .map_err(|e| ApiError::internal(format!("http client init failed: {e}")))?;
 
         let state = Self {
+            connectors,
             db,
             org_id,
             org_name,

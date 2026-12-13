@@ -50,7 +50,8 @@ use validate::{payload, require_payload, shown_as_it_is, text_of};
 pub use decisions::{Decision, Delivery};
 
 /// The kinds of artifact the contract knows.
-const TYPES: [&str; 16] = [
+const TYPES: [&str; 17] = [
+    "native_ui",
     "countdown",
     "html_form",
     "decision",
@@ -456,7 +457,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// A JSON value without the blocks that are never shown, in every text of it.
-fn sanitized(value: &Value) -> Value {
+pub fn sanitized(value: &Value) -> Value {
     match value {
         Value::String(text) => Value::String(strip_hidden_blocks(text)),
         Value::Array(items) => Value::Array(items.iter().map(sanitized).collect()),

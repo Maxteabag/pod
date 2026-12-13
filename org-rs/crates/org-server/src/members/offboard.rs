@@ -27,6 +27,7 @@ pub(crate) fn disable(
         (id, now),
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
+    let connectors = pod_oauth::offboard(conn, id)?;
     let devices = conn.execute(
         "UPDATE devices SET revoked=1 WHERE user_id=?1 AND revoked=0",
         [id],
@@ -67,7 +68,7 @@ pub(crate) fn disable(
     conn.execute("UPDATE users SET active=0 WHERE id=?1", [id])?;
     let counts = json!({
         "devices":devices,"sessions":sessions,"tokens":tokens,"host_tokens":host_tokens,
-        "device_approvals":approvals,
+        "device_approvals":approvals,"connectors":connectors,
         "invites":invites,"raw_grants":grants,"hosts":hosts,"pending_hosts":pending,
         "groups":groups,"rooms":rooms,"artifact_grants":artifacts,
         "mcp_approvals":mcp,"scim_tokens":scim,

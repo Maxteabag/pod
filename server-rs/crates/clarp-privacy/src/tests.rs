@@ -258,3 +258,34 @@ fn withheld_messages_updates_and_tool_verb_classification() {
         assert!(!reads_about(tool, "publish"));
     }
 }
+
+#[test]
+fn native_ui_redaction_withholds_readings_and_arbitrary_keys_in_every_projection() {
+    let secret = bound_agent("b1", "vault", "Vault", "/h/a", "acme", &[]);
+    let stranger = unbound_agent("reader", "reader", "Reader");
+    let withheld = Withheld::among([secret], &Reader::from_agent(&stranger)).unwrap();
+    let view = json!({"blocks":[{"type":"metrics","items":[{"value":802741,"label":"revenue"}]}]});
+    let mut list = json!({"artifacts":[
+        {"artifact_id":"a","type":"native_ui","session":"vault","type_id":"private-customer",
+            "payload":{"definition":{"spec":view},"spec":view,"data":{"internal_id":"secret-id","secret_key":true}}},
+        {"artifact_id":"b","type":"native_ui","agent_id":"b1","preview_only":true,"spec":view,"desktop_layout":view},
+        {"artifact_id":"c","type":"native_ui","session":"reader","payload":{"visible":true}}
+    ]});
+    let tool = withheld.blank_json_stdout(&list.to_string()).unwrap();
+    assert!(withheld.walk(&mut list));
+    for body in [tool, list.to_string()] {
+        for value in [
+            "802741",
+            "revenue",
+            "secret_key",
+            "internal_id",
+            "secret-id",
+            "private-customer",
+        ] {
+            assert!(!body.contains(value), "{value}");
+        }
+    }
+    assert_eq!(list["artifacts"][0]["words_withheld"], true);
+    assert_eq!(list["artifacts"][1]["artifact_id"], "b");
+    assert_eq!(list["artifacts"][2]["payload"]["visible"], true);
+}

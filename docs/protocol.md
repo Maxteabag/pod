@@ -3578,7 +3578,7 @@ or provider inference is created. Feature: `server_home_terminal` (Host contract
 
 ## Conversation branches
 
-Feature `conversation_branches` (Host 247) allows the administrator or a full
+Feature `conversation_branches` (Host 249) allows the administrator or a full
 device to create an idle top-level agent in the same folder at a stored user
 or assistant text message. `POST /agents/{session}/branch` receives the
 source's `agent_id`, `conversation_id`, exact `message_id`, the displayed
@@ -3598,7 +3598,7 @@ and `branch_from`. This last object also appears on the new agent in
 Resolve the source on that Host, matching both agent and conversation.
 Use the exact message ID and revision for the marker or jump. A different
 row with the same ID must never receive the marker.
-With `session_history_origins` (Host 247), saved chat messages preserve the
+With `session_history_origins` (Host 249), saved chat messages preserve the
 origin of agent exchanges and automated work. An optional `audience` of
 `"agents"` marks coordination. An agent relay can have `origin: "agent"`
 without that audience and stay visible to the user. Restoring a chat cannot turn those

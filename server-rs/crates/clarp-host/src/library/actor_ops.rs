@@ -206,6 +206,34 @@ pub fn carry_out(
                         .map(|artifact| (artifact, true)),
                 )
             }
+            Want::CheckNativeAction {
+                artifact_id,
+                revision,
+            } => {
+                let valid = book.get(artifact_id).is_some_and(|artifact| {
+                    artifact.kind == clarp_artifacts::native_ui::KIND
+                        && artifact.payload.get("revision").and_then(Value::as_u64)
+                            == Some(*revision)
+                });
+                let said = if valid {
+                    Ok(Done {
+                        artifact: Value::Null,
+                        changed: false,
+                        delivery_pending: false,
+                        receipt: None,
+                    })
+                } else {
+                    Err(Refused {
+                        why: Why::Value,
+                        message: "native UI revision conflict".to_owned(),
+                    })
+                };
+                return Ok(Carried {
+                    said,
+                    outs,
+                    taken_back: None,
+                });
+            }
             Want::Update { artifact_id, data } => {
                 let mut ctx = Ctx {
                     now_ms: now,

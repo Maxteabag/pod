@@ -142,7 +142,7 @@ pub(crate) fn agent_row_typed(
     } else {
         record.model.clone()
     };
-    let context_window = crate::wire::effective_context_window(&record.backend, &model);
+    let (context_tokens, context_window) = crate::wire::context_meter(record, status);
     let keep_str = |value: String| (!archived || !value.is_empty()).then_some(value);
     let keep_bool = |value: bool| (!archived || value).then_some(value);
     let keep_usize = |value: usize| (!archived || value != 0).then_some(value);
@@ -244,7 +244,7 @@ pub(crate) fn agent_row_typed(
         activity,
         live_activity,
         compacting: keep_bool(kind == clarp_protocol::events::AgentStateKind::Compacting),
-        context_tokens: status.context_tokens,
+        context_tokens,
         context_window,
         last_compaction,
         queued_turn_count: keep_usize(status.queue_depth),

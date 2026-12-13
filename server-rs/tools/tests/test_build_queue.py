@@ -71,6 +71,7 @@ def lane(root, name, stamp, target=True, built=True, good=True):
     (copy / 'contract/schemas/server-info.json').write_text('{}')
     (copy / 'scripts').mkdir()
     (copy / 'scripts/clarp-media-publish.py').write_text('')
+    (copy / 'scripts/pod-ctl').write_text('')
     for crate in ('clarp-host', 'clarp-kernel', 'clarp-shim'):
         (copy / 'server-rs/crates' / crate).mkdir(parents=True)
         (copy / 'server-rs/crates' / crate / 'Cargo.toml').write_text('')
@@ -243,7 +244,15 @@ def staged(root, name, machine, marker):
     """What tools/build on `machine` uploads for checkout `name`: its stage, with `marker` in its sources."""
     stage = root / '.stage' / f'{name}@{machine}.00000000'
     src = lane(stage, 'src', 0, target=False).parent
+    (src / 'org-rs/crates/pod-oauth').mkdir(parents=True)
+    (src / 'org-rs/Cargo.toml').write_text('')
+    (src / 'org-rs/Cargo.lock').write_text('')
+    (src / 'org-rs/crates/pod-oauth/Cargo.toml').write_text('')
+    (src / 'tests').mkdir(exist_ok=True)
+    for fixture in ('loopback', 'provider', 'backend_probe'):
+        (src / f'tests/oauth_{fixture}.py').write_text('')
     (src / 'skills/pod-sub-agents').mkdir(parents=True)
+    (src / 'skills/manifest.json').write_text('{}')
     (src / 'skills/pod-sub-agents/run.py').write_text('')
     (src / 'skills/pod-background-jobs/scripts').mkdir(parents=True)
     (src / 'skills/pod-background-jobs/scripts/run_detached_job.sh').write_text('')
