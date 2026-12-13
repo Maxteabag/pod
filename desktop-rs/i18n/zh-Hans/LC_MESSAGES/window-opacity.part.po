@@ -1,0 +1,19 @@
+#. Appearance, whole-window opacity
+msgid "Window opacity"
+msgstr "窗口不透明度"
+
+#. Appearance, whole-window opacity
+msgid "Let the desktop show through. The theme limits transparency for readability."
+msgstr "让桌面透过窗口显示。主题会限制透明度以确保文字清晰。"
+
+#. Appearance, whole-window opacity
+msgid "Window transparency needs a compositor and a compatible renderer."
+msgstr "窗口透明效果需要合成器和兼容的渲染器。"
+
+#. Appearance, whole-window opacity
+msgid "Reset custom colors to enable window transparency."
+msgstr "请重置自定义颜色以启用窗口透明效果。"
+
+#. Appearance, whole-window opacity
+msgid "This theme needs at least {}% opacity for readable text."
+msgstr "此主题至少需要 {}% 的不透明度，以确保文字清晰。"

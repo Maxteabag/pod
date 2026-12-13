@@ -10,6 +10,7 @@ pub mod paint;
 pub mod purity;
 pub mod readability;
 pub mod surfaces;
+pub mod window;
 
 use grammar::Grammar;
 use serde_json::{Map, Value};
@@ -22,6 +23,8 @@ pub struct Verified {
     pub grammar: Grammar,
     pub paint: paint::Paint,
     pub surfaces: surfaces::Proof,
+    /// Conservative minimum whole-window opacity, as a percentage.
+    pub window_minimum: u8,
 }
 
 impl Verified {
@@ -71,12 +74,15 @@ pub fn validate(mut spec: Object) -> Result<Verified, String> {
     }
     let grammar = check(&spec).map_err(|e| format!("theme ‘{id}’ · {e}"))?;
     let surfaces = surfaces::proof(&spec, &grammar).map_err(|e| format!("theme ‘{id}’ · {e}"))?;
-    Ok(Verified {
+    let mut verified = Verified {
+        window_minimum: 100,
         surfaces,
         grammar,
         paint: paint::Paint::compile(&spec).map_err(|e| format!("theme ‘{id}’ · {e}"))?,
         spec,
-    })
+    };
+    verified.window_minimum = window::minimum(&verified);
+    Ok(verified)
 }
 
 fn check(t: &Object) -> Result<Grammar, String> {

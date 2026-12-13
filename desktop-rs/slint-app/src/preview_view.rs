@@ -260,7 +260,7 @@ fn relaunch() {
 }
 
 /// `--preview-versions`: the manager window alone.
-pub fn run_manager() -> ! {
+pub fn run_manager(settings: &clarp_core::settings::Settings) -> ! {
     let window = match PreviewWindow::new() {
         Ok(window) => window,
         Err(error) => {

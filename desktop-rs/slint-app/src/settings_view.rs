@@ -682,7 +682,7 @@ pub fn change(app: &Rc<App>, window: &AppWindow, id: &str, delta: i32) {
     }
     // Browse the full collection on Enter or click. Arrows still apply
     // the previous or next theme immediately, without opening a modal.
-    if id == "reading-theme" && delta == 0 {
+    if matches!(id, "reading-theme" | "windowopacity") && delta == 0 {
         crate::commands::open_picker(app, window, id);
         return;
     }

@@ -20,6 +20,9 @@ fn section_of(spec: &prefs::Spec) -> (&'static str, &'static str) {
     if spec.name == "scrollspeed" {
         return ("KEYBOARD", "keyboard");
     }
+    if spec.name == "windowopacity" {
+        return ("APPEARANCE", "appearance");
+    }
     match spec.section {
         prefs::TYPOGRAPHY => ("TYPOGRAPHY", "typography"),
         prefs::LAYOUT => ("LAYOUT", "layout"),
@@ -62,6 +65,13 @@ pub(super) fn register() -> Vec<Setting> {
             // A number steps from its value in the catalogue's own control; a
             // 0 that means "off" (Line length's full width) sits below its
             // least, with nothing in between.
+            Kind::Number { min, max, step, unit, .. } if name == "windowopacity" => Setting::number(
+                entry, section, crate::opacity::current,
+                move |app, window, value| look::set_pref(app, window, name, &number_text(value, step)),
+                min, max, step, unit,
+            )
+            .range_from(|app| Some((crate::opacity::minimum(app), 100.0)))
+            .describe_from(crate::opacity::description),
             Kind::Number { min, max, step, unit, zero, .. } => Setting::number(
                 entry,
                 section,

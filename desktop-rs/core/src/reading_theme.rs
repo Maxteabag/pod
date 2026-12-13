@@ -2,7 +2,7 @@
 
 mod custom;
 mod files;
-pub use custom::{available, effective, grammar, paint, restore, CUSTOM_ID, CUSTOM_KEY};
+pub use custom::{minimum_opacity, available, effective, grammar, paint, restore, CUSTOM_ID, CUSTOM_KEY};
 
 use std::sync::LazyLock;
 

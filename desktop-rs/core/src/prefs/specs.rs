@@ -218,6 +218,18 @@ const SPECS_A: &[Spec] = &[
     },
     // ---- layout
     Spec {
+        name: "windowopacity",
+        key: "appearance/windowOpacity",
+        // i18n: Appearance, the opacity of the whole desktop window (noun)
+        label: en::tr!("Window opacity"),
+        // i18n: Appearance, why some window opacity levels are unavailable
+        description: en::tr!("Let the desktop show through. The theme limits transparency for readability."),
+        aliases: &["window transparency", "translucent", "glass", "transparent", "blur"],
+        section: LAYOUT,
+        kind: number(100.0, 70.0, 100.0, 1.0, "%"),
+        scope: G,
+    },
+    Spec {
         name: "uiscale",
         key: "appearance/uiScale",
         // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Scale of the whole window: text, icons, panels and spacing alike

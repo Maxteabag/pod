@@ -315,3 +315,14 @@ fn keyboard_hints_are_a_searchable_client_toggle_in_keyboard_settings() {
     top3("keyboard hints", hints.id());
     top3("minimalistic keyboard mode", hints.id());
 }
+
+#[test]
+fn window_opacity_is_a_resettable_appearance_setting() {
+    let opacity = setting("windowopacity").unwrap();
+    assert_eq!(opacity.section, "APPEARANCE");
+    assert_eq!(opacity.kind(), "number");
+    assert!(opacity.reset_to.is_some());
+    assert_eq!(crate::look::pref_of("windowopacity").unwrap().key, "appearance/windowOpacity");
+    top3("opacity", "windowopacity");
+    top3("transparency", "windowopacity");
+}

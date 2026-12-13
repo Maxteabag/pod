@@ -70,6 +70,17 @@ pub fn paint(id: &str) -> beauty_compiler::paint::Paint {
         .unwrap_or_else(|| super::generated::colors(default_theme_id()).unwrap())
 }
 
+/// Read the limit produced at compilation or import, even for a live
+/// replacement of the same Studio slot. Never fade an unknown document.
+pub fn minimum_opacity(id: &str) -> u8 {
+    if id == CUSTOM_ID {
+        return SLOT.with_borrow(|s| s.as_ref().map_or(100, |t| t.window_minimum));
+    }
+    super::generated::minimum_opacity(id)
+        .or_else(|| files::find(id).map(|t| t.window_minimum))
+        .unwrap_or(100)
+}
+
 pub fn grammar(id: &str) -> Grammar {
     if id == CUSTOM_ID
         && let Some(g) = SLOT.with_borrow(|s| s.as_ref().map(|t| t.grammar))

@@ -91,6 +91,11 @@ pub fn rust(root: &Path, out: &Path) {
         code.push_str(",\n");
     }
     code.push_str("_ => return None,\n}) }\n");
+    code.push_str("pub fn minimum_opacity(id: &str) -> Option<u8> { Some(match id {\n");
+    for theme in &themes {
+        writeln!(code, "{:?} => {},", theme.spec["id"].as_str().unwrap(), theme.window_minimum).unwrap();
+    }
+    code.push_str("_ => return None,\n}) }\n");
     fs::write(out.join("themes.rs"), code).unwrap();
 }
 

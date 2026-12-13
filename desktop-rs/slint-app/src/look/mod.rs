@@ -166,6 +166,7 @@ pub fn apply(app: &App, window: &AppWindow) {
         return;
     };
     let settings = engine.settings();
+    crate::opacity::apply(window, settings);
     let n = |name: &str| prefs::number_of(settings, name) as f32;
     let flag = |name: &str| prefs::flag(settings, name);
     let choice = |name: &str| prefs::choice_of(settings, name);

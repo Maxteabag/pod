@@ -262,6 +262,13 @@ fn watch_window() {
                 }
             }
             WindowEvent::Focused(focused) => {
+                if *focused {
+                    later(|| {
+                        if let Some(window) = crate::window() {
+                            crate::opacity::native(&window);
+                        }
+                    });
+                }
                 let focused = *focused;
                 FOCUSED.with(|f| f.set(focused));
                 if !focused {

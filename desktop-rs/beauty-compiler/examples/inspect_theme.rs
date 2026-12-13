@@ -23,7 +23,7 @@ fn main() -> Result<(), String> {
             let g = theme.grammar;
             reports.push(json!({
                 "id": theme.spec["id"], "proof": theme.surfaces,
-                "clearance":g.clearance(), "composerRadius":g.composer_radius(),
+                "minimumOpacity":theme.window_minimum, "clearance":g.clearance(), "composerRadius":g.composer_radius(),
                 "texture":g.texture.token(), "face":g.display_face.family(),
                 "chrome":g.panel_chrome.token(), "stream":g.stream.token(),
                 "composer":g.composer_style.token(), "sidebar":g.sidebar_style.token(),
