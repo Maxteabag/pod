@@ -1,3 +1,4 @@
+import { ArtifactListRow } from "artifact_panel/list_row.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { NativeCanvas } from "dashboards/canvas.slint";
@@ -421,81 +422,13 @@ export component ArtifactSidePanel inherits Rectangle {
                 visible: ArtifactPanelBridge.items.length > 0;
                 width: parent.width;
                 height: parent.height;
-                for item[index] in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "list" ? ArtifactPanelBridge.items : root.empty-items: VerticalLayout {
-                    padding-left: Space.medium;
-                    padding-right: Space.medium;
-                    padding-top: Space.small;
-                    padding-bottom: Space.pin;
-                    Rectangle {
-                        property <bool> is-selected: index == ArtifactPanelBridge.selected-index;
-                        border-radius: Look.r-control;
-                        border-width: (item.active || self.is-selected) ? Grid.u1 : Grid.pixel;
-                        border-color: (item.active || self.is-selected) ? Palette.accent : item-touch.has-hover ? Palette.muted : Palette.rule;
-                        background: item-touch.pressed ? Palette.control : (item-touch.has-hover || self.is-selected) ? Palette.hover : Palette.raised;
-                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                        animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                        accessible-role: list-item;
-                        accessible-id: "panel-artifact:" + item.id;
-                        accessible-label: item.title;
-                        accessible-item-selectable: true;
-                        accessible-item-selected: self.is-selected;
-                        accessible-action-default => {
-                            ArtifactPanelBridge.selected-index = index;
-                            keys.focus();
-                            ArtifactPanelBridge.select-item(item.id);
-                        }
-                        item-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                ArtifactPanelBridge.selected-index = index;
-                                keys.focus();
-                                ArtifactPanelBridge.select-item(item.id);
-                            }
-                        }
-                        VerticalLayout {
-                            padding: Space.room;
-                            spacing: Space.tight;
-                            HorizontalLayout {
-                                spacing: Space.normal;
-                                Rectangle {
-                                    height: Grid.u9;
-                                    width: kind-lbl.preferred-width + Grid.u5;
-                                    border-radius: Design.fine;
-                                    background: Palette.accent.with-alpha(0.14);
-                                    kind-lbl := Text {
-                                        text: item.kind;
-                                        color: Palette.accent;
-                                        font-size: ChromeText.micro;
-                                        font-weight: 700;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                                Text {
-                                    text: item.title;
-                                    color: Palette.chrome-text;
-                                    font-size: ChromeText.label;
-                                    font-weight: 600;
-                                    overflow: elide;
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                }
-                                if item.stamp != "": Text {
-                                    text: item.stamp;
-                                    color: Palette.faint;
-                                    font-size: ChromeText.micro;
-                                    vertical-alignment: center;
-                                }
-                            }
-                            if item.summary != "": Text {
-                                text: item.summary;
-                                color: Palette.muted;
-                                font-size: ChromeText.note;
-                                wrap: word-wrap;
-                                overflow: elide;
-                                max-height: Grid.u18;
-                            }
-                        }
+                for item[index] in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "list" ? ArtifactPanelBridge.items : root.empty-items: ArtifactListRow {
+                    entry: item;
+                    row-index: index;
+                    activate => {
+                        ArtifactPanelBridge.selected-index = index;
+                        keys.focus();
+                        ArtifactPanelBridge.select-item(item.id);
                     }
                 }
             }
