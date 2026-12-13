@@ -332,6 +332,7 @@ component NativeBlock inherits VerticalLayout {
         }
     }
     if root.block.kind == "collapsible": NativeButton {
+        // i18n: Native artifact canvas. Expandable details heading.
         text: (root.block.active == "true" ? "▾   " : "▸   ") + (root.block.title == "" ? @tr("Details") : root.block.title);
         clicked => { NativeBridge.expand(root.artifact, root.block.key, root.block.active != "true"); }
     }
@@ -380,6 +381,7 @@ export component NativeBody inherits VerticalLayout {
                 property <int> lane-index: row-number * root.capacity + lane-number;
                 accessible-role: groupbox;
                 accessible-id: "native-lane:" + band-index + ":" + self.lane-index;
+                // i18n: Native artifact canvas. Unnamed table column header. {} is the column number.
                 accessible-label: band.lanes.length > 1 ? @tr("Column {}", self.lane-index + 1) : "";
                 horizontal-stretch: 1;
                 preferred-width: 0px;

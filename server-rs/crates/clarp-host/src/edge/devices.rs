@@ -85,16 +85,20 @@ pub(crate) struct IssueRequest {
 async fn pairing_issue(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Json(request): Json<IssueRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    if principal == Principal::Tools {
-        eprintln!("clarp-host: agent token requested POST /pairing/issue");
-    }
-    issue_pairing(&app, request).await.map(Json)
+    // The issuer flag follows subsequent pairings made from this device.
+    let from_agent = principal.is_agent_request(&headers) || !principal.connector_owner(&app);
+    issue_for(&app, request, from_agent).await.map(Json)
 }
 
 /// The same issuance used by the owner tool and the pairing endpoint.
 pub(crate) async fn issue_pairing(app: &App, request: IssueRequest) -> Result<Value, ApiError> {
+    issue_for(app, request, false).await
+}
+
+async fn issue_for(app: &App, request: IssueRequest, from_agent: bool) -> Result<Value, ApiError> {
     let scope = Scope::parse(&request.scope)
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "scope must be full or limited"))?;
     let through_the_relay = if request.relay {
@@ -105,11 +109,14 @@ pub(crate) async fn issue_pairing(app: &App, request: IssueRequest) -> Result<Va
         None
     };
     let ttl = request.ttl_seconds.unwrap_or(pairing::DEFAULT_TTL_SECONDS);
-    let issued = app
-        .fleet
-        .issue(request.device_name, scope, ttl)
-        .await?
-        .map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))?;
+    let issued = if from_agent {
+        app.fleet
+            .issue_for(request.device_name, scope, ttl, true)
+            .await?
+    } else {
+        app.fleet.issue(request.device_name, scope, ttl).await?
+    }
+    .map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))?;
     let mut answer = json!({
         "code": issued.code,
         "device_name": issued.device_name,

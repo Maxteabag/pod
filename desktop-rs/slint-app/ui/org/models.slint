@@ -1,3 +1,4 @@
+import { SettingRow } from "../settings.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Palette, Look } from "../theme.slint";
@@ -109,6 +110,9 @@ export global OrgBridge {
     in property <bool> busy;
     in property <string> status-message;
     in property <string> error-message;
+
+    in property <[SettingRow]> connector-rows;
+    callback connector-action(string);
 
     // Connection & health state
     in-out property <string> server-url: "http://127.0.0.1:7690";

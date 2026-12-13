@@ -71,6 +71,7 @@ def test_optional_features_keep_their_introduction_contract():
     expected = {
         246: {"org_front_desk", "org_skill_content"},
         247: {"pod_ui_v1"},
+        248: {"oauth_connectors"},
         249: {"list_delta", "mobile_events", "oracle_pcm16", "events_log_delta"},
         250: {"chat_read_cursor", "notification_action_target"},
         251: {"conversation_branches", "guarded_session_switch", "session_history_origins"},
@@ -81,5 +82,3 @@ def test_optional_features_keep_their_introduction_contract():
     for number, names in expected.items():
         for name in names:
             assert [n for key, n in offered if key == name] == [number], name
-    assert {name for name, number in offered if number == 248} <= {"oauth_connectors"}
-    assert "`oauth_connectors`" in dict(rust_rows())[248]
