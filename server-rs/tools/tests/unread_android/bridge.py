@@ -19,6 +19,9 @@ class Forward(BaseHTTPRequestHandler):
     def intercept(self, target, response):
         return False
 
+    def forwarded(self, target, status):
+        pass
+
     def run(self):
         require(self.path.startswith("/") and not self.path.startswith("//"), "fixture path")
         target = self.path.partition("?")[0]
@@ -75,6 +78,7 @@ class Forward(BaseHTTPRequestHandler):
                 if target in ("/events", "/agents", "/agents/snapshot") and not self.server.updates.wait(90):
                     return
                 self.wfile.write(data)
+            self.forwarded(target, response.status)
         except (OSError, http.client.HTTPException):
             self.close_connection = True
         finally:
