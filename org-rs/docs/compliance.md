@@ -35,7 +35,10 @@ when a removal would delete recorded reviews. Omitted custom rules stay in place
 To manage both, use a
 `pod.apply/1` manifest with `pod-ctl apply -f profile.json --dry-run`.
 Review the target and changes, including any `reviews_to_remove` for deleted
-or redefined gates, then apply without `--dry-run`. A profile
+or redefined gates. Preserve the file and use the preview's top-level
+`etag` including the quotation marks in its value. Run
+`pod-ctl apply -f profile.json --etag "$quoted_etag"` so that any intervening
+change, including another recorded review, stops the write. A profile
 may coexist with the other manifest resources. Use an explicit empty
 `custom_rules` object to remove all custom rules. Files with a `.yaml` or
 `.yml` extension require PyYAML. Use ordinary JSON-compatible values,
@@ -103,8 +106,9 @@ issuers, routing defaults and group overrides, raw-model exceptions,
 classification and effective local transcription, Host transport,
 MCP tool approvals, budgets, accepted desk ownership and enabled shared
 skills. Shared artifact templates are compared with the last audited
-publication digest. A missing digest or broken audit chain leaves the
-template unverified. Personal skills, individual artifact instances,
+publication digest. An unexplained missing template fails this check.
+A missing digest or broken audit chain leaves an existing template
+unverified. Personal skills, individual artifact instances,
 subscription choices and draft text stay private. The credential scan compares
 current gateway credentials to member-visible configuration. It cannot
 detect arbitrary historical exposure. Only applicable checks produce rows.

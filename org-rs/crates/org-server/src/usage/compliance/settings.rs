@@ -613,23 +613,33 @@ pub(super) fn integrity(
            SELECT resource,max(seq) AS seq FROM audit_log
            WHERE action IN ('artifact_type.publish','artifact_type.delete')
              AND outcome='success' GROUP BY resource
+         ), catalog AS (
+           SELECT type_id FROM artifact_types
+           UNION
+           SELECT latest.resource FROM latest JOIN audit_log USING(seq)
+           WHERE ?1 AND action='artifact_type.publish'
          )
-         SELECT t.type_id,t.definition_json,a.action,
+         SELECT catalog.type_id,t.definition_json,a.action,
                 CASE WHEN json_valid(a.metadata_json) THEN
                     CASE WHEN json_type(a.metadata_json,'$.sha256')='text'
                          THEN json_extract(a.metadata_json,'$.sha256') END END
-         FROM artifact_types t LEFT JOIN latest ON latest.resource=t.type_id
-         LEFT JOIN audit_log a ON a.seq=latest.seq ORDER BY t.type_id",
+         FROM catalog LEFT JOIN artifact_types t USING(type_id)
+         LEFT JOIN latest ON latest.resource=catalog.type_id
+         LEFT JOIN audit_log a ON a.seq=latest.seq ORDER BY catalog.type_id",
     )?;
-    let mut rows = stmt.query([])?;
+    let mut rows = stmt.query([chain_valid])?;
     while let Some(row) = rows.next()? {
         let id: String = row.get(0)?;
         let action: Option<String> = row.get(2)?;
         let matches = match (chain_valid, action.as_deref()) {
             (true, Some("artifact_type.publish")) => {
-                let observed = sha256_hex(row.get::<_, String>(1)?.as_bytes());
-                row.get::<_, Option<String>>(3)?
-                    .map(|recorded| observed == recorded)
+                match row.get::<_, Option<String>>(1)? {
+                    Some(raw) => row
+                        .get::<_, Option<String>>(3)?
+                        .map(|recorded| sha256_hex(raw.as_bytes()) == recorded),
+                    // A publication is still current but its definition has disappeared.
+                    None => Some(false),
+                }
             }
             (true, Some("artifact_type.delete")) => Some(false),
             _ => None,
