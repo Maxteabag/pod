@@ -265,9 +265,10 @@ passes=(once); [ "$name" = startup ] && passes=(cold warm)
 # Restart with the same scratch settings to verify the saved bindings,
 # font or Studio theme. Most checks keep settings in memory.
 settings=off; case $name in keymap|fonts|theme-studio|keyboard-hints) passes=(once restart); settings="$scratch/settings.json" ;; esac
-# The voice check first verifies playback, then records a synthetic note.
-# New installations start muted. Opt this throwaway profile into playback.
-if [ "$name" = voice ]; then
+# New installations start muted. Only these scratch profiles opt into
+# playback. The banner check exercises speech failures before and after
+# the first clip and the voice check also records a synthetic note.
+if [ "$name" = voice ] || [ "$name" = banner ]; then
     settings="$scratch/settings.json"
     printf '%s\n' '{"audio/muted":false}' > "$settings"
 fi
