@@ -43554,6 +43554,58 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
                 .as_str()
                 .is_some_and(|t| t.contains("[Host, speak] The fresh reply."))
     }));
+    // A cancellation may leave a later unconsumed request. In the gap
+    // before the next function arrives the last syllable is still unheard.
+    let prior_inputs = mic_count();
+    let prior_ends = end_count();
+    let prior_words = call.of_kind("session.input_transcript.delta").len();
+    router
+        .wants(json!([{"type":"message","content":[{"type":"output_text","text":"Understood."}]}]));
+    first.says(
+        &json!({"serverContent":{"inputTranscription":{"text":"Check the notes."}},
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"notes"}]}}),
+    );
+    call.told_of("session.input_transcript.delta", prior_words + 1);
+    first.says(&json!({"serverContent":{"inputTranscription":{"text":"Archive the report."}}}));
+    call.told_of("session.input_transcript.delta", prior_words + 2);
+    std::thread::sleep(Duration::from_millis(500));
+    call.says(&packet);
+    wait_for("the final syllable reached Gemini", || {
+        mic_count() == prior_inputs + 1
+    });
+    first.says(&json!({"toolCallCancellation":{"ids":["notes"]}}));
+    // The first quiet callback is due 1 s after the first words. Send
+    // the second proposal after that but before the new microphone flush.
+    std::thread::sleep(Duration::from_millis(650));
+    first.says(&json!({"toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"report"}]}}));
+    wait_for("the last speech flushed after cancellation", || {
+        end_count() > prior_ends
+    });
+    assert_eq!(router.asked.lock().unwrap().len(), 2);
+    first.says(
+        &json!({"serverContent":{"inputTranscription":{"text":" Actually, leave it alone."}}}),
+    );
+    wait_for("Gemini receives the corrected reply", || {
+        first.told().iter().any(|v| {
+            let r = &v["toolResponse"]["functionResponses"][0];
+            r["id"] == "report"
+                && r["response"]["result"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("Understood."))
+        })
+    });
+    let (_, corrected) = router.question(2);
+    let body: Value = serde_json::from_str(corrected["input"].as_str().unwrap()).unwrap();
+    let request: String = body["current_user_requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|part| part["text"].as_str())
+        .collect();
+    assert!(
+        request.contains("Archive the report.") && request.contains("Actually, leave it alone.")
+    );
+    assert!(!request.contains("Check the notes."));
     // This time the last audible packet never produces words. Neither
     // the pending prefix nor the late, unbound suffix can launch work.
     let delta_count = call.of_kind("session.input_transcript.delta").len();
@@ -43572,7 +43624,7 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
                     .is_some_and(|s| s.contains("repeat the full request"))
         })
     });
-    assert_eq!(router.asked.lock().unwrap().len(), 2);
+    assert_eq!(router.asked.lock().unwrap().len(), 3);
     first.says(
         &json!({"sessionResumptionUpdate":{"resumable":true,"newHandle":"resume-1"},"goAway":{}}),
     );
