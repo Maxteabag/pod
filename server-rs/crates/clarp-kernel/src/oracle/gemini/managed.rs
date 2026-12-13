@@ -1,12 +1,31 @@
 //! A gateway can reuse an ID once a response or cancellation freed its
 //! slot. That never gives the ID a second chance to act in this call.
-use super::{FUNCTION_ID_BYTES, FUNCTION_IDS, Value, list};
+use super::{FUNCTION_ID_BYTES, FUNCTION_IDS, Gemini, RequestState, Value, list};
 use std::collections::BTreeMap;
 
 // Private to the translation of a validated frame. Never accept these fields
 // from a peer or pass an ignored request's arguments to the conversation.
 const ABANDONED: &str = "oracle_v2.abandoned_functions";
 const UNBOUND: &str = "oracle_v2.unbound_functions";
+
+impl Gemini {
+    /// Local transcript for an explicit phone message or the first words
+    /// from the microphone afterwards. Neither can extend the prior input.
+    pub const MANAGED_INPUT_START: &'static str = "oracle_v2.managed_input_start";
+
+    /// Before binding any functions for the new input, give superseded
+    /// proposals an empty finish hook. Preserve cancellations and replies
+    /// already collected while their finish hook waited for phone input.
+    pub fn begin_managed_input(&mut self) {
+        for request in self.calls.values_mut() {
+            if request.state == RequestState::Live
+                && request.parts.iter().all(|part| part.instruction)
+            {
+                request.state = RequestState::Unbound;
+            }
+        }
+    }
+}
 
 enum Seen {
     Proposed,
