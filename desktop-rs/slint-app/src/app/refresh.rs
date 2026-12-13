@@ -74,15 +74,22 @@ impl App {
             recent.retain(|s| *s != selected);
             recent.insert(0, selected.clone());
         }
-        let mut chats_changed = plan.chats_changed;
-        let mut rooms_changed = if plan.rooms_changed {
+        // The rendered timestamps are stored on all three sidebar lists.
+        // Busy timers deliberately skip idle chats, which must still change
+        // in the same frame as the transcript when the clock format changes.
+        // Record the last projection here. File reload can apply Look
+        // before the Preferences change reaches the refresh loop.
+        let clock_changed = plan.preferences && {
+            let key = Some(look::clock_key());
+            self.sidebar_clock.replace(key) != key
+        };
+        let mut chats_changed = clock_changed || plan.chats_changed;
+        let mut rooms_changed = clock_changed || (plan.rooms_changed && {
             let any_room_selected = self.rooms.iter().any(|r| r.selected);
             let selected_is_room = self.rooms.iter().any(|r| r.session.as_str() == selected);
             plan.needs_rooms_rebuild(changes, &selected, any_room_selected, selected_is_room)
-        } else {
-            false
-        };
-        let mut archived_changed = if plan.archived_changed {
+        });
+        let mut archived_changed = clock_changed || (plan.archived_changed && {
             let any_archived_selected = self.archived.iter().any(|r| r.selected);
             let selected_is_archived = self
                 .archived
@@ -90,9 +97,7 @@ impl App {
                 .any(|r| r.session.as_str() == selected)
                 || self.engine.borrow().archived().find(&selected).is_some();
             plan.needs_archived_rebuild(changes, any_archived_selected, selected_is_archived)
-        } else {
-            false
-        };
+        });
         // New portraits alone: the list changes once they are decoded, at most every 100 ms.
         let portraits_only = plan.portraits_only;
         if (chats_changed || rooms_changed || archived_changed)

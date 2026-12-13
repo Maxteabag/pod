@@ -260,6 +260,7 @@ pub(crate) fn run() {
         previewing: std::cell::Cell::new(false),
         list_frozen: std::cell::Cell::new(false),
         compact_width_initialized: std::cell::Cell::new(false),
+        sidebar_clock: std::cell::Cell::new(None),
         workspaces: RefCell::new(clarp_core::workspace::WorkspaceContext::default()),
         prefs: RefCell::new(prefs),
         features: RefCell::new(composition::new_registry()),
