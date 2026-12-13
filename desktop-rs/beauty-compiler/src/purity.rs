@@ -104,6 +104,17 @@ pub fn inspect(source: &str) -> Result<(), String> {
         let text = expression.text().to_string();
         let value = text.trim().trim_end_matches(';').trim();
         match key.as_str() {
+            "font-family" | "default-font-family"
+                if value.split(['?', ':']).any(|branch| {
+                    let result =
+                        branch.trim_matches(|c: char| c.is_whitespace() || c == '(' || c == ')');
+                    result.starts_with('"') && result.ends_with('"')
+                }) =>
+            {
+                problems.push(format!(
+                    "typeface · use the resolved theme family for {key}"
+                ));
+            }
             "duration" => {
                 let duration = value.split_once("? 0ms :").map_or(value, |(condition, v)| {
                     if condition.contains('?') {
@@ -229,6 +240,8 @@ mod tests {
         for binding in [
             "background: #abc;",
             "color: #010203ff;",
+            r#"font-family: "Unbundled";"#,
+            r#"default-font-family: root.log ? "Unbundled" : Palette.body-family;"#,
             "color: red;",
             "color: rebeccapurple;",
             "padding: 7 * Look.unit;",
