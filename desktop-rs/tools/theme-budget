@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Measure a theme in three isolated Linux desktop runs, with no build step.
+
+From desktop-rs with a release clarp-slint compiled with the e2e feature
+
+    tools/theme-budget /var/tmp/studio studio-dark
+    CLARP_BUDGET_THEME=studio-dark tools/theme-budget /var/tmp/studio-1x --size 1440x900@1
+    tools/theme-budget OUT THEME --binary /path/to/clarp-slint
+
+The default panel is check.sh's 1600x1000@1.5. Compare like sizes and builds.
+Every run has a new folder. OUT/theme-budget.json links its logs and screenshots
+and includes all samples, even when a budget fails. Idle CPU is a percentage of
+one logical core for the desktop process, including its worker threads. The
+scroll and typing windows include follow-on work under includingTail. Active
+wallFps counts actual software renders. inputPaintFps counts responses to distinct
+inputs that repaint the targeted control. Neither measures monitor presentation.
+"""
+
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CASES = ("idle", "scroll", "typing")
+
+
+def launch():
+    # check.sh supplies the private bus, Host, profile and --check arguments.
+    # Replace only the executable and requested size, preserving argv quoting.
+    binary = os.environ["CLARP_BUDGET_BINARY"]
+    os.environ["CLARP_HEADLESS_SIZE"] = os.environ["CLARP_BUDGET_SIZE"]
+    os.execv(binary, [binary, *sys.argv[3:]])
+
+
+def digest(path):
+    sha = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            sha.update(chunk)
+    return sha.hexdigest()
+
+
+def validate_window(window, samples):
+    # Independently reconcile timing, counts and nearest-rank p95 against
+    # every render in this window. A still idle window may have no samples.
+    n = len(samples)
+    wall = window["wallMs"]
+    if wall <= 0 or window["renders"] != n or window["renderMs"]["count"] != n:
+        raise ValueError("render history length or elapsed time mismatch")
+    if not math.isclose(window["wallFps"], n * 1000 / wall):
+        raise ValueError("wall fps mismatch")
+    for key in ("processCpu", "uiThreadCpu"):
+        cpu = window[key + "Ms"]
+        if cpu <= 0 or not math.isclose(window[key + "Percent"], cpu * 100 / wall):
+            raise ValueError(f"invalid {key} time or percentage")
+    times = sorted(point["renderMs"] for point in samples)
+    p95 = times[(95 * n - 1) // 100] if n else None
+    if window["renderMs"]["p95"] != p95:
+        raise ValueError("render p95 mismatch")
+
+
+def validate(folder, doc, case, theme, size):
+    if (doc["theme"] != theme or doc["definition"]["id"] != theme
+            or doc["requestedScenarios"] != [case] or list(doc["scenarios"]) != [case]
+            or doc["hz"] != 60 or doc["renderer"] != "headless-software"
+            or not doc["partialRepaint"] or doc["debugAssertions"]):
+        raise ValueError("wrong theme, workload, renderer or build")
+    width, height, scale = size
+    # The headless adapter multiplies in f32 before truncating to pixels.
+    def f32(value):
+        return struct.unpack("f", struct.pack("f", value))[0]
+    if (doc["physical"] != [int(f32(n * f32(scale))) for n in (width, height)]
+            or not math.isclose(doc["scale"], scale, abs_tol=0.0001)):
+        raise ValueError("window size or scale mismatch")
+    with (folder / f"{case}.png").open("rb") as image:
+        header = image.read(24)
+    if header[:8] != b"\x89PNG\r\n\x1a\n" or list(struct.unpack(">II", header[16:24])) != doc["physical"]:
+        raise ValueError("missing or wrong-sized capture")
+    row = doc["scenarios"][case]
+    samples = row["samples"]
+    n = row["active"]["renders"]
+    validate_window(row["active"], samples[:n])
+    validate_window(row["includingTail"], samples)
+    if case == "idle":
+        if row["inputMs"] or row["active"]["wallMs"] < 8000 or row["active"]["processCpuPercent"] >= 1:
+            raise ValueError("idle duration, input or process CPU outside budget")
+    else:
+        validate_window(row["tail"], samples[n:])
+        if len(row["inputMs"]) != row["inputPaints"] or not row["active"]["partialRenders"]:
+            raise ValueError("incomplete input response or no partial repaint")
+        if case == "scroll" and (row["inputPaints"] != 300 or row["inputPaintFps"] < 60
+                                 or row["active"]["wallFps"] < 60):
+            raise ValueError("missing 60 Hz scrolling coverage")
+        if case == "typing" and row["finalDraftBytes"] != 100:
+            raise ValueError("incomplete draft")
+    if not row["passed"] or doc["status"] != "passed" or not doc["passed"]:
+        raise ValueError(doc.get("error") or row["errors"] or "missing successful verdict")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("theme", nargs="?", default=os.getenv("CLARP_BUDGET_THEME"))
+    parser.add_argument("--binary", type=Path, default=ROOT / "target/release/clarp-slint")
+    parser.add_argument("--size", default="1600x1000@1.5", metavar="WIDTHxHEIGHT@SCALE")
+    args = parser.parse_args()
+    if not args.theme:
+        parser.error("supply a theme ID or set CLARP_BUDGET_THEME")
+    match = re.fullmatch(r"([1-9]\d*)x([1-9]\d*)@(\d+(?:\.\d+)?)", args.size)
+    if not match or not 0 < float(match[3]) < math.inf:
+        parser.error("expected a positive WIDTHxHEIGHT@SCALE")
+    size = (int(match[1]), int(match[2]), float(match[3]))
+    binary = args.binary.resolve()
+    if not binary.is_file() or not os.access(binary, os.X_OK):
+        parser.error(f"missing executable {binary}")
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    run = Path(tempfile.mkdtemp(dir=out, prefix="run-"))
+    result = dict(version=1, theme=args.theme, requestedSize=args.size, requestedScenarios=CASES,
+                  binarySha256=digest(binary), status="running", passed=False, scenarios={}, runs={})
+
+    def publish():
+        data = json.dumps(result, ensure_ascii=False, allow_nan=False) + "\n"
+        for dest in (run, out):
+            temp = run / "pending.json"
+            temp.write_text(data, encoding="utf-8")
+            temp.replace(dest / "theme-budget.json")
+
+    publish()
+    for case in CASES:
+        folder = run / case
+        folder.mkdir()
+        env = dict(os.environ, CLARP_BUDGET_THEME=args.theme, CLARP_BUDGET_SCENARIO=case,
+                   CLARP_CHECK_WRAP="python3 tools/theme-budget --launch", CLARP_CHECK_PROFILE="release",
+                   CLARP_BUDGET_SIZE=args.size, CLARP_BUDGET_BINARY=str(binary), CLARP_LANGUAGE="en")
+        info = result["runs"][case] = dict(folder=str(folder.relative_to(out)))
+        print(f"{case} -> {folder}", flush=True)
+        with (folder / "runner.log").open("w") as log:
+            info["exit"] = subprocess.run(
+                ["bash", "slint-app/tests/check.sh", "frame-budget", str(folder)],
+                env=env, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=False,
+            ).returncode
+        try:
+            doc = json.loads((folder / "theme-budget.json").read_text(encoding="utf-8"))
+            info["pid"] = doc["pid"]
+            if case in doc["scenarios"]:
+                result["scenarios"][case] = doc["scenarios"][case]
+            if doc.get("error"):
+                raise ValueError(doc["error"])
+            row = doc["scenarios"][case]
+            for key in ("definition", "physical", "logical", "scale", "hz", "partialRepaint", "renderer",
+                        "roster", "rows", "cpuUnit", "limits", "debugAssertions"):
+                if result.setdefault(key, doc[key]) != doc[key]:
+                    raise ValueError(f"inconsistent {key} across scenarios")
+            active = row["active"]
+            print(f'{case}: {active["renders"]} renders, {active["wallFps"]:.3f} fps, '
+                  f'p95 {active["renderMs"]["p95"]} ms, process CPU {active["processCpuPercent"]:.3f}%')
+            validate(folder, doc, case, args.theme, size)
+            if info["exit"]:
+                raise ValueError(f'check.sh exited {info["exit"]}')
+        except (OSError, ValueError, KeyError, TypeError, struct.error) as exc:
+            info["error"] = str(exc)
+            print(f"FAIL {case} {exc}", file=sys.stderr)
+        publish()
+    if digest(binary) != result["binarySha256"]:
+        result["error"] = "binary changed during measurement"
+    passed = "error" not in result and all("error" not in info for info in result["runs"].values())
+    result.update(status="passed" if passed else "failed", passed=passed)
+    publish()
+    print(out / "theme-budget.json")
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--launch"]:
+        launch()
+    sys.exit(main())
