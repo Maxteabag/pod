@@ -271,24 +271,24 @@ fn clearance_survives_sheet_padding_and_scaled_headers() {
     rejects_change("A:", look, "2 * Design.header-air", "Design.header-air");
     rejects_change("A:", look, "Math.max(Grid.u22", "Math.min(Grid.u22");
     let sidebar = r#"component Sidebar inherits Rectangle {
-        property <length> action-inset: Look.keyboard-focus
-            ? Grid.u2 + Math.max(Look.border-width, Look.focus-border-width) + Space.tight : Space.normal;
+        property <length> frame-air: Math.max(Look.border-width, Look.focus-border-width) + Space.small;
+        property <length> action-inset: Look.keyboard-focus ? Grid.u2 + root.frame-air : Design.header-air;
         HorizontalLayout {
             padding-left: root.action-inset;
             padding-right: root.action-inset;
             Button { accessible-id: "sidebar-new-chat"; }
         }
     }"#;
-    rejects_change("A:", sidebar, "Space.normal", "Space.pin");
+    rejects_change("A:", sidebar, "Design.header-air", "Space.pin");
+    rejects_change("A:", sidebar, "Space.small", "Space.pin");
+    rejects_change("A:", sidebar, "root.frame-air", "Grid.pixel");
 }
 
 #[test]
 fn density_cannot_consume_the_story_outset() {
     let row = "component Row inherits Rectangle {
         clip: true;
-        property <length> edge-room: root.inset-y + Design.stroke + Space.pin;
-        property <length> ring-room: root.compact && !root.has-story && !root.attention
-            ? Math.max(Space.tight, root.edge-room) : Math.max(Space.small, AvatarArt.ring-clearance + root.inset-y);
+        property <length> ring-room: root.inset-y + AvatarArt.ring-clearance;
         property <length> row-pad: Math.max(root.ring-room, (root.compact ? Design.gap / 2 : Design.gap) + Look.density-pad);
         property <length> top-height: Math.max(root.avatar-size + 2 * root.row-pad,
             (root.compact ? Design.row-height : Grid.u21 + 2 * Design.gap) + 2 * Look.density-pad);
@@ -302,7 +302,11 @@ fn density_cannot_consume_the_story_outset() {
         }
     }";
     for (before, after) in [
-        (" && !root.attention", ""),
+        (" || root.attention", ""),
+        (
+            "root.inset-y + AvatarArt.ring-clearance",
+            "root.compact && !root.has-story && !root.attention ? Math.max(Space.tight, root.edge-room) : root.inset-y + AvatarArt.ring-clearance",
+        ),
         ("AvatarArt.ring-clearance", "AvatarArt.ring-outset"),
         ("2 * root.row-pad", "root.row-pad"),
         ("root.ring-room,", "root.ring-room + Look.density-pad,"),
@@ -317,6 +321,17 @@ fn density_cannot_consume_the_story_outset() {
 
 #[test]
 fn shared_lane_and_busy_indicator_keep_their_own_roles() {
+    let name = "component Row inherits Rectangle {
+        Text { text: root.chat.name; color: root.chat.busy && !root.cursor ? Palette.accent : Palette.chrome-text; }
+    }";
+    rejects_change("E:", name, "Palette.accent", "Palette.warning");
+    rejects_change("E:", name, "Palette.chrome-text", "Palette.success");
+    let story = "component Row inherits Rectangle {
+        AgentAvatar { ring-color: root.chat.story-unseen || root.attention ? Palette.accent : Palette.border; }
+    }";
+    rejects_change("E:", story, "Palette.accent", "Palette.warning");
+    rejects_change("E:", story, "Palette.border", "Palette.accent");
+    rejects_change("E:", story, " || root.attention", " && root.attention");
     let pane = "component Pane inherits Rectangle {
         composer-box := Rectangle {
             property <length> card-width: Look.reading-lane(transcript.width);
