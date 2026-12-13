@@ -13,6 +13,9 @@ pub(super) fn composer_check(out: String) {
             if !open {
                 return false;
             }
+            // The fake Host listens on loopback. Exercise the upload path
+            // even though a loopback Host normally reads files in place.
+            app.engine.borrow_mut().set_shared_filesystem(false);
             app_now().focus_composer();
             headless::type_text("draft one");
             true
@@ -23,6 +26,14 @@ pub(super) fn composer_check(out: String) {
             }
             check(report().composer_focused, "the composer has the keyboard");
             check(app.engine.borrow().draft("rachel") == "draft one", "typing keeps the chat's draft");
+            headless::press_with(&[Key::Control], "a");
+            crate::platform::clipboard::copy("første\nandre").unwrap();
+            headless::press_with(&[Key::Control], "v");
+            check(app_now().active_draft() == "første\nandre", "Ctrl+V replaces a selection with multiline Unicode text");
+            headless::press_with(&[Key::Control], "a");
+            crate::platform::clipboard::copy("draft one").unwrap();
+            headless::press_with(&[Key::Shift], Key::Insert);
+            check(app_now().active_draft() == "draft one", "Shift+Insert uses the same private clipboard");
             window.invoke_chat_chosen("mike".into());
             true
         })),
@@ -99,6 +110,12 @@ pub(super) fn composer_check(out: String) {
             if state != "thinking" {
                 return false;
             }
+            headless::type_text("keep running");
+            headless::press_with(&[Key::Control], "a");
+            headless::press_with(&[Key::Control], "c");
+            check(crate::platform::clipboard::text().as_deref() == Some("keep running"),
+                "Ctrl+C on a selection copies while the agent works");
+            headless::press(Key::Backspace);
             headless::press(Key::Escape);
             true
         })),
@@ -135,7 +152,7 @@ pub(super) fn composer_check(out: String) {
         })),
         ("idle", Box::new(|app, _window, _| {
             let state = app.engine.borrow().roster().find("rachel").map(|a| a.latest_state.clone()).unwrap_or_default();
-            if state != "idle" {
+            if state != "idle" || !report().composer_focused {
                 return false;
             }
             headless::press(Key::Escape);

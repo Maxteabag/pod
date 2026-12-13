@@ -163,6 +163,11 @@ pub(crate) fn run() {
     } else {
         None
     };
+    #[cfg(target_os = "linux")]
+    if !headless && let Err(error) = platform::clipboard::install() {
+        eprintln!("clarp-slint: cannot initialize the display: {error}");
+        std::process::exit(1);
+    }
     let window = match AppWindow::new() {
         Ok(window) => window,
         Err(error) => {
