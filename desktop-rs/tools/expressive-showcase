@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Package the measured 2x runs into a self-contained desktop report.
+
+Arguments are a directory of original cases named ID-LAYOUT-SCALE, a verified
+inspect_theme array, the human review notes, an HTML destination, and one
+or more visual-ratchet index.json files. Add --budget for each performance
+run, including unsuccessful runs. Use --flagships for a compact edition.
+The notes contain beforeRevision, measuredAt, testSummary, limits and
+findings. Each finding names the theme, layout, scale, crop (e.g.
+workspace-readout), name, description and the observed red and green values.
+"""
+import argparse
+import base64
+import hashlib
+import json
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+# The five new designs have no earlier screen of their own. Label the actual
+# comparison, including the name of the earlier palette, on each image.
+PREVIOUS = {
+    "obsidian-frost-dark": "obsidian-aurora",
+    "obsidian-frost-light": "arctic-glass",
+    "zen-light": "monochrome-zen",
+    "zen-dark": "studio-dark",
+    "nocturne-studio": "midnight-jazz-noir",
+}
+FEATURED = ("obsidian-frost-dark", "obsidian-frost-light", "zen-light", "zen-dark",
+            "teenage-tactile", "swiss-editorial", "nocturne-studio", "cyber-terminal", "nordic-paper")
+SCENES = ("workspace", "composer", "tooltip", "picker")
+
+
+def read(file):
+    return json.loads(file.read_text(encoding="utf-8-sig"))
+
+
+def sha(file):
+    with file.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def require(value, reason):
+    if not value:
+        raise ValueError(str(reason))
+
+
+def embed(path, width=None, quality=90):
+    # Full screens use WebP previews. Every finding retains the exact PNG
+    # pixels of the crop produced by eyes, including its native dimensions.
+    if not width:
+        return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode()
+    with tempfile.TemporaryDirectory(prefix="desktop-report-") as folder:
+        frame = Path(folder) / "screen.webp"
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-loglevel", "error", "-threads", "1", "-i", str(path),
+            "-vf", f"scale={width}:-1:flags=lanczos", "-frames:v", "1", "-c:v", "libwebp",
+            "-quality", str(quality), "-compression_level", "6", "-threads", "1", str(frame),
+        ], check=True)
+        return "data:image/webp;base64," + base64.b64encode(frame.read_bytes()).decode()
+
+
+def runs(indexes):
+    captures = {}
+    identity = set()
+    for path in indexes:
+        run = read(path)
+        require(run["status"] == "passed" and run["expected"] == len(run["cases"]), path)
+        identity.add((run["revision"], run["binary"], run["eyes"]))
+        for case in run["cases"]:
+            folder = path.parent / case["folder"]
+            require(not case["errors"] and not case["auditExit"] and not case["harnessExit"], folder)
+            key = (case["theme"], case["layout"], float(case["scale"]))
+            require(key not in captures, f"duplicate capture {key}")
+            require(all(sha(folder / name) == digest for name, digest in case["files"].items()), folder)
+            scenes = read(folder / "eyes.json")
+            require([s["scene"] for s in scenes] == list(SCENES), folder)
+            for s in scenes:
+                require(not s["faults"] and s["deviceScale"] == 2, folder)
+                require(s["theme"] == key[0] and s["layout"] == key[1], folder)
+                for name in [s["scene"] + ".png", *[c["file"] for c in s["crops"]]]:
+                    require(name in case["files"], f"missing hash for {name}")
+            captures[key] = folder
+    require(len(identity) == 1, "all cases must use one binary, audit and source revision")
+    revision, binary, _ = identity.pop()
+    require(re.fullmatch("[0-9a-f]{40}", revision), "CLARP_VISUAL_REVISION required for capture")
+    return captures, revision, binary
+
+
+def font_inventory():
+    folder = ROOT / "assets/fonts"
+    for family in ("Figtree", "Instrument Serif", "Space Grotesk", "IBM Plex Mono"):
+        faces = sorted(folder.glob(family.replace(" ", "") + "-*.ttf"))
+        require(faces, family)
+        yield dict(family=family, weights=", ".join(f.stem.split("-")[-1] for f in faces),
+                   bytes=sum(f.stat().st_size for f in faces))
+
+
+def metrics(path):
+    run = read(path)
+    values = run["scenarios"]
+    def sample(case, *keys):
+        value = values.get(case)
+        for key in keys:
+            value = value.get(key) if isinstance(value, dict) else None
+        return round(value, 3) if isinstance(value, (int, float)) else None
+    errors = [f"{case} · {entry['error']}" for case, entry in run["runs"].items() if entry.get("error")]
+    return dict(name=run.get("definition", {}).get("label", run["theme"]), passed=run["passed"],
+                fps=sample("scroll", "active", "wallFps"),
+                idle=sample("idle", "active", "processCpuPercent"),
+                scrollP95=sample("scroll", "active", "renderMs", "p95"),
+                typeP95=sample("typing", "active", "renderMs", "p95"),
+                detail=" · ".join([run["requestedSize"], "software renderer",
+                                   "binary " + run["binarySha256"][:12], *errors]))
+
+
+def pair(before, captures, theme, layout, scale):
+    old = PREVIOUS.get(theme, theme)
+    left = before / f"{old}-{layout}-{scale:g}"
+    right = captures[theme, layout, scale]
+    for folder, expected in ((left, old), (right, theme)):
+        case = read(folder / "case.json")
+        require((case["theme"], case["layout"], float(case["scale"])) == (expected, layout, scale), folder)
+        require((folder / "check.exit").read_text().strip() == "0" if folder == left else True, folder)
+    return left, right
+
+
+def assemble(args):
+    captures, revision, binary = runs(args.index)
+    proof = {p["id"]: p for p in read(args.proofs)}
+    notes = read(args.notes)
+    themes = []
+    builtins = {s["id"]: s for name in ("reading_themes", "personalities")
+                for s in read(ROOT / "core/src" / (name + ".json"))}
+    selection = list(FEATURED)
+    if not args.flagships:
+        selection.extend(t for t in builtins if t not in selection)
+    for key in selection:
+        old, new = pair(args.before, captures, key, "wide", 1)
+        doc = read(new / "case.json")
+        spec = doc["definition"]
+        require(doc["source"] == builtins[key], f"mismatched theme source {key}")
+        live = read(new / "workspace.json")["grammar"]
+        p = proof[key]
+        require((p["stream"], p["texture"], p["composer"], p["sidebar"]) ==
+                (live["stream"], live["texture"], live["composerStyle"], live["sidebarStyle"]), key)
+        themes.append(dict(id=key, name=spec["label"], detail=spec["detail"], proof=p["proof"],
+                           stream=p["stream"], material=live["material"], texture=p["texture"],
+                           composer=p["composer"], sidebar=p["sidebar"], face=live["displayFace"],
+                           mode="light" if spec["light"] else "dark", accent=spec["accent"],
+                           window=spec["window"], text=spec["text"],
+                           beforeName=read(old / "case.json")["definition"]["label"],
+                           before=embed(old / "workspace.png", args.width, args.quality),
+                           after=embed(new / "workspace.png", args.width, args.quality)))
+    findings = []
+    for finding in notes["findings"]:
+        old, new = pair(args.before, captures, finding["theme"], finding["layout"], float(finding["scale"]))
+        result = {key: finding[key] for key in ("name", "theme", "description", "red", "green")}
+        for side, root in (("before", old), ("after", new)):
+            name = finding.get(side + "Crop", finding["crop"]) + ".png"
+            metadata = read(root / "eyes.json")
+            require(any(c["file"] == name for scene in metadata for c in scene["crops"]), name)
+            result[side] = embed(root / name)
+        findings.append(result)
+    require(findings, "missing visual observations")
+    old_binary = (args.before / "binary.sha").read_text().split()[0]
+    notes["limits"].append(f"Full views are {args.width} px wide WebP previews. Each detail retains "
+                           "the lossless pixels captured at twice the logical resolution. The five new "
+                           "themes are paired with the earlier designs named above the images.")
+    return dict(themes=themes, findings=findings, performance=[metrics(p) for p in args.budget],
+                fonts=list(font_inventory()), themeCount=len({k[0] for k in captures}),
+                cases=len(captures), frameCount=len(captures) * len(SCENES), revision=revision,
+                binary=binary, beforeBinary=old_binary, beforeRevision=notes["beforeRevision"],
+                limits=notes["limits"], testSummary=notes["testSummary"], measuredAt=notes["measuredAt"])
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    for name in ("before", "proofs", "notes", "output"):
+        cli.add_argument(name, type=Path)
+    cli.add_argument("index", type=Path, nargs="+")
+    cli.add_argument("--budget", type=Path, action="append", default=[])
+    cli.add_argument("--flagships", action="store_true")
+    cli.add_argument("--width", type=int, default=1360)
+    cli.add_argument("--quality", type=int, default=90)
+    args = cli.parse_args()
+    payload = json.dumps(assemble(args), separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    template = (ROOT / "docs/expressive-showcase.html").read_text()
+    marker = "/*__VERIFIED_DATA__*/"
+    require(template.count(marker) == 1, "unexpected evidence slot")
+    args.output.write_text(template.replace(marker, payload.replace("<", "\\u003c")), encoding="utf-8")
+    print(args.output, args.output.stat().st_size, sha(args.output))
+
+
+if __name__ == "__main__":
+    main()
