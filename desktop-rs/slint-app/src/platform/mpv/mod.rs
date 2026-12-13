@@ -245,7 +245,7 @@ mod backing;
 mod prepare;
 pub(crate) use prepare::{prewarm, release_idle};
 mod cache;
-pub(crate) use cache::{resident_clip, retire_media};
+pub(crate) use cache::{CacheBusy, resident_clip, retire_media};
 mod stream;
 #[cfg(test)]
 mod tests;

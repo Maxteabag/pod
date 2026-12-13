@@ -66,12 +66,12 @@ pub(super) struct Clip {
     pub source: Option<Weak<std::time::Instant>>,
 }
 
-pub(super) fn resident_clip(path: &str, limit: usize) -> Option<Clip> {
-    POOL.with(|slot| {
-        let borrowed = slot.borrow();
-        let current = borrowed.as_ref()?;
-        let clip = mpv::resident_clip(current.api.as_ref()?, &current.base, path, limit)?;
-        Some(Clip { chunks: clip.chunks, source: clip.source })
+pub(super) fn resident_clip(path: &str, limit: usize) -> Result<Option<Clip>, mpv::CacheBusy> {
+    POOL.with_borrow(|slot| {
+        let Some(current) = slot else { return Ok(None) };
+        let Some(api) = &current.api else { return Ok(None) };
+        let clip = mpv::resident_clip(api, &current.base, path, limit)?;
+        Ok(clip.map(|clip| Clip { chunks: clip.chunks, source: clip.source }))
     })
 }
 

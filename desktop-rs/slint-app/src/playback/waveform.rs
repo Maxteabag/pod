@@ -18,6 +18,7 @@ pub(super) struct Request {
     started: bool,
     download: Option<u64>,
     cancelled: Option<Arc<AtomicBool>>,
+    retry: Option<slint::Timer>,
 }
 
 impl Drop for Request {
@@ -41,9 +42,26 @@ pub(super) fn on_state(playing: &mut Playing) {
         playing.waveform.started = true;
         return;
     }
-    let media = client::resident_clip(&playing.path, MAX_BYTES);
-    if let Some(clip) = media {
-        start(playing, clip);
+    match client::resident_clip(&playing.path, MAX_BYTES) {
+        Ok(Some(clip)) => start(playing, clip),
+        Err(_) if playing.waveform.retry.is_none() => {
+            // A paused item may send no more state. One deferred lookup is
+            // owned by this request, so a close or fallback drops its timer.
+            let generation = playing.generation;
+            let timer = slint::Timer::default();
+            timer.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(2), move || {
+                NOW.with_borrow_mut(|slot| {
+                    let Some(p) = slot.as_mut() else { return };
+                    if p.generation == generation && p.video.is_some() && p.ticker.is_none()
+                        && !p.waveform.started && crate::app().is_some_and(|app| super::card::reusable(&app, p))
+                    {
+                        on_state(p);
+                    }
+                });
+            });
+            playing.waveform.retry = Some(timer);
+        }
+        _ => {}
     }
 }
 
@@ -60,6 +78,7 @@ pub(super) fn follow_download(id: Option<u64>, bridge: &PlaybackBridge<'_>) {
             download: id,
             started: false,
             cancelled: None,
+            retry: None,
         };
         true
     });
