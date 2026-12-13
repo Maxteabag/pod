@@ -22,6 +22,13 @@ use slint::{ComponentHandle, Model};
 
 use super::{Stage, app_now, check, control, posts, requests, rows, run_stages, shot, view};
 
+mod branches;
+pub use branches::{branch_check, branch_loading_check, branch_reply_check};
+mod fleet;
+pub use fleet::fleet_check;
+mod siblings;
+pub use siblings::sibling_check;
+
 const SESSION: &str = "rachel";
 const WORK: &str = "live:work:t-1";
 const BOX: &str = "live:fold:t-2";
@@ -48,32 +55,27 @@ fn has(id: &str) -> bool {
     ids().iter().any(|i| i == id)
 }
 
-/// Presses the drawn element whose accessible id is `id`, as a screen
-/// reader or a click would; false when it is not drawn.
-fn press(id: &str) -> bool {
-    use i_slint_backend_testing::ElementQuery;
-    let Some(window) = crate::window() else { return false };
-    let id = id.to_owned();
-    ElementQuery::from_root(&window)
-        .match_predicate(move |e| e.accessible_id().is_some_and(|a| a == id.as_str()) && e.size().width > 0.0 && e.size().height > 0.0)
-        .find_first()
-        .map(|e| e.invoke_accessible_default_action())
-        .is_some()
-}
-
-/// Where the drawn element with accessible id `id` is: (x, y, width,
-/// height) in the window; None when it is not drawn.
-fn frame(id: &str) -> Option<(f32, f32, f32, f32)> {
+fn element(id: &str) -> Option<i_slint_backend_testing::ElementHandle> {
     use i_slint_backend_testing::ElementQuery;
     let window = crate::window()?;
     let id = id.to_owned();
     ElementQuery::from_root(&window)
         .match_predicate(move |e| e.accessible_id().is_some_and(|a| a == id.as_str()) && e.size().width > 0.0 && e.size().height > 0.0)
         .find_first()
-        .map(|e| {
-            let (p, s) = (e.absolute_position(), e.size());
-            (p.x, p.y, s.width, s.height)
-        })
+}
+
+/// Invoke the same action as a screen reader on a drawn element.
+fn press(id: &str) -> bool {
+    element(id).map(|e| e.invoke_accessible_default_action()).is_some()
+}
+
+/// Where the drawn element with accessible id `id` is: (x, y, width,
+/// height) in the window; None when it is not drawn.
+fn frame(id: &str) -> Option<(f32, f32, f32, f32)> {
+    element(id).map(|e| {
+        let (p, s) = (e.absolute_position(), e.size());
+        (p.x, p.y, s.width, s.height)
+    })
 }
 
 /// #727: the rows `ids` are drawn as one bordered box, in that order: the
@@ -166,7 +168,7 @@ pub fn conversation_view_check(out: String) {
             crate::chat_menu::close(window);
             check(control("/__control/turns", &json!({"session": SESSION, "turns": tagged_rows()})).is_ok(), "the chat's rows land with the Host's view tags");
             check(control("/__control/agent", &json!({"session": SESSION, "set": {"chat_view": "conversation", "conversation_fork": true}})).is_ok(), "the agent's chat view is Conversation on the Host");
-            check(control("/__control/chat-view", &json!({"on": true, "fork": true})).is_ok(), "the Host turns chat_view and conversation_fork on");
+            check(control("/__control/chat-view", &json!({"on": true, "fork": true, "branches": true})).is_ok(), "the Host turns chat views and both fork actions on");
             app.engine.borrow_mut().reconnect();
             true
         })),
@@ -204,7 +206,7 @@ pub fn conversation_view_check(out: String) {
             check(w(), "W opens the latest finished turn's work");
             true
         })),
-        ("show work", Box::new(move |_app, _window, elapsed| {
+        ("show work", Box::new(move |app, _window, elapsed| {
             if !has("w-1") || elapsed < Duration::from_millis(300) {
                 return false;
             }
@@ -213,6 +215,8 @@ pub fn conversation_view_check(out: String) {
             check(at("u-1") < at("f-1") && at("f-1") + 1 == at("w-1") && at("w-1") + 1 == at("w-2") && at("w-2") < at("u-2"),
                 &format!("the turn's left-out rows show under its reply, in their order (#727): {ids:?}"));
             let boxed = one_box(&["w-1", "w-2"]);
+            check(app.engine.borrow().branches_offered(SESSION) && frame("msg-fork:w-2").is_none(),
+                "the same work box includes a tool row without a fork action");
             check(boxed.is_ok(), &format!("inside one bordered box, as on iOS: {boxed:?}"));
             check(row("f-1").is_some_and(|r| r.work_box.is_empty()) && row("u-2").is_some_and(|r| r.work_box.is_empty()), "the reply and the next message are outside it");
             check(row("f-1").is_some_and(|r| r.work_open), "the reply's Show work is lit (it folds them again)");
@@ -271,7 +275,7 @@ pub fn conversation_view_check(out: String) {
             if boxed.live.title != "Running cargo build…" || elapsed < Duration::from_millis(400) {
                 return false;
             }
-            check(boxed.live.secondary == "Also working with another agent · Reading files", &format!("the agent's own turn is a quiet line in the box: {:?}", boxed.live.secondary));
+            check(boxed.live.secondary == "Temporary fork · Main with another agent · Reading files", &format!("the agent's own turn is a quiet line in the box: {:?}", boxed.live.secondary));
             check(boxed.live.expandable && !boxed.live.expanded, "the box opens in place");
             let ids = ids();
             check(!ids.iter().any(|i| i == "live:it-1" || i == "live:it-0"), &format!("the turn's tool and its words in between are not drawn: {ids:?}"));

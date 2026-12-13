@@ -24,6 +24,16 @@ export struct ChatChoice {
     current: bool,
 }
 
+// The cut is local to the source, even if a different chat happens to
+// contain a row with the same ID. The reverse link only carries its target.
+export struct BranchLink {
+    value: string,
+    label: string,
+    compact: string,
+    cut: string,
+    cut-revision: string,
+}
+
 // i18n-screen: chat
 // The chat's "⋯" menu on its pane's frame (#653): the chat's own Tool
 // activity (this device's) and, on a Host that offers it, its own choice
@@ -52,6 +62,16 @@ export global ChatMenu {
     // Managed Host mode & loaded skills/MCP count for this chat's Host.
     in property <bool> managed-host;
     in property <int> skills-count;
+    callback fork-from(string, string, string);
+    callback follow-branch(string, string, bool);
+    callback next-branch(string);
+    callback toggle-detail(string);
+    callback open-history(string);
+    callback clear-history();
+    callback switch-history(string, string);
+    in-out property <string> history-owner;
+    in-out property <string> history-key;
+    in-out property <int> history-press;
     callback opened(string);
     callback pick(string, string);
     // Opens the chat's agent's artifacts (its profile's Artifacts).
@@ -95,6 +115,21 @@ export component ChatMenuItem inherits Rectangle {
 // pane to act (focus its composer or transcript, jump to the latest) when
 // they change.
 export struct PaneView {
+    history-offered: bool,
+    history-current: string,
+    history-status: string,
+    history-ready: bool,
+    history-choices: [ChatChoice],
+    branches-offered: bool,
+    branch-ready: bool,
+    fork-pending: bool,
+    branch-detached: bool,
+    branch-links: [BranchLink],
+    branch-index: int,
+    branch-tag: string,
+    view-switch: bool,
+    view-name: string,
+    replies-only: bool,
     id: string,
     session: string,
     name: string,

@@ -3693,3 +3693,53 @@ owner. It runs the server user's login shell with the server home as its working
 directory. Frames and resize messages use the same protocol as `/terminal/<session>`.
 Disconnect closes only this shell process group; no agent binding, dispatch, queue
 or provider inference is created. Feature: `server_home_terminal` (Host contract 48).
+
+## Conversation branches
+
+Feature `conversation_branches` (Host 251) allows the administrator or a full
+device to create an idle top-level agent in the same folder at a stored user
+or assistant text message. `POST /agents/{session}/branch` receives the
+source's `agent_id`, `conversation_id`, exact `message_id`, the displayed
+row's positive numeric `revision` as `message_revision`, and a unique
+`request_id` (16 to 64 ASCII letters, digits or hyphens). Use one UUID per
+action. An unknown or stale cut returns 409. The Host copies recent text
+through the selected message, up to 200 earlier rows and 60,000 characters
+total. Earlier automation and coordination, tools, attachments, queues,
+permissions granted to readers, helper relationships and jobs stay behind.
+A long selected message can itself be shortened. Files are shared. A branch
+uses the same backend, provider binding and model and starts a new native
+session only on its first turn.
+
+Success returns the new `session`, `agent_id`, `conversation_id`, `truncated`
+and `branch_from`. This last object also appears on the new agent in
+`/agents/snapshot`. It holds the three source IDs and `message_revision`.
+Resolve the source on that Host, matching both agent and conversation.
+Use the exact message ID and revision for the marker or jump. A different
+row with the same ID must never receive the marker.
+With `session_history_origins` (Host 251), saved chat messages preserve the
+origin of agent exchanges and automated work. An optional `audience` of
+`"agents"` marks coordination. An agent relay can have `origin: "agent"`
+without that audience and stay visible to the user. Restoring a chat cannot turn those
+rows into user messages for a later branch. Older archives can only preserve
+the origin information they recorded.
+
+The branch origin stays with the saved conversation when switching to a
+fresh one. Restoring a fork restores its origin. A source that rotates to a
+different conversation ID cannot claim the original link. Duplicate delivery
+while the fork is active returns the same agent. The created agent remembers
+its request across switches, so a retry after a fresh chat returns 409
+instead of creating another agent. After uncertain delivery, refresh the
+roster before attempting another action.
+
+### Switching conversations on the same agent
+
+When both `contact_session_history` and `guarded_session_switch` are offered,
+a picker can bind `POST /agents/{session}/sessions/new` and
+`POST /agents/{session}/sessions/{history_id}/restore` to the chat it read.
+Include both `expected_agent_id` and `expected_conversation_id` in the JSON
+body, using the agent and active conversation from `GET /agents/{session}/sessions`.
+A missing half or changed identity gives 409 before rotation. Omitting both
+keeps the original contract. A switch archives the current chat when it has
+messages. It changes the agent's active conversation across devices. Compare
+the returned conversation ID with a fresh snapshot of that agent before
+showing success. A failed read does not authorize another write.

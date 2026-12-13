@@ -15,9 +15,11 @@
 //! Peers are whole engines of their own, so each Host's rows follow its own
 //! features; the merged list of all Hosts is rebuilt from theirs.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use clarp_core::json::Object;
+use clarp_core::json::{self, Object};
+use clarp_core::protocol::Agent;
 use clarp_core::roster::RowChange;
 use serde_json::Value;
 
@@ -44,21 +46,124 @@ pub(crate) struct RosterRows {
     pub fields: bool,
     /// `agent_row` was in it, and this device may read a row.
     pub row: bool,
-    /// The request number and immutable owner when the read started.
-    in_flight: HashMap<String, (u64, Option<String>)>,
+    /// At most one outstanding read per session on this Host.
+    in_flight: HashMap<String, Reading>,
     next_request: u64,
-    /// Rows to read again once their read lands: a change came meanwhile.
-    again: HashSet<String>,
+    /// A narrower event may cross a list already prepared by the Host.
+    /// These sets apply only to requests that predate the event.
+    pub(super) masked_snapshot: HashSet<String>,
+    pub(super) masked_archive: HashSet<String>,
+    pub(super) updated_during_archive: HashSet<String>,
+    pub(super) withheld: HashSet<String>,
+    pub(super) awaiting_endpoint: bool,
+}
+
+#[derive(Default)]
+struct Reading {
+    request: u64,
+    owner: Option<(String, String)>,
+    // A complete field patch needs no extra GET. Only its last value for
+    // each key matters when the delayed row arrives.
+    updates: Object,
+    state_at: Option<i64>,
+    again: bool,
+    superseded: bool,
+    narrowed: bool,
+}
+
+impl Reading {
+    fn start(agent: Option<&Agent>) -> Self {
+        Self {
+            owner: agent.map(|a| (a.agent_id.clone(), a.conversation_id.clone())),
+            ..Self::default()
+        }
+    }
+
+    fn matches(&self, held: &Agent, object: &Object) -> bool {
+        self.owner.as_ref().is_some_and(|(agent, chat)| {
+            let value = |key: &str| object.get(key).and_then(Value::as_str).unwrap_or_default();
+            !agent.is_empty() && agent == &held.agent_id && chat == &held.conversation_id
+                && held.session == value("session")
+                && agent.as_str() == value("agent_id") && chat.as_str() == value("conversation_id")
+        })
+    }
 }
 
 impl RosterRows {
-    fn take(&mut self, suffix: &str) -> Option<(String, Option<String>)> {
+    /// An accepted snapshot supersedes outstanding reads of listed rows.
+    /// Keep the tags reserved until those replies have drained.
+    pub(crate) fn snapshot_received(&mut self, roster: &clarp_core::roster::Roster, includes_archive: bool) {
+        for (session, read) in &mut self.in_flight {
+            if includes_archive || roster.find(session).is_some() {
+                read.superseded = true;
+                read.again = false;
+            }
+        }
+    }
+
+    pub(super) fn covered(&mut self, session: &str) {
+        if !self.updated_during_archive.contains(session)
+            && let Some(read) = self.in_flight.get_mut(session)
+        {
+            read.superseded = true;
+            read.again = false;
+        }
+    }
+
+    /// The snapshot that was already on the wire cannot put words back
+    /// after an event narrowed the reader's view. Mask before saving, too.
+    pub(super) fn scoped_snapshot<'a>(&self, reply: &'a Object, archive: bool) -> Cow<'a, Object> {
+        let masked = if archive { &self.masked_archive } else { &self.masked_snapshot };
+        if masked.is_empty() {
+            return Cow::Borrowed(reply);
+        }
+        let mut scoped = reply.clone();
+        if let Some(rows) = scoped.get_mut("agents").and_then(Value::as_array_mut) {
+            for row in rows.iter_mut().filter_map(Value::as_object_mut) {
+                if row.get("session").and_then(Value::as_str).is_some_and(|s| masked.contains(s)) {
+                    row.extend(hidden_words());
+                }
+            }
+        }
+        Cow::Owned(scoped)
+    }
+
+    pub(super) fn activity(&mut self, session: &str, agent: Option<&Agent>, event: &Object) {
+        if let Some(read) = self.in_flight.get_mut(session)
+            && let Some(agent) = agent
+            && clarp_core::stall::reported(event)
+        {
+            // An explicit clear is just as important as a new stall.
+            read.updates.insert("stalled_since".into(), serde_json::json!(agent.stalled_since));
+            read.updates.insert("stalled_action".into(), serde_json::json!(agent.stalled_action));
+        }
+    }
+}
+
+fn hidden_words() -> Object {
+    Object::from_iter([
+        ("words_withheld".into(), Value::Bool(true)),
+        ("branch_from".into(), Value::Null),
+        ("last_message".into(), Value::Null),
+        ("last_message_preview".into(), Value::Null),
+        ("last_completed_message".into(), Value::Null),
+        ("status_text".into(), Value::Null),
+        ("working_with".into(), Value::Null),
+        ("cwd".into(), Value::Null),
+        ("model_label".into(), Value::Null),
+        ("schedules".into(), Value::Null),
+        ("mcp_servers".into(), Value::Null),
+        ("transit".into(), Value::Null),
+    ])
+}
+
+impl RosterRows {
+    fn take<'a>(&mut self, suffix: &'a str) -> Option<(&'a str, Reading)> {
         let (number, session) = suffix.split_once(':')?;
-        if number.parse::<u64>().ok()? != self.in_flight.get(session)?.0 {
+        if number.parse::<u64>().ok()? != self.in_flight.get(session)?.request {
             return None;
         }
-        let (_, owner) = self.in_flight.remove(session)?;
-        Some((session.to_owned(), owner))
+        Some((session, self.in_flight.remove(session)?))
     }
 }
 
@@ -105,6 +210,41 @@ fn has(info: &Object, name: &str) -> bool {
 }
 
 impl Engine {
+    /// Discard old startup data immediately. The disk writer acquired
+    /// its reservation before being queued, so it cannot republish after
+    /// this point. Repeated masked events don't keep touching the disk.
+    fn withhold_cached_words(&mut self, session: &str) {
+        if self.roster_rows.withheld.contains(session) {
+            return;
+        }
+        self.roster_rows.withheld.insert(session.to_owned());
+        if let Some(cache) = &self.transcript_cache {
+            cache.remove_roster(&self.cache_key);
+            cache.remove(&self.cache_key, session);
+        }
+        self.roster_saved = false;
+        self.cache_saved_version.remove(session);
+        self.cache_save_due.remove(session);
+    }
+
+    /// Only an authoritative row can re-enable transcript caching.
+    pub(super) fn cache_visibility(&mut self, row: &Object) {
+        let Some(session) = row.get("session").and_then(Value::as_str).filter(|s| !s.is_empty()) else { return };
+        if json::boolean(row, "words_withheld") {
+            self.withhold_cached_words(session);
+        } else {
+            self.roster_rows.withheld.remove(session);
+        }
+    }
+
+    pub(super) fn list_visibility(&mut self, object: &Object) {
+        if let Some(rows) = object.get("agents").and_then(Value::as_array) {
+            for row in rows.iter().filter_map(Value::as_object) {
+                self.cache_visibility(row);
+            }
+        }
+    }
+
     /// `/server-info` answered: which of the two this Host offers.
     pub(crate) fn roster_rows_server_info(&mut self, info: &Object) {
         self.roster_rows.fields = has(info, FIELDS_FEATURE);
@@ -130,6 +270,12 @@ impl Engine {
     /// An `agent-roster` event.
     pub(crate) fn roster_event(&mut self, event: &Object) {
         self.invalidate_notification_route(event);
+        if let Some(session) = event.get("session").and_then(Value::as_str)
+            && !self.accepts_row_event(session, event)
+        {
+            return;
+        }
+        self.chat_view_roster(event);
         if event.get("kind").and_then(Value::as_str) == Some("preview") {
             // A hidden chat's preview can arrive before the snapshot that
             // replaces its owner. Never put the new conversation ID on the
@@ -178,29 +324,83 @@ impl Engine {
                     self.request_snapshot();
                     return;
                 }
-                self.patch_one(&session, &fields);
-                if let Some((maker, fields)) = parent {
-                    self.patch_one(&maker, &fields);
+                self.patch_one(&session, fields);
+                if let Some((maker, fields)) = parent
+                    && let Some(owner) = event.get("parent").and_then(Value::as_object)
+                    && self.accepts_row_event(&maker, owner)
+                {
+                    self.patch_one(&maker, fields);
                 }
             }
         }
     }
 
-    /// Patches one row: in the list of agents, else among those put away.
-    fn patch_one(&mut self, session: &str, fields: &Object) {
-        if self.roster_rows.in_flight.contains_key(session) {
-            // The row on its way may have been made before this change.
-            self.roster_rows.again.insert(session.to_owned());
+    /// A helper and its maker have their own owner and visibility. Check
+    /// each envelope before changing a preview, badge or detail setting.
+    pub(super) fn accepts_row_event(&mut self, session: &str, event: &Object) -> bool {
+        if session.is_empty() {
+            return true;
         }
-        let mut change = self.mutate_roster(|r| r.patch_row(session, fields));
+        if let Some(id) = event.get("agent_id").and_then(Value::as_str).filter(|id| !id.is_empty())
+            && self.roster.find(session).or_else(|| self.archived.find(session))
+                .is_some_and(|a| !a.agent_id.is_empty() && a.agent_id != id)
+        {
+            self.request_snapshot();
+            return false;
+        }
+        if json::boolean(event, "words_withheld") {
+            self.withhold_cached_words(session);
+            if let Some(read) = self.roster_rows.in_flight.get_mut(session) {
+                read.narrowed = true;
+            }
+            self.narrow_lists(session);
+            let words = hidden_words();
+            if self.mutate_roster(|r| r.patch_row(session, &words)) == RowChange::NotHeld {
+                self.archived.patch_row(session, &words);
+                if self.archived.take_changed() {
+                    self.changes.push(Change::Archive);
+                }
+            }
+        }
+        if self.archived_loading && self.archived.find(session).is_some() {
+            self.roster_rows.updated_during_archive.insert(session.to_owned());
+        }
+        true
+    }
+
+    fn narrow_lists(&mut self, session: &str) {
+        if self.snapshot_in_flight {
+            self.roster_rows.masked_snapshot.insert(session.to_owned());
+        }
+        if self.archived_loading {
+            self.roster_rows.masked_archive.insert(session.to_owned());
+        }
+    }
+
+    /// Patches one row: in the list of agents, else among those put away.
+    fn patch_one(&mut self, session: &str, fields: Object) {
+        let held = self.roster.find(session).or_else(|| self.archived.find(session));
+        let state_at = held.map(|a| a.latest_state_timestamp);
+        let mut change = self.mutate_roster(|r| r.patch_row(session, &fields));
         if change == RowChange::NotHeld {
-            change = self.archived.patch_row(session, fields);
+            change = self.archived.patch_row(session, &fields);
             if self.archived.take_changed() {
                 self.changes.push(Change::Archive);
             }
         }
         match change {
-            RowChange::Applied => self.row_changed(session, fields.contains_key("transit")),
+            RowChange::Applied => {
+                let transit = fields.contains_key("transit");
+                if let Some(read) = self.roster_rows.in_flight.get_mut(session)
+                    && !read.superseded && !read.again
+                {
+                    if fields.contains_key("latest_state") || fields.contains_key("status_text") {
+                        read.state_at = state_at;
+                    }
+                    read.updates.extend(fields);
+                }
+                self.row_changed(session, transit);
+            }
             RowChange::NotHeld => self.read_row(session),
             RowChange::Moved => self.request_snapshot(),
         }
@@ -212,46 +412,77 @@ impl Engine {
             self.request_snapshot();
             return;
         }
-        if self.roster_rows.in_flight.contains_key(session) {
-            self.roster_rows.again.insert(session.to_owned());
+        if self.archived_loading {
+            self.roster_rows.updated_during_archive.insert(session.to_owned());
+        }
+        if let Some(read) = self.roster_rows.in_flight.get_mut(session) {
+            read.again = true;
             return;
         }
-        let owner = self.row_owner(session).map(str::to_owned);
+        let held = self.roster.find(session).or_else(|| self.archived.find(session));
+        // Preserve the request number across reconnects. A late reply for
+        // this session must never consume its replacement's pending read.
         let next = self.roster_rows.next_request.wrapping_add(1);
         self.roster_rows.next_request = next;
-        self.roster_rows
-            .in_flight
-            .insert(session.to_owned(), (next, owner));
-        let path = format!(
-            "/agents/{}",
-            clarp_core::endpoint::percent_encode_segment(session)
-        );
+        let mut read = Reading::start(held);
+        read.request = next;
+        self.roster_rows.in_flight.insert(session.to_owned(), read);
+        let path = format!("/agents/{}", clarp_core::endpoint::percent_encode_segment(session));
         self.api.get(&format!("{TAG}{next}:{session}"), &path, &[]);
     }
 
     /// A read row landed (`GET /agents/{session}`); true when the tag was one.
     pub(crate) fn roster_rows_json(&mut self, tag: &str, object: &Object) -> bool {
-        let Some(suffix) = tag.strip_prefix(TAG) else {
-            return false;
-        };
-        let Some((session, owner)) = self.roster_rows.take(suffix) else {
+        let Some(suffix) = tag.strip_prefix(TAG) else { return false };
+        let Some((session, mut read)) = self.roster_rows.take(suffix) else {
             // From before a reconnect.
             return true;
         };
-        // Replacing an owner is a list operation. A delayed answer for a
-        // portrait or other single-row change cannot repopulate the old chat.
-        if owner.is_none()
-            || self.row_owner(&session) != owner.as_deref()
-            || object.get("session").and_then(Value::as_str) != Some(session.as_str())
-            || object.get("agent_id").and_then(Value::as_str) != owner.as_deref()
-        {
-            self.roster_rows.again.remove(&session);
-            self.request_snapshot();
+        if read.superseded {
+            // Only an invalidation after the covering snapshot matters.
+            if read.again {
+                self.read_row(session);
+            }
             return true;
         }
-        let mut change = self.mutate_roster(|r| r.replace_row(object));
+        let held = self.roster.find(session).or_else(|| self.archived.find(session));
+        let Some(held) = held.filter(|a| read.matches(a, object)) else {
+            self.request_snapshot();
+            return true;
+        };
+        let withheld = json::boolean(object, "words_withheld");
+        if (read.again || read.narrowed) && !withheld {
+            // An invalidation without fields or a visibility change makes
+            // the earlier response unsafe to show even for one frame.
+            self.read_row(session);
+            return true;
+        }
+        if let Some(ts) = read.state_at {
+            if held.latest_state_timestamp > ts {
+                // A turn event arrived after the helper's summary.
+                read.updates.remove("latest_state");
+                read.updates.remove("status_text");
+            } else if json::integer(object, "latest_state_ts") > ts
+                && ["latest_state", "status_text"].iter().any(|k| {
+                    read.updates.get(*k).is_some_and(|value| object.get(*k) != Some(value))
+                })
+            {
+                // The summary has no turn timestamp. The GET may have
+                // captured a newer turn either before or after the change.
+                if !withheld {
+                    self.read_row(session);
+                    return true;
+                }
+                read.again = true;
+            }
+        }
+        if withheld {
+            self.narrow_lists(session);
+        }
+        self.cache_visibility(object);
+        let mut change = self.mutate_roster(|r| r.replace_row_with_updates(object, &read.updates));
         if change == RowChange::NotHeld {
-            change = self.archived.replace_row(object);
+            change = self.archived.replace_row_with_updates(object, &read.updates);
             if self.archived.take_changed() {
                 self.changes.push(Change::Archive);
             }
@@ -259,14 +490,14 @@ impl Engine {
         match change {
             RowChange::Applied => {
                 self.merge_chat_cursor(object);
-                self.row_changed(&session, true);
+                self.row_changed(session, true);
+                if read.again {
+                    self.read_row(session);
+                }
             }
             // An agent this desktop never heard of, or one put away or taken
             // back: the list and its counts changed.
             RowChange::NotHeld | RowChange::Moved => self.request_snapshot(),
-        }
-        if self.roster_rows.again.remove(&session) {
-            self.read_row(&session);
         }
         true
     }
@@ -275,13 +506,11 @@ impl Engine {
     /// lost (404), a device refused rows (403) or any other failure: the
     /// whole list tells.
     pub(crate) fn roster_rows_failure(&mut self, tag: &str, status: u16) -> bool {
-        let Some(suffix) = tag.strip_prefix(TAG) else {
-            return false;
-        };
-        let Some((session, _)) = self.roster_rows.take(suffix) else {
+        let Some(suffix) = tag.strip_prefix(TAG) else { return false };
+        let Some((session, read)) = self.roster_rows.take(suffix) else { return true };
+        if read.superseded && !read.again {
             return true;
-        };
-        self.roster_rows.again.remove(&session);
+        }
         if status == 403 {
             // A limited device reads the snapshot (docs/protocol.md).
             self.roster_rows.row = false;
@@ -372,3 +601,9 @@ mod tests {
         assert_eq!(step(&host_wide, true, true), Step::Snapshot, "the Host's own coordination value");
     }
 }
+
+#[cfg(test)]
+mod overlap;
+
+#[cfg(test)]
+mod boundaries;

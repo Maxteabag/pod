@@ -702,14 +702,32 @@ impl Engine {
     }
 
     pub(crate) fn restore_notification_badges(&mut self) {
-        for (session, entries) in &self.notifications.unread {
-            if self.roster.find(session).is_some_and(|agent| {
-                entries
-                    .keys()
-                    .any(|source| source.agent_id.is_empty() || source.agent_id == agent.agent_id)
-            }) {
+        let mut changed = false;
+        self.notifications.unread.retain(|session, entries| {
+            let Some(agent) = self.roster.find(session) else { return true };
+            let owner = &agent.agent_id;
+            // A startup cache can still describe the previous occupant.
+            // Only the live list may retire a source or bind a legacy one.
+            if !self.restored_from_cache && !owner.is_empty() {
+                let before = entries.len();
+                entries.retain(|source, _| source.agent_id.is_empty() || source.agent_id == *owner);
+                changed |= entries.len() != before;
+                if entries.keys().any(|source| source.agent_id.is_empty()) {
+                    for (mut source, position) in std::mem::take(entries) {
+                        source.agent_id.clone_from(owner);
+                        let last = entries.entry(source).or_default();
+                        *last = (*last).max(position);
+                    }
+                    changed = true;
+                }
+            }
+            if entries.keys().any(|source| source.agent_id.is_empty() || source.agent_id == *owner) {
                 self.roster.mark_unread(session);
             }
+            !entries.is_empty()
+        });
+        if changed {
+            self.save_notification_reads();
         }
         if self.roster.take_changed() {
             self.changes.push(Change::Roster);
@@ -971,19 +989,21 @@ impl Engine {
 
     pub(crate) fn notification_event(&mut self, event: &Object) {
         let mut incoming = Incoming::parse(event);
-        if self.accepts_cursor_events() {
-            if !self.notification_host_matches(event) || self.defer_notification(event, &incoming) {
-                return;
-            }
-            if (self.has_chat_cursors() || event.contains_key("chat_cursor"))
-                && (!incoming.decision_id.is_empty()
-                    || matches!(
-                        incoming.event.as_str(),
-                        "job_done" | "helper_report" | "account" | "call"
-                    ))
-            {
-                incoming.unread = Some(false);
-            }
+        if (self.accepts_cursor_events() && !self.notification_host_matches(event))
+            || self.defer_notification(event, &incoming)
+            || !self.accepts_row_event(&incoming.session, event)
+        {
+            return;
+        }
+        if self.accepts_cursor_events()
+            && (self.has_chat_cursors() || event.contains_key("chat_cursor"))
+            && (!incoming.decision_id.is_empty()
+                || matches!(
+                    incoming.event.as_str(),
+                    "job_done" | "helper_report" | "account" | "call"
+                ))
+        {
+            incoming.unread = Some(false);
         }
         if self.notification_host_matches(event) {
             incoming.host = self.server_id.clone();
@@ -1029,10 +1049,12 @@ impl Engine {
         {
             let key = UnreadSource {
                 host: incoming.host.clone(),
-                agent_id: if owned {
-                    incoming.agent_id.clone()
+                // Legacy read boundaries still use the session, but its
+                // local badge must not move with a recycled name.
+                agent_id: if incoming.agent_id.is_empty() {
+                    self.roster.find(&session).map(|a| a.agent_id.clone()).unwrap_or_default()
                 } else {
-                    String::new()
+                    incoming.agent_id.clone()
                 },
                 decision: incoming.decision_id.clone(),
                 epoch: incoming.order.as_ref().map(|o| o.epoch.clone()),

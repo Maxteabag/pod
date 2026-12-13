@@ -56,6 +56,8 @@ impl Engine {
         self.sse.stop();
         self.reset_live();
         self.avatars.change_host();
+        self.api.clear_endpoint();
+        self.token.clear();
         self.base_url = normalized.clone();
         self.cache_key = normalized.clone();
         self.notifications = Default::default();
@@ -284,7 +286,8 @@ impl Engine {
         self.token.clear();
         self.sse.stop();
         self.avatars.change_host();
-        self.api.clear_conditional_etags();
+        self.reset_transient_state();
+        self.api.clear_endpoint();
         self.snapshot_applied = false;
         self.changes.push(Change::Endpoint);
         self.set_connecting(false);

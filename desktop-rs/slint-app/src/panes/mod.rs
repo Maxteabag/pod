@@ -172,6 +172,7 @@ pub struct PaneState {
     stopped: i32,
     /// Message search's mark (chat, row id) and its reveal request.
     marked: (String, String),
+    branch_mark: Option<clarp_core::branches::Source>,
     reveal_request: i32,
     reveal_index: i32,
     /// The `@` being typed and the agents it may name.
@@ -255,6 +256,7 @@ impl PaneState {
             seek_down: false,
             stopped: 0,
             marked: (String::new(), String::new()),
+            branch_mark: None,
             reveal_request: 0,
             reveal_index: 0,
             mention: None,
@@ -464,6 +466,24 @@ fn same_height_live_tick(prev: &MessageRow, next: &MessageRow) -> bool {
 }
 
 impl crate::App {
+    /// Pane state follows the split tree. Slint keeps existing elements in
+    /// place for scroll and editor focus, so a second split on the left
+    /// appends its element even though the layout puts it in the middle.
+    fn rendered_pane(&self, hint: usize, id: &str) -> Option<(usize, PaneView)> {
+        if let Some(row) = self.panes.row_data(hint)
+            && row.id == id
+        {
+            return Some((hint, row));
+        }
+        self.panes.iter().enumerate().find(|(_, row)| row.id == id)
+    }
+
+    fn publish_pane(&self, hint: usize, view: PaneView) {
+        if let Some((slot, _)) = self.rendered_pane(hint, view.id.as_str()) {
+            self.panes.set_row_data(slot, view);
+        }
+    }
+
     /// Recording, live transcript preview, transcribing and playback, for every pane.
     pub fn voice_state(&self) {
         let (recording_session, playing) = crate::platform::audio::with(|audio| {
@@ -503,7 +523,7 @@ impl crate::App {
             pane.view.playing = playing;
             let view = self.pane_view(pane);
             pane.view = view.clone();
-            self.panes.set_row_data(index, view);
+            self.publish_pane(index, view);
         }
     }
 }

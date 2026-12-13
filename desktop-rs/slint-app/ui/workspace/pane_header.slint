@@ -63,7 +63,7 @@ export component PaneHeader inherits Rectangle {
       y: root.header-info != "" ? (Look.keyboard-focus ? Grid.pixel : Grid.optical5) : (parent.height - self.height) / 2;
       height: Look.keyboard-focus ? Grid.u8 : Grid.u9;
       width: Math.min(self.preferred-width, Math.max(0px, parent.width - self.x - root.actions-width));
-      text: root.pane.name;
+      text: root.pane.branch-tag == "" ? root.pane.name : root.pane.branch-tag + " · " + root.pane.name;
       color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
       animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
       font-size: (Look.keyboard-focus ? 12 : 13) * Look.unit;
@@ -74,6 +74,7 @@ export component PaneHeader inherits Rectangle {
       accessible-id: "pane-name:" + root.pane.id;
       // i18n: chat header, accessibility label of the agent's name, which opens the agent's profile (noun)
       accessible-label: @tr("Agent profile");
+      accessible-description: self.text;
       accessible-action-default => { ProfileBridge.open-for-pane(root.pane.id); }
       name-touch := TouchArea { mouse-cursor: pointer; clicked => { ProfileBridge.open-for-pane(root.pane.id); } }
     }

@@ -256,6 +256,7 @@ impl Fleet {
             ),
             // A conversation of a new name: an app that kept the old one drops it.
             conversation_id: ids::uuid(),
+            branch_from: None,
             ..before.clone()
         };
         if dry {
@@ -379,7 +380,33 @@ impl Fleet {
         forked: Option<String>,
         contact: Option<ContactAsked>,
         catalogue: &VoiceCatalogue,
+        branch: Option<&crate::session_history::branches::Branch>,
     ) -> Result<AgentRecord, NotMade> {
+        if let Some(branch) = branch {
+            // Validate again on the single writer. A reset, move or provider change
+            // during paging must never give an old transcript to a new identity.
+            let original = &branch.original;
+            let current = self.members.iter().find(|m| m.record.agent_id == original.agent_id);
+            let Some(current) = current.filter(|m| &m.record == original) else {
+                return Err(Told::new(409, "source_changed", "Reopen the source chat.").into());
+            };
+            current.agent.accepting_work().map_err(|e| Told::new(409, "source_changed", e.0))?;
+            current.agent.require_here().map_err(|e| Told::new(409, "source_changed", e.0))?;
+            if self.has_delegated_ancestor(&original.session)
+                .map_err(|e| Told::new(503, "delegation_unavailable", e.message()))? {
+                return Err(Told::new(409, "delegate", "A bookkeeping delegate cannot branch.").into());
+            }
+            if let Some(previous) = self.members.iter().find(|m| {
+                m.record.branch_request_id.as_ref() == Some(&branch.source.request_id)
+                    || m.record.branch_from.as_ref()
+                        .is_some_and(|s| s.request_id == branch.source.request_id)
+            }) {
+                if previous.record.branch_from.as_ref() == Some(&branch.source) {
+                    return Ok(previous.record.clone());
+                }
+                return Err(Told::new(409, "request_conflict", "This request already names a different branch.").into());
+            }
+        }
         let routing = self.routing();
         if routing.profiles_only()
             && request
@@ -447,7 +474,7 @@ impl Fleet {
                 }
             }
         }
-        let was_forked = forked.is_some();
+        let was_forked = forked.is_some() || branch.is_some();
         let persona = request.name.trim().to_string();
         if persona.is_empty() {
             return Err(Told::new(400, "name required", "name required").into());
@@ -649,6 +676,8 @@ impl Fleet {
             cloud_speech,
             is_test: request.test.unwrap_or_default(),
             conversation_id: forked.unwrap_or_else(ids::uuid),
+            branch_from: branch.map(|b| b.source.clone()),
+            branch_request_id: branch.map(|b| b.source.request_id.clone()),
             created_at_ms: self.now_ms(),
             parent_agent_id: parent.map(|parent| parent.agent_id.clone()),
             parent_turn_id,
@@ -670,6 +699,10 @@ impl Fleet {
         if let Some((bytes, digest)) = &given {
             let kept = self.works.blobs.put(&picture_name(digest), bytes);
             kept.map_err(|error| error.to_string())?;
+        }
+        // Finish the private log before exposing the new session to any sender.
+        if let Some(branch) = branch {
+            branch.install(&setup).map_err(|why| Told::new(503, "branch_write_failed", why))?;
         }
         self.put_launch(&record)?;
         self.members.push(Arc::new(Member {

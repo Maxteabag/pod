@@ -121,7 +121,12 @@ with instructions to report via `pod-admin prompt --to <you> --from
 `start --clarp-agent`, and `helper-state`, `done` and re-tasking work the
 same way (see Collect below).
 
-How the copy is made (the `fork` field of each child row):
+On the Rust Host, `POST /agents/{session}/fork` creates a helper with a
+text seed on every backend. It immediately delivers the task. A separate
+owner action, **Fork from here** (Host feature `conversation_branches`),
+creates an independent idle agent from a stored message. See `pod-sessions`.
+
+How to interpret the `fork` field of each child row, including older Hosts:
 
 - `native`: Claude Code and Codex copy the conversation itself. Claude's
   copy goes into the child's own project directory, so it resumes from its

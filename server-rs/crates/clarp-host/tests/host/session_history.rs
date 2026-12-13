@@ -441,3 +441,370 @@ fn new_session_refuses_conflict_while_turn_is_running() {
     // Cleanly stop the sleeping turn so the test shuts down fast.
     host.post("/stop", json!({ "session": session }));
 }
+
+#[test]
+fn conversation_branch_pins_the_cut_and_starts_idle_even_after_restart() {
+    let place = Place::new("conversation-branch");
+    let claude = place.root.join("claude");
+    let unique = CLAUDE_COMPACT_PROBE.replace(
+        r#""msg_1""#,
+        r#""msg_" + str(len((root / "prompts.jsonl").read_text().splitlines()))"#,
+    );
+    program(&claude, &unique);
+    let start = || {
+        place.start_in(
+            "owner",
+            &[],
+            &[("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())],
+        )
+    };
+    let host = start();
+    let prompts = place.root.join("prompts.jsonl");
+    let capabilities = host.get("/server-info");
+    for feature in [
+        "conversation_branches",
+        "guarded_session_switch",
+        "session_history_origins",
+    ] {
+        assert_eq!(capabilities["contract"]["features"][feature], 251);
+    }
+    let made = host.post("/agents", json!({"name":"Atlas","backend":"claude"}));
+    let parent = made["session"].as_str().unwrap();
+    let path = format!("/agents/{parent}/branch");
+    host.send(parent, "Included at the cut", "first");
+    wait_for("first turn", || {
+        host.turns(parent).len() >= 2 && host.state(parent) == "done"
+    });
+    let first = host.turns(parent);
+    host.send(parent, "After the cut", "second");
+    wait_for("second turn", || {
+        host.turns(parent).len() > first.len() && host.state(parent) == "done"
+    });
+    let source = host.turns(parent);
+    let current = host.get(&format!("/agents/{parent}/sessions"));
+    let from = json!({
+        "agent_id":current["agent_id"],"conversation_id":current["active"]["conversation_id"],
+        "message_id":first[1]["id"],"message_revision":first[1]["revision"]
+    });
+    let mut request = from.clone();
+    request["request_id"] = json!("branch-request-000001");
+    assert_ne!(source[1]["id"], source[3]["id"]);
+    let mut changed = request.clone();
+    changed["message_revision"] = first[0]["revision"].clone();
+    assert_eq!(host.ask("POST", &path, Some(&changed)).0, 409);
+    changed.as_object_mut().unwrap().remove("message_revision");
+    assert_eq!(host.ask("POST", &path, Some(&changed)).0, 400);
+    assert_eq!(
+        host.ask_as(
+            &clarp_host::tool_token("owner"),
+            "POST",
+            &path,
+            Some(&request)
+        )
+        .0,
+        403
+    );
+    for field in ["agent_id", "conversation_id", "message_id"] {
+        let mut stale = request.clone();
+        stale[field] = json!("no-such-id");
+        assert_eq!(host.ask("POST", &path, Some(&stale)).0, 409, "{field}");
+    }
+    let responses = std::thread::scope(|scope| {
+        let first = scope.spawn(|| host.post(&path, request.clone()));
+        let second = host.post(&path, request.clone());
+        (first.join().unwrap(), second)
+    });
+    assert_eq!(responses.0, responses.1);
+    let made = responses.0;
+    let child = made["session"].as_str().unwrap();
+    assert_ne!(child, parent);
+    assert_eq!(made["branch_from"], from);
+    assert_ne!(made["agent_id"], from["agent_id"]);
+    assert_ne!(made["conversation_id"], from["conversation_id"]);
+    let first_snapshot = host.get("/agents/snapshot");
+    let first_row = first_snapshot["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["agent_id"] == made["agent_id"])
+        .unwrap();
+    assert_eq!(first_row["conversation_id"], made["conversation_id"]);
+    assert_eq!(first_row["branch_from"], from);
+    let one = host.get(&format!("/agents/{child}"));
+    assert_eq!(one["branch_from"], from);
+    assert!(one["branch_from"].get("request_id").is_none());
+    assert!(first_row["branch_from"].get("request_id").is_none());
+    assert!(first_row.get("branch_request_id").is_none());
+    assert!(one.get("branch_request_id").is_none());
+    assert_eq!(host.turns(parent), source);
+    let mut conflict = request.clone();
+    conflict["message_id"] = first[0]["id"].clone();
+    conflict["message_revision"] = first[0]["revision"].clone();
+    assert_eq!(host.ask("POST", &path, Some(&conflict)).0, 409);
+    host.kill();
+    let host = start();
+    assert_eq!(host.post(&path, request.clone()), made);
+    let snapshot = host.get("/agents/snapshot");
+    let agents = snapshot["agents"].as_array().unwrap();
+    let forks: Vec<_> = agents
+        .iter()
+        .filter(|a| !a["branch_from"].is_null())
+        .collect();
+    assert_eq!(forks.len(), 1);
+    let fork = forks[0];
+    assert_eq!(fork["branch_from"], from);
+    assert_eq!(fork["session"], child);
+    assert!(fork["parent_agent_id"].is_null());
+    assert_eq!(fork["role"], "agent");
+    assert_eq!(fork["busy"], false);
+    let rows = host.turns(child);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    for (row, old) in rows.iter().zip(&first) {
+        assert_eq!(row["text"], old["text"]);
+        assert_ne!(row["id"], old["id"]);
+    }
+    assert_eq!(
+        std::fs::read_to_string(&prompts).unwrap().lines().count(),
+        2
+    );
+    host.send(child, "Now try a different plan", "third");
+    wait_for("the branch's own answer", || host.state(child) == "done");
+    let lines = std::fs::read_to_string(&prompts).unwrap();
+    let last: Value = serde_json::from_str(lines.lines().last().unwrap()).unwrap();
+    let quoted = last["blocks"].to_string();
+    assert!(quoted.contains("Included at the cut") && quoted.contains("Now try a different plan"));
+    assert!(!quoted.contains("After the cut"));
+    assert!(
+        !last["argv"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("--resume"))
+    );
+    assert_eq!(host.turns(parent).len(), source.len());
+    let current = host.get(&format!("/agents/{child}/sessions"));
+    let stale =
+        json!({"expected_agent_id":current["agent_id"], "expected_conversation_id":"older"});
+    let rotate = format!("/agents/{child}/sessions/new");
+    assert_eq!(host.ask("POST", &rotate, Some(&stale)).0, 409);
+    let switched = host.post(
+        &rotate,
+        json!({"mode":"fresh", "expected_agent_id":current["agent_id"],
+        "expected_conversation_id":current["active"]["conversation_id"]}),
+    );
+    assert!(
+        host.get("/agents/snapshot")["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["session"] == child)
+            .unwrap()["branch_from"]
+            .is_null()
+    );
+    let saved = switched["archived_session"]["history_id"].as_str().unwrap();
+    // Retrying the original creation while its chat is saved must not
+    // duplicate the agent or silently switch it back.
+    host.kill();
+    let host = start();
+    let count = host.get("/agents/snapshot")["agents"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(host.ask("POST", &path, Some(&request)).0, 409);
+    assert_eq!(
+        host.get("/agents/snapshot")["agents"]
+            .as_array()
+            .unwrap()
+            .len(),
+        count
+    );
+    assert_eq!(
+        host.get(&format!("/agents/{child}/sessions"))["active"]["conversation_id"],
+        switched["conversation_id"]
+    );
+    let restore = format!("/agents/{child}/sessions/{saved}/restore");
+    assert_eq!(host.ask("POST", &restore, Some(&stale)).0, 409);
+    host.post(
+        &restore,
+        json!({"expected_agent_id":current["agent_id"],
+        "expected_conversation_id":switched["conversation_id"]}),
+    );
+    let restored = host.get("/agents/snapshot");
+    assert_eq!(
+        restored["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["session"] == child)
+            .unwrap()["branch_from"],
+        from
+    );
+    host.post(
+        &format!("/agents/{parent}/sessions/new"),
+        json!({"mode":"fresh"}),
+    );
+    assert_eq!(host.ask("POST", &path, Some(&request)).0, 409);
+}
+
+#[test]
+fn conversation_branch_after_restore_cannot_copy_an_agent_exchange() {
+    let place = Place::new("branch-restored-coordination");
+    let host = place.start_with_token("owner");
+    host.post(
+        "/coordination-settings",
+        json!({"coordination_visibility":"show"}),
+    );
+    let source = host.new_agent("Atlas");
+    let sender = host.new_agent("Reviewer");
+    host.post(
+        "/send",
+        json!({
+            "session":source,"text":"Internal handover","client_msg_id":"private-review",
+            "origin":"agent","sender":sender
+        }),
+    );
+    wait_for("the internal response", || {
+        host.turns(&source).len() >= 2 && host.state(&source) == "done"
+    });
+    let history = format!("/agents/{source}/sessions");
+    assert_eq!(host.get(&history)["active"]["preview"], "");
+    host.send(&source, "Use the visible question", "reader-cut");
+    wait_for("the reader's turn", || {
+        host.turns(&source).len() >= 4 && host.state(&source) == "done"
+    });
+    let fork = format!("/agents/{source}/branch");
+    for _ in 0..2 {
+        let saved = host.post(&format!("{history}/new"), json!({"mode":"fresh"}));
+        let id = saved["archived_session"]["history_id"].as_str().unwrap();
+        let archive = host.get(&format!("{history}/{id}"));
+        assert_eq!(archive["entry"]["title"], "Use the visible question");
+        assert_eq!(archive["messages"][0]["origin"], "agent");
+        assert_eq!(archive["messages"][1]["origin"], "agent");
+        assert_eq!(archive["messages"][0]["text"], "Internal handover");
+        host.post(&format!("{history}/{id}/restore"), json!({}));
+    }
+    let current = host.get(&history);
+    let rows = host.turns(&source);
+    let request = |row: &Value, key: &str| {
+        json!({
+            "agent_id":current["agent_id"], "conversation_id":current["active"]["conversation_id"],
+            "message_id":row["id"], "message_revision":row["revision"], "request_id":key
+        })
+    };
+    for row in &rows[..2] {
+        assert_eq!(row["origin"], "agent");
+        let hidden = request(row, "exclude-restore-anchor");
+        assert_eq!(host.ask("POST", &fork, Some(&hidden)).0, 409);
+    }
+    let cut = rows
+        .iter()
+        .find(|row| row["text"] == "Use the visible question")
+        .unwrap();
+    let created = host.post(&fork, request(cut, "valid-restore-anchor"));
+    let copied = host.turns(created["session"].as_str().unwrap());
+    assert_eq!(copied.len(), 1, "{copied:?}");
+    assert_eq!(copied[0]["text"], "Use the visible question");
+}
+
+#[test]
+fn conversation_branch_refuses_a_reused_provider_message_id() {
+    let place = Place::new("branch-ambiguous");
+    let claude = place.root.join("claude");
+    // This probe deliberately returns msg_1 on both turns.
+    program(&claude, CLAUDE_COMPACT_PROBE);
+    let host = place.start_in(
+        "owner",
+        &[],
+        &[("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())],
+    );
+    let made = host.post("/agents", json!({"name":"Echo","backend":"claude"}));
+    let session = made["session"].as_str().unwrap();
+    host.send(session, "Chosen question", "first");
+    wait_for("first reply", || {
+        host.turns(session).len() == 2 && host.state(session) == "done"
+    });
+    let first = host.turns(session);
+    host.send(session, "Do not copy this", "second");
+    wait_for("second reply", || {
+        host.state(session) == "done"
+            && host
+                .turns(session)
+                .iter()
+                .any(|row| row["id"] == first[1]["id"] && row["revision"] != first[1]["revision"])
+    });
+    let second = host.turns(session);
+    // A tail page keeps the first position and newest revision of one
+    // row ID. Both user sends are visible, with one shared reply slot.
+    assert_eq!(second.len(), 3, "{second:?}");
+    assert_eq!(first[1]["id"], second[1]["id"]);
+    assert_ne!(first[1]["revision"], second[1]["revision"]);
+    assert_eq!(second[2]["text"], "Do not copy this");
+    let source = host.get(&format!("/agents/{session}/sessions"));
+    let path = format!("/agents/{session}/branch");
+    for row in [&first[1], &second[1]] {
+        let body = json!({
+            "agent_id":source["agent_id"], "conversation_id":source["active"]["conversation_id"],
+            "message_id":row["id"], "message_revision":row["revision"],
+            "request_id":"ambiguous-branch-probe"
+        });
+        assert_eq!(host.ask("POST", &path, Some(&body)).0, 409);
+    }
+    let snapshot = host.get("/agents/snapshot");
+    assert!(
+        snapshot["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["branch_from"].is_null())
+    );
+}
+
+#[test]
+fn conversation_branch_does_not_steer_a_running_source_or_claim_its_queue() {
+    let place = Place::new("branch-running");
+    let host = place.start();
+    let session = host.new_agent("Runner");
+    host.send(&session, "sleep 60", "first-branch-turn");
+    wait_for("pending source turn", || {
+        host.state(&session) == "thinking" && !host.turns(&session).is_empty()
+    });
+    host.post(
+        "/send",
+        json!({"session":session,"text":"waiting outside the cut",
+        "queue_if_busy":true,"client_msg_id":"still-in-queue"}),
+    );
+    let snapshot = || {
+        host.get("/agents/snapshot")["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["session"] == session)
+            .unwrap()
+            .clone()
+    };
+    let before = snapshot();
+    let rows = host.turns(&session);
+    assert_eq!(before["busy"], true);
+    assert_eq!(before["queued_turn_count"], 1);
+    let receipt = host.post(
+        &format!("/agents/{session}/branch"),
+        json!({
+        "agent_id":before["agent_id"],"conversation_id":before["conversation_id"],
+        "message_id":rows[0]["id"],"message_revision":rows[0]["revision"],"request_id":"branch-while-running"}),
+    );
+    let branch = receipt["session"].as_str().unwrap();
+    let copied = host.turns(branch);
+    assert_eq!(copied.len(), 1);
+    assert_eq!(copied[0]["text"], "sleep 60");
+    let after = snapshot();
+    for field in [
+        "busy",
+        "queued_turn_count",
+        "turn_started_at",
+        "conversation_id",
+        "head_revision",
+    ] {
+        assert_eq!(after[field], before[field], "{field}");
+    }
+    assert_eq!(host.turns(&session).len(), rows.len());
+    host.post("/stop", json!({"session":session}));
+}

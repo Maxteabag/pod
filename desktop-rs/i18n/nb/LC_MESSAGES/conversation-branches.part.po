@@ -1,0 +1,251 @@
+#. conversations for this agent, with its name
+msgid "Chats with {}"
+msgstr "Chatter med {}"
+
+#. what switching saved chats does
+msgid "Choose a previous conversation or start fresh with this agent."
+msgstr "Velg en tidligere samtale eller start på nytt med denne agenten."
+
+#. Settings > Chats > Chat view, 1-line summary in Ctrl+K search
+msgid "Choose how much of the same chat to show. Switching views keeps the agent and history."
+msgstr "Velg detaljnivå i samme chat. Agenten og historikken er de samme."
+
+#. shorter version of compare side by side
+msgid "Compare"
+msgstr "Sammenlign"
+
+#. open a related conversation in an adjacent pane
+msgid "Compare side by side"
+msgstr "Sammenlign side ved side"
+
+#. Settings > Chats > Chat view, 1-line description of Conversation mode
+msgid "Conversation shows replies and progress. When enabled, a busy agent can answer through a temporary fork."
+msgstr "Samtale viser svar og fremdrift. Når funksjonen er på, kan en opptatt agent svare i en midlertidig gren."
+
+#. saved chat picker, the same agent now has the chosen conversation
+msgid "Conversation switched."
+msgstr "Samtale byttet."
+
+#. copy a front desk summary to the clipboard
+msgid "Copy brief"
+msgstr "Kopier oversikt"
+
+#. clipboard summary leaves message text private
+msgid "Copy fleet counts, decision owners and warnings without chat text."
+msgstr "Kopier antall, hvem som venter på svar og varsler uten å ta med chattekst."
+
+#. chat, after an uncertain or refused fork
+msgid "Could not confirm the fork. Check the chat list before trying again."
+msgstr "Kunne ikke bekrefte forgreningen. Sjekk chatlisten før du prøver igjen."
+
+#. copying a fleet summary to the clipboard failed
+msgid "Could not copy the brief. {}"
+msgstr "Kunne ikke kopiere oversikten. {}"
+
+#. the Host did not return a matching history
+msgid "Could not load this agent’s conversations."
+msgstr "Kunne ikke laste samtalene til denne agenten."
+
+#. active conversation excerpt in a contact's history
+msgid "Current · {}"
+msgstr "Nå · {}"
+
+#. agent needs an answer on a pending card
+msgid "Decision pending"
+msgstr "Venter på en avgjørelse"
+
+#. decisions counted by card and messages by queued item
+msgid "Decisions {0} · Queued {1} · Offline {2}"
+msgstr "Avgjørelser {0} · I kø {1} · Frakoblet {2}"
+
+#. history picker, no messages yet
+msgid "Empty conversation"
+msgstr "Tom samtale"
+
+#. the new chat contains recent text only
+msgid "Fork created with shortened history. The original chat is unchanged."
+msgstr "Gren opprettet med forkortet historikk. Den opprinnelige chatten er uendret."
+
+#. copy this chat through a specific message
+msgid "Fork from here"
+msgstr "Forgren herfra"
+
+#. whether choosing the action keeps the same agent
+msgid "Fork from here · new agent"
+msgstr "Forgren herfra · ny agent"
+
+#. a fork still holds its copy after the source was removed or changed
+msgid "Fork · Source unavailable"
+msgstr "Gren · Kilden er utilgjengelig"
+
+#. branch link to an independent chat
+msgid "Fork → {}"
+msgstr "Gren → {}"
+
+#. branch link to the original agent
+msgid "Forked from {}"
+msgstr "Forgrenet fra {}"
+
+#. current chat's pending fork
+msgid "Forking…"
+msgstr "Forgrener…"
+
+#. heading of a copied fleet summary with a local timestamp
+msgid "Front desk · {}"
+msgstr "Resepsjon · {}"
+
+#. expand or collapse helpers under an agent in the chat list
+msgid "Hide helpers"
+msgstr "Skjul hjelpere"
+
+#. loading the active contact's list of conversations
+msgid "Loading conversations…"
+msgstr "Laster samtaler…"
+
+#. difference between two views of the same chat
+msgid "Same chat · messages and tool activity"
+msgstr "Samme chat · meldinger og verktøybruk"
+
+#. history picker, number of messages followed by an excerpt
+msgid "Messages {0} · {1}"
+msgstr "Meldinger {0} · {1}"
+
+#. what is copied and what is shared
+msgid "New agent · recent text · same folder"
+msgstr "Ny agent · nylig tekst · samme mappe"
+
+#. cycle through related chats
+msgid "Next related chat"
+msgstr "Neste tilknyttede chat"
+
+#. empty list in the saved conversations picker
+msgid "No saved conversations yet"
+msgstr "Ingen lagrede samtaler ennå"
+
+#. no workers are stalled or have low quota
+msgid "No stalls or quota warnings"
+msgstr "Ingen stopp eller kvotevarsler"
+
+#. explains why forking will not start any work
+msgid "Create an agent with recent text through the selected or latest message. It waits for you and shares this folder."
+msgstr "Opprett en agent med nylig tekst til og med valgt eller siste melding. Den venter på deg og bruker samme mappe."
+
+#. local preference for desktop notifications
+msgid "Popups · Decisions only"
+msgstr "Varsler · Bare avgjørelser"
+
+#. local preference for desktop notifications
+msgid "Popups · Follow settings"
+msgstr "Varsler · Følg innstillinger"
+
+#. chat list, provider warns the limit is close
+msgid "Quota low"
+msgstr "Lite kvote igjen"
+
+#. chat list, provider has no remaining quota
+msgid "Quota reached"
+msgstr "Kvoten er brukt opp"
+
+#. difference between two views of the same chat
+msgid "Same chat · replies and progress"
+msgstr "Samme chat · svar og fremdrift"
+
+#. conversations of the same agent, separate from switching detail
+msgid "Saved chats"
+msgstr "Lagrede chatter"
+
+#. whether choosing the action keeps the same agent
+msgid "Saved chats · same agent"
+msgstr "Lagrede chatter · samme agent"
+
+#. Settings > Chats > Chat view, 1-line description of Session mode
+msgid "Session shows tools and agent messages in this chat. Automatic forks are off."
+msgstr "Økt viser verktøy og agentmeldinger i denne chatten. Automatisk forgrening er slått av."
+
+#. switches the same chat between replies and detailed work
+msgid "Show Conversation with replies"
+msgstr "Vis samtale med svar"
+
+#. switches the same chat between replies and detailed work
+msgid "Show Session with tool activity"
+msgstr "Vis økt med verktøyaktivitet"
+
+#. expand or collapse helpers under an agent in the chat list
+msgid "Show helpers"
+msgstr "Vis hjelpere"
+
+#. the watch filter includes helpers hidden under a parent
+msgid "Show stalls and quota warnings, including folded helpers."
+msgstr "Vis stopp og kvotevarsler, også for skjulte hjelpere."
+
+#. copied brief warning
+msgid "Some information may be out of date."
+msgstr "Noe informasjon kan være utdatert."
+
+#. chat list, a turn has stopped responding
+msgid "Stalled"
+msgstr "Står fast"
+
+#. opens a confirmation before saving this chat and starting a new one
+msgid "Start a new conversation"
+msgstr "Start en ny samtale"
+
+#. confirm switching to another conversation with this agent
+msgid "Switch conversation"
+msgstr "Bytt samtale"
+
+#. response uncertain or busy, do not repeat a switch
+msgid "Switch unconfirmed. Reopen the list to check."
+msgstr "Byttet er ikke bekreftet. Åpne listen på nytt for å sjekke."
+
+#. the Host is saving the current chat before switching
+msgid "Switching conversations…"
+msgstr "Bytter samtale…"
+
+#. cannot switch a busy or changed chat from history
+msgid "This chat is busy or changed. Reopen saved chats when it is idle."
+msgstr "Chatten er opptatt eller endret. Åpne lagrede chatter igjen når den er ledig."
+
+#. switching a saved conversation affects every device for the same agent
+msgid "This switches the same agent on all devices. The current messages go into saved conversations."
+msgstr "Dette bytter samtale for samme agent på alle enheter. Meldingene du har nå, blir lagret."
+
+#. fork on a pending, offline or unavailable message
+msgid "Wait for a saved message in this chat before forking."
+msgstr "Vent til en melding er lagret i chatten før du forgrener den."
+
+#. shows workers that stalled or have quota warnings
+msgid "Watch"
+msgstr "Følg med"
+
+#. command palette, filter the fleet by operational issues
+msgid "Watch stalled and limited agents"
+msgstr "Følg med på stopp og kvoter"
+
+#. live worker count includes its busy helpers, with unread chats counted separately
+msgid "Total active {0} · Helpers {1} · Unread {2}"
+msgstr "Totalt aktive {0} · Hjelpere {1} · Ulest {2}"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main working"
+msgstr "Midlertidig gren · Hovedøkten jobber"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main with another agent"
+msgstr "Midlertidig gren · Hovedøkten med en annen agent"
+
+#. [chat.live] The active reply is a temporary fork. The original turn is still working.
+msgid "Temporary fork · Main with {}"
+msgstr "Midlertidig gren · Hovedøkten med {}"
+
+#. last source message included in the selected fork
+msgid "Fork point"
+msgstr "Forgreningspunkt"
+
+#. a source link could not find the exact message
+msgid "Source opened. The fork point is unavailable in this view."
+msgstr "Kilden er åpnet. Forgreningspunktet er utilgjengelig i denne visningen."
+
+#. chat list, number of independent forks from this conversation
+msgid "Forks · {}"
+msgstr "Forgreninger · {}"

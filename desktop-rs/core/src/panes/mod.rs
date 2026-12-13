@@ -200,11 +200,14 @@ impl PaneTree {
     pub fn active_pane_id(&self) -> &str {
         &self.active_pane_id
     }
-    pub fn active_session(&self) -> String {
-        match self.root.find(&self.active_pane_id) {
-            Some(Node::Leaf { session, .. }) => session.clone(),
-            _ => String::new(),
+    pub fn session_in_pane(&self, id: &str) -> Option<&str> {
+        match self.root.find(id) {
+            Some(Node::Leaf { session, .. }) => Some(session.as_str()),
+            _ => None,
         }
+    }
+    pub fn active_session(&self) -> String {
+        self.session_in_pane(&self.active_pane_id).unwrap_or_default().to_owned()
     }
     pub fn zoomed_pane_id(&self) -> &str {
         &self.zoomed_pane_id
@@ -583,6 +586,38 @@ impl PaneTree {
         self.zoomed_pane_id.clear();
         self.emit_tree();
         self.emit_active();
+    }
+
+    /// Compare never duplicates an already open chat, even behind a zoom.
+    /// Keep the layout restorable when another split would exceed its
+    /// existing depth or pane limit. In that case the jump is still useful.
+    pub fn show_related(&mut self, target: &str, compare: bool) {
+        if target.is_empty() || self.active_is_artifact() { return; }
+        let existing = self.root.leaves().iter().find_map(|leaf| match leaf {
+            Node::Leaf { id, session } if session == target => Some(id.clone()),
+            _ => None,
+        });
+        if let Some(id) = existing {
+            if compare && !self.zoomed_pane_id.is_empty() {
+                self.toggle_zoom();
+            }
+            self.focus_pane(&id);
+            return;
+        }
+        fn depth(node: &Node, id: &str, level: usize) -> Option<usize> {
+            match node {
+                Node::Leaf { id: leaf, .. } => (leaf == id).then_some(level),
+                Node::Split { first, second, .. } => depth(first, id, level + 1)
+                    .or_else(|| depth(second, id, level + 1)),
+            }
+        }
+        if compare && self.pane_count() < MAXIMUM_PANES
+            && depth(&self.root, &self.active_pane_id, 0).is_some_and(|d| d < MAXIMUM_DEPTH)
+        {
+            self.split_active("vertical", target);
+        } else {
+            self.set_active_session(target);
+        }
     }
 
     pub fn split_active(&mut self, direction: &str, session: &str) {

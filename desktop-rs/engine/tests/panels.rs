@@ -415,6 +415,30 @@ fn the_orchestrator_loads_and_saves_clamped_settings() {
 }
 
 #[test]
+fn portraits_shared_by_two_agents_use_one_request_and_refresh_both() {
+    let host = Host::start("shared-portraits");
+    let path = "/static/avatars/rachel.png";
+    host.control("agent", json!({"session":"mike", "set":{"avatar_url":path}}));
+    let mut d = Driver::live(&host);
+    let cache = host.dir.join("portraits");
+    let file = clarp_core::media::portrait_cache_path(&cache, &format!("{}{path}", host.base));
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::File::create(&file).unwrap();
+    d.engine.set_portrait_directory(cache);
+    for _ in 0..3 {
+        for session in ["rachel", "mike"] {
+            assert!(d.engine.avatar_source(session).is_none());
+        }
+    }
+    d.until_change("shared portrait", Change::Avatars);
+    let first = d.engine.avatar_source("rachel").unwrap();
+    assert!(std::fs::metadata(&file).unwrap().len() > 0);
+    assert_eq!(d.engine.avatar_source("mike").as_deref(), Some(first.as_str()));
+    assert_eq!(host.requests("GET", path).len(), 1);
+    assert_eq!(d.engine.avatar_revision(), 1);
+}
+
+#[test]
 fn portraits_are_fetched_once_cropped_square_and_cached() {
     let host = Host::start("avatars");
     let mut d = Driver::live(&host);

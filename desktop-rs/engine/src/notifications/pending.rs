@@ -33,10 +33,14 @@ impl Engine {
     pub(super) fn defer_notification(&mut self, event: &Object, notice: &Incoming) -> bool {
         let owner = json::string(event, "agent_id");
         let conflicting = !owner.is_empty()
+            && !notice.session.starts_with("pair:")
             && self
                 .roster
                 .find(&notice.session)
-                .is_some_and(|row| row.agent_id != owner);
+                .is_some_and(|row| {
+                    (self.accepts_cursor_events() || !row.agent_id.is_empty())
+                        && row.agent_id != owner
+                });
         // On a downgrade there may never be another copy of this
         // unnumbered event. A stale cursor must not veto the legacy mark.
         let unnumbered = self.notification_features_stale()
@@ -108,7 +112,17 @@ impl Engine {
             }
             if self.notification_features_stale() {
                 self.notifications.pending.push_back(pending);
-            } else if self.notification_host_matches(&pending.event) {
+            } else if self.notification_host_matches(&pending.event)
+                || (!self.accepts_cursor_events()
+                    && !pending.event.contains_key("server_instance_id")
+                    && !pending.event.contains_key("server_id"))
+            {
+                // Permission may have narrowed since the original alert.
+                // Keep its badge without ever replaying withheld popup text.
+                let session = json::string(&pending.event, "session");
+                if self.roster_rows.withheld.contains(&session) {
+                    pending.event.insert("type".into(), "chat-unread".into());
+                }
                 self.notification_event(&pending.event);
             }
         }

@@ -202,7 +202,8 @@ impl Fleet {
             }
             // Chosen above.
             Amend::ContactAuto(_) => {}
-            Amend::ConversationId(conversation_id) => {
+            Amend::ConversationId(conversation_id, branch_from) => {
+                record.branch_from = branch_from;
                 record.conversation_id = conversation_id;
             }
             Amend::Contact(name, catalogue) => {

@@ -1,6 +1,5 @@
 //! HTTP API reply routing (`handle_reply`, `handle_not_modified`, `handle_json`, `handle_failure`).
 
-use std::collections::HashSet;
 
 use clarp_core::conversation::LoadKind;
 use clarp_core::json::{self, Object};
@@ -39,6 +38,8 @@ impl Engine {
                 self.force_snapshot();
                 return;
             }
+            self.confirm_branches(self.snapshot_generation, false);
+            self.confirm_switches(self.snapshot_generation, false);
             self.snapshot_not_modified_count += 1;
             self.complete_snapshot_request();
             self.prune_notification_routes(self.snapshot_generation);
@@ -57,7 +58,7 @@ impl Engine {
     pub(crate) fn handle_json(&mut self, tag: &str, object: &Object) {
         // An answer from a popup the Host holds: the popup offers Undo.
         self.notification_answer_json(tag, object);
-        if self.form_events_json(tag, object) {
+        if self.history_reply(tag, Some(object)) || self.branch_reply(tag, Some(object)) || self.form_events_json(tag, object) {
             return;
         }
         if self.lifecycle_json(tag, object) || self.notifications_json(tag, object) {
@@ -131,6 +132,7 @@ impl Engine {
                     .and_then(Value::as_array)
                     .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(name)))
             };
+            self.history.offered = features_have("contact_session_history") && features_have("guarded_session_switch");
             let without_archived = features_have(SNAPSHOT_WITHOUT_ARCHIVED_FEATURE);
             let stall_offered = clarp_core::stall::offered_by(object);
             let availability_offered = clarp_core::availability::offered_by(object);
@@ -148,7 +150,6 @@ impl Engine {
                 let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
                 self.archived.apply_snapshot(&empty);
                 let _ = self.archived.take_changed();
-                self.archived_raw.clear();
                 self.archived_loaded = false;
                 self.archived_dirty = true;
                 self.archived_next_cursor = None;
@@ -196,22 +197,24 @@ impl Engine {
             }
             self.archived_loading = false;
             self.archived_loaded = true;
+            let scoped = self.roster_rows.scoped_snapshot(object, true);
+            let object = scoped.as_ref();
             let page = object.get("agents").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-            if mode == "reset" {
-                self.archived_raw = page.to_vec();
-            } else {
-                let mut seen: HashSet<String> = self
-                    .archived_raw
-                    .iter()
-                    .filter_map(|row| row.get("session").and_then(Value::as_str).map(str::to_owned))
-                    .collect();
-                for row in page {
-                    let key = row.get("session").and_then(Value::as_str).unwrap_or_default();
-                    if !key.is_empty() && seen.insert(key.to_owned()) {
-                        self.archived_raw.push(row.clone());
+            for row in page.iter().filter_map(Value::as_object) {
+                let Some(session) = row.get("session").and_then(Value::as_str) else { continue };
+                if mode == "reset" || self.archived.find(session).is_none() {
+                    self.roster_rows.covered(session);
+                    if !self.roster_rows.updated_during_archive.contains(session) || row.get("words_withheld") == Some(&Value::Bool(true)) {
+                        self.cache_visibility(row);
                     }
+                } else if row.get("words_withheld").and_then(Value::as_bool) == Some(true) {
+                    // Keep local changes when two pages overlap, but obey
+                    // the narrower visibility of the later page.
+                    self.accepts_row_event(session, row);
                 }
             }
+            self.archived.apply_archived_page(object, mode != "reset", &self.roster_rows.updated_during_archive);
+            self.roster_rows.updated_during_archive.clear();
             self.archived_next_cursor = object
                 .get("next_cursor")
                 .and_then(Value::as_str)
@@ -221,8 +224,6 @@ impl Engine {
             if let Some(total) = object.get("total").and_then(Value::as_u64).map(|n| n as usize) {
                 self.archived_count = Some(total);
             }
-            let wrapper = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(self.archived_raw.clone()))]);
-            self.archived.apply_snapshot(&wrapper);
             let _ = self.archived.take_changed();
             self.changes.push(Change::Archive);
         } else if let Some(generation) = tag.strip_prefix("snapshot:") {
@@ -230,9 +231,12 @@ impl Engine {
                 return;
             }
             let requested = self.snapshot_generation;
+            let scoped = self.roster_rows.scoped_snapshot(object, false);
             self.complete_snapshot_request();
-            self.apply_snapshot(object);
+            self.apply_snapshot(scoped.as_ref());
             self.resume_notifications(Some(requested));
+            self.confirm_branches(requested, false);
+            self.confirm_switches(requested, false);
             // A fresh roster for a catch-up round (`outage.rs`).
             let generation = self.snapshot_generation;
             self.catch_up_snapshot(generation);
@@ -261,7 +265,7 @@ impl Engine {
         let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
         eprintln!("Engine: {tag} failed: {detail}");
         self.stop_failure(tag);
-        if self.turn_retry_failure(tag, message, status) || self.form_events_failure(tag, message, status) || self.host_status_failed(tag, &detail) || self.loaded_skills_failure(tag, &detail, status) || self.narrator_failure(tag, status) || self.live_failure(tag, &detail, status) || self.lanes_failure(tag, message, status) || self.coordination_failure(tag, &detail) || self.transit_failure(tag, message, status) || self.chat_view_failure(tag) || self.send_while_working_failure(tag, message) || self.roster_rows_failure(tag, status) || self.host_search_failure(tag, message, status) || self.chat_find_failure(tag, message, status) {
+        if self.history_reply(tag, None) || self.branch_reply(tag, None) || self.turn_retry_failure(tag, message, status) || self.form_events_failure(tag, message, status) || self.host_status_failed(tag, &detail) || self.loaded_skills_failure(tag, &detail, status) || self.narrator_failure(tag, status) || self.live_failure(tag, &detail, status) || self.lanes_failure(tag, message, status) || self.coordination_failure(tag, &detail) || self.transit_failure(tag, message, status) || self.chat_view_failure(tag) || self.send_while_working_failure(tag, message) || self.roster_rows_failure(tag, status) || self.host_search_failure(tag, message, status) || self.chat_find_failure(tag, message, status) {
             return;
         }
         if tag == "desktop-presence" || tag == "application-activity" || tag == "client-event" {
@@ -300,6 +304,8 @@ impl Engine {
             // Not a banner: the explorer and the switcher say the list is
             // stale, and the engine retries on its own.
             if generation.parse::<u64>().ok() == Some(self.snapshot_generation) {
+                self.confirm_branches(self.snapshot_generation, true);
+                self.confirm_switches(self.snapshot_generation, true);
                 self.snapshot_failed(&detail);
                 self.catch_up_snapshot_failed(status);
             }
@@ -342,9 +348,15 @@ impl Engine {
             let session = tag.split_once(':').map(|(_, s)| s.to_owned()).unwrap_or_default();
             self.log_in_flight.remove(&session);
             self.pending_log_mode.remove(&session);
+            let kind = match tag.split_once(':').map(|(read, _)| read) {
+                Some("log-older") => LoadKind::Older,
+                Some("log-delta") => LoadKind::Delta,
+                Some("log-replace") => LoadKind::Replace,
+                _ => LoadKind::Tail,
+            };
             self.with_conversation(&session, |c| {
                 c.set_loading(false);
-                c.set_error(&detail);
+                c.fail_read(kind, &detail);
             });
             self.viewport_log_settled(&session);
             // The Host answered (with a refusal): a catch-up round has

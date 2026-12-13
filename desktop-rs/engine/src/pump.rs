@@ -9,8 +9,9 @@ impl Engine {
     pub fn pump(&mut self) -> Vec<Change> {
         while let Ok(message) = self.receiver.try_recv() {
             match message {
-                Message::Reply(reply) => self.handle_reply(reply),
-                Message::Sse(signal) => self.handle_sse(signal),
+                Message::Reply(generation, reply) if generation == self.api.generation() => self.handle_reply(reply),
+                Message::Sse(generation, signal) if generation == self.api.generation() => self.handle_sse(signal),
+                Message::Reply(..) | Message::Sse(..) => continue,
                 Message::Credential { base, token } => self.credential_looked_up(&base, token),
                 Message::RoomsDue(generation) => {
                     if generation == self.rooms_refresh {
@@ -66,6 +67,7 @@ impl Engine {
         // What the panes show, told to the Host once per pump (#905).
         self.sync_viewport();
         self.pump_peers();
+        self.settle_branches();
         self.watch_hosts();
         let changes = std::mem::take(&mut self.changes);
         dedup_changes(changes)

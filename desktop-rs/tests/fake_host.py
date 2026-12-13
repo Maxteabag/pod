@@ -286,6 +286,9 @@ module_manifest = {"feature": False, "contract": None, "modules": None}
 # forks (conversation_fork): off until /__control/chat-view turns them on.
 # `refuse`: POST /agent-chat-view answers 403 agents_may_not.
 chat_view = {"on": False, "fork": False, "refuse": False}
+# Hold just the new fork's transcript until the test has observed its
+# loading state. Other reads, especially the source's log, stay independent.
+release_fork_log = threading.Event()
 # session -> the agent's own turn beside a fork's (GET /live's main_turn).
 main_turns = {}
 # /log rows carry turn summaries (feature log_turn_summary, Host contract 47).
@@ -1935,6 +1938,8 @@ class Handler(BaseHTTPRequestHandler):
                 features.append("helper_conversation")
             if chat_view["on"]:
                 features.append("chat_view")
+            if chat_view.get("branches"):
+                features.extend(("conversation_branches", "contact_session_history", "guarded_session_switch"))
             if chat_view["fork"]:
                 features.append("conversation_fork")
             if roster_rows["fields"]:
@@ -1973,6 +1978,13 @@ class Handler(BaseHTTPRequestHandler):
             if module_manifest["modules"] is not None:
                 info["modules"] = list(module_manifest["modules"])
             return self.reply(200, info)
+        if chat_view.get("branches") and url.path == "/agents/rachel/sessions":
+            with state_lock:
+                parent = next(a for a in agents if a["session"] == "rachel")
+                return self.reply(200, {"session":"rachel", "agent_id":parent["agent_id"],
+                    "active":{"conversation_id":parent["conversation_id"], "message_count":len(turns["rachel"]),
+                              "preview":turns["rachel"][-1]["text"] if turns["rachel"] else ""},
+                    "sessions":[{"history_id":"hist-first","title":"First discussion","message_count":3}]})
         if url.path == "/agents/snapshot":
             if not roster_release.wait(30):
                 return self.reply(503, {"error": "fixture held roster snapshot"})
@@ -2272,6 +2284,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"paths": ["/home/fake/src", "/home/fake/notes"][: int(query.get("limit", "5"))]})
         if url.path == "/log":
             session = query.get("session", "")
+            if session == "fork-2" and chat_view.get("fork_unavailable"):
+                return self.reply(503, {"error": "Transcript temporarily unavailable"})
+            if session == "fork-2" and chat_view.get("hold_fork_log"):
+                release_fork_log.wait(15)
+                return self.reply(409, {"error": "Transcript not ready"})
             if query.get("before") and older_delay:
                 time.sleep(older_delay)
             with state_lock:
@@ -2779,10 +2796,59 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/__control/chat-view":
             # Test control: the chat_view and conversation_fork features (read
             # from /server-info on connecting), and whether writes are refused.
-            for key in ("on", "fork", "refuse", "grows", "helper"):
+            for key in ("on", "fork", "refuse", "grows", "helper", "branches", "delay_branch", "miss_switch", "fork_unavailable"):
                 if key in body:
                     chat_view[key] = bool(body[key])
+            if "hold_fork_log" in body:
+                if body["hold_fork_log"]:
+                    release_fork_log.clear()
+                chat_view["hold_fork_log"] = bool(body["hold_fork_log"])
+                if not body["hold_fork_log"]:
+                    release_fork_log.set()
             return self.reply(200, {"ok": True})
+        if chat_view.get("branches") and url.path in ("/agents/rachel/sessions/new", "/agents/rachel/sessions/hist-first/restore"):
+            record({"method": "POST", "path": url.path, "body": body})
+            with state_lock:
+                parent = next(a for a in agents if a["session"] == "rachel")
+                if (body.get("expected_agent_id") != parent["agent_id"]
+                        or body.get("expected_conversation_id") != parent["conversation_id"]):
+                    return self.reply(409, {"error": "source_changed"})
+                if chat_view.get("miss_switch"):
+                    # A delayed or stale receipt must not replace the visible log.
+                    return self.reply(200, {"ok": True, "conversation_id": "not-in-roster"})
+                parent["conversation_id"] = "switched-" + parent["conversation_id"]
+                turns["rachel"] = [] if url.path.endswith("/new") else [
+                    {"id":"saved","role":"user","text":"First discussion","revision":1}]
+                parent["head_revision"] = len(turns["rachel"])
+                result = {"ok":True,"conversation_id":parent["conversation_id"]}
+            broadcast({"type":"agent-roster","session":"rachel","kind":"session-changed"})
+            return self.reply(200, result)
+        if chat_view.get("branches") and url.path.startswith("/agents/") and url.path.endswith("/branch"):
+            record({"method": "POST", "path": url.path, "body": body})
+            if chat_view.get("delay_branch"):
+                time.sleep(0.45)
+            if chat_view["refuse"]:
+                return self.reply(409, {"error": "source_changed"})
+            with state_lock:
+                session = url.path.split("/")[2]
+                parent = next((a for a in agents if a["session"] == session), None)
+                if not parent or any(parent[key] != body.get(key) for key in ("agent_id", "conversation_id")):
+                    return self.reply(409, {"error": "source_changed"})
+                messages = turns[session]
+                cut = next((i for i, m in enumerate(messages) if m["id"] == body.get("message_id")), None)
+                if cut is None or messages[cut].get("revision") != body.get("message_revision"):
+                    return self.reply(409, {"error": "message_unavailable"})
+                child = f"fork-{len(agents)}"
+                source = {key: body[key] for key in ("agent_id", "conversation_id", "message_id", "message_revision")}
+                rows = [dict(m, id=f"{child}-{i}") for i, m in enumerate(messages[:cut + 1])]
+                row = {"agent_id": child + "-id", "session": child, "persona": parent["persona"] + " · Fork", "role": "agent",
+                       "backend": parent["backend"], "latest_state": "idle", "alive": True,
+                       "last_message": rows[-1]["text"], "last_activity": parent["last_activity"] + 1000,
+                       "conversation_id": "c-" + child, "head_revision": rows[-1]["revision"], "branch_from": source}
+                agents.append(row)
+                turns[child] = rows
+            broadcast({"type": "agent-roster", "session": child, "kind": "forked"})
+            return self.reply(200, {**row, "truncated": False})
         if url.path == "/agent-chat-view":
             record({"method": "POST", "path": url.path, "body": body})
             session, value = body.get("session", ""), body.get("chat_view")
@@ -3791,11 +3857,25 @@ def main():
     parser.add_argument("--chat-read-cursor", action="store_true")
     parser.add_argument("--timed-row", action="store_true", help="show an ongoing turn for elapsed-time layout review")
     parser.add_argument("--rich", action="store_true")
+    parser.add_argument("--branch-example", action="store_true")
     args = parser.parse_args()
     global notification_events_offered, chat_read_cursor
     chat_read_cursor = args.chat_read_cursor
     notification_events_offered = not args.without_notification_events
     log_path = args.log
+    if args.branch_example:
+        # A question with a later decision. The fork can explore a different
+        # answer without inheriting the later instruction.
+        turns["rachel"] = [
+            {"id": "r1", "role": "user", "revision": 1, "text": "Can the importer run overnight?"},
+            {"id": "r2", "role": "assistant", "revision": 2,
+             "text": "Yes. We can run once at midnight or process each batch as it arrives."},
+            {"id": "r3", "role": "user", "revision": 3, "text": "Keep midnight. Check the logs tomorrow."},
+            {"id": "r4", "role": "assistant", "revision": 4, "text": "I’ll check which batches finished and flag any failures."},
+        ]
+        now = int(time.time() * 1000)
+        agents[0].update(last_message=turns["rachel"][-1]["text"], head_revision=4, last_activity=now - 60000)
+        agents[1].update(last_message=turns["mike"][0]["text"], last_activity=now - 1260000)
     if args.peer:
         become_peer()
     if args.timed_row:
@@ -3803,6 +3883,14 @@ def main():
     if args.rich:
         become_rich()
     fill_roster(args.roster)
+    if args.branch_example and args.roster:
+        for i, agent in enumerate(agents[2:]):
+            agent["last_activity"] = now - (22 + i) * 60_000
+        for agent in agents:
+            if agent["session"] == "agent-2":
+                agent["last_message"] = "Checking the batch import"
+            if agent["session"] == "agent-8":
+                agent["last_message"] = "Review ready for the next run"
     server = Server(("127.0.0.1", 0), Handler)
     with open(args.port_file, "w") as handle:
         handle.write(str(server.server_address[1]))

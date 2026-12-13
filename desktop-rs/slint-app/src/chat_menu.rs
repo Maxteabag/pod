@@ -122,6 +122,40 @@ pub fn close(window: &AppWindow) {
     menu.set_snooze_target(SharedString::new());
     menu.set_open(SharedString::new());
     menu.set_submenu(SharedString::new());
+    menu.set_history_owner(SharedString::new());
+    window.set_history_pane(Default::default());
+}
+
+/// Keep only the visible owner of a pending history choice. A different
+/// chat using the same pane must never inherit its Return key.
+pub(super) fn sync_history(app: &App, window: &AppWindow) {
+    let menu = window.global::<ChatMenu>();
+    if menu.get_submenu() != "history" {
+        return;
+    }
+    if let Some(active) = app.active_view()
+        && active.shown && active.active && active.history_offered
+        && menu.get_open() == active.id && menu.get_history_owner() == active.session
+        && window.get_surface() == "chats" && window.get_overlay().is_empty()
+        && !window.get_switcher_open() && !crate::launch_view::is_instant_open()
+    {
+        // Do not retain transcript rows, attachments and drafts in a menu.
+        window.set_history_pane(crate::PaneView {
+            id: active.id,
+            session: active.session,
+            name: active.name,
+            active: true,
+            shown: true,
+            history_offered: true,
+            history_current: active.history_current,
+            history_status: active.history_status,
+            history_ready: active.history_ready,
+            history_choices: active.history_choices,
+            ..Default::default()
+        });
+    } else {
+        close(window);
+    }
 }
 
 /// A choice in a submenu: the chat's Tool activity or its messages between
@@ -162,6 +196,94 @@ pub fn artifacts(app: &std::rc::Rc<App>, window: &AppWindow) {
 
 pub fn wire(window: &AppWindow) {
     let menu = window.global::<ChatMenu>();
+    menu.on_fork_from(|pane, id, revision| {
+        if let Some(app) = crate::app() {
+            let session = app.session_of(&pane);
+            let mut engine = app.engine.borrow_mut();
+            if !engine.branch_pending(&session) {
+                engine.with_panes(|tree| tree.focus_pane(&pane));
+                let point = (!id.is_empty()).then(|| (id.as_str(), revision.parse::<i64>().unwrap_or(0)));
+                if !engine.branch_from(&session, point) {
+                    // i18n: fork on a pending, offline or unavailable message
+                    engine.report_error(&tr!("Wait for a saved message in this chat before forking."));
+                }
+            }
+            drop(engine);
+            crate::pump_now(&app);
+        }
+    });
+    menu.on_next_branch(|pane| {
+        if let Some(app) = crate::app() {
+            let session = app.session_of(&pane);
+            app.engine.borrow_mut().next_branch(&pane, &session);
+            crate::pump_now(&app);
+        }
+    });
+    menu.on_follow_branch(|pane, target, compare| {
+        if let Some(app) = crate::app() {
+            let session = app.session_of(&pane);
+            let mut engine = app.engine.borrow_mut();
+            let cut = engine.roster().find(&session).and_then(|a| a.branch_from.as_ref())
+                .filter(|s| engine.roster().find(&target).is_some_and(|a| s.refers_to(a)))
+                .cloned();
+            engine.with_panes(|tree| tree.focus_pane(&pane));
+            let followed = engine.follow_branch(&session, &target, compare);
+            drop(engine);
+            crate::pump_now(&app);
+            if followed && let Some(source) = cut {
+                crate::search_view::reveal_branch(&app, &target, source);
+            }
+        }
+    });
+    menu.on_clear_history(|| {
+        if let Some(window) = crate::window() {
+            if window.global::<ChatMenu>().get_submenu() == "history" {
+                close(&window);
+            } else {
+                window.set_history_pane(Default::default());
+            }
+        }
+    });
+    menu.on_open_history(|pane| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            if window.get_surface() != "chats" || !window.get_overlay().is_empty()
+                || window.get_switcher_open() || crate::launch_view::is_instant_open() { return; }
+            let session = app.session_of(&pane);
+            if !app.engine.borrow().history_offered(&session) { return; }
+            app.engine.borrow_mut().with_panes(|tree| tree.focus_pane(&pane));
+            if app.active_id() != pane || app.active_session() != session { return; }
+            let menu = window.global::<ChatMenu>();
+            app.engine.borrow_mut().read_saved_chats(&session);
+            menu.set_history_owner(session.into());
+            menu.set_submenu("history".into());
+            menu.set_open(pane);
+            crate::pump_now(&app);
+            sync_history(&app, &window);
+        }
+    });
+    menu.on_switch_history(|pane, choice| {
+        if let (Some(app),Some(window))=(crate::app(),crate::window()) {
+            let menu=window.global::<ChatMenu>();
+            let session=app.session_of(&pane);
+            if !window.get_history_visible() || app.active_id() != pane
+                || menu.get_open() != pane || menu.get_history_owner() != session.as_str()
+                || menu.get_submenu() != "history" || crate::launch_view::is_instant_open()
+                || app.engine.borrow().panes().active_session() != session { return; }
+            if !app.engine.borrow_mut().switch_chat(&session, &choice) {
+                close(&window);
+                // i18n: cannot switch a busy or changed chat from history
+                app.engine.borrow_mut().report_error(&tr!("This chat is busy or changed. Reopen saved chats when it is idle."));
+            }
+            crate::pump_now(&app);
+        }
+    });
+    menu.on_toggle_detail(|pane| {
+        if let Some(app) = crate::app() {
+            let session = app.session_of(&pane);
+            app.engine.borrow_mut().toggle_chat_view(&session);
+            crate::pump_now(&app);
+        }
+    });
     menu.on_opened(|pane| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open(&app, &window, &pane);

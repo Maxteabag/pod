@@ -564,6 +564,25 @@ pub fn start_check(name: &str, out: String) {
             crate::look::set_pref(&app, &window, "interactionmode", mode);
         }
         app.engine.borrow_mut().settings_mut().set(crate::vim_view::SETTING, false);
+        // Exercise actual message hit targets and sibling controls at the
+        // same interface and text scales as the theme matrix.
+        if matches!(name, "conversation-branches" | "branch-siblings" | "branch-loading" | "branch-reply" | "fleet-brief")
+            && let Ok(theme) = std::env::var("CLARP_CHECK_THEME")
+            && let Some(window) = crate::window()
+        {
+            let percent = std::env::var("CLARP_CHECK_SCALE").unwrap_or_else(|_| "100".to_owned());
+            assert!(matches!(percent.as_str(), "100" | "125"));
+            assert!(clarp_core::reading_theme::themes().iter().any(|item| item["id"] == theme.as_str()));
+            crate::look::set_pref(&app, &window, "uiscale", "1");
+            crate::look::set_pref(&app, &window, "chromesize", &percent);
+            crate::look::set_pref(&app, &window, "chatzoom", &percent);
+            if std::env::var("CLARP_VISUAL_LAYOUT").as_deref() == Ok("compact") {
+                crate::look::set_pref(&app, &window, "compactexplorer", "on");
+            }
+            app.engine.borrow_mut().set_reading_theme(&theme);
+            crate::pump();
+            check(true, &format!("theme {theme}, interface and chat {percent}%"));
+        }
         // Browser-form and external-opener artifact checks exercise the
         // loopback form server / desktop opener rather than an embedded WebView.
         if matches!(
@@ -667,6 +686,11 @@ pub fn start_check(name: &str, out: String) {
         "quiet-chat" => quiet_checks::quiet_chat_check(out),
         "agent-messages" => quiet_checks::agent_messages_check(out),
         "conversation-view" => conversation_checks::conversation_view_check(out),
+        "conversation-branches" => conversation_checks::branch_check(out),
+        "branch-loading" => conversation_checks::branch_loading_check(out),
+        "branch-reply" => conversation_checks::branch_reply_check(out),
+        "branch-siblings" => conversation_checks::sibling_check(out),
+        "fleet-brief" => conversation_checks::fleet_check(out),
         "audience-flip" => conversation_checks::audience_flip_check(out),
         "observe" => observe_checks::observe_check(out),
         "message-search" => search_checks::message_search_check(out),

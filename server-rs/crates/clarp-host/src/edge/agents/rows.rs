@@ -220,6 +220,7 @@ pub(crate) fn agent_row_typed(
         role: record.role().to_owned(),
         is_janitor: record.is_janitor,
         parent_agent_id: record.parent_agent_id.clone(),
+        branch_from: record.branch_from.as_ref().map(|origin| origin.public()),
         helper_state: families.helper_state(member).map(str::to_owned),
         child_count: keep_usize(child_count),
         running_children: keep_usize(running_children),
