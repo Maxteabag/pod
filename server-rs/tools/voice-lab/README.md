@@ -1004,6 +1004,79 @@ reply records to check that this verification catches corrupt evidence. Report
 response timing over valid replies separately from the number of
 successes across all attempts.
 
+### Gain changes during capture
+
+Hold the original Apple export and detector binary fixed. Make the
+`converted-$rate.json` baselines above first. Choose a fresh directory
+per input rate.
+
+```sh
+for rate in 48000 8000; do
+  env/bin/python gain.py natural captures "$rate" "converted-$rate.json" \
+    "$PWD/acoustic" "levels-$rate"
+done
+```
+
+The original signal, four fixed levels and four ramps use the existing
+16 kHz samples after the Host reduction. The two adaptive conditions use
+the previous 20 ms packet to adjust the next one. In `shared`, the paired
+control receives the foreground mix’s gains. In `independent`, each
+recording supplies its own level history. These are digital perturbations.
+They cannot establish how a particular phone or headset controls gain.
+
+Each condition saves per-case outcomes and the complete gain trajectory
+as little-endian 64-bit dB values, one per 320 samples in manifest order.
+A lower total miss count can coexist with newly missed sentences. Check
+`newMiss`, `later`, `lost` and `newFalse` alongside the totals. Use
+`--modes original rise1000 shared` to select a smaller experiment.
+
+### A 24 kHz wire with no earlier 16 kHz conversion
+
+The Apple conversion study starts with 16 kHz fixtures. This companion
+study keeps the original 22.05 kHz synthesis callbacks, decodes the nine
+pinned CC0 interference recordings directly to 24 kHz and adds a separate
+broadband gust. Save each MP3 as `<manifest key>.mp3`, such as `cooling.mp3`. Find the
+source links, authors and SHA-256 digests in `recordings.json`. Install ffmpeg and the basic lab
+requirements above. If the original MP3 files are already in `sources`,
+omit `--fetch` for a completely offline run. With that flag the command
+downloads only missing source files. It checks the digest of every file.
+
+```sh
+env/bin/python wire_sweep.py generate sources direct --fetch --keep-wire
+env/bin/python wire_sweep.py verify direct
+env/bin/python score.py direct "$PWD/acoustic" candidate
+env/bin/python parity.py direct candidate "$PWD/native-replay"
+```
+
+Choose a nonexistent output directory. The 12 requests cover Norwegian, English and
+both languages in a single utterance. Two speaking rates and pitch settings
+give 24 readings. Each reading has one clean version and ten interference
+tracks at 20, 15, 10, 5 and 0 dB. A background-only control uses the same
+gain, position and noise. This gives 1,224 pairs. Positions, speakers and
+noise sources repeat across levels.
+
+The wire contains mono signed little-endian PCM16. The first command retains
+`direct/wire.pcm`. Omit `--keep-wire` to save about 580 MB. In that case
+verification can only compare the saved wire digest from generation. The ordinary `audio.f32`
+uses the Host detector’s 24 to 16 kHz reduction. The byte offsets for
+these two files are `wireOffset` and `offset` respectively. Start and end
+labels use the 16 kHz detector clock. The level sweep is calibrated on
+the quantized wire. Each case records `wireSnr` and `detectorSnr` because
+the reduction can change the ratio. Use the wire-specific `audit.json`
+for this group. The ordinary synthetic level check assumes calibration
+on the detector input instead.
+
+With the pinned speech library, seed 1937741 and the original recordings,
+the reference wire digest is
+`2612cc6d07c7483bf093c73897bd8322e81ea691ab97bd108d67d08ba2b16815`.
+The reference in `wire_sweep.json` was generated with FFmpeg
+6.1.1-3ubuntu5. It pins the decoded background digests, the original
+wire, the reduced input and the complete case manifest, including the
+speech labels and byte offsets. The manifest contains floating-point
+levels, so numerical library changes can also affect its digest. Both
+detectors read the same reduced input. Agreement alone cannot validate
+the reduction, network packet handling or a physical microphone.
+
 ### Additional recorded vehicle transfer group
 
 This group uses 48 further [FLEURS recordings](https://huggingface.co/datasets/google/fleurs)
@@ -1080,3 +1153,215 @@ Preserve the original row order and source offsets. A timed replay can
 include one 20 ms silent preamble. When comparing the two paths, disclose
 the preamble and subtract it from measured event times. Never publish
 these audio files in a lab report.
+
+### Recorded speech, longer echoes and route changes
+
+Reuse the 48 clean foreground clips in `competing`. This experiment gives
+each driver a different recorded voice in the other language as the
+speaker reference. A repeated voice track has a short pause and tapered
+joins. The optional echo gate receives the same reference for each
+matched pair. Under `drop`, the simulated feed loses half a second of
+reference while the speaker continues to play.
+
+```sh
+for path in short long motion clock switch drop clipped two; do
+    group="recorded-echo-$path"
+    env/bin/python echo_routes.py competing "$group" "$path"
+    env/bin/python score.py "$group" ./acoustic raw
+    env/bin/python parity.py "$group" raw ./native-replay
+done
+```
+
+Budget about 4.1 GB for the eight interleaved PCM files. Each path has
+192 pairs at 20, 10, 0 and −5 dB. The ratio compares foreground speech
+to the combined echo and road noise over the labelled speech interval.
+The ordinary delay lies between 56 and 164 ms. Long delay lies between
+224 and 296 ms. The other paths introduce movement, a 120 ppm clock
+difference, an output switch, missing reference, saturation or a second
+arrival. Preserve recording identity when comparing the same prompt over
+different levels or paths. Record missed, delayed and split utterances
+as well as the number and duration of control triggers. An opening at the
+same instant as an opening in its no-driver control is ambiguous. This
+tests the synchronized reference input offline. It cannot certify speaker
+isolation on a running phone.
+
+## Time the paired Host and concurrent player
+
+The paired test adds two real WebSocket connections to the controlled
+English trial. A temporary Host in a network-isolated container talks to
+an in-process test phone and a local Realtime peer. The peer supplies the
+acoustic edges and local recognition and synthesis results. It never
+contacts a voice provider. The Swift player pulls 10 ms blocks while
+the reply is arriving. This tests response timing with controlled
+provider behaviour. It does not measure an online service, a mobile
+network, physical output or recognition accuracy on spontaneous speech.
+
+Use only the synthetic `natural` input. Use a fresh private folder on the
+build VM. Prepare the decoder, 48 kHz microphone exports, automatic stream,
+80 ms Done exports, acoustic example, and Swift `socket-clock` worker as
+described above and in the iOS manual lab. Use a matched Host and shim
+built through Buildbox, with no installation or service start. Run from
+`server-rs/` through the workstation wrapper and copy the two VM binaries
+from the same output directory before dropping the workspace.
+
+```sh
+BUILDBOX_SEED=0 buildbox-cargo . build --locked -p clarp-host -p clarp-shim --bins
+# Copy target/debug/clarp-host and target/debug/clarp-shim into bin on the VM.
+# Copy tools/tests/{audio_central_loopback,oracle_live_loopback}.py into peers.
+BUILDBOX_SEED=0 buildbox-cargo drop .
+```
+
+The sealed worker accepts the two paths and a local Docker image containing
+Python 3 with a compatible Linux runtime. The image must already exist.
+The fixture starts a new Host with synthetic keys and a temporary directory
+for **each** trial. It rejects an unexpected network interface. Do not
+mount any production data, personal home directory or service socket inside
+the container. Use a non-root VM account and keep `socket_host.py` beside
+the executable `socket-worker`. Run the coordinator on that same VM.
+
+```sh
+set -eu
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=decoder
+image=mcr.microsoft.com/playwright:v1.65.1-noble
+env/bin/python -m unittest test_transport test_socket_clock
+env/bin/python socket_trial.py natural captures "$PWD/acoustic" "$PWD/socket-worker" \
+  bin/clarp-host peers "$image" "$PWD/socket-clock" "$name" > paired.jsonl
+env/bin/python socket_metrics.py natural captures "$PWD/acoustic" paired.jsonl
+```
+
+Use the four-arm experiment to separate input and output. The speech end
+is either automatic or a scripted Done 80 ms after the labelled end.
+Reply packets are 40 ms of audio, either sent as quickly as the Host
+can pass them or sent once every 40 ms. There are 256 trials, in four
+balanced orders over the same 64 inputs. All deadlines and response
+clocks include the simulated reaction time. Pairing time appears separately
+as `setupMs`. No clock is derived from the paired command's transcript.
+
+For the six-arm automatic comparison make three native exports in
+`rates/10`, `rates/20` and `rates/40`. Each folder contains
+`48000.jsonl` and `48000.pcm`. Feed the same 624 source rows to the iOS
+manual converter. The lab rejects different PCM across packet cadences.
+
+```sh
+env/bin/python socket_trial.py natural rates "$PWD/acoustic" "$PWD/socket-worker" \
+  bin/clarp-host peers "$image" "$PWD/socket-clock" "$name" --tap-sweep > taps.jsonl
+env/bin/python socket_metrics.py natural rates "$PWD/acoustic" taps.jsonl --tap-sweep
+```
+
+This second schedule crosses 10, 20 and 40 ms input taps with the same
+two output cadences. It rotates the six positions and their preceding
+treatments every six inputs. A real audio engine may deliver different
+buffer sizes than requested. Label results as nominal input tap timing.
+
+### Exercise the two personal voice protocols
+
+The control command opens a fresh test Host for each of five directed
+checks. They cover Gemini generation and turn completion, a mid-reply
+interruption, idle microphone input and the OpenAI opt-in. The same
+local peers run the four-arm timing comparison. Run these on the
+isolated VM with the binaries, helper files and image prepared above.
+
+```sh
+env/bin/python socket_controls.py bin/clarp-host peers "$image"
+env/bin/python socket_trial.py natural captures "$PWD/acoustic" "$PWD/socket-worker" \
+  bin/clarp-host peers "$image" "$PWD/socket-clock" "$name" --provider-sweep > profiles.jsonl
+env/bin/python socket_metrics.py natural captures "$PWD/acoustic" profiles.jsonl --provider-sweep
+```
+
+The Host must confirm `gemini-4-live` or `gpt-realtime-2.1` on the phone
+and configure the corresponding local peer. Both receive identical
+40 ms microphone packets. For this comparison only automatic endpoints
+are used, with both reply cadences. The Gemini peer supplies the
+transcript and audio after its local end decision. The OpenAI peer also
+checks the Host's item binding. These procedures measure the local
+protocol handling and scheduling. They give no estimate of relative
+model speed. Use one study flag at a time.
+
+### Norwegian, English and mixed-language sockets
+
+Use the same private VM directory as above. Keep the local multilingual
+decoder in `stt` and its preinstalled model under `asr`. With the original
+automatic 48 kHz capture, the worker takes 192 positive timing clips in
+seeded order. Each clip uses the same automatic acoustic boundary on
+both paths. The order alternates within the input language. The
+recognizer starts after an eligible close, with up to one second of
+pre-roll and the entire measured ending. The same rule-based response
+uses Norwegian synthesis when the recognizer detects Norwegian (`no`)
+and English otherwise. Both replies are sent in 40 ms intervals.
+
+```sh
+HF_HUB_OFFLINE=1 env/bin/python socket_languages.py run natural captures "$PWD/acoustic" \
+    "$PWD/socket-worker" bin/clarp-host peers "$image" "$PWD/socket-clock" stt/bin/python > languages.jsonl
+env/bin/python socket_languages.py audit natural captures "$PWD/acoustic" languages.jsonl
+```
+
+The pilot covers nine clips, or `--limit 18` individual attempts. Use
+`--offset 18` for the rest after checking that complete prefix. Audit
+only whole pairs in order. This run measures end-of-utterance recognition
+and local protocol time. The English streaming experiment uses a
+different decoder that can begin processing earlier. Both mixed prompts
+are outside the response rules' command set. Use the exact-text and
+timing results for these prompts. The `supported` field marks each group
+that has defined command classes.
+
+### Resume and check a paired measurement
+
+The coordinator's `--offset` and `--limit` count individual trials, including
+their position in the playback order. For a resume, verify that completed
+JSON lines have consecutive `attempt` values beginning at zero. Start the
+next file at the first incomplete attempt. Pass completed files to the
+scorer in that order. Its optional `--limit` must cover a whole number of
+four- or six-arm groups. For example the first 12 tap trials cover two
+complete examples. Avoid appending a partial line from an interrupted
+worker.
+
+The scorer independently checks delivery on the original tap schedule,
+every acoustic input boundary, the exact decoder input digest, response
+eligibility, command class, first-word markers and the 240 ms pre-roll.
+It also checks that elapsed time covers every remaining 10 ms pull after
+each packet receipt, both word markers and all reported late quanta.
+For example, a trace cannot finish 280 ms of playback just 80 ms after
+rendering its first sample, even if every word marker is plausible.
+An initial full packet of digital silence can be omitted by the Host.
+Such a packet still costs time at the original send cadence. The test
+checks all subsequent samples after conversion, after the two sockets
+and after Swift rendering. Any changed or missing nonzero PCM invalidates
+the timing run. Include missed turns and requests for repetition in the
+denominator. Only timed matching replies whose first word finishes strictly
+before 700 ms count as successful.
+
+### Reconstruct the returned audio
+
+Keep a separate JSONL file for each uninterrupted invocation, including
+the pilot and every resume. Use the same synthesis library, voice data,
+numerical packages and local fixture configuration. After checking the
+combined experiment with the appropriate socket scorer, run the sample
+audit in a fresh process for **each** file. Do not concatenate the files
+for this check. The speech synthesizer retains state across calls and
+restarts from its warmup after a resume.
+
+```sh
+env/bin/python -m unittest test_acoustic_audits
+env/bin/python check_reply_pcm.py pilot.jsonl
+env/bin/python check_reply_pcm.py resumed.jsonl
+```
+
+The audit regenerates samples using the saved reply text. It checks
+the clock, source and received PCM lengths and SHA-256 digests, the
+leading silent packet if omitted and both first-word boundaries.
+The `providerVerified` total counts only replies with independent source
+fields. It reports replies containing recognized words separately from
+all timed responses. A punctuation-only input can elicit an audible retry prompt.
+
+For an old recording made before the worker saved the provider fields,
+pass `--allow-receiver-only` to both `socket_metrics.py` and
+`check_reply_pcm.py`. This permits timed records with all four provider
+fields absent. They count as `receiverOnly`. Partly missing receipts still
+fail. The regenerated bytes can establish what reached the player in those
+older records, with no separate source hash to verify.
+
+To inspect one timed response, add `--attempt N --export reply.pcm` to
+its invocation. Use the original zero-based `attempt` from the file and
+a fresh path. Only the verified received waveform is written, in mono
+signed little-endian PCM16 at 24 kHz. It describes the samples reaching
+the player. A playback gap needs the separate packet and renderer logs.

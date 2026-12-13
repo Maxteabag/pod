@@ -87,7 +87,7 @@ class RingVoice(ResponseVoice):
     def render(self, language, reply, clock, actual_end, recognized):
         self.words = []
         self.speak.cache_clear()
-        self.speak("en", reply, 165, 48)
+        self.speak("nb" if language == "no" else "en", reply, 165, 48)
         samples = resample_poly(
             np.concatenate(self.parts).astype(float), OUTPUT_RATE, self.rate
         )

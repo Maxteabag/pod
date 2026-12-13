@@ -76,7 +76,7 @@ def test_optional_features_keep_their_introduction_contract():
         250: {"chat_read_cursor", "notification_action_target"},
         251: {"conversation_branches", "guarded_session_switch", "session_history_origins"},
         252: {"oracle_handoff_resume_receipt", "oracle_gemini_playback_drain",
-              "tts_google_chirp_locales", "oracle_openai_realtime"},
+              "tts_google_chirp_locales", "oracle_openai_realtime", "oracle_managed_model_receipt"},
     }
     offered = features()
     for number, names in expected.items():
