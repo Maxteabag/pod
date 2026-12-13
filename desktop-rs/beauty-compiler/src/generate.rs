@@ -3,6 +3,16 @@
 use crate::{Object, Verified, validate};
 use std::{collections::HashSet, fmt::Write, fs, path::Path};
 
+/// Embedded faces available before asynchronous OS discovery. File and
+/// Studio documents may still request arbitrary installed font families.
+pub const BUNDLED_FAMILIES: &[(&str, bool)] = &[
+    ("Figtree", false),
+    ("Space Grotesk", false),
+    ("Instrument Serif", false),
+    ("IBM Plex Mono", true),
+    ("Atkinson Hyperlegible Next", false),
+];
+
 pub fn catalog(root: &Path) -> Vec<Verified> {
     let mut ids = HashSet::new();
     let mut themes = Vec::new();
@@ -20,6 +30,12 @@ pub fn catalog(root: &Path) -> Vec<Verified> {
                     let id = theme.spec["id"].as_str().unwrap();
                     if !ids.insert(id.to_owned()) || id == "custom" {
                         errors.push(format!("{name}[{index}] duplicate or reserved id {id}"));
+                    }
+                    let family = theme.spec["fontFamilies"][0].as_str().unwrap_or_default();
+                    if !BUNDLED_FAMILIES.iter().any(|&(name, _)| name == family) {
+                        errors.push(format!(
+                            "{name}[{index}] {id} · first reading face {family:?} is not embedded"
+                        ));
                     }
                     themes.push(theme);
                 }
@@ -167,6 +183,15 @@ export global Grid {
 #[cfg(feature = "slint-audit")]
 pub fn prepare(ui: &Path) -> std::path::PathBuf {
     crate::purity::audit(ui);
+    let entry = fs::read_to_string(ui.join("theme.slint")).expect("shared typography");
+    for &(family, _) in BUNDLED_FAMILIES {
+        let stem = family.replace(' ', "");
+        let import = format!("import \"../../assets/fonts/{stem}-Regular.ttf\";");
+        assert!(
+            entry.lines().any(|l| l.trim() == import),
+            "theme.slint needs an embedded face for {family}"
+        );
+    }
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     slint(Path::new("../core/src"), &out);
     out
