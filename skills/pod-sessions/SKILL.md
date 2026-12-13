@@ -26,7 +26,7 @@ snapshot row's `last_message` when available.
 
 ## Check unread state
 
-On Hosts advertising `chat_read_cursor` (contract 248), an agent row may have
+On Hosts advertising `chat_read_cursor` (contract 249), an agent row may have
 `chat_cursor.latest` and `chat_cursor.read_through`. The difference is the
 number of unread notices in that chat. Compare only within the same Host
 and agent ID. A muted chat, a snoozed chat or a helper gets no new marks.
@@ -45,7 +45,7 @@ the whole chat. Never combine the two guards. A 409 means the chat has changed.
 Refresh before acting and preserve the new messages. Older Hosts have no guarded read.
 The Host exposes this to connected clients independently of app version.
 
-On Hosts advertising `notification_action_target` (contract 248), use the
+On Hosts advertising `notification_action_target` (contract 249), use the
 same notification's `session` and `if_agent_id` on a requested reply
 (`POST /send`), mute (`POST /agent-mute`) or retry (`POST /turn-retry`).
 A 409 or 404 can mean that the original agent no longer owns this chat.

@@ -21,7 +21,7 @@ fn sorted(mut rows: Vec<Value>) -> Vec<Value> {
 }
 
 /// The historical fixture lets a full pairing inherit an unowned grant.
-/// Contract 248 keeps that authority with its original registration. Check
+/// Contract 249 keeps that authority with its original registration. Check
 /// the exact four affected snapshots, including the active send list, while
 /// preserving the generated reference file and every other comparison.
 fn pairing_boundary(scenario: &mut Value, phone: &Value) {
