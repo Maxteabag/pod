@@ -540,9 +540,8 @@ impl Conversation {
         now: Now,
         observe: impl FnOnce(&[u8], bool),
     ) -> Phoned {
-        if self.closing || self.closed {
-            return Phoned::Taken;
-        }
+        // Preserve command parsing and the provider close handshake.
+        // Closing retires authority to act, even before session.closed.
         let Some(event) = phone::event(raw) else {
             wire.phone(json!({ "type": "oracle_v2.notice", "message": UNSUPPORTED }));
             return Phoned::Unsupported;
