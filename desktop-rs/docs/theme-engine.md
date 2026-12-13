@@ -1,10 +1,40 @@
 # Desktop theme engine
 
-The Rust desktop offers 26 presets. Open **Settings → Appearance → Theme** or
+The Rust desktop offers 26 bundled presets. Open **Settings → Appearance → Theme** or
 search for **reading theme** in **Ctrl+K**. The picker shows the active choice,
 a sample of each palette, its typeface and a description. Search also matches
 material, density, stream and type categories. Enter applies the selection to
 the running window. Left and right step through presets from Settings.
+
+## Install local presets
+
+Put a UTF-8 `.json` file in the `themes` folder beside the desktop's default
+`settings.json`. Restart the desktop after adding, replacing or removing
+files. The default folders are
+
+- Linux — `~/.config/MaxTeaBag/ClarpSlint/themes/`
+- macOS — `~/Library/Application Support/com.maxteabag.Clarp.desktop/themes/`
+- Windows — `%LOCALAPPDATA%\Pod\Desktop\themes\`
+
+If `XDG_CONFIG_HOME` is set, it replaces `~/.config` on Linux or the
+desktop's app config directory on macOS and Windows.
+
+Each file holds one complete theme object or an array of objects in display
+order. For a light and dark pair, give each its own id and label, such as
+`slate-light` and `slate-dark`, and set `light` to `true` and `false`
+respectively. Both appear in the same picker. Selecting one also switches
+the native widget color scheme.
+
+Files load in filename order after the bundled presets. The compiler checks
+each entry. The first valid definition of an id wins. Bundled ids and
+`custom` are reserved. The desktop logs unreadable files, malformed JSON and
+rejected entries. Other valid entries remain available.
+
+The desktop remembers the selected id and any personal overrides. To use
+the same selection on another computer, copy the theme files separately.
+If the selected id is missing at startup, the desktop uses the current
+interaction mode's default. Opening a preset in Theme Studio edits a copy.
+Applying it replaces the Studio slot and leaves the original file intact.
 
 ## Edit one theme
 

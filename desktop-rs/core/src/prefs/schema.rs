@@ -24,8 +24,10 @@ pub fn problems(settings: &Settings) -> Vec<String> {
         match spec.scope {
             Scope::Global => {
                 if let Some(Err(error)) = settings.get(spec.key).map(|raw| decode(spec, raw)) {
+                    // A removed preset falls back to the interaction mode's theme.
+                    let fallback = if spec.key == THEME_KEY { Value::from(theme.as_str()) } else { default_value(spec, &theme) };
                     // i18n: Settings file problems and :set errors, shown on the settings page; {0} is the problem (one of the "must be" lines), {1} the default value used instead
-                    out.push(tr!("{0}; using {1}", error, display_local(spec, &default_value(spec, &theme))));
+                    out.push(tr!("{0}; using {1}", error, display_local(spec, &fallback)));
                 }
             }
             Scope::Theme { .. } => {}
@@ -39,7 +41,7 @@ pub fn problems(settings: &Settings) -> Vec<String> {
             continue;
         };
         for (theme_id, entry) in all {
-            if reading_theme::normalized_theme_id(theme_id) != *theme_id {
+            if !reading_theme::is_available(theme_id) {
                 // i18n: Settings file problems and :set errors, shown on the settings page; {0} a settings-file key (code), {1} a reading theme's id that does not exist
                 out.push(tr!("{0}: there is no reading theme called {1}", key, theme_id));
             }
@@ -187,7 +189,7 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
                 let known_theme = if theme_id == CUSTOM_ID {
                     has_studio
                 } else {
-                    reading_theme::normalized_theme_id(theme_id) == *theme_id
+                    reading_theme::is_available(theme_id)
                 };
                 if !known_theme {
                     // i18n: Settings > Import settings…, a problem with the imported file, listed on the settings page; {0} a settings-file key (code), {1} a reading theme's id that does not exist
