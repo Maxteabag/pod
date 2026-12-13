@@ -24,12 +24,16 @@ pub fn prepare() {
     });
 }
 
-pub fn release_idle() {
+pub(crate) fn discard_waveform() {
     POOL.with_borrow_mut(|slot| {
         if let Some(pool) = slot {
             pool.mask = None;
         }
     });
+}
+
+pub fn release_idle() {
+    discard_waveform();
     mpv::release_idle(&platform::runtime::handle());
 }
 
