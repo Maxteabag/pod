@@ -65,6 +65,7 @@ impl Engine {
         // for a while. Retire canvas callbacks before clearing the identity.
         self.suspend_native();
         self.api.retire_media();
+        self.release_pending_reads();
         self.set_avatar_scope(None, false);
         self.reset_transcript_images();
         self.token.clear();
