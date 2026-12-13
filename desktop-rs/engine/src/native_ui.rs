@@ -114,6 +114,7 @@ impl Engine {
             c.read.clear();
             c.again = false;
             if !c.write.is_empty() {
+                // i18n: Native artifact, warning after losing the reply to a write
                 c.error = tr!("Connection interrupted. Check the result before retrying.");
                 c.write.clear();
                 c.requested_type.clear();
@@ -490,6 +491,7 @@ impl Engine {
                         }
                         patch = row.cloned();
                     }
+                    // i18n: Native artifact, error when the response cannot be read
                     None => c.read_error = tr!("Invalid native artifact"),
                 }
             }
@@ -499,10 +501,12 @@ impl Engine {
                     && obj.get("type_id").and_then(Value::as_str) == Some(requested_type.as_str())
                     && portable_digest(&digest)
                 {
+                    // i18n: Native artifact, success message with the saved type identifier
                     c.message = tr!("Saved type {}", requested_type);
                     c.saved_type = requested_type;
                     c.saved_digest = digest;
                 } else {
+                    // i18n: Native artifact, error when the saved type cannot be confirmed
                     c.error = tr!("Could not verify the saved type");
                 }
             }
@@ -511,8 +515,10 @@ impl Engine {
                     || obj.get("type_id").and_then(Value::as_str) != Some(c.shareable_type())
                     || obj.get("portable_digest").and_then(Value::as_str) != Some(c.digest())
                 {
+                    // i18n: Native artifact, error sharing a type with the organization
                     c.error = tr!("Sharing failed");
                 } else {
+                    // i18n: Native artifact, confirmation after sharing a type with the organization
                     c.message = tr!("Shared with Org");
                 }
             }
@@ -524,6 +530,7 @@ impl Engine {
                 if obj.get("ok").and_then(Value::as_bool) == Some(true) {
                     c.message = message
                         .map(str::to_owned)
+                        // i18n: Native artifact, default status after a successful action
                         .unwrap_or_else(|| tr!("Action completed"));
                     generate = obj.get("refresh").and_then(Value::as_bool) == Some(true)
                         && c.artifact.as_ref().is_some_and(|a| a.has_command);
@@ -534,6 +541,7 @@ impl Engine {
                 } else {
                     c.error = message
                         .map(str::to_owned)
+                        // i18n: Native artifact, default status after an unsuccessful action
                         .unwrap_or_else(|| tr!("Action failed"));
                 }
             }

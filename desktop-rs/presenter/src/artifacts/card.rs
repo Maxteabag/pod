@@ -483,6 +483,7 @@ fn fill_native_preview(item: &mut ArtifactCardVm, row: &Value) {
                     if let Some(first) = rows.first() {
                         item.first_row = clipped_cells(first, |_| "…".into());
                     }
+                    // i18n: Artifact card, number of table rows
                     item.rows_count = tr!("{n} row" | "{n} rows" % rows.len());
                 }
                 Block::List { items } | Block::Timeline { items } => {
@@ -512,6 +513,7 @@ fn fill_native_preview(item: &mut ArtifactCardVm, row: &Value) {
         false
     }
 
+    // i18n: Artifact card, button that opens the full canvas
     item.action = tr!("Open canvas");
     let Some(artifact) = native_artifact(row) else { return };
     if let Some(h) = &artifact.spec.header {

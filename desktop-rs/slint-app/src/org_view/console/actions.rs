@@ -8,8 +8,8 @@ pub(super) fn ask(w: &AppWindow, op: Operation, question: String) {
         return;
     }
     let label = match &op {
-        // i18n: Organization settings, confirm a change to the selected frameworks
         Operation::Compliance(Some(change)) if change.remediation_key().is_none() => {
+            // i18n: Organization settings, confirm a change to the selected frameworks
             tr!("Save frameworks")
         }
         // i18n: Organization settings, confirm applying the proposed change

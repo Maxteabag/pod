@@ -62,6 +62,7 @@ export component NativeFilter inherits Field {
     property <string> query: root.block.filter;
     input-id: "native-filter:" + root.block.key;
     accessible-label: root.placeholder-text;
+    // i18n: Native artifact, placeholder in the table row filter
     placeholder-text: root.block.body == "" ? @tr("Filter rows…") : root.block.body;
     clearable: true;
     search-icon: true;
@@ -125,6 +126,7 @@ export component NativeTable inherits VerticalLayout {
         clip: true;
         accessible-role: table;
         accessible-id: "native-table:" + root.block.key;
+        // i18n: Native artifact, accessible label for the table
         accessible-label: @tr("Data table");
         keys := FocusScope {
             changed has-focus => { NativeBridge.keyboard = self.has-focus; }
@@ -215,6 +217,7 @@ export component NativeTable inherits VerticalLayout {
         if root.count == 0: Text {
             y: root.heading-height + Design.stroke;
             height: root.row-height;
+            // i18n: Native artifact, empty state when the filter hides all rows
             text: @tr("No matching rows");
             color: Palette.muted;
             horizontal-alignment: center;
