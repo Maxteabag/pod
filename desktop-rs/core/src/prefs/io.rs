@@ -115,20 +115,30 @@ pub fn validate(spec: &Spec, value: &Value) -> Result<Value, String> {
             Ok(json!(n))
         }
         Kind::Choice { .. } => {
-            let options = options_of(spec);
             let mut text = match value {
                 Value::String(s) => s.clone(),
                 Value::Number(n) => n.to_string(),
                 _ => String::new(),
             };
+            // A file's display name can match a later theme id, including
+            // Studio's. Picker targets and saved ids must always win.
+            let mut match_label = true;
+            if spec.key == super::THEME_KEY {
+                let id = text.to_ascii_lowercase();
+                if reading_theme::is_available(&id) {
+                    return Ok(Value::from(id));
+                }
+                match_label = id != reading_theme::CUSTOM_ID;
+            }
             // Tool activity's "Hidden" became "Hide when done" (#653): the
             // stored index is the same, and the old word still means it.
             if spec.name == "toolactivity" && text.eq_ignore_ascii_case("hidden") {
                 text = "hide-when-done".to_owned();
             }
+            let options = options_of(spec);
             options
                 .iter()
-                .find(|(id, label)| id.eq_ignore_ascii_case(&text) || label.eq_ignore_ascii_case(&text))
+                .find(|(id, label)| id.eq_ignore_ascii_case(&text) || match_label && label.eq_ignore_ascii_case(&text))
                 .map(|(id, _)| Value::from(id.clone()))
                 .ok_or_else(|| {
                     let ids = options.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>().join(", ");
