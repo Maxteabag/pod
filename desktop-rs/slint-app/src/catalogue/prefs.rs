@@ -67,7 +67,14 @@ pub(super) fn register() -> Vec<Setting> {
             // least, with nothing in between.
             Kind::Number { min, max, step, unit, .. } if name == "windowopacity" => Setting::number(
                 entry, section, crate::opacity::current,
-                move |app, window, value| look::set_pref(app, window, name, &number_text(value, step)),
+                move |app, window, value| {
+                    // Stepping against the current limit or confirming the
+                    // checked value must preserve a lower saved request.
+                    // Delete is still an explicit reset to full opacity.
+                    if value != crate::opacity::current(app) {
+                        look::set_pref(app, window, name, &number_text(value, step));
+                    }
+                },
                 min, max, step, unit,
             )
             .range_from(|app| Some((crate::opacity::minimum(app), 100.0)))
