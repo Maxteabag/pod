@@ -249,6 +249,8 @@ impl Engine {
         self.archived_dirty = true;
         self.archived_generation += 1;
         self.release_pending_reads();
+        self.prefetch.clear();
+        self.drop_feedback();
         // Reopening the Host stream does not cancel a separate Org request.
         // Preserve its slot, pending row and status poll on this same Host.
         self.send_in_flight.retain(|_, id| self.edge.pending.contains(id));

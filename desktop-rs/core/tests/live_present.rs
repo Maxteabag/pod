@@ -933,3 +933,23 @@ fn a_message_that_waits_for_the_next_turn_stays_below_the_working_line() {
     let read = present(&steered_turn(Some(json!(["u-steer"]))), &rows, &grouped);
     assert_eq!(shown_order(&read, &rows), ["u-go", "live:fold:tr-s@u-steer", "u-steer", "live:fold:tr-s", "u-waits"]);
 }
+
+#[test]
+fn a_grouped_turn_shows_working_before_any_item_or_log_row() {
+    let mut opts = options(&[], 1759480038878);
+    opts.fold_running = true;
+    let empty = turn_full(after(1));
+    assert!(empty.items().is_empty());
+    let before = present(&empty, &[], &opts);
+    assert_eq!(titles(&before), ["Working"]);
+    let fold = &before.entries[0];
+    assert_eq!(fold.key, "live:fold:tr-1");
+    assert_eq!(fold.meta, "38s");
+    assert!(!fold.expandable);
+    let after_item = present(&turn_full(after(2)), &[], &opts);
+    assert_eq!(after_item.entries.len(), 1);
+    assert_eq!(after_item.entries[0].key, fold.key);
+    assert_eq!(after_item.entries[0].meta, fold.meta);
+    assert!(after_item.entries[0].expandable);
+    assert!(present(&turn_full(1), &[], &opts).entries.is_empty());
+}

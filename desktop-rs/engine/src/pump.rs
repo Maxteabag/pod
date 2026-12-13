@@ -51,7 +51,7 @@ impl Engine {
                     }
                 }
                 Message::SnapshotRetryDue(token) => self.snapshot_retry_due(token),
-                Message::DeliveryDue { client_id, token } => self.delivery_timed_out(&client_id, token),
+                Message::DeliveryDue { session, client_id, token } => self.delivery_timed_out(&session, &client_id, token),
                 Message::DraftsDue(token) => self.drafts_due(token),
                 Message::PanesWritten(result) => self.panes_written(result),
                 Message::Narrator(timer) => self.narrator_due(timer),
@@ -65,6 +65,8 @@ impl Engine {
                 Message::PortraitsCached(cached) => cached.into_iter().for_each(|c| self.portrait_cached(c)),
                 Message::CacheSaveDue { session, token } => self.cache_save_due(&session, token),
                 Message::SearchCache { read, chats } => self.search_cache_read(read, chats),
+                Message::Prefetched(session, ticket, loaded) => self.prefetched(&session, ticket, loaded),
+                Message::ExpirePrefetch(session, ticket) => self.prefetch.expire(&session, ticket),
                 Message::FormEventsDue { key, token } => self.form_events_due(&key, token),
                 Message::PeerCredential { base, token, generation } => self.peer_credential(&base, token, generation),
                 Message::PeersDue(generation) => self.peers_due(generation),

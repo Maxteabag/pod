@@ -76,9 +76,9 @@ pub(crate) fn arrange_parts(
             Some(cut) => format!("live:fold:{turn_id}{PART}{}", cut.row),
             None => format!("live:fold:{turn_id}"),
         };
-        // The working line goes on below the last message read while the
-        // turn runs, even before anything runs after it.
-        let working = !settled && index == last && last > 0;
+        // The running turn owns one Working row from the start, including
+        // the silence before its first item and after a message read into it.
+        let working = !settled && index == last;
         let entries = arrange_part(&key, turn, settled, index == last, timed, working, items, &mut rows_of, options);
         timed &= !entries.iter().any(|e| e.kind == Kind::Fold);
         arranged.push(entries);

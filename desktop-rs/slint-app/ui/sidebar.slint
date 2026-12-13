@@ -57,6 +57,8 @@ export component Sidebar inherits Surface {
             root.archive-toggled(false);
         }
     }
+    callback prefetch(string);
+    callback hover-chat(string, bool);
     callback chosen(string);
     callback story-opened(string);
     callback processes(string, length, length);
@@ -537,6 +539,8 @@ export component Sidebar inherits Surface {
                         root.cursor-drawn = root.cursor;
                     }
                 }
+                hover-chat(session, over) => { root.hover-chat(session, over); }
+                prefetch => { if (!row.archived && !row.selected) { root.prefetch(row.session); } }
                 clicked => { if (!row.archived) { root.chosen(row.session); } }
                 story-clicked => { if (!row.archived) { root.story-opened(row.session); } }
                 done-toggled(parent) => { root.done-toggled(parent); }

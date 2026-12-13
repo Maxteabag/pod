@@ -87,6 +87,7 @@ impl Engine {
         self.retire_endpoint();
         self.set_has_stored_credential(false);
         self.reset_transient_state();
+        self.send_owners.clear();
         self.clear_host_artifacts();
         self.reset_render_specs();
         self.reset_narrator();

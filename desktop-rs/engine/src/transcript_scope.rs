@@ -142,6 +142,7 @@ impl ReusedKey {
 
 impl Engine {
     pub(crate) fn retire_cache_work(&mut self) {
+        self.prefetch.clear();
         if let Some(writer) = self.cache_save_token.take() {
             writer.retire();
         }
@@ -465,8 +466,18 @@ impl Engine {
     }
 
     pub(crate) fn restore_cached_log(&mut self, session: &str, snapshot: &Object) -> bool {
+        self.restore_local_rows(session, |chat| chat.restore_cache_snapshot(snapshot))
+    }
+
+    /// Both a direct disk read and a decoded page must honour the same
+    /// session ownership and provisional log rules.
+    pub(crate) fn restore_local_rows(
+        &mut self,
+        session: &str,
+        apply: impl FnOnce(&mut clarp_core::conversation::Conversation) -> bool,
+    ) -> bool {
         let provisional = self.transcript_scope.provisional_logs.contains(session);
-        let restored = self.with_conversation(session, |chat| chat.restore_cache_snapshot(snapshot)).unwrap_or(false);
+        let restored = self.with_conversation(session, apply).unwrap_or(false);
         if restored && !provisional {
             // The added rows came from an eligible offline file.
             self.transcript_scope.provisional_logs.remove(session);

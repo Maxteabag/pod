@@ -205,6 +205,7 @@ impl Engine {
         if new.is_empty() {
             return;
         }
+        self.prefetch.clear();
         if let Some(cache) = self.transcript_cache.as_ref() {
             match cache.all(&self.cache_key) {
                 Ok(chats) => {
