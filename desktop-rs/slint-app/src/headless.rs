@@ -92,12 +92,41 @@ thread_local! {
     /// The last frame drawn (width, height, pixels) and how many so far.
     static FRAME: RefCell<(usize, usize, Vec<PremultipliedRgbaColor>, u64)> = const { RefCell::new((0, 0, Vec::new(), 0)) };
     static VERIFY: RefCell<Option<Verify>> = const { RefCell::new(None) };
+    static AFTER_DISPATCH: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
     static AFTER_DRAW: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+/// Observe the bridge after the UI queue drains, before software rendering.
+pub fn after_dispatch(hook: Option<Box<dyn Fn()>>) {
+    AFTER_DISPATCH.with(|h| *h.borrow_mut() = hook);
 }
 
 /// Runs `hook` after every frame drawn from now on (None: no longer).
 pub fn after_draw(hook: Option<Box<dyn Fn()>>) {
     AFTER_DRAW.with(|h| *h.borrow_mut() = hook);
+}
+
+/// Per-pixel contrast against the left edge of each scanline in a logical
+/// rectangle. Read the current software frame without encoding a screenshot.
+pub fn frame_ink((x, y, w, h): (f32, f32, f32, f32), scale: f32) -> Vec<u8> {
+    FRAME.with_borrow(|(width, height, pixels, _)| {
+        let left = (x * scale) as usize;
+        let right = (((x + w) * scale) as usize).min(*width);
+        let top = (y * scale) as usize;
+        let bottom = (((y + h) * scale) as usize).min(*height);
+        if left >= right || top >= bottom {
+            return Vec::new();
+        }
+        let mut ink = Vec::with_capacity((right - left) * (bottom - top));
+        for row in top..bottom {
+            let start = row * (*width + MARGIN);
+            let paper = pixels[start + left];
+            ink.extend(pixels[start + left..start + right].iter().map(|p| {
+                p.red.abs_diff(paper.red).max(p.green.abs_diff(paper.green)).max(p.blue.abs_diff(paper.blue))
+            }));
+        }
+        ink
+    })
 }
 
 /// A partial frame that differs from a whole repaint of the same state:
@@ -279,6 +308,11 @@ impl Platform for Headless {
             if self.queue.quit.load(Ordering::SeqCst) {
                 return Ok(());
             }
+            AFTER_DISPATCH.with_borrow(|hook| {
+                if let Some(hook) = hook {
+                    hook();
+                }
+            });
             // No resize after a scale change here: the app's own
             // (`desktop::rescale`) must keep the window in its pixels, or this
             // renderer panics as the real window's does (the avatars check
