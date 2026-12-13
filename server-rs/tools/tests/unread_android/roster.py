@@ -250,6 +250,7 @@ def card_owner(ui, host, bridge, desk, create, reply, old):
         return host.request("/decisions", {
             "session": "maple", "title": question, "question": question,
             "response_type": "approval", "blocks_progress": True,
+            "priority_reason": "The next test step needs a decision",
         }, expected=(201,))["artifact"]["decision"]
 
     reply("maple", "original")
