@@ -597,7 +597,7 @@ mod native_ui_scope {
         )
         .unwrap();
         engine.server_id = host.into();
-        engine.updates.artifacts_mut().push(json!({
+        engine.updates.artifacts_mut().push(serde_json::json!({
             "artifact_id":"shared-id","type":"native_ui","session":"lab","title":host,
             "payload":{"schema":"pod_ui_v1","revision":1,"spec":{"header":{"title":host}}}
         }));
