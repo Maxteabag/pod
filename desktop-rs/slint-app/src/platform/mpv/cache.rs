@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::Instant;
 
 use clarp_net::ApiClient;
 
@@ -60,6 +61,9 @@ struct File {
     slabs: HashMap<u64, CachedSlab>,
     total: Option<u64>,
     tag: Option<(String, std::time::Instant)>,
+    // Unique to this File under its owner, generation, base and path.
+    // Allocate only for a tagged waveform snapshot. Any change revokes it.
+    waveform: Option<Arc<Instant>>,
     last_used: u64,
 }
 
@@ -101,10 +105,17 @@ impl SlabCache {
         Self { files: HashMap::new(), total_bytes: 0, max_bytes, clock: 0 }
     }
 
-    pub(super) fn clip(&self, scope: &Scope, limit: usize) -> Option<Vec<Arc<Vec<u8>>>> {
-        let file = self.files.get(scope)?;
+    #[cfg(test)]
+    pub(super) fn clip(&mut self, scope: &Scope, limit: usize) -> Option<Vec<Arc<Vec<u8>>>> {
+        self.snapshot(scope, limit).map(|clip| clip.chunks)
+    }
+
+    fn snapshot(&mut self, scope: &Scope, limit: usize) -> Option<ResidentClip> {
+        let file = self.files.get_mut(scope)?;
         let total = file.total?;
-        if total > limit as u64 || total == 0 { return Some(Vec::new()); }
+        if total > limit as u64 || total == 0 {
+            return Some(ResidentClip { chunks: Vec::new(), source: None });
+        }
         if file.tag.as_ref().is_some_and(|(_, expires)| *expires <= std::time::Instant::now()) {
             return None;
         }
@@ -114,7 +125,13 @@ impl SlabCache {
             if bytes.len() as u64 != (total - index * CHUNK).min(CHUNK) { return None; }
             chunks.push(bytes.clone());
         }
-        Some(chunks)
+        let source = match &file.tag {
+            Some((tag, until)) if !tag.is_empty() && *until > Instant::now() => {
+                Some(Arc::downgrade(file.waveform.get_or_insert_with(|| Arc::new(*until))))
+            }
+            _ => None,
+        };
+        Some(ResidentClip { chunks, source })
     }
 
     pub(super) fn get(&mut self, scope: &Scope, slab: u64) -> Option<(Arc<Vec<u8>>, Option<u64>)> {
@@ -149,6 +166,7 @@ impl SlabCache {
             if let (Some((_, old)), Some((_, new))) = (&file.tag, &tag)
                 && old < new
             { return; }
+            file.waveform = None;
             file.tag = tag;
         }
     }
@@ -180,6 +198,7 @@ impl SlabCache {
         let file = self.files.entry(scope.clone()).or_default();
         let forward = slab == 0 || file.slabs.get(&(slab - 1)).is_some_and(|prev| prev.last_used == file.last_used);
         file.last_used = self.clock;
+        file.waveform = None;
         file.total = total.or(file.total);
         if let Some(old) = file.slabs.insert(slab, CachedSlab { bytes, last_used: self.clock }) {
             self.total_bytes -= old.bytes.capacity();
@@ -203,6 +222,7 @@ impl SlabCache {
             if &victim == scope && file.total.is_some_and(|t| t > self.max_bytes as u64) {
                 index = file.replay_victim(slab, index, forward);
             }
+            file.waveform = None;
             let old = file.slabs.remove(&index).expect("slab");
             self.total_bytes -= old.bytes.capacity();
             if file.slabs.is_empty() {
@@ -217,14 +237,19 @@ pub(super) fn slab_cache() -> &'static Mutex<SlabCache> {
     CACHE.get_or_init(|| Mutex::new(SlabCache::new(SLAB_CACHE_MAX_BYTES)))
 }
 
+pub(crate) struct ResidentClip {
+    pub chunks: Vec<Arc<Vec<u8>>>,
+    pub source: Option<Weak<Instant>>,
+}
+
 /// Return an in-memory snapshot only when the entire file is already
 /// resident. None means a later state change can retry. An empty list marks
 /// an oversized clip. Looking at the waveform never changes eviction order.
-pub(crate) fn resident_clip(api: &ApiClient, base: &str, path: &str, limit: usize) -> Option<Vec<Arc<Vec<u8>>>> {
+pub(crate) fn resident_clip(api: &ApiClient, base: &str, path: &str, limit: usize) -> Option<ResidentClip> {
     let scope = Scope::new(api, base, path);
-    let cache = slab_cache().try_lock().ok()?;
-    let chunks = cache.clip(&scope, limit)?;
-    (api.media_generation() == scope.generation).then_some(chunks)
+    let mut cache = slab_cache().try_lock().ok()?;
+    let clip = cache.snapshot(&scope, limit)?;
+    (api.media_generation() == scope.generation).then_some(clip)
 }
 
 /// An endpoint change ends the whole credential generation even if the next
@@ -236,4 +261,40 @@ pub(crate) fn retire_media(runtime: &tokio::runtime::Handle, client: &ApiClient)
     let mut cache = slab_cache().lock().expect("slabs");
     let old: Vec<_> = cache.files.keys().filter(|k| k.owner.ptr_eq(&owner)).cloned().collect();
     for scope in old { cache.remove(&scope); }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn waveform_stamp_requires_a_fresh_tag_and_dies_with_the_snapshot() {
+    let api = ApiClient::new(tokio::runtime::Handle::current(), |_| {});
+    let scope = Scope::new(&api, "https://host/", "/media/clip");
+    let mut cache = SlabCache::new(64);
+    let bytes = Arc::new(vec![1, 2]);
+    let tag = Some(("tag".to_owned(), Instant::now() + std::time::Duration::from_secs(60)));
+    cache.insert(&scope, 0, bytes.clone(), Some(2));
+    assert!(cache.snapshot(&scope, 2).unwrap().source.is_none());
+    cache.record_expiry(&scope, tag.clone());
+    assert!(cache.snapshot(&scope, 1).unwrap().source.is_none());
+    let first = cache.snapshot(&scope, 2).unwrap().source.unwrap();
+    assert!(first.ptr_eq(&cache.snapshot(&scope, 2).unwrap().source.unwrap()));
+    assert!(cache.snapshot(&Scope::new(&api, "https://host/", "/media/other"), 2).is_none());
+    cache.remove(&scope);
+    assert_eq!(first.strong_count(), 0);
+    cache.insert(&scope, 0, bytes, Some(2));
+    cache.record_expiry(&scope, tag.clone());
+    let next = cache.snapshot(&scope, 2).unwrap().source.unwrap();
+    assert!(!next.ptr_eq(&first));
+    cache.insert(&scope, 0, Arc::new(vec![1, 2]), Some(2));
+    assert_eq!(next.strong_count(), 0);
+    let replaced = cache.snapshot(&scope, 2).unwrap().source.unwrap();
+    cache.record_expiry(&scope, None);
+    assert_eq!(replaced.strong_count(), 0);
+    assert!(cache.snapshot(&scope, 2).unwrap().source.is_none());
+    cache.record_expiry(&scope, tag);
+    let last = cache.snapshot(&scope, 2).unwrap().source.unwrap();
+    api.retire_media();
+    assert!(cache.snapshot(&Scope::new(&api, "https://host/", "/media/clip"), 2).is_none());
+    cache.record_expiry(&scope, Some(("tag".into(), Instant::now())));
+    assert_eq!(last.strong_count(), 0);
+    assert!(cache.snapshot(&scope, 2).is_none());
 }
