@@ -599,6 +599,7 @@ export component Pane inherits Rectangle {
           height: root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
           clip: root.boxing || self.folded;
           composer := Composer {
+            lifting-text: root.copying && !root.settled;
             x: Look.keyboard-focus ? Frame.side : (parent.width - self.width) / 2;
             y: Look.keyboard-focus ? Frame.top : Grid.optical5;
             width: Look.keyboard-focus ? parent.width - 2 * Frame.side : Math.max(0px, composer-box.card-width);
