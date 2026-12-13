@@ -43,6 +43,7 @@ impl FleetHandle {
     }
 
     pub fn record_voice(&self, row: serde_json::Value) {
+        self.epochs.pending_voice.fetch_add(1, Ordering::Relaxed);
         if self
             .tx
             .send(Ask::AppendVoice {
@@ -51,7 +52,8 @@ impl FleetHandle {
             })
             .is_err()
         {
-            self.unkept("voice-events", "the fleet is closed");
+            self.epochs.pending_voice.fetch_sub(1, Ordering::Release);
+            self.unkept(super::VOICE_EVENTS, "the fleet is closed");
         }
     }
 
