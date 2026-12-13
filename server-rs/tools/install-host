@@ -1982,6 +1982,12 @@ EOF
             sleep 0.25
             tries=$((tries + 1))
         done
+        # An unregistered job can still hold the port. Never accept an unrelated
+        # Host's /host/start as evidence that this install started successfully.
+        if ! port_free "$listen"; then
+            echo "install-host: cannot bind $listen after 30 seconds. Check for a Host started outside launchd or another listener on port $port. Once free, retry the install." >&2
+            exit 1
+        fi
         boot_ok=0
         tries=0
         while [ "$tries" -lt 6 ]; do
@@ -1995,7 +2001,7 @@ EOF
         if [ "$boot_ok" != 1 ]; then
             launchctl bootstrap "gui/$uid" "$launchd_plist"
         fi
-        launchctl kickstart -k "gui/$uid/$launchd_label" 2>/dev/null || true
+        launchctl kickstart "gui/$uid/$launchd_label" 2>/dev/null || true
         if run="$(host_started "$listen" "$token")"; then
             echo "running: the Host answers on $listen, its start done (run $run)"
             [ "$version" = unknown ] || write_current "$version"

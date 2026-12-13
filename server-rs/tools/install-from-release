@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs a Pod Host (the Host in Rust) for the user who runs this, on Linux, from the newest
+# Installs a Pod Host (the Host in Rust) for the user who runs this, on Linux or macOS, from the newest
 # published build: no repository, no compiler.
 #
 #   curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash
@@ -14,8 +14,8 @@
 # The sums come from the same release as the files: they catch a torn or corrupt download, not a
 # replaced release. What vouches for the files is GitHub's HTTPS and the repository.
 #
-# It needs Linux with glibc 2.34 or newer (the builds are made on Ubuntu 22.04), a systemd user
-# session (the Host runs as a systemd user unit), curl and python3. It never asks for a password and
+# It needs Linux with glibc 2.34+ and a systemd user session, or macOS with a login
+# session, plus curl and python3. It never asks for a password and
 # never uses sudo: what it cannot do as its user, it says, and stops.
 #
 # POD_RELEASE (falling back to CLARP_RELEASE) names another release to install from (default:
@@ -83,14 +83,14 @@ main() {
     local work cache="${XDG_CACHE_HOME:-$HOME/.cache}"
     mkdir -p "$cache"
     work="$(mktemp -d "$cache/clarp-host-install.XXXXXX")"
-    # shellcheck disable=SC2064
-    trap "rm -rf '$work'" EXIT
+    printf -v cleanup 'rm -rf -- %q' "$work"
+    trap "$cleanup" EXIT
     mkdir -p "$work/download" "$work/dist" "$work/repo"
 
     local assets=("clarp-host-$arch-$os.tar.gz" clarp-skills.tar.gz clarp-host-tools.tar.gz) asset
     say "downloading the newest Host for $os $arch from $base"
     for asset in SHA256SUMS "${assets[@]}"; do
-        if ! curl -fsSL --retry 3 --retry-delay 2 -o "$work/download/$asset" "$base/$asset"; then
+        if ! curl -q -fsSL --proto =https --proto-redir =https --connect-timeout 10 --max-time 300 --retry 3 --retry-delay 2 -o "$work/download/$asset" "$base/$asset"; then
             say "could not download $base/$asset"
             exit 1
         fi
@@ -125,6 +125,11 @@ main() {
         tar -xzf "$work/download/clarp-host-$arch-$os.tar.gz" --no-same-owner -C "$work/dist"
         tar -xzf "$work/download/clarp-skills.tar.gz" --no-same-owner -C "$work/repo"
         tar -xzf "$work/download/clarp-host-tools.tar.gz" --no-same-owner -C "$work/repo"
+    fi
+    # A rolling release may have advanced since the app showed it.
+    if [ -n "${POD_EXPECTED_COMMIT:-}" ] && [ "$(cat "$work/dist/COMMIT")" != "$POD_EXPECTED_COMMIT" ]; then
+        say "the build changed since the update check. Check for updates again."
+        exit 1
     fi
     say "verified; installing the Host built from $(cut -c1-12 "$work/dist/COMMIT")"
 
