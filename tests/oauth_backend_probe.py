@@ -11,6 +11,16 @@ if not (os.getenv("CLARP_PROVIDER_TURN") or os.getenv("CLARP_PROVIDER_TURN_FILE"
     sys.exit(0)
 base = Path(sys.argv[0]).parent
 backend = Path(sys.argv[0]).name
+# The Host can restart a model or launch a turn for the approval conversation.
+# Only the first signed launch of each probe owns its read and receipt. Later
+# launches must not add a second call to the provider's scope-denial check.
+if os.environ.get("CLARP_SESSION") != f"probe-{backend}":
+    sys.exit(0)
+try:
+    (base / f"{backend}.started").touch(exist_ok=False)
+except FileExistsError:
+    sys.exit(0)
+
 rpc = [
     dict(id=1, method="initialize", params={"protocolVersion": "2025-11-25"}),
     dict(method="notifications/initialized"),
@@ -43,4 +53,6 @@ try:
     receipt = "ok"
 except Exception as exc:
     receipt = type(exc).__name__
-(base / (backend + ".receipt")).write_text(receipt)
+pending = base / f"{backend}.pending"
+pending.write_text(receipt)
+pending.replace(base / f"{backend}.receipt")
