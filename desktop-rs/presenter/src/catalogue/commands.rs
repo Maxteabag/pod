@@ -493,7 +493,7 @@ pub const ENTRIES: &[Entry] = &[
         en::tr!("Fork from here"),
         "view",
         // i18n: explains why forking will not start any work
-        en::tr!("Open an independent chat beside this one, with recent text through the selected or latest message. Files stay shared."),
+        en::tr!("Create an agent with recent text through the selected or latest message. It waits for you and shares this folder."),
         &["branch", "alternative", "copy chat", "split", "parent"],
     ),
     e(

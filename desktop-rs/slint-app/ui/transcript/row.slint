@@ -523,7 +523,8 @@ export component TranscriptRow inherits HorizontalLayout {
             // i18n: copy the conversation through the selected message into a new chat
             label: @tr("Fork from here");
             accessible-id: "msg-fork:" + root.message.id;
-            tip: self.label;
+            // i18n: distinguish a new agent from switching the current agent's chat
+            tip: root.list-width >= Grid.u210 ? @tr("Fork from here · new agent") : self.label;
             tip-start: !root.outgoing || bubble.x < root.list-width / 2;
             tip-below: self.hovered && self.absolute-position.y < root.view-top + Grid.u16;
             clicked => { root.fork-from(root.message.id, root.message.branch-revision); }

@@ -1,4 +1,4 @@
-//! Message forks, saved conversations and the front desk in a busy fleet.
+//! Forking messages and switching saved conversations.
 use super::{SESSION, Stage, check, control, frame, has, posts, press, run_stages, shot, view};
 use serde_json::json;
 use slint::Model;
@@ -66,6 +66,15 @@ fn read_after_creation(out: String, from_reply: bool) {
                 let Some(hit) = frame(&button) else {
                     return false;
                 };
+                let label = super::element(&button)
+                    .and_then(|item| item.accessible_label())
+                    .unwrap_or_default();
+                let language = clarp_core::i18n::current();
+                check(
+                    // i18n: expected label of the message or chat fork button
+                    label == clarp_core::tr!("Fork from here").as_str(),
+                    &format!("fork button in {language} announces {label}"),
+                );
                 if from_reply {
                     let Some(bubble) = frame("row:r2") else {
                         return false;
@@ -496,7 +505,8 @@ pub fn branch_check(out: String) {
                 let engine = app.engine.borrow();
                 if !engine
                     .saved_chats(SESSION)
-                    .is_some_and(|p| p.status == "Conversation switched.")
+                    // i18n: expected result of opening a saved conversation
+                    .is_some_and(|p| p.status == clarp_core::tr!("Conversation switched."))
                     || !engine
                         .conversation(SESSION)
                         .is_some_and(|c| c.conversation_id() == "switched-c-rachel")
