@@ -213,6 +213,9 @@ pub struct Waiting<'a> {
 /// call of the thread tells it again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Claim {
+    /// Local only. A later voice may quote this source without a delegation.
+    pub agent_id: String,
+    pub event_id: String,
     pub kind: &'static str,
     pub id: String,
     pub reference_ts: i64,
