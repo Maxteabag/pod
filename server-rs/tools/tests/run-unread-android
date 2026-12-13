@@ -12,7 +12,7 @@ apk=$(realpath -e "${3:?debug application package}")
 sdk=$(realpath -e "${4:?emulator SDK}")
 tools=$(realpath -e "${5:?platform-tools directory}")
 out=${6:?new output directory}
-stage=${7:?all, badge, priority, cold, roster, card-owner, send-owner, archive, page-first, page-early, visit-cover, visit-tap or joined}
+stage=${7:?all, badge, priority, open-card, cold, roster, card-owner, send-owner, archive, page-first, page-early, visit-cover, visit-tap or joined}
 shift 7
 uid=$(id -u)
 [[ $uid -ne 0 && -c /dev/kvm && $image =~ ^sha256:[[:xdigit:]]{64}$ ]]
@@ -37,7 +37,7 @@ for path in "$root"/unread_android/{bridge,emulator,joined,verify}.py "$root"/un
     input "$path" "/runner/$(basename "$path")"
 done
 case $stage in
-    all|badge|priority|cold|visit-cover|visit-tap|send-owner) [[ $# -eq 0 ]] ;;
+    all|badge|priority|open-card|cold|visit-cover|visit-tap|send-owner) [[ $# -eq 0 ]] ;;
     roster|card-owner|archive|page-first|page-early)
         [[ $# -eq 0 ]]
         input "$root/unread_android/roster.py" /runner/roster.py
@@ -56,7 +56,7 @@ case $stage in
         done
         input "$5" /usr/local/bin/node
         ;;
-    *) echo "Expected all, badge, priority, cold, roster, card-owner, send-owner, archive, page-first, page-early, visit-cover, visit-tap or joined" >&2; exit 2 ;;
+    *) echo "Expected all, badge, priority, open-card, cold, roster, card-owner, send-owner, archive, page-first, page-early, visit-cover, visit-tap or joined" >&2; exit 2 ;;
 esac
 [[ "$out" != *,* ]]
 mkdir -m 700 -- "$out"
