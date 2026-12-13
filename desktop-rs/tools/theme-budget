@@ -68,6 +68,42 @@ def validate_window(window, samples):
         raise ValueError("render p95 mismatch")
 
 
+def validate_glass(probe, definition, alpha):
+    """Require interior evidence even when validating output from an older binary."""
+    grammar = definition["grammar"]
+    if grammar["material"] != "glass" or alpha == 255:
+        return
+    editor = (grammar["stream"] != "tactile"
+              and (grammar.get("composerStyle", "floating") != "sheet" or grammar["stroke"] == 0))
+    bubbles = grammar["stream"] == "bubble"
+    glass = probe.get("glass", {})
+    if editor and "dock" not in glass:
+        raise ValueError("missing composited composer pixels")
+    if bubbles and not ("reply" in glass or "outgoing" in glass):
+        raise ValueError("missing composited message pixels")
+    for role in ("dock", "reply", "outgoing"):
+        if role not in glass:
+            continue
+        patch = glass[role]
+        prefix = "composer-surface:" if role == "dock" else "row:"
+        token = definition["bubble" if role == "outgoing" else "raised"]
+        samples, matches = patch["samples"], patch["matches"]
+        x, y, right, bottom = patch["xyxy"]
+        left, top, end, base = probe["xyxy"]
+        if (not patch["id"].startswith(prefix) or patch["alpha"] != alpha
+                or patch["fill"] != list(bytes.fromhex(token[1:]))
+                or not (left <= x < right <= end and top <= y < bottom <= base)
+                or sum(samples) != (right - x) * (bottom - y)
+                or len(samples) != 3 or len(matches) != 3
+                or any(m < 32 or 2 * m <= n or m > n for m, n in zip(matches, samples))
+                or min(patch["opaque"], patch["bare"]) < 0
+                or sum(matches) + patch["opaque"] + patch["bare"] > sum(samples)
+                or not 1 <= patch["colors"] <= sum(matches)
+                or not 1 <= patch["washes"] <= sum(samples)
+                or not min(2, patch["washes"]) <= patch["matchedWashes"] <= min(patch["washes"], sum(matches))):
+            raise ValueError(f"invalid {role} glass evidence")
+
+
 def validate(folder, doc, case, theme, size):
     if (doc["theme"] != theme or doc["definition"]["id"] != theme
             or doc["live"]["theme"] != theme or doc["live"]["panes"] != 1
@@ -94,6 +130,8 @@ def validate(folder, doc, case, theme, size):
         probe = row["backdrop"]
         if probe["exact"] < 100 or probe["distinct"] < min(probe["nonFlat"], 30):
             raise ValueError("scene does not show the expected backdrop")
+        alpha = int(f32(f32(grammar.get("surfaceOpacity", 1)) * 255) + 0.5)
+        validate_glass(probe, doc["definition"], alpha)
     samples = row["samples"]
     n = row["active"]["renders"]
     validate_window(row["active"], samples[:n])
