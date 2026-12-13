@@ -87,14 +87,54 @@ export component Badge inherits Rectangle {
 
 export component Composer inherits Panel {
     in property <bool> editing;
+    // The dock paints the full pane behind this lane. A ruled sheet writes
+    // directly on the page. Only detached surfaces need an elevation shadow.
+    property <bool> composer-ruled: Design.sheet && !Design.borderless;
+    property <bool> composer-raised: !Look.keyboard-focus && (Design.floating || (Design.sheet && Design.borderless));
+    property <bool> composer-glass: Design.floating && Design.glass && !Look.keyboard-focus;
     canvas: Look.keyboard-focus;
-    border-radius: Look.keyboard-focus ? Look.r-composer : Design.inner + Design.frame-pad;
-    border-width: Look.keyboard-focus ? 0px : Design.stroke;
-    border-color: root.editing ? Palette.accent : Palette.border;
-    drop-shadow-color: Design.elevation == 0px || Look.keyboard-focus ? transparent
-        : root.editing ? Palette.accent.with-alpha(0.20) : Defaults.media-black.with-alpha(0.141);
-    animate border-color { duration: ChatLook.reduced-motion ? 0ms : Design.duration; easing: ease-out; }
-    animate drop-shadow-color { duration: ChatLook.reduced-motion ? 0ms : Design.duration; easing: ease-out; }
+    background: Look.keyboard-focus ? Palette.window
+        : !root.composer-raised ? transparent
+        : Design.sheet && Palette.light && Design.surface-opacity == 1 ? Palette.sunken
+        : Palette.raised.with-alpha(Design.surface-opacity);
+    border-radius: Look.keyboard-focus ? Look.r-composer : root.composer-raised ? Design.composer-radius : 0px;
+    border-width: Design.floating && !Look.keyboard-focus && !Design.borderless ? Design.stroke : 0px;
+    border-color: root.editing ? Palette.accent.with-alpha(root.composer-glass ? 0.55 : 0.85)
+        : root.composer-glass ? Palette.chrome-text.with-alpha(0.30) : Palette.border;
+    drop-shadow-blur: !root.composer-raised ? 0px : Design.sheet ? Grid.u6 : Grid.u8;
+    drop-shadow-offset-y: root.composer-raised ? Grid.u2 : 0px;
+    drop-shadow-color: !root.composer-raised ? transparent
+        : root.editing && Design.borderless ? Palette.accent.with-alpha(0.13)
+        : Palette.shadow.with-alpha(Palette.light ? 0.22 : 0.36);
+    animate border-color { duration: Design.duration; easing: ease-out; }
+    animate drop-shadow-color { duration: Design.duration; easing: ease-out; }
+    if root.composer-glass: Rectangle {
+        x: root.border-radius;
+        y: 0px;
+        width: Math.max(0px, root.width - 2 * self.x);
+        height: Grid.pixel;
+        background: @linear-gradient(90deg,
+            Defaults.media-white.with-alpha(0) 0%,
+            Defaults.media-white.with-alpha(Palette.light ? 0.98 : 0.72) 28%,
+            Defaults.media-white.with-alpha(0.12) 55%,
+            Defaults.media-white.with-alpha(0.48) 83%,
+            Defaults.media-white.with-alpha(0) 100%);
+    }
+    if root.composer-ruled && !Look.keyboard-focus: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: Grid.pixel;
+        background: Palette.rule;
+        Rectangle {
+            x: 0px;
+            width: root.editing ? Math.min(root.width, Grid.u18) : 0px;
+            height: parent.height;
+            background: Palette.accent;
+            animate width { duration: Design.feedback; easing: ease-out; }
+        }
+    }
+    @children
 }
 
 export component MessageBubble inherits Rectangle {
