@@ -7,7 +7,27 @@ use std::time::Duration;
 /// A fork's first read can fail after creation has succeeded. Recover the
 /// same chat with the ordinary Retry button without writing a second fork.
 pub fn branch_loading_check(out: String) {
-    let (loading, failed) = (out.clone(), out);
+    read_after_creation(out, false);
+}
+
+pub fn branch_reply_check(out: String) {
+    read_after_creation(out, true);
+}
+
+/// A real pointer event also exercises the hit area around the message.
+/// The sibling comparison separately invokes the accessible actions.
+fn click(area: (f32, f32, f32, f32)) {
+    crate::headless::click(area.0 + area.2 / 2.0, area.1 + area.3 / 2.0);
+    crate::headless::pointer_exit();
+}
+
+fn read_after_creation(out: String, from_reply: bool) {
+    let (trigger, loading, failed) = (out.clone(), out.clone(), out);
+    let (cut, count) = if from_reply {
+        ("r2", 2usize)
+    } else {
+        ("r4", 4usize)
+    };
     let stages: Vec<Stage> = vec![
         (
             "enable chat forks",
@@ -30,18 +50,42 @@ pub fn branch_loading_check(out: String) {
             }),
         ),
         (
-            "fork from chat",
-            Box::new(|app, _, _| {
-                let button = format!("fork-chat:{}", app.active_id());
+            "fork from a reply or chat",
+            Box::new(move |app, _, elapsed| {
+                let button = if from_reply {
+                    format!("msg-fork:{cut}")
+                } else {
+                    format!("fork-chat:{}", app.active_id())
+                };
                 if !app.engine.borrow().branch_ready(SESSION)
                     || !has("r4")
-                    || frame(&button).is_none()
+                    || elapsed < Duration::from_millis(300)
                 {
                     return false;
                 }
+                let Some(hit) = frame(&button) else {
+                    return false;
+                };
+                if from_reply {
+                    let Some(bubble) = frame("row:r2") else {
+                        return false;
+                    };
+                    check(
+                        hit.2 >= 16.0
+                            && hit.3 >= 16.0
+                            && hit.0 >= 0.0
+                            && hit.0 + hit.2 <= bubble.0 - 1.0,
+                        &format!(
+                            "reply fork is visible before hover and outside selectable text: {hit:?} {bubble:?}"
+                        ),
+                    );
+                }
+                shot(&trigger, "00-target");
+                click(hit);
                 check(
-                    press(&button),
-                    "fork the latest assistant reply from the chat strip",
+                    app.engine.borrow().branch_pending(SESSION)
+                        || !posts("/agents/rachel/branch").is_empty(),
+                    &format!("one pointer click on {button} dispatched a branch"),
                 );
                 true
             }),
@@ -91,8 +135,10 @@ pub fn branch_loading_check(out: String) {
         ),
         (
             "the same fork loaded",
-            Box::new(|app, window, _| {
-                if !has("fork-2-3") || app.engine.borrow().log_waiting("fork-2") {
+            Box::new(move |app, window, _| {
+                if !has(&format!("fork-2-{}", count - 1))
+                    || app.engine.borrow().log_waiting("fork-2")
+                {
                     return false;
                 }
                 check(
@@ -116,17 +162,17 @@ pub fn branch_loading_check(out: String) {
                 check(reads >= 2, "Retry fetched the fork's tail again");
                 check(
                     view().session == "fork-2"
-                        && view().messages.row_count() == 4
+                        && view().messages.row_count() == count
                         && app.engine.borrow().panes().pane_count() == 2,
-                    "the original fork contains exactly the four committed messages",
+                    &format!("the fork contains exactly {count} committed messages"),
                 );
                 let created = posts("/agents/rachel/branch");
                 check(
                     created.len() == 1
-                        && created[0]["body"]["message_id"] == "r4"
-                        && created[0]["body"]["message_revision"] == 4
+                        && created[0]["body"]["message_id"] == cut
+                        && created[0]["body"]["message_revision"] == count
                         && posts("/send").is_empty(),
-                    "one creation at the latest reply, no work submitted",
+                    &format!("one creation at reply {cut}, no work submitted"),
                 );
                 true
             }),
@@ -198,7 +244,13 @@ pub fn branch_check(out: String) {
                     ),
                 );
                 shot(&controls, "01-controls");
-                check(press("msg-fork:r1"), "Fork from here on the first message");
+                check(
+                    ["r1", "r2", "r3", "r4"]
+                        .iter()
+                        .all(|id| frame(&format!("msg-fork:{id}")).is_some()),
+                    "all four messages offer a fork before hover",
+                );
+                click(hit);
                 let engine = app.engine.borrow();
                 check(
                     engine.branch_pending(SESSION) || !posts("/agents/rachel/branch").is_empty(),
@@ -478,183 +530,6 @@ pub fn branch_check(out: String) {
                 );
                 check(posts("/send").is_empty(), "switching did not start work");
                 true
-            }),
-        ),
-    ];
-    run_stages(stages);
-}
-
-/// Large roster fixture. Routine output remains readable even when a
-/// decision and a stall belong to otherwise folded helpers.
-pub fn fleet_check(out: String) {
-    let (first, second) = (out.clone(), out);
-    let mut stable_rows = None;
-    let mut step = 0;
-    let mut observations = 0;
-    let stages: Vec<Stage> = vec![
-        (
-            "load fleet",
-            Box::new(|app, _, _| {
-                if app.engine.borrow().roster().len() != 1500 {
-                    return false;
-                }
-                check(
-                    control("/__control/activity", &json!({"working":50,"jobs":12})).is_ok(),
-                    "set 50 working agents",
-                );
-                let ask = json!({"items": [{
-                    "decision_id": "ask", "session": "agent-4", "title": "Choose a duration",
-                    "question": "One day or one week?", "status": "pending"
-                }]});
-                check(
-                    control("/__control/attention", &ask).is_ok(),
-                    "one decision card",
-                );
-                check(
-                    control(
-                        "/__control/agent",
-                        &json!({"session":"agent-8","set":{"backend_quota":{"state":"near"}}}),
-                    )
-                    .is_ok(),
-                    "one low quota",
-                );
-                let stall = json!({"session": "agent-2", "set": {"stalled_since": 10, "stalled_action": "stop"}});
-                check(
-                    control("/__control/agent", &stall).is_ok(),
-                    "one stalled worker",
-                );
-                true
-            }),
-        ),
-        (
-            "live brief",
-            Box::new(move |app, window, elapsed| {
-                if window.get_brief_decisions() != 1
-                    || window.get_brief_watch() != 2
-                    || elapsed < Duration::from_millis(600)
-                {
-                    return false;
-                }
-                check(
-                    app.engine
-                        .borrow()
-                        .roster()
-                        .agents()
-                        .iter()
-                        .filter(|a| a.busy)
-                        .count()
-                        == 50,
-                    "50 active in 1,500",
-                );
-                check(
-                    press("front-desk-focus") && window.get_brief_quiet(),
-                    "enable decision popups only",
-                );
-                shot(&first, "fleet-overview");
-                check(press("front-desk-watch"), "open operational issues");
-                true
-            }),
-        ),
-        (
-            "worker identity",
-            Box::new(move |_, window, elapsed| {
-                if window.get_chats().row_count() != 2 || elapsed < Duration::from_millis(400) {
-                    return false;
-                }
-                let sessions: Vec<_> = window
-                    .get_chats()
-                    .iter()
-                    .map(|a| a.session.to_string())
-                    .collect();
-                check(
-                    sessions.iter().any(|s| s == "agent-8")
-                        && sessions.iter().any(|s| s == "agent-2"),
-                    "watch includes the finished helper with low quota",
-                );
-                shot(&second, "fleet-watch");
-                check(press("front-desk-copy"), "copy status without sending");
-                true
-            }),
-        ),
-        (
-            "copied",
-            Box::new(|_, _, _| {
-                let Some(text) = std::env::var_os("CLARP_TEST_CLIPBOARD")
-                    .and_then(|p| std::fs::read_to_string(p).ok())
-                else {
-                    return false;
-                };
-                check(
-                    text.contains("agent-4")
-                        && text.contains("agent-8")
-                        && text.contains("agent-2"),
-                    "brief names decision owner and both workers",
-                );
-                check(posts("/send").is_empty(), "no prompts to check status");
-                true
-            }),
-        ),
-        (
-            "watch during 50 to 10 to 50 working agents",
-            Box::new(move |app, window, _| {
-                let sessions: Vec<_> = window
-                    .get_chats()
-                    .iter()
-                    .map(|a| a.session.to_string())
-                    .collect();
-                let badges = ["fleet-issue:agent-2", "fleet-issue:agent-8"]
-                    .map(|id| frame(id).map(|f| f.1.round() as i32));
-                let observed = (sessions, badges);
-                if let Some(previous) = &stable_rows {
-                    if previous != &observed {
-                        check(
-                            false,
-                            &format!(
-                                "Watch moved or lost a worker during activity: {previous:?} to {observed:?}"
-                            ),
-                        );
-                        return true;
-                    }
-                } else {
-                    check(
-                        badges.iter().all(Option::is_some),
-                        "both issue labels are drawn",
-                    );
-                    stable_rows = Some(observed);
-                }
-                observations += 1;
-                let working = app
-                    .engine
-                    .borrow()
-                    .roster()
-                    .agents()
-                    .iter()
-                    .filter(|a| a.busy)
-                    .count();
-                let next = match (step, working) {
-                    (0, 50) => 10,
-                    (1, 10) => 50,
-                    (2, 50) => {
-                        check(
-                            window.get_brief_watch() == 2 && window.get_brief_decisions() == 1,
-                            "routine activity did not create decisions or hide an issue",
-                        );
-                        check(
-                            true,
-                            &format!(
-                                "two Watch rows stayed in place across {observations} samples"
-                            ),
-                        );
-                        return true;
-                    }
-                    _ => return false,
-                };
-                check(
-                    control("/__control/activity", &json!({"working":next,"jobs":12})).is_ok(),
-                    "update routine activity",
-                );
-                step += 1;
-                false
             }),
         ),
     ];

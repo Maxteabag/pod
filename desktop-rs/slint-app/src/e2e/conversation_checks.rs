@@ -23,7 +23,9 @@ use slint::{ComponentHandle, Model};
 use super::{Stage, app_now, check, control, posts, requests, rows, run_stages, shot, view};
 
 mod branches;
-pub use branches::{branch_check, branch_loading_check, fleet_check};
+pub use branches::{branch_check, branch_loading_check, branch_reply_check};
+mod fleet;
+pub use fleet::fleet_check;
 mod siblings;
 pub use siblings::sibling_check;
 
