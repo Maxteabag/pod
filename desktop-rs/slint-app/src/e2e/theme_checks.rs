@@ -84,6 +84,7 @@ pub fn themes_check(out: String) {
     for id in ids {
         let out = out.clone();
         let mut applied = None;
+        let notice = format!("Lost the Host at 10:42 — retrying ({id})");
         let mut scrolls = 0;
         let mut frame = 0;
         stages.push(("theme", Box::new(move |app, window, elapsed| {
@@ -103,7 +104,7 @@ pub fn themes_check(out: String) {
                     &format!("applied {id} colors and widget scheme"),
                 );
                 app.to_latest();
-                window.set_error(format!("Lost the Host at 10:42 — retrying ({id})").into());
+                window.set_error(notice.as_str().into());
                 applied = Some(elapsed);
                 frame = headless::frames_drawn();
                 return false;
@@ -116,6 +117,16 @@ pub fn themes_check(out: String) {
             {
                 return false;
             }
+            // A live status refresh can clear the synthetic error while
+            // this theme settles. Give the fixture a fresh paint before
+            // measuring its edge. Real error delivery is tested in banner.
+            if window.get_error().is_empty() {
+                window.set_error(notice.as_str().into());
+                frame = headless::frames_drawn();
+                headless::full_frame();
+                return false;
+            }
+            check(window.get_error() == notice.as_str(), &format!("{id} displays the requested notice"));
             let chat = app.active_report();
             if scrolls > 0 {
                 if chat.offset.abs() > 1.0 || chat.top != 0 {
