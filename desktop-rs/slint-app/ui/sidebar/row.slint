@@ -139,6 +139,12 @@ component RoomUnreadValue inherits Text {
     horizontal-alignment: center;
 }
 
+component RoomTotal inherits Text {
+    color: Palette.chrome-text;
+    font-size: ChromeText.detail;
+    vertical-alignment: center;
+}
+
 // One entry row ("Agent conversations", "Archived") that swaps the list.
 export component ListSwitch inherits SelectableRow {
     in property <string> glyph;
@@ -179,7 +185,7 @@ export component ListSwitch inherits SelectableRow {
         padding-right: root.stacked ? Grid.u3 : Space.medium;
         spacing: root.stacked ? Grid.u2 : Space.room;
         Text { font-size: ChromeText.body; text: root.glyph; color: Palette.muted; vertical-alignment: center; }
-        if root.stacked: Text { text: root.count; color: Palette.chrome-text; font-size: ChromeText.detail; vertical-alignment: center; }
+        if root.stacked: RoomTotal { text: root.count; }
         Text {
             font-size: root.stacked ? ChromeText.detail : ChromeText.body;
             text: root.stacked ? (root.unread > 0 ? root.unread-label : "") : root.label;
