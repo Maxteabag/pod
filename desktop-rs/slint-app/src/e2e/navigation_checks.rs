@@ -442,6 +442,16 @@ pub(super) fn sidebar_check(out: String) {
             WIDTH_BEFORE.with(|w| w.set(width));
             QUEUED_BEFORE.with(|q| q.set(window.get_chats().iter().any(|c| c.queue > 0)));
             shot(&out3, "sidebar-02-compact");
+            // Give the list the keyboard explicitly. While the reader is
+            // stepping through it, even losing the last badge must not
+            // shift an item out from under them.
+            run_command(window, "focus-sidebar");
+            true
+        })),
+        ("compact list held", Box::new(|app, window, _| {
+            if !window.get_sidebar_focused() || !window.get_sidebar_list_held() || !app.list_frozen.get() {
+                return false;
+            }
             // Rachel runs Mike as a helper (its mirror job too) and two processes.
             let helper = serde_json::json!({"session": "mike", "set": {"role": "helper", "parent_agent_id": "a1", "helper_state": "working"}});
             let job = |id: &str, kind: &str, title: &str| serde_json::json!({"job_id": id, "agent_id": "a1", "session": "rachel", "status": "running", "kind": kind, "title": title});
@@ -451,7 +461,21 @@ pub(super) fn sidebar_check(out: String) {
             check(sent.is_ok(), &format!("Rachel starts a helper and two processes: {sent:?}"));
             true
         })),
-        ("compact marks", Box::new(|_, window, elapsed| {
+        ("compact marks while held", Box::new(|app, window, elapsed| {
+            let marks = compact_marks();
+            if marks.len() != 2 || elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            let width = window.get_explorer_compact_width();
+            check(window.get_sidebar_focused() && window.get_sidebar_list_held() && app.list_frozen.get()
+                && width == width_before(), &format!("the keyboard holds the compact width at {width}px, before {}px", width_before()));
+            app.focus_composer();
+            true
+        })),
+        ("compact marks after release", Box::new(|app, window, elapsed| {
+            if window.get_sidebar_list_held() || app.list_frozen.get() || !app.active_report().composer_focused {
+                return false;
+            }
             let marks = compact_marks();
             let kinds: Vec<(&str, &str)> = marks.iter().map(|m| (m.0.as_str(), m.1.as_str())).collect();
             if kinds != [("compact-helpers", "1"), ("compact-processes", "2")] || elapsed < Duration::from_millis(300) {

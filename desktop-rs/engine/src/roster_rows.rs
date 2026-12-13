@@ -15,9 +15,10 @@
 //! Peers are whole engines of their own, so each Host's rows follow its own
 //! features; the merged list of all Hosts is rebuilt from theirs.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
-use clarp_core::json::Object;
+use clarp_core::json::{self, Object};
+use clarp_core::protocol::Agent;
 use clarp_core::roster::RowChange;
 use serde_json::Value;
 
@@ -44,10 +45,49 @@ pub(crate) struct RosterRows {
     pub fields: bool,
     /// `agent_row` was in it, and this device may read a row.
     pub row: bool,
-    /// Rows being read; one read per row at a time.
-    in_flight: HashSet<String>,
-    /// Rows to read again once their read lands: a change came meanwhile.
-    again: HashSet<String>,
+    /// At most one outstanding read per session on this Host.
+    in_flight: HashMap<String, Reading>,
+}
+
+#[derive(Default)]
+struct Reading {
+    owner: Option<(String, String)>,
+    // A complete field patch needs no extra GET. Only its last value for
+    // each key matters when the delayed row arrives.
+    updates: Object,
+    state_at: Option<i64>,
+    again: bool,
+    superseded: bool,
+}
+
+impl Reading {
+    fn start(agent: Option<&Agent>) -> Self {
+        Self {
+            owner: agent.map(|a| (a.agent_id.clone(), a.conversation_id.clone())),
+            ..Self::default()
+        }
+    }
+
+    fn matches(&self, held: &Agent, object: &Object) -> bool {
+        self.owner.as_ref().is_some_and(|(agent, chat)| {
+            let value = |key: &str| object.get(key).and_then(Value::as_str).unwrap_or_default();
+            agent == &held.agent_id && chat == &held.conversation_id
+                && held.session == value("session")
+                && agent.as_str() == value("agent_id") && chat.as_str() == value("conversation_id")
+        })
+    }
+}
+
+impl RosterRows {
+    /// An accepted snapshot supersedes outstanding reads of listed rows.
+    /// Keep the tags reserved until those replies have drained.
+    pub(crate) fn snapshot_received(&mut self, roster: &clarp_core::roster::Roster, includes_archive: bool) {
+        for (session, read) in &mut self.in_flight {
+            if includes_archive || roster.find(session).is_some() {
+                read.superseded = true;
+            }
+        }
+    }
 }
 
 /// What an `agent-roster` event asks of this desktop.
@@ -106,6 +146,15 @@ impl Engine {
 
     /// An `agent-roster` event.
     pub(crate) fn roster_event(&mut self, event: &Object) {
+        if let Some(session) = event.get("session").and_then(Value::as_str)
+            && self.other_owner(session, event.get("agent_id"))
+        {
+            // A delayed event for a reused name must not change the new
+            // agent's chat view, preview or individual row.
+            self.request_snapshot();
+            return;
+        }
+        self.chat_view_roster(event);
         if event.get("kind").and_then(Value::as_str) == Some("preview") {
             // The chat list's row only (viewport.rs): never history, and a
             // snapshot on its way keeps what is newer by revision and time.
@@ -126,29 +175,48 @@ impl Engine {
             Step::Snapshot => self.request_snapshot(),
             Step::Row(session) => self.read_row(&session),
             Step::Patch { session, fields, parent } => {
-                self.patch_one(&session, &fields);
+                self.patch_one(&session, fields);
                 if let Some((maker, fields)) = parent {
-                    self.patch_one(&maker, &fields);
+                    if self.other_owner(&maker, event.get("parent").and_then(|p| p.get("agent_id"))) {
+                        self.request_snapshot();
+                    } else {
+                        self.patch_one(&maker, fields);
+                    }
                 }
             }
         }
     }
 
+    fn other_owner(&self, session: &str, owner: Option<&Value>) -> bool {
+        let Some(id) = owner.and_then(Value::as_str).filter(|id| !id.is_empty()) else { return false };
+        self.roster.find(session).or_else(|| self.archived.find(session))
+            .is_some_and(|a| !a.agent_id.is_empty() && a.agent_id != id)
+    }
+
     /// Patches one row: in the list of agents, else among those put away.
-    fn patch_one(&mut self, session: &str, fields: &Object) {
-        if self.roster_rows.in_flight.contains(session) {
-            // The row on its way may have been made before this change.
-            self.roster_rows.again.insert(session.to_owned());
-        }
-        let mut change = self.mutate_roster(|r| r.patch_row(session, fields));
+    fn patch_one(&mut self, session: &str, fields: Object) {
+        let held = self.roster.find(session).or_else(|| self.archived.find(session));
+        let state_at = held.map(|a| a.latest_state_timestamp);
+        let mut change = self.mutate_roster(|r| r.patch_row(session, &fields));
         if change == RowChange::NotHeld {
-            change = self.archived.patch_row(session, fields);
+            change = self.archived.patch_row(session, &fields);
             if self.archived.take_changed() {
                 self.changes.push(Change::Archive);
             }
         }
         match change {
-            RowChange::Applied => self.row_changed(session, fields.contains_key("transit")),
+            RowChange::Applied => {
+                let transit = fields.contains_key("transit");
+                if let Some(read) = self.roster_rows.in_flight.get_mut(session)
+                    && !read.superseded && !read.again
+                {
+                    if fields.contains_key("latest_state") || fields.contains_key("status_text") {
+                        read.state_at = state_at;
+                    }
+                    read.updates.extend(fields);
+                }
+                self.row_changed(session, transit);
+            }
             RowChange::NotHeld => self.read_row(session),
             RowChange::Moved => self.request_snapshot(),
         }
@@ -160,10 +228,12 @@ impl Engine {
             self.request_snapshot();
             return;
         }
-        if !self.roster_rows.in_flight.insert(session.to_owned()) {
-            self.roster_rows.again.insert(session.to_owned());
+        if let Some(read) = self.roster_rows.in_flight.get_mut(session) {
+            read.again = true;
             return;
         }
+        let held = self.roster.find(session).or_else(|| self.archived.find(session));
+        self.roster_rows.in_flight.insert(session.to_owned(), Reading::start(held));
         let path = format!("/agents/{}", clarp_core::endpoint::percent_encode_segment(session));
         self.api.get(&format!("{TAG}{session}"), &path, &[]);
     }
@@ -171,26 +241,51 @@ impl Engine {
     /// A read row landed (`GET /agents/{session}`); true when the tag was one.
     pub(crate) fn roster_rows_json(&mut self, tag: &str, object: &Object) -> bool {
         let Some(session) = tag.strip_prefix(TAG) else { return false };
-        let session = session.to_owned();
-        if !self.roster_rows.in_flight.remove(&session) {
+        let Some(mut read) = self.roster_rows.in_flight.remove(session) else {
             // From before a reconnect.
             return true;
+        };
+        let withheld = json::boolean(object, "words_withheld");
+        if read.again && (read.superseded || !withheld) {
+            // A second invalidation without fields needs a new read.
+            // Publishing the earlier reply would flash obsolete values.
+            self.read_row(session);
+            return true;
         }
-        let mut change = self.mutate_roster(|r| r.replace_row(object));
+        if read.superseded {
+            return true;
+        }
+        let held = self.roster.find(session).or_else(|| self.archived.find(session));
+        let Some(held) = held.filter(|a| read.matches(a, object)) else {
+            self.request_snapshot();
+            return true;
+        };
+        if let Some(ts) = read.state_at
+            && (held.latest_state_timestamp > ts || json::integer(object, "latest_state_ts") > ts)
+        {
+            // A later turn wins over a helper's summary of its parent.
+            read.updates.remove("latest_state");
+            read.updates.remove("status_text");
+        }
+        let mut change = self.mutate_roster(|r| r.replace_row_with_updates(object, &read.updates));
         if change == RowChange::NotHeld {
-            change = self.archived.replace_row(object);
+            change = self.archived.replace_row_with_updates(object, &read.updates);
             if self.archived.take_changed() {
                 self.changes.push(Change::Archive);
             }
         }
         match change {
-            RowChange::Applied => self.row_changed(&session, true),
+            RowChange::Applied => {
+                self.row_changed(session, true);
+                if withheld && (read.again || !read.updates.is_empty()) {
+                    // The narrow response was published immediately, without
+                    // overlays. Ask the Host for its current permitted values.
+                    self.read_row(session);
+                }
+            }
             // An agent this desktop never heard of, or one put away or taken
             // back: the list and its counts changed.
             RowChange::NotHeld | RowChange::Moved => self.request_snapshot(),
-        }
-        if self.roster_rows.again.remove(&session) {
-            self.read_row(&session);
         }
         true
     }
@@ -200,10 +295,9 @@ impl Engine {
     /// whole list tells.
     pub(crate) fn roster_rows_failure(&mut self, tag: &str, status: u16) -> bool {
         let Some(session) = tag.strip_prefix(TAG) else { return false };
-        if !self.roster_rows.in_flight.remove(session) {
+        if self.roster_rows.in_flight.remove(session).is_none() {
             return true;
         }
-        self.roster_rows.again.remove(session);
         if status == 403 {
             // A limited device reads the snapshot (docs/protocol.md).
             self.roster_rows.row = false;
@@ -293,3 +387,6 @@ mod tests {
         assert_eq!(step(&host_wide, true, true), Step::Snapshot, "the Host's own coordination value");
     }
 }
+
+#[cfg(test)]
+mod overlap;

@@ -368,6 +368,8 @@ impl Engine {
         }
         let changes_before = self.changes.len();
         self.mutate_roster(|r| r.apply_snapshot(object));
+        let includes_archive = object.get("archived_count").and_then(Value::as_u64).is_none();
+        self.roster_rows.snapshot_received(&self.roster, includes_archive);
         self.restore_notification_badges();
         let roster_changed = self.changes.len() > changes_before;
         if !self.roster_loaded {
