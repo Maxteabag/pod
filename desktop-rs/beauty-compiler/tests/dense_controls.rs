@@ -25,17 +25,48 @@ fn all_dense_controls_follow_the_shared_layout_contract() {
 #[test]
 fn defective_layouts_fail_even_if_documented_in_comments() {
     for (source, fault) in [
-        ("if t.has-hover: Rectangle { width: tip.preferred-width; }", "tooltip layer"),
-        ("for m in MentionBridge.model-labels: Text { text: m; }", "model picker"),
-        ("Rectangle { Text { accessible-id: \"composer-meter:\" + root.id; } }", "meter baseline"),
-        ("Text { color: root.chat.busy ? Palette.success : Palette.text; }", "busy hue"),
-        ("ComposerSurface { VerticalLayout { padding: Math.max(Design.stroke, Design.inset); } }", "action clearance"),
-        ("AgentAvatar { accessible-id: \"sidebar-avatar:\" + root.id; y: 0px; }", "Story ring"),
-        ("HorizontalLayout { Rectangle { accessible-id: \"sidebar-search-box\"; } }", "search clearance"),
-        ("property <length> header-height: self.header-target + Space.tight;", "header clearance"),
-        ("property <length> card-width: Look.measure + Grid.u16;", "column alignment"),
+        (
+            "if t.has-hover: Rectangle { width: tip.preferred-width; }",
+            "tooltip layer",
+        ),
+        (
+            "for m in MentionBridge.model-labels: Text { text: m; }",
+            "model picker",
+        ),
+        (
+            "Rectangle { Text { accessible-id: \"composer-meter:\" + root.id; } }",
+            "meter baseline",
+        ),
+        (
+            "Text { color: root.chat.busy ? Palette.success : Palette.text; }",
+            "busy hue",
+        ),
+        (
+            "ComposerSurface { VerticalLayout { padding: Math.max(Design.stroke, Design.inset); } }",
+            "action clearance",
+        ),
+        (
+            "AgentAvatar { accessible-id: \"sidebar-avatar:\" + root.id; y: 0px; }",
+            "Story ring",
+        ),
+        (
+            "HorizontalLayout { Rectangle { accessible-id: \"sidebar-search-box\"; } }",
+            "search clearance",
+        ),
+        (
+            "property <length> header-height: self.header-target + Space.tight;",
+            "header clearance",
+        ),
+        (
+            "property <length> card-width: Look.measure + Grid.u16;",
+            "column alignment",
+        ),
     ] {
-        let fixture = format!("component Test inherits Rectangle {{ /* Design.clearance */ {source} }}");
-        assert!(inspect(&fixture).is_err_and(|e| e.contains(fault)), "{source}");
+        let fixture =
+            format!("component Test inherits Rectangle {{ /* Design.clearance */ {source} }}");
+        assert!(
+            inspect(&fixture).is_err_and(|e| e.contains(fault)),
+            "{source}"
+        );
     }
 }

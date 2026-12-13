@@ -34,7 +34,10 @@ fn a_legacy_width_infers_chrome_but_contradictions_are_rejected() {
     doc["grammar"]["panelChrome"] = json!("borderless");
     doc["grammar"]["stroke"] = json!(2);
     let error = validate(doc).unwrap_err();
-    assert!(error.contains("stroke") && error.contains("panelChrome"), "{error}");
+    assert!(
+        error.contains("stroke") && error.contains("panelChrome"),
+        "{error}"
+    );
 }
 
 #[test]

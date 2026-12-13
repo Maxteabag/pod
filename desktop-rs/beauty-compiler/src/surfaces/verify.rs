@@ -348,13 +348,19 @@ pub fn validate(spec: &Object, g: &Grammar) -> Result<(), String> {
 
 /// Short Studio readout from the exact same checks as the build gate.
 pub fn summary(spec: &Object, g: &Grammar) -> Result<String, String> {
-    let p = proof(spec, g)?;
-    let mut line = format!(
-        "Panel text {:.2}:1 · |Lc| {:.1} · wash ΔY {:.3} · texture {:.3}:1",
-        p.min_text_ratio, p.min_text_lc, p.gradient_span, p.max_texture_ratio
-    );
-    if borderless(g) {
-        line.push_str(&format!(" · minimum ΔL {:.3}", p.min_step));
+    Ok(proof(spec, g)?.summary(g))
+}
+
+impl Proof {
+    pub fn summary(&self, g: &Grammar) -> String {
+        let p = self;
+        let mut line = format!(
+            "Panel text {:.2}:1 · |Lc| {:.1} · wash ΔY {:.3} · texture {:.3}:1",
+            p.min_text_ratio, p.min_text_lc, p.gradient_span, p.max_texture_ratio
+        );
+        if borderless(g) {
+            line.push_str(&format!(" · minimum ΔL {:.3}", p.min_step));
+        }
+        line
     }
-    Ok(line)
 }
