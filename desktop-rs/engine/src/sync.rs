@@ -146,7 +146,11 @@ impl Engine {
         self.reset_roster_rows();
         self.reset_host_status();
         self.reset_loaded_skills();
+        // set_endpoint discards the in-flight byte waiters, even on
+        // same-Host reconnect. Let those portraits be requested again.
+        self.avatars.abandon_requests();
         self.api.set_endpoint(endpoint, &self.token);
+        self.avatars.connected();
         self.changes.push(Change::Endpoint);
         self.set_error("");
         self.set_connecting(true);
@@ -179,7 +183,6 @@ impl Engine {
     }
 
     pub(crate) fn reset_transient_state(&mut self) {
-        self.avatars.reset_reads();
         // Replies from the old endpoint generation are discarded. A fresh
         // snapshot will reconcile any fork accepted before the disconnect.
         self.branches = Default::default();

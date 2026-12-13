@@ -14,6 +14,10 @@ msgstr "访问权限已撤销。Host 关闭尚待确认。"
 msgid "Active"
 msgstr "已启用"
 
+#. Usage and budgets, another administrator changed settings before this save
+msgid "Budget not saved. Review the latest limits and try again."
+msgstr "预算未保存。请查看最新限额后重试。"
+
 #. Usage and budgets, confirms the monthly limit was saved
 msgid "Budget saved"
 msgstr "预算已保存"
@@ -281,6 +285,10 @@ msgstr "软限制"
 #. Usage and budgets, a soft cap warns and a hard cap blocks further usage
 msgid "Soft limits warn. Hard limits stop usage. Zero is a limit."
 msgstr "软限制只发出警告，硬限制会停止使用。零也是有效限额。"
+
+#. Usage and budgets, directory unavailable but usage and caps are still visible
+msgid "Some groups may be missing. Reload to edit budgets."
+msgstr "部分群组可能未显示。请重新加载后再编辑预算。"
 
 #. Usage and budgets, spent amount and monthly limit, both in US dollars
 msgid "Spent {0} of {1} USD"

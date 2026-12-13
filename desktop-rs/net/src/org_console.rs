@@ -9,6 +9,14 @@ pub enum Failure {
     Denied,
     Unavailable,
     Invalid,
+    BudgetConflict,
+}
+
+#[derive(Debug, Default)]
+pub struct GroupDirectory {
+    pub slugs: Vec<String>,
+    /// Org's administrative revision, shared by group and budget writes.
+    pub etag: Option<String>,
 }
 
 type Result<T> = std::result::Result<T, Failure>;
@@ -86,12 +94,44 @@ impl OrgHttpClient {
 
     async fn console_response(&self, req: OrgApiRequest, expected: u16) -> Result<Value> {
         let (status, _, text) = self.send_raw(req).await.map_err(|_| Failure::Unavailable)?;
+        Self::console_body(status, &text, expected)
+    }
+
+    fn console_body(status: u16, text: &str, expected: u16) -> Result<Value> {
         match status {
             401 | 403 => Err(Failure::Denied),
             s if s != expected => Err(Failure::Unavailable),
             204 => Ok(Value::Null),
-            _ => serde_json::from_str(&text).map_err(|_| Failure::Invalid),
+            _ => serde_json::from_str(text).map_err(|_| Failure::Invalid),
         }
+    }
+
+    /// Older servers only accept POST here. Their existing group choices
+    /// still come from membership, spending and saved budgets.
+    pub async fn group_directory(&self, org_id: &str) -> Result<GroupDirectory> {
+        if org_id.trim().is_empty() {
+            return Err(Failure::Invalid);
+        }
+        let req = self
+            .api
+            .console_request("GET", "/v1/groups", None, None)
+            .ok_or(Failure::Invalid)?;
+        let (status, etag, text) = self.send_raw(req).await.map_err(|_| Failure::Unavailable)?;
+        if matches!(status, 404 | 405) {
+            return Ok(GroupDirectory::default());
+        }
+        let response = Self::console_body(status, &text, 200)?;
+        if response["org_id"].as_str() != Some(org_id) {
+            return Err(Failure::Denied);
+        }
+        if !response["error"].is_null() || response.get("ok").is_some_and(|v| v != true) {
+            return Err(Failure::Invalid);
+        }
+        let slugs = rows(response, "groups", |group| {
+            let slug = group["slug"].as_str()?;
+            (!slug.is_empty() && slug.trim() == slug).then(|| slug.to_owned())
+        })?;
+        Ok(GroupDirectory { slugs, etag })
     }
 
     pub async fn members(&self) -> Result<Vec<Member>> {
@@ -190,10 +230,29 @@ impl OrgHttpClient {
         amount: f64,
         mode: Enforcement,
     ) -> Result<Budget> {
+        self.put_budget_if_current(target, amount, mode, None).await
+    }
+
+    pub async fn put_budget_if_current(
+        &self,
+        target: &Target,
+        amount: f64,
+        mode: Enforcement,
+        etag: Option<&str>,
+    ) -> Result<Budget> {
         let body = target.body(amount, mode).ok_or(Failure::Invalid)?;
-        let response = self
-            .console("PUT", "/v1/usage/budgets", None, Some(body), 200)
-            .await?;
+        let mut req = self
+            .api
+            .console_request("PUT", "/v1/usage/budgets", None, Some(body))
+            .ok_or(Failure::Invalid)?;
+        if let Some(tag) = etag {
+            req.headers.push(("If-Match".into(), tag.into()));
+        }
+        let (status, _, text) = self.send_raw(req).await.map_err(|_| Failure::Unavailable)?;
+        if status == 412 {
+            return Err(Failure::BudgetConflict);
+        }
+        let response = Self::console_body(status, &text, 200)?;
         Budget::parse(&response["budget"])
             .filter(|row| &row.target == target)
             .ok_or(Failure::Invalid)

@@ -18,6 +18,13 @@ fn legacy_link_preserves_join_destination() {
 type Exchange = (&'static str, Value, u16, Value);
 
 async fn fixture(script: Vec<Exchange>) -> (OrgHttpClient, tokio::task::JoinHandle<()>) {
+    revision_fixture(script, None).await
+}
+
+async fn revision_fixture(
+    script: Vec<Exchange>,
+    etag: Option<&'static str>,
+) -> (OrgHttpClient, tokio::task::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let client = OrgHttpClient::new(
         format!("http://{}/prefix/", listener.local_addr().unwrap()),
@@ -35,6 +42,7 @@ async fn fixture(script: Vec<Exchange>) -> (OrgHttpClient, tokio::task::JoinHand
             );
             let mut size = 0;
             let mut auth = Vec::new();
+            let mut conditions = Vec::new();
             loop {
                 line.clear();
                 assert!(stream.read_line(&mut line).await.unwrap() > 0);
@@ -45,10 +53,16 @@ async fn fixture(script: Vec<Exchange>) -> (OrgHttpClient, tokio::task::JoinHand
                 match name.to_lowercase().as_str() {
                     "content-length" => size = value.trim().parse().unwrap(),
                     "authorization" => auth.push(value.trim().to_owned()),
+                    "if-match" => conditions.push(value.trim().to_owned()),
                     _ => {}
                 }
             }
             assert_eq!(auth, ["Bearer test-session"]);
+            if route == "PUT /v1/usage/budgets" {
+                assert_eq!(conditions, etag.into_iter().collect::<Vec<_>>());
+            } else {
+                assert!(conditions.is_empty());
+            }
             let mut body = vec![0; size];
             stream.read_exact(&mut body).await.unwrap();
             let actual = if size == 0 {
@@ -62,8 +76,9 @@ async fn fixture(script: Vec<Exchange>) -> (OrgHttpClient, tokio::task::JoinHand
             } else {
                 response.to_string()
             };
+            let tag = etag.map_or_else(String::new, |tag| format!("ETag: {tag}\r\n"));
             let reply = format!(
-                "HTTP/1.1 {status} test\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{data}",
+                "HTTP/1.1 {status} test\r\n{tag}Connection: close\r\nContent-Length: {}\r\n\r\n{data}",
                 data.len()
             );
             stream.get_mut().write_all(reply.as_bytes()).await.unwrap();
@@ -141,6 +156,109 @@ async fn members_and_invitations() {
         .change_member("u", Change::Role("member".into()))
         .await
         .unwrap();
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn group_choices_use_scoped_directory_slugs_and_tolerate_older_servers() {
+    let get = "GET /v1/groups";
+    let directory = json!({"org_id":"a", "revision":4, "groups":[
+        {"name":"Future projects","slug":"upcoming","data_classification":"internal"},
+        {"name":"","slug":"design lab"}
+    ]});
+    let (client, server) = fixture(vec![
+        (get, Value::Null, 200, directory),
+        (get, Value::Null, 200, json!({"org_id":"a","groups":[]})),
+        (get, Value::Null, 404, json!({})),
+        (get, Value::Null, 405, json!({})),
+    ])
+    .await;
+    for absent in ["", "   "] {
+        assert!(matches!(
+            client.group_directory(absent).await,
+            Err(Failure::Invalid)
+        ));
+    }
+    assert_eq!(
+        client.group_directory("a").await.unwrap().slugs,
+        ["upcoming", "design lab"]
+    );
+    for _ in 0..3 {
+        assert!(client.group_directory("a").await.unwrap().slugs.is_empty());
+    }
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn directory_denial_and_invalid_responses_are_not_legacy_results() {
+    let get = "GET /v1/groups";
+    let (client, server) = fixture(vec![
+        (get, Value::Null, 401, json!({})),
+        (get, Value::Null, 403, json!({})),
+        (
+            get,
+            Value::Null,
+            200,
+            json!({"org_id":"other","groups":[{"slug":"wrong"}]}),
+        ),
+        (get, Value::Null, 503, json!({})),
+        (get, Value::Null, 200, json!({"org_id":"a","groups":null})),
+        (
+            get,
+            Value::Null,
+            200,
+            json!({"org_id":"a","error":"unavailable","groups":[]}),
+        ),
+        (
+            get,
+            Value::Null,
+            200,
+            json!({"org_id":"a","groups":[{"slug":"good"},{"slug":" "}]}),
+        ),
+    ])
+    .await;
+    for failure in [
+        Failure::Denied,
+        Failure::Denied,
+        Failure::Denied,
+        Failure::Unavailable,
+        Failure::Invalid,
+        Failure::Invalid,
+        Failure::Invalid,
+    ] {
+        assert_eq!(client.group_directory("a").await.unwrap_err(), failure);
+    }
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn first_cap_preserves_the_directory_revision_and_reports_conflict() {
+    let tag = r#""a-5""#;
+    let (client, server) = revision_fixture(
+        vec![
+            (
+                "GET /v1/groups",
+                Value::Null,
+                200,
+                json!({"org_id":"a","groups":[{"slug":"upcoming"}]}),
+            ),
+            (
+                "PUT /v1/usage/budgets",
+                json!({"group_slug":"upcoming","monthly_usd":12.0,"enforcement":"soft"}),
+                412,
+                json!({"error":"stale_revision"}),
+            ),
+        ],
+        Some(tag),
+    )
+    .await;
+    let directory = client.group_directory("a").await.unwrap();
+    assert_eq!(directory.etag.as_deref(), Some(tag));
+    let target = Target::Group(directory.slugs[0].clone());
+    let result = client
+        .put_budget_if_current(&target, 12., Enforcement::Soft, directory.etag.as_deref())
+        .await;
+    assert!(matches!(result, Err(Failure::BudgetConflict)));
     server.await.unwrap();
 }
 

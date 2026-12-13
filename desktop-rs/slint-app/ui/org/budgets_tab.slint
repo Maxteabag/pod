@@ -71,7 +71,8 @@ component BudgetEditor inherits OrgCard {
             // i18n: Usage and budgets, create or update a monthly limit
             text: @tr("Save budget");
             primary: true;
-            enabled: OrgConsole.editable && OrgConsole.target-index >= 0 && OrgConsole.amount != "";
+            enabled: OrgConsole.editable && OrgConsole.budget-writable
+                && OrgConsole.target-index >= 0 && OrgConsole.amount != "";
             clicked => { OrgConsole.save-cap(); }
         }
     }
