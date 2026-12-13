@@ -49,13 +49,16 @@ class RosterForward(Forward):
         self.server.previews = ("chat_previews", "1") in params
         return "/events?" + urlencode([(k, v) for k, v in params if k != "gzip"])
 
+    def forwarded(self, target, status):
+        if self.command == "GET" and target == "/agents/snapshot" and status == 200:
+            if "include_archived" not in parse_qs(urlsplit(self.path).query):
+                self.server.full_lists += 1
+
     def intercept(self, target, response):
         if self.command != "GET":
             return False
         if target == "/agents/snapshot":
             self.server.snapshots += 1
-            if "include_archived" not in parse_qs(urlsplit(self.path).query):
-                self.server.full_lists += 1
         elif target == "/agents/spruce":
             self.server.spruce_reads += 1
         hold = self.server.hold
@@ -236,17 +239,20 @@ def races(ui, host, relay, bridge, desk, live):
                      "agent_id": spruce["agent_id"]})
         wait("active list without Spruce", lambda: bridge.snapshots > before)
         wait("complete list verifying Spruce while its tail is still held", lambda: bridge.full_lists > lists)
+        ui.labels("archive-before-tail", ["Back to Chats", "Open Spruce profile"], ["Conversation unavailable"],
+                  timeout=15)
         probes = bridge.spruce_reads
-
-        def unlisted():
-            if bridge.spruce_reads > probes:
-                return True
-            # Only an unlisted agent needs a row GET for a carried field.
-            bridge.send({"type": "agent-roster", "kind": "mute-changed", "session": "spruce",
-                         "agent_id": spruce["agent_id"], "fields": {"muted": False}})
-            return False
-
-        wait("the phone omitted Spruce from the active list", unlisted, timeout=15)
+        # Send exactly one marker after the full response and a rendered
+        # frame. Repeated mute events would invalidate the snapshot under test.
+        bridge.send({"type": "agent-roster", "kind": "mute-changed", "session": "spruce",
+                     "agent_id": spruce["agent_id"], "fields": {"muted": False}})
+        try:
+            wait("the phone omitted Spruce from the active list",
+                 lambda: bridge.spruce_reads > probes, timeout=15)
+        finally:
+            emit("archive-barrier", snapshots=bridge.snapshots-before, complete_lists=bridge.full_lists-lists,
+                 lookups=bridge.spruce_reads-probes,
+                 superseded=log_has("agent list read overtaken by a newer roster change"))
     ui.labels("archived-during-open", ["Back to Chats", "reply spruce-visible"])
     ui.save("open-archive")
     current = desk.row("spruce")
