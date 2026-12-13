@@ -232,7 +232,7 @@ steady_minutes=30
 # A value of one of those files, or nothing.
 kept_value() {
     [ -f "$1" ] || return 0
-    sed -n "/^$2=/{s/^$2=//p;q}" "$1"
+    awk -v key="$2=" 'index($0, key) == 1 { print substr($0, length(key) + 1); exit }' "$1"
 }
 restart_count() {
     local count
@@ -741,7 +741,18 @@ port="${listen##*:}"; address="${listen%:*}"
 own_unit="$units/clarp-host.service"
 unit_sets() {
     [ -f "$own_unit" ] || return 0
-    sed -n "s/^Environment=\"\{0,1\}$1=\(.*\)/\1/;T;s/\"\$//;p;q" "$own_unit"
+    awk -v key="$1=" '
+        index($0, "Environment=") == 1 {
+            v = substr($0, 13)
+            if (substr(v, 1, 1) == "\"") v = substr(v, 2)
+            if (index(v, key) == 1) {
+                v = substr(v, length(key) + 1)
+                sub(/"$/, "", v)
+                print v
+                exit
+            }
+        }
+    ' "$own_unit"
 }
 unit_option() {
     [ -f "$own_unit" ] || return 0
