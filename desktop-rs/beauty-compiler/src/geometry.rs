@@ -1,0 +1,177 @@
+//! Device-independent coordinates from the live Slint item tree. The same
+//! assertions run in the app harness and on the archived 2x captures.
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Box2(pub f32, pub f32, pub f32, pub f32);
+
+impl Box2 {
+    pub fn right(self) -> f32 {
+        self.0 + self.2
+    }
+    pub fn bottom(self) -> f32 {
+        self.1 + self.3
+    }
+    fn center_y(self) -> f32 {
+        self.1 + self.3 / 2.
+    }
+    pub fn pad(self, gap: f32) -> Self {
+        Self(self.0 - gap, self.1 - gap, self.2 + gap * 2., self.3 + gap * 2.)
+    }
+    fn inset(self, child: Self) -> f32 {
+        (child.0 - self.0)
+            .min(child.1 - self.1)
+            .min(self.right() - child.right())
+            .min(self.bottom() - child.bottom())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Frame {
+    pub scene: String,
+    pub theme: String,
+    pub layout: String,
+    pub device_scale: f32,
+    pub frame: u64,
+    pub items: BTreeMap<String, Box2>,
+    pub pane: String,
+    pub stroke: f32,
+    pub header: f32,
+}
+
+impl Frame {
+    pub fn item(&self, id: &str) -> Option<Box2> {
+        let key = if id.ends_with(':') {
+            format!("{id}{}", self.pane)
+        } else {
+            id.to_owned()
+        };
+        self.items.get(&key).copied().filter(|b| b.2 > 0. && b.3 > 0.)
+    }
+
+    pub fn faults(&self, width: f32, height: f32) -> Vec<String> {
+        let mut errors = vec![];
+        let screen = Box2(0., 0., width, height);
+        let epsilon = 0.51 / self.device_scale;
+        let mut require = |name: &str| {
+            let b = self.item(name);
+            if b.is_none() {
+                errors.push(format!("missing visible {name}"));
+            } else if b.is_some_and(|b| screen.inset(b) < -epsilon) {
+                errors.push(format!("{name} escapes the screen: {b:?}"));
+            }
+            b
+        };
+        if self.scene == "picker" {
+            if let Some(picker) = require("model-picker")
+                && picker.3 > height * 0.60 + epsilon
+            {
+                errors.push(format!("model picker height {:.1} exceeds 60% of {height}", picker.3));
+            }
+            return errors;
+        }
+        if self.scene == "tooltip" {
+            require("tooltip-overlay");
+            return errors;
+        }
+        let surface = require("composer-surface:");
+        let lane = require("row:trip-end");
+        let new_chat = require("sidebar-new-chat");
+        let search = (self.layout != "compact").then(|| require("sidebar-search-box")).flatten();
+        let avatar = require("sidebar-avatar:rachel");
+        let row = require("row-Rachel");
+        let action = require(if self.scene == "composer" { "composer-send" } else { "composer-stop" });
+        let attach = require("composer-attach");
+        if self.scene == "workspace" {
+            let meter = require("composer-meter:");
+            let model = require("composer-model:");
+            if let (Some(a), Some(b)) = (meter, model) {
+                let delta = (a.center_y() - b.center_y()).abs();
+                if delta > epsilon {
+                    errors.push(format!("meter baseline off by {delta:.2}px"));
+                }
+                if b.0 - a.right() < 2. - epsilon {
+                    errors.push(format!("meter and model contact: {a:?}, {b:?}"));
+                }
+            }
+        }
+        if let Some(outer) = surface {
+            for (name, child) in [("action", action), ("attach", attach)] {
+                if let Some(inner) = child {
+                    let gap = outer.inset(inner) - self.stroke;
+                    if gap < 4. - epsilon {
+                        errors.push(format!("{name} clearance {gap:.2}px after stroke, needs 4px"));
+                    }
+                }
+            }
+            if let Some(column) = lane {
+                let left = (outer.0 - column.0).abs();
+                let right = (outer.right() - column.right()).abs();
+                if left.max(right) > 1. + epsilon {
+                    errors.push(format!("column alignment differs by {left:.2}px left and {right:.2}px right"));
+                }
+            }
+        }
+        if let (Some(a), Some(r)) = (avatar, row) {
+            let gap = r.inset(a.pad(3.));
+            if gap < 2. - epsilon {
+                errors.push(format!("Story ring clearance {gap:.2}px inside clipped row, needs 2px"));
+            }
+        }
+        if let Some(button) = new_chat {
+            let gap = (self.header - button.bottom() - self.stroke).min(button.1);
+            if gap < 4. - epsilon {
+                errors.push(format!("New chat header clearance {gap:.2}px, needs 4px"));
+            }
+        }
+        if let Some(field) = search {
+            let gap = field.1 - self.header;
+            if gap < 4. - epsilon {
+                errors.push(format!("search clearance {gap:.2}px below divider, needs 4px"));
+            }
+        }
+        errors
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_frame_audit_rejects_contacts_even_if_a_theme_has_good_contrast() {
+        let fixture = serde_json::json!({
+            "scene":"workspace","theme":"sample","layout":"wide","deviceScale":2,
+            "frame":1,"pane":"a","stroke":2,"header":54,
+            "items":{
+                "composer-surface:a":[400,700,600,60],"row:trip-end":[400,422,600,100],
+                "sidebar-new-chat":[8,6,240,40],"sidebar-search-box":[8,62,240,34],
+                "sidebar-avatar:rachel":[12,127,44,44],"row-Rachel":[4,120,248,60],
+                "composer-attach":[408,710,40,40],"composer-stop":[952,710,40,40],
+                "composer-meter:a":[660,714,148,32],"composer-model:a":[816,710,120,40]
+            }
+        });
+        let mut f: Frame = serde_json::from_value(fixture).unwrap();
+        assert!(f.faults(1360., 850.).is_empty());
+        for (item, axis, shift, label) in [
+            ("composer-meter:a", 1, -4., "baseline"),
+            ("composer-stop", 0, 6., "clearance"),
+            ("composer-surface:a", 2, 32., "column"),
+            ("sidebar-new-chat", 1, 7., "header"),
+            ("sidebar-search-box", 1, -8., "search"),
+            ("sidebar-avatar:rachel", 1, -6., "Story"),
+        ] {
+            let mut rect = f.items[item];
+            match axis {
+                0 => rect.0 += shift,
+                1 => rect.1 += shift,
+                _ => rect.2 += shift,
+            }
+            let previous = f.items.insert(item.into(), rect).unwrap();
+            assert!(f.faults(1360., 850.).iter().any(|m| m.contains(label)), "{label}");
+            f.items.insert(item.into(), previous);
+        }
+    }
+}
