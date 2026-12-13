@@ -1,12 +1,14 @@
 //! Keep the first question and answer on screen and the tail below them.
 //! No Host writes, pane switches or new messages during the theme changes.
 use super::{PRESET, Stage, check, headless, shot};
-use crate::e2e::{control, rect, within};
+use crate::e2e::{Rect, control, within};
 use crate::{App, AppWindow, MessageRow, PaneView};
 use clarp_core::prefs;
-use i_slint_backend_testing::{ElementHandle, ElementQuery};
+use i_slint_core::{
+    accessibility::AccessibleStringProperty, item_tree::ItemRc, window::WindowInner,
+};
 use serde_json::json;
-use slint::Model;
+use slint::{ComponentHandle, Model};
 use std::time::Duration;
 
 const STUDIO: &str = "studio-dark";
@@ -16,7 +18,8 @@ pub(super) fn seed() -> Stage {
     (
         "load dated history",
         Box::new(|app, _, _| {
-            if !app.active_report().composer_focused
+            if app.engine.borrow().connection_state() != "live"
+                || !app.active_report().composer_focused
                 || app.active_session() != "rachel"
                 || app.active_messages().is_none_or(|m| m.row_count() != 2)
             {
@@ -63,47 +66,72 @@ pub(super) fn scroll_up() -> Stage {
     )
 }
 
-fn named(w: &AppWindow, id: &str) -> Vec<ElementHandle> {
-    let id = id.to_owned();
-    ElementQuery::from_root(w)
-        .match_predicate(move |e| e.accessible_id().is_some_and(|a| a == id.as_str()))
-        .find_all()
+// Inspect visible items once, independent of how many debug element names
+// refer to an inlined Text. Off-screen measurement copies have empty IDs.
+fn collect(item: &ItemRc, items: &mut Vec<(String, Rect, String)>) {
+    if !item.is_visible() {
+        return;
+    }
+    if let Some(id) = item.accessible_string_property(AccessibleStringProperty::Id)
+        && (id.starts_with("row:") || id.starts_with("status:") || id.starts_with("chat:"))
+    {
+        let g = item.geometry();
+        let p = item.map_to_window(g.origin);
+        let bounds = (p.x, p.y, g.size.width, g.size.height);
+        let label = item
+            .accessible_string_property(AccessibleStringProperty::Label)
+            .unwrap_or_default();
+        items.push((id.to_string(), bounds, label.to_string()));
+    }
+    let mut child = item.first_child();
+    while let Some(current) = child {
+        collect(&current, items);
+        child = current.next_sibling();
+    }
 }
 
 fn check_clocks(app: &App, w: &AppWindow, visible: bool, when: &str) {
-    let chat = named(w, &format!("chat:{}", app.active_id()));
+    let mut items = Vec::new();
+    collect(
+        &ItemRc::new_root(WindowInner::from_pub(w.window()).component()),
+        &mut items,
+    );
+    let named = |id: &str| {
+        items
+            .iter()
+            .filter(|(key, _, _)| key == id)
+            .map(|(_, bounds, label)| (*bounds, label.as_str()))
+            .collect::<Vec<_>>()
+    };
+    let chat = named(&format!("chat:{}", app.active_id()));
     let engine = app.engine.borrow();
     let Some(history) = engine.conversation("rachel") else {
         check(false, &format!("{when} lost the open chat"));
         return;
     };
-    for id in ["r1", "r2"] {
-        let row = named(w, &format!("row:{id}"));
-        let status = named(w, &format!("status:{id}"));
+    // The first two rows share a minute. The third must draw a different one.
+    for id in ["r1", "r2", "dated-0"] {
+        let row = named(&format!("row:{id}"));
+        let status = named(&format!("status:{id}"));
         let time = history
             .rows()
             .iter()
             .find(|m| m.id == id)
             .map(|m| crate::view::message_stamp(&m.timestamp))
             .unwrap_or_default();
-        let drawn = matches!((&chat[..], &row[..]), ([chat], [row])
-            if row.size().width > 0. && row.size().height > 0. && within(&rect(row), &rect(chat)));
+        let drawn = matches!((&chat[..], &row[..]), ([(chat, _)], [(row, _)])
+            if row.2 > 0. && row.3 > 0. && within(row, chat));
         let correct = if visible {
-            matches!((&row[..], &status[..]), ([row], [stamp])
-                if stamp.size().width > 0. && stamp.size().height > 0.
-                    && within(&rect(stamp), &rect(row))
-                    && stamp.accessible_label().as_deref() == Some(time.as_str()))
+            matches!((&row[..], &status[..]), ([(row, _)], [(stamp, label)])
+                if stamp.2 > 0. && stamp.3 > 0.
+                    && within(stamp, row) && *label == time.as_str())
         } else {
             status.is_empty()
         };
-        let labels: Vec<_> = status
-            .iter()
-            .map(|s| (s.accessible_label(), rect(s)))
-            .collect();
         check(
             drawn && !time.is_empty() && correct,
             &format!(
-                "{when} row {id} visible={drawn}, stamp {time} expected={visible}, drawn {labels:?}"
+                "{when} row {id} visible={drawn}, stamp {time} expected={visible}, drawn {status:?}"
             ),
         );
     }
@@ -129,10 +157,11 @@ pub(super) fn round_trip(out: String) -> Stage {
     let mut baseline: Option<(PaneView, Vec<MessageRow>)> = None;
     let mut step = 0;
     let mut frame = 0;
+    let mut ready = Duration::from_millis(500);
     (
         "same-chat timestamp defaults and overrides",
         Box::new(move |app, w, elapsed| {
-            if elapsed < Duration::from_millis(500) || headless::frames_drawn() <= frame {
+            if elapsed < ready || headless::frames_drawn() <= frame {
                 return false;
             }
             let Some(view) = app.active_view() else {
@@ -203,6 +232,12 @@ pub(super) fn round_trip(out: String) -> Stage {
             }
             crate::pump();
             frame = headless::frames_drawn();
+            // Let the captured themes settle before saving their frames.
+            ready = if step < 3 {
+                elapsed + Duration::from_millis(500)
+            } else {
+                elapsed
+            };
             false
         }),
     )
