@@ -171,8 +171,8 @@ impl Engine {
             return;
         }
         self.suspend_primary_probe();
-        self.begin_primary_lookup(&base, generation);
         let backend = clarp_net::credentials::Backend::from_settings(&self.settings);
+        self.begin_primary_lookup(&base, generation, backend.clone());
         self.queue_credential(async move {
             let token = backend.lookup(&base).await;
             Message::Credential { base, token, generation }
@@ -241,13 +241,11 @@ impl Engine {
     /// A device token that worked is worth keeping; plain tokens from the
     /// environment or config are not written, nor are read-only backends.
     pub(crate) fn keep_working_token(&mut self) {
-        if self.token.starts_with("cld_") {
+        if self.keyring && self.token.starts_with("cld_") {
             let backend = clarp_net::credentials::Backend::from_settings(&self.settings);
-            if !backend.supports_store() {
-                return;
+            if backend.supports_store() {
+                self.store_for_backend(self.token.clone(), backend);
             }
-            let token = self.token.clone();
-            self.store_credential(token);
         }
     }
 
@@ -278,24 +276,22 @@ impl Engine {
     // Pairing and managed connects install the new endpoint first so the
     // result belongs to the generation that will use this token.
     fn store_credential(&mut self, token: String) {
-        let base = self.base_url.clone();
         if !self.keyring {
-            eprintln!("Engine: keyring off; not storing the device token for {base}");
+            // An explicit pairing supersedes the environment peer key even
+            // when we cannot persist its replacement.
+            if !self.peer {
+                self.set_peer_credential(&self.base_url.clone(), "");
+            }
+            eprintln!("Engine: keyring off; not storing the device token");
             return;
         }
-        let generation = self.api.media_generation();
-        self.begin_peer_store(&base, generation, &token);
-        let backend = clarp_net::credentials::Backend::from_settings(&self.settings);
-        self.queue_credential(async move {
-            let result = backend.store(&base, &token).await;
-            Message::CredentialStored { base, generation, result }
-        });
+        self.store_for_backend(token, clarp_net::credentials::Backend::from_settings(&self.settings));
     }
 
     pub(crate) fn credential_stored(&mut self, base: &str, generation: u64, result: Result<(), String>) {
         // A switch changes the connection showing the result, but the save
         // still belongs to the address that may now be read as a peer.
-        self.finish_peer_store(base, generation, result.is_ok());
+        let Some(generation) = self.finish_peer_store(base, generation, result.is_ok()) else { return };
         if base != self.base_url || generation != self.api.media_generation() {
             return;
         }
@@ -305,9 +301,15 @@ impl Engine {
                 eprintln!("Engine: storing the device token failed");
                 if !message.is_empty() {
                     self.set_error(&message);
+                    self.error_source = "credential-store".into();
                 }
             }
-            Ok(()) if !self.token.is_empty() => self.set_has_stored_credential(true),
+            Ok(()) if !self.token.is_empty() => {
+                self.set_has_stored_credential(true);
+                if self.error_source == "credential-store" {
+                    self.set_error("");
+                }
+            }
             Ok(()) => {}
         }
     }
@@ -326,14 +328,14 @@ impl Engine {
         self.set_error("");
         self.set_has_stored_credential(false);
         self.forget_cached_host(server_id);
+        // The primary may have been a peer earlier in this window.
+        let base = self.base_url.clone();
+        self.set_peer_credential(&base, "");
         if !self.keyring {
             return;
         }
-        let base = self.base_url.clone();
         let generation = self.api.media_generation();
         self.credential_removals.insert(base.clone(), Removal::Pending(generation));
-        // The primary may have been a peer earlier in this window.
-        self.set_peer_credential(&base, "");
         let backend = clarp_net::credentials::Backend::from_settings(&self.settings);
         self.queue_credential(async move {
             let result = backend.remove(&base).await;
