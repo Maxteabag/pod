@@ -280,7 +280,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
                         // i18n: Organization MCP form primary save button (verb phrase)
                         text: OrgGovBridge.mcp-edit-id != "" ? @tr("Update Server") : @tr("Register Server");
                         primary: true;
-                        enabled: OrgBridge.signed-in;
+                        enabled: OrgBridge.signed-in && !OrgBridge.busy && OrgCompliance.protected-tab != "mcp";
                         clicked => { OrgGovBridge.save-gov-mcp(); }
                     }
                 }

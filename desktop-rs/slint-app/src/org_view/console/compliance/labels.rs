@@ -120,6 +120,10 @@ fn scoped_title(key: &str) -> String {
         // i18n: Organization settings, name of the skills.*.digest_matches control with its target ID
         return tr!("Skill content integrity · {}", target);
     }
+    if let Some(target) = id("artifact_types.", ".digest_matches") {
+        // i18n: Organization settings, template digest compared with the last recorded publication
+        return tr!("Shared template integrity · {}", target);
+    }
     if let Some(target) = id("front_desks.", ".owner") {
         // i18n: Organization settings, name of the front_desks.*.owner control with its target ID
         return tr!("Front desk ownership · {}", target);
@@ -242,6 +246,10 @@ mod tests {
             ("routing.allow_raw_models", "Allow direct model selection"),
             ("routing.gateway_url", "Model gateway URL"),
             ("routing.raw_model_grants", "Direct model access grants"),
+            (
+                "artifact_types.report.digest_matches",
+                "Shared template integrity · report",
+            ),
             (
                 "policies.require_local_stt",
                 "Require local speech transcription",

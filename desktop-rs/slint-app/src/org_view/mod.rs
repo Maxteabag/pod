@@ -22,10 +22,9 @@ pub use managed_host::add_managed_host_from_connection;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use clarp_core::host_mode::RoutingProfile;
 use clarp_core::org_client::{
-    self, OrgAgentTurnResult, OrgArtifactDetail, OrgArtifactSummary, OrgConfig, OrgMcpServer,
-    OrgRoomMessage, OrgRoomSummary, OrgSharedAgent, OrgSignedBundle, OrgSkill, OrgUserProfile,
+    self, OrgAgentTurnResult, OrgArtifactDetail, OrgArtifactSummary, OrgConfig,
+    OrgRoomMessage, OrgRoomSummary, OrgSharedAgent, OrgSignedBundle, OrgUserProfile,
 };
 use clarp_net::org::OrgHttpClient;
 use clarp_presenter::org::{
@@ -59,9 +58,6 @@ struct OrgState {
     artifacts: Vec<OrgArtifactSummary>,
     selected_artifact: Option<OrgArtifactDetail>,
     bundle_etag: Option<String>,
-    gov_skills: Vec<OrgSkill>,
-    gov_mcp_servers: Vec<OrgMcpServer>,
-    routing_profiles: Vec<RoutingProfile>,
 }
 
 thread_local! {
@@ -241,6 +237,9 @@ pub fn wire(window: &AppWindow) {
     bridge.on_select_tab(|tab| {
         let Some(window) = crate::window() else { return };
         let tab_str = tab.to_string();
+        if !enterprise_gov::allowed(&window, &tab_str) {
+            return;
+        }
         if console::is_tab(&tab_str) {
             if !window.global::<crate::OrgConsole>().get_allowed()
                 || (tab_str == "compliance" && window.global::<OrgBridge>().get_org_id().trim().is_empty())
@@ -252,6 +251,7 @@ pub fn wire(window: &AppWindow) {
         if tab_str != "rooms" {
             stop_room_stream();
         }
+        enterprise_gov::invalidate_read(&window);
         console::clear_warnings(&window);
         window.global::<OrgBridge>().set_active_tab(tab);
         console::select(&window);

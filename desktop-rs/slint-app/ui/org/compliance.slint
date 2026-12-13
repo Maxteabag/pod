@@ -20,6 +20,12 @@ export global OrgCompliance {
     in property <[ControlRow]> settings;
     in property <[ControlRow]> attestations;
     in property <bool> dirty;
+    // A failed readback leaves this editor paused until a fresh dashboard
+    // read resolves the change. Other editor drafts remain available.
+    in property <string> pending-fix;
+    out property <string> protected-tab: self.pending-fix.starts-with("mcps.") ? "mcp"
+        : self.pending-fix.starts-with("routing.") ? "routing"
+        : self.pending-fix == "policies.require_local_stt" ? "policies" : "";
     in property <string> editing;
     in-out property <string> owner;
     in-out property <string> reviewed;

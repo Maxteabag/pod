@@ -341,3 +341,11 @@ msgstr "{0} sur {1} à examiner"
 #. Organization settings, removing a framework deletes recorded reviews
 msgid "Remove these frameworks and delete their recorded reviews?"
 msgstr "Supprimer ces référentiels et les examens enregistrés correspondants ?"
+
+#. Organization settings, verification of a setting or shared template
+msgid "Refresh Org Settings to verify the change before saving here."
+msgstr "Actualisez les réglages de l’organisation pour vérifier la modification avant d’enregistrer ici."
+
+#. Organization settings, verification of a setting or shared template
+msgid "Shared template integrity · {}"
+msgstr "Intégrité du modèle partagé · {}"

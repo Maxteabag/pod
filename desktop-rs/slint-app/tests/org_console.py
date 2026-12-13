@@ -62,6 +62,12 @@ class Fixture:
         self.compliance_revision = 1
         self.read_revisions = []
 
+    def wait_for(self, marker):
+        end = time.monotonic() + 20
+        while not (self.scratch / marker).exists():
+            assert time.monotonic() < end, marker
+            time.sleep(.02)
+
     @staticmethod
     def control(key, current, required, passed, clause, hint, offer=True):
         return dict(setting_key=key, control_type="technical", current_value=current, required_value=required,
@@ -87,8 +93,13 @@ class Fixture:
         if verb == "GET":
             assert path == base + "posture" and revision is None
             if (self.scratch / "deny-inline").exists():
+                if self.mode == "reload-failure":
+                    self.wait_for("hosts-visible")
                 self.calls["inline-denied"] += 1
                 return 401, {}
+            if self.mode == "reload-failure" and step == 5 and not self.calls["failed-posture"]:
+                self.calls["failed-posture"] += 1
+                return 503, {}
             self.read_revisions.append(step)
             fixed = step >= 3
             reviewed = step >= 4
@@ -191,10 +202,19 @@ class Fixture:
         if path.startswith("/v1/org/compliance/"):
             return self.compliance(verb, path, body, if_match)
         if verb == "GET" and path == "/v1/routing/org":
+            if self.mode == "legacy" and self.calls[verb, path] == 1:
+                (self.scratch / "waiting-routing").touch()
+                self.wait_for("release-routing")
+                (self.scratch / "sent-routing").touch()
+                return 200, {"managed_mode": False, "gateway_url": "https://old.example.test"}
             return 200, {"managed_mode": self.compliance_revision >= 3}
+        if verb == "GET" and path == "/v1/managed-hosts":
+            return 200, {"hosts": [dict(id="registry", host_name="Private", host_url="https://private.test")]}
         if verb == "GET" and path == "/v1/mcp/servers":
+            fixed = self.compliance_revision >= 6
             return 200, dict(servers=[dict(id=key, name=key.title(), transport="streamable_http",
-                                           allowed_tools=["search", "publish"], requires_approval_tools=["search"],
+                                           allowed_tools=["search", "publish"],
+                                           requires_approval_tools=["search", "publish"] if fixed and key == "api.v2" else ["search"],
                                            scope="org", policy="approved") for key in ["api.v2", "other"]])
         if verb == "GET" and path in ("/v1/approvals", "/v1/skills", "/v1/bundle"):
             return 200, {}
@@ -336,7 +356,10 @@ class Fixture:
             assert self.after_offboard[2:4] == self.after_offboard[:2]
         assert self.read_revisions[-6:] == [1, 2, 3, 4, 5, 6], self.read_revisions
         assert self.calls["GET", "/v1/org/compliance/posture"] > 6
-        assert self.calls["inline-denied"] == int(self.mode == "legacy")
+        assert self.calls["inline-denied"] == int(self.mode in ("legacy", "reload-failure"))
+        assert self.calls["failed-posture"] == int(self.mode == "reload-failure")
+        assert self.calls["GET", "/v1/mcp/servers"] == 2
+        assert self.calls["GET", "/v1/routing/org"] == (2 if self.mode == "legacy" else 1)
         assert self.calls["POST", "/v1/org/compliance/remediate"] == 3
         assert len(self.writes) == 13 and all(w[2] == "owner" for w in self.writes)
         assert not self.users["sky"]["active"] and self.users["sky"]["role"] == "group_admin"

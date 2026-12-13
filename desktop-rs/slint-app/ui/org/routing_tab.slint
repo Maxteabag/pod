@@ -63,7 +63,7 @@ export component OrgRoutingTab inherits VerticalLayout {
                         // i18n: Organization Model Routing tab button to save routing policy (verb phrase)
                         text: @tr("Save Routing Policy");
                         primary: true;
-                        enabled: OrgBridge.signed-in;
+                        enabled: OrgBridge.signed-in && !OrgBridge.busy && OrgCompliance.protected-tab != "routing";
                         clicked => { OrgGovBridge.save-routing(); }
                     }
                 }
