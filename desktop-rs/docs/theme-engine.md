@@ -307,6 +307,14 @@ and none under Reduce Motion. Add `--split` to inspect each transcript
 against the shared backdrop after a real Split right command. The test
 samples inside each pane so the unused gap cannot satisfy the check.
 
+The activity bar shares the available height between its primary and
+footer actions. Targets shrink from 40 to 24 logical pixels before the
+list scrolls. New chat stays fixed. A visible selection follows a resize,
+and scrolling away from it leaves the other actions within reach. A total
+above 99 displays as 99+ with the exact number available on hover and to
+screen readers. The component lab checks each preset with all modules
+present, including the painted gaps, boundaries, clicks and wheel travel.
+
 For native hover and clipping checks, build the `rail_ink` example too.
 Run `tools/visual-rail OUT` on a Linux build host with Xvfb, xauth, xdotool,
 FFmpeg, D-Bus and the normal X11 runtime libraries. The script creates an
