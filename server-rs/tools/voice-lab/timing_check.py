@@ -15,7 +15,7 @@ from score import events, replay
 from transport import RATES, SCENES, apple_wire, read, require, returned
 
 
-def packets(root, folder, rate, delays):
+def packets(root, folder, rate, delays, *, tap_ms=40):
     """Match source identifiers and ensure no earlier press changed the stream."""
     all_rows = [row for row in read(root / "cases.jsonl") if row["noise"] in SCENES]
     groups = {}
@@ -30,7 +30,10 @@ def packets(root, folder, rate, delays):
         labels = all_rows if delay is None else timed
         rows = read(folder / (name + ".jsonl"))
         for row, info, (pcm, drain) in zip(
-            labels, rows, apple_wire(folder, rate, labels, delay), strict=True
+            labels,
+            rows,
+            apple_wire(folder, rate, labels, delay, tap_ms=tap_ms),
+            strict=True,
         ):
             if not row["speech"]:
                 continue
@@ -72,7 +75,7 @@ def history(detector, rows, captures):
             yield events(block[1:])
 
 
-def verify(row, delay, trial, info, wire, edges):
+def verify_input(row, delay, trial, info, wire, edges):
     rate = info["rate"]
     require(
         trial["captureRate"] == rate
@@ -176,6 +179,12 @@ def verify(row, delay, trial, info, wire, edges):
         and trial["replyPackets"] == (trial["replyFrames"] + 959) // 960,
         "unexpected packetization",
     )
+
+
+def verify(row, delay, trial, info, wire, edges):
+    verify_input(row, delay, trial, info, wire, edges)
+    if not trial["timed"]:
+        return
     for mode, hold in [("burst", 0), ("paced", 20)]:
         observed = trial[mode]
         require(
