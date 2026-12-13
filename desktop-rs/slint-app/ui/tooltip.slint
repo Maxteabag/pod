@@ -1,91 +1,157 @@
 import { Grid, Space } from "@beauty/tokens.slint";
-import { Palette, ChromeText } from "theme.slint";
 import { Design } from "design.slint";
+import { ChatLook, ChromeText, Palette } from "theme.slint";
 
-// One owner per window. An old button leaving after its neighbour entered
-// must not dismiss the neighbour's tip.
-export global TooltipState {
-    in-out property <int> owner;
-    in-out property <bool> visible;
-    in-out property <string> text;
-    in-out property <length> anchor-x;
-    in-out property <length> anchor-y;
-    in-out property <length> anchor-width;
-    in-out property <length> anchor-height;
-    in-out property <bool> below;
-    in-out property <bool> start;
-    in-out property <bool> end;
-    in-out property <bool> beside;
+// Window coordinates. Only the hovered control reads absolute-position.
+struct TooltipAnchor {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    align: string,
+    below: bool,
+    beside: bool,
 }
 
+// One owner per window. A late exit from the previous button must not
+// erase the next button's hint, even when both have the same label.
+export global TooltipState {
+    in-out property <int> serial;
+    in-out property <TooltipAnchor> anchor;
+    in-out property <string> text;
+    in-out property <int> probe;
+    in-out property <int> confirmed;
+
+    public function dismiss() { self.text = ""; }
+}
+
+// Replace the control's existing hit area. No second pointer target, focus
+// scope or popup is involved. A press dismisses until the pointer leaves.
 export component TooltipArea inherits TouchArea {
     in property <string> tip;
-    // A control inside a framed editor can anchor above the entire frame.
-    in property <length> anchor-top: self.absolute-position.y;
-    in property <bool> below;
-    in property <bool> start;
-    in property <bool> end;
-    in property <bool> beside;
+    in property <string> tip-align: "end";
+    in property <bool> tip-below;
+    in property <bool> tip-beside;
+    callback context();
+
     property <int> ticket;
-    property <string> hover-tip: self.has-hover && self.enabled && !self.pressed ? self.tip : "";
-    changed hover-tip => {
-        if (self.hover-tip == "") {
-            if (self.ticket == TooltipState.owner) { TooltipState.visible = false; }
-        } else {
-            TooltipState.owner += 1;
-            self.ticket = TooltipState.owner;
-            TooltipState.text = self.hover-tip;
-            TooltipState.anchor-x = self.absolute-position.x;
-            TooltipState.anchor-y = self.anchor-top;
-            TooltipState.anchor-width = self.width;
-            TooltipState.anchor-height = self.absolute-position.y + self.height - self.anchor-top;
-            TooltipState.below = self.below;
-            TooltipState.start = self.start;
-            TooltipState.end = self.end;
-            TooltipState.beside = self.beside;
-            TooltipState.visible = true;
+    property <bool> blocked;
+    property <bool> owns: self.ticket != 0 && self.ticket == TooltipState.serial && TooltipState.text != "";
+
+    changed has-hover => {
+        if (!self.has-hover) {
+            if (root.owns) { TooltipState.dismiss(); }
+            root.ticket = 0;
+            root.blocked = false;
+        } else if (self.enabled && !root.blocked && root.tip != "" && ChatLook.window-shown) {
+            TooltipState.serial += 1;
+            root.ticket = TooltipState.serial;
+            TooltipState.anchor = {
+                x: root.absolute-position.x, y: root.absolute-position.y,
+                width: root.width, height: root.height,
+                align: root.tip-align, below: root.tip-below, beside: root.tip-beside,
+            };
+            TooltipState.confirmed = TooltipState.probe;
+            TooltipState.text = root.tip;
         }
     }
+
+    pointer-event(event) => {
+        if (event.kind == PointerEventKind.down) {
+            root.blocked = true;
+            TooltipState.dismiss();
+            if (event.button == PointerEventButton.right) { root.context(); }
+        }
+    }
+    scroll-event(event) => {
+        TooltipState.dismiss();
+        reject
+    }
+
+    // A translation or key binding can change under a stationary pointer.
+    changed tip => { if (root.owns) { TooltipState.text = root.tip; } }
+
+    // A keyboard scroll, resize or layout change can move the button away
+    // without a pointer event. Don't follow it across the window.
+    property <bool> displaced: self.owns && (!self.enabled
+        || self.absolute-position.x != TooltipState.anchor.x || self.absolute-position.y != TooltipState.anchor.y
+        || self.width != TooltipState.anchor.width || self.height != TooltipState.anchor.height);
+    changed displaced => { if (self.displaced) { TooltipState.dismiss(); } }
+
+    property <int> probe: self.owns ? TooltipState.probe : -1;
+    changed probe => { if (self.owns) { TooltipState.confirmed = self.probe; } }
 }
 
-// No input handlers. The overlay never competes with its anchor for hover.
+// The accessible bounds match the painted card.
+// Keep this layer passive so clicks and wheel events reach the surface below.
 export component TooltipOverlay inherits Rectangle {
-    in property <length> window-width;
-    in property <length> window-height;
+    in property <length> viewport-width;
+    in property <length> viewport-height;
+    property <TooltipAnchor> anchor: TooltipState.anchor;
+    property <length> edge: Math.min(Space.normal, Math.min(self.viewport-width, self.viewport-height) / 4);
     property <length> gap: Space.small;
-    property <length> above-y: TooltipState.anchor-y - self.height - self.gap;
-    property <length> below-y: TooltipState.anchor-y + TooltipState.anchor-height + self.gap;
-    property <length> preferred-x: TooltipState.beside ? TooltipState.anchor-x + TooltipState.anchor-width + self.gap
-        : TooltipState.start ? TooltipState.anchor-x
-        : TooltipState.end ? TooltipState.anchor-x + TooltipState.anchor-width - self.width
-        : TooltipState.anchor-x + (TooltipState.anchor-width - self.width) / 2;
-    property <length> preferred-y: TooltipState.beside ? TooltipState.anchor-y + (TooltipState.anchor-height - self.height) / 2
-        : (TooltipState.below && self.below-y + self.height + self.gap <= self.window-height) || self.above-y < self.gap ? self.below-y : self.above-y;
-    width: Math.min(Math.max(0px, root.window-width - 2 * self.gap), Math.min(Grid.u180, label.preferred-width + 2 * Space.room));
-    height: Math.min(Math.max(0px, root.window-height - 2 * self.gap), label.preferred-height + 2 * self.gap);
-    x: Math.clamp(self.preferred-x, self.gap, Math.max(self.gap, self.window-width - self.width - self.gap));
-    y: Math.clamp(self.preferred-y, self.gap, Math.max(self.gap, self.window-height - self.height - self.gap));
-    background: Palette.raised;
-    border-radius: Design.chip;
-    border-width: Design.stroke;
-    border-color: Palette.border;
-    drop-shadow-blur: Grid.u5;
-    drop-shadow-color: Palette.shadow.with-alpha(0.22);
+    property <length> pad-x: Math.min(Space.room, self.viewport-width / 8);
+    property <length> pad-y: Math.min(Space.tight + Design.stroke, self.viewport-height / 8);
+
+    width: Math.min(caption.preferred-width + 2 * self.pad-x, Grid.u180, self.viewport-width - 2 * self.edge);
+    height: Math.min(Math.max(Grid.u12, caption.preferred-height + 2 * self.pad-y), self.viewport-height - 2 * self.edge);
+
+    // Rail hints prefer the right, then the left. With no room on either
+    // side, use the same above/below placement as other controls.
+    property <length> after: self.anchor.x + self.anchor.width + self.gap;
+    property <length> before: self.anchor.x - self.gap - self.width;
+    property <bool> right-fits: self.anchor.beside && self.after + self.width <= self.viewport-width - self.edge;
+    property <bool> left-fits: self.anchor.beside && self.before >= self.edge;
+    property <length> aligned-x: self.anchor.x + (self.anchor.align == "start" ? 0px
+        : self.anchor.align == "center" ? (self.anchor.width - self.width) / 2 : self.anchor.width - self.width);
+    x: Math.clamp(self.right-fits ? self.after : self.left-fits ? self.before : self.aligned-x,
+        self.edge, Math.max(self.edge, self.viewport-width - self.edge - self.width));
+
+    property <length> above: self.anchor.y - self.gap - self.edge;
+    property <length> below: self.viewport-height - self.edge - self.anchor.y - self.anchor.height - self.gap;
+    property <bool> use-below: self.anchor.below
+        ? self.below >= self.height || self.below >= self.above
+        : self.above < self.height && self.below > self.above;
+    property <length> aligned-y: self.right-fits || self.left-fits
+        ? self.anchor.y + (self.anchor.height - self.height) / 2
+        : self.use-below ? self.anchor.y + self.anchor.height + self.gap : self.anchor.y - self.height - self.gap;
+    y: Math.clamp(self.aligned-y, self.edge, Math.max(self.edge, self.viewport-height - self.edge - self.height));
+
     accessible-role: text;
-    accessible-id: "window-tooltip";
+    accessible-id: "tooltip-overlay";
     accessible-label: TooltipState.text;
-    label := Text {
-        x: Space.room;
-        width: Math.max(0px, parent.width - 2 * Space.room);
-        height: Math.max(0px, parent.height - 2 * root.gap);
-        y: root.gap;
+    background: Palette.raised;
+    border-color: Palette.border;
+    border-width: Design.stroke;
+    border-radius: Design.chip;
+    drop-shadow-blur: Math.min(Design.blur, Space.normal);
+    drop-shadow-offset-y: Design.elevation / 2;
+    drop-shadow-color: Palette.shadow.with-alpha(Palette.light ? 0.16 : 0.28);
+
+    caption := Text {
+        accessible-role: none;
+        x: root.pad-x;
+        y: root.pad-y;
+        width: Math.max(0px, root.width - 2 * root.pad-x);
+        height: Math.max(0px, root.height - 2 * root.pad-y);
         text: TooltipState.text;
-        color: Palette.chrome-text;
-        font-size: ChromeText.small;
+        color: Palette.text;
         font-family: Palette.chrome-family;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        font-size: ChromeText.detail;
         wrap: word-wrap;
         overflow: elide;
+        vertical-alignment: center;
+    }
+
+    // Conditional controls can be destroyed without receiving an exit.
+    // Only a displayed hint owns a timer. Only its source observes the
+    // alternating probe, so idle windows and lists have no periodic work.
+    Timer {
+        interval: 100ms;
+        running: TooltipState.text != "" && ChatLook.window-shown;
+        triggered => {
+            if (TooltipState.confirmed != TooltipState.probe) { TooltipState.dismiss(); }
+            else { TooltipState.probe = 1 - TooltipState.probe; }
+        }
     }
 }

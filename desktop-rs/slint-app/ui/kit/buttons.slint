@@ -2,6 +2,7 @@ import { TooltipArea } from "../tooltip.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Palette, Look, ChatLook } from "../theme.slint";
+import { TooltipArea } from "../tooltip.slint";
 
 // Pure-props button primitives. Only theme tokens are read here; no bridge globals.
 
@@ -42,10 +43,10 @@ export component IconButton inherits Rectangle {
     }
 
     touch := TooltipArea {
-        tip: root.tooltip-text;
-        below: true;
-        end: root.align-tip-end;
         enabled: root.enabled;
+        tip: root.tooltip-text;
+        tip-align: root.align-tip-end ? "end" : "center";
+        tip-below: true;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }

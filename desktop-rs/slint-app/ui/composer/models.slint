@@ -3,6 +3,7 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChatLook } from "../theme.slint";
+import { TooltipArea } from "../tooltip.slint";
 
 export struct Attachment {
     id: string,
@@ -128,6 +129,7 @@ export component TipButton inherits Rectangle {
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.label;
+    accessible-description: root.tip == root.label ? "" : root.tip;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     Image {
         source: root.icon;
@@ -150,17 +152,13 @@ export component TipButton inherits Rectangle {
         accessible-role: none;
     }
     touch := TooltipArea {
-        tip: root.tip;
-        anchor-top: root.anchor-top;
-        below: root.tip-below;
-        start: root.tip-start;
-        end: !root.tip-start;
         enabled: root.enabled;
+        tip: root.tip;
+        tip-align: root.tip-start ? "start" : "end";
+        tip-below: root.tip-below;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
-        pointer-event(event) => {
-            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { root.context(); }
-        }
+        context => { root.context(); }
     }
 }
 

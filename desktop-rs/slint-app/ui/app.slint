@@ -24,6 +24,7 @@ export {
 import { Hint, HelpGroup, ShortcutBar, ErrorBanner, VimWhichKey } from "chrome_overlays.slint";
 export { Hint, HelpGroup }
 import { AppOverlays } from "app_overlays.slint";
+import { TooltipState, TooltipOverlay } from "tooltip.slint";
 import { Attachment, MentionRow, MentionBridge, ComposerKeys, WaitingTurn, SendChoice, SendOption } from "composer.slint";
 export { MentionRow, MentionBridge, ComposerKeys, WaitingTurn, SendChoice, SendOption }
 import { MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, MeasureRow, ScrollBook, BlockBridge, TableFit } from "transcript.slint";
@@ -333,6 +334,18 @@ export component AppWindow inherits Window {
     changed search-focused => { root.focus-moved(); }
     changed sidebar-focused => { root.focus-moved(); }
 
+    // A layer can hide a hovered control without removing it or moving the
+    // pointer. Clear its hint before the next layer takes input.
+    property <{surface: string, overlay: string, switcher: bool, sidebar: bool, rail: bool, chat: string,
+        player: bool, panel: bool, chat-menu: string, row-menu: string, offline: bool, shown: bool}> tooltip-layers: {
+        surface: root.surface, overlay: root.overlay, switcher: root.switcher-open,
+        sidebar: sidebar.visible, rail: root.nav-rail-visible, chat: root.selected-name,
+        player: PlaybackBridge.fullscreen, panel: ArtifactPanelBridge.open && ArtifactPanelBridge.fullscreen,
+        chat-menu: ChatMenu.open, row-menu: RowMenu.session,
+        offline: HostDownBridge.full-page && !HostDownBridge.device-offline, shown: ChatLook.window-shown,
+    };
+    changed tooltip-layers => { TooltipState.dismiss(); }
+
     // Placed (x and y set), so nothing inside sets the window's minimum or
     // maximum size: only the user and the window system size the window.
     keys := FocusScope {
@@ -342,7 +355,7 @@ export component AppWindow inherits Window {
         height: root.height;
         focus-on-click: false;
         capture-key-pressed(event) => {
-            TooltipState.visible = false;
+            if (TooltipState.text != "") { TooltipState.dismiss(); }
             if (event.text == Key.Control || event.text == Key.ControlR) { Look.ctrl-held = true; }
             if (root.shortcut(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, event.repeat)) {
                 return accept;
@@ -657,9 +670,9 @@ export component AppWindow inherits Window {
             fills-window: true;
         }
     }
-    // Paint over every pane and sidebar without taking input or affecting layout.
-    if TooltipState.visible: TooltipOverlay {
-        window-width: root.width;
-        window-height: root.height;
+    // Draw last, outside every pane, scroll viewport, clip and modal.
+    if TooltipState.text != "" && ChatLook.window-shown: TooltipOverlay {
+        viewport-width: root.width;
+        viewport-height: root.height;
     }
 }
