@@ -55,6 +55,8 @@ enum RequestState {
     Live,
     /// The provider withdrew this ID and will not accept an answer for it.
     Cancelled,
+    /// A mixed managed batch can retire words but cannot authorize work.
+    Unbound,
     /// Still owed an answer. Only a newly withdrawn span may need clarification.
     Overlap { clarify_at: Option<i64> },
 }
@@ -86,9 +88,9 @@ pub struct Gemini {
     // The gateway reserves a slot until it sees a reply or cancellation.
     // After a cut it is owed just the ID, never the words.
     managed_replies: Option<BTreeSet<String>>,
-    // Includes cancellations from a replacement handshake, which produces
-    // no delegation event of its own.
-    cancelled_ids: Vec<String>,
+    // Cancellations (including during a replacement handshake) and fresh
+    // callbacks whose accompanying words could not be attributed.
+    withdrawn_ids: Vec<String>,
     clarify_revision: Option<i64>,
     // A replacement socket continues the call. Never let a replay replace
     // collected parts or resurrect a finished, ignored or cancelled request.
@@ -121,7 +123,7 @@ impl Gemini {
             reconnects: 0,
             calls: BTreeMap::new(),
             managed_replies: None,
-            cancelled_ids: Vec::new(),
+            withdrawn_ids: Vec::new(),
             clarify_revision: None,
             personal_ids: BTreeSet::new(),
             routing: None,
@@ -229,7 +231,7 @@ impl Gemini {
         } else {
             self.calls.clear();
         }
-        self.cancelled_ids.clear();
+        self.withdrawn_ids.clear();
         self.clarify_revision = None;
     }
 
@@ -255,32 +257,44 @@ impl Gemini {
     }
 
     /// Drain the whole packet before the Host takes another routing step.
-    /// A queued function can withdraw words the active one would also use.
-    /// Later revisions, including a correction in this packet, stay current.
+    /// A cancellation or an unbound callback can withdraw words the active
+    /// function would also use. Later, independently transcribed words stay current.
     pub fn withdraw_cancelled(&mut self, call: &mut Conversation, now: Now) {
         let before = call.routed_revision();
-        for id in &self.cancelled_ids {
+        for id in &self.withdrawn_ids {
             call.withdraw_gemini_request(id, now);
         }
         let through = call.routed_revision();
         if through > before {
+            // A mixed batch also invalidates a waiting callback for the
+            // same words. Do not describe it as a provider cancellation.
+            let unbound = self.managed_replies.is_some()
+                && self.withdrawn_ids.iter().any(|id| {
+                    self.calls
+                        .get(id)
+                        .is_some_and(|r| r.state == RequestState::Unbound)
+                });
             for (id, request) in &mut self.calls {
                 if request.state == RequestState::Live
                     && call
                         .pending_revision(id)
                         .is_some_and(|r| r > before && r <= through)
                 {
-                    request.state = RequestState::Overlap {
-                        clarify_at: Some(through),
+                    request.state = if unbound {
+                        RequestState::Unbound
+                    } else {
+                        self.clarify_revision = Some(through);
+                        RequestState::Overlap {
+                            clarify_at: Some(through),
+                        }
                     };
-                    self.clarify_revision = Some(through);
                 }
             }
         }
         // A function can outlive its route while the phone cue is blocked.
         // Once finished, its ID stays spent and a later cancellation cannot
         // undo a successful write. Never reopen an explicitly cancelled ID.
-        for id in self.cancelled_ids.drain(..) {
+        for id in self.withdrawn_ids.drain(..) {
             if !self.personal_ids.contains(&id) {
                 continue;
             }
@@ -343,12 +357,16 @@ impl Gemini {
             request.parts.retain(|part| part.instruction);
             request.speak = false;
         }
-        if request.state == RequestState::Cancelled {
-            return request
+        if matches!(request.state, RequestState::Cancelled | RequestState::Unbound) {
+            let mut effects: Vec<_> = request
                 .parts
                 .into_iter()
                 .filter_map(|part| self.context(request.speak, part))
                 .collect();
+            if request.state == RequestState::Unbound {
+                effects.push(delegation_response(id, ""));
+            }
+            return effects;
         }
         let mut parts: Vec<_> = request.parts.into_iter().map(|part| part.text).collect();
         if let RequestState::Overlap { clarify_at } = request.state {
@@ -426,7 +444,7 @@ impl Gemini {
             && call.state != RequestState::Cancelled
         {
             call.state = RequestState::Cancelled;
-            self.cancelled_ids.push(id.to_owned());
+            self.withdrawn_ids.push(id.to_owned());
         }
     }
 
@@ -620,6 +638,22 @@ impl Gemini {
             }
         }
         if let Some(owed) = &mut self.managed_replies {
+            // The callback records the current revision for withdrawal,
+            // even when no earlier function is waiting for those words.
+            // It never has routing authority or carries a proposed request.
+            for id in managed::unbound(message) {
+                self.withdrawn_ids.push(id.to_owned());
+                self.calls.insert(
+                    id.to_owned(),
+                    Request {
+                        state: RequestState::Unbound,
+                        ..Request::default()
+                    },
+                );
+                effects.push(Effect::Event(json!({
+                    "type":"session.delegation.created","delegation":{"id":id,"request":""}
+                })));
+            }
             for id in managed::abandoned(message) {
                 if !self.calls.contains_key(id) {
                     owed.insert(id.to_owned());

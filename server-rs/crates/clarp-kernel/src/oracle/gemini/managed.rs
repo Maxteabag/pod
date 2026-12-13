@@ -3,9 +3,10 @@
 use super::{FUNCTION_ID_BYTES, FUNCTION_IDS, Value, list};
 use std::collections::BTreeMap;
 
-// Private to the translation of a validated frame. Never accept this field
+// Private to the translation of a validated frame. Never accept these fields
 // from a peer or pass an ignored request's arguments to the conversation.
 const ABANDONED: &str = "oracle_v2.abandoned_functions";
+const UNBOUND: &str = "oracle_v2.unbound_functions";
 
 enum Seen {
     Proposed,
@@ -37,6 +38,7 @@ impl ManagedFunctions {
     pub fn prepare(&mut self, frame: &mut Value, blocked: bool) -> Result<bool, &'static str> {
         let fields = frame.as_object_mut().ok_or("invalid Gemini frame")?;
         fields.remove(ABANDONED);
+        fields.remove(UNBOUND);
         if let Some(cancel) = fields.get("toolCallCancellation") {
             let ids = cancel["ids"]
                 .as_array()
@@ -71,11 +73,15 @@ impl ManagedFunctions {
             }
             ignored.push(call["id"].take());
         }
-        // The transcript has no ID. A mixed packet may carry the old words
-        // even if another function in it is new.
         let take_words = calls.len() == offered;
         if calls.is_empty() {
             fields.remove("toolCall");
+        } else if !take_words {
+            // A mixed batch cannot attribute its transcript to an ID. Its
+            // fresh callbacks must not fall back to earlier speech either.
+            let ids = calls.drain(..).map(|mut call| call["id"].take()).collect();
+            fields.remove("toolCall");
+            fields.insert(UNBOUND.into(), Value::Array(ids));
         }
         if !ignored.is_empty() {
             fields.insert(ABANDONED.into(), Value::Array(ignored));
@@ -88,6 +94,10 @@ pub(super) fn abandoned(frame: &Value) -> impl Iterator<Item = &str> {
     list(&frame[ABANDONED]).iter().filter_map(Value::as_str)
 }
 
+pub(super) fn unbound(frame: &Value) -> impl Iterator<Item = &str> {
+    list(&frame[UNBOUND]).iter().filter_map(Value::as_str)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,9 +107,10 @@ mod tests {
     fn only_validated_calls_can_supply_abandoned_ids() {
         let mut input = ManagedFunctions::default();
         for blocked in [false, true] {
-            let mut forged = json!({(ABANDONED):["unknown"]});
+            let mut forged = json!({(ABANDONED):["unknown"], (UNBOUND):["unknown"]});
             assert_eq!(input.prepare(&mut forged, blocked), Ok(!blocked));
             assert!(abandoned(&forged).next().is_none());
+            assert!(unbound(&forged).next().is_none());
         }
         let long_id = "x".repeat(FUNCTION_ID_BYTES + 1);
         let mut oversized = json!({"toolCallCancellation":{"ids":[long_id]}});
