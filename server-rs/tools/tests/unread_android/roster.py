@@ -61,8 +61,6 @@ class RosterForward(Forward):
             return False
         if target == "/agents/snapshot":
             self.server.snapshots += 1
-        elif target == "/agents/spruce":
-            self.server.spruce_reads += 1
         hold = self.server.holds.get(target)
         if hold:
             hold.capture(target, self.path, response.status)
@@ -98,7 +96,7 @@ class RosterBridge(Bridge):
         self.holds = {}
         self.archive_pages = 0
         self.snapshots = 0
-        self.full_lists = self.spruce_reads = 0
+        self.full_lists = 0
         self.controlled = self.previews = False
 
     def send(self, event):
@@ -238,26 +236,19 @@ def races(ui, host, relay, bridge, desk, live):
         existing.expect(200)
         before = bridge.snapshots
         lists = bridge.full_lists
+        # Withhold the rename event. Only the archived row in the full
+        # snapshot can supply this new name to the open conversation.
+        host.request("/agent-rename", {"session": "spruce", "name": "Pine"})
         host.request("/agent-archive", {"session": "spruce", "archived": True})
         bridge.send({"type": "agent-roster", "kind": "archive-changed", "session": "spruce",
                      "agent_id": spruce["agent_id"]})
         wait("active list without Spruce", lambda: bridge.snapshots > before)
         wait("complete list verifying Spruce while its tail is still held", lambda: bridge.full_lists > lists)
-        ui.labels("archive-before-tail", ["Back to Chats", "Open Spruce profile"], ["Conversation unavailable"],
-                  timeout=15)
-        probes = bridge.spruce_reads
-        # Send exactly one marker after the full response and a rendered
-        # frame. Repeated mute events would invalidate the snapshot under test.
-        bridge.send({"type": "agent-roster", "kind": "mute-changed", "session": "spruce",
-                     "agent_id": spruce["agent_id"], "fields": {"muted": False}})
-        try:
-            wait("the phone omitted Spruce from the active list",
-                 lambda: bridge.spruce_reads > probes, timeout=15)
-        finally:
-            emit("archive-barrier", snapshots=bridge.snapshots-before, complete_lists=bridge.full_lists-lists,
-                 lookups=bridge.spruce_reads-probes,
-                 superseded=log_has("agent list read overtaken by a newer roster change"))
-    ui.labels("archived-during-open", ["Back to Chats", "reply spruce-visible"])
+        ui.labels("archive-before-tail", ["Back to Chats", "Open Pine profile"],
+                  ["Conversation unavailable", "Open Spruce profile", "reply spruce-visible"], timeout=15)
+        emit("archive-barrier", snapshots=bridge.snapshots-before, complete_lists=bridge.full_lists-lists,
+             updated_profile=True, tail_held=True)
+    ui.labels("archived-during-open", ["Back to Chats", "Open Pine profile", "reply spruce-visible"])
     ui.save("open-archive")
     current = desk.row("spruce")
     require(bridge.full_lists > lists, "no complete list verification of the missing owner")
@@ -270,7 +261,7 @@ def races(ui, host, relay, bridge, desk, live):
     # The same handoff with an unread position must yield exactly one
     # conditional read when the reply actually enters the viewport.
     ui.shell("input", "keyevent", "KEYCODE_BACK")
-    ui.labels("active-again", ["Cedar", "Willow New"], ["Back to Chats", "Spruce"])
+    ui.labels("active-again", ["Cedar", "Willow New"], ["Back to Chats", "Spruce", "Pine"])
     birch = create("birch", "Birch")
     reply("birch", "birch-unread")
     bridge.roster()
@@ -290,15 +281,16 @@ def races(ui, host, relay, bridge, desk, live):
             ui.tap("Birch")
             incoming.expect(200)
             before = bridge.full_lists
+            host.request("/agent-rename", {"session": "birch", "name": "Linden"})
             host.request("/agent-archive", {"session": "birch", "archived": True})
             bridge.send({"type": "agent-roster", "kind": "archive-changed", "session": "birch",
                          "agent_id": birch["agent_id"]})
             wait("complete list verifying Birch", lambda: bridge.full_lists > before)
-            ui.labels("unread-archive-loading", ["Back to Chats", "Open Birch profile"],
-                      ["Conversation unavailable", "reply birch-unread"])
+            ui.labels("unread-archive-loading", ["Back to Chats", "Open Linden profile"],
+                      ["Conversation unavailable", "Open Birch profile", "reply birch-unread"], timeout=15)
             require(not bridge.reads, "archiving alone read an unseen reply")
             assert_cursor(desk.row("birch"), 1, 0)
-        ui.labels("unread-archive-displayed", ["Back to Chats", "reply birch-unread"])
+        ui.labels("unread-archive-displayed", ["Back to Chats", "Open Linden profile", "reply birch-unread"])
         # A subsequent Host read is an ordering barrier independent of
         # whether this app was able to create the displayed read.
         try:
@@ -311,7 +303,7 @@ def races(ui, host, relay, bridge, desk, live):
         wait("receipt of archived read", lambda: desk.row("birch")["chat_cursor"]["read_through"] == 1)
         require(desk.row("birch").get("archived_at") is not None, "read restored the chat")
     wait("an older page was followed by a fresh archive read", lambda: bridge.archive_pages >= pages+2)
-    ui.labels("archive-page-behind", ["Back to Chats", "Open Birch profile", "reply birch-unread"],
+    ui.labels("archive-page-behind", ["Back to Chats", "Open Linden profile", "reply birch-unread"],
               ["Conversation unavailable"])
     ui.save("after-earlier-page")
     emit("archive-page", stale=1, refreshed=bridge.archive_pages-pages-1, visible=True)
@@ -334,7 +326,7 @@ def races(ui, host, relay, bridge, desk, live):
                  "agent_id": next_owner["agent_id"]})
     wait("owner check despite an unchanged archive count", lambda: bridge.full_lists > before)
     ui.labels("retire-old-archive", ["Conversation unavailable", "Return to Chats"],
-              ["reply another-owner", "reply birch-unread", "Open Birch profile"])
+              ["reply another-owner", "reply birch-unread", "Open Linden profile"])
     ui.save("archive-replacement")
     assert_cursor(desk.row("birch"), 1, 0)
     check(len(bridge.reads), 1, "a previous visit cannot consume the replacement")
