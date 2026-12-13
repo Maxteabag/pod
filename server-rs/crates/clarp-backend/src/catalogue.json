@@ -652,6 +652,18 @@
   "effort_scope": "provider",
   "models": [
    {
+    "id": "grok-4.7",
+    "label": "Grok 4.7",
+    "default_effort": null,
+    "supported_efforts": null
+   },
+   {
+    "id": "grok-4.7-build-fast",
+    "label": "Grok 4.7 Build Fast",
+    "default_effort": null,
+    "supported_efforts": null
+   },
+   {
     "id": "grok-4.6",
     "label": "Grok 4.6",
     "default_effort": null,
