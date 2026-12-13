@@ -1,0 +1,95 @@
+#. Appearance, Studio Dark theme, description of its typography and palette
+msgid "Warm charcoal, off-white type and apricot highlights."
+msgstr "गहरे धूसर रंग पर हल्के क्रीम अक्षर और खुबानी रंग की झलक।"
+
+#. Appearance, Studio Light theme, description of its typography and palette
+msgid "Charcoal and terracotta on warm alabaster."
+msgstr "हल्की गर्म सफ़ेद पृष्ठभूमि पर गहरा धूसर और गेरुआ रंग।"
+
+#. Appearance, Hyperlegible theme, description of its typography and palette
+msgid "Distinct letterforms and generous spacing on indigo."
+msgstr "नीले जामुनी रंग पर साफ़ अक्षर और उनके बीच खुली जगह।"
+
+#. Appearance, Sepia theme, description of its typography and palette
+msgid "Brown ink and warm paper for daytime reading."
+msgstr "दिन में पढ़ने के लिए हल्के पीले कागज़ पर भूरी स्याही।"
+
+#. Appearance, Graphite theme, description of its typography and palette
+msgid "Soft ivory type on charcoal for dim rooms."
+msgstr "कम रोशनी में पढ़ने के लिए गहरे धूसर रंग पर हाथीदाँत जैसे सफ़ेद अक्षर।"
+
+#. Appearance, Night theme, description of its typography and palette
+msgid "Parchment lettering on dark walnut."
+msgstr "गहरे अखरोटी रंग पर पुराने कागज़ जैसे हल्के अक्षर।"
+
+#. Appearance, High contrast theme, description of its typography and palette
+msgid "Large, near-black letters and strong outlines."
+msgstr "बड़े, लगभग काले अक्षर और साफ़ रूपरेखाएँ।"
+
+#. Appearance, Studio theme, description of its typography and palette
+msgid "Compact rows and a neutral grey workspace."
+msgstr "सादे स्लेटी कार्यक्षेत्र में पास-पास पंक्तियाँ।"
+
+#. Appearance, Word theme, description of its typography and palette
+msgid "A white page with blue links and narrow margins."
+msgstr "सफ़ेद पन्ने पर नीले लिंक और पतले हाशिए।"
+
+#. Appearance, Teams theme, description of its typography and palette
+msgid "Violet accents and lavender message bubbles."
+msgstr "बैंगनी झलक और हल्के जामुनी संदेश बुलबुले।"
+
+#. Appearance, Teams dark theme, description of its typography and palette
+msgid "Lavender bubbles and off-white type on graphite."
+msgstr "ग्रेफ़ाइट रंग पर हल्के जामुनी बुलबुले और क्रीम अक्षर।"
+
+#. Appearance, Obsidian Aurora theme, description of its typography and palette
+msgid "Indigo mist, moonlit type and a seam of mint."
+msgstr "नीली धुंध, चाँदनी जैसे अक्षर और पुदीने जैसी हरी लकीर।"
+
+#. Appearance, Nordic Paper theme, description of its typography and palette
+msgid "Spruce ink, pale birch and wide margins."
+msgstr "चीड़ जैसा हरा रंग, हल्की लकड़ी और चौड़े हाशिए।"
+
+#. Appearance, Botanical Clay theme, description of its typography and palette
+msgid "Terracotta buttons, sage bubbles and rounded edges."
+msgstr "गेरुए बटन, हल्के हरे बुलबुले और गोल किनारे।"
+
+#. Appearance, Cyber Terminal theme, description of its typography and palette
+msgid "Cyan prompts and lime links in a tight grid."
+msgstr "सघन ग्रिड पर फ़िरोज़ी प्रॉम्प्ट और चमकीले हरे लिंक।"
+
+#. Appearance, Arctic Glass theme, description of its typography and palette
+msgid "Blue ice, clear type and frosted edges."
+msgstr "नीली बर्फ़, साफ़ अक्षर और धुँधले काँच जैसे किनारे।"
+
+#. Appearance, Tokyo Neon theme, description of its typography and palette
+msgid "Neon pink and electric cyan on midnight plum."
+msgstr "गहरे जामुनी रंग पर नियॉन गुलाबी और चमकीली फ़िरोज़ी झलक।"
+
+#. Appearance, Monochrome Zen theme, description of its typography and palette
+msgid "Ink, ash and space between the lines."
+msgstr "स्याही, राख जैसा धूसर रंग और पंक्तियों के बीच खुली जगह।"
+
+#. Appearance, Lemon Pop theme, description of its typography and palette
+msgid "Chunky grape buttons on a lemon notebook."
+msgstr "नींबू जैसे पीले नोटपैड पर अंगूरी रंग के मोटे बटन।"
+
+#. Document and media controls
+msgid "Find in text preview"
+msgstr "टेक्स्ट के पूर्वावलोकन में खोजें"
+
+#. Document and media controls
+msgid "Send revision request?"
+msgstr "बदलाव का अनुरोध भेजें?"
+
+#. Document and media controls
+msgid "Request Audio Overview?"
+msgstr "ऑडियो सारांश का अनुरोध करें?"
+
+#. Document and media controls
+msgid "PDF file is not available from this Host."
+msgstr "इस होस्ट पर PDF फ़ाइल उपलब्ध नहीं है।"
+
+#. Document and media controls
+msgid "Could not open the floating player"
+msgstr "फ़्लोटिंग प्लेयर नहीं खुल सका"

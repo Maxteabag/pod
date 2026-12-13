@@ -1,0 +1,95 @@
+#. Appearance, Studio Dark theme, description of its typography and palette
+msgid "Warm charcoal, off-white type and apricot highlights."
+msgstr "暖炭灰底色，配以米白文字和杏色点缀。"
+
+#. Appearance, Studio Light theme, description of its typography and palette
+msgid "Charcoal and terracotta on warm alabaster."
+msgstr "温润的雪花石膏白，搭配炭灰和陶土红。"
+
+#. Appearance, Hyperlegible theme, description of its typography and palette
+msgid "Distinct letterforms and generous spacing on indigo."
+msgstr "靛蓝底色，字形鲜明，间距宽松。"
+
+#. Appearance, Sepia theme, description of its typography and palette
+msgid "Brown ink and warm paper for daytime reading."
+msgstr "棕色墨迹与暖色纸张，适合日间阅读。"
+
+#. Appearance, Graphite theme, description of its typography and palette
+msgid "Soft ivory type on charcoal for dim rooms."
+msgstr "炭灰底色与柔和的象牙白文字，适合昏暗环境。"
+
+#. Appearance, Night theme, description of its typography and palette
+msgid "Parchment lettering on dark walnut."
+msgstr "深胡桃木底色，搭配羊皮纸色文字。"
+
+#. Appearance, High contrast theme, description of its typography and palette
+msgid "Large, near-black letters and strong outlines."
+msgstr "大号近黑字与醒目的轮廓。"
+
+#. Appearance, Studio theme, description of its typography and palette
+msgid "Compact rows and a neutral grey workspace."
+msgstr "行距紧凑，工作区采用中性灰。"
+
+#. Appearance, Word theme, description of its typography and palette
+msgid "A white page with blue links and narrow margins."
+msgstr "白色页面、蓝色链接和窄边距。"
+
+#. Appearance, Teams theme, description of its typography and palette
+msgid "Violet accents and lavender message bubbles."
+msgstr "紫罗兰色点缀与淡紫色消息气泡。"
+
+#. Appearance, Teams dark theme, description of its typography and palette
+msgid "Lavender bubbles and off-white type on graphite."
+msgstr "石墨灰底色，搭配淡紫色气泡和米白文字。"
+
+#. Appearance, Obsidian Aurora theme, description of its typography and palette
+msgid "Indigo mist, moonlit type and a seam of mint."
+msgstr "靛蓝薄雾、月白文字和一抹薄荷绿。"
+
+#. Appearance, Nordic Paper theme, description of its typography and palette
+msgid "Spruce ink, pale birch and wide margins."
+msgstr "云杉绿墨色、浅色桦木和宽阔的页边。"
+
+#. Appearance, Botanical Clay theme, description of its typography and palette
+msgid "Terracotta buttons, sage bubbles and rounded edges."
+msgstr "陶土色按钮、鼠尾草绿气泡和圆润的边缘。"
+
+#. Appearance, Cyber Terminal theme, description of its typography and palette
+msgid "Cyan prompts and lime links in a tight grid."
+msgstr "紧凑网格上的青色提示符与青柠绿链接。"
+
+#. Appearance, Arctic Glass theme, description of its typography and palette
+msgid "Blue ice, clear type and frosted edges."
+msgstr "冰蓝底色、清晰的字形和磨砂边缘。"
+
+#. Appearance, Tokyo Neon theme, description of its typography and palette
+msgid "Neon pink and electric cyan on midnight plum."
+msgstr "深紫底色，搭配霓虹粉和亮青色。"
+
+#. Appearance, Monochrome Zen theme, description of its typography and palette
+msgid "Ink, ash and space between the lines."
+msgstr "墨黑与灰烬色，行间留白。"
+
+#. Appearance, Lemon Pop theme, description of its typography and palette
+msgid "Chunky grape buttons on a lemon notebook."
+msgstr "柠檬黄笔记本上的厚实葡萄紫按钮。"
+
+#. Document and media controls
+msgid "Find in text preview"
+msgstr "在文本预览中查找"
+
+#. Document and media controls
+msgid "Send revision request?"
+msgstr "发送修订请求？"
+
+#. Document and media controls
+msgid "Request Audio Overview?"
+msgstr "请求生成音频概览？"
+
+#. Document and media controls
+msgid "PDF file is not available from this Host."
+msgstr "此主机上没有可用的 PDF 文件。"
+
+#. Document and media controls
+msgid "Could not open the floating player"
+msgstr "无法打开浮动播放器"

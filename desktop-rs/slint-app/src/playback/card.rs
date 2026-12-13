@@ -94,6 +94,7 @@ pub(crate) fn show_card(app: &App, id: &str, request: Request, quick: bool) {
         super::close();
         // i18n: chat media card, opening a separate player window failed
         let why = if error.is_empty() {
+            // i18n: Media card error when opening a separate player window fails.
             clarp_core::tr!("Could not open the floating player")
         } else {
             error.to_string()

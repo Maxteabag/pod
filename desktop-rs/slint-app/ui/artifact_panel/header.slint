@@ -228,6 +228,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 icon: @image-url("../icons/rail-search.svg");
                 // i18n: artifact reader, browse headings and find text while keeping the web page open
                 label: ArtifactPanelBridge.reader-plain ? ArtifactPanelBridge.reader-plain-label
+                    // i18n: Artifact toolbar search button for a text preview or the full contents list.
                     : ArtifactPanelBridge.webview-active ? @tr("Find in text preview") : @tr("Contents and search");
                 on: ArtifactPanelBridge.reader-active;
                 clicked => {

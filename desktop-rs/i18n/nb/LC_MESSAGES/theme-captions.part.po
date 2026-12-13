@@ -1,0 +1,95 @@
+#. Appearance, Studio Dark theme, description of its typography and palette
+msgid "Warm charcoal, off-white type and apricot highlights."
+msgstr "Varm koksgrå bakgrunn, kremhvit tekst og aprikosfargede detaljer."
+
+#. Appearance, Studio Light theme, description of its typography and palette
+msgid "Charcoal and terracotta on warm alabaster."
+msgstr "Koksgrått og terrakotta på en varm, alabasterhvit flate."
+
+#. Appearance, Hyperlegible theme, description of its typography and palette
+msgid "Distinct letterforms and generous spacing on indigo."
+msgstr "Lett gjenkjennelige bokstaver med god avstand på indigoblått."
+
+#. Appearance, Sepia theme, description of its typography and palette
+msgid "Brown ink and warm paper for daytime reading."
+msgstr "Brunt blekk på varmt papir for lesing i dagslys."
+
+#. Appearance, Graphite theme, description of its typography and palette
+msgid "Soft ivory type on charcoal for dim rooms."
+msgstr "Myk elfenbenshvit tekst på koksgrått for rom med dempet lys."
+
+#. Appearance, Night theme, description of its typography and palette
+msgid "Parchment lettering on dark walnut."
+msgstr "Pergamentfargede bokstaver på mørk valnøtt."
+
+#. Appearance, High contrast theme, description of its typography and palette
+msgid "Large, near-black letters and strong outlines."
+msgstr "Store, nesten svarte bokstaver og tydelige konturer."
+
+#. Appearance, Studio theme, description of its typography and palette
+msgid "Compact rows and a neutral grey workspace."
+msgstr "Kompakte rader og et nøytralt grått arbeidsområde."
+
+#. Appearance, Word theme, description of its typography and palette
+msgid "A white page with blue links and narrow margins."
+msgstr "En hvit side med blå lenker og smale marger."
+
+#. Appearance, Teams theme, description of its typography and palette
+msgid "Violet accents and lavender message bubbles."
+msgstr "Fiolette detaljer og lavendelfargede meldingsbobler."
+
+#. Appearance, Teams dark theme, description of its typography and palette
+msgid "Lavender bubbles and off-white type on graphite."
+msgstr "Lavendelfargede bobler og kremhvit tekst på grafittgrått."
+
+#. Appearance, Obsidian Aurora theme, description of its typography and palette
+msgid "Indigo mist, moonlit type and a seam of mint."
+msgstr "Indigoblå dis, månehvit tekst og en stripe mintgrønt."
+
+#. Appearance, Nordic Paper theme, description of its typography and palette
+msgid "Spruce ink, pale birch and wide margins."
+msgstr "Grangrønt blekk, lys bjørk og brede marger."
+
+#. Appearance, Botanical Clay theme, description of its typography and palette
+msgid "Terracotta buttons, sage bubbles and rounded edges."
+msgstr "Terrakottafargede knapper, salviegrønne bobler og avrundede kanter."
+
+#. Appearance, Cyber Terminal theme, description of its typography and palette
+msgid "Cyan prompts and lime links in a tight grid."
+msgstr "Tette rader med cyan ledetekster og limegrønne lenker."
+
+#. Appearance, Arctic Glass theme, description of its typography and palette
+msgid "Blue ice, clear type and frosted edges."
+msgstr "Blå is, tydelig skrift og frostede kanter."
+
+#. Appearance, Tokyo Neon theme, description of its typography and palette
+msgid "Neon pink and electric cyan on midnight plum."
+msgstr "Neonrosa og elektrisk cyan på mørk plomme."
+
+#. Appearance, Monochrome Zen theme, description of its typography and palette
+msgid "Ink, ash and space between the lines."
+msgstr "Blekk, askegrått og luft mellom linjene."
+
+#. Appearance, Lemon Pop theme, description of its typography and palette
+msgid "Chunky grape buttons on a lemon notebook."
+msgstr "Kraftige druelilla knapper i en sitrongul notatbok."
+
+#. Document and media controls
+msgid "Find in text preview"
+msgstr "Søk i tekstforhåndsvisningen"
+
+#. Document and media controls
+msgid "Send revision request?"
+msgstr "Sende forespørsel om endringer?"
+
+#. Document and media controls
+msgid "Request Audio Overview?"
+msgstr "Be om en lydoversikt?"
+
+#. Document and media controls
+msgid "PDF file is not available from this Host."
+msgstr "PDF-filen er ikke tilgjengelig fra denne verten."
+
+#. Document and media controls
+msgid "Could not open the floating player"
+msgstr "Kunne ikke åpne den flytende spilleren"

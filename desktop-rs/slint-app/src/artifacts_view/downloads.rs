@@ -103,6 +103,7 @@ pub(crate) fn settle_files(app: &App) {
                     engine.abandon_transcript_image(&request);
                 }
                 if engine.artifact_preview_source(id).is_some_and(|(p, _)| p == file.source.pairing)
+                    // i18n: Attachment status while the selected file downloads.
                     && engine.artifact_status(id) == tr!("Downloading…")
                 {
                     engine.set_artifact_status(id, "");
