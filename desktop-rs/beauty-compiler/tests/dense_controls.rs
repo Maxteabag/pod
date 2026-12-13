@@ -26,6 +26,18 @@ fn all_dense_controls_follow_the_shared_layout_contract() {
 fn defective_layouts_fail_even_if_documented_in_comments() {
     for (source, fault) in [
         (
+            "Image { source: PlaybackBridge.waveform; image-fit: fill; }",
+            "waveform bounds",
+        ),
+        (
+            "Image { source: PlaybackBridge.waveform; width: root.width; }",
+            "waveform bounds",
+        ),
+        (
+            "Rectangle { background: Defaults.media-base.with-alpha(0.91); Text { text: PlaybackBridge.clock(1); } }",
+            "transport contrast",
+        ),
+        (
             "function reveal-picker-item() { if (root.picker-cursor >= root.picker-first-effort) { list.content-y = bottom; } }",
             "picker reveal",
         ),

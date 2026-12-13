@@ -113,6 +113,14 @@ pub(super) fn run(out: String) {
                     shot.is_ok(),
                     &format!("second window renders {suffix} {shot:?}"),
                 );
+                if audio && shot.is_ok() {
+                    let image = image::open(format!("{dir}/floating-audio.png")).unwrap().into_rgb8();
+                    let lower = image.height().saturating_sub(3);
+                    let base = *image.get_pixel(0, lower);
+                    let leaked = image.rows().skip(lower as usize)
+                        .flatten().filter(|p| **p != base).count();
+                    check(leaked == 0, &format!("the waveform leaves the outer transport edge clear ({leaked} stray pixels)"));
+                }
                 check(
                     playback::floating_key("s"),
                     "the detached rate key controls the player",
