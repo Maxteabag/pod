@@ -7,6 +7,7 @@ import { TooltipArea } from "../tooltip.slint";
 // Measure both labels before dividing the space left by the action buttons.
 export component ComposerReadout inherits Rectangle {
     in property <string> pane-id;
+    in property <length> anchor-top: self.absolute-position.y;
     in property <string> meter;
     in property <bool> meter-warn;
     in property <string> model-label;
@@ -109,6 +110,7 @@ export component ComposerReadout inherits Rectangle {
             accessible-label: root.meter;
         }
         TooltipArea {
+            anchor-top: root.anchor-top;
             enabled: root.meter-span < meter-text.preferred-width;
             tip: root.meter;
             tip-align: "center";
@@ -177,6 +179,7 @@ export component ComposerReadout inherits Rectangle {
             }
         }
         model-touch := TooltipArea {
+            anchor-top: root.anchor-top;
             tip: root.model-span < root.model-want ? root.model-description : "";
             mouse-cursor: pointer;
             clicked => { root.open-picker(); }

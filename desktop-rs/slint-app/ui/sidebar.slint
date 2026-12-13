@@ -171,8 +171,8 @@ export component Sidebar inherits Surface {
     // The [e] Explorer frame holds the whole sidebar: search, New agent,
     // scope and the list.
     property <bool> explorer-active: Focus.mode == "sidebar" || Focus.mode == "search";
-    property <length> action-inset: Look.keyboard-focus
-        ? Grid.u2 + Math.max(Look.border-width, Look.focus-border-width) + Space.tight : Space.normal;
+    property <length> frame-air: Math.max(Look.border-width, Look.focus-border-width) + Space.small;
+    property <length> action-inset: Look.keyboard-focus ? Grid.u2 + root.frame-air : Design.header-air;
     property <length> search-height: Math.max(Grid.u17, Look.header-target);
     property <bool> elevated-rows: !Look.keyboard-focus && !Design.slot && !Design.ruled
         && (Design.glass || (Design.lifted && !root.compact));
@@ -191,7 +191,9 @@ export component Sidebar inherits Surface {
         y: 0px;
         width: parent.width;
         height: parent.height;
-        padding-top: Look.keyboard-focus ? (Space.pin + Frame.top) : 0px;
+        // With hints hidden the top stroke can still be wider than the header gap.
+        padding-top: Look.keyboard-focus ? Space.pin + Math.max(Frame.top,
+            root.minimal ? 0px : root.frame-air - Design.header-air) : 0px;
         padding-left: 0px;
         padding-right: 0px;
         padding-bottom: 0px;
@@ -200,7 +202,7 @@ export component Sidebar inherits Surface {
         // mode the labelled frame already reserves space along the top.
         if !Look.keyboard-focus || !root.minimal: Rectangle {
             min-width: 0px;
-            height: Look.keyboard-focus ? Look.header-target + Design.header-air : Look.header-height;
+            height: Look.keyboard-focus ? Look.header-target + 2 * Design.header-air : Look.header-height;
             vertical-stretch: 0;
             HorizontalLayout {
                 min-width: 0px;
@@ -340,6 +342,7 @@ export component Sidebar inherits Surface {
             spacing: Space.tight;
             vertical-stretch: 0;
             height: Design.target;
+            cross-axis-alignment: center;
             ScopePill {
                 // i18n: chat list compact view switcher: regular chats
                 label: @tr("Chats");
@@ -375,8 +378,8 @@ export component Sidebar inherits Surface {
             scopes := Rectangle {
                 min-width: 0px;
                 clip: true;
-                height: Design.target + Grid.u2;
-                border-radius: Look.keyboard-focus ? Look.r-control : Design.inner + Design.fine;
+                height: Design.target + 2 * Space.tight;
+                border-radius: Look.keyboard-focus ? Look.r-control : Design.inner + Space.tight;
                 background: Design.ruled || Design.borderless ? transparent : Palette.sunken;
                 border-width: Design.ruled || Design.borderless ? 0px : Design.stroke;
                 border-color: Palette.rule;
@@ -389,7 +392,8 @@ export component Sidebar inherits Surface {
                 HorizontalLayout {
                     min-width: 0px;
                     padding: Space.tight;
-                    spacing: Space.pin;
+                    // At the minimum width four targets share 108px including the frame.
+                    spacing: scopes.width < Grid.u55 ? Space.pin / 2 : Space.pin;
                     // i18n: chat list, filter pill above the chats: shows every chat
                     all-filter := ScopePill { icon-only: scopes.icons; accessible-id: "scope-all"; icon: @image-url("icons/rail-chats.svg"); label: @tr("All"); on: root.scope == "all"; clicked => { root.choose-scope("all"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats whose agent is busy right now
@@ -661,7 +665,7 @@ export component Sidebar inherits Surface {
             accessible-label: RowMenu.title;
             // Clicks inside stay inside.
             TouchArea { }
-            property <length> edge: Design.frame-pad;
+            property <length> edge: Math.max(Space.small, Design.stroke + Design.inset);
             property <length> title-height: Math.max(Grid.u11, ChromeText.label * Design.ui-leading);
             property <length> choice-height: Math.clamp(
                 (root.height - Grid.u8 - 2 * self.edge - self.title-height) / Math.max(1, RowMenu.choices.length),

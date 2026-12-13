@@ -112,8 +112,15 @@ thread_local! {
     static ONE_LINE: Cell<f32> = const { Cell::new(0.0) };
 }
 
-/// A draft that wraps the composer onto several lines.
-const LONG_DRAFT: &str = "sent by the button, a draft long enough to wrap the composer onto several lines: token bucket, leaky bucket, sliding window log, sliding window counter, clock skew, race conditions, failure modes, observability and testing, with an example in every section. Include an example of a failed request, the time of the next available slot, and the exact response to retry.";
+/// Wrap enough lines to grow past even the tallest single-line action target.
+const LONG_DRAFT: &str = concat!(
+    "sent by the button, a draft long enough to wrap the composer onto several lines: ",
+    "token bucket, leaky bucket, sliding window log, sliding window counter, clock skew, ",
+    "race conditions, failure modes, observability and testing, with an example in every section. ",
+    "Compare how the approaches respond to bursts, sustained demand and retries. ",
+    "For each approach, show the memory cost, how to handle concurrent requests, ",
+    "what the caller sees when the limit is reached, and how to measure time to recovery.",
+);
 
 #[path = "tier_checks.rs"]
 mod tier_checks;
@@ -357,7 +364,7 @@ pub fn buttons_check(out: String) {
             // Show queue off (Settings, Ctrl+K): the line goes.
             crate::queue_strip::set_shown(&app_now(), false);
             check(view().chip_count == 0 && view().waiting.row_count() == 0,
-                "hiding the queue clears the chip synchronously, before another Host update");
+                "Hide queue clears the composer before another Host event");
             true
         })),
         ("queue hidden", Box::new(move |_, window, elapsed| {
@@ -393,14 +400,16 @@ pub fn buttons_check(out: String) {
                 }
                 return false;
             }
-            // Ensure the latest Host queue is projected while hidden.
-            // No late roster or activity event may supply a missing refresh.
+            // A fresh projection while hidden must keep both the line and
+            // the waiting items out of the composer until the preference changes.
             app.refresh(&[clarp_engine::Change::Composer("rachel".into())]);
             check(view().chip_count == 0, "a hidden queue remains hidden after a fresh projection");
             crate::queue_strip::set_shown(app, true);
-            let visible = view();
-            check(visible.chip_count == 2 && visible.chip_target == "q2" && visible.chip_label == "Steer now",
-                "showing the queue immediately projects both waiting turns and the newest target");
+            let shown = view();
+            check(
+                shown.chip_count == 2 && shown.chip_target == "q2" && shown.chip_label == "Steer now",
+                "Show queue immediately restores the loaded messages and their action",
+            );
             true
         })),
         ("steer offered", Box::new(move |_, window, elapsed| {

@@ -177,10 +177,15 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                 }
                 if element(&node) == "MediaPlayer" && binding(&node, "floating") == "true" {
                     let surface = parents(&node).next().is_some_and(|parent| {
-                        binding(&parent, "background")
-                            == "root.window-opacity < 1 ? transparent : Defaults.media-black"
+                        binding(&parent, "opacity") == "root.window-opacity"
+                            && binding(&parent, "background")
+                                == "root.window-opacity < 1 ? Defaults.media-black : transparent"
+                            && parents(&parent).next().is_some_and(|window| {
+                                binding(&window, "background")
+                                    == "root.window-opacity < 1 ? transparent : Defaults.media-black"
+                            })
                     });
-                    if !surface || binding(&node, "opacity") != "root.window-opacity" {
+                    if !surface || !binding(&node, "opacity").is_empty() {
                         reject(
                             problems,
                             "player opacity · apply the window level to the entire floating surface",

@@ -206,6 +206,11 @@ export global Look {
     out property <length> sheet-air: Design.sheet && Design.borderless && !self.keyboard-focus ? Space.small : 0px;
     out property <length> control-lane: 2 * (Design.clearance + self.sheet-air + Design.gap)
         + 3 * Grid.u16 + Space.tight + self.editor-minimum;
+    out property <length> popup-limit: Math.min(Grid.u170, Design.viewport-height * 0.55);
+    // Keep the selected row visible without moving a menu already showing it.
+    public pure function reveal(offset: length, top: length, h: length, viewport: length, total: length) -> length {
+        return Math.clamp(Math.min(Math.max(offset, -top), viewport - top - h), Math.min(0px, viewport - total), 0px);
+    }
     public pure function reading-lane(viewport: length) -> length {
         // A split can be about 100px wide. Protect the text column
         // before the usual margin so the clock and short words fit.

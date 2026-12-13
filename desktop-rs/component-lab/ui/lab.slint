@@ -254,8 +254,8 @@ export component LabWindow inherits Window {
             link-clicked(url) => { root.link-clicked(url); }
         }
     }
-    if TooltipState.visible: TooltipOverlay {
-        window-width: root.width;
-        window-height: root.height;
+    if TooltipState.text != "": TooltipOverlay {
+        viewport-width: root.width;
+        viewport-height: root.height;
     }
 }

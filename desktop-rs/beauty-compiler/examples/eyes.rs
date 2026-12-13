@@ -173,7 +173,7 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
             .map_or(0, |b| ink(b, "accent", 5));
         let name = f
             .item("sidebar-name:rachel")
-            .map_or(0, |b| ink(b, "chromeText", 25));
+            .map_or(0, |b| ink(b, "accent", 25));
         details["signal"] = json!(signal);
         details["name"] = json!(name);
         if signal < 12 || name < 12 {
@@ -253,7 +253,7 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
                 // away from the antialiased corners. Compare with the exact
                 // specified ring colour, never the photo or a nearby label.
                 let (x, y, dx, dy) = rect(b.pad(3.), scale, &image);
-                let role = if name == "seen" { "border" } else { "success" };
+                let role = if name == "seen" { "border" } else { "accent" };
                 let rgb =
                     beauty_compiler::color::parse_rgb(spec["definition"][role].as_str().unwrap())
                         .unwrap();
@@ -313,10 +313,11 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
         let outline = menu_outline(&image, border, scale);
         if let Some(paint) = outline {
             details["menu"] = json!([paint.0, paint.1, paint.2, paint.3]);
-            if paint.3 > h * 0.60 + 0.5 {
+            let limit = beauty_compiler::geometry::picker_limit(h);
+            if paint.3 > limit + 0.5 {
                 faults.push(format!(
-                    "painted model picker {:.1}px exceeds 60% of {:.1}px",
-                    paint.3, h
+                    "painted model picker {:.1}px exceeds {limit:.1}px at {h:.1}px",
+                    paint.3
                 ));
             }
             if let Some(item) = f.item("model-picker")

@@ -1,4 +1,3 @@
-import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { ChromeText } from "../theme.slint";
@@ -222,15 +221,19 @@ component PickerOption inherits Rectangle {
 
 export component ComposerModelMenuBody inherits Rectangle {
     in property <string> pane-id;
+    in property <length> available;
     callback close-requested();
-    // Fit complete rows at the keyboard reveal boundary. Subtract the
-    // trailing row gap once because the final model has no gap after it.
-    property <length> ceiling: Math.min(Design.viewport-height * 0.6, Grid.u200);
+    // Keep a short catalog at its natural height. When scrolling, fit
+    // complete rows at the keyboard reveal boundary, omitting the last gap.
+    property <length> ceiling: Math.min(Look.popup-limit, root.available);
     property <length> frame: 2 * Space.small;
     property <length> whole-rows: Math.floor((self.ceiling - self.frame + Space.pin) / self.picker-stride)
         * self.picker-stride - Space.pin;
-    out property <length> menu-height: Math.min(root.ceiling, root.frame +
-        Math.min(picker-stack.preferred-height, Math.max(root.picker-row-height, root.whole-rows)));
+    property <length> natural-height: root.frame + picker-stack.preferred-height;
+    out property <length> menu-height: Math.min(root.ceiling,
+        root.natural-height <= root.ceiling ? root.natural-height
+        : root.frame + Math.max(root.picker-row-height, root.whole-rows));
+    height: root.menu-height;
 
     // One focus order across the harness, model, effort and profile controls.
     // Keyboard navigation previews a choice without changing the active model.
@@ -284,14 +287,12 @@ export component ComposerModelMenuBody inherits Rectangle {
             && top + root.picker-row-height <= picker-scroll.visible-height + Grid.optical0_5;
     }
     function reveal-picker-item() {
-        if (picker-scroll.visible-height <= 0px) { return; }
-        let bottom = Math.min(0px, picker-scroll.visible-height - picker-scroll.content-height);
-        if (root.picker-cursor < 0) { return; }
+        if (picker-scroll.visible-height <= 0px || root.picker-cursor < 0) { return; }
         // Align the actual target, including harness and effort strips.
         // Scrolling to the end can hide an effort above the profile row.
         let top = root.picker-item-top(root.picker-cursor);
-        let limit = picker-scroll.visible-height - top - root.picker-row-height;
-        picker-scroll.content-y = Math.clamp(Math.min(limit, Math.max(-top, picker-scroll.content-y)), bottom, 0px);
+        picker-scroll.content-y = Look.reveal(picker-scroll.content-y, top, root.picker-row-height,
+            picker-scroll.visible-height, picker-scroll.content-height);
     }
     function move-picker(next: int) {
         root.picker-navigating = true;
@@ -315,35 +316,6 @@ export component ComposerModelMenuBody inherits Rectangle {
         }
     }
 
-    in property <length> available;
-    property <int> cursor: Math.max(0, MentionBridge.model-index);
-    property <int> selected-model: MentionBridge.model-index;
-    property <int> model-count: MentionBridge.model-labels.length;
-    changed selected-model => { root.cursor = Math.max(0, root.selected-model); }
-    changed model-count => { root.cursor = Math.clamp(root.selected-model, 0, Math.max(0, root.model-count - 1)); }
-    height: Math.min(Math.min(Look.popup-limit, root.available), picker-col.preferred-height + 2 * Space.small);
-    accessible-id: "composer-model-menu";
-    forward-focus: keys;
-    keys := FocusScope {
-        init => { self.focus(); }
-        key-pressed(event) => {
-            if (event.text == Key.Escape) { root.close-requested(); return accept; }
-            if (root.model-count == 0) { return reject; }
-            if (event.text == Key.Return || event.text == " ") {
-                MentionBridge.pick-model(root.pane-id, root.cursor);
-                root.close-requested();
-                return accept;
-            }
-            if (event.text == Key.Home) { root.cursor = 0; return accept; }
-            if (event.text == Key.End) { root.cursor = root.model-count - 1; return accept; }
-            let page = Math.max(1, Math.floor(picker.visible-height / (Grid.u14 + Space.pin)));
-            let step = event.text == Key.PageDown ? page : event.text == Key.PageUp ? -page
-                : event.text == Key.DownArrow ? 1 : event.text == Key.UpArrow ? -1 : 0;
-            if (step == 0) { return reject; }
-            root.cursor = Math.clamp(root.cursor + step, 0, root.model-count - 1);
-            return accept;
-        }
-    }
     background: Palette.raised;
     border-radius: Look.r-card;
     border-width: Grid.pixel;
@@ -402,6 +374,8 @@ export component ComposerModelMenuBody inherits Rectangle {
             changed content-height => { root.reveal-picker-item(); }
             picker-stack := VerticalLayout {
                 width: picker-scroll.visible-width;
+                height: self.preferred-height;
+                padding-right: Space.gutter;
                 spacing: Space.small;
                 if root.picker-first-model > 0: VerticalLayout {
                     spacing: Space.tight;

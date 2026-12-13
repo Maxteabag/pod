@@ -168,16 +168,25 @@ fn exercise_case(stages: &mut Vec<Stage>, mode: &'static str, density: &'static 
             && badge.is_some() == look.get_show_attention_numbers()
             && badge.is_none_or(|b| b.3 > 0.0 && within(&b, &mike)),
             &format!("{mode}/{density}: Mike is next in the queue, badge {badge:?}, row {mike:?}"));
+        // Reserve the complete portrait, including its Story ring and
+        // the selection inset, before the work marks or badge arrive.
+        let art = w.global::<crate::AvatarArt>();
+        let design = w.global::<crate::Design>();
+        let inset = if look.get_keyboard_focus() || design.get_ruled() {
+            0.
+        } else if design.get_slot() {
+            2.
+        } else if design.get_glass() {
+            4.
+        } else {
+            1.
+        };
+        let ring = art.get_ring_clearance() + inset;
+        let expected = (art.get_compact() + 2. * ring.max(design.get_gap() / 2. + pad))
+            .max(design.get_row_height() + 2. * pad);
+        check((row.3 - expected).abs() <= 0.5,
+            &format!("{mode}/{density} compact row reserves {expected}px before work starts, got {row:?}"));
         if processes {
-            // The default fixture still tops out at 40px. Airier presets
-            // need room for the declared line box and target. The active
-            // work marks must fit without making this idle row any taller.
-            let design = w.global::<crate::Design>();
-            let cap = (24.0 * design.get_ui_leading() + design.get_gap())
-                .max(design.get_target())
-                .max(40.0);
-            check(row.3 <= cap + 0.001 && row.3 >= design.get_target(),
-                &format!("compact row fits the {cap:.2}px type and target budget: {row:?}"));
             shot(&out, "sidebar-02-compact");
         }
         start_work(processes);

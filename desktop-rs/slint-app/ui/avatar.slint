@@ -10,8 +10,10 @@ export global AvatarArt {
     in property <length> compact: Grid.u16;
     in property <length> card: Grid.u20;
     in property <float> corner-ratio: 1;
-    // The Story stroke sits outside the portrait, with one clear pixel.
-    out property <length> halo: Grid.optical3;
+    // The Story stroke and its gap sit outside the portrait. Leave room
+    // for both, the row border and the clear strip inside that border.
+    out property <length> ring-outset: Grid.optical3;
+    out property <length> ring-clearance: self.ring-outset + Design.stroke + Space.pin;
     // Bumped when the scale changes: the rings are made again.
     in property <int> revision;
     // A white ring `stroke` wide just inside a `size` square, antialiased,
@@ -44,9 +46,14 @@ export component AgentAvatar inherits Rectangle {
     property <bool> has-portrait: root.portrait.width > 0;
     accessible-role: image;
     accessible-label: root.name;
+    // Mirror device_side even while an old portrait stands in for the
+    // requested size. Keep hit bounds logical and center the whole raster.
+    property <length> face-side: Math.round(root.size / Grid.device) * Grid.device;
     if !root.has-portrait && !Design.borderless: Image {
-        width: root.size;
-        height: root.size;
+        width: root.face-side;
+        height: self.width;
+        x: (root.size - self.width) / 2;
+        y: (root.size - self.height) / 2;
         source: AvatarArt.ring(root.size, Design.stroke, AvatarArt.revision);
         colorize: Palette.border;
     }
@@ -58,24 +65,26 @@ export component AgentAvatar inherits Rectangle {
         font-weight: 600;
     }
     if root.has-portrait: Image {
-        width: root.size;
-        height: root.size;
+        width: root.face-side;
+        height: self.width;
+        x: (root.size - self.width) / 2;
+        y: (root.size - self.height) / 2;
         source: root.portrait;
         image-fit: fill;
     }
     if root.ringed: Image {
-        x: -AvatarArt.halo;
-        y: -AvatarArt.halo;
-        width: root.size + 2 * AvatarArt.halo;
+        // Rounding each logical edge separately can lose the last row or column.
+        source: AvatarArt.ring(root.size + 2 * AvatarArt.ring-outset, Grid.u1, AvatarArt.revision);
+        width: self.source.width * Grid.device;
         height: self.width;
-        source: AvatarArt.ring(self.width, Grid.u1, AvatarArt.revision);
-        image-fit: fill;
+        x: (root.size - self.width) / 2;
+        y: (root.size - self.height) / 2;
         colorize: root.ring-color.with-alpha(root.ring-opacity);
     }
 }
 
 // Agent avatar with Story ring state and a shared working phase for ActivitySweep.
-// Only an unseen Story draws a primary ring. Working state affects the sweep.
+// Working state affects the sweep alone. Only Stories draw a ring here.
 export component AvatarActivity inherits Rectangle {
     in property <image> portrait;
     in property <string> name;

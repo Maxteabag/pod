@@ -1,11 +1,18 @@
 //! Render the same controls in a warm square theme and a round theme. Use
-//! the boxes Slint actually placed, including the frame, not its full-width slot.
-use super::{Rect, Stage, app_now, check, control, explorer_row, rect, run_stages, shot};
+//! the live frame, sidebar clip, window tooltip and embedded popup tree.
+use super::{Rect, Stage, app_now, check, control, rect, run_stages, shot, view};
 use crate::{AppWindow, Design, Look, MentionBridge, Palette, headless};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+use i_slint_core::{
+    accessibility::AccessibleStringProperty as Property,
+    item_tree::{ItemRc, ParentItemTraversalMode},
+    items::{BasicBorderRectangle, BorderRectangle, Clip, Flickable},
+    window::{PopupWindowLocation, WindowInner},
+};
+use image::RgbImage;
 use serde_json::json;
 use slint::{ComponentHandle, Model, platform::Key};
-use std::time::Duration;
+use std::{ops::ControlFlow, time::Duration};
 
 fn element(w: &AppWindow, id: &str) -> Option<ElementHandle> {
     let id = id.to_owned();
@@ -29,17 +36,71 @@ fn center(r: Rect) -> f32 {
     r.1 + r.3 / 2.
 }
 
+fn inside(r: Rect, outer: Rect) -> bool {
+    r.2 > 0.
+        && r.3 > 0.
+        && r.0 >= outer.0
+        && r.1 >= outer.1
+        && r.0 + r.2 <= outer.0 + outer.2
+        && r.1 + r.3 <= outer.1 + outer.3
+}
+
+fn screen(w: &AppWindow) -> Rect {
+    let size = w.window().size().to_logical(w.window().scale_factor());
+    (0., 0., size.width, size.height)
+}
+
+fn readout(w: &AppWindow, pane: &str) {
+    let design = w.global::<Design>();
+    let frame = bounds(w, &format!("composer-surface:{pane}"));
+    let meter = bounds(w, &format!("composer-meter:{pane}"));
+    let model = bounds(w, &format!("composer-model:{pane}"));
+    let voice = bounds(w, "composer-voice");
+    let stop = bounds(w, "composer-stop");
+    // The recessed display occupies a separate row. Its padding is one
+    // clearance per side. Compare both rows against the designed pitch,
+    // never a displacement inferred from the measured centres.
+    let mut centers = vec![center(meter), center(model)];
+    let pitch = if design.get_tactile() {
+        let level = bounds(w, &format!("composer-level:{pane}"));
+        centers.push(center(level));
+        check(
+            inside(level, frame) && level.0 + level.2 <= meter.0,
+            "B segmented level precedes meter",
+        );
+        design.get_target() + design.get_clearance() + design.get_gap()
+    } else {
+        0.
+    };
+    centers.extend([center(voice) - pitch, center(stop) - pitch]);
+    let spread = centers.iter().copied().fold(f32::NEG_INFINITY, f32::max)
+        - centers.iter().copied().fold(f32::INFINITY, f32::min);
+    check(
+        [meter, model, voice, stop]
+            .into_iter()
+            .all(|r| inside(r, frame))
+            && meter.0 + meter.2 <= model.0
+            && (design.get_tactile() || model.0 + model.2 <= voice.0)
+            && voice.0 + voice.2 <= stop.0
+            && spread * w.window().scale_factor() <= 1.,
+        &format!(
+            "B meter {meter:?}, model {model:?}, voice {voice:?}, stop {stop:?}, pitch {pitch}, spread {spread}"
+        ),
+    );
+}
+
 fn controls(w: &AppWindow, button: &str) {
-    let (x, y, width, height) = bounds(w, &format!("composer-frame:{}", app_now().active_id()));
+    let (x, y, width, height) = bounds(w, &format!("composer-surface:{}", app_now().active_id()));
     let b = bounds(w, button);
     let stroke = w.global::<Design>().get_stroke();
     let clear = [
+        b.0 - x - stroke,
         b.1 - y - stroke,
         x + width - b.0 - b.2 - stroke,
         y + height - b.1 - b.3 - stroke,
     ];
     check(
-        clear.iter().all(|v| *v >= 4. - 0.01),
+        inside((x, y, width, height), screen(w)) && clear.iter().all(|v| *v >= 4. - 0.01),
         &format!("A {button} inside frame {x},{y} {width}x{height}, clear gaps {clear:?}"),
     );
     let answer = bounds(w, "row:r2");
@@ -53,62 +114,136 @@ fn controls(w: &AppWindow, button: &str) {
     );
 }
 
+fn ink(image: &RgbImage, x: f32, y: f32, scale: f32, color: slint::Color) -> bool {
+    image
+        .get_pixel_checked((x * scale) as u32, (y * scale) as u32)
+        .is_some_and(|p| {
+            p[0].abs_diff(color.red()) <= 12
+                && p[1].abs_diff(color.green()) <= 12
+                && p[2].abs_diff(color.blue()) <= 12
+        })
+}
+
+fn samples(image: &RgbImage, r: Rect, scale: f32, color: slint::Color) -> usize {
+    let mut count = 0;
+    for col in r.0.ceil() as u32..(r.0 + r.2) as u32 {
+        for line in r.1.ceil() as u32..(r.1 + r.3) as u32 {
+            count += usize::from(ink(image, col as f32, line as f32, scale, color));
+        }
+    }
+    count
+}
+
+fn descendant(root: &ItemRc, id: &str) -> Option<ItemRc> {
+    root.visit_descendants(|item| {
+        if item
+            .accessible_string_property(Property::Id)
+            .is_some_and(|s| s == id)
+        {
+            ControlFlow::Break(item.clone())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })
+}
+
+fn ancestors(item: ItemRc) -> impl Iterator<Item = ItemRc> {
+    std::iter::successors(Some(item), |it| {
+        it.parent_item(ParentItemTraversalMode::StopAtPopups)
+    })
+}
+
+fn sidebar_box(w: &AppWindow) -> Option<Rect> {
+    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let header = descendant(&root, "sidebar-new-chat")?;
+    let panel = ancestors(header)
+        .find(|it| it.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))?;
+    let g = panel.geometry();
+    let p = panel.map_to_window(g.origin);
+    Some((p.x, p.y, g.size.width, g.size.height))
+}
+
 fn sidebar(w: &AppWindow, path: &str) {
+    let panel = sidebar_box(w).expect("sidebar clip");
+    let expected = if w.get_explorer_compact() {
+        w.get_explorer_compact_width()
+    } else {
+        420.
+    };
+    check(
+        inside(panel, screen(w)) && (panel.2 - expected).abs() <= 1.,
+        &format!("A sidebar {panel:?} expected width {expected}"),
+    );
     let stroke = w.global::<Design>().get_stroke();
     let header = w.global::<Look>().get_header_height();
     let chat = bounds(w, &format!("chat:{}", app_now().active_id()));
     for id in ["sidebar-new-chat", "sidebar-filter-toggle"] {
         let r = bounds(w, id);
-        let gaps = [r.1, header - stroke - r.1 - r.3, chat.0 - r.0 - r.2];
+        let gaps = [
+            r.1,
+            header - stroke - r.1 - r.3,
+            chat.0.min(panel.0 + panel.2) - stroke - r.0 - r.2,
+        ];
         check(
-            gaps.iter().all(|&g| g >= 6. - 0.01),
+            inside(r, panel) && gaps.iter().all(|&g| g >= 6. - 0.01),
             &format!("A {id} divider clearance {gaps:?} at {r:?}"),
         );
     }
     let image = image::open(path).expect("workspace screenshot").to_rgb8();
     let color = w.global::<Palette>().get_accent();
     let s = w.window().scale_factor();
-    let ink = |x: f32, y: f32| {
-        image
-            .get_pixel_checked((x * s) as u32, (y * s) as u32)
-            .is_some_and(|p| {
-                p[0].abs_diff(color.red()) <= 12
-                    && p[1].abs_diff(color.green()) <= 12
-                    && p[2].abs_diff(color.blue()) <= 12
-            })
-    };
-    for name in ["Neon Fixer", "Aquaria"] {
-        let row = explorer_row(name).expect("sidebar agent");
-        let pic = ElementQuery::from_root(w)
-            .match_predicate(move |e| {
-                e.accessible_role() == Some(AccessibleRole::Image)
-                    && e.accessible_label().is_some_and(|l| l == name)
-                    && e.absolute_position().x < row.0 + row.2
-            })
-            .find_first()
-            .expect("sidebar avatar");
-        let (x, y, size, _) = rect(&pic);
+    let accent = |x, y| ink(&image, x, y, s, color);
+    for (session, name) in AGENTS {
+        let row = element(w, &format!("sidebar-row:{session}")).expect("sidebar row");
+        let pic = element(w, &format!("sidebar-avatar:{session}")).expect("sidebar avatar");
+        check(
+            row.accessible_role() == Some(AccessibleRole::ListItem)
+                && row.accessible_label().is_some_and(|text| text == name)
+                && pic.accessible_role() == Some(AccessibleRole::Image)
+                && pic.accessible_label().is_some_and(|text| text == name),
+            &format!("C {session} row and portrait labelled {name}"),
+        );
+        let row = rect(&row);
+        let (x, y, size, height) = rect(&pic);
+        let gaps = [
+            x - row.0,
+            y - row.1,
+            row.0 + row.2 - x - size,
+            row.1 + row.3 - y - height,
+        ];
+        check(
+            inside(row, panel) && size == height && gaps.iter().all(|gap| *gap >= 3. + stroke),
+            &format!(
+                "C {name} Story fits row {row:?}, avatar {x},{y} {size}x{height}, gaps {gaps:?}"
+            ),
+        );
         let cx = x + size / 2.;
         let cy = y + size / 2.;
         let painted = [
-            ink(x - 2., cy),
-            ink(cx, y - 2.),
-            ink(x + size + 2., cy),
-            ink(cx, y + size + 2.),
+            accent(x - 2., cy),
+            accent(cx, y - 2.),
+            accent(x + size + 2., cy),
+            accent(cx, y + size + 2.),
         ];
         check(
             painted.iter().all(|&ok| ok),
             &format!("C/E {name} accent on four Story sides {painted:?} at {row:?}"),
         );
-        let mut count = 0;
-        for col in (x + size + 6.) as u32..(row.0 + row.2) as u32 {
-            for line in row.1 as u32..(row.1 + row.3) as u32 {
-                count += usize::from(ink(col as f32, line as f32));
-            }
-        }
+        // Exclude selection marks, badges and the ring itself. Only the
+        // working name or its own visible pip can supply primary ink.
+        let label = bounds(w, &format!("sidebar-name:{session}"));
+        let pip = bounds(w, &format!("sidebar-busy:{session}"));
+        let letters = samples(&image, label, s, color);
+        let dots = samples(&image, pip, s, color);
         check(
-            count >= 3,
-            &format!("E {name} working name has {count} primary ink samples"),
+            inside(label, row)
+                && inside(pip, row)
+                && label.0 >= x + size + 6.
+                && pip.0 >= label.0 + label.2
+                && (letters >= 3 || (dots >= 3 && accent(pip.0 + pip.2 / 2., center(pip)))),
+            &format!(
+                "E {name} primary ink samples, name {letters} at {label:?}, pip {dots} at {pip:?}"
+            ),
         );
     }
 }
@@ -128,18 +263,31 @@ fn hover(w: &AppWindow, name: &str, rail: bool) -> Option<Rect> {
     Some(r)
 }
 
-fn inspect_tooltip(w: &AppWindow, name: &str, anchor: Rect, rail: bool) {
-    let Some(tip) = element(w, "window-tooltip") else {
+fn inspect_tooltip(w: &AppWindow, name: &str, anchor: Rect, rail: bool, path: &str) {
+    let Some(tip) = element(w, "tooltip-overlay") else {
         return check(false, &format!("F no root tooltip for {name}"));
     };
     let r = rect(&tip);
+    let image = image::open(path).expect("tooltip screenshot").to_rgb8();
+    let inner = (r.0 + 4., r.1 + 4., r.2 - 8., r.3 - 8.);
+    let palette = w.global::<Palette>();
+    let scale = w.window().scale_factor();
+    let text = samples(&image, inner, scale, palette.get_text());
+    let fill = samples(&image, inner, scale, palette.get_raised());
+    check(
+        text >= 3 && fill >= 12,
+        &format!("F {name} painted tooltip text {text}, fill {fill}"),
+    );
     let size = w.window().size().to_logical(w.window().scale_factor());
     let aligned = if rail {
         r.0 >= anchor.0 + anchor.2 && (center(r) - center(anchor)).abs() <= 1.
     } else {
-        let frame = bounds(w, &format!("composer-frame:{}", app_now().active_id()));
+        let frame = bounds(w, &format!("composer-surface:{}", app_now().active_id()));
         let gap = frame.1 - (r.1 + r.3);
-        check(gap >= 4., &format!("A/F {name} tooltip clears frame by {gap}"));
+        check(
+            gap >= 4.,
+            &format!("A/F {name} tooltip clears frame by {gap}"),
+        );
         (r.0 + r.2 - anchor.0 - anchor.2).abs() <= 1.
     };
     check(
@@ -153,7 +301,9 @@ fn inspect_tooltip(w: &AppWindow, name: &str, anchor: Rect, rail: bool) {
     );
 }
 
-fn scene(out: &str, theme: &'static str, stages: &mut Vec<Stage>) {
+const AGENTS: [(&str, &str); 2] = [("rachel", "Neon Fixer"), ("mike", "Aquaria")];
+
+fn scene(out: &str, theme: &'static str, compact: bool, stages: &mut Vec<Stage>) {
     stages.push((
         "chrome setup",
         Box::new(move |app, w, _| {
@@ -163,17 +313,21 @@ fn scene(out: &str, theme: &'static str, stages: &mut Vec<Stage>) {
             headless::pointer_exit();
             let app = app_now();
             app.set_draft_at(&app.active_id(), "", 0);
-            app.engine.borrow_mut().set_reading_theme(theme);
+
             for (key, value) in [
                 ("navrail", "on"),
-                ("compactexplorer", "on"),
+                ("interactionmode", "standard"),
+                ("explorerwidth", "420"),
+                ("compactexplorer", if compact { "on" } else { "off" }),
                 ("density", "compact"),
                 ("reducedmotion", "on"),
             ] {
                 crate::look::set_pref(&app, w, key, value);
             }
+            app.engine.borrow_mut().set_reading_theme(theme);
+            crate::pump();
             let mut stories = Vec::new();
-            for (session, persona) in [("rachel", "Neon Fixer"), ("mike", "Aquaria")] {
+            for (session, persona) in AGENTS {
                 let patch = json!({"session": session, "set": {
                     "persona": persona, "model": "gemini-4-neon", "busy": true,
                     "latest_state": "thinking", "context_tokens": 198000, "context_window": 1000000
@@ -193,12 +347,15 @@ fn scene(out: &str, theme: &'static str, stages: &mut Vec<Stage>) {
             true
         }),
     ));
+    let suffix = if compact { "" } else { "-wide" };
     let out1 = out.to_owned();
     stages.push((
         "chrome workspace",
         Box::new(move |app, w, elapsed| {
             if elapsed < Duration::from_millis(1100)
-                || !w.get_explorer_compact()
+                || w.get_explorer_compact() != compact
+                || !w.get_sidebar_visible()
+                || app.engine.borrow().reading_theme() != theme
                 || !w.get_nav_rail_visible()
                 || w.get_chats()
                     .iter()
@@ -213,22 +370,19 @@ fn scene(out: &str, theme: &'static str, stages: &mut Vec<Stage>) {
             {
                 return false;
             }
-            let pane = app.active_id();
-            let ids = [
-                format!("composer-meter:{pane}"),
-                format!("composer-model:{pane}"),
-                "composer-voice".into(),
-            ];
-            let centers = ids.map(|id| center(bounds(w, &id)) * w.window().scale_factor());
+            let spec = clarp_core::reading_theme::effective(theme);
             check(
-                centers.iter().copied().fold(f32::NEG_INFINITY, f32::max)
-                    - centers.iter().copied().fold(f32::INFINITY, f32::min)
-                    <= 1.,
-                &format!("B {theme} meter/model/voice centers {centers:?}"),
+                spec["accent"].as_str().and_then(crate::view::color)
+                    == Some(w.global::<Palette>().get_accent())
+                    && spec["grammar"]["stream"].as_str()
+                        == Some(w.global::<Design>().get_stream().as_str()),
+                &format!("applied {theme} accent and stream"),
             );
+            let pane = app.active_id();
+            readout(w, &pane);
             controls(w, "composer-stop");
-            shot(&out1, &format!("{theme}-stop"));
-            sidebar(w, &format!("{out1}/{theme}-stop.png"));
+            shot(&out1, &format!("{theme}{suffix}-stop"));
+            sidebar(w, &format!("{out1}/{theme}{suffix}-stop.png"));
             app.set_draft_at(&pane, "Check the layout", 16);
             true
         }),
@@ -241,12 +395,12 @@ fn scene(out: &str, theme: &'static str, stages: &mut Vec<Stage>) {
                 return false;
             }
             controls(w, "composer-send");
-            shot(&out2, &format!("{theme}-send"));
+            shot(&out2, &format!("{theme}{suffix}-send"));
             app.set_draft_at(&app.active_id(), "", 0);
             true
         }),
     ));
-    for (name, suffix, rail) in [
+    for (name, kind, rail) in [
         ("Intentions", "rail", true),
         ("Standard mode", "keyboard", true),
         ("Record a voice message", "voice", false),
@@ -256,15 +410,16 @@ fn scene(out: &str, theme: &'static str, stages: &mut Vec<Stage>) {
         stages.push((
             "window tooltip",
             Box::new(move |_, w, elapsed| {
-                let Some(anchor) = hovered else {
-                    hovered = hover(w, name, rail);
+                let Some((anchor, since)) = hovered else {
+                    hovered = hover(w, name, rail).map(|r| (r, elapsed));
                     return false;
                 };
-                if elapsed < Duration::from_millis(400) {
+                if elapsed - since < Duration::from_millis(400) {
                     return false;
                 }
-                inspect_tooltip(w, name, anchor, rail);
-                shot(&out, &format!("{theme}-{suffix}"));
+                let file = format!("{theme}{suffix}-{kind}");
+                shot(&out, &file);
+                inspect_tooltip(w, name, anchor, rail, &format!("{out}/{file}.png"));
                 headless::pointer_exit();
                 true
             }),
@@ -272,18 +427,126 @@ fn scene(out: &str, theme: &'static str, stages: &mut Vec<Stage>) {
     }
 }
 
+const LAST: usize = 24;
+
+fn model_label(index: usize) -> String {
+    if index == 0 {
+        "Default".into()
+    } else {
+        format!("Model {index}")
+    }
+}
+
+// Popup items are in a separate tree. Include clipped rows in the search,
+// then map the menu, viewport and choices through the same popup origin.
+fn picker(w: &AppWindow, expected: Option<usize>) -> bool {
+    let inner = WindowInner::from_pub(w.window());
+    for popup in inner.active_popups().iter() {
+        let PopupWindowLocation::ChildWindow(origin) = &popup.location else {
+            continue;
+        };
+        let root = ItemRc::new_root(popup.component.clone());
+        let Some(menu) = descendant(&root, "model-picker") else {
+            continue;
+        };
+        let bounds_in_window = |item: &ItemRc| {
+            let g = item.geometry();
+            let p = item.map_to_item_tree(g.origin, &popup.component);
+            (p.x + origin.x, p.y + origin.y, g.size.width, g.size.height)
+        };
+        let focused = inner
+            .focus_item
+            .borrow()
+            .upgrade()
+            .is_some_and(|item| ancestors(item).any(|it| it == menu));
+        let menu_box = bounds_in_window(&menu);
+        let window = screen(w);
+        check(
+            focused
+                && inside(menu_box, window)
+                && menu_box.3 <= 340.
+                && menu_box.3 <= 0.55 * window.3 + 0.1,
+            &format!("G model menu {menu_box:?} in {window:?}, keyboard focus {focused}"),
+        );
+        let mut highlights = Vec::new();
+        let mut visible = Vec::new();
+        let mut matching = 0;
+        for index in 0..=LAST {
+            let id = format!("composer-model-choice:{index}");
+            let Some(row) = descendant(&menu, &id) else {
+                check(false, &format!("G missing {id}"));
+                continue;
+            };
+            let label = model_label(index);
+            // The fixture agent uses a model outside this catalog. Preview
+            // must never check a choice or change the underlying selection.
+            if row
+                .accessible_string_property(Property::ItemSelected)
+                .is_some_and(|v| v == "false")
+                && row
+                    .accessible_string_property(Property::Label)
+                    .is_some_and(|s| s == label.as_str())
+            {
+                matching += 1;
+            }
+            let border = row
+                .downcast::<BasicBorderRectangle>()
+                .map(|r| r.as_pin_ref().border_width())
+                .or_else(|| {
+                    row.downcast::<BorderRectangle>()
+                        .map(|r| r.as_pin_ref().border_width())
+                });
+            if border.is_some_and(|b| b.get() > 0.) {
+                highlights.push(index);
+            }
+            let Some(viewport) =
+                ancestors(row.clone()).find(|it| it.downcast::<Flickable>().is_some())
+            else {
+                check(false, &format!("G no scroll viewport for {id}"));
+                continue;
+            };
+            let choice = bounds_in_window(&row);
+            let clip = bounds_in_window(&viewport);
+            if inside(choice, clip) && inside(choice, menu_box) {
+                visible.push(index);
+            } else if Some(index) == expected {
+                check(
+                    false,
+                    &format!("G {id} {choice:?} clipped by {clip:?} or {menu_box:?}"),
+                );
+            }
+        }
+        let target = expected.unwrap_or(0);
+        let opposite = if target == 0 { LAST } else { 0 };
+        check(
+            w.global::<MentionBridge>().get_model_index() == -1
+                && matching == LAST + 1
+                && highlights.as_slice() == expected.as_slice()
+                && visible.contains(&target)
+                && !visible.contains(&opposite),
+            &format!(
+                "G {matching} matching rows including Default, expected focus {expected:?}, highlights {highlights:?}, visible {visible:?}"
+            ),
+        );
+        return true;
+    }
+    false
+}
+
 pub(super) fn start(out: String) {
     let mut stages = Vec::new();
     for theme in ["teenage-tactile", "studio-dark"] {
-        scene(&out, theme, &mut stages);
+        for compact in [false, true] {
+            scene(&out, theme, compact, &mut stages);
+        }
     }
     stages.push((
         "offer 24 models",
         Box::new(|app, _, _| {
-            let models: Vec<_> = (1..=24)
+            let models: Vec<_> = (1..=LAST)
                 .map(|i| {
                     json!({
-                        "id":format!("model-{i}"), "label":format!("Model {i}"),
+                        "id":format!("model-{i}"), "label":model_label(i),
                         "supported_efforts":["low", "high"]
                     })
                 })
@@ -294,24 +557,43 @@ pub(super) fn start(out: String) {
                 "fake Host offers 24 models",
             );
             app.engine.borrow_mut().reconnect();
+            crate::pump();
             true
         }),
     ));
     stages.push((
         "model menu",
         Box::new(|app, w, _| {
-            if app.engine.borrow().models_for_backend("claude").len() < 24 {
+            let engine = app.engine.borrow();
+            if engine.connection_state() != "live"
+                || !engine.model_catalog_loaded()
+                || view().session != "rachel"
+                || !engine
+                    .models_for_backend("claude")
+                    .iter()
+                    .skip(1)
+                    .map(|m| m["id"].as_str().unwrap_or_default())
+                    .eq((1..=LAST).map(|n| format!("model-{n}")))
+            {
                 return false;
             }
+            drop(engine);
             let Some(pill) = element(w, &format!("composer-model:{}", app.active_id())) else {
                 return false;
             };
             pill.invoke_accessible_default_action();
-            let count = w.global::<MentionBridge>().get_model_labels().row_count();
-            check(count >= 24, &format!("model menu offers {count} choices"));
+            let labels = w.global::<MentionBridge>().get_model_labels();
+            check(
+                labels
+                    .iter()
+                    .map(|s| s.to_string())
+                    .eq((0..=LAST).map(model_label)),
+                "G Default and all 24 Host labels in order",
+            );
             true
         }),
     ));
+    stages.push(("picker ready", Box::new(|_, w, _| picker(w, None))));
     for (key, name, first) in [
         (Key::End, "models-end", false),
         (Key::Home, "models-home", true),
@@ -329,28 +611,8 @@ pub(super) fn start(out: String) {
                 if elapsed < Duration::from_millis(500) {
                     return false;
                 }
-                let menu = bounds(w, "composer-model-menu");
-                let index = if first {
-                    0
-                } else {
-                    w.global::<MentionBridge>().get_model_labels().row_count() - 1
-                };
-                let choice = bounds(w, &format!("composer-model-choice:{index}"));
-                let h = w
-                    .window()
-                    .size()
-                    .to_logical(w.window().scale_factor())
-                    .height;
-                check(
-                    menu.3 > 0.
-                        && menu.3 <= 360.
-                        && menu.3 <= 0.55 * h + 0.1
-                        && menu.1 >= 0.
-                        && menu.1 + menu.3 <= h
-                        && choice.1 >= menu.1
-                        && choice.1 + choice.3 <= menu.1 + menu.3,
-                    &format!("G bounded model menu {menu:?} reveals choice {index} at {choice:?}"),
-                );
+                let index = if first { 0 } else { LAST };
+                check(picker(w, Some(index)), "G model picker remains open");
                 shot(&out, name);
                 if first {
                     headless::press(Key::Escape);
@@ -359,5 +621,15 @@ pub(super) fn start(out: String) {
             }),
         ));
     }
+    stages.push((
+        "picker dismissed",
+        Box::new(|app, w, _| {
+            let inner = WindowInner::from_pub(w.window());
+            inner.active_popups().is_empty()
+                && w.get_overlay().is_empty()
+                && app.active_report().composer_focused
+                && app.active_draft().is_empty()
+        }),
+    ));
     run_stages(stages);
 }
