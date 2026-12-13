@@ -56,6 +56,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop-rs
+      - name: Stamp desktop release history
+        run: python3 desktop-rs/tools/generate_changelog.py
       - name: Build
         working-directory: desktop-rs
         run: cargo build --release --locked -p clarp-slint
@@ -105,6 +107,8 @@ jobs:
         with:
           workspaces: desktop-rs
           shared-key: desktop-macos-release
+      - name: Stamp desktop release history
+        run: python3 desktop-rs/tools/generate_changelog.py
       - name: Build
         working-directory: desktop-rs
         run: cargo build --release --locked --target aarch64-apple-darwin -p clarp-slint
@@ -155,6 +159,7 @@ jobs:
           git config --global core.longpaths true
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -169,6 +174,8 @@ jobs:
           shared-key: desktop-windows-msvc
           cache-on-failure: true
       # Tests and lint are manual. Main's automatic workflow only releases.
+      - name: Stamp desktop release history
+        run: python tools/generate_changelog.py
       - name: Lint all Windows targets
         if: github.event_name == 'workflow_dispatch'
         run: cargo clippy --keep-going --locked --workspace --all-targets --target $env:TARGET -- -D warnings

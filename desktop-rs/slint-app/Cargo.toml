@@ -25,7 +25,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "time", "io-std", "io-ut
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 rodio = "0.22"
-serde = "1"
+serde = { version = "1", features = ["derive"] }
 futures-util = { version = "0.3", default-features = false }
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 libloading = "0.8"

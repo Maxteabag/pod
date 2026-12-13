@@ -1,0 +1,5 @@
+msgid "What’s New"
+msgstr "Nyheter"
+
+msgid "Current build"
+msgstr "Gjeldende versjon"
