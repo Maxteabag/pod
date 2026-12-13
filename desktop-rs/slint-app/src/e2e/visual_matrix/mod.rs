@@ -235,6 +235,9 @@ pub(super) fn start(out: String) {
         &SCENES
     };
     for &scene in scenes {
+        if scene == "picker" {
+            picker::prepare(&mut stages);
+        }
         let case = case.clone();
         let mut frame = None;
         stages.push((
@@ -268,15 +271,7 @@ pub(super) fn start(out: String) {
                             );
                             headless::pointer_move(x, y);
                         }
-                        "picker" => {
-                            let key = format!("composer-model:{}", app.active_id());
-                            crate::org_view::check::click(w, &key);
-                            w.global::<crate::MentionBridge>().set_model_labels(model(
-                                (1..=24)
-                                    .map(|n| format!("Studio model {n:02}").into())
-                                    .collect(),
-                            ));
-                        }
+                        "picker" => picker::preview_last(w),
                         "settings" => headless::press_with(&[Key::Control], ","),
                         "keymap" => w.invoke_run_command("edit-keymap".into()),
                         "connection" => w.invoke_run_command("connection".into()),
@@ -309,6 +304,300 @@ pub(super) fn start(out: String) {
                 true
             }),
         ));
+        if scene == "picker" {
+            picker::exercise(&mut stages);
+        }
     }
     run_stages(stages);
+}
+
+mod picker {
+    use crate::e2e::{Rect, Stage, check, control, posts, view, within};
+    use crate::{App, AppWindow, MentionBridge, headless};
+    use i_slint_core::{
+        accessibility::AccessibleStringProperty as Property,
+        item_tree::{ItemRc, ParentItemTraversalMode},
+        items::{BasicBorderRectangle, BorderRectangle, Flickable},
+        window::WindowInner,
+    };
+    use serde_json::json;
+    use slint::{ComponentHandle, Model, platform::Key};
+    use std::ops::ControlFlow;
+
+    // The personal picker prepends Default (index 0) to the Host's 24 IDs.
+    const LAST: usize = 24;
+    const MODEL: &str = "studio-24";
+
+    fn open(app: &App, w: &AppWindow) {
+        let key = format!("composer-model:{}", app.active_id());
+        crate::org_view::check::click(w, &key);
+    }
+
+    pub(super) fn prepare(stages: &mut Vec<Stage>) {
+        stages.push((
+            "picker catalog",
+            Box::new(|app, _, _| {
+                let models: Vec<_> = (1..=LAST)
+                    .map(|n| {
+                        json!({"id":format!("studio-{n:02}"),"label":format!("Studio model {n:02}")})
+                    })
+                    .collect();
+                let catalog = json!({"providers":{"claude":{"label":"Claude","models":models}}});
+                check(
+                    control("/__control/catalog", &catalog).is_ok(),
+                    "Host accepts the long model catalog",
+                );
+                // The app only requests the catalog on connection.
+                app.engine.borrow_mut().reconnect();
+                crate::pump();
+                true
+            }),
+        ));
+        stages.push((
+            "picker catalog loaded",
+            Box::new(|app, w, _| {
+                let engine = app.engine.borrow();
+                if engine.connection_state() != "live"
+                    || !engine.model_catalog_loaded()
+                    || view().session != "rachel"
+                    || !engine
+                        .models_for_backend("claude")
+                        .iter()
+                        .skip(1)
+                        .map(|m| m["id"].as_str().unwrap_or_default())
+                        .eq((1..=LAST).map(|n| format!("studio-{n:02}")))
+                {
+                    return false;
+                }
+                drop(engine);
+                open(app, w);
+                true
+            }),
+        ));
+    }
+
+    // The popup has its own item tree. Keep offscreen rows in the search
+    // so a clipped option and a missing option are distinguishable.
+    fn item(w: &AppWindow, id: &str) -> Option<ItemRc> {
+        let inner = WindowInner::from_pub(w.window());
+        inner.active_popups().iter().find_map(|popup| {
+            ItemRc::new_root(popup.component.clone()).visit_descendants(|item| {
+                if item
+                    .accessible_string_property(Property::Id)
+                    .is_some_and(|s| s == id)
+                {
+                    ControlFlow::Break(item.clone())
+                } else {
+                    ControlFlow::Continue(())
+                }
+            })
+        })
+    }
+
+    fn bounds(item: &ItemRc) -> Rect {
+        let g = item.geometry();
+        let p = item.map_to_native_window(g.origin);
+        (p.x, p.y, g.size.width, g.size.height)
+    }
+
+    #[derive(Debug)]
+    struct Choice {
+        rect: Rect,
+        clip: Rect,
+        selected: bool,
+        highlighted: bool,
+    }
+
+    impl Choice {
+        fn visible(&self) -> bool {
+            self.rect.2 > 1. && self.rect.3 > 1. && within(&self.rect, &self.clip)
+        }
+    }
+
+    fn choice(w: &AppWindow, index: usize) -> Option<Choice> {
+        let row = item(w, &format!("composer-model-choice:{index}"))?;
+        let viewport = std::iter::successors(Some(row.clone()), |it| {
+            it.parent_item(ParentItemTraversalMode::StopAtPopups)
+        })
+        .find(|it| it.downcast::<Flickable>().is_some())?;
+        // Only the keyboard preview draws a focus border. Hover and the
+        // checked model have backgrounds too, so neither proves focus.
+        let border = row
+            .downcast::<BasicBorderRectangle>()
+            .map(|r| r.as_pin_ref().border_width())
+            .or_else(|| {
+                row.downcast::<BorderRectangle>()
+                    .map(|r| r.as_pin_ref().border_width())
+            })?;
+        Some(Choice {
+            rect: bounds(&row),
+            clip: bounds(&viewport),
+            selected: row
+                .accessible_string_property(Property::ItemSelected)?
+                .parse()
+                .ok()?,
+            highlighted: border.get() > 0.,
+        })
+    }
+
+    pub(super) fn preview_last(w: &AppWindow) {
+        let bridge = w.global::<MentionBridge>();
+        let labels = bridge.get_model_labels();
+        let first = choice(w, 0);
+        let last = choice(w, LAST);
+        check(
+            bridge.get_model_index() == 0
+                && labels.row_count() == LAST + 1
+                && labels
+                    .iter()
+                    .skip(1)
+                    .map(|s| s.to_string())
+                    .eq((1..=LAST).map(|n| format!("Studio model {n:02}")))
+                && first.as_ref().is_some_and(|row| row.visible() && row.selected)
+                && last.as_ref().is_some_and(|row| !row.visible() && !row.highlighted),
+            &format!("24 models follow Default, last starts clipped: {first:?} {last:?}"),
+        );
+        // The existing picker capture records the highlighted last row.
+        headless::press(Key::End);
+    }
+
+    fn check_write() {
+        let calls = posts("/agent-llm");
+        check(
+            calls.len() == 1
+                && calls[0]["body"] == json!({"session":"rachel","model":MODEL,"effort":""}),
+            &format!("exactly one request for Rachel's last model {MODEL}: {calls:?}"),
+        );
+    }
+
+    pub(super) fn exercise(stages: &mut Vec<Stage>) {
+        stages.push((
+            "last model preview",
+            Box::new(|_, w, _| {
+                let last = choice(w, LAST);
+                check(
+                    last.as_ref().is_some_and(|r| r.visible() && r.highlighted && !r.selected)
+                        && w.global::<MentionBridge>().get_model_index() == 0
+                        && posts("/agent-llm").is_empty(),
+                    &format!("End highlights the entire last row without applying it: {last:?}"),
+                );
+                headless::press(Key::Return);
+                true
+            }),
+        ));
+        stages.push((
+            "last model requested",
+            Box::new(|_, _, _| {
+                if posts("/agent-llm").is_empty() {
+                    return false;
+                }
+                check_write();
+                true
+            }),
+        ));
+        stages.push((
+            "last model applied",
+            Box::new(|app, w, _| {
+                if app
+                    .engine
+                    .borrow()
+                    .roster()
+                    .find("rachel")
+                    .is_none_or(|a| a.model != MODEL || !a.effort.is_empty())
+                    || view().model != MODEL
+                {
+                    return false;
+                }
+                check(
+                    item(w, "model-picker").is_none()
+                        && w.get_overlay().is_empty()
+                        && app.active_report().composer_focused,
+                    "Return closes the picker and restores editor focus after the snapshot",
+                );
+                open(app, w);
+                true
+            }),
+        ));
+        stages.push((
+            "reopened model picker",
+            Box::new(|_, w, _| {
+                let last = choice(w, LAST);
+                check(
+                    last.as_ref().is_some_and(|r| r.visible() && r.selected && !r.highlighted)
+                        && w.global::<MentionBridge>().get_model_index() == LAST as i32,
+                    &format!("reopening reveals the checked model: {last:?}"),
+                );
+                if let (Some(first), Some(last)) = (choice(w, 0), last) {
+                    let (x, y, width, height) = last.clip;
+                    headless::wheel(x + width / 2., y + height / 2., y - first.rect.1 + height);
+                }
+                true
+            }),
+        ));
+        stages.push((
+            "wheel to first model",
+            Box::new(|_, w, _| {
+                if choice(w, 0).is_none_or(|r| !r.visible())
+                    || choice(w, LAST).is_none_or(|r| r.visible())
+                {
+                    return false;
+                }
+                check_write();
+                headless::press(Key::Return);
+                true
+            }),
+        ));
+        stages.push((
+            "hidden model",
+            Box::new(|_, w, _| {
+                check(
+                    item(w, "model-picker").is_some() && w.get_overlay().is_empty(),
+                    "Return cannot activate a row the wheel moved out of view",
+                );
+                headless::press(Key::Home);
+                true
+            }),
+        ));
+        stages.push((
+            "cancel model preview",
+            Box::new(|_, w, _| {
+                let first = choice(w, 0);
+                check(
+                    first.as_ref().is_some_and(|r| r.visible() && r.highlighted && !r.selected)
+                        && w.global::<MentionBridge>().get_model_index() == LAST as i32,
+                    &format!("Home previews Default without changing the chosen model: {first:?}"),
+                );
+                headless::press(Key::Escape);
+                true
+            }),
+        ));
+        stages.push((
+            "model picker dismissed",
+            Box::new(|app, w, _| {
+                check(
+                    item(w, "model-picker").is_none()
+                        && w.get_overlay().is_empty()
+                        && app.active_report().composer_focused
+                        && app.active_draft().is_empty(),
+                    "Escape closes the popup and restores the empty editor",
+                );
+                headless::type_text("focus");
+                true
+            }),
+        ));
+        stages.push((
+            "editor after model picker",
+            Box::new(|app, _, _| {
+                check(
+                    app.active_draft() == "focus"
+                        && view().session == "rachel"
+                        && view().model == MODEL
+                        && posts("/send").is_empty(),
+                    "typing reaches Rachel's editor with the confirmed model intact",
+                );
+                check_write();
+                true
+            }),
+        ));
+    }
 }

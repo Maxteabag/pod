@@ -3,12 +3,12 @@
 use std::time::Duration;
 
 use super::{
-    Stage, app_now, check, check_window_size_free, element, headless, posts, press, run_stages,
-    shot, view,
+    Stage, app_now, check, check_window_size_free, control, element, headless, posts, press,
+    report, run_stages, shot, view,
 };
 use crate::{LaunchHub, MentionBridge, ProfileBridge};
 use serde_json::json;
-use slint::{ComponentHandle, Model};
+use slint::{ComponentHandle, Model, platform::Key};
 
 fn pill() -> String {
     format!("composer-model:{}", app_now().active_id())
@@ -60,6 +60,45 @@ fn sent(count: usize, model: &str, effort: &str) -> bool {
         &format!("request {count} carries the profile id {model} and effort {effort:?} once"),
     );
     true
+}
+
+// Check the effect of each key on the next event-loop turn. Even with no
+// tiers, the profile action is present and must wait for explicit navigation.
+fn unselected_then(
+    when: &'static str,
+    choices: usize,
+    mike_writes: usize,
+    key: impl Into<slint::SharedString>,
+) -> Stage {
+    let key: slint::SharedString = key.into();
+    (when, Box::new(move |app, window, _| {
+        let bridge = window.global::<MentionBridge>();
+        let open = element("model-picker").is_some() && window.get_overlay().is_empty();
+        check(
+            open && element("composer-agent-profile").is_some()
+                && view().session == "mike"
+                && bridge.get_managed_mode()
+                && bridge.get_model_labels().row_count() == choices
+                && bridge.get_model_index() == -1
+                && bridge.get_effort_labels().row_count() == 0
+                && (0..choices).all(|i| {
+                    element(&format!("composer-model-choice:{i}"))
+                        .and_then(|item| item.accessible_item_selected()) == Some(false)
+                }),
+            &format!("{when} leaves Mike's picker open without a selected tier or profile"),
+        );
+        let calls = posts("/agent-llm");
+        check(
+            calls.len() == 3 + mike_writes
+                && calls.iter().filter(|c| c["body"]["session"] == "mike").count() == mike_writes
+                && app.active_draft().is_empty(),
+            &format!("{when} leaves the draft alone and keeps Mike at {mike_writes} writes"),
+        );
+        if open {
+            headless::press(key.clone());
+        }
+        true
+    }))
 }
 
 pub(super) fn run(out: String) {
@@ -166,7 +205,7 @@ pub(super) fn run(out: String) {
                     return false;
                 }
                 check_chat("Nordlys");
-                headless::press(slint::platform::Key::Escape);
+                headless::press(Key::Escape);
                 true
             }),
         ),
@@ -277,6 +316,88 @@ pub(super) fn run(out: String) {
                 check(hub.get_instant_model_label() == "Côte sud" && picker.get_effort_labels().row_count() == 0,
                     "new chat tier switch clears unsupported effort");
                 check(posts("/agent-llm").len() == 3, "no duplicate writes");
+                crate::launch_view::close_instant(&app_now(), window);
+                app_now().engine.borrow_mut().select("mike");
+                crate::pump();
+                true
+            }),
+        ),
+        (
+            "retired tier",
+            Box::new(|app, _, _| {
+                if view().session != "mike" || !view().tiered
+                    || app.engine.borrow().conversation("mike").is_none_or(|c| c.loading())
+                {
+                    return false;
+                }
+                check(
+                    app.engine.borrow().roster().find("mike").is_some_and(|a| a.model == "missing-id"),
+                    "the existing chat still uses its retired model",
+                );
+                check(press(&pill()), "open Mike's retired tier");
+                true
+            }),
+        ),
+        unselected_then("Opening a retired tier", 3, 0, Key::Return),
+        unselected_then("Return on a retired tier", 3, 0, " "),
+        unselected_then("Space on a retired tier", 3, 0, Key::DownArrow),
+        unselected_then("Previewing the first tier", 3, 0, Key::Return),
+        (
+            "Mike's tier confirmed",
+            Box::new(|app, _, _| {
+                let calls = posts("/agent-llm");
+                if calls.len() < 4 || view().model != "Atelier"
+                    || app.engine.borrow().roster().find("mike").is_none_or(|a| a.model != "desk")
+                {
+                    return false;
+                }
+                check(
+                    calls.len() == 4
+                        && calls[3]["body"] == json!({"session":"mike","model":"desk","effort":""}),
+                    &format!("Down then Return selects the first tier once for Mike ({calls:?})"),
+                );
+                check(
+                    element("model-picker").is_none() && report().composer_focused
+                        && label(&pill()) == "Atelier",
+                    "Mike's updated tier returns focus to his composer",
+                );
+                let empty = json!({"providers":{"gateway":{"models":[]}}});
+                check(control("/__control/catalog", &empty).is_ok(), "Host offers zero tiers");
+                app.engine.borrow_mut().reconnect();
+                crate::pump();
+                true
+            }),
+        ),
+        (
+            "empty tier catalog",
+            Box::new(|app, _, _| {
+                let engine = app.engine.borrow();
+                if engine.connection_state() != "live" || !engine.model_catalog_loaded()
+                    || !engine.session_tiers("mike").is_empty() || view().session != "mike"
+                {
+                    return false;
+                }
+                drop(engine);
+                check(press(&pill()), "open the empty picker");
+                true
+            }),
+        ),
+        unselected_then("Opening the empty picker", 0, 1, Key::Return),
+        unselected_then("Return without any tiers", 0, 1, " "),
+        unselected_then("Space without any tiers", 0, 1, Key::Tab),
+        unselected_then("Tab to the profile action", 0, 1, Key::Return),
+        (
+            "explicit profile",
+            Box::new(|_, window, _| {
+                if window.get_overlay() != "profile" {
+                    return false;
+                }
+                check(
+                    window.global::<ProfileBridge>().get_info().session == "mike"
+                        && element("model-picker").is_none()
+                        && posts("/agent-llm").len() == 4,
+                    "Tab then Return explicitly opens Mike's profile without another write",
+                );
                 true
             }),
         ),

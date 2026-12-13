@@ -1,9 +1,6 @@
 """Synthetic loopback routing catalog and live selections for the Slint check."""
-import json
-import time
-from urllib.parse import urlparse
-
 import fake_host as host
+from model_host import ModelHandler
 
 tiers = [
     {"id": "desk", "label": "Atelier", "default": True, "description": "Hidden detail"},
@@ -13,27 +10,12 @@ tiers = [
 ]
 
 
-class TierHandler(host.Handler):
+class TierHandler(ModelHandler):
     def reply(self, status, body):
         if self.path == "/server-info" and status == 200:
             body.update(host_mode="managed", routing_profiles=tiers)
             body["capabilities"]["features"].extend(["host_mode_managed", "agent_backend_transit"])
         return super().reply(status, body)
-
-    def do_POST(self):
-        if urlparse(self.path).path != "/agent-llm":
-            return super().do_POST()
-        if not self.authorized():
-            return self.reply(401, {})
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        host.record({"method": "POST", "path": self.path, "body": body, "at": time.time()})
-        tier = next((item for item in tiers if item["id"] == body["model"]), None)
-        if tier is None or body["session"] != "rachel":
-            return self.reply(400, {})
-        with host.state_lock:
-            host.agents[0].update(model=tier["id"], effort=body["effort"])
-            host.agents[0].pop("model_label", None)
-        return self.reply(200, {"ok": True})
 
 
 if __name__ == "__main__":
