@@ -303,7 +303,9 @@ change it in one-point steps. Delete restores 100%. Ctrl+K also finds
 the setting. The value applies to the main window as one image, including
 the transcript and controls. Slint draws its opaque background normally
 at 100%. Below 100%, the renderer composites the group over a transparent
-window. Native dialogs, separate popup surfaces and embedded system
+window. A detached player follows the same setting as the main window.
+The player and the separate preview manager also respect the default
+palette’s reading limit. Native dialogs, separate popup surfaces and embedded system
 views have their own compositing rules. The desktop compositor decides
 whether the view behind the window blurs.
 

@@ -94,6 +94,19 @@ pub(super) fn run(out: String) {
                     requests("GET", path).len() == count,
                     "moving the cached clip did not fetch it again",
                 );
+                // The headless compositor has no desktop of its own. Check
+                // the linked property and live owner separately from the
+                // native X11 and Wayland alpha measurements.
+                let level = window.get_window_opacity();
+                check(playback::floating_opacity() == Some(crate::opacity::auxiliary(level)),
+                    "detached playback inherits the window reading limit");
+                playback::set_window_opacity(0.99);
+                check(playback::floating_opacity() == Some(0.99)
+                    && playback::floating_state() == Some((generation, position, playing)),
+                    "changing floating opacity keeps the same owner and playhead");
+                playback::set_window_opacity(level);
+                check(playback::floating_opacity() == Some(crate::opacity::auxiliary(level)),
+                    "the player follows opacity reset without replacing the window");
                 let suffix = if audio { "audio" } else { "video" };
                 let shot = headless::save_secondary(&format!("{dir}/floating-{suffix}.png"));
                 check(

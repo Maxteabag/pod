@@ -32,9 +32,10 @@ pub use client::{prepare, release_idle};
 pub(crate) use client::discard_waveform;
 mod waveform;
 mod floating;
+pub(crate) use floating::set_window_opacity;
 pub use floating::{check_route, restore_if_same};
 #[cfg(feature = "e2e")]
-pub(crate) use floating::{inspect as floating_state, press as floating_key};
+pub(crate) use floating::{inspect as floating_state, level as floating_opacity, press as floating_key};
 pub(crate) use waveform::from_download as audio_downloaded;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
