@@ -363,7 +363,10 @@ fn watch_window() {
                     }
                 }
             }
-            WindowEvent::MouseInput { state, .. } => {
+            WindowEvent::MouseInput { state, button, .. } => {
+                if state.is_pressed() && *button == slint::winit_030::winit::event::MouseButton::Left {
+                    pane_press();
+                }
                 note_input();
                 // On Linux X11/XWayland, clicking back onto Slint after clicking
                 // inside an embedded GTK WebView child window does not always
@@ -376,13 +379,24 @@ fn watch_window() {
                     });
                 }
             }
-            WindowEvent::Touch(_) => {
+            WindowEvent::Touch(touch) => {
+                if touch.phase == slint::winit_030::winit::event::TouchPhase::Started {
+                    pane_press();
+                }
                 note_input();
             }
             _ => {}
         }
         EventResult::Propagate
     });
+}
+
+/// Let the hovered pane take focus even if a child handles the press.
+pub(crate) fn pane_press() {
+    use slint::Model;
+    if let Some(window) = crate::window() && window.get_splits().row_count() > 0 {
+        window.set_pane_press(window.get_pane_press().wrapping_add(1));
+    }
 }
 
 fn regain_keyboard() {

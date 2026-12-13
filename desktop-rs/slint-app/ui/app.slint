@@ -147,6 +147,7 @@ export component AppWindow inherits Window {
 
     // ---- workspace & pane state
     in property <[PaneView]> panes;
+    in property <int> pane-press;
     // A split can be much shorter than the confirmation, so the window
     // hosts the picker. Only its active, visible pane may receive a key.
     in property <PaneView> history-pane;
@@ -487,6 +488,7 @@ export component AppWindow inherits Window {
                         width: parent.width;
                         height: parent.height;
                         panes: root.panes;
+                        pane-press: root.pane-press;
                         splits: root.splits;
                         workspaces: root.workspaces;
                         save-warning: root.save-warning;
