@@ -127,3 +127,14 @@ running turn on the desktop and no visible fold.
 
 Keep the raw logs with the report. After collecting results, remove the
 owned VM copy and targets with `BUILDBOX_SEED=0 buildbox-cargo drop .`.
+
+For a separate repaint diagnosis run the existing Slint live check on the
+VM with the release binary. The trace reports which animation clocks advanced
+and the renderer's dirty rectangles. It turns on partial repainting for the
+sample without applying a frame-rate cap. Keep the normal live check as the
+acceptance test.
+
+```bash
+CLARP_CHECK_PROFILE=release CLARP_LIVE_PAINT_TRACE=1 \
+  bash desktop-rs/slint-app/tests/check.sh live /var/tmp/feedback-live
+```
