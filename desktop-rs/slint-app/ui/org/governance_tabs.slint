@@ -159,9 +159,8 @@ export component OrgPoliciesTab inherits VerticalLayout {
                 Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "internal"; active: OrgBridge.policy-classification == "internal"; clicked => { OrgBridge.policy-classification = "internal"; } }
                 Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "confidential_local"; active: OrgBridge.policy-classification == "confidential_local"; clicked => { OrgBridge.policy-classification = "confidential_local"; } }
                 Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room;
-                    // i18n: Organization policy editor, switch indicating whether transcription must happen locally, STT means speech to text
-                    // i18n: Organization policy, choose explicitly if a legacy server cannot supply the stored flag
                     label: OrgBridge.policy-target == "org" && !OrgBridge.policy-stt-known
+                        // i18n: Organization policy editor, choose whether to require local speech recognition when the stored value is unknown
                         ? @tr("Choose local speech policy") : self.active ? @tr("Local STT: Required") : @tr("Local STT: Optional");
                     active: OrgBridge.policy-target == "group" ? OrgBridge.group-policy-require-local-stt : OrgBridge.policy-require-local-stt;
                     clicked => {
@@ -194,8 +193,8 @@ export component OrgPoliciesTab inherits VerticalLayout {
             }
             HorizontalLayout {
                 alignment: end;
-                // i18n: Organization policy editor, button applying rules at the selected scope
                 TextButton {
+                    // i18n: Organization policy editor, button applying rules at the selected scope
                     text: @tr("Save Policy");
                     primary: true;
                     enabled: OrgBridge.signed-in && !OrgBridge.busy && !OrgCompliance.editor-saving
