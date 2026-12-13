@@ -220,6 +220,9 @@ fn watch_window() {
     use slint::ComponentHandle;
     let mut caret = caret::Caret::default();
     window.window().on_winit_window_event(move |native, event| {
+        if matches!(event, WindowEvent::RedrawRequested) {
+            crate::perf::redraw_started();
+        }
         caret.observe(native, event);
         match event {
             // The monitor changed: keep the reader's scale on top of it.
@@ -250,7 +253,6 @@ fn watch_window() {
             // A frame: Slint draws it as soon as this returns; the first
             // thing the loop runs after it ends the frame's clock.
             WindowEvent::RedrawRequested => {
-                crate::perf::redraw_started();
                 crate::motion::note_redraw();
                 // The dashcam keeps what this frame shows: Slint settles the
                 // lists and their change handlers (as it would first thing

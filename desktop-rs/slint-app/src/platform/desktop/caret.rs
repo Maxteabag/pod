@@ -12,6 +12,7 @@ const REST_AFTER: Duration = Duration::from_secs(5);
 #[derive(Default)]
 pub(super) struct Caret {
     field: ItemWeak,
+    offsets: (i32, i32),
     since: Option<Instant>,
     resting: bool,
 }
@@ -19,7 +20,10 @@ pub(super) struct Caret {
 impl Caret {
     pub(super) fn observe(&mut self, window: &slint::Window, event: &WindowEvent) {
         match event {
-            WindowEvent::Focused(_) | WindowEvent::Destroyed => *self = Self::default(),
+            WindowEvent::Destroyed => *self = Self::default(),
+            // A raw activation can be coalesced by the platform. Keep the
+            // field marker until Slint actually changes focus or binding.
+            WindowEvent::Focused(_) => self.since = None,
             WindowEvent::RedrawRequested if super::is_focused() => self.draw(window),
             WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
                 self.resume(window)
@@ -50,17 +54,25 @@ impl Caret {
         if !input.cursor_visible.has_binding() {
             return;
         }
-        if self.resting
-            || !input.has_focus()
+        if !input.has_focus()
             || !input.enabled()
             || input.read_only()
             || !input.preedit_text().is_empty()
         {
-            // Focus changes and programmatic edits can also install a new
-            // binding, even without an input event on this native window.
             self.since = None;
             self.resting = false;
             return;
+        }
+        // A paste or a programmatic edit can arrive long after the key.
+        // Notice both selection offsets without retaining any field text.
+        let offsets = (
+            input.anchor_position_byte_offset(),
+            input.cursor_position_byte_offset(),
+        );
+        if self.resting || offsets != self.offsets {
+            self.resting = false;
+            self.since = None;
+            self.offsets = offsets;
         }
         if self.since.get_or_insert_with(Instant::now).elapsed() >= REST_AFTER {
             // Releasing this binding drops Slint's blinker. The TextInput
@@ -71,7 +83,7 @@ impl Caret {
     }
 
     fn resume(&mut self, window: &slint::Window) {
-        self.since = None;
+        self.since = Some(Instant::now());
         if !std::mem::take(&mut self.resting) {
             return;
         }
