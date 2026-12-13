@@ -5,10 +5,9 @@
 //! What the window must act on comes out as `Notice`s.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::time::Duration;
 
-use clarp_core::audio::{Effect, Output, PENDING_PLAYBACK_MS, PLAYBACK_RATE, Playback, Player, RecordingLease, Transcriptions};
+use clarp_core::audio::{Effect, Output, PENDING_PLAYBACK_MS, PLAYBACK_RATE, Playback, Player, RecordingLease};
 use clarp_core::json::{self, Object};
 use clarp_net::{ApiClient, ApiReply};
 use serde_json::Value;
@@ -18,14 +17,17 @@ use super::audio_coordinator::{self, Coordinator};
 use super::audio_output::{self, AudioOutput, OutputEvent};
 use super::live_dictation::{FINAL_TIMEOUT, FinishOutcome, LiveDictation, LiveOutcome};
 
+mod dictation;
+use dictation::{Dictations, Stage, Transcript};
+
 /// What the audio asks of the window.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
     /// The shared journal (another window, or MPRIS) changed mute.
     Muted(bool),
     Error(String),
-    /// A dictation came back as text for `target` (empty: the selection).
-    Transcribed { text: String, trace: String, transcription: String, hands_free: bool, target: String },
+    /// Recheck the destination before uploading or delivering a dictation.
+    Dictation(String),
     /// Recording, transcribing or playback changed: redraw and publish.
     Changed,
 }
@@ -46,9 +48,7 @@ pub struct Audio {
     /// The download the player waits for.
     download_tag: String,
     next_tag: u64,
-    transcriptions: Transcriptions,
-    /// request tag -> transcription id sent with it
-    transcription_ids: HashMap<String, String>,
+    dictations: Dictations,
     lease: RecordingLease,
     capture: Option<super::audio_input::Recording>,
     recording: bool,
@@ -152,8 +152,7 @@ pub fn start(muted: bool) {
         token: String::new(),
         download_tag: String::new(),
         next_tag: 0,
-        transcriptions: Transcriptions::default(),
-        transcription_ids: HashMap::new(),
+        dictations: Dictations::default(),
         lease: RecordingLease::new(None),
         capture: None,
         recording: false,
@@ -205,7 +204,7 @@ impl Audio {
     }
     /// Dictations still being transcribed, for any chat.
     pub fn transcriptions_in_flight(&self) -> i32 {
-        self.transcriptions.in_flight()
+        self.dictations.requests.in_flight()
     }
 
     /// The chat the recording in progress is for.
@@ -222,7 +221,7 @@ impl Audio {
         self.live_path = path;
     }
     pub fn transcriptions_for_session(&self, session: &str) -> i32 {
-        self.transcriptions.for_session(session)
+        self.dictations.requests.for_session(session)
     }
     /// Another window owns playback: show what it plays.
     fn remote_view(&self) -> bool {
@@ -378,8 +377,7 @@ impl Audio {
             self.cancel_recording();
             self.live.cancel_all();
             self.live_path = None;
-            if self.transcriptions.cancel_all() {
-                self.transcription_ids.clear();
+            if self.dictations.clear() {
                 self.notices.push(Notice::Changed);
             }
             let effects = self.player.reset();
@@ -607,75 +605,74 @@ impl Audio {
 
     // ---- dictation -----------------------------------------------------------
 
-    fn transcribe_recording(&mut self, wav: Vec<u8>, target_session: &str, existing_id: Option<String>) {
-        let tag = format!("transcribe:{}", uuid::Uuid::new_v4());
+    fn transcribe_recording(&mut self, tag: &str, wav: Vec<u8>, target_session: &str, existing_id: Option<String>) {
         let id = existing_id.filter(|id| !id.is_empty()).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-        self.transcriptions.start(&tag, target_session);
-        self.transcription_ids.insert(tag.clone(), id.clone());
+        self.dictations.stage(tag, target_session, Stage::Upload { wav, id }, &mut self.notices);
         self.notices.push(Notice::Changed);
-        self.api.post_bytes(&tag, "/transcribe", wav, "audio/wav", &[("X-Hands-Free", "0"), ("X-Transcription-ID", &id)]);
     }
 
-    fn apply_live_outcome(&mut self, outcome: LiveOutcome) {
+    fn apply_live_outcome(&mut self, tag: &str, outcome: LiveOutcome) {
         match outcome {
             LiveOutcome::None => {}
             LiveOutcome::Changed => self.notices.push(Notice::Changed),
             LiveOutcome::Committed { result, target_session } => {
-                self.notices.push(Notice::Changed);
                 let text = result.text.trim().to_owned();
                 if !text.is_empty() {
-                    self.notices.push(Notice::Transcribed {
+                    self.dictations.stage(tag, &target_session, Stage::Ready(Transcript {
                         text,
                         trace: result.trace_id,
                         transcription: result.transcription_id,
                         hands_free: false,
-                        target: target_session,
-                    });
+                    }), &mut self.notices);
+                } else {
+                    self.dictations.cancel(tag);
                 }
+                self.notices.push(Notice::Changed);
             }
             LiveOutcome::FallbackToBatch { wav, target_session, transcription_id } => {
-                self.transcribe_recording(wav, &target_session, Some(transcription_id));
+                self.transcribe_recording(tag, wav, &target_session, Some(transcription_id));
             }
         }
     }
 
     fn handle_live_event(&mut self, tag: &str, event: clarp_net::live_transcribe::LiveEvent) {
-        let outcome = self.live.handle_event(tag, event, &mut self.transcriptions);
-        self.apply_live_outcome(outcome);
+        let outcome = self.live.handle_event(tag, event, &mut self.dictations.requests);
+        self.apply_live_outcome(tag, outcome);
     }
 
     fn handle_live_timeout(&mut self, tag: &str) {
-        let outcome = self.live.handle_timeout(tag, &mut self.transcriptions);
-        self.apply_live_outcome(outcome);
+        let outcome = self.live.handle_timeout(tag, &mut self.dictations.requests);
+        self.apply_live_outcome(tag, outcome);
     }
 
     fn transcribed(&mut self, tag: &str, result: Result<&Object, String>) {
-        let id = self.transcription_ids.remove(tag).unwrap_or_default();
-        // None: cancelled (for its chat, or by a Host switch); drop it.
-        let Some(session) = self.transcriptions.finish(tag) else { return };
-        self.notices.push(Notice::Changed);
+        let Some((target, id)) = self.dictations.posted(tag) else { return };
         match result {
-            Err(error) => self.notices.push(Notice::Error(error)),
+            Err(error) => {
+                self.dictations.cancel(tag);
+                self.notices.push(Notice::Error(error));
+            }
             Ok(object) => {
                 let text = json::string(object, "text").trim().to_owned();
                 if text.is_empty() {
-                    return;
+                    self.dictations.cancel(tag);
+                } else {
+                    let returned = json::string(object, "transcription_id");
+                    self.dictations.stage(tag, &target, Stage::Ready(Transcript {
+                        text,
+                        trace: json::string(object, "trace_id"),
+                        transcription: if returned.is_empty() { id } else { returned },
+                        hands_free: object.get("hands_free").and_then(Value::as_bool).unwrap_or(false),
+                    }), &mut self.notices);
                 }
-                let returned = json::string(object, "transcription_id");
-                self.notices.push(Notice::Transcribed {
-                    text,
-                    trace: json::string(object, "trace_id"),
-                    transcription: if returned.is_empty() { id } else { returned },
-                    hands_free: object.get("hands_free").and_then(Value::as_bool).unwrap_or(false),
-                    target: session,
-                });
             }
         }
+        self.notices.push(Notice::Changed);
     }
 
     pub fn cancel_transcriptions_for_session(&mut self, session: &str) {
         self.live.cancel_session(session);
-        if self.transcriptions.cancel_session(session) {
+        if self.dictations.cancel_session(session) {
             self.notices.push(Notice::Changed);
         }
     }
@@ -708,12 +705,14 @@ impl Audio {
             return;
         }
         self.quiet();
+        self.dictations.start(&session);
         let live_pipe = match (self.base.clone(), self.live_path.clone()) {
             (Some(base), Some(path)) if !self.token.is_empty() => Some(self.live.start(
                 base,
                 self.token.clone(),
                 path,
                 session.clone(),
+                self.dictations.recording.clone(),
                 move |tag, event| later(move |audio| audio.handle_live_event(&tag, event)),
             )),
             _ => None,
@@ -741,15 +740,17 @@ impl Audio {
         self.recording = false;
         self.recording_session.clear();
         let target = self.lease.release();
+        let recording = std::mem::take(&mut self.dictations.recording);
         self.notices.push(Notice::Changed);
         let wav = clarp_core::audio::encode_wav(&pcm, format);
         if wav.len() <= clarp_core::audio::MIN_WAV_BYTES {
+            self.dictations.cancel(&recording);
             self.live.cancel_recording();
             // i18n: dictation error: the recording was too short to send
             self.notices.push(Notice::Error(clarp_core::tr!("Recording was too short")));
             return;
         }
-        match self.live.finish_recording(wav, &target, &mut self.transcriptions, |tag| {
+        match self.live.finish_recording(wav, &target, &mut self.dictations.requests, |tag| {
             super::runtime::after(FINAL_TIMEOUT, move || {
                 later(move |audio| audio.handle_live_timeout(&tag));
             });
@@ -758,9 +759,9 @@ impl Audio {
                 self.notices.push(Notice::Changed);
             }
             FinishOutcome::UseBatch { wav, target_session, transcription_id } => {
-                self.transcribe_recording(wav, &target_session, transcription_id);
+                self.transcribe_recording(&recording, wav, &target_session, transcription_id);
             }
-            FinishOutcome::AlreadyDone => {}
+            FinishOutcome::AlreadyDone => self.dictations.cancel(&recording),
         }
     }
 
@@ -772,6 +773,8 @@ impl Audio {
         }
         self.lease.release();
         self.recording_session.clear();
+        let recording = std::mem::take(&mut self.dictations.recording);
+        self.dictations.cancel(&recording);
         self.recording = false;
         if was {
             self.notices.push(Notice::Changed);
