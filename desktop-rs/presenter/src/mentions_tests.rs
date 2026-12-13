@@ -169,6 +169,35 @@ fn model_popover_projects_indices_default_row_and_effort_retention() {
 }
 
 #[test]
+fn personal_picker_distinguishes_default_from_an_uncatalogued_model() {
+    let mut port = FakeMentionPort {
+        selected: "rachel".into(),
+        backends: vec![json!({"id":"claude"}), json!({"id":"codex"})],
+        models: vec![json!({"id":"","label":"Default"}), json!({"id":"listed"})],
+        ..Default::default()
+    };
+    for instant in [false, true] {
+        let project = |model| project_model_popover(&port, instant, "codex", model, "");
+        let unknown = project("private-id");
+        assert!(!unknown.managed_mode);
+        assert_eq!(unknown.can_switch_backend, instant);
+        assert_eq!(unknown.backend_index, 1);
+        assert_eq!(unknown.model_ids, ["", "listed"]);
+        assert_eq!(unknown.model_labels, ["Default", "listed"]);
+        assert_eq!(unknown.pill_label, "private-id");
+        assert_eq!(unknown.model_index, -1);
+        assert_eq!(project("").model_index, 0);
+        assert_eq!(project("listed").model_index, 1);
+    }
+
+    port.models.clear();
+    let unknown = project_model_popover(&port, false, "codex", "private-id", "");
+    assert_eq!(unknown.model_ids, [""]);
+    assert_eq!(unknown.model_index, -1);
+    assert_eq!(project_model_popover(&port, false, "codex", "", "").model_index, 0);
+}
+
+#[test]
 fn compute_open_preserves_selection_and_respects_dismissed_offset() {
     let agents = vec![
         Candidate { session: "s1".into(), name: "Alpha".into(), activity: 10 },
