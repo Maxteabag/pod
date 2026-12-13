@@ -162,22 +162,19 @@ impl App {
         let layout_changed = changes.iter().any(|c| matches!(c, Change::Panes | Change::Selection));
         let mut rebound = Vec::new();
         if layout_changed || self.pane_state.borrow().is_empty() {
-            let (layout, active) = {
+            let (mut layout, active) = {
                 let engine = self.engine.borrow();
                 (engine.panes().view_layout(), engine.panes().active_pane_id().to_owned())
             };
-            // The engine lists the active workspace first. Slint keeps existing
-            // delegates in place, and focus and header updates use state indices.
-            // Retain the same order here so those writes stay on their own chat.
-            let mut next = std::mem::take(&mut *self.pane_state.borrow_mut());
-            next.retain(|pane| layout.iter().any(|row| row["id"] == pane.id));
+            let mut old = std::mem::take(&mut *self.pane_state.borrow_mut());
+            order_for_repeater(&mut layout, &old);
+            let mut next = Vec::new();
             for row in &layout {
                 let id = text(row, "id");
-                let index = next.iter().position(|p| p.id == id).unwrap_or_else(|| {
-                    next.push(PaneState::new(&id));
-                    next.len() - 1
-                });
-                let pane = &mut next[index];
+                let mut pane = match old.iter().position(|p| p.id == id) {
+                    Some(index) => old.remove(index),
+                    None => PaneState::new(&id),
+                };
                 let session = text(row, "session");
                 if pane.session != session {
                     // Another chat: stash the previous chat's parsed rows and
@@ -234,6 +231,7 @@ impl App {
                 view.height = number(row, "height");
                 view.shown = row.get("shown").and_then(serde_json::Value::as_bool).unwrap_or(false);
                 view.active = id == active;
+                next.push(pane);
             }
             *self.pane_state.borrow_mut() = next;
             let engine = self.engine.borrow();
@@ -354,19 +352,22 @@ impl App {
         crate::live_view::keep_ticking(running);
         let views: Vec<PaneView> = panes.iter().map(|p| p.view.clone()).collect();
         *self.pane_state.borrow_mut() = panes;
-        // Remove closed panes, update kept panes in place by id (so moving or
-        // swapping panes keeps their Slint elements, scroll, and focus intact),
-        // and append newly opened panes.
-        let mut index = 0;
-        while index < self.panes.row_count() {
-            let id = self.panes.row_data(index).map(|v| v.id.clone()).unwrap_or_default();
-            if views.iter().any(|v| v.id == id) {
-                index += 1;
-            } else {
+        // Survivors stay in order and new panes follow them. Remove only
+        // closed rows so surviving Slint elements keep their scroll and focus.
+        let count = views.len();
+        for (index, view) in views.into_iter().enumerate() {
+            while self.panes.row_data(index).is_some_and(|row| row.id != view.id) {
                 self.panes.remove(index);
             }
+            match self.panes.row_data(index) {
+                None => self.panes.push(view),
+                Some(row) if row != view => self.panes.set_row_data(index, view),
+                _ => {}
+            }
         }
-        crate::model_sync::sync_vec_model(&self.panes, views);
+        while self.panes.row_count() > count {
+            self.panes.remove(count);
+        }
         if sync_pictures {
             self.sync_pictures(window);
         } else if changes.contains(&Change::Media) {
@@ -378,5 +379,30 @@ impl App {
                 crate::artifact_panel::sync_webview(self, &window);
             }
         }
+    }
+}
+
+/// view_layout lists the active workspace first. Keep the repeater's stable
+/// order instead: focus, draft and live updates write by pane_state index.
+/// A different order overwrites a sibling's row with a duplicate pane.
+fn order_for_repeater(layout: &mut [serde_json::Map<String, serde_json::Value>], old: &[PaneState]) {
+    layout.sort_by_cached_key(|row| {
+        let id = text(row, "id");
+        old.iter().position(|p| p.id == id).unwrap_or(usize::MAX)
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_keeps_hidden_rows_and_appends_new_pane() {
+        let old = ["main", "second", "left"].map(PaneState::new);
+        let mut layout = ["left", "right", "main", "second"].map(|id| {
+            serde_json::Map::from_iter([("id".into(), id.into())])
+        });
+        order_for_repeater(&mut layout, &old);
+        assert_eq!(layout.map(|row| text(&row, "id")), ["main", "second", "left", "right"]);
     }
 }
