@@ -20,6 +20,21 @@ fn current(w: &AppWindow) -> String {
         .map(|r| r.id.to_string()).unwrap_or_default()
 }
 
+fn reveal(w: &AppWindow, caption: &str) {
+    use beauty_compiler::geometry::Box2;
+    use crate::e2e::{native_ui_checks::element, rect};
+    use slint::ComponentHandle;
+    let bounds = |id: &str| element(id).map(|item| {
+        let (x, y, width, height) = rect(&item);
+        Box2(x, y, width, height)
+    });
+    let id = current(w);
+    let label = bounds(&format!("setting-label:{id}"));
+    let list = bounds("settings-list");
+    check(!id.is_empty() && list.is_some_and(|area| area.shows(label, w.window().scale_factor())),
+        &format!("{caption} reveals {id} at {label:?} inside {list:?}"));
+}
+
 fn check_scope(w: &AppWindow, scope: &str) {
     let misplaced: Vec<_> = w.get_setting_rows().iter()
         .filter(|r| r.kind != "section" && r.scope != scope)
@@ -109,6 +124,7 @@ fn host_status(w: &AppWindow) {
 
 pub(in crate::e2e) fn settings_check(out: String) {
     let (client, host) = (out.clone(), out.clone());
+    let jumps = out.clone();
     let stages: Vec<Stage> = vec![
         ("ready", Box::new(|app, _, _| {
             if !app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty())
@@ -140,6 +156,24 @@ pub(in crate::e2e) fn settings_check(out: String) {
             check_group(w, KEYBOARD, &["live-preview", "double-press"], false);
             check(row(w, "explorer").is_none(), "The temporary sidebar switch stays out of Settings");
             shot(&client, "settings-01");
+            headless::press(Key::End);
+            true
+        })),
+        ("jump to the last setting", Box::new(move |_, w, elapsed| {
+            if elapsed < Duration::from_millis(550) { return false; }
+            let rows = w.get_setting_rows();
+            let last = (0..rows.row_count()).rev().filter_map(|i| rows.row_data(i))
+                .find(|r| r.kind != "section" && r.kind != "info").unwrap();
+            check(current(w) == last.id.as_str(), "End jumps to the final actionable setting");
+            reveal(w, "End");
+            shot(&jumps, "settings-01b-end");
+            headless::press(Key::Home);
+            true
+        })),
+        ("jump back to the first setting", Box::new(|_, w, elapsed| {
+            if elapsed < Duration::from_millis(550) { return false; }
+            check(current(w) == "timestamps", "Home returns to the first setting");
+            reveal(w, "Home");
             headless::press(" ");
             true
         })),
@@ -210,6 +244,11 @@ pub(in crate::e2e) fn settings_check(out: String) {
             check(!current(w).is_empty() && current(w) != KEYBOARD, "Up crosses the reference rows above Advanced keyboard");
             headless::press(Key::DownArrow);
             check(current(w) == KEYBOARD, "Down crosses the reference rows to Advanced keyboard");
+            true
+        })),
+        ("reveal after help text", Box::new(|_, w, elapsed| {
+            if elapsed < Duration::from_millis(550) { return false; }
+            reveal(w, "Down across the reference rows");
             if current(w) == KEYBOARD {
                 headless::press(" ");
             }
