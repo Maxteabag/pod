@@ -8,6 +8,8 @@ use clarp_kernel::oracle::delegations::{Delegation, Status};
 use clarp_kernel::oracle::routing::{Fed, Route, Step};
 use serde_json::{Value, json};
 
+#[path = "oracle_routing_boundaries/direct.rs"]
+mod direct;
 #[path = "oracle_routing_boundaries/operator.rs"]
 mod operator;
 

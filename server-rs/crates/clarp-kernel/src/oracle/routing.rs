@@ -8,8 +8,8 @@
 //! thinks, it is asked again; where they speak while an action is done, what follows is left
 //! and their new words wait for the next routing. An action that was begun for some words is
 //! written down before it is done, and never begun for the same words again. In a call in
-//! which everything goes to the Oracle's contact no router is asked: the words since the
-//! voice last spoke are the request.
+//! which everything goes to the Oracle's contact no router is asked. A non-blocking
+//! acknowledgement can precede the last words of a still open request.
 //!
 //! A routing is a [`Route`] the Host carries through its steps: it feeds what happened
 //! ([`Fed`]) and is told what to do next ([`Step`]). The machine asks nobody anything itself.
@@ -52,6 +52,8 @@ const TO_THE_CONTACT: &str = "Handle the current user request using your normal 
 const TOO_MANY_WORDS: &str =
     "Read the complete latest user message in the attached original-user reference.";
 const NOTHING_TO_HAND: &str = "What would you like the primary contact to do?";
+const UNCLEAR_REQUEST: &str = "The request may be incomplete. Ask the user to repeat the full \
+    request. Do not repeat work already handed off.";
 const RECEIPT_ONLY: &str = "Work admission only; this request has no verified result in this \
     receipt. Do not describe its requested work as completed.";
 const NOT_ALOUD: &str =
@@ -414,6 +416,54 @@ impl Conversation {
         record
     }
 
+    /// The function marks which user turn was open, even when it waited
+    /// behind another route. Earlier answers still separate ordinary turns.
+    fn gemini_direct_words(&self, route: &Route, current: &[usize]) -> Option<String> {
+        let seen = self.pending_revision(route.ident())?;
+        let mut boundary = self.routed_revision;
+        // A withdrawal after the suffix arrived may have removed its prefix.
+        if self
+            .direct_reply
+            .is_some_and(|reply| reply.routed_revision != boundary)
+        {
+            return None;
+        }
+        for row in &route.talk[self.history_len..] {
+            if row.role != "assistant" || !row.says_something() {
+                continue;
+            }
+            let revision = row.revision?;
+            if revision < seen {
+                boundary = boundary.max(revision);
+            } else if revision < route.revision {
+                // Cross output only for audio already waiting at that reply.
+                // A later function may be a separate turn. Neither joining
+                // the two nor handing off only the suffix is safe then.
+                let reply = self.direct_reply?;
+                if reply.revision != revision
+                    || !reply.pending_audio
+                    || self
+                        .wanted()
+                        .iter()
+                        .any(|id| self.pending_revision(id).is_some_and(|at| at > revision))
+                {
+                    return None;
+                }
+            }
+        }
+        if self.evicted_user_revision > boundary {
+            return None;
+        }
+        let words = current
+            .iter()
+            .map(|&at| &route.talk[at])
+            .filter(|row| row.revision.is_some_and(|at| at > boundary))
+            .map(|row| python::strip(&row.text))
+            .collect::<Vec<_>>()
+            .join(" ");
+        (!words.is_empty()).then_some(words)
+    }
+
     /// The one action of a turn in which everything goes to the contact: the user's words
     /// are handed to it, unread by the Host.
     fn direct_proposal(
@@ -433,6 +483,12 @@ impl Conversation {
             // One final transcript per confirmed input item. Older speech
             // stays in the transcript as context and cannot extend a command.
             newest.ok_or(Failed)?.to_owned()
+        } else if self.voice_protocol == VoiceProtocol::Gemini {
+            let Some(words) = self.gemini_direct_words(route, current) else {
+                let content = json!([{ "type": "output_text", "text": UNCLEAR_REQUEST }]);
+                return Ok(json!({ "type": "message", "content": content }));
+            };
+            words
         } else {
             current_utterance(&route.talk, current)
         };
