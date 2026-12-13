@@ -7,6 +7,7 @@ From desktop-rs on the build machine:
     python3 slint-app/tests/org_console.py target/org-legacy 640x520 legacy
     python3 slint-app/tests/org_console.py target/org-retry 640x520 reload-failure
     python3 slint-app/tests/org_console.py target/org-competing 640x520 competing
+    python3 slint-app/tests/org_console.py target/org-partial 640x520 competing-outage
     python3 slint-app/tests/org_console.py target/org-device 640x520 stale-offboard
     python3 slint-app/tests/org_console.py target/org-disable 640x520 stale-disable
     python3 slint-app/tests/org_console.py target/org-other 640x520 stale-other
@@ -61,7 +62,7 @@ class Fixture:
         if self.mode == "legacy":
             return {"ignored": True} if offboard else dict(user=self.users["sky"])
         return dict(ok=True, user=self.users["sky"], counts=dict(devices=1, tokens=2, hosts=1),
-                    pending_stops=0 if self.mode == "settled" else 1)
+                    pending_stops=0 if self.mode in ("settled", "competing", "competing-outage") else 1)
 
     def respond(self, verb, path, token, body, if_match):
         assert path.startswith("/team/")
@@ -148,6 +149,8 @@ class Fixture:
                 return 403, {}
             if self.mode == "legacy":
                 return 405, {}
+            if self.mode == "competing-outage" and self.calls[verb, path] == 3:
+                return 503, {}
             if self.mode == "reload-failure" and self.calls[verb, path] == 1:
                 return 503, {}
             # This group has no members, spend or existing cap. Its name is not its slug.
@@ -171,7 +174,7 @@ class Fixture:
             assert verb == "PUT"
             expected = None if self.mode == "legacy" else f'"team-{self.revision}"'
             assert if_match == expected, (if_match, expected)
-            if self.mode == "competing" and body.get("group_slug"):
+            if self.mode in ("competing", "competing-outage") and body.get("group_slug"):
                 assert body == dict(group_slug="upcoming", monthly_usd=12, enforcement="soft")
                 # Another admin has set a hard block since the editor opened.
                 self.budgets["upcoming"] = dict(user_id=None, group_slug="upcoming", spent_usd=0,
@@ -203,7 +206,7 @@ class Fixture:
             assert fresh["status"] == ("pending" if self.mode == "stale-other" else "revoked")
             print("ok  stale invitation list, one confirmed action and failed directory reload")
             return
-        if self.mode == "competing":
+        if self.mode in ("competing", "competing-outage"):
             assert self.calls["PUT", "/v1/usage/budgets"] == 2
             assert self.calls["GET", "/v1/groups"] == 3
             assert self.budgets["upcoming"]["enforcement"] == "hard"
@@ -262,7 +265,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def run(scratch, out, size, mode):
-    assert mode in ("pending", "settled", "legacy", "reload-failure", "competing") or mode in STALE_RECEIPTS
+    assert mode in ("pending", "settled", "legacy", "reload-failure", "competing", "competing-outage") or mode in STALE_RECEIPTS
     (scratch / mode).touch()
     if mode in STALE_RECEIPTS:
         (scratch / "device-email").write_text(STALE_RECEIPTS[mode])

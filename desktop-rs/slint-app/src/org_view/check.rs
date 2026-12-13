@@ -214,6 +214,8 @@ impl Check {
             return;
         }
         let legacy = self.control.join("legacy").exists();
+        let degraded = self.control.join("competing-outage").exists();
+        let competing = degraded || self.control.join("competing").exists();
         let group = if legacy {
             "Group: design"
         } else {
@@ -478,6 +480,10 @@ impl Check {
                     assert!(c.get_error().contains("Some groups may be missing"));
                     assert_eq!(c.get_caps().row_count(), 1);
                     assert!(!labels.iter().any(|s| s == "Group: upcoming"));
+                    c.invoke_choose_target(c.get_caps().row_data(0).unwrap().index);
+                    c.set_amount("12".into());
+                    c.invoke_save_cap();
+                    assert!(!c.get_loading(), "directory error allowed an unguarded save");
                     self.mark("retried-groups");
                     click(&w, "org-retry");
                     return;
@@ -509,15 +515,23 @@ impl Check {
                     .unwrap();
                 c.invoke_choose_target(i as i32);
                 assert!(c.get_amount().is_empty());
-                if self.control.join("competing").exists() {
+                if competing {
                     c.set_amount("12".into());
                     c.invoke_save_cap();
                 } else {
                     c.set_amount("0".into());
                 }
             }
-            17 if self.control.join("competing").exists() => {
-                assert!(c.get_notice().contains("Budget not saved"));
+            17 if competing => {
+                if degraded {
+                    assert!(c.get_error().contains("Some groups may be missing"));
+                    assert!(
+                        c.get_error().contains("Budget not saved"),
+                        "hidden budget conflict"
+                    );
+                } else {
+                    assert!(c.get_notice().contains("Budget not saved"));
+                }
                 assert_eq!(c.get_amount(), "0");
                 assert!(c.get_hard());
                 assert!(c.get_question().is_empty());
