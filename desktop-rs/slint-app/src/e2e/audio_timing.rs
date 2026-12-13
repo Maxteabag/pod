@@ -194,7 +194,8 @@ fn trial(stages: &mut Vec<Stage>, case: &'static str, index: usize, out: &str) {
                 _ => 1,
             };
             check(total == expected, "one MP3 GET per resource and client lifetime");
-            check(!d.reused && d.cache_pixel_bytes == 0, "control decodes every trial");
+            check(d.reused == matches!(case, "warm" | "rewarmed"), "only repeat opens reuse");
+            check(d.cache_pixel_bytes == mask.as_bytes().len(), "one mask in the playback pool");
             if index <= 1 {
                 shot(&dir, case);
             }

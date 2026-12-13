@@ -80,7 +80,8 @@ fn preview_held(generation: u64) {
         // Stream keeps its entire opening slab for a one-slab file. With
         // more slabs a cache hit now could be evicted before mpv reads it.
         let resident = || {
-            client::resident_clip(&p.path, mpv::CHUNK as usize).is_some_and(|parts| parts.len() == 1)
+            client::resident_clip(&p.path, mpv::CHUNK as usize)
+                .is_some_and(|clip| clip.source.is_some() && clip.chunks.len() == 1)
         };
         match drag.held(Instant::now(), resident) {
             Held::Idle => {}
