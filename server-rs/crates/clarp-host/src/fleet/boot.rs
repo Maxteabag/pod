@@ -540,9 +540,10 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         _alive: alive,
     };
     fleet.retry_handoffs();
+    let decisions = super::decision_index::Pending::open(&fleet, &tx)?;
     std::thread::Builder::new()
         .name("fleet".to_string())
-        .spawn(move || fleet.run(&rx))
+        .spawn(move || fleet.run(&rx, decisions))
         .map_err(|error| format!("the fleet's thread could not be started: {error}"))?;
     Ok((
         FleetHandle {

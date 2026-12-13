@@ -11,6 +11,7 @@ use ask::Ask;
 mod boot;
 pub(crate) mod chat_cursor;
 pub(crate) mod computer_jobs;
+pub(crate) mod decision_index;
 pub(crate) mod delegations;
 mod directory;
 mod handle;
@@ -282,7 +283,7 @@ struct Fleet {
 
 
 impl Fleet {
-    fn run(mut self, rx: &mpsc::Receiver<Ask>) {
+    fn run(mut self, rx: &mpsc::Receiver<Ask>, mut decisions: decision_index::Pending) {
         /// How the journal names this thread when one request holds it long.
         const THREAD: &str = "the fleet's thread";
         const MAINTENANCE_EVERY: Duration = Duration::from_secs(600);
@@ -302,11 +303,12 @@ impl Fleet {
             } else {
                 helper_wait
             };
-            let ask = match rx.recv_timeout(wait) {
+            let ask = match rx.recv_timeout(decisions.wait(self.now_ms(), wait)) {
                 Ok(ask) => Some(ask),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return,
             };
+            decisions.expire(&mut self);
             if looked.elapsed() >= every {
                 looked = Instant::now();
                 let _held = crate::held::Held::new(THREAD, "its look after the helpers");
@@ -415,7 +417,27 @@ impl Fleet {
                     let _ = answer.send(self.past_ledger(&plan, after, limit));
                 }
                 Ask::Remove { session, answer } => {
-                    let _ = answer.send(self.remove(&session));
+                    let result = self.remove(&session);
+                    if matches!(result, Ok(true)) {
+                        decisions.removed(&mut self, &session);
+                    }
+                    let _ = answer.send(result);
+                }
+                Ask::DecisionStep {
+                    agent_id,
+                    id,
+                    step,
+                    answer,
+                } => {
+                    let changed = decisions.update(&mut self, &agent_id, &id, step);
+                    if let Some(answer) = answer {
+                        let _ = answer.send(changed);
+                    } else if let Err(why) = changed {
+                        self.works.log.unkept(decision_index::TABLE, &why.0);
+                    }
+                }
+                Ask::DecisionAgents { lookup, answer } => {
+                    let _ = answer.send(Ok(decisions.agents(&lookup)));
                 }
                 Ask::DeferDelivery { reminders, order, answer } => {
                     let _ = answer.send(self.defer_deliveries(reminders, order));

@@ -26,7 +26,7 @@ fn table(item: &Reminder) -> &'static str {
     if item.clear.is_some() { CLEARS } else { TABLE }
 }
 
-fn save(
+pub(super) fn save(
     writes: &mut Vec<clarp_ports::kv::Write>,
     item: Reminder,
 ) -> Result<(String, Reminder), Unavailable> {
