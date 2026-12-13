@@ -13,7 +13,7 @@ enum AfterInput {
 // A cancelled function can leave newer words for another one. Keep
 // their microphone tail across the interval with no queued functions.
 fn needs_speech_tail(machine: &Conversation) -> bool {
-    machine.routing() != 0 || machine.revision() > machine.routed_revision()
+    machine.routing() != 0 || machine.has_unrouted_gemini_input()
 }
 
 fn transfer_deadline(voice: &Upstream, batch: Option<&PendingInput>) -> Option<Instant> {

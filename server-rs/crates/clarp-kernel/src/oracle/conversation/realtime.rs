@@ -38,8 +38,21 @@ impl Conversation {
     pub(super) fn retire_input(&mut self) {
         if self.voice_protocol.isolates_input() {
             self.realtime_input = None;
+            self.direct_reply = None;
             self.routed_revision = self.routed_revision.max(self.revision);
         }
+    }
+
+    /// A function may arrive after the voice has already replied.
+    /// Until then, microphone evidence still belongs to these unclaimed words.
+    pub fn has_unrouted_gemini_input(&self) -> bool {
+        self.voice_protocol == VoiceProtocol::Gemini
+            && !self.held
+            && !self.closing
+            && !self.closed
+            && self.revision > self.routed_revision
+            && self.retired_revision.is_none_or(|cut| self.revision > cut)
+            && !self.admitted.contains(&self.revision)
     }
 
     pub(in crate::oracle) fn retire_requests(&mut self) {

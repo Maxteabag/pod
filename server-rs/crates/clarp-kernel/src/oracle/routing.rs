@@ -23,8 +23,8 @@ use std::collections::{BTreeSet, VecDeque};
 use serde_json::{Value, json};
 
 use super::conversation::{
-    Admission, Conversation, Fragment, Now, ROUTE_FAILED, ROUTE_QUIET_MS, Strategy, VoiceProtocol,
-    Wire, digest, operator,
+    Admission, Conversation, DirectAudio, Fragment, Now, ROUTE_FAILED, ROUTE_QUIET_MS, Strategy,
+    VoiceProtocol, Wire, digest, operator,
 };
 use super::delegations::Delegation;
 use super::voice;
@@ -421,11 +421,13 @@ impl Conversation {
     fn gemini_direct_words(&self, route: &Route, current: &[usize]) -> Option<String> {
         let seen = self.pending_revision(route.ident())?;
         let mut boundary = self.routed_revision;
-        // A withdrawal after the suffix arrived may have removed its prefix.
-        if self
-            .direct_reply
-            .is_some_and(|reply| reply.routed_revision != boundary)
-        {
+        // A withdrawal may have removed the prefix. Even without a withdrawal,
+        // a function first seen after a split cannot identify which words it
+        // meant. Ask before treating the reply as a turn boundary.
+        if self.direct_reply.is_some_and(|reply| {
+            reply.routed_revision != boundary
+                || (reply.revision < seen && reply.audio != DirectAudio::Separate)
+        }) {
             return None;
         }
         for row in &route.talk[self.history_len..] {
@@ -441,7 +443,7 @@ impl Conversation {
                 // the two nor handing off only the suffix is safe then.
                 let reply = self.direct_reply?;
                 if reply.revision != revision
-                    || !reply.pending_audio
+                    || reply.audio != DirectAudio::Pending
                     || self
                         .wanted()
                         .iter()

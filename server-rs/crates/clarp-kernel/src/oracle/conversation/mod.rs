@@ -46,7 +46,19 @@ pub(in crate::oracle) use types::{
 pub(super) struct DirectReply {
     pub(super) revision: i64,
     pub(super) routed_revision: i64,
-    pub(super) pending_audio: bool,
+    pub(super) audio: DirectAudio,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DirectAudio {
+    /// The microphone was heard only before the last transcript.
+    BeforeTranscript,
+    /// Sound after the prefix and before the first reply delta.
+    Pending,
+    /// Playback stopped or the user continued across the reply.
+    Uncertain,
+    /// Fresh sound before the next words, or no microphone evidence.
+    Separate,
 }
 
 /// The conversation of one call.
@@ -619,7 +631,18 @@ impl Conversation {
                     if loud {
                         self.last_input = now.ms;
                         if let Some(reply) = &mut self.direct_reply {
-                            reply.pending_audio = false;
+                            // More sound cannot resolve an outstanding tail or
+                            // retroactively separate words across the reply.
+                            let pending = reply.revision > self.routed_revision
+                                && matches!(
+                                    reply.audio,
+                                    DirectAudio::Pending | DirectAudio::Uncertain
+                                );
+                            reply.audio = if reply.revision != self.revision || pending {
+                                DirectAudio::Uncertain
+                            } else {
+                                DirectAudio::Separate
+                            };
                         }
                     }
                     observe(&sound, loud);
@@ -680,8 +703,11 @@ impl Conversation {
                 self.drain_audio(wire);
             }
             "session.output_audio.interrupted" => {
-                if let Some(reply) = &mut self.direct_reply {
-                    reply.pending_audio = false;
+                // A playback flush supplies no new microphone evidence.
+                if let Some(reply) = &mut self.direct_reply
+                    && reply.audio == DirectAudio::Pending
+                {
+                    reply.audio = DirectAudio::Uncertain;
                 }
                 self.readouts.clear();
                 self.pending_drain = false;
@@ -743,8 +769,7 @@ impl Conversation {
             && self.strategy == Strategy::DirectContact;
         if direct
             && !of_user
-            && self.routing > 0
-            && self.revision > self.routed_revision
+            && self.has_unrouted_gemini_input()
             && !python::strip(&text).is_empty()
         {
             // Only the first output delta counts. Further output cannot
@@ -752,7 +777,14 @@ impl Conversation {
             self.direct_reply.get_or_insert(DirectReply {
                 revision: self.revision,
                 routed_revision: self.routed_revision,
-                pending_audio: self.last_input > self.last_transcript,
+                audio: if self.last_input > self.last_transcript {
+                    DirectAudio::Pending
+                } else if self.last_input != NEVER {
+                    // Both bursts can precede even the first transcript.
+                    DirectAudio::BeforeTranscript
+                } else {
+                    DirectAudio::Separate
+                },
             });
         }
         if of_user && !python::strip(&text).is_empty() {
@@ -766,14 +798,16 @@ impl Conversation {
             {
                 self.retire_input();
             }
-            if direct && self.revision <= self.routed_revision {
-                // Withdrawal can precede the delayed suffix too. Until
-                // fresh sound, that suffix cannot stand on its own.
+            if direct {
+                // Withdrawal can consume the prefix before or after the
+                // suffix arrives. A still-open function spanning fresh
+                // sound also needs its boundary if it is withdrawn later.
                 self.direct_reply = self.direct_reply.filter(|reply| {
-                    reply.pending_audio
-                        && reply.revision == self.revision
-                        && !self.admitted.contains(&self.revision)
-                        && self.fragments.len() > self.history_len
+                    if self.revision <= self.routed_revision {
+                        reply.revision == self.revision && reply.audio != DirectAudio::Separate
+                    } else {
+                        self.routing > 0 || reply.audio != DirectAudio::Separate
+                    }
                 });
             }
             self.revision += 1;
