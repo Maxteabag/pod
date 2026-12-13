@@ -577,9 +577,13 @@ fn verified_scope_survives_reinstallation_but_only_after_identification() {
     assert!(app.verified_artifact_scope().is_none());
     identify(&mut app, "primary");
     assert_eq!(app.verified_artifact_scope(), Some(scope.as_str()));
+    let revision = app.avatar_revision();
+    app.changes.clear();
     app.reset_artifact_summary();
     identify(&mut app, "replacement");
     assert_ne!(app.verified_artifact_scope(), Some(scope.as_str()));
+    assert_eq!(app.avatar_revision(), revision + 1);
+    assert!(app.changes.contains(&Change::Avatars));
 }
 
 #[test]

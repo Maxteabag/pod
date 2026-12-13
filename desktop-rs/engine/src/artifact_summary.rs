@@ -655,6 +655,7 @@ impl Engine {
             // publication books have no omission marker to invalidate.
             self.clear_host_artifacts();
         }
+        self.set_avatar_scope((!server.trim().is_empty()).then(|| scope.clone()), true);
         let s = &mut self.artifact_summary;
         s.advertised = summary::advertised(info);
         s.refused = false;

@@ -156,11 +156,8 @@ impl Engine {
         self.reset_roster_rows();
         self.reset_host_status();
         self.reset_loaded_skills();
-        // set_endpoint discards the in-flight byte waiters, even on
-        // same-Host reconnect. Let those portraits be requested again.
-        self.avatars.abandon_requests();
         self.api.set_endpoint(endpoint, &self.token);
-        self.avatars.connected();
+        self.await_avatar_identity();
         self.changes.push(Change::Endpoint);
         self.set_error("");
         self.set_connecting(true);
@@ -235,6 +232,9 @@ impl Engine {
             if value == "live" {
                 self.live_epoch += 1;
                 self.media_back_online();
+            } else if value == "unauthorized" {
+                // An explicit refusal ends even the saved roster's access.
+                self.set_avatar_scope(None, false);
             }
         }
     }
