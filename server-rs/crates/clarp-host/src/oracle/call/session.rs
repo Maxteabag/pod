@@ -434,15 +434,29 @@ impl Session<'_> {
     async fn ticked(&mut self) {
         let now = self.now();
         let looks = self.machine.tick(&mut self.said, now);
+        let rows = self.rows().await;
         let waits = looks.then(|| {
             let listed = library::inbox(self.app, true, false);
-            let listed = listed["items"].as_array().cloned().unwrap_or_default();
-            let decisions = attention::pending(&listed, attention::PENDING_MOST);
-            // What each agent last finished for its user, as its own thread has it.
+            let mut listed = listed["items"].as_array().cloned().unwrap_or_default();
             let directory = self.app.fleet.directory();
+            // Dial::router_key is present on every personal call. Skip
+            // withheld items before the limits and the call's told set,
+            // so a later tick can offer them if permission changes.
+            let eligible = |row: &Value| {
+                self.call.key.is_some()
+                    || row["agent_id"]
+                        .as_str()
+                        .is_some_and(|id| crate::oracle::managed::permits_result(&directory, id))
+            };
+            listed.retain(eligible);
+            let decisions = attention::pending_with_authors(&listed, attention::PENDING_MOST);
+            // What each agent last finished for its user, as its own thread has it.
             let views = directory.members.iter().map(|member| member.agent.view());
             let views: Vec<_> = views.collect();
-            let had = views.iter().filter_map(|view| view.finished.as_deref());
+            let had = views
+                .iter()
+                .filter_map(|view| view.finished.as_deref())
+                .filter(|row| eligible(row));
             let at = self.app.clock.now_ms();
             let finished = attention::finished(had, at, attention::PENDING_MOST);
             (decisions, finished)
@@ -451,7 +465,6 @@ impl Session<'_> {
             decisions,
             completions,
         });
-        let rows = self.rows().await;
         let mut gather = Gather {
             said: &mut self.said,
             function: None,
@@ -460,10 +473,15 @@ impl Session<'_> {
         if let Some(claim) = claim {
             let (opened, now_ms) = (self.opened(), self.app.clock.now_ms());
             let told = with_memory(self.app, |memory| {
-                let what = (claim.kind, claim.id.as_str());
-                memory.claim(opened, what, (claim.reference_ts, false), now_ms)
+                memory.claim_attention(opened, &claim, now_ms)
             });
-            let _ = told.await;
+            if !matches!(told.await, Ok(Ok(true))) {
+                // A later setup must be able to identify anything the voice
+                // may quote. Leave unrelated cues and readouts in order.
+                self.said.0.retain(|output| {
+                    !matches!(output, Output::Voice(event) if event["event_id"] == claim.event_id)
+                });
+            }
         }
     }
 }

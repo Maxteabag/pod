@@ -184,17 +184,25 @@ impl Conversation {
                 attention::completion_text(row)
             };
             let mut event = self.append_event("thinking", &text);
-            if kind == "completion"
-                && self.voice_protocol == VoiceProtocol::Gemini
+            let agent_id = row["agent_id"].as_str().unwrap_or_default().to_owned();
+            let event_id = said(&event["event_id"]);
+            if self.voice_protocol == VoiceProtocol::Gemini
                 && self.strategy == Strategy::DirectContact
             {
-                // This separate background quote can contain the very same
-                // reply as a delegation. The Gemini adapter takes only content.
-                event["oracle_completion"] = json!({"agent_id": row["agent_id"], "id": id});
+                // The adapter checks the source again after the claim write.
+                // Gemini itself receives only the content.
+                let source = if kind == "decision" {
+                    "oracle_decision"
+                } else {
+                    "oracle_completion"
+                };
+                event[source] = json!({"agent_id": agent_id, "id": id});
             }
             wire.voice(event);
             self.last_told = Some(now.ms);
             return Some(Claim {
+                agent_id,
+                event_id,
                 kind,
                 id,
                 reference_ts: whole(reference),

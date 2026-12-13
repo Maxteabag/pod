@@ -10,6 +10,7 @@ use crate::oracle::upstream::{Dial, Upstream};
 use crate::pairing::Scope;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use clarp_kernel::oracle::attention;
 use clarp_kernel::oracle::conversation::{
     Begin, Conversation, Hook, Ids, Now, ReadoutWrite, Strategy, Thread, Waiting, Wire,
 };
@@ -306,6 +307,10 @@ impl Wire for Queue {
 }
 
 fn conversation(contact: &str) -> Conversation {
+    resumed(contact, &[])
+}
+
+fn resumed(contact: &str, told: &[String]) -> Conversation {
     let begin = Begin {
         provider_session: "new",
         principal: OWNER,
@@ -317,7 +322,7 @@ fn conversation(contact: &str) -> Conversation {
             saved: &Value::Null,
             work: &[],
             contexts: &[],
-            told: &[],
+            told,
         },
         ids: Ids::new("quote"),
     };
@@ -331,6 +336,37 @@ async fn managed_background_quotes_recheck_the_author_and_release_withheld_claim
     tokio::time::timeout(Duration::from_secs(10), background_quotes())
         .await
         .unwrap();
+}
+
+async fn decision(app: &App, author: &AgentRecord, question: &str) -> String {
+    let ask = json!({
+        "session":author.session, "title":"Check", "question":question, "context":"More details"
+    });
+    let card = crate::library::request(app, ask.as_object().unwrap())
+        .await
+        .unwrap();
+    card["decision"]["decision_id"].as_str().unwrap().to_owned()
+}
+
+async fn attention_thread(app: &App, contact: &AgentRecord) -> Opened<'static> {
+    let opening = Opening {
+        owner: OWNER,
+        contact: &contact.session,
+        thread_id: None,
+        connection: "new",
+        fresh: true,
+        new_id: THREAD,
+    };
+    with_memory(app, |memory| {
+        memory.open(&opening, app.clock.now_ms()).unwrap();
+    })
+    .await
+    .unwrap();
+    Opened {
+        thread_id: THREAD,
+        owner: OWNER,
+        connection: "new",
+    }
 }
 
 async fn background_quotes() {
@@ -348,19 +384,7 @@ async fn background_quotes() {
     );
     let mut voice = voice.unwrap();
     let ms = app.clock.now_ms();
-    let opened = Opened {
-        thread_id: THREAD,
-        owner: OWNER,
-        connection: "new",
-    };
-    let opening = Opening {
-        owner: OWNER,
-        contact: &a.session,
-        thread_id: None,
-        connection: opened.connection,
-        fresh: true,
-        new_id: THREAD,
-    };
+    let opened = attention_thread(&app, &a).await;
     let mut old = result("old", &b.agent_id, 1);
     old.result_text = "B-SETUP".into();
     old.session = a.session.clone();
@@ -369,7 +393,6 @@ async fn background_quotes() {
     missing.result_text = "UNATTRIBUTED".into();
     let work = [&old, &missing];
     with_memory(&app, |memory| {
-        memory.open(&opening, ms).unwrap();
         for row in work {
             memory
                 .link(opened, &row.delegation_id, &|_| Some(OWNER.into()), ms)
@@ -405,29 +428,41 @@ async fn background_quotes() {
         let (ready, ()) = tokio::join!(sending, accept);
         ready.unwrap();
     }
-    cloud(&app, &b, true).await;
+    let question = decision(&app, &b, "B-QUESTION").await;
+    let inbox = crate::library::inbox(&app, true, false);
+    let decisions = attention::pending_with_authors(
+        inbox["items"].as_array().unwrap(),
+        attention::PENDING_MOST,
+    );
+    assert_eq!(decisions[0]["agent_id"], b.agent_id);
     let mut machine = conversation(&a.session);
-    for (author, id, marker) in [(&b, "b", "B-QUOTE"), (&a, "a", "A-QUOTE")] {
+    for (author, id, marker) in [
+        (&b, question.as_str(), "B-QUESTION"),
+        (&b, "b", "B-QUOTE"),
+        (&a, "a", "A-QUOTE"),
+    ] {
+        cloud(&app, author, true).await;
         let rows = [json!({
             "agent_id":author.agent_id,"session":author.session,"source_message_id":id,
             "origin":"oracle","source_text":marker,"reference_ts":ms
         })];
         let waiting = Waiting {
-            decisions: &[],
-            completions: &rows,
+            decisions: &decisions,
+            completions: if id == question { &[] } else { &rows },
         };
         let mut said = Queue::default();
         let now = Now { ms: 1, wall_ms: ms };
         let claim = machine.ticked(&[], Some(waiting), &mut said, now).unwrap();
         let event = said.last.unwrap();
+        assert_eq!(claim.id, id);
+        assert_eq!(claim.agent_id, author.agent_id);
         assert!(event["content"].as_str().unwrap().contains(marker));
         with_memory(&app, |memory| {
-            let source = (claim.kind, claim.id.as_str());
-            assert!(memory.claim(opened, source, (ms, false), ms).unwrap());
+            assert!(memory.claim_attention(opened, &claim, ms).unwrap());
         })
         .await
         .unwrap();
-        if id == "b" {
+        if author.agent_id == b.agent_id {
             cloud(&app, &b, false).await;
         }
         voice.send(&app, event).await.unwrap();
@@ -436,11 +471,196 @@ async fn background_quotes() {
     assert_eq!(sent["clientContent"]["turnComplete"], false);
     let sent = sent.to_string();
     assert!(sent.contains("A-QUOTE") && !sent.contains("B-QUOTE"));
-    assert!(!sent.contains("oracle_completion"));
+    assert!(!sent.contains("B-QUESTION") && !sent.contains("oracle_completion"));
+
+    // Reopen from durable receipts. Neither withheld item consumed its turn.
+    *app.oracle.threads.lock().await = None;
     let told = with_memory(&app, |memory| memory.told_of(opened.thread_id))
         .await
         .unwrap();
     assert_eq!(told, ["completion:a"]);
+    cloud(&app, &b, true).await;
+    let mut machine = resumed(&a.session, &told);
+    let waiting = Waiting {
+        decisions: &decisions,
+        completions: &[],
+    };
+    let mut said = Queue::default();
+    let claim = machine
+        .ticked(&[], Some(waiting), &mut said, at(ms))
+        .unwrap();
+    assert_eq!(claim.kind, "decision");
+    assert_eq!(claim.id, question);
+    with_memory(&app, |memory| {
+        assert!(memory.claim_attention(opened, &claim, ms).unwrap());
+    })
+    .await
+    .unwrap();
+    voice.send(&app, said.last.unwrap()).await.unwrap();
+    let sent = frame(&mut peer).await.to_string();
+    assert!(sent.contains("B-QUESTION"));
+    assert!(!sent.contains("oracle_decision") && !sent.contains(&b.agent_id));
+}
+
+#[tokio::test]
+async fn managed_tick_skips_a_blocked_decision_until_allowed_on_the_same_call() {
+    tokio::time::timeout(Duration::from_secs(15), waiting_decisions())
+        .await
+        .unwrap();
+}
+
+async fn waiting_decisions() {
+    let place = crate::unkept::at_the_port::place("oracle-waiting-decisions");
+    let mut app = place.app().await;
+    let listener = gateway(&mut app).await;
+    let a = agent(&app, "Contact").await;
+    let b = agent(&app, "Author").await;
+    let question = decision(&app, &b, "B-WAITS").await;
+    place.clock.advance_ms(1);
+    let first = decision(&app, &a, "A-FIRST").await;
+    let ms = app.clock.now_ms();
+    let opened = attention_thread(&app, &a).await;
+    with_memory(&app, |memory| {
+        memory
+            .save(opened, &json!({"call_active_ms":ms}), ms)
+            .unwrap();
+    })
+    .await
+    .unwrap();
+    let (line, mut phone) = Line::new();
+    let ((), mut peer) = tokio::join!(open(&app, &a, line), accept(&listener));
+    assert!(frame(&mut peer).await["setup"]["podOracle"].is_object());
+    cloud(&app, &b, false).await;
+    acknowledge(&mut peer).await;
+    let sent = frame(&mut peer).await.to_string();
+    assert!(sent.contains("A-FIRST") && !sent.contains("B-WAITS"));
+    with_memory(&app, |memory| {
+        assert_eq!(memory.told_of(THREAD), [format!("decision:{first}")]);
+    })
+    .await
+    .unwrap();
+    cloud(&app, &b, true).await;
+    let next = frame(&mut peer).await.to_string();
+    assert!(next.contains("B-WAITS") && !next.contains("A-FIRST"));
+    phone
+        .heard
+        .said(Heard::Text(r#"{"type":"session.close"}"#.into()))
+        .unwrap();
+    assert!(matches!(peer.next().await, Some(Ok(Message::Close(_)))));
+    while !matches!(phone.told.recv().await.unwrap(), Told::Close(..)) {}
+    *app.oracle.threads.lock().await = None;
+    with_memory(&app, |memory| {
+        assert_eq!(memory.told().len(), 2);
+        assert!(memory.told().iter().any(|row| {
+            row.source_id == question && row.source_kind == "decision" && row.agent_id == b.agent_id
+        }));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn managed_setup_rechecks_an_unlinked_quote_and_an_older_receipt() {
+    use clarp_kernel::oracle::gemini::Gemini;
+
+    let place = crate::unkept::at_the_port::place("oracle-ordinary-quote");
+    let mut app = place.app().await;
+    let _listener = gateway(&mut app).await;
+    let a = agent(&app, "Contact").await;
+    let b = agent(&app, "Author").await;
+    let Access::Live(lease) = Access::resolve(&app, &app.fleet.directory()) else {
+        panic!("expected a managed voice");
+    };
+    let ms = app.clock.now_ms();
+    let opened = attention_thread(&app, &a).await;
+    let mut machine = conversation(&a.session);
+    let mut said = Queue::default();
+    let now = at(ms);
+    let row = json!({
+        "source_message_id":"ordinary", "agent_id":b.agent_id, "origin":"user",
+        "session":b.session, "done_ts":ms, "notify":true, "unread":true,
+        "backend_session_id":"chat", "cause_message_id":"asked", "notification_id":"note",
+        "asked":{"role":"user","agent_id":b.agent_id,"backend_session_id":"chat"},
+        "answer":{"role":"assistant","agent_id":b.agent_id,"backend_session_id":"chat",
+                  "text":"B-CHAT"}
+    });
+    let chat = attention::finished([&row], ms, attention::PENDING_MOST);
+    let waiting = Waiting {
+        decisions: &[],
+        completions: &chat,
+    };
+    let claim = machine.ticked(&[], Some(waiting), &mut said, now).unwrap();
+    let event = said.last.take().unwrap();
+    with_memory(&app, |memory| {
+        assert!(memory.claim_attention(opened, &claim, ms).unwrap());
+    })
+    .await
+    .unwrap();
+    assert!(
+        super::Input::default()
+            .permit_completion(&app, &event)
+            .await
+            .unwrap()
+    );
+    let mut voice = Gemini::new(super::MODEL.into(), "voice".into(), 0.);
+    let effects = voice.send(&event, 0.);
+    let [clarp_kernel::oracle::VoiceEffect::Send(frame)] = effects.as_slice() else {
+        panic!("expected one background quote");
+    };
+    assert!(frame["clientContent"].to_string().contains("B-CHAT"));
+    for (kind, text) in [("input", "USER-HISTORY"), ("output", "B-CHAT")] {
+        let delta = json!({"type":format!("session.{kind}_transcript.delta"),"delta":text});
+        machine.voice(&delta, &mut said, now);
+    }
+    let state = machine.to_keep().unwrap();
+    with_memory(&app, |memory| memory.save(opened, &state, ms).unwrap())
+        .await
+        .unwrap();
+
+    for phase in ["revoked", "restored", "legacy"] {
+        cloud(&app, &b, phase != "revoked").await;
+        if phase == "legacy" {
+            // claim() writes the old shape, with no agent_id.
+            with_memory(&app, |memory| {
+                assert!(
+                    memory
+                        .claim(opened, ("decision", "old"), (ms, false), ms)
+                        .unwrap()
+                );
+            })
+            .await
+            .unwrap();
+        }
+        *app.oracle.threads.lock().await = None;
+        let state = with_memory(&app, |memory| {
+            assert!(memory.linked().is_empty());
+            assert_eq!(memory.told().len(), if phase == "legacy" { 2 } else { 1 });
+            assert!(!json!(memory.told()).to_string().contains("B-CHAT"));
+            memory.load(opened).unwrap()
+        })
+        .await
+        .unwrap();
+        let excerpt = Excerpt {
+            thread_id: THREAD,
+            state: &state,
+            work: &[],
+            contexts: &[],
+            roster: &Value::Null,
+        };
+        let input = threads::history(&excerpt, ms, &threads::zone_named("UTC"));
+        assert!(input.to_string().contains("B-CHAT"));
+        let start = json!({"type":"session.start","session":{"input":input}});
+        let mut voice = Gemini::new(super::MODEL.into(), "voice".into(), 0.);
+        let setup = super::Input::default()
+            .prepare_setup(&app, &lease, &mut voice, start, 0.)
+            .await
+            .unwrap();
+        let words = setup["setup"]["podOracle"]["instructions"]
+            .as_str()
+            .unwrap();
+        assert!(words.contains("USER-HISTORY"));
+        assert_eq!(words.contains("B-CHAT"), phase == "restored", "{phase}");
+    }
 }
 
 fn result(id: &str, agent_id: &str, bytes: usize) -> Delegation {

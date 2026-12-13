@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::conversation::digest;
+use super::conversation::{Claim, digest};
 use super::delegations::Delegation;
 use super::relay;
 use crate::python;
@@ -128,6 +128,9 @@ pub struct Told {
     pub owner_principal: String,
     pub source_kind: String,
     pub source_id: String,
+    /// Older receipts cannot establish whose words the voice may have echoed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub agent_id: String,
     pub reference_ts: i64,
     pub stale: bool,
     pub sent_at: i64,
@@ -623,6 +626,33 @@ impl Memory {
         (reference_ts, stale): (i64, bool),
         now_ms: i64,
     ) -> Result<bool, &'static str> {
+        self.claim_by(opened, (kind, id), (reference_ts, stale), now_ms, "")
+    }
+
+    /// Record the source agent, never another copy of the quoted words.
+    pub fn claim_attention(
+        &mut self,
+        opened: Opened,
+        claim: &Claim,
+        now_ms: i64,
+    ) -> Result<bool, &'static str> {
+        self.claim_by(
+            opened,
+            (claim.kind, &claim.id),
+            (claim.reference_ts, false),
+            now_ms,
+            &claim.agent_id,
+        )
+    }
+
+    fn claim_by(
+        &mut self,
+        opened: Opened,
+        (kind, id): (&str, &str),
+        (reference_ts, stale): (i64, bool),
+        now_ms: i64,
+        agent_id: &str,
+    ) -> Result<bool, &'static str> {
         let (kind, id) = told_as(kind, id)?;
         self.owned(opened, true)?;
         let there = |row: &Told| {
@@ -636,6 +666,7 @@ impl Memory {
             owner_principal: opened.owner.to_string(),
             source_kind: kind.to_string(),
             source_id: id.to_string(),
+            agent_id: agent_id.to_owned(),
             reference_ts,
             stale,
             sent_at: now_ms,

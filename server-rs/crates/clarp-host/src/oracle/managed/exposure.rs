@@ -32,7 +32,7 @@ impl Input {
     ) -> Option<Value> {
         let saved = Excerpt::saved_history(&event["session"]["input"])?;
         let id = saved["thread_id"].as_str()?;
-        let (thread, contact, work) = {
+        let (thread, contact, work, background) = {
             let held = app.oracle.threads.lock().await;
             let memory = held.as_ref()?;
             let row = memory.threads().iter().find(|row| row.thread_id == id)?;
@@ -47,7 +47,15 @@ impl Input {
                 .filter(|link| link.thread_id == id)
                 .map(|link| link.operation_id.clone())
                 .collect::<BTreeSet<_>>();
-            (thread, row.contact.clone(), work)
+            // A decision or ordinary chat answer can have no linked work.
+            // Keep the unknown author on legacy receipts as a veto too.
+            let background = memory
+                .told()
+                .iter()
+                .filter(|receipt| receipt.thread_id == id)
+                .map(|receipt| receipt.agent_id.clone())
+                .collect::<BTreeSet<_>>();
+            (thread, row.contact.clone(), work, background)
         };
         let authors = delegations::result_authors(app, &thread.owner, &work).await;
         // Read the directory after both desks and the lease check, with
@@ -68,7 +76,9 @@ impl Input {
             .filter(|(_, agent)| permits_result(&directory, agent))
             .map(|(id, _)| id)
             .collect();
-        event["session"]["input"] = Excerpt::permitted_history(saved, &allowed, allowed == work)?;
+        let all_permitted =
+            allowed == work && background.iter().all(|id| permits_result(&directory, id));
+        event["session"]["input"] = Excerpt::permitted_history(saved, &allowed, all_permitted)?;
         self.thread = Some(thread);
         Self::setup(&machine.send(&event, now)).ok()
     }
@@ -78,8 +88,11 @@ impl Input {
         app: &App,
         event: &Value,
     ) -> Result<bool, ()> {
-        let Some(source) = event.get("oracle_completion") else {
-            return Ok(true);
+        let (kind, source) = match (event.get("oracle_decision"), event.get("oracle_completion")) {
+            (Some(source), None) => ("decision", source),
+            (None, Some(source)) => ("completion", source),
+            (None, None) => return Ok(true),
+            (Some(_), Some(_)) => return Err(()),
         };
         if source["agent_id"]
             .as_str()
@@ -87,7 +100,7 @@ impl Input {
         {
             return Ok(true);
         }
-        // The tick reserved this notification before queuing it. Keep
+        // The tick reserved this item before queuing it. Keep
         // it quiet here without marking it delivered on a later call.
         let thread = self.thread.as_ref().ok_or(())?;
         let opened = Opened {
@@ -96,7 +109,7 @@ impl Input {
             connection: &thread.connection,
         };
         let id = source["id"].as_str().ok_or(())?;
-        with_memory(app, |memory| memory.release(opened, ("completion", id)))
+        with_memory(app, |memory| memory.release(opened, (kind, id)))
             .await
             .map_err(|_| ())?
             .map_err(|_| ())?;
