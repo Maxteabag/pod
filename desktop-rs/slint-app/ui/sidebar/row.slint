@@ -312,14 +312,16 @@ export component Row inherits Rectangle {
     property <length> side-pad: Look.keyboard-focus ? Space.medium
         : Design.ruled ? (root.width < Grid.u90 ? Space.gutter : Space.inset)
         : root.column-gap + (root.elevated ? Space.tight : 0px);
-    property <length> indent: Math.min(root.chat.depth * Space.inset,
-        Math.max(0px, root.width - root.avatar-size - 2 * root.side-pad - root.column-gap - Grid.u32
-            - (root.chat.archived ? Grid.u15 + root.column-gap : 0px)));
-    // Keep the full name readable at narrow widths. Preserve the timestamp
-    // on its own line for both active and idle chats.
-    property <bool> separate-stamp: !root.compact && root.width < Grid.u150
-        && (root.chat.busy || root.width < Grid.u110 || Look.unit > Grid.pixel)
-        && root.chat.stamp != "" && root.chat.snoozed == "";
+    property <length> text-space: Math.max(0px, root.width - root.avatar-size - 2 * root.side-pad
+        - root.column-gap - (root.chat.archived ? Grid.u15 + root.column-gap : 0px));
+    property <length> indent: Math.min(root.chat.depth * Space.inset, Math.max(0px, root.text-space - Grid.u32));
+    property <length> column-room: root.text-space - root.indent;
+    // Give the running time its own line when it would crowd out the
+    // name and light. Decide from stable geometry so timer ticks never
+    // move the name between lines.
+    property <bool> separate-stamp: !root.compact && root.chat.stamp != "" && root.chat.snoozed == ""
+        && ((root.width < Grid.u150 && (root.chat.busy || root.width < Grid.u110 || Look.unit > Grid.pixel))
+            || (root.chat.busy && root.column-room < Grid.u110 * (Look.unit / Grid.pixel)));
     // Both layouts grow to fit their actual text at larger interface sizes.
     min-width: 0px;
     clip: true;
@@ -474,11 +476,12 @@ export component Row inherits Rectangle {
                     running: root.on-screen;
                     clicked => { root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
                 }
-                // The Host badge: a capsule in the time's colour on a faint
-                // fill of it, before the time; the name elides first.
+                // A long Host or snooze label must yield to the working
+                // light. Accessibility keeps the full, unabridged labels.
                 if !root.compact && root.chat.host != "": Badge {
                     horizontal-stretch: 0;
-                    min-width: badge-text.preferred-width + Grid.u6;
+                    min-width: 0px;
+                    preferred-width: Math.min(root.column-room * 0.4, badge-text.preferred-width + Grid.u6);
                     height: badge-text.preferred-height + Grid.u2;
                     y: Grid.pixel;
                     tone: Palette.faint;
@@ -487,6 +490,7 @@ export component Row inherits Rectangle {
                     accessible-label: root.chat.host;
                     badge-text := ChromeLabel {
                         x: Grid.u3;
+                        width: Math.max(0px, parent.width - Grid.u6);
                         text: root.chat.host;
                         color: Palette.faint;
                         font-size: ChromeText.note;
@@ -496,12 +500,18 @@ export component Row inherits Rectangle {
                 // the preview below keeps its full width (#910 VQ-21).
                 if !root.compact && !root.separate-stamp && root.chat.snoozed == "": Text {
                     text: root.chat.stamp;
+                    min-width: 0px;
+                    horizontal-stretch: 0;
+                    overflow: elide;
                     color: Palette.faint;
                     font-size: ChromeText.note;
                     vertical-alignment: center;
                 }
                 if !root.compact && root.chat.snoozed != "": Text {
                     horizontal-stretch: 0;
+                    min-width: 0px;
+                    max-width: root.column-room / 2;
+                    overflow: elide;
                     text: "z " + root.chat.snoozed;
                     color: Palette.faint;
                     font-size: ChromeText.note;
@@ -563,18 +573,12 @@ export component Row inherits Rectangle {
                 font-size: ChromeText.note;
                 overflow: elide;
             }
-            if root.separate-stamp: HorizontalLayout {
+            if root.separate-stamp: Text {
                 min-width: 0px;
-                spacing: Space.small;
-                alignment: start;
-                Text {
-                    min-width: 0px;
-                    horizontal-stretch: 1;
-                    text: root.chat.stamp;
-                    color: Palette.muted;
-                    font-size: ChromeText.note;
-                    overflow: elide;
-                }
+                text: root.chat.stamp;
+                color: Palette.muted;
+                font-size: ChromeText.note;
+                overflow: elide;
             }
             if !root.compact && root.chat.done-count > 0: Rectangle {
                 min-width: 0px;
