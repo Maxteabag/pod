@@ -357,6 +357,7 @@ impl Engine {
     }
 
     pub(crate) fn apply_snapshot(&mut self, object: &Object) {
+        let incoming = self.snapshot_generation;
         self.snapshot_applied = true;
         self.restored_from_cache = false;
         if self.live.enabled {
@@ -438,7 +439,7 @@ impl Engine {
         if self.lifecycle_snapshot(object) {
             return;
         }
-        self.prune_notification_routes();
+        self.prune_notification_routes(incoming);
         let selected_known = self.roster.find(&self.selected).is_some()
             || self.verified_route(&self.selected).is_some()
             || self.selected.starts_with("pair:")
