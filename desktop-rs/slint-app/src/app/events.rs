@@ -188,8 +188,29 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
     pump_now(&app);
 }
 
+thread_local! {
+    // A direct UI command has already populated the pane for this frame.
+    // The engine's queue and each send's state stay independent of this flag.
+    static LOCAL_FRAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A fast delta can arrive while a cached transcript is being laid out.
+/// Let the first local update paint before a queued wake rebuilds that same
+/// pane. The next event-loop turn drains everything, even if no Host replies.
+pub(crate) fn defer_wake_one_tick() {
+    if !LOCAL_FRAME.replace(true) {
+        slint::Timer::single_shot(std::time::Duration::ZERO, || {
+            LOCAL_FRAME.set(false);
+            pump();
+        });
+    }
+}
+
 /// Applies what the engine has queued; scheduled on the UI thread by wake.
 pub fn pump() {
+    if LOCAL_FRAME.get() {
+        return;
+    }
     PUMP_SCHEDULED.store(false, Ordering::Release);
     platform::diagnostics::awake();
     let Some(app) = crate::app() else { return };
