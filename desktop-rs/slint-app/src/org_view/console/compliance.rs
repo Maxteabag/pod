@@ -232,7 +232,7 @@ fn include_approvals(approvals: &mut Vec<String>, allowed: &[String]) {
 /// group requirement must never silently become an organization policy.
 pub(super) fn observe_editor(w: &AppWindow, posture: &Posture, settled: bool) {
     let ui = w.global::<OrgCompliance>();
-    ui.set_editor_etag(posture.etag.clone().into());
+    ui.set_editor_etag(posture.etag().into());
     let b = w.global::<OrgBridge>();
     if settled || !b.get_policy_stt_edited() {
         b.set_policy_stt_known(posture.configured_local_stt.is_some());
