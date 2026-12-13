@@ -82,10 +82,10 @@ async fn signed_host_oracle_round_trip() {
     .await
     .unwrap();
     let setup = receive(&mut vertex).await;
-    assert!(setup["setup"]["model"]
-        .as_str()
-        .unwrap()
-        .contains("/locations/europe-west4/"));
+    assert_eq!(
+        setup["setup"]["model"],
+        "projects/test-project/locations/europe-west4/publishers/google/models/gemini-4-live"
+    );
     assert_eq!(
         setup["setup"]["contextWindowCompression"]["slidingWindow"]["targetTokens"],
         "8192"
