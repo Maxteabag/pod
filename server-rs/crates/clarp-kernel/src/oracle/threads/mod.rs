@@ -86,6 +86,9 @@ pub struct Thread {
     pub thread_id: String,
     pub owner_principal: String,
     pub contact: String,
+    /// Absent on older rows and for the anonymous internal primary.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    contact_agent_id: String,
     /// The connection that has it; none when no call has.
     pub active_connection: String,
     /// The number the talk had when it was last kept, and what was kept of it.
@@ -157,6 +160,15 @@ pub struct Opening<'a> {
     pub fresh: bool,
     /// The name of a thread that is made, where one is.
     pub new_id: &'a str,
+}
+
+/// A phone can echo the last session on reconnect. A saved choice also
+/// identifies the agent selected by the user.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ContactIdentity<'a> {
+    pub agent_id: &'a str,
+    pub session_reused: bool,
+    pub selected: bool,
 }
 
 /// The name of an action: the same whenever this place of this talk is asked for.
@@ -311,11 +323,30 @@ impl Memory {
     /// none is asked for and no new one is wanted, it is the thread a connection has, else
     /// the one that was last written, else the one that was made last.
     pub fn open(&mut self, opening: &Opening, now_ms: i64) -> Result<String, &'static str> {
+        self.open_for_agent(opening, now_ms, ContactIdentity::default())
+    }
+
+    /// A user contact's session can be reused. Inherit an older, unbound
+    /// thread only when the Host can still identify its original contact.
+    pub fn open_for_agent(
+        &mut self,
+        opening: &Opening,
+        now_ms: i64,
+        contact: ContactIdentity<'_>,
+    ) -> Result<String, &'static str> {
         if opening.owner.is_empty() {
             return Err(NO_OWNER);
         }
         let of_these = |thread: &Thread| {
             thread.owner_principal == opening.owner && thread.contact == opening.contact
+        };
+        let same_contact = |thread: &Thread| {
+            let matches_id = if thread.contact_agent_id.is_empty() {
+                !contact.session_reused
+            } else {
+                thread.contact_agent_id == contact.agent_id
+            };
+            of_these(thread) && matches_id
         };
         let named = opening.thread_id.filter(|thread_id| !thread_id.is_empty());
         let found = match named {
@@ -327,7 +358,7 @@ impl Memory {
                     thread.thread_id == thread_id && thread.owner_principal == opening.owner
                 };
                 let thread = self.threads.iter().find(own).ok_or(NO_THREAD)?;
-                if thread.contact != opening.contact {
+                if !same_contact(thread) {
                     return Err(OTHER_CONTACT);
                 }
                 (!opening.fresh).then(|| thread_id.to_string())
@@ -338,10 +369,16 @@ impl Memory {
                     .threads
                     .iter()
                     .enumerate()
-                    .filter(|(_, thread)| of_these(thread));
+                    .filter(|(_, thread)| same_contact(thread));
                 let last = theirs.max_by_key(|(at, thread)| {
                     (!thread.active_connection.is_empty(), thread.updated_at, *at)
                 });
+                // A cached session on its own cannot move this phone's talk
+                // to a replacement. A new selection or a fresh call can start
+                // an empty thread without inheriting the old conversation.
+                if last.is_none() && !contact.selected && self.threads.iter().any(of_these) {
+                    return Err(OTHER_CONTACT);
+                }
                 last.map(|(_, thread)| thread.thread_id.clone())
             }
         };
@@ -358,6 +395,7 @@ impl Memory {
                     thread_id: opening.new_id.to_string(),
                     owner_principal: opening.owner.to_string(),
                     contact: opening.contact.to_string(),
+                    contact_agent_id: String::new(),
                     active_connection: String::new(),
                     revision: 0,
                     state: json!({}),
@@ -369,6 +407,7 @@ impl Memory {
         };
         let chosen = |thread: &&mut Thread| thread.thread_id == thread_id;
         if let Some(thread) = self.threads.iter_mut().find(chosen) {
+            thread.contact_agent_id = contact.agent_id.to_string();
             thread.active_connection = opening.connection.to_string();
             thread.updated_at = now_ms;
         }

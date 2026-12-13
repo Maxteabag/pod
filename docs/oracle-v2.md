@@ -263,6 +263,25 @@ The Host socket tests use local stand-ins for external services. The
 offline lab under `server-rs/tools/voice-lab` also exercises PCM through
 the protocol adapter. Paid provider verification remains separate.
 
+## Saved contact and conversation ownership
+
+Choosing a contact saves both the exact session and the agent that owns
+it. Another agent can use the same display name without changing that
+choice. If the session has changed hands, a reconnect cannot send new
+speech to the replacement or pass on the previous conversation. Reading
+the contact returns the stale session once and clears the obsolete choice.
+Select the intended agent before trying that contact again. A new choice
+can begin with a separate history. An older choice saved without an agent
+identifier may need reselection when the Host has a deletion record for
+that session.
+
+A direct call retains the selected identity from setup through delivery.
+When an acknowledgement falls inside a spoken correction, the Host keeps
+the pending words together or asks for the request again if it cannot
+establish which words belong to it. Closing the call retires queued
+actions even while the provider is still acknowledging the close.
+Work an agent has already received can continue.
+
 ## Talking to an agent directly
 
 Putting the user through to an agent is a Host capability, not something the
