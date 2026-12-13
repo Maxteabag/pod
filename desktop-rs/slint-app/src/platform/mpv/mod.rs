@@ -156,6 +156,7 @@ fn load() -> Result<Lib, String> {
     let symbol = |name: &str| -> Result<*mut c_void, String> {
         // SAFETY: Lib keeps the library alive for the lifetime of the pointers.
         unsafe { library.get::<*mut c_void>(name.as_bytes()) }.map(|s| *s)
+            // i18n: video player error when the installed mpv is too old. {} is the missing function name. Keep mpv and libmpv unchanged.
             .map_err(|_| clarp_core::tr!("Video needs a newer mpv (libmpv lacks {})", name))
     };
     macro_rules! sym {

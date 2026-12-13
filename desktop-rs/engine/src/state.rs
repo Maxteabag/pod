@@ -7,7 +7,7 @@ use clarp_core::features::{DesktopFeatureRegistry, FeatureDataRequirement};
 use clarp_core::json::{self, Object};
 use clarp_core::protocol::{Agent, display_name};
 use clarp_core::roster::Roster;
-use clarp_core::settings::Settings;
+use clarp_core::settings::{FontEdit, Settings};
 use serde_json::Value;
 
 use crate::{ARCHIVED_PAGE_LIMIT, Change, Engine, HIDDEN_INACTIVE_CONVERSATIONS, blocks, roster_freshness};
@@ -402,14 +402,12 @@ impl Engine {
 
     /// The reading theme's id, remembered (C++ `setReadingTheme`).
     pub fn reading_theme(&self) -> String {
-        clarp_core::reading_theme::normalized_theme_id(
-            &self.settings.string("appearance/readingTheme", clarp_core::reading_theme::default_theme_id()),
-        )
+        clarp_core::prefs::theme_of(&self.settings)
     }
     pub fn set_reading_theme(&mut self, id: &str) {
         let id = clarp_core::reading_theme::normalized_theme_id(id);
         if id != self.reading_theme() {
-            self.settings.set("appearance/readingTheme", id);
+            self.settings.set(clarp_core::prefs::THEME_KEY, id);
             self.changes.push(Change::Preferences);
         }
     }
@@ -422,6 +420,13 @@ impl Engine {
     /// Sets `theme`'s own font, or removes it (None: the theme's default).
     pub fn set_font_override(&mut self, theme: &str, value: Option<clarp_core::reading_theme::FontOverride>) {
         use clarp_core::reading_theme as reading;
+        if theme == reading::CUSTOM_ID {
+            let edit = FontEdit::new(&self.settings, theme);
+            if let Err(error) = self.commit_font_override(&edit, value) {
+                eprintln!("settings: {error}");
+            }
+            return;
+        }
         let theme = reading::normalized_theme_id(theme);
         if self.font_override(&theme) == value {
             return;
@@ -433,6 +438,12 @@ impl Engine {
             self.settings.set(reading::FONT_OVERRIDES_KEY, all);
         }
         self.changes.push(Change::Preferences);
+    }
+
+    pub fn commit_font_override(&mut self, edit: &FontEdit, value: Option<clarp_core::reading_theme::FontOverride>) -> Result<(), String> {
+        edit.commit(&mut self.settings, value.as_ref())?;
+        self.changes.push(Change::Preferences);
+        Ok(())
     }
 
     /// Voice replies on or off, remembered (C++ `setMuted`).
@@ -484,4 +495,35 @@ impl Engine {
         self.runtime.handle().clone()
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Engine, Settings};
+    use crate::Config;
+    use clarp_core::prefs;
+
+    #[test]
+    fn keyboard_picker_can_select_studio_dark_from_an_unset_theme() {
+        let mut settings = Settings::in_memory();
+        settings.set(prefs::INTERACTION_MODE_KEY, "keyboard");
+        let mut engine = Engine::new(
+            Config {
+                base_url: "http://127.0.0.1:9".into(),
+                token: String::new(),
+                settings,
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap();
+        assert!(engine.settings().get(prefs::THEME_KEY).is_none());
+        assert_eq!(engine.reading_theme(), "terminal");
+        engine.set_reading_theme("studio-dark");
+        assert_eq!(engine.reading_theme(), "studio-dark");
+        assert_eq!(engine.settings().string(prefs::THEME_KEY, ""), "studio-dark");
+    }
 }

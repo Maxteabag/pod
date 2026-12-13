@@ -8530,7 +8530,7 @@ fn a_prepared_child_that_fails_exec_keeps_the_launch_backoff_across_split_reads(
             .unwrap();
         // Exercise reading the preparation on its own as well as with the
         // refusal. Neither is a successful launch.
-        if order.attempt % 2 == 0 {
+        if order.attempt.is_multiple_of(2) {
             let progress = actor.spool_changed(t).unwrap();
             assert!(progress.actions.is_empty());
         }

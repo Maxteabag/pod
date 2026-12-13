@@ -22,7 +22,10 @@ fn points_at(session: &str, cut: &str) -> bool {
     v.branch_links
         .row_data(v.branch_index as usize)
         .is_some_and(|link| {
-            link.value == session && link.cut == cut && link.label.contains(session)
+            link.value == session
+                && link.cut == cut
+                && link.label.contains(session)
+                && link.compact == session
         })
 }
 
@@ -120,6 +123,14 @@ pub fn sibling_check(out: String) {
                 check(
                     points_at("fork-3", "r3") && app.marked_row() == "r3",
                     "the source distinguishes same-named forks and points back to the second",
+                );
+                check(
+                    ["fork-2", "fork-3"].iter().all(|session| {
+                        app.panes
+                            .iter()
+                            .any(|pane| pane.session == *session && pane.branch_tag == *session)
+                    }),
+                    "the same short session distinguishes each pane and its source link",
                 );
                 shot(&out, "01-two-forks");
                 check(

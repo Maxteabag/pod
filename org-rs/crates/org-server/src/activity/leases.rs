@@ -41,6 +41,47 @@ pub(super) fn report(
     Ok(())
 }
 
+/// Remember which active lease a wake can confirm. A wake cannot create a
+/// lease, even when the Host says it is busy before its first report.
+pub(super) fn revision(c: &Connection, host: &Target) -> Result<Option<String>, ApiError> {
+    Ok(c.query_row(
+        "SELECT revision FROM host_activity WHERE host_id=?1 AND token_hash=?2",
+        params![host.id, host.token_hash],
+        |r| r.get(0),
+    )
+    .optional()?)
+}
+
+/// A busy read fences older responses without moving the next ping. A
+/// report or another successful read during HTTP invalidates this result.
+pub(super) fn observe(
+    c: &Connection,
+    id: &str,
+    revision: &str,
+    active: bool,
+    now: i64,
+) -> Result<(), ApiError> {
+    if active {
+        c.execute(
+            "UPDATE host_activity SET revision=?3, failures=0, expires_ms=?4
+             WHERE host_id=?1 AND revision=?2 AND expires_ms>?5",
+            params![
+                id,
+                revision,
+                uuid::Uuid::new_v4().to_string(),
+                now + LIFETIME,
+                now
+            ],
+        )?;
+    } else {
+        c.execute(
+            "DELETE FROM host_activity WHERE host_id=?1 AND revision=?2",
+            params![id, revision],
+        )?;
+    }
+    Ok(())
+}
+
 struct Claim {
     host: Target,
     revision: String,
@@ -99,32 +140,17 @@ pub(super) async fn check(state: AppState, id: String, now: i64) -> Result<(), A
             params![id, revision, now_ms()], |r| r.get(0))?;
         Ok(current && target(c, &state, &id, Some(&host.token_hash))? == host)
     }).await;
-    state.db.write(|c| {
-        // Never let a delayed idle, failure or success undo a more recent
-        // report. Revision is unique even if both writes share a millisecond.
-        match result {
-            Ok(a) if a.keep_awake => {
-                c.execute(
-                    "UPDATE host_activity SET failures=0, expires_ms=?3
+    state.db.write(|c| match result {
+        Ok(a) => observe(c, &id, &revision, a.keep_awake, now),
+        Err(probe::Failure::Retry) if failures < 2 => {
+            c.execute(
+                "UPDATE host_activity SET failures=failures+1, due_ms=?3
                            WHERE host_id=?1 AND revision=?2",
-                    params![id, revision, now + LIFETIME],
-                )?;
-            }
-            Err(probe::Failure::Retry) if failures < 2 => {
-                c.execute(
-                    "UPDATE host_activity SET failures=failures+1, due_ms=?3
-                           WHERE host_id=?1 AND revision=?2",
-                    params![id, revision, now + 30_000 * (i64::from(failures) + 1)],
-                )?;
-            }
-            _ => {
-                c.execute(
-                    "DELETE FROM host_activity WHERE host_id=?1 AND revision=?2",
-                    params![id, revision],
-                )?;
-            }
+                params![id, revision, now + 30_000 * (i64::from(failures) + 1)],
+            )?;
+            Ok(())
         }
-        Ok(())
+        Err(_) => observe(c, &id, &revision, false, now),
     })
 }
 

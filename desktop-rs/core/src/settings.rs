@@ -2,17 +2,192 @@
 //! standing in for the C++ client's QSettings keys (same key names).
 //! `CLARP_SETTINGS=off` keeps settings in memory only (tests, probes).
 
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use crate::{prefs, reading_theme};
+use beauty_compiler::Verified;
 use fancy_regex::Regex;
 use serde_json::{Map, Value};
+
+/// Exactly what the user was offered to replace. A new selection,
+/// another theme's overrides and unrelated edits do not invalidate it.
+#[derive(Debug, PartialEq)]
+pub struct StudioSnapshot {
+    document: Option<Value>,
+    overrides: [Option<Value>; 2],
+}
+
+const OVERRIDE_KEYS: [&str; 2] = [prefs::COLOR_OVERRIDES_KEY, prefs::FONT_OVERRIDES_KEY];
+
+impl StudioSnapshot {
+    fn from_values(values: &Map<String, Value>) -> Self {
+        Self {
+            document: values.get(reading_theme::CUSTOM_KEY).cloned(),
+            overrides: OVERRIDE_KEYS.map(|key| values.get(key)?.get(reading_theme::CUSTOM_ID).cloned()),
+        }
+    }
+
+    pub fn has_overrides(&self) -> bool {
+        self.overrides.iter().any(Option::is_some)
+    }
+}
+
+/// A live preference editor owns only the field it last wrote. A file
+/// reload can replace the window's settings while the editor is still open.
+#[derive(Debug)]
+pub struct PreferenceEdit {
+    spec: prefs::Spec,
+    theme: String,
+    before: Option<Value>,
+    expected: Option<Value>,
+    document: Option<Value>,
+}
+
+impl PreferenceEdit {
+    pub fn new(settings: &Settings, spec: &prefs::Spec, theme: &str) -> Self {
+        let before = prefs::stored(settings, spec, theme);
+        let mut edit = Self {
+            spec: *spec, theme: theme.into(), expected: before.clone(), before, document: None,
+        };
+        if edit.custom() {
+            edit.document = settings.get(reading_theme::CUSTOM_KEY).cloned();
+        }
+        edit
+    }
+
+    pub fn is_current(&self, settings: &Settings) -> bool {
+        self.matches(settings.values())
+    }
+
+    pub fn spec(&self) -> &prefs::Spec {
+        &self.spec
+    }
+
+    pub fn theme(&self) -> &str {
+        &self.theme
+    }
+
+    fn custom(&self) -> bool {
+        self.spec.scope != prefs::Scope::Global && self.theme == reading_theme::CUSTOM_ID
+    }
+
+    fn matches(&self, values: &Map<String, Value>) -> bool {
+        let current = values.get(self.spec.key);
+        let field = match self.spec.scope {
+            prefs::Scope::Global => current,
+            prefs::Scope::Theme { field } => current.and_then(|v| v.get(&self.theme)?.get(field)),
+        };
+        field == self.expected.as_ref()
+            && (!self.custom() || self.document.as_ref() == values.get(reading_theme::CUSTOM_KEY))
+    }
+
+    pub(crate) fn studio(&self) -> Result<Option<Verified>, String> {
+        if self.custom() {
+            return Settings::validate_studio(self.document.as_ref().ok_or_else(stale_edit)?).map(Some);
+        }
+        Ok(None)
+    }
+
+    pub(crate) fn write(&mut self, settings: &mut Settings, raw: Option<Value>, studio: Option<Verified>) -> Result<(), String> {
+        settings.update(|_, current| {
+            if !self.matches(current) {
+                return Err(stale_edit());
+            }
+            let key = self.spec.key;
+            match self.spec.scope {
+                prefs::Scope::Global => replace(current, key, raw.clone()),
+                prefs::Scope::Theme { field } => {
+                    let mut themes = current.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
+                    let mut entry = themes.get(&self.theme).and_then(Value::as_object).cloned().unwrap_or_default();
+                    replace(&mut entry, field, raw.clone());
+                    replace(&mut themes, &self.theme, (!entry.is_empty()).then_some(Value::Object(entry)));
+                    replace(current, key, (!themes.is_empty()).then_some(Value::Object(themes)));
+                    if key == prefs::COLOR_OVERRIDES_KEY && let Some(studio) = studio {
+                        Settings::check_custom_colors(&studio, current)?;
+                    }
+                }
+            }
+            Ok(None)
+        })?;
+        self.expected = raw;
+        Ok(())
+    }
+
+    pub fn reset(&mut self, settings: &mut Settings) -> Result<(), String> {
+        self.write(settings, None, self.studio()?)
+    }
+
+    /// Escape without a successful change has nothing to restore.
+    pub fn cancel(&mut self, settings: &mut Settings) -> Result<bool, String> {
+        if self.expected == self.before {
+            return Ok(false);
+        }
+        self.write(settings, self.before.clone(), self.studio()?)?;
+        Ok(true)
+    }
+}
+
+fn stale_edit() -> String {
+    // i18n: Settings, a different window changed the preference while its editor was open
+    crate::tr!("The theme or setting changed. Reopen the editor to use the new value.")
+}
+
+/// The picker previews both family and size without writing either.
+#[derive(Debug)]
+pub struct FontEdit {
+    theme: String,
+    before: Option<Value>,
+    document: Option<Value>,
+}
+
+impl FontEdit {
+    pub fn new(settings: &Settings, theme: &str) -> Self {
+        Self {
+            theme: theme.into(),
+            before: settings.get(prefs::FONT_OVERRIDES_KEY).and_then(|v| v.get(theme)).cloned(),
+            document: settings.get(reading_theme::CUSTOM_KEY).filter(|_| theme == reading_theme::CUSTOM_ID).cloned(),
+        }
+    }
+
+    pub fn is_current(&self, settings: &Settings) -> bool {
+        self.matches(settings.values())
+    }
+
+    fn matches(&self, values: &Map<String, Value>) -> bool {
+        self.before.as_ref() == values.get(prefs::FONT_OVERRIDES_KEY).and_then(|v| v.get(&self.theme))
+            && (self.theme != reading_theme::CUSTOM_ID
+                || self.document.is_some() && self.document.as_ref() == values.get(reading_theme::CUSTOM_KEY))
+    }
+
+    pub fn commit(&self, settings: &mut Settings, value: Option<&reading_theme::FontOverride>) -> Result<(), String> {
+        if let Some(document) = &self.document {
+            Settings::validate_studio(document)?;
+        }
+        settings.update(|_, current| {
+            if !self.matches(current) {
+                return Err(stale_edit());
+            }
+            let key = prefs::FONT_OVERRIDES_KEY;
+            let fonts = reading_theme::with_font_override(current.get(key), &self.theme, value);
+            if fonts.as_object().is_some_and(Map::is_empty) {
+                current.remove(key);
+            } else {
+                current.insert(key.into(), fonts);
+            }
+            Ok(None)
+        })
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct Settings {
     path: Option<PathBuf>,
     values: Map<String, Value>,
     revision: u64,
+    // A save can adopt another window's theme before the file watcher runs.
+    pending_theme: BTreeSet<String>,
 }
 
 impl Settings {
@@ -22,12 +197,8 @@ impl Settings {
 
     pub fn at(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let values = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .and_then(|value| value.as_object().cloned())
-            .unwrap_or_default();
-        Self { path: Some(path), values, revision: 1 }
+        let values = Self::read(&path).unwrap_or_default();
+        Self { path: Some(path), values, revision: 1, ..Self::default() }
     }
 
     /// The user's settings, honouring `CLARP_SETTINGS` (a path, or `off`).
@@ -51,24 +222,45 @@ impl Settings {
     /// the keys whose values changed, or why the file cannot be read. A
     /// file that is not a JSON object keeps the current values.
     pub fn reload(&mut self) -> Result<Vec<String>, String> {
-        let Some(path) = self.path.clone() else { return Ok(Vec::new()) };
-        let text = match std::fs::read_to_string(&path) {
+        let Some(path) = self.path() else { return Ok(Vec::new()) };
+        let fresh = Self::read(path)?;
+        let mut changed = std::mem::take(&mut self.pending_theme);
+        changed.extend(fresh.keys().chain(self.values.keys())
+            .filter(|k| fresh.get(*k) != self.values.get(*k)).cloned());
+        if !changed.is_empty() {
+            self.adopt(fresh, None);
+        }
+        Ok(changed.into_iter().collect())
+    }
+
+    pub fn has_pending_theme(&self) -> bool {
+        !self.pending_theme.is_empty()
+    }
+
+    fn adopt(&mut self, fresh: Map<String, Value>, studio: Option<Verified>) {
+        let key = reading_theme::CUSTOM_KEY;
+        if let Some(verified) = studio {
+            Self::publish_studio(verified);
+        } else if self.values.get(key) != fresh.get(key) {
+            // Invalid hand edits keep the last verified theme. The watcher
+            // reports the error with the other preference problems.
+            let _ = reading_theme::restore(fresh.get(key));
+        }
+        self.values = fresh;
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    fn read(path: &Path) -> Result<Map<String, Value>, String> {
+        let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::from("{}"),
             Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
         };
-        let fresh = match serde_json::from_str::<Value>(&text) {
-            Ok(Value::Object(fresh)) => fresh,
-            Ok(_) => return Err(format!("{} is not a JSON object; keeping the settings as they were", path.display())),
-            Err(error) => return Err(format!("{} is not valid JSON ({error}); keeping the settings as they were", path.display())),
-        };
-        let mut changed: Vec<String> = fresh.iter().filter(|(k, v)| self.values.get(*k) != Some(*v)).map(|(k, _)| k.clone()).collect();
-        changed.extend(self.values.keys().filter(|k| !fresh.contains_key(*k)).cloned());
-        self.values = fresh;
-        if !changed.is_empty() {
-            self.revision = self.revision.wrapping_add(1);
+        match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Object(fresh)) => Ok(fresh),
+            Ok(_) => Err(format!("{} is not a JSON object; keeping the settings as they were", path.display())),
+            Err(error) => Err(format!("{} is not valid JSON ({error}); keeping the settings as they were", path.display())),
         }
-        Ok(changed)
     }
 
     /// Monotonic counter bumped whenever any key changes via `set`, `remove`,
@@ -98,70 +290,177 @@ impl Settings {
         self.get(key).and_then(Value::as_i64).unwrap_or(fallback)
     }
 
-    /// Set and save. A failed save is reported, never silently dropped.
+    pub fn studio_snapshot(&self) -> StudioSnapshot {
+        StudioSnapshot::from_values(&self.values)
+    }
+
+    /// Install the exact draft shown in Studio. A concurrent replacement
+    /// returns the new baseline for a fresh decision, without writing.
+    pub fn apply_studio(
+        &mut self,
+        document: &Value,
+        baseline: &mut StudioSnapshot,
+        clear_overrides: bool,
+    ) -> Result<(), String> {
+        use crate::reading_theme::CUSTOM_ID;
+        let verified = Self::validate_studio(document)?;
+        self.update(|_, current| {
+            let latest = StudioSnapshot::from_values(current);
+            if latest != *baseline {
+                *baseline = latest;
+                // i18n: Settings, Theme Studio, warning when a different window saved a new version during editing
+                return Err(crate::tr!("The saved theme or its overrides changed. Apply again to replace the new version."));
+            }
+            if latest.has_overrides() && !clear_overrides {
+                // i18n: Settings, Theme Studio, confirmation needed when replacing a customized theme
+                return Err(crate::tr!("Confirm clearing the custom theme’s colour and font overrides to apply this draft."));
+            }
+            if clear_overrides {
+                for key in OVERRIDE_KEYS {
+                    if let Some(all) = current.get_mut(key).and_then(Value::as_object_mut)
+                        && all.remove(CUSTOM_ID).is_some() && all.is_empty()
+                    {
+                        current.remove(key);
+                    }
+                }
+            }
+            current.insert(prefs::THEME_KEY.into(), Value::from(CUSTOM_ID));
+            Ok(Some(verified))
+        })
+    }
+
     pub fn set(&mut self, key: &str, value: impl Into<Value>) {
-        let value = value.into();
-        self.values.insert(key.to_owned(), value.clone());
-        self.revision = self.revision.wrapping_add(1);
-        self.save(key, Some(value));
+        self.save(key, Some(value.into()));
     }
 
     pub fn remove(&mut self, key: &str) {
-        self.values.remove(key);
-        self.revision = self.revision.wrapping_add(1);
         self.save(key, None);
     }
 
-    fn read(path: &std::path::Path) -> Map<String, Value> {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .and_then(|value| value.as_object().cloned())
-            .unwrap_or_default()
-    }
-
-    /// Writes one change. Other windows share the file, so this rereads it
-    /// under a lock and applies only this key: saving the whole in-memory
-    /// copy would erase what another window saved meanwhile. What the
-    /// others saved is picked up on the way.
+    /// Ordinary preferences still work for this session on write failure.
+    /// Studio and imports require all-or-nothing publication and use update.
     fn save(&mut self, key: &str, value: Option<Value>) {
-        let Some(path) = self.path.clone() else { return };
-        let result = (|| -> std::io::Result<()> {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
+        if self.path.is_some() {
+            let result = self.update(|previous, current| {
+                if OVERRIDE_KEYS.contains(&key)
+                    && current.get(key) != previous.get(key)
+                {
+                    merge_overrides(current, key, previous.get(key), value.as_ref());
+                } else {
+                    replace(current, key, value.clone());
+                }
+                Ok(None)
+            });
+            match result {
+                Ok(()) => return,
+                Err(error) => eprintln!("settings: {error}"),
             }
-            let mut lock_path = path.clone().into_os_string();
-            lock_path.push(".lock");
-            let lock = open_private_file(&std::path::PathBuf::from(&lock_path), false)?;
-            lock.lock()?;
-            let mut current = Self::read(&path);
-            match &value {
-                Some(value) => current.insert(key.to_owned(), value.clone()),
-                None => current.remove(key),
-            };
-            let mut temporary = path.clone().into_os_string();
-            temporary.push(format!(".tmp.{}", std::process::id()));
-            let temp_path = std::path::PathBuf::from(&temporary);
-            // Pretty, so the file reads well in an editor.
-            let text = serde_json::to_string_pretty(&Value::Object(current.clone())).map_err(std::io::Error::other)?;
-            {
-                use std::io::Write;
-                let mut file = open_private_file(&temp_path, true)?;
-                file.write_all((text + "\n").as_bytes())?;
-            }
-            std::fs::rename(&temp_path, &path)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-            }
-            self.values = current;
-            Ok(())
-        })();
-        if let Err(error) = result {
-            eprintln!("settings: could not save {}: {error}", path.display());
+        }
+        replace(&mut self.values, key, value);
+        self.revision = self.revision.wrapping_add(1);
+        if key == reading_theme::CUSTOM_KEY {
+            let _ = reading_theme::restore(self.get(key));
         }
     }
+
+    /// Edit the latest snapshot under the same lock as ordinary writers.
+    /// Neither the local snapshot nor the UI slot changes before rename.
+    pub(crate) fn update(
+        &mut self,
+        edit: impl FnOnce(&Map<String, Value>, &mut Map<String, Value>) -> Result<Option<Verified>, String>,
+    ) -> Result<(), String> {
+        let stage = |next: &mut Map<String, Value>| -> Result<Option<Verified>, String> {
+            let studio = edit(&self.values, next)?;
+            if let Some(verified) = &studio {
+                next.insert(reading_theme::CUSTOM_KEY.into(), Value::Object(verified.spec.clone()));
+            }
+            Ok(studio)
+        };
+        let Some(path) = self.path() else {
+            let mut next = self.values.clone();
+            let studio = stage(&mut next)?;
+            self.adopt(next, studio);
+            return Ok(());
+        };
+        let failure = |e: std::io::Error| format!("cannot save {}: {e}", path.display());
+        let _lock = lock_settings(path).map_err(failure)?;
+        let mut next = Self::read(path)?;
+        let foreign = [
+            reading_theme::CUSTOM_KEY, prefs::THEME_KEY, prefs::COLOR_OVERRIDES_KEY,
+            prefs::FONT_OVERRIDES_KEY, prefs::INTERACTION_MODE_KEY, prefs::VIM_KEY,
+        ].into_iter().filter(|key| self.get(key) != next.get(*key)).collect::<Vec<_>>();
+        let studio = stage(&mut next)?;
+        write_settings(path, &next).map_err(failure)?;
+        self.pending_theme.extend(foreign.into_iter().map(str::to_owned));
+        self.adopt(next, studio);
+        Ok(())
+    }
+}
+
+fn replace(values: &mut Map<String, Value>, key: &str, value: Option<Value>) {
+    if let Some(value) = value {
+        values.insert(key.to_owned(), value);
+    } else {
+        values.remove(key);
+    }
+}
+
+/// The picker edits a snapshot of the whole map. Replay only its changed
+/// fields so a stale window cannot resurrect cleared custom overrides or
+/// erase another theme's edits, even when resetting the last local field.
+fn merge_overrides(current: &mut Map<String, Value>, key: &str, before: Option<&Value>, after: Option<&Value>) {
+    let empty = Map::new();
+    let before = before.and_then(Value::as_object).unwrap_or(&empty);
+    let after = after.and_then(Value::as_object).unwrap_or(&empty);
+    let mut merged = current.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
+    for theme in before.keys().chain(after.keys().filter(|id| !before.contains_key(*id))) {
+        if before.get(theme) == after.get(theme) {
+            continue;
+        }
+        let old = before.get(theme).and_then(Value::as_object).unwrap_or(&empty);
+        let new = after.get(theme).and_then(Value::as_object).unwrap_or(&empty);
+        let mut fields = merged.get(theme).and_then(Value::as_object).cloned().unwrap_or_default();
+        for field in old.keys().filter(|f| !new.contains_key(*f)) {
+            fields.remove(field);
+        }
+        for (field, value) in new {
+            if old.get(field) != Some(value) {
+                fields.insert(field.clone(), value.clone());
+            }
+        }
+        replace(&mut merged, theme, (!fields.is_empty()).then_some(Value::Object(fields)));
+    }
+    replace(current, key, (!merged.is_empty()).then_some(Value::Object(merged)));
+}
+
+fn lock_settings(path: &Path) -> std::io::Result<std::fs::File> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    let lock = open_private_file(Path::new(&name), false)?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+fn write_settings(path: &Path, values: &Map<String, Value>) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".tmp.{}", std::process::id()));
+    let temp = Path::new(&name);
+    let mut file = std::io::BufWriter::new(open_private_file(temp, true)?);
+    let result = (|| {
+        serde_json::to_writer_pretty(&mut file, values).map_err(std::io::Error::other)?;
+        file.write_all(b"\n")?;
+        file.flush()?;
+        drop(file);
+        std::fs::rename(temp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(temp);
+    }
+    result
 }
 
 fn open_private_file(path: &std::path::Path, truncate: bool) -> std::io::Result<std::fs::File> {

@@ -11,8 +11,7 @@ use super::{
 /// The theme's options as (id, label), for the reading theme's choice.
 pub(super) fn options_of(spec: &Spec) -> Vec<(String, String)> {
     match spec.kind {
-        Kind::Choice { options, .. } if spec.name == "readingtheme" && options.is_empty() => reading_theme::themes()
-            .iter()
+        Kind::Choice { options, .. } if spec.name == "readingtheme" && options.is_empty() => reading_theme::available()
             .map(|t| {
                 let text = |k: &str| t.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
                 (text("id"), text("label"))
@@ -25,15 +24,26 @@ pub(super) fn options_of(spec: &Spec) -> Vec<(String, String)> {
 
 /// The default, which for theme-scoped values is the theme's own.
 pub fn default_value(spec: &Spec, theme: &str) -> Value {
-    let theme_object = reading_theme::theme(theme);
     match spec.kind {
         Kind::Toggle { default, .. } => Value::Bool(default),
         Kind::Number { default, .. } if spec.name == "fontsize" => {
-            json!(theme_object.get("fontPixelSize").and_then(Value::as_f64).unwrap_or(default))
+            json!(reading_theme::effective(theme).get("fontPixelSize").and_then(Value::as_f64).unwrap_or(default))
+        }
+        Kind::Number { .. } if spec.name == "radius" => {
+            let g = reading_theme::grammar(theme);
+            json!(f64::from(g.inner + g.inset))
+        }
+        Kind::Number { .. } if spec.name == "scrollbarwidth" => json!(f64::from(reading_theme::grammar(theme).stroke + 2)),
+        Kind::Number { .. } if spec.name == "headingscale" => json!((reading_theme::grammar(theme).ratio.powi(2) * 100.).round()),
+        Kind::Number { default, step, .. } if spec.name == "messagespacing" => {
+            // Only the inherited gap follows the grammar. A stored gap is already in pixels.
+            let gap = default * reading_theme::grammar(theme).stream_spacing_factor();
+            json!((gap / step).round() * step)
         }
         Kind::Number { default, .. } => json!(default),
         Kind::Choice { default, .. } => Value::from(default),
         Kind::Color { role } => {
+            let theme_object = reading_theme::effective(theme);
             let own = theme_object.get(role).and_then(Value::as_str);
             // The focused frame is the theme's own colour, else its accent.
             let own = if role == "focus" { own.or_else(|| theme_object.get("accent").and_then(Value::as_str)) } else { own };
@@ -178,7 +188,7 @@ fn default_for(settings: &Settings, spec: &Spec, theme: &str) -> Value {
     if spec.scope == Scope::Global {
         match spec.name {
             "readingtheme" => return Value::from(reading_theme::default_theme_id_for_mode(keyboard_focus(settings))),
-            "navrail" => return Value::Bool(keyboard_focus(settings)),
+            "navrail" | "shortcutbar" => return Value::Bool(keyboard_focus(settings)),
             "tooldetail" => return Value::from(if keyboard_focus(settings) { "raw" } else { "brief" }),
             _ => {}
         }
@@ -342,10 +352,31 @@ pub fn display_local(spec: &Spec, value: &Value) -> String {
     }
 }
 
+impl crate::settings::PreferenceEdit {
+    /// The value editor previews numbers, text and colours as they are typed.
+    pub fn set(&mut self, settings: &mut Settings, value: Value) -> Result<(), String> {
+        let spec = self.spec();
+        let value = validate(spec, &value)?;
+        // The UI slot can still hold the previous theme. Use the exact
+        // document that write() compares with the file under its lock.
+        let studio = self.studio()?;
+        let default = match (&studio, spec.kind) {
+            (Some(theme), Kind::Color { role }) => validate(spec, &theme.spec[role])?,
+            (Some(theme), Kind::Number { .. }) => validate(spec, &theme.spec["fontPixelSize"])?,
+            _ => default_for(settings, spec, self.theme()),
+        };
+        let raw = (value != default).then(|| encode(spec, &value));
+        self.write(settings, raw, studio)
+    }
+}
+
 /// Stores `value` (already the meaning, e.g. `true` for "Spoken replies"
 /// on). Storing the default removes the key, so the file holds only what
 /// the user changed. Theme-scoped values touch only `theme`'s entry.
 pub fn set(settings: &mut Settings, spec: &Spec, theme: &str, value: Value) -> Result<(), String> {
+    if spec.scope != Scope::Global && theme == reading_theme::CUSTOM_ID {
+        return crate::settings::PreferenceEdit::new(settings, spec, theme).set(settings, value);
+    }
     let value = validate(spec, &value)?;
     if value == default_value(spec, theme) && spec.scope != Scope::Global {
         reset(settings, spec, theme);
@@ -390,6 +421,13 @@ pub fn set(settings: &mut Settings, spec: &Spec, theme: &str, value: Value) -> R
 
 /// Back to the default (for a theme-scoped value: this theme's only).
 pub fn reset(settings: &mut Settings, spec: &Spec, theme: &str) {
+    if spec.scope != Scope::Global && theme == reading_theme::CUSTOM_ID {
+        let mut edit = crate::settings::PreferenceEdit::new(settings, spec, theme);
+        if stored(settings, spec, theme).is_some() && let Err(error) = edit.reset(settings) {
+            eprintln!("prefs: {error}");
+        }
+        return;
+    }
     match spec.scope {
         Scope::Global => {
             if settings.get(spec.key).is_some() {

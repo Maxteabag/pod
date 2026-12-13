@@ -1,3 +1,4 @@
+import { Grid } from "@beauty/tokens.slint";
 import { MessageBlock, TableRow } from "transcript.slint";
 import { KeymapEditor, ConnectionPage, SelectTextPage } from "dialogs.slint";
 import { PreviewPanel } from "preview.slint";
@@ -20,6 +21,7 @@ import { FormConfirmDialog } from "artifacts.slint";
 import { LinkHints, LinkHintLayer } from "link_hints.slint";
 import { QuickSummonOverlay, QuickSummonToast, QuickSummonBridge } from "quick_summon.slint";
 import { SkillsInspector } from "skills_inspector.slint";
+import { ThemeStudio } from "studio.slint";
 import { PrefEditorDialog, PrefConfirmDialog } from "prefs.slint";
 import { HelpOverlay, SaveToast } from "chrome_overlays.slint";
 import { TeamsBridge } from "features/teams_bridge.slint";
@@ -82,16 +84,16 @@ export component AppOverlays inherits Rectangle {
     }
     HostDownToast {
         x: (parent.width - self.width) / 2;
-        y: parent.height - root.footer-inset - self.height - 24px;
+        y: parent.height - root.footer-inset - self.height - Grid.u12;
         shown: HostDownBridge.copied;
     }
     if QuickSummonBridge.toast != "": QuickSummonToast {
         x: (parent.width - self.width) / 2;
-        y: parent.height - root.footer-inset - self.height - 24px;
+        y: parent.height - root.footer-inset - self.height - Grid.u12;
     }
     if ArtifactPanelBridge.save-toast != "": SaveToast {
         x: (parent.width - self.width) / 2;
-        y: parent.height - root.footer-inset - self.height - 24px;
+        y: parent.height - root.footer-inset - self.height - Grid.u12;
         message: ArtifactPanelBridge.save-toast;
     }
     connection-page := ConnectionPage {
@@ -263,6 +265,10 @@ export component AppOverlays inherits Rectangle {
         height: parent.height;
     }
     if root.overlay == "rename-agent": RenameAgentDialog {
+        width: parent.width;
+        height: parent.height;
+    }
+    if root.overlay == "theme-studio": ThemeStudio {
         width: parent.width;
         height: parent.height;
     }

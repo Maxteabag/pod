@@ -9,13 +9,18 @@ use super::*;
 /// now, beside a seat `spare` that the tool says as `spare` (its usage), and an agent on Claude
 /// whose last turn found its account used up. The seats are not read yet, or, where
 /// `read_fails`, cannot be: the tool fails to list them.
-fn used_up_beside(name: &str, spare: Value, read_fails: bool) -> (Place, Host, String) {
+fn used_up_beside(
+    name: &str,
+    spare: Value,
+    read_fails: bool,
+    seconds: i64,
+) -> (Place, Host, String) {
     let place = Place::new(name);
     let tool = seat_tool(&place);
     if read_fails {
         std::fs::write(place.root.join("list.exit"), "1").unwrap();
     }
-    let seconds = now_ms() / 1000;
+    // Use the caller's timestamp for both seats and the expected reset time.
     let work = json!({
         "status": "rejected", "limited": true, "used_5h": 1.0, "reset_5h": seconds + 4 * 3_600,
         "used_7d": 0.4, "reset_7d": seconds + 96 * 3_600, "scoped": [],
@@ -141,7 +146,8 @@ fn a_used_up_account_is_said_only_where_no_seat_of_the_pool_would_take_the_turn(
         "status": "allowed", "limited": false, "used_5h": 0.2, "reset_5h": seconds + 3_600,
         "used_7d": 0.3, "reset_7d": seconds + 96 * 3_600, "scoped": [],
     });
-    let (_place, host, ada, heard) = host_listening("pool-room", room);
+    let (_place, host, ada) = used_up_beside("pool-room", room, false, seconds);
+    let heard = host.listen();
     assert_eq!(
         host.get("/server-info")["contract"]["features"]["quota_pool"],
         176
@@ -191,7 +197,7 @@ fn a_used_up_account_is_said_only_where_no_seat_of_the_pool_would_take_the_turn(
         "status": "rejected", "limited": true, "used_5h": 1.0, "reset_5h": seconds + 3_600,
         "used_7d": 0.3, "reset_7d": seconds + 96 * 3_600, "scoped": [],
     });
-    let (_place, host, ada) = used_up_beside("pool-out", out, false);
+    let (_place, host, ada) = used_up_beside("pool-out", out, false, seconds);
     wait_for(
         "the Host to read the seats and name the pool's reset",
         || quota_of(&host, &ada)["failover"] == "none",
@@ -232,14 +238,6 @@ fn a_used_up_account_is_said_only_where_no_seat_of_the_pool_would_take_the_turn(
     assert_eq!(pool["next_alias"], Value::Null, "{pool}");
 }
 
-/// The Host made, and listened to, before the turn that uses its account up, so that what the
-/// apps are told of it is heard.
-fn host_listening(name: &str, spare: Value) -> (Place, Host, String, Arc<Mutex<Vec<Value>>>) {
-    let (place, host, ada) = used_up_beside(name, spare, false);
-    let heard = host.listen();
-    (place, host, ada, heard)
-}
-
 #[test]
 fn where_the_seats_cannot_be_read_no_warning_is_given_and_a_used_up_account_stands() {
     let seconds = now_ms() / 1000;
@@ -248,7 +246,7 @@ fn where_the_seats_cannot_be_read_no_warning_is_given_and_a_used_up_account_stan
         "status": "allowed", "limited": false, "used_5h": 0.2, "reset_5h": seconds + 3_600,
         "used_7d": 0.3, "reset_7d": seconds + 96 * 3_600, "scoped": [],
     });
-    let (place, host, ada) = used_up_beside("pool-unread", room, true);
+    let (place, host, ada) = used_up_beside("pool-unread", room, true, seconds);
     // The Host tries to read the seats, and the tool fails: whether another seat would take the
     // turn is not known, and a used-up account is never hidden.
     wait_for("the Host to try to read the seats", || {

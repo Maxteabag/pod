@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use clarp_core::reading_theme::{self as reading, FontFamily, FontOverride};
+use clarp_core::settings::FontEdit;
 use slint::ComponentHandle;
 
 use crate::{App, AppWindow, FontBridge, FontItem, FontKey, Hint, commands};
@@ -19,7 +20,7 @@ pub const OVERLAY: &str = "fonts";
 
 #[derive(Default)]
 struct Picker {
-    open: bool,
+    edit: Option<FontEdit>,
     theme: String,
     /// The theme's own font when the picker opened (Escape returns to it).
     saved: Option<FontOverride>,
@@ -69,7 +70,20 @@ fn key_label(action: &str, english: &str) -> String {
 }
 
 pub fn is_open() -> bool {
-    PICKER.with(|p| p.borrow().open)
+    PICKER.with_borrow(|p| p.edit.is_some())
+}
+
+fn stale(p: &Picker, app: &App) -> bool {
+    p.edit.as_ref().is_some_and(|edit| {
+        let engine = app.engine.borrow();
+        engine.reading_theme() != p.theme || !edit.is_current(engine.settings())
+    })
+}
+
+pub(crate) fn dismiss_stale(app: &Rc<App>, window: &AppWindow) {
+    if PICKER.with_borrow(|p| stale(p, app)) {
+        finish(app, window, Finish::Cancel);
+    }
 }
 
 /// The font the chat shows while the picker is open: the current family
@@ -77,7 +91,7 @@ pub fn is_open() -> bool {
 pub fn previewed() -> Option<FontOverride> {
     PICKER.with(|p| {
         let p = p.borrow();
-        if !p.open {
+        if p.edit.is_none() || stale(&p, crate::app().as_deref()?) {
             return None;
         }
         let family = match p.shown.get(p.current) {
@@ -89,23 +103,24 @@ pub fn previewed() -> Option<FontOverride> {
 }
 
 fn theme_size(theme: &str) -> f64 {
-    reading::theme(theme).get("fontPixelSize").and_then(serde_json::Value::as_f64).unwrap_or(15.0)
+    reading::effective(theme).get("fontPixelSize").and_then(serde_json::Value::as_f64).unwrap_or(15.0)
 }
 
 /// Opens the picker for the current theme, on the family it uses now.
 pub fn open(app: &Rc<App>, window: &AppWindow) {
-    let (theme, saved) = {
+    let (theme, saved, edit) = {
         let engine = app.engine.borrow();
         let theme = engine.reading_theme();
         let saved = engine.font_override(&theme);
-        (theme, saved)
+        let edit = FontEdit::new(engine.settings(), &theme);
+        (theme, saved, edit)
     };
     let fonts = crate::view::font_list();
-    let using = crate::view::resolved_font(reading::theme(&theme), saved.as_ref()).family;
+    let using = crate::view::resolved_font(&reading::effective(&theme), saved.as_ref()).family;
     let from = window.get_surface().to_string();
     PICKER.with(|p| {
         let mut p = p.borrow_mut();
-        *p = Picker { open: true, theme, size: saved.as_ref().and_then(|s| s.size), saved, fonts, from, ..Picker::default() };
+        *p = Picker { edit: Some(edit), theme, size: saved.as_ref().and_then(|s| s.size), saved, fonts, from, ..Picker::default() };
         filter(&mut p, Some(&using));
     });
     // The chat shows the font as it changes.
@@ -129,7 +144,7 @@ fn show(app: &App, window: &AppWindow) {
     let bridge = window.global::<FontBridge>();
     PICKER.with(|p| {
         let p = p.borrow();
-        let label = clarp_core::reading_theme::local(reading::theme(&p.theme).get("label").and_then(serde_json::Value::as_str).unwrap_or_default());
+        let label = clarp_core::reading_theme::local(reading::effective(&p.theme).get("label").and_then(serde_json::Value::as_str).unwrap_or_default());
         // i18n: font picker title; {} is the reading theme's name
         bridge.set_title(tr!("Font · {} theme", label).into());
         let saved = p.saved.as_ref().map(|s| s.family.as_str()).unwrap_or_default();
@@ -149,7 +164,7 @@ fn show(app: &App, window: &AppWindow) {
         let missing = p.saved.as_ref().filter(|s| !s.family.is_empty() && !p.fonts.iter().any(|f| f.name == s.family));
         // i18n: font picker note: the saved font is missing on this computer; {} is the font's name
         bridge.set_note(missing.map_or_else(String::new, |s| tr!("{} is not installed; the theme's own font is used", s.family)).into());
-        let theme_font = crate::view::theme_font(reading::theme(&p.theme));
+        let theme_font = crate::view::theme_font(&reading::effective(&p.theme));
         let keys: Vec<FontKey> = KEYS
             .iter()
             .map(|(keys, label, action, _)| FontKey {
@@ -203,7 +218,10 @@ pub fn act(app: &Rc<App>, window: &AppWindow, action: &str) {
     }
     match action {
         "choose" => return finish(app, window, Finish::Choose),
-        "cancel" => return finish(app, window, Finish::Cancel),
+        "cancel" => {
+            finish(app, window, Finish::Cancel);
+            return crate::look::reload(app, window);
+        }
         "reset" => return finish(app, window, Finish::Reset),
         "up" => step(-1),
         "down" => step(1),
@@ -268,24 +286,31 @@ enum Finish {
 }
 
 fn finish(app: &Rc<App>, window: &AppWindow, how: Finish) {
-    let (theme, value, from) = PICKER.with(|p| {
+    let (edit, value, from) = PICKER.with(|p| {
         let mut p = p.borrow_mut();
         let value = match how {
             Finish::Choose => {
                 let family = p.shown.get(p.current).map(|f| f.name.clone()).or_else(|| p.saved.as_ref().map(|s| s.family.clone())).unwrap_or_default();
                 Some(FontOverride { family, size: p.size }).filter(|v| !v.family.is_empty() || v.size.is_some())
             }
-            Finish::Cancel => p.saved.clone(),
-            Finish::Reset => None,
+            Finish::Cancel | Finish::Reset => None,
         };
-        p.open = false;
-        (p.theme.clone(), value, std::mem::take(&mut p.from))
+        (p.edit.take(), value, std::mem::take(&mut p.from))
     });
-    app.engine.borrow_mut().set_font_override(&theme, value);
-    if from != "chats" && !from.is_empty() {
-        window.set_surface(from.as_str().into());
+    let Some(edit) = edit else { return };
+    let result = match how {
+        Finish::Cancel => Ok(()),
+        _ => app.engine.borrow_mut().commit_font_override(&edit, value),
+    };
+    if window.get_overlay() == OVERLAY {
+        if from != "chats" && !from.is_empty() {
+            window.set_surface(from.as_str().into());
+        }
+        commands::close_overlay(app, window);
     }
-    commands::close_overlay(app, window);
+    if let Err(error) = result {
+        crate::look::edit_failed(app, window, error);
+    }
     crate::pump_now(app);
     crate::view::apply_app_theme(app, window);
     crate::settings_view::show(app, window);

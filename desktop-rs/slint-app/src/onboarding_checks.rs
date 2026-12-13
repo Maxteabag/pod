@@ -165,7 +165,7 @@ impl Walk {
                 assert!(hub.get_instant_open() && !hub.get_instant_launching());
                 click(w, "composer-send");
             }
-            _ => {
+            6 => {
                 if hub.get_instant_open() || app.active_session() == self.original {
                     return false;
                 }
@@ -189,11 +189,42 @@ impl Walk {
                 assert_eq!(sends[0]["body"]["text"], self.prompt);
                 assert_eq!(app.engine.borrow().draft(&self.original), "keep");
                 self.shot("sent");
+                app.engine.borrow_mut().select("pair:a1:a2");
+                crate::pump();
+            }
+            7 => {
+                if !app.active_view().is_some_and(|v| v.pair) {
+                    return false;
+                }
+                assert!(!composer_visible(w));
+                crate::launch_view::open_instant(&app, w);
+            }
+            8 => {
+                assert!(composer_visible(w));
+                click(w, "instant-starter-1");
+            }
+            9 => {
+                assert!(!app.active_draft().is_empty());
+                assert!(app.engine.borrow().draft("pair:a1:a2").is_empty());
+                center(w, "composer-send");
+                self.shot("editable-over-pair");
+                crate::launch_view::close_instant(&app, w);
+            }
+            _ => {
+                assert_eq!(app.active_session(), "pair:a1:a2");
+                assert!(app.active_draft().is_empty());
+                assert!(!composer_visible(w));
                 return finish();
             }
         }
         true
     }
+}
+
+fn composer_visible(w: &AppWindow) -> bool {
+    let id = crate::app().unwrap().active_id();
+    item(w, &format!("composer-box:{id}"))
+        .is_some_and(|element| element.is_visible() && element.geometry().size.height > 1.)
 }
 
 fn finish() -> bool {
