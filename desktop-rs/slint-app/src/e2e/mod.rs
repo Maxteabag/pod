@@ -73,6 +73,7 @@ mod reader_checks;
 mod card_playback;
 mod playback_floating;
 pub(crate) mod playback_timing;
+pub(crate) mod scrub_timing;
 // ---- message search and @-mentions
 mod search_checks;
 // ---- every preference (Ctrl+K, Settings, :set, the settings file)
@@ -669,6 +670,7 @@ pub fn start_check(name: &str, out: String) {
         "playback-floating" => playback_floating::run(out),
         "reader-navigation" => reader_checks::run(out),
         "playback-timings" => playback_timing::run(),
+        "scrub-timings" => scrub_timing::run(out),
         "playback-audio" | "playback-fallback" => playback_checks::playback_check(out, true),
         "link-hints" => link_hint_checks::link_hints_check(out),
         "live" => {
