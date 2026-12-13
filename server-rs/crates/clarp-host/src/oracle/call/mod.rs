@@ -15,6 +15,8 @@
 //! asked over the web. In a test both are stand-ins on this machine. The socket answers as
 //! the Python Host's does (`oracle_live_stable.serve`).
 
+#[cfg(test)]
+mod contact_tests;
 mod input;
 mod session;
 mod tail;
@@ -50,9 +52,10 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::memory::with_memory;
 use super::upstream::{Dial, Upstream};
-use super::{agents, delegations, handoffs, keep, router, tools};
+use super::{agents, delegations, handoffs, port, router, tools};
 use crate::calls::caller;
 use crate::edge::{App, Principal};
+use crate::fleet::{Directory, Member};
 use crate::ids;
 use crate::library;
 use crate::line::{self, ENDED_WELL, Heard, Line, Socket, Told};
@@ -249,10 +252,59 @@ async fn vocabulary(app: &App, contact: &str) -> Result<Option<Value>, String> {
     read.unwrap_or_else(|_| Err(voice::NO_VOCABULARY.to_string()))
 }
 
+fn contact_for_call<'a>(
+    directory: &'a Directory,
+    strategy: Strategy,
+    requested: &str,
+) -> Result<Option<&'a Member>, &'static str> {
+    let requested = python::strip(requested);
+    if strategy == Strategy::DirectContact {
+        let kept = python::strip(directory.setting(CONTACT_KEY).unwrap_or_default());
+        // A phone can override the choice with another exact session. Echoing
+        // the saved session is not a new choice of whoever now has that name.
+        if !requested.is_empty() && requested != kept {
+            let member = tools::live_contact(directory, requested).ok_or(rules::NO_SUCH_CONTACT)?;
+            return Ok(Some(member.as_ref()));
+        }
+        let member = port::saved_contact(directory).map_err(|_| rules::NO_SUCH_CONTACT)?;
+        if member.is_some_and(|member| member.record.session != kept) {
+            return Err(rules::NO_SUCH_CONTACT);
+        }
+        return Ok(member);
+    }
+
+    // The operator prefers the Host's choice and still accepts a phone's
+    // unambiguous alias when there is none. Only GET consumes a stale choice.
+    let saved = port::saved_contact(directory);
+    if let Ok(Some(member)) = saved {
+        return Ok(Some(member));
+    }
+    let (session, _) = rules::contact_of_a_call("", &json!(requested), &agents(directory));
+    if let Err(stale) = saved
+        && (session == stale
+            || python::casefold(requested) == python::casefold(stale)
+            || (session.is_empty() && tools::live_contact(directory, stale).is_some()))
+    {
+        return Err(threads::OTHER_CONTACT);
+    }
+    Ok(tools::live_contact(directory, &session).map(|member| member.as_ref()))
+}
+
 impl Asked {
-    /// Reads what a call is asked with. `Err`: why it cannot be a call, in the words a
-    /// phone is told.
-    async fn read(app: &App, query: &[(String, String)], managed: bool) -> Result<Self, String> {
+    fn contact_changed(&self) -> &'static str {
+        match self.strategy {
+            Strategy::DirectContact => rules::NO_SUCH_CONTACT,
+            Strategy::Operator => threads::OTHER_CONTACT,
+        }
+    }
+
+    /// Both strategies open the thread for the selected agent. Only direct
+    /// calls restrict every tool invocation to that agent.
+    async fn read(
+        app: &App,
+        query: &[(String, String)],
+        managed: bool,
+    ) -> Result<(Self, Option<String>), String> {
         let identity = clarp_oracle::parse_call_identity_query(query)?;
         let strategy = match identity.strategy_name.as_deref() {
             None => Strategy::Operator,
@@ -267,55 +319,25 @@ impl Asked {
         } else {
             strategy
         };
-        let (contact, direct_agent_id, let_go) = {
+        let (contact, agent_id) = {
             let directory = app.fleet.directory();
-            let kept = directory.setting(CONTACT_KEY).unwrap_or("");
-            match strategy {
-                Strategy::Operator => {
-                    let agents = agents(&directory);
-                    let (contact, let_go) =
-                        rules::contact_of_a_call(kept, &json!(identity.oracle_session), &agents);
-                    let contact = if contact.is_empty() {
-                        rules::INTERNAL_PRIMARY_SESSION.to_string()
-                    } else {
-                        contact
-                    };
-                    (contact, None, let_go)
-                }
-                Strategy::DirectContact => {
-                    // Both the phone and the saved choice name a session. A persona
-                    // matching an unavailable session must never inherit its calls.
-                    let requested = python::strip(&identity.oracle_session);
-                    let session = if requested.is_empty() {
-                        python::strip(kept)
-                    } else {
-                        requested
-                    };
-                    if session.is_empty() {
-                        (rules::INTERNAL_PRIMARY_SESSION.to_string(), None, false)
-                    } else {
-                        let member = tools::live_contact(&directory, session)
-                            .ok_or(rules::NO_SUCH_CONTACT)?;
-                        (
-                            session.to_string(),
-                            Some(member.record.agent_id.clone()),
-                            false,
-                        )
-                    }
-                }
+            match contact_for_call(&directory, strategy, &identity.oracle_session)? {
+                Some(member) => (
+                    member.record.session.clone(),
+                    Some(member.record.agent_id.clone()),
+                ),
+                None => (rules::INTERNAL_PRIMARY_SESSION.to_string(), None),
             }
         };
-        if let_go {
-            // A contact that names no agent any more is let go, as when it is asked for.
-            if let Err(why) = keep(app, CONTACT_KEY, String::new()).await {
-                app.fleet.unkept("setting", why.message());
-            }
-        }
+        let direct_agent_id = match strategy {
+            Strategy::DirectContact => agent_id.clone(),
+            Strategy::Operator => None,
+        };
         // What the owner prepared for this contact is read before anything else is asked
         // of the call: a file that is not as it must be is told first.
         let vocabulary = vocabulary(app, &contact).await?;
         let options = clarp_oracle::parse_call_options_query(query, phone::handoff_id)?;
-        Ok(Self {
+        let asked = Self {
             transcription_language: options.transcription_language,
             strategy,
             contact,
@@ -325,7 +347,8 @@ impl Asked {
             handoff: options.handoff,
             handoff_id: options.handoff_id,
             vocabulary,
-        })
+        };
+        Ok((asked, agent_id))
     }
 }
 
@@ -357,21 +380,23 @@ async fn socket(
             Dial::Personal { key, choice }
         }
     };
-    let asked = match Asked::read(&app, &query, matches!(dial, Dial::Managed(_))).await {
+    let managed = matches!(dial, Dial::Managed(_));
+    let (asked, agent_id) = match Asked::read(&app, &query, managed).await {
         Ok(asked) => asked,
         Err(why) => return line::refused(StatusCode::BAD_REQUEST, &why),
     };
-    if matches!(dial, Dial::Managed(_))
-        && app
-            .fleet
-            .directory()
-            .by_session(&asked.contact)
-            .is_some_and(|member| !member.record.speaks_to_cloud())
-    {
-        return line::refused(
-            StatusCode::FORBIDDEN,
-            "Cloud speech disabled for this contact",
-        );
+    // Reading the vocabulary can wait. Recheck before ending the phone's
+    // previous call and apply the managed policy to the same agent.
+    if let Some(id) = agent_id.as_deref() {
+        let Some(member) = tools::pinned_contact(&app, &asked.contact, id) else {
+            return line::refused(StatusCode::BAD_REQUEST, asked.contact_changed());
+        };
+        if managed && !member.record.speaks_to_cloud() {
+            return line::refused(
+                StatusCode::FORBIDDEN,
+                "Cloud speech disabled for this contact",
+            );
+        }
     }
     let Some(claimed) = app.oracle.calls.claim(&app, &owner).await else {
         return line::refused(StatusCode::CONFLICT, "An Oracle session is already active");
@@ -379,16 +404,17 @@ async fn socket(
     // The name of this connection: the thread of the call is its own under it.
     let token = ids::hex(16);
     let key = dial.router_key();
-    let (thread_id, voice) = match reached(&app, (&owner, &token), &asked, dial).await {
+    let reached = reached(&app, (&owner, &token), &asked, agent_id.as_deref(), dial).await;
+    let (thread_id, voice) = match reached {
         Ok(reached) => reached,
         Err((status, why)) => return line::refused(status, why),
     };
     // Taking over a call and reaching the voice can both wait. Do not
     // announce a selection that changed hands while the socket opened.
-    if let Some(id) = asked.direct_agent_id.as_deref()
+    if let Some(id) = agent_id.as_deref()
         && tools::pinned_contact(&app, &asked.contact, id).is_none()
     {
-        return line::refused(StatusCode::BAD_REQUEST, rules::NO_SUCH_CONTACT);
+        return line::refused(StatusCode::BAD_REQUEST, asked.contact_changed());
     }
     let call = Call {
         owner,
@@ -409,6 +435,7 @@ async fn reached(
     app: &App,
     (owner, token): (&str, &str),
     asked: &Asked,
+    agent_id: Option<&str>,
     dial: Dial,
 ) -> Result<(String, Upstream), (StatusCode, &'static str)> {
     const UNAVAILABLE: (StatusCode, &str) =
@@ -424,7 +451,22 @@ async fn reached(
             fresh: asked.fresh,
             new_id: &new_id,
         };
-        memory.open(&opening, now_ms)
+        let Some(id) = agent_id else {
+            return memory.open(&opening, now_ms);
+        };
+        let directory = app.fleet.directory();
+        if tools::live_contact(&directory, &asked.contact)
+            .is_none_or(|member| member.record.agent_id != id)
+        {
+            return Err(asked.contact_changed());
+        }
+        let contact = threads::ContactIdentity {
+            agent_id: id,
+            session_reused: port::session_reused(&directory, &asked.contact),
+            selected: directory.setting(CONTACT_KEY) == Some(asked.contact.as_str())
+                && directory.setting(rules::CONTACT_AGENT_KEY) == Some(id),
+        };
+        memory.open_for_agent(&opening, now_ms, contact)
     });
     let thread_id = match opened.await {
         Ok(Ok(thread_id)) => thread_id,

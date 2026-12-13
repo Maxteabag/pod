@@ -96,10 +96,19 @@ fn agents(directory: &Directory) -> Vec<Agent<'_>> {
         .collect()
 }
 
-/// Keeps one thing of the Oracle among the Host's settings. Nothing is kept as an empty
-/// text: what reads it takes that for nothing.
-async fn keep(app: &App, key: &str, text: String) -> Result<(), ApiError> {
-    Ok(app.fleet.set(vec![(key.to_string(), text)]).await?)
+/// Keep the session readable by older Hosts. Publish the identity that owns it
+/// in the same fleet write, including when the choice is cleared.
+async fn keep_contact(app: &App, member: Option<&Member>) -> Result<(), ApiError> {
+    let (session, id) = member
+        .map(|m| (m.record.session.clone(), m.record.agent_id.clone()))
+        .unwrap_or_default();
+    app.fleet
+        .set(vec![
+            (oracle::CONTACT_KEY.into(), session),
+            (oracle::CONTACT_AGENT_KEY.into(), id),
+        ])
+        .await?;
+    Ok(())
 }
 
 /// Reads the stored internal Oracle primary configuration `(backend, model, effort)`.

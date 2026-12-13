@@ -508,6 +508,92 @@ fn a_result_an_age_and_a_time_are_written_as_the_python_host_writes_them() {
 }
 
 #[test]
+fn a_thread_remembers_its_contact_across_session_reuse_and_reload() {
+    let casey = threads::ContactIdentity {
+        agent_id: "casey",
+        ..Default::default()
+    };
+    let robin = threads::ContactIdentity {
+        agent_id: "robin",
+        session_reused: true,
+        selected: false,
+    };
+    let opening = Opening {
+        owner: "phone",
+        contact: "alpha",
+        thread_id: None,
+        connection: "first",
+        fresh: false,
+        new_id: "first-thread",
+    };
+    let mut memory = Memory::default();
+    let first = memory.open(&opening, 1).unwrap();
+    let original = Opened {
+        thread_id: &first,
+        owner: opening.owner,
+        connection: opening.connection,
+    };
+    let saved = json!({"revision":1, "fragments":["Only for Casey."]});
+    memory.save(original, &saved, 2).unwrap();
+    let rows = memory.written();
+    let row = rows[0].row.as_ref().unwrap();
+    assert!(row.get("contact_agent_id").is_none());
+    let mut memory = Memory::kept([(threads::THREADS, row)]);
+    let resume = Opening {
+        thread_id: Some(&first),
+        connection: "second",
+        new_id: "second-thread",
+        ..opening
+    };
+
+    // A legacy row with no trustworthy owner must not change hands.
+    assert_eq!(
+        memory.open_for_agent(&resume, 3, robin),
+        Err(threads::OTHER_CONTACT)
+    );
+    assert!(memory.has(original));
+    assert!(memory.written().is_empty());
+    assert_eq!(memory.open_for_agent(&resume, 4, casey).unwrap(), first);
+    let rows = memory.written();
+    let row = rows[0].row.as_ref().unwrap();
+    let mut memory = Memory::kept([(threads::THREADS, row)]);
+
+    // An identity on the thread takes precedence even without tombstones.
+    let unknown = threads::ContactIdentity {
+        session_reused: false,
+        ..robin
+    };
+    assert_eq!(
+        memory.open_for_agent(&resume, 5, unknown),
+        Err(threads::OTHER_CONTACT)
+    );
+    assert!(memory.written().is_empty());
+    let implicit = Opening {
+        thread_id: None,
+        ..resume
+    };
+    assert_eq!(memory.open_for_agent(&implicit, 6, casey).unwrap(), first);
+    assert_eq!(
+        memory.open_for_agent(&implicit, 7, robin),
+        Err(threads::OTHER_CONTACT)
+    );
+    let fresh = Opening {
+        fresh: true,
+        ..implicit
+    };
+    let new = memory.open_for_agent(&fresh, 8, robin).unwrap();
+    assert_eq!(new, "second-thread");
+    assert_eq!(memory.load(original).unwrap(), saved);
+    let replacement = Opened {
+        thread_id: &new,
+        owner: opening.owner,
+        connection: implicit.connection,
+    };
+    assert_eq!(memory.load(replacement).unwrap(), json!({"revision":0}));
+    assert_eq!(memory.open_for_agent(&implicit, 9, robin).unwrap(), new);
+}
+
+#[test]
 fn a_talk_too_long_to_keep_is_not_kept_and_ends_no_call() {
     let mut memory = Memory::default();
     let opening = Opening {
