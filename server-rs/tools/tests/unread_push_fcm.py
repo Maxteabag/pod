@@ -57,7 +57,7 @@ class Handler(BaseHTTPRequestHandler):
         silent = data.get("kind") in ("read", "sync")
         check(message["android"]["priority"], "NORMAL" if silent else "HIGH", "FCM priority")
         key = (token, data.get("event", data.get("kind")))
-        rules = self.server.responses.get(key)
+        rules = self.server.responses.get((*key, data.get("session"))) or self.server.responses.get(key)
         status, wait = rules.popleft() if rules else (200, None)
         self.server.calls.record((time.monotonic(), token, data, status))
         if status == 0:
@@ -121,8 +121,9 @@ class Fcm(ThreadingHTTPServer):
         self.phones.add(token)
         client.request("/devices", {"token": token, "platform": "android", "provider": "fcm"})
 
-    def configure(self, token, event, *rules):
-        self.responses[token, event] = collections.deque(rules)
+    def configure(self, token, event, *rules, session=None):
+        key = (token, event) if session is None else (token, event, session)
+        self.responses[key] = collections.deque(rules)
 
     def wait(self, token, event, status=200, timeout=40):
         if "read_through_seq" in event:
@@ -333,10 +334,17 @@ def transport_handoff(binary, root, owner, relay):
         # Now block an Android response, admit a clear followed by a reply
         # to the same chat, then rotate this pairing before the lane drains.
         release = threading.Event()
-        fcm.configure(token, "reply", (0, release))
+        # An expired question can prompt its own scripted reply. Only hold
+        # the selected lane and prove an intervening reply cannot take it.
+        fcm.configure(token, "reply", (0, release), session=slow)
         try:
+            other = desk.notice(live, urgent, "other-conversation")
+            fcm.wait(token, other)
             waiting = desk.notice(live, slow, "paused-android")
             fcm.wait(token, waiting, 0)
+            check([data.get("notification_id") for _, address, data, status in fcm.calls.events
+                   if address == token and status == 0], [waiting["notification_id"]], "exact held reply")
+            emit("handoff-interleaving", unrelated_delivered=True, selected_held=True)
             read = desk.mark(slow)
             relay.accepted_read(apple, read)
             later = desk.notice(live, slow, "after-read")
