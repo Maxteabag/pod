@@ -625,6 +625,7 @@ export component AppWindow inherits Window {
                 }
             }
             footer := ShortcutBar {
+                accessible-role: groupbox;
                 accessible-id: "shortcut-footer";
                 // Vim input and feedback still need a line when persistent hints are off.
                 visible: root.shortcuts-visible || root.vim-line != "" || root.vim-message != "";

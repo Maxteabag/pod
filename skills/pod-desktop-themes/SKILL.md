@@ -50,3 +50,12 @@ clear that slot's color and font overrides. Preserve unrelated preferences.
 For a requested portable theme, supply the standalone document via pod-files.
 Do not publish a desktop theme as a dashboard, a Host setting or a full
 settings export.
+
+The Rust desktop also has Settings → Appearance → Window opacity
+(`appearance/windowOpacity`, default 100%). Use its presets. A theme’s
+reading limit can raise the applied percentage. Personal color overrides
+keep the window opaque. Blur depends on the window system and compositor.
+The theme’s own `surfaceOpacity` changes panel fills separately.
+Settings → Keyboard → Show keyboard mode hints (`appearance/keyboardHints`,
+default on) controls the bottom shortcuts and inline key labels in Keyboard
+focus mode. Standard mode has a separate Shortcut bar setting.
