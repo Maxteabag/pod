@@ -360,10 +360,22 @@ pub fn branch_check(out: String) {
         (
             "jump",
             Box::new(|app, _, elapsed| {
-                if view().session != SESSION || elapsed < Duration::from_millis(300) {
+                // Selection precedes the page read. The branch highlight
+                // is only valid after that read confirms the displayed cut.
+                if view().session != SESSION || elapsed < Duration::from_millis(300)
+                    || app.engine.borrow().log_waiting(SESSION)
+                    || app.marked_row() != "r1"
+                    || !app.active_report().composer_focused
+                {
                     return false;
                 }
-                check(app.marked_row() == "r1", "cut is marked in source");
+                check(
+                    frame("branch-cut:r1").is_some() && app.marked_row() == "r1"
+                        && app.engine.borrow().selected_session() == SESSION
+                        && app.panes.iter().filter(|pane| pane.active)
+                            .map(|pane| pane.session.to_string()).eq([SESSION]),
+                    &format!("cut is marked in the focused source after {} ms", elapsed.as_millis()),
+                );
                 check(
                     press(&format!("chat-detail:{}", app.active_id())),
                     "toggle detail on this chat",
