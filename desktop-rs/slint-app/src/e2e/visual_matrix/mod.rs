@@ -90,7 +90,11 @@ impl Case {
     fn prepare(&self, w: &AppWindow) {
         let app = app_now();
         let pref = |key: &str, value: &str| crate::look::set_pref(&app, w, key, value);
-        pref("uiscale", "1");
+        if super::dense_fixture() {
+            pref("navrail", "on");
+        } else {
+            pref("uiscale", "1");
+        }
         let percent = format!("{:.0}", self.scale * 100.0);
         pref("chromesize", &percent);
         pref("chatzoom", &percent);
@@ -108,8 +112,14 @@ impl Case {
             ("rachel", now - 120_000, "The ferry leaves at 09:40."),
             ("mike", now - 1_200_000, "I added the trail map."),
         ] {
-            let patch =
+            let mut patch =
                 json!({"session":session,"set":{"last_activity":stamp,"last_message":message}});
+            if super::dense_fixture() && session == "rachel" {
+                patch["set"]["context_tokens"] = json!(198_000);
+                patch["set"]["context_window"] = json!(1_000_000);
+                patch["set"]["busy"] = json!(true);
+                patch["set"]["latest_state"] = json!("thinking");
+            }
             check(
                 control("/__control/agent", &patch).is_ok(),
                 "fixture updates sidebar preview",
@@ -199,7 +209,12 @@ pub(super) fn start(out: String) {
             true
         }),
     )];
-    for scene in SCENES {
+    let scenes: &[&'static str] = if super::dense_fixture() {
+        &["workspace", "composer", "tooltip", "picker"]
+    } else {
+        &SCENES
+    };
+    for &scene in scenes {
         let case = case.clone();
         let mut frame = None;
         stages.push((
@@ -225,6 +240,18 @@ pub(super) fn start(out: String) {
                             app.focus_composer();
                         }
                         "composer" => app.set_draft_at(&app.active_id(), DRAFT, DRAFT.len()),
+                        "tooltip" => {
+                            app.set_draft_at(&app.active_id(), "", 0);
+                            let (x, y) = crate::org_view::check::center(w, &format!("header-sidebar-toggle:{}", app.active_id()));
+                            headless::pointer_move(x, y);
+                        }
+                        "picker" => {
+                            let key = format!("composer-model:{}", app.active_id());
+                            crate::org_view::check::click(w, &key);
+                            w.global::<crate::MentionBridge>().set_model_labels(model(
+                                (1..=24).map(|n| format!("Studio model {n:02}").into()).collect(),
+                            ));
+                        }
                         "settings" => headless::press_with(&[Key::Control], ","),
                         "keymap" => w.invoke_run_command("edit-keymap".into()),
                         "connection" => w.invoke_run_command("connection".into()),
@@ -246,7 +273,11 @@ pub(super) fn start(out: String) {
                 {
                     return false;
                 }
-                inspect::capture(&case, scene, app, w);
+                if super::dense_fixture() {
+                    inspect::dense(&case, scene, app, w);
+                } else {
+                    inspect::capture(&case, scene, app, w);
+                }
                 if matches!(scene, "settings" | "keymap" | "connection") {
                     headless::press(Key::Escape);
                 }

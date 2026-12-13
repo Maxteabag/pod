@@ -320,6 +320,8 @@ export component Sidebar inherits Surface {
             height: self.visible ? Grid.u17 : 0px;
             Rectangle {
                 height: Grid.u17;
+                accessible-role: groupbox;
+                accessible-id: "sidebar-search-box";
                 horizontal-stretch: 1;
                 opacity: !Look.keyboard-focus || root.explorer-active ? 1 : 0.45;
                 min-width: 0px;

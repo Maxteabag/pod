@@ -50,6 +50,10 @@ use transcript_checks::transcript_check;
 mod feed_checks;
 use feed_checks::{updates_check, teams_check};
 mod visual_matrix;
+
+pub(crate) fn dense_fixture() -> bool {
+    std::env::var_os("CLARP_VISUAL_DENSE").is_some()
+}
 mod studio_checks;
 // ---- startup with a real Host's roster
 mod startup_checks;
