@@ -19,6 +19,8 @@ mod slint_theme;
 slint::include_modules!();
 
 #[cfg(test)]
+mod optical_tests;
+#[cfg(test)]
 mod rail_counts;
 
 struct LabPlatform {
