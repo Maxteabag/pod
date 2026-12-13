@@ -102,6 +102,7 @@ def main():
     cli.add_argument('out', type=Path)
     cli.add_argument('--theme', default='obsidian-frost-dark')
     cli.add_argument('--isolated', action='store_true', help=argparse.SUPPRESS)
+    cli.add_argument("--preview", action="store_true", help="sample the preview manager card and perimeter at 99%")
     args = cli.parse_args()
     out = args.out.resolve()
     if not args.isolated:
@@ -111,7 +112,7 @@ def main():
         return sp.call(['xvfb-run', '-a', '-s', f'-screen 0 {WIDTH}x{HEIGHT}x24 -nolisten tcp',
                         'dbus-run-session', '--config-file=tests/private-bus.conf', '--',
                         sys.executable, str(Path(__file__).resolve()), str(out), '--isolated',
-                        '--theme', args.theme], env=env, timeout=300)
+                        '--theme', args.theme, *(['--preview'] if args.preview else [])], env=env, timeout=300)
     binary = Path('target') / os.getenv('CLARP_CHECK_PROFILE', 'debug') / 'clarp-slint'
     with binary.open('rb') as source:
         digest = hashlib.file_digest(source, 'sha256').hexdigest()
@@ -139,14 +140,16 @@ def main():
                 tmp = path.with_suffix('.new')
                 tmp.write_text(json.dumps(settings))
                 tmp.replace(path)
-            change(100)
+            change(99 if args.preview else 100)
             env = dict(os.environ, CLARP_BASE_URL='http://127.0.0.1:'+port.read_text().strip(),
                        CLARP_SETTINGS=str(path), CLARP_KEYRING='off', CLARP_TOKEN='probe-token',
                        CLARP_TEST_FOREGROUND='1', CLARP_AUDIO_OUTPUT='null', CLARP_LANGUAGE='en',
                        WINIT_X11_SCALE_FACTOR='1', SLINT_SCALE_FACTOR='1', HOME=home, XDG_RUNTIME_DIR=home)
             for key in ['CONFIG', 'CACHE', 'DATA', 'STATE']:
                 env['XDG_'+key+'_HOME'] = str(root/key)
-            app = start([str(binary)], env)
+            if args.preview:
+                env["CLARP_TEST_PREVIEW_FIXTURE"] = "1"
+            app = start([str(binary), *(["--preview-versions"] if args.preview else [])], env)
             def window():
                 if app.poll() is not None:
                     raise RuntimeError("window exited early")
@@ -157,6 +160,16 @@ def main():
                     'windowfocus',win,'mousemove','8','8'],check=True)
             time.sleep(4)
             proof = dict(binary=digest, theme=args.theme, window=win, compositor=owner)
+            if args.preview:
+                # In a large window the outer area is the modal scrim.
+                # At 99% it must transmit the same 2–3 levels as the card.
+                data = sample(ref, out, "manager")
+                proof.update(manager=data, passed=data["reference"][0] >= 250 and all(
+                    1 <= data[area][0] and data[area][2] <= 4
+                    for area in ("rail", "sidebar", "header", "chat", "dock")))
+                (out/"proof.json").write_text(json.dumps(proof, indent=2))
+                print("manager", data, flush=True)
+                return int(not proof["passed"])
             for name, value in [('solid',100),('translucent',70),('reset',100)]:
                 if name != 'solid':
                     previous = (out/'app.log').read_text().count('settings file changed')
