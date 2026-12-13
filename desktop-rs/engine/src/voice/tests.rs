@@ -43,7 +43,8 @@ fn with_peer() -> Engine {
 
 fn confirm(engine: &mut Engine, session: &str) {
     let id = engine.send_in_flight[session].clone();
-    engine.handle_json(&format!("send:{id}"), &Object::new());
+    let token = engine.deliveries[&id].1;
+    engine.handle_json(&format!("send:{token}:{id}"), &Object::new());
 }
 
 #[test]
@@ -183,7 +184,7 @@ fn a_timeout_cannot_release_a_waiting_dictation_after_removal_or_host_change() {
             identify(&mut app, "other");
             snapshot(&mut app, json!([{"session":"x","agent_id":"A"}]));
         }
-        app.delivery_timed_out(&first, token);
+        app.delivery_timed_out("x", &first, token);
         assert_eq!(app.delivery_counter, 1);
         assert!(app.send_in_flight.is_empty() && app.pending_sends.is_empty() && !app.sending());
         assert!(app.conversations["x"].rows().iter().any(|r| r.text == "private" && r.delivery_failed));

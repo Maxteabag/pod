@@ -730,3 +730,40 @@ fn a_reverified_visible_chat_requests_a_full_page_even_at_the_same_head() {
     assert_eq!(app.conversations["chat"].rows()[0].text, "current");
     assert!(app.cache_save_due.contains("chat"));
 }
+
+#[test]
+fn hover_and_send_cannot_carry_a_snapshot_or_clock_to_a_replacement_host() {
+    use clarp_core::{protocol::Agent, roster::Roster};
+    let dir = Scratch::new();
+    let mut app = dir.engine(A);
+    identify(&mut app, "old-host");
+    app.connected = true;
+    app.selected = "other".into();
+    app.roster = Roster::from_agents(vec![Agent {
+        session: "chat".into(),
+        agent_id: "agent".into(),
+        conversation_id: "same".into(),
+        ..Agent::default()
+    }]);
+    dir.reopen().save(A, "chat", &page("first")).unwrap();
+    app.prefetch_chat("chat");
+    drain(&app);
+    app.pump();
+    assert_eq!(app.take_prefetched("chat").unwrap().rows()[0].text, "first");
+
+    // The reply is already queued before the Host changes at the same
+    // address. Its agent and conversation ids may also be identical.
+    app.prefetch_chat("chat");
+    drain(&app);
+    app.begin_feedback("chat", "request", 1, &mut json!({}));
+    assert!(app.send_feedback("chat").is_some());
+    identify(&mut app, "replacement");
+    app.pump();
+    assert!(!app.cache_readable("chat"));
+    assert!(app.take_prefetched("chat").is_none());
+    assert!(app.send_feedback("chat").is_none());
+    app.prefetch_chat("chat");
+    drain(&app);
+    app.pump();
+    assert!(app.take_prefetched("chat").is_none());
+}

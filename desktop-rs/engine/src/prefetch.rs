@@ -52,8 +52,8 @@ impl Prefetch {
 }
 
 impl Engine {
-    /// An intent to open, never a selection. The worker only receives a
-    /// clone of the file cache and the local cache key, no network client.
+    /// An intent to open, never a selection. The worker has access to the
+    /// file cache and its retirement flag. It has no network client.
     pub fn prefetch_chat(&mut self, session: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine
             .prefetch_chat(local));
@@ -62,10 +62,16 @@ impl Engine {
             || self.selected == session
             || self.conversations.contains_key(session)
             || !self.coordination_cacheable(session)
+            || !self.cache_readable(session)
         {
             return;
         }
         let Some(cache) = self.transcript_cache.clone() else {
+            return;
+        };
+        // Only the same cache owner that may read the file synchronously
+        // may start an off-thread read. Forget can revoke an offline alias.
+        let Some(owner) = self.cache_save_token.clone().filter(|w| !w.is_retired()) else {
             return;
         };
         let Some(agent) = self.roster.find(session) else {
@@ -113,6 +119,9 @@ impl Engine {
         let (base, session) = (self.cache_key.clone(), session.to_owned());
         let (sender, wake) = (self.sender.clone(), self.wake.clone());
         self.runtime.spawn_blocking(move || {
+            if owner.is_retired() {
+                return;
+            }
             let snapshot = cache.load(&base, &session);
             let mut page = Conversation::new();
             page.open_session(&session);
@@ -120,9 +129,10 @@ impl Engine {
             let loaded = page
                 .restore_cache_snapshot(&snapshot)
                 .then(|| Box::new(page));
-            if sender
-                .send(Message::Prefetched(session, ticket, loaded))
-                .is_ok()
+            if !owner.is_retired()
+                && sender
+                    .send(Message::Prefetched(session, ticket, loaded))
+                    .is_ok()
             {
                 wake();
             }
@@ -135,6 +145,15 @@ impl Engine {
         ticket: u64,
         loaded: Option<Box<Conversation>>,
     ) {
+        if !self.cache_readable(session)
+            || self
+                .cache_save_token
+                .as_ref()
+                .is_none_or(|w| w.is_retired())
+        {
+            self.prefetch.expire(session, ticket);
+            return;
+        }
         let Some(page) = self
             .prefetch
             .pages
@@ -158,7 +177,13 @@ impl Engine {
     pub(crate) fn take_prefetched(&mut self, session: &str) -> Option<Box<Conversation>> {
         let page = self.prefetch.pages.remove(session)?;
         let agent = self.roster.find(session)?;
-        if !page.matches(agent, Instant::now()) {
+        if !page.matches(agent, Instant::now())
+            || !self.cache_readable(session)
+            || self
+                .cache_save_token
+                .as_ref()
+                .is_none_or(|w| w.is_retired())
+        {
             return None;
         }
         let ready = page.ready?;
