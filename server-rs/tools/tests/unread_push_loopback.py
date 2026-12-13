@@ -120,6 +120,10 @@ class Capture(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(wire)))
         self.end_headers()
         self.wfile.write(wire)
+        if status == 200 and result == 200:
+            # Acceptance and an HTTP response written back to the Host are
+            # different observations. Teardown can race the latter.
+            self.server.answered.record((token, item))
 
 
 class Relay(ThreadingHTTPServer):
@@ -128,6 +132,7 @@ class Relay(ThreadingHTTPServer):
         self.host = None
         self.requests = History()
         self.accepted = History()
+        self.answered = History()
         self.errors = []
         self.responses = {}
         self.grants = {}
