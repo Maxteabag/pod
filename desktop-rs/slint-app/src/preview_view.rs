@@ -268,6 +268,8 @@ pub fn run_manager(settings: &clarp_core::settings::Settings) -> ! {
             std::process::exit(1);
         }
     };
+
+    window.set_window_opacity(crate::opacity::preview(settings));
     MANAGER.with(|m| *m.borrow_mut() = Some(window.as_weak()));
     start(true);
     window.on_choose(|hash| select(&hash));

@@ -102,7 +102,10 @@ export component AppWindow inherits Window {
     title: root.selected-name == "" ? "Pod" : root.selected-name + " · Pod";
     preferred-width: Grid.u550;
     preferred-height: Grid.u350;
-    background: Palette.window;
+    // The compositor sees one group. Glass fills, text and backgrounds
+    // keep their relative contrast inside it. The opaque path needs no layer.
+    in property <float> window-opacity: 1;
+    background: root.window-opacity < 1 ? transparent : Palette.window;
     init => { Design.viewport-height = root.height; }
     changed height => { Design.viewport-height = root.height; }
     // Interface chrome uses Palette.chrome-family (proportional sans-serif in
@@ -349,332 +352,340 @@ export component AppWindow inherits Window {
 
     // Placed (x and y set), so nothing inside sets the window's minimum or
     // maximum size: only the user and the window system size the window.
-    keys := FocusScope {
-        x: 0;
-        y: 0;
+    Rectangle {
+        x: 0px;
+        y: 0px;
         width: root.width;
         height: root.height;
-        focus-on-click: false;
-        capture-key-pressed(event) => {
-            if (TooltipState.text != "") { TooltipState.dismiss(); }
-            if (event.text == Key.Control || event.text == Key.ControlR) { Look.ctrl-held = true; }
-            if (root.shortcut(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, event.repeat)) {
-                return accept;
+        background: root.window-opacity < 1 ? Palette.window : transparent;
+        opacity: root.window-opacity;
+        keys := FocusScope {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            focus-on-click: false;
+            capture-key-pressed(event) => {
+                if (TooltipState.text != "") { TooltipState.dismiss(); }
+                if (event.text == Key.Control || event.text == Key.ControlR) { Look.ctrl-held = true; }
+                if (root.shortcut(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, event.repeat)) {
+                    return accept;
+                }
+                reject
             }
-            reject
-        }
-        capture-key-released(event) => {
-            if (event.text == Key.Control || event.text == Key.ControlR) { Look.ctrl-held = false; }
-            root.key-released(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
-            reject
-        }
+            capture-key-released(event) => {
+                if (event.text == Key.Control || event.text == Key.ControlR) { Look.ctrl-held = false; }
+                root.key-released(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
+                reject
+            }
 
-        // The shortcut bar is the window's footer, under every column.
-        HorizontalLayout {
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: parent.height - (footer.visible ? footer.height : 0px);
-            if root.nav-rail-visible: NavRail {
-                surface: root.surface;
-                attention: root.attention;
-                intentions-attention: root.intentions-attention;
-                artifacts-open: ArtifactPanelBridge.open;
-                artifacts-count: ArtifactsLibraryBridge.total-count;
-                muted: root.muted;
-                keyboard-focus: Look.keyboard-focus;
-                server-initial: root.server-initial;
-                primary-items: NavBridge.primary-items;
-                footer-items: NavBridge.footer-items;
-                item-clicked(kind, action) => {
-                    if (kind == "surface") {
-                        root.surface-chosen(action);
-                    } else if (action == "toggle-artifacts") {
-                        ArtifactPanelBridge.toggle-panel();
-                    } else if (action == "mute") {
-                        root.toggle-muted();
-                    } else {
-                        root.run-command(action);
-                    }
-                }
-                new-agent => { root.run-command("new"); }
-                open-connection => { root.run-command("connection"); }
-                live: root.connection == "live";
-            }
-            sidebar := Sidebar {
-                visible: root.sidebar-visible && !root.narrow-organization;
-                min-width: root.target-sidebar-width;
-                preferred-width: root.target-sidebar-width;
-                max-width: root.target-sidebar-width;
-                horizontal-stretch: 0;
-                clip: true;
-                rows: root.chats;
-                rooms: root.rooms;
-                archived: root.archived;
-                archived-count: root.archived-count;
-                unread-rooms: root.unread-rooms;
-                triage-working: root.triage-working;
-                triage-needs: root.triage-needs;
-                triage-snoozed: root.triage-snoozed;
-                roster-note: root.roster-note;
-                roster-note-detail: root.roster-note-detail;
-                cursor: root.sidebar-cursor;
-                minimal: root.minimal-ui;
-                compact: root.explorer-compact;
-                nav-rail-visible: root.nav-rail-visible;
-                surface: root.surface;
-                attention: root.attention;
-                intentions-attention: root.intentions-attention;
-                footer-nav-items: NavBridge.sidebar-footer-items;
-                workspace-menu-items: NavBridge.workspace-menu-items;
-                hide => { root.run-command("sidebar"); }
-                new-agent => { root.run-command("new"); }
-                open-surface(surface) => { root.surface-chosen(surface); }
-                show-nav-rail => { root.run-command("settingrow:nav-rail:1"); }
-                chosen(session) => { root.chat-chosen(session); }
-                story-opened(session) => { root.story-opened(session); }
-                processes(session, x, y) => { ProcessesBridge.show(session, x, y); }
-                filter-changed => { root.filter-changed(); }
-                archive-toggled(on) => { root.archive-toggled(on); }
-                done-toggled(parent) => { root.done-helpers-toggled(parent); }
-                fold-toggled(session) => { root.fold-toggled(session); }
-                restore(session) => { root.restore-agent(session); }
-                row-index(session, kind) => { return root.sidebar-row-index(session, kind); }
-            }
-            VerticalLayout {
-                min-width: 0px;
-                horizontal-stretch: 1;
-                if HostDownBridge.device-offline: DeviceOfflineBanner { }
-                if PreviewBridge.enabled && (PreviewBridge.update-label != "" || PreviewBridge.pinned || PreviewBridge.error != ""): PreviewBanner {
-                    update-label: PreviewBridge.update-label;
-                    pinned: PreviewBridge.pinned;
-                    error: PreviewBridge.error;
-                    can-update: PreviewBridge.can-restart && !PreviewBridge.busy;
-                    update => { PreviewBridge.update(); }
-                    versions => { root.run-command("preview-versions"); }
-                }
-                Rectangle {
-                    vertical-stretch: 1;
-                    min-width: 0px;
-                    clip: true;
-                    Workspace {
-                        visible: root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization";
-                        width: parent.width;
-                        height: parent.height;
-                        panes: root.panes;
-                        pane-press: root.pane-press;
-                        splits: root.splits;
-                        workspaces: root.workspaces;
-                        save-warning: root.save-warning;
-                        save-warning-dismiss-key: root.save-warning-dismiss-key;
-                        save-warning-keep-key: root.save-warning-keep-key;
-                        bar-visible: root.workspace-bar;
-                        activate(id) => { root.pane-activated(id); }
-                        send(id, text, queue) => { return root.send(id, text, queue); }
-                        stop(id) => { root.stop(id); }
-                        draft-edited(id, text) => { root.draft-edited(id, text); }
-                        attach(id) => { root.attach(id); }
-                        remove-attachment(id, attachment) => { root.remove-attachment(id, attachment); }
-                        link-clicked(url) => { root.link-clicked(url); }
-                        load-older(id) => { root.load-older(id); }
-                        scroll-journal(id, cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows) => { root.scroll-journal(id, cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows); }
-                        toggle-activity(id, message, group) => { root.toggle-activity(id, message, group); }
-                        copy-message(id, message) => { root.copy-message(id, message); }
-                        select-message(id, message) => { root.select-message(id, message); }
-                        silence => { root.silence(); }
-                        cancel-transcription(id) => { root.cancel-transcription(id); }
-                        reported(id, follows, at-end, offset, transcript, composer, top) => {
-                            root.pane-reported(id, follows, at-end, offset, transcript, composer, top);
+            // The shortcut bar is the window's footer, under every column.
+            HorizontalLayout {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height - (footer.visible ? footer.height : 0px);
+                if root.nav-rail-visible: NavRail {
+                    surface: root.surface;
+                    attention: root.attention;
+                    intentions-attention: root.intentions-attention;
+                    artifacts-open: ArtifactPanelBridge.open;
+                    artifacts-count: ArtifactPanelBridge.total-count;
+                    muted: root.muted;
+                    keyboard-focus: Look.keyboard-focus;
+                    server-initial: root.server-initial;
+                    primary-items: NavBridge.primary-items;
+                    footer-items: NavBridge.footer-items;
+                    item-clicked(kind, action) => {
+                        if (kind == "surface") {
+                            root.surface-chosen(action);
+                        } else if (action == "toggle-artifacts") {
+                            ArtifactPanelBridge.toggle-panel();
+                        } else if (action == "mute") {
+                            root.toggle-muted();
+                        } else {
+                            root.run-command(action);
                         }
-                        switch-workspace(id) => { root.switch-workspace(id); }
-                        create-workspace => { root.create-workspace(); }
-                        save-layout-instead => { root.save-layout-instead(); }
-                        dismiss-save-warning => { root.dismiss-save-warning(); }
-                        resize-split(id, ratio) => { root.resize-split(id, ratio); }
-                        balance => { root.balance(); }
-                        new-agent => { root.run-command("new"); }
-                        open-terminal(id) => { root.pane-activated(id); root.run-command("agent-terminal"); }
-                        talk(id) => { root.pane-activated(id); root.run-command("talk"); }
-                        toggle-sidebar => { root.run-command("sidebar"); }
                     }
-                    settings := Settings {
-                        visible: root.surface == "settings";
-                        width: parent.width;
-                        height: parent.height;
-                        rows: root.setting-rows;
-                        current: root.setting-current;
-                        moved(index) => { root.setting-current = index; }
-                        activated(id) => { root.setting-changed(id, 0); }
-                        adjusted(id, delta) => { root.setting-changed(id, delta); }
-                        query: root.settings-query;
-                        scope: root.settings-scope;
-                        host-label: root.settings-host-label;
-                        host-connected: root.settings-host-connected;
-                        category: root.settings-category;
-                        searched(text) => { root.settings-searched(text); }
-                        scope-chosen(scope) => { root.settings-scope-chosen(scope); }
-                        category-chosen(cat) => { root.settings-category-chosen(cat); }
-                        reset(id, section) => { root.setting-reset(id, section); }
-                        close => { root.surface-chosen("chats"); }
+                    new-agent => { root.run-command("new"); }
+                    open-connection => { root.run-command("connection"); }
+                    live: root.connection == "live";
+                }
+                sidebar := Sidebar {
+                    visible: root.sidebar-visible && !root.narrow-organization;
+                    min-width: root.target-sidebar-width;
+                    preferred-width: root.target-sidebar-width;
+                    max-width: root.target-sidebar-width;
+                    horizontal-stretch: 0;
+                    clip: true;
+                    rows: root.chats;
+                    rooms: root.rooms;
+                    archived: root.archived;
+                    archived-count: root.archived-count;
+                    unread-rooms: root.unread-rooms;
+                    triage-working: root.triage-working;
+                    triage-needs: root.triage-needs;
+                    triage-snoozed: root.triage-snoozed;
+                    roster-note: root.roster-note;
+                    roster-note-detail: root.roster-note-detail;
+                    cursor: root.sidebar-cursor;
+                    minimal: root.minimal-ui;
+                    compact: root.explorer-compact;
+                    nav-rail-visible: root.nav-rail-visible;
+                    surface: root.surface;
+                    attention: root.attention;
+                    intentions-attention: root.intentions-attention;
+                    footer-nav-items: NavBridge.sidebar-footer-items;
+                    workspace-menu-items: NavBridge.workspace-menu-items;
+                    hide => { root.run-command("sidebar"); }
+                    new-agent => { root.run-command("new"); }
+                    open-surface(surface) => { root.surface-chosen(surface); }
+                    show-nav-rail => { root.run-command("settingrow:nav-rail:1"); }
+                    chosen(session) => { root.chat-chosen(session); }
+                    story-opened(session) => { root.story-opened(session); }
+                    processes(session, x, y) => { ProcessesBridge.show(session, x, y); }
+                    filter-changed => { root.filter-changed(); }
+                    archive-toggled(on) => { root.archive-toggled(on); }
+                    done-toggled(parent) => { root.done-helpers-toggled(parent); }
+                    fold-toggled(session) => { root.fold-toggled(session); }
+                    restore(session) => { root.restore-agent(session); }
+                    row-index(session, kind) => { return root.sidebar-row-index(session, kind); }
+                }
+                VerticalLayout {
+                    min-width: 0px;
+                    horizontal-stretch: 1;
+                    if HostDownBridge.device-offline: DeviceOfflineBanner { }
+                    if PreviewBridge.enabled && (PreviewBridge.update-label != "" || PreviewBridge.pinned || PreviewBridge.error != ""): PreviewBanner {
+                        update-label: PreviewBridge.update-label;
+                        pinned: PreviewBridge.pinned;
+                        error: PreviewBridge.error;
+                        can-update: PreviewBridge.can-restart && !PreviewBridge.busy;
+                        update => { PreviewBridge.update(); }
+                        versions => { root.run-command("preview-versions"); }
                     }
-                    updates := Updates {
-                        visible: root.surface == "updates";
-                        width: parent.width;
-                        height: parent.height;
-                        stories: UpdatesBridge.stories;
-                        attention: UpdatesBridge.attention;
-                        jobs: UpdatesBridge.jobs;
-                        artifacts: UpdatesBridge.artifacts;
-                        selected-artifact <=> UpdatesBridge.selected-artifact;
-                        loading: UpdatesBridge.loading;
-                        error: UpdatesBridge.error;
-                        open-story(session) => { root.story-opened(session); }
-                        refresh => { UpdatesBridge.refresh(); }
-                        resolve(id, choice, revision) => { UpdatesBridge.resolve-decision(id, choice, revision); }
-                        cancel-job(id) => { UpdatesBridge.cancel-job(id); }
-                        job-output(id) => { UpdatesBridge.job-output(id); }
-                        open-report(id, session) => { UpdatesBridge.open-report(id, session); }
-                        open-chat(session) => { UpdatesBridge.open-chat(session); }
-                        delete-artifact(id, session) => { UpdatesBridge.delete-artifact(id, session); }
-                        cancel-delete-artifact => { UpdatesBridge.cancel-delete-artifact(); }
-                        close => { root.surface-chosen("chats"); }
-                    }
-                    if HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
-                        width: parent.width;
-                        height: parent.height;
-                        panel: HostDownBridge.page;
-                    }
-                    artifacts-library-surface := ArtifactsLibrary {
-                        visible: root.surface == "artifacts";
-                        width: parent.width;
-                        height: parent.height;
-                        close => { root.surface-chosen("chats"); }
-                    }
-                    teams := Teams {
-                        visible: root.surface == "teams";
-                        width: parent.width;
-                        height: parent.height;
-                        teams: TeamsBridge.list;
-                        messages: TeamsBridge.messages;
-                        members: TeamsBridge.members;
-                        selected: TeamsBridge.selected;
-                        title: TeamsBridge.title;
-                        subtitle: TeamsBridge.subtitle;
-                        nudging: TeamsBridge.nudging;
-                        loading: TeamsBridge.loading;
-                        error: TeamsBridge.error;
-                        grouped: TeamsBridge.grouped;
-                        select(id) => { TeamsBridge.action("select", id); }
-                        refresh => { TeamsBridge.action("refresh", ""); }
-                        toggle-grouping => { TeamsBridge.action("grouping", ""); }
-                        create => { TeamsBridge.action("create", ""); }
-                        edit => { TeamsBridge.action("edit", ""); }
-                        toggle-nudging => { TeamsBridge.action("nudging", ""); }
-                        delete => { TeamsBridge.action("delete", ""); }
-                        add-member => { TeamsBridge.action("add-member", ""); }
-                        remove-member(id) => { TeamsBridge.action("remove-member", id); }
-                        open-chat(session) => { TeamsBridge.open-chat(session); }
-                        close => { root.surface-chosen("chats"); }
-                    }
-                    intentions-surface := Intentions {
-                        visible: root.surface == "intentions";
-                        width: parent.width;
-                        height: parent.height;
-                        close => { root.surface-chosen("chats"); }
-                    }
-                    dashboards-surface := Dashboards {
-                        visible: root.surface == "dashboards";
-                        width: parent.width;
-                        height: parent.height;
-                        close => { root.surface-chosen("chats"); }
-                    }
-                    org-surface := OrgView {
-                        visible: root.surface == "organization";
-                        width: parent.width;
-                        height: parent.height;
-                        close => { root.surface-chosen("chats"); }
-                    }
-                    FocusRing { shown: Focus.mode == "settings" || Focus.mode == "settings-search" || Focus.mode == "updates" || Focus.mode == "artifacts" || Focus.mode == "artifacts-search" || Focus.mode == "teams" || Focus.mode == "intentions" || Focus.mode == "dashboards"; }
-                    if root.error != "": ErrorBanner {
-                        x: 0;
-                        y: 0;
-                        width: parent.width;
-                        error: root.error;
-                        dismiss-key: root.error-dismiss-key;
-                        dismiss => { root.dismiss-error(); }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        min-width: 0px;
+                        clip: true;
+                        Workspace {
+                            visible: root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization";
+                            width: parent.width;
+                            height: parent.height;
+                            panes: root.panes;
+                            splits: root.splits;
+                            workspaces: root.workspaces;
+                            save-warning: root.save-warning;
+                            save-warning-dismiss-key: root.save-warning-dismiss-key;
+                            save-warning-keep-key: root.save-warning-keep-key;
+                            bar-visible: root.workspace-bar;
+                            activate(id) => { root.pane-activated(id); }
+                            send(id, text, queue) => { return root.send(id, text, queue); }
+                            stop(id) => { root.stop(id); }
+                            draft-edited(id, text) => { root.draft-edited(id, text); }
+                            attach(id) => { root.attach(id); }
+                            remove-attachment(id, attachment) => { root.remove-attachment(id, attachment); }
+                            link-clicked(url) => { root.link-clicked(url); }
+                            load-older(id) => { root.load-older(id); }
+                            scroll-journal(id, cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows) => { root.scroll-journal(id, cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows); }
+                            toggle-activity(id, message, group) => { root.toggle-activity(id, message, group); }
+                            copy-message(id, message) => { root.copy-message(id, message); }
+                            select-message(id, message) => { root.select-message(id, message); }
+                            silence => { root.silence(); }
+                            cancel-transcription(id) => { root.cancel-transcription(id); }
+                            paste-image(id) => { return root.paste-image(id); }
+                            reported(id, follows, at-end, offset, transcript, composer, top) => {
+                                root.pane-reported(id, follows, at-end, offset, transcript, composer, top);
+                            }
+                            switch-workspace(id) => { root.switch-workspace(id); }
+                            create-workspace => { root.create-workspace(); }
+                            save-layout-instead => { root.save-layout-instead(); }
+                            dismiss-save-warning => { root.dismiss-save-warning(); }
+                            resize-split(id, ratio) => { root.resize-split(id, ratio); }
+                            balance => { root.balance(); }
+                            new-agent => { root.run-command("new"); }
+                            open-terminal(id) => { root.pane-activated(id); root.run-command("agent-terminal"); }
+                            talk(id) => { root.pane-activated(id); root.run-command("talk"); }
+                            toggle-sidebar => { root.run-command("sidebar"); }
+                        }
+                        settings := Settings {
+                            visible: root.surface == "settings";
+                            width: parent.width;
+                            height: parent.height;
+                            rows: root.setting-rows;
+                            current: root.setting-current;
+                            moved(index) => { root.setting-current = index; }
+                            activated(id) => { root.setting-changed(id, 0); }
+                            adjusted(id, delta) => { root.setting-changed(id, delta); }
+                            query: root.settings-query;
+                            scope: root.settings-scope;
+                            host-label: root.settings-host-label;
+                            host-connected: root.settings-host-connected;
+                            category: root.settings-category;
+                            searched(text) => { root.settings-searched(text); }
+                            scope-chosen(scope) => { root.settings-scope-chosen(scope); }
+                            category-chosen(cat) => { root.settings-category-chosen(cat); }
+                            reset(id, section) => { root.setting-reset(id, section); }
+                            close => { root.surface-chosen("chats"); }
+                        }
+                        updates := Updates {
+                            visible: root.surface == "updates";
+                            width: parent.width;
+                            height: parent.height;
+                            stories: UpdatesBridge.stories;
+                            attention: UpdatesBridge.attention;
+                            jobs: UpdatesBridge.jobs;
+                            artifacts: UpdatesBridge.artifacts;
+                            selected-artifact <=> UpdatesBridge.selected-artifact;
+                            loading: UpdatesBridge.loading;
+                            error: UpdatesBridge.error;
+                            open-story(session) => { root.story-opened(session); }
+                            refresh => { UpdatesBridge.refresh(); }
+                            resolve(id, choice, revision) => { UpdatesBridge.resolve-decision(id, choice, revision); }
+                            cancel-job(id) => { UpdatesBridge.cancel-job(id); }
+                            job-output(id) => { UpdatesBridge.job-output(id); }
+                            open-report(id, session) => { UpdatesBridge.open-report(id, session); }
+                            open-chat(session) => { UpdatesBridge.open-chat(session); }
+                            delete-artifact(id, session) => { UpdatesBridge.delete-artifact(id, session); }
+                            cancel-delete-artifact => { UpdatesBridge.cancel-delete-artifact(); }
+                            close => { root.surface-chosen("chats"); }
+                        }
+                        if HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
+                            width: parent.width;
+                            height: parent.height;
+                            panel: HostDownBridge.page;
+                        }
+                        artifacts-library-surface := ArtifactsLibrary {
+                            visible: root.surface == "artifacts";
+                            width: parent.width;
+                            height: parent.height;
+                            close => { root.surface-chosen("chats"); }
+                        }
+                        teams := Teams {
+                            visible: root.surface == "teams";
+                            width: parent.width;
+                            height: parent.height;
+                            teams: TeamsBridge.list;
+                            messages: TeamsBridge.messages;
+                            members: TeamsBridge.members;
+                            selected: TeamsBridge.selected;
+                            title: TeamsBridge.title;
+                            subtitle: TeamsBridge.subtitle;
+                            nudging: TeamsBridge.nudging;
+                            loading: TeamsBridge.loading;
+                            error: TeamsBridge.error;
+                            grouped: TeamsBridge.grouped;
+                            select(id) => { TeamsBridge.action("select", id); }
+                            refresh => { TeamsBridge.action("refresh", ""); }
+                            toggle-grouping => { TeamsBridge.action("grouping", ""); }
+                            create => { TeamsBridge.action("create", ""); }
+                            edit => { TeamsBridge.action("edit", ""); }
+                            toggle-nudging => { TeamsBridge.action("nudging", ""); }
+                            delete => { TeamsBridge.action("delete", ""); }
+                            add-member => { TeamsBridge.action("add-member", ""); }
+                            remove-member(id) => { TeamsBridge.action("remove-member", id); }
+                            open-chat(session) => { TeamsBridge.open-chat(session); }
+                            close => { root.surface-chosen("chats"); }
+                        }
+                        intentions-surface := Intentions {
+                            visible: root.surface == "intentions";
+                            width: parent.width;
+                            height: parent.height;
+                            close => { root.surface-chosen("chats"); }
+                        }
+                        dashboards-surface := Dashboards {
+                            visible: root.surface == "dashboards";
+                            width: parent.width;
+                            height: parent.height;
+                            close => { root.surface-chosen("chats"); }
+                        }
+                        org-surface := OrgView {
+                            visible: root.surface == "organization";
+                            width: parent.width;
+                            height: parent.height;
+                            close => { root.surface-chosen("chats"); }
+                        }
+                        FocusRing { shown: Focus.mode == "settings" || Focus.mode == "settings-search" || Focus.mode == "updates" || Focus.mode == "artifacts" || Focus.mode == "artifacts-search" || Focus.mode == "teams" || Focus.mode == "intentions" || Focus.mode == "dashboards"; }
+                        if root.error != "": ErrorBanner {
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            error: root.error;
+                            dismiss-key: root.error-dismiss-key;
+                            dismiss => { root.dismiss-error(); }
+                        }
                     }
                 }
+                artifact-panel := ArtifactSidePanel {
+                    horizontal-stretch: 0;
+                    docked: true;
+                    visible: !ArtifactPanelBridge.fullscreen
+                        && ArtifactPanelBridge.open
+                        && root.surface != "chats";
+                    workspace-width: Math.max(Grid.u200, root.width - (root.nav-rail-visible ? Grid.u28 : 0px) - root.target-sidebar-width);
+                }
             }
-            artifact-panel := ArtifactSidePanel {
-                horizontal-stretch: 0;
-                docked: true;
-                visible: !ArtifactPanelBridge.fullscreen
-                    && ArtifactPanelBridge.open
-                    && root.surface != "chats";
-                workspace-width: Math.max(Grid.u200, root.width - (root.nav-rail-visible ? Grid.u28 : 0px) - root.target-sidebar-width);
+            footer := ShortcutBar {
+                accessible-id: "shortcut-footer";
+                // Vim input and feedback still need a line when persistent hints are off.
+                visible: root.shortcuts-visible || root.vim-line != "" || root.vim-message != "";
+                y: parent.height - self.height;
+                width: parent.width;
+                mode: root.keyboard-mode;
+                connection: root.connection;
+                hints: root.hints;
+                vim-mode: root.vim-mode;
+                vim-mode-label: root.vim-mode-label;
+                vim-line: root.vim-line;
+                vim-message: root.vim-message;
+            }
+            if root.vim-which.length > 0: VimWhichKey {
+                x: parent.width - self.width - Grid.u8;
+                y: parent.height - (footer.visible ? footer.height : 0px) - self.height - Grid.u5;
+                pending: root.vim-pending;
+                items: root.vim-which;
+            }
+            overlays := AppOverlays {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                overlay: root.overlay;
+                footer-inset: footer.visible ? footer.height : 0px;
+                overlay-closed => { root.overlay-closed(); }
+                link-clicked(url) => { root.link-clicked(url); }
+            }
+            switcher := Switcher {
+                visible: root.switcher-open;
+                placeholder: root.switcher-placeholder;
+                empty-text: root.switcher-empty;
+                hint: root.switcher-hint;
+                note: root.switcher-note;
+                tabs: root.switcher-tabs;
+                tabs-more: root.switcher-tabs-more;
+                tab: root.switcher-tab;
+                tab-chosen(index) => { root.switcher-tab-chosen(index); }
+                width: parent.width;
+                height: parent.height;
+                rows: root.switcher-rows;
+                current: root.switcher-current;
+                edited(text) => { root.switcher-edited(text); }
+                chosen(index) => { root.switcher-chosen(index); }
+                moved(index) => { root.switcher-moved(index); }
+                dismissed => { root.switcher-dismissed(); }
+                adjusted(index, delta) => { root.switcher-adjusted(index, delta); }
+            }
+            if PlaybackBridge.fullscreen: MediaPlayer {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                fills-window: true;
             }
         }
-        footer := ShortcutBar {
-            accessible-id: "shortcut-footer";
-            // Vim input and feedback still need a line when persistent hints are off.
-            visible: root.shortcuts-visible || root.vim-line != "" || root.vim-message != "";
-            y: parent.height - self.height;
-            width: parent.width;
-            mode: root.keyboard-mode;
-            connection: root.connection;
-            hints: root.hints;
-            vim-mode: root.vim-mode;
-            vim-mode-label: root.vim-mode-label;
-            vim-line: root.vim-line;
-            vim-message: root.vim-message;
+        // Draw last, outside every pane, scroll viewport, clip and modal.
+        if TooltipState.text != "" && ChatLook.window-shown: TooltipOverlay {
+            viewport-width: root.width;
+            viewport-height: root.height;
         }
-        if root.vim-which.length > 0: VimWhichKey {
-            x: parent.width - self.width - Grid.u8;
-            y: parent.height - (footer.visible ? footer.height : 0px) - self.height - Grid.u5;
-            pending: root.vim-pending;
-            items: root.vim-which;
-        }
-        overlays := AppOverlays {
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: parent.height;
-            overlay: root.overlay;
-            footer-inset: footer.visible ? footer.height : 0px;
-            overlay-closed => { root.overlay-closed(); }
-            link-clicked(url) => { root.link-clicked(url); }
-        }
-        switcher := Switcher {
-            visible: root.switcher-open;
-            placeholder: root.switcher-placeholder;
-            empty-text: root.switcher-empty;
-            hint: root.switcher-hint;
-            note: root.switcher-note;
-            tabs: root.switcher-tabs;
-            tabs-more: root.switcher-tabs-more;
-            tab: root.switcher-tab;
-            tab-chosen(index) => { root.switcher-tab-chosen(index); }
-            width: parent.width;
-            height: parent.height;
-            rows: root.switcher-rows;
-            current: root.switcher-current;
-            edited(text) => { root.switcher-edited(text); }
-            chosen(index) => { root.switcher-chosen(index); }
-            moved(index) => { root.switcher-moved(index); }
-            dismissed => { root.switcher-dismissed(); }
-            adjusted(index, delta) => { root.switcher-adjusted(index, delta); }
-        }
-        if PlaybackBridge.fullscreen: MediaPlayer {
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: parent.height;
-            fills-window: true;
-        }
-    }
-    // Draw last, outside every pane, scroll viewport, clip and modal.
-    if TooltipState.text != "" && ChatLook.window-shown: TooltipOverlay {
-        viewport-width: root.width;
-        viewport-height: root.height;
     }
 }
