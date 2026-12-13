@@ -158,6 +158,31 @@ def native_findings(args, binary, old_binary):
     return result
 
 
+def pilot_findings(index, captures):
+    """Keep a finding visible even when the first round of gates missed it."""
+    if not index:
+        return []
+    pilot = read(index)
+    require(pilot["status"] == "failed" and pilot["revision"], "need a rejected pilot capture")
+    rows = []
+    for key in ("teenage-tactile", "obsidian-frost-dark"):
+        case = next(c for c in pilot["cases"] if c["theme"] == key and c["layout"] == "compact"
+                    and float(c["scale"]) == 1.0)
+        first = index.parent / case["folder"]
+        final = captures[key, "compact", 1]
+        name = "workspace-pane.png"
+        require(sha(first / name) == case["files"][name], f"changed pilot image {first}")
+        stats = next(z["ink"] for z in read(final/"eyes.json") if z["scene"] == "workspace")
+        require(stats["headerStrike"] == 0, "unexpected line in header")
+        rows.append(dict(name="The rim stays above the title", theme=key,
+                         description="An early version of the new header placed a decorative line through "
+                         "the name. The compiler now requires an edge position. A second test looks for a "
+                         "horizontal stripe at the text centre in the rendered frame.",
+                         red=f'First pass · {pilot["revision"][:12]} · line through title',
+                         green="Final pass · no crossing pixels", before=embed(first/name), after=embed(final/name)))
+    return rows
+
+
 def assemble(args):
     captures, revision, binary = runs(args.index)
     proof = {p["id"]: p for p in read(args.proofs)}
@@ -202,6 +227,7 @@ def assemble(args):
     require(findings, "missing visual observations")
     old_binary = (args.before / "binary.sha").read_text().split()[0]
     findings.extend(native_findings(args, binary, old_binary))
+    findings.extend(pilot_findings(args.pilot, captures))
     notes["limits"].append(f"Full views are {args.width} px wide WebP previews. Each detail retains "
                            "the lossless pixels captured at twice the logical resolution. The five new "
                            "themes are paired with the earlier designs named above the images.")
@@ -217,6 +243,7 @@ def main():
     for name in ("before", "proofs", "notes", "output"):
         cli.add_argument(name, type=Path)
     cli.add_argument("index", type=Path, nargs="+")
+    cli.add_argument("--pilot", type=Path, help="rejected early 2× index with the misplaced header rim")
     cli.add_argument("--rail", type=Path, nargs=2, metavar=("OLD", "NEW"))
     cli.add_argument("--budget", type=Path, action="append", default=[])
     cli.add_argument("--flagships", action="store_true")
