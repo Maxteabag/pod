@@ -5,11 +5,11 @@ The following static TrueType fonts are distributed unmodified under
 the SIL Open Font License, Version 1.1 (OFL-1.1), reproduced below.
 The source URLs and SHA-256 digests are in assets/fonts/SHA256SUMS.
 
-Figtree 2.001 (Regular, SemiBold)
+Figtree 2.001 (Regular, Medium, SemiBold, Bold)
 Erik Kennedy
 Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
 
-Space Grotesk 2.000 (Regular, SemiBold)
+Space Grotesk 2.000 (Regular, Medium, SemiBold, Bold)
 Florian Karsten and Květoslav Bartoš
 Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
 
@@ -17,7 +17,7 @@ Instrument Serif 1.000 (Regular)
 Rodrigo Fuenzalida and Jordan Egstad
 Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif)
 
-IBM Plex Mono 2.005 (Regular)
+IBM Plex Mono 2.005 (Regular, SemiBold)
 Mike Abbink, Paul van der Laan and Pieter van Rosmalen
 Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
 Copyright 2017 IBM Corp. All rights reserved.
