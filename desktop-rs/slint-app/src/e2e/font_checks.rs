@@ -75,12 +75,28 @@ fn bar(window: &crate::AppWindow) -> Vec<String> {
     window.get_hints().iter().map(|h| format!("{} {}", h.keys, h.label).trim().to_owned()).collect()
 }
 
-fn setting(window: &crate::AppWindow, label: &str) -> Option<crate::SettingRow> {
-    window.get_setting_rows().iter().find(|r| r.label == label)
+fn font_detail(window: &crate::AppWindow) -> String {
+    window.get_setting_rows().iter().find(|r| r.id == "font").map(|r| r.detail.to_string()).unwrap_or_default()
 }
 
-fn current_setting(window: &crate::AppWindow) -> String {
-    window.get_setting_rows().row_data(window.get_setting_current() as usize).map(|r| r.label.to_string()).unwrap_or_default()
+// Move to the registered Chat font action by keyboard so its detail is in
+// view in the missing-family capture as well as on the restart pass.
+fn focus_font() -> Stage {
+    ("focus Chat font", Box::new(|_, window, _| {
+        if window.get_surface() != "settings" || !window.get_settings_focused() {
+            return false;
+        }
+        let rows = window.get_setting_rows();
+        let Some(target) = rows.iter().position(|r| r.id == "font") else { return false };
+        let current = window.get_setting_current();
+        if current == target as i32 {
+            check(rows.row_data(target).is_some_and(|r| r.kind == "action" && !r.label.is_empty()),
+                "the Chat font action is selected");
+            return true;
+        }
+        headless::press(if current < target as i32 { Key::DownArrow } else { Key::UpArrow });
+        false
+    }))
 }
 
 fn saved(theme: &str) -> Option<FontOverride> {
@@ -302,11 +318,12 @@ pub fn fonts_check(out: String) {
             headless::press_with(&[Key::Control], ",");
             true
         })),
+        focus_font(),
         ("settings say so", Box::new(move |_, window, elapsed| {
             if window.get_surface() != "settings" || elapsed < Duration::from_millis(300) {
                 return false;
             }
-            let detail = setting(window, "Font").map(|r| r.detail.to_string()).unwrap_or_default();
+            let detail = font_detail(window);
             check(detail.contains("Gone Mono") && detail.contains("not installed") && detail.contains(&theme_family("terminal")), &format!("Settings says so: {detail}"));
             shot(&out4, "fonts-04-missing");
             headless::press(Key::Escape);
@@ -361,20 +378,10 @@ fn fonts_restart_check(out: String) {
             headless::press_with(&[Key::Control], ",");
             true
         })),
-        ("settings", Box::new(|_, window, _| {
-            if window.get_surface() != "settings" || !window.get_settings_focused() {
-                return false;
-            }
-            let detail = setting(window, "Font").map(|r| r.detail.to_string()).unwrap_or_default();
-            check(detail.contains("DejaVu Sans Mono") && detail.contains("16"), &format!("Settings shows the font: {detail}"));
-            true
-        })),
-        // Down, one row a tick, to the font row.
+        focus_font(),
         ("font row", Box::new(|_, window, _| {
-            if current_setting(window) != "Font" {
-                headless::press(Key::DownArrow);
-                return false;
-            }
+            let detail = font_detail(window);
+            check(detail.contains("DejaVu Sans Mono") && detail.contains("16"), &format!("Settings shows the font: {detail}"));
             headless::press(Key::Return);
             true
         })),
@@ -393,8 +400,8 @@ fn fonts_restart_check(out: String) {
             check(saved("hacker").is_none(), "Ctrl+R removes Hacker's font");
             check(family(window) == theme_family("hacker") && size(window) == 15.0, &format!("the theme's default is back: {} {}", family(window), size(window)));
             check(window.get_surface() == "settings", "back in Settings, where it was opened");
-            let detail = setting(window, "Font").map(|r| r.detail.to_string()).unwrap_or_default();
-            check(detail.contains("theme default"), &format!("Settings says so: {detail}"));
+            let detail = font_detail(window);
+            check(detail.contains("theme default") && detail.contains(&theme_family("hacker")), &format!("Settings says so: {detail}"));
             shot(&out2, "fonts-06-reset");
             true
         })),
