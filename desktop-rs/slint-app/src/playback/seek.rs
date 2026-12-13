@@ -2,7 +2,7 @@
 //! the requested seek's reply and a settled playhead can end its authority.
 
 use super::{
-    Kind, NOW, PlaybackBridge, Playing, audio_position, floating, follow_audio, mpv, now_ms,
+    Kind, NOW, PlaybackBridge, Playing, audio_position, controls::Drag, floating, follow_audio, mpv, now_ms,
     platform, with_checkpoints,
 };
 use slint::ComponentHandle;
@@ -11,7 +11,7 @@ use std::time::Duration;
 #[derive(Clone, Copy)]
 pub(super) enum Request {
     Direct(f64),
-    AfterPreview { origin: f64, to: f64, resume: bool },
+    AfterPreview { origin: f64, to: f64, resume: Option<bool> },
 }
 
 impl Request {
@@ -34,8 +34,8 @@ fn clamp_position(to: f64, length: f64) -> f64 {
 enum Phase {
     Deferred,
     Direct,
-    AfterPreview { resume: bool },
-    Restoring { resume: bool },
+    AfterPreview { resume: Option<bool> },
+    Restoring { resume: Option<bool> },
     Failed,
 }
 
@@ -47,10 +47,21 @@ struct Target {
     phase: Phase,
 }
 
+// Keep the first origin through superseding gestures until the pause
+// is approved. Dropping the pending pause cancels its deadline.
+struct Pause {
+    // Zero waits for the first real pause observation. Never write a
+    // pause over an unknown startup choice before mpv reports it.
+    id: u64,
+    origin: f64,
+    _timer: slint::Timer,
+}
+
 #[derive(Default)]
 pub(super) struct Intent {
     serial: u64,
     pending: Option<Target>,
+    pause: Option<Pause>,
 }
 
 impl Intent {
@@ -61,7 +72,7 @@ impl Intent {
 
     pub(super) fn resume(&self) -> Option<bool> {
         match self.pending?.phase {
-            Phase::AfterPreview { resume } | Phase::Restoring { resume } => Some(resume),
+            Phase::AfterPreview { resume } | Phase::Restoring { resume } => resume,
             _ => None,
         }
     }
@@ -72,12 +83,50 @@ impl Intent {
         };
         match &mut pending.phase {
             Phase::AfterPreview { resume } | Phase::Restoring { resume } => {
-                *resume = !*resume;
+                *resume = Some(!resume.unwrap_or(false));
                 true
             }
             Phase::Failed => true,
             _ => false,
         }
+    }
+
+    fn holds_playback(&self) -> bool {
+        self.pending.is_some_and(|p| {
+            matches!(p.phase, Phase::AfterPreview { .. } | Phase::Restoring { .. })
+        })
+    }
+
+    pub(super) fn check_pause(
+        &mut self,
+        state: &mpv::State,
+        origin: f64,
+        queue: impl FnOnce(u64) -> Option<slint::Timer>,
+    ) -> bool {
+        let origin = match &self.pause {
+            // The property notification and set reply can arrive in either order.
+            Some(p) if p.id != 0 && state.pause_reply != p.id => return true,
+            Some(p) if p.id != 0 && state.pause_rejected => {
+                eprintln!("clarp-slint video: preview pause {} rejected by decoder", p.id);
+                return false;
+            }
+            Some(_) if !state.pause_observed => return true,
+            Some(_) if state.paused => {
+                self.pause = None;
+                return true;
+            }
+            Some(p) if p.id != 0 => return true,
+            Some(p) => p.origin, // First observation was autoplay. Pause it now.
+            None => origin,
+        };
+        if state.loaded && (!state.paused || !state.pause_observed)
+            && !state.ended && state.failed.is_none()
+        {
+            let id = if state.paused { 0 } else { self.ticket() };
+            let Some(timer) = queue(id) else { return false };
+            self.pause = Some(Pause { id, origin, _timer: timer });
+        }
+        true
     }
 
     fn failed(&self) -> bool {
@@ -99,8 +148,8 @@ impl Intent {
                 // decoder is still paused on behalf of a drag.
                 let phase = if !state.loaded {
                     Phase::Deferred
-                } else if let Some(resume) = self.resume() {
-                    Phase::AfterPreview { resume }
+                } else if self.holds_playback() {
+                    Phase::AfterPreview { resume: self.resume() }
                 } else {
                     Phase::Direct
                 };
@@ -145,7 +194,7 @@ impl Intent {
         if matches!(pending.phase, Phase::AfterPreview { .. }) && state.failed.is_none() {
             pending.id = self.ticket();
             if send(pending.id, pending.to) {
-                pending.phase = Phase::Restoring { resume: false };
+                pending.phase = Phase::Restoring { resume: Some(false) };
                 self.pending = Some(pending);
                 return;
             }
@@ -155,8 +204,13 @@ impl Intent {
         }
         // Keep the origin authoritative through every late position and
         // EOF, including close. Reopening gives the item a new player.
-        pending.phase = Phase::Failed;
-        self.pending = Some(pending);
+        self.fail(pending.previous, state);
+    }
+
+    fn fail(&mut self, origin: f64, state: &mut mpv::State) {
+        state.position = origin;
+        state.ended = false;
+        self.pending = Some(Target { id: self.serial, previous: origin, to: origin, phase: Phase::Failed });
         state.failed.get_or_insert_with(|| {
             // i18n: video player error: the video could not be played
             clarp_core::tr!("Couldn't play this video")
@@ -198,16 +252,23 @@ impl Intent {
         // The return command's reply can still carry the pre-preview
         // position. Wait for its restart before trusting that sample.
         let restoring = matches!(pending.phase, Phase::Restoring { .. });
-        let play = self.resume();
+        // FILE_LOADED can precede the first unpaused sample even when
+        // the pointer has already been released. Explicit choices win.
+        if let Phase::AfterPreview { resume } = &mut pending.phase
+            && (state.pause_observed || !state.paused) && !state.ended
+        {
+            resume.get_or_insert(!state.paused);
+        }
         if state.loaded
             && !state.seeking
             && state.failed.is_none()
             && state.seek_reply == pending.id
-            && (play.is_none() || state.paused || state.ended)
+            && self.pause.is_none()
+            && (!self.holds_playback() || (state.pause_observed && state.paused) || state.ended)
             && (!restoring || state.ended || state.restarted_seek == pending.id)
             && if state.ended { at_end } else { near || resumed }
         {
-            if play == Some(true) && !state.ended {
+            if self.resume() == Some(true) && !state.ended {
                 resume();
             }
             self.pending = None;
@@ -218,37 +279,113 @@ impl Intent {
         state.position = pending.to;
         false
     }
+
+    fn apply(
+        &mut self,
+        mut drag: Option<&mut Drag>,
+        state: &mut mpv::State,
+        pause: impl FnOnce(u64) -> Option<slint::Timer>,
+        send: impl FnMut(u64, f64) -> bool,
+        resume: impl FnOnce(),
+    ) -> Result<bool, ()> {
+        if let Some(drag) = drag.as_deref_mut() && drag.previewed() {
+            if !self.check_pause(state, drag.origin, pause) {
+                return Err(());
+            }
+            drag.update(state);
+            return Ok(false);
+        }
+        // A press without a preview owns only the thumb. FILE_LOADED
+        // may be the last chance to dispatch a deferred keyboard seek.
+        let Some(pending) = self.pending else { return Ok(false) };
+        if (self.holds_playback() || self.failed())
+            && !self.check_pause(state, pending.previous, pause)
+        {
+            return Err(());
+        }
+        let settled = self.reconcile(state, send, resume);
+        if !settled && self.pending.is_none() && let Some(drag) = drag {
+            // A refused keyboard selection is no longer the drag origin.
+            drag.origin = state.position;
+        }
+        Ok(settled)
+    }
+}
+
+pub(super) fn queue_pause(player: &mpv::Player, generation: u64, id: u64) -> Option<slint::Timer> {
+    if id != 0 && !player.pause_for_preview(id) {
+        eprintln!("clarp-slint video: preview pause {id} refused by queue");
+        return None;
+    }
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::SingleShot, Duration::from_secs(5), move || {
+        pause_timeout(generation, id);
+    });
+    Some(timer)
+}
+
+fn pause_timeout(generation: u64, id: u64) {
+    let failure = NOW.with_borrow_mut(|slot| {
+        let p = slot.as_mut()?;
+        if p.generation != generation || p.seek.pause.as_ref()?.id != id {
+            return None;
+        }
+        eprintln!(
+            "clarp-slint video: preview pause {id} timed out (reply {}, observed {}, paused {})",
+            p.state.pause_reply, p.state.pause_observed, p.state.paused
+        );
+        Some(pause_failed(p))
+    });
+    if let Some((generation, state)) = failure {
+        super::take_state(generation, state);
+    }
+}
+
+// A failed pause can leave sound running on a preview. Retire this
+// decoder and fence already queued updates until the item is reopened.
+pub(super) fn pause_failed(p: &mut Playing) -> (u64, mpv::State) {
+    let origin = p.seek.pause.take().map(|pause| pause.origin)
+        .or_else(|| p.drag.as_ref().map(|d| d.origin))
+        .or_else(|| p.seek.pending.map(|s| s.previous))
+        .unwrap_or(p.state.position);
+    p.drag = None;
+    p.video = None;
+    p.seek.fail(origin, &mut p.state);
+    (p.generation, p.state.clone())
 }
 
 pub(super) fn update(playing: &mut Playing, state: &mut mpv::State) -> bool {
-    if let Some(drag) = &mut playing.drag {
-        drag.update(playing.state.paused, state, || {
-            if let Some(player) = &playing.video {
-                player.set_paused(true);
-            }
-        });
+    if playing.seek.failed() && playing.video.is_none() {
+        *state = playing.state.clone();
         return false;
     }
-    let Some(player) = &playing.video else {
+    if playing.kind == Kind::Audio && let Some(drag) = &mut playing.drag {
+        drag.update(state);
         return false;
-    };
-    // An unpause already in flight can also arrive after release.
-    if playing.state.paused
-        && !state.paused
-        && (playing.seek.resume().is_some() || playing.seek.failed())
-        && state.failed.is_none()
-    {
-        player.set_paused(true);
     }
-    playing.seek.reconcile(
+    let player = playing.video.as_ref();
+    let generation = playing.generation;
+    match playing.seek.apply(
+        playing.drag.as_mut(),
         state,
-        |ticket, target| player.commit_seek(target, ticket),
-        || player.set_paused(false),
-    )
+        |id| queue_pause(player?, generation, id),
+        |ticket, target| player.is_some_and(|p| p.commit_seek(target, ticket)),
+        || {
+            if let Some(p) = player {
+                p.set_paused(false);
+            }
+        },
+    ) {
+        Ok(settled) => settled,
+        Err(()) => {
+            *state = pause_failed(playing).1;
+            false
+        }
+    }
 }
 
 pub(super) fn save(playing: &Playing) {
-    if playing.kind == Kind::Video && playing.video.is_some() {
+    if playing.kind == Kind::Video && (playing.video.is_some() || playing.seek.failed()) {
         save_video(playing);
     }
 }
@@ -262,10 +399,8 @@ fn save_video(playing: &Playing) {
     } else {
         playing.length
     };
-    let position = playing
-        .drag
-        .as_ref()
-        .map(|d| d.origin)
+    let position = playing.seek.pause.as_ref().map(|pause| pause.origin)
+        .or_else(|| playing.drag.as_ref().map(|d| d.origin))
         .or_else(|| playing.seek.pending.map(|s| s.to));
     with_checkpoints(|store| {
         let changed = if playing.state.ended && position.is_none() {

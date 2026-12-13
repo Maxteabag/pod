@@ -11,6 +11,7 @@ fn sample(position: f64, seek_reply: u64) -> mpv::State {
         seek_reply,
         loaded: true,
         paused: true,
+        pause_observed: true,
         duration: 90.0,
         speed: 1.5,
         ..Default::default()
@@ -40,7 +41,7 @@ fn player(generation: u64) -> Playing {
 
 fn hold(p: &mut Playing, paused: bool) {
     let origin = p.state.position;
-    p.drag = Some(controls::Drag::held_after_load(origin, paused, &p.seek));
+    p.drag = Some(controls::Drag::held_after_load(origin, Some(paused), &p.seek));
     let mut frame = sample(84.0, p.state.seek_reply);
     assert!(!update(p, &mut frame));
     assert!(!may_record(p, &frame));
@@ -305,4 +306,155 @@ fn replacement_ignores_a_late_reply_with_the_same_ticket() {
     assert_eq!(replacement.state, sample(65.0, 0));
     assert_eq!(replacement.seek.resume(), Some(false));
     assert_eq!(replacement.seek.pending.unwrap().id, 1);
+}
+
+#[test]
+fn cancel_before_preview_keeps_the_keyboard_seek_even_if_load_goes_quiet() {
+    for accepted in [false, true] {
+        let mut p = player(1);
+        p.state.loaded = false;
+        assert!(p.seek.request(&mut p.state, Request::Direct(40.0), p.length, |_, _| panic!()));
+        let mut press = controls::Drag::default();
+        press.origin = p.state.position;
+        p.drag = Some(press);
+        let mut loaded = sample(0.0, 0);
+        let mut sent = Vec::new();
+        assert_eq!(p.seek.apply(p.drag.as_mut(), &mut loaded, |_| panic!(), |id, to| {
+            sent.push((id, to));
+            accepted
+        }, || panic!()), Ok(false));
+        assert_eq!(sent, [(1, 40.0)]);
+        p.state = loaded;
+        if accepted {
+            let mut reply = sample(40.0, 1);
+            assert_eq!(p.seek.apply(p.drag.as_mut(), &mut reply, |_| panic!(), |_, _| panic!(), || panic!()), Ok(true));
+            p.state = reply;
+        }
+        let expected = if accepted { 40.0 } else { 20.0 };
+        assert_eq!(p.drag.as_ref().unwrap().origin, expected);
+        assert!(p.drag.take().unwrap().finish(84.0, true).is_none());
+        assert!(may_record(&p, &p.state));
+        reopen(&p, expected);
+    }
+}
+
+fn moving(at: f64, reply: u64) -> mpv::State {
+    mpv::State { paused: false, pause_observed: true, ..sample(at, reply) }
+}
+
+#[test]
+fn first_autoplay_after_release_waits_for_both_pause_signals_and_respects_toggles() {
+    for cancel in [true, false] {
+        for reply_first in [true, false] {
+            for toggles in 0..=2 {
+                let mut p = player(1);
+                p.drag = Some(controls::Drag::held_after_load(20.0, None, &p.seek));
+                finish_hold(&mut p, cancel, |id, _| id == 1);
+                assert_eq!(p.seek.resume(), None);
+                for _ in 0..toggles {
+                    p = toggle(p);
+                }
+                // A keyboard commit inherits the gesture even without a play choice yet.
+                assert!(p.seek.request(&mut p.state, Request::Direct(60.0), p.length, |id, _| id == 2));
+                // A cached default pause alongside the exact reply is not an observation.
+                let mut initial = mpv::State { pause_observed: false, ..sample(60.0, 2) };
+                assert_eq!(p.seek.apply(None, &mut initial, |id| {
+                    assert_eq!(id, 0);
+                    Some(slint::Timer::default())
+                }, |_, _| panic!(), || panic!()), Ok(false));
+                let mut first = moving(60.0, 2);
+                assert_eq!(p.seek.apply(None, &mut first, |id| {
+                    assert_eq!(id, 3);
+                    Some(slint::Timer::default())
+                }, |_, _| panic!(), || panic!()), Ok(false));
+                let mut partial = mpv::State {
+                    pause_reply: if reply_first { 3 } else { 0 },
+                    paused: !reply_first,
+                    ..moving(60.0, 2)
+                };
+                for _ in 0..2 {
+                    assert_eq!(p.seek.apply(None, &mut partial, |_| panic!(), |_, _| panic!(), || panic!()), Ok(false));
+                    assert!(!may_record(&p, &partial));
+                }
+                let mut confirmed = mpv::State { pause_reply: 3, paused: true, ..moving(60.0, 2) };
+                let mut resumes = 0;
+                assert_eq!(p.seek.apply(None, &mut confirmed, |_| panic!(), |_, _| panic!(), || resumes += 1), Ok(true));
+                assert_eq!(resumes, usize::from(toggles != 2));
+                assert!(p.seek.pause.is_none() && may_record(&p, &confirmed));
+            }
+        }
+    }
+}
+
+#[test]
+fn preview_pause_refusal_or_missing_approval_retires_recovery_at_the_origin() {
+    for mode in ["queue", "reply", "missing reply", "still playing"] {
+        let mut p = player(9);
+        hold(&mut p, false);
+        let queued = p.seek.check_pause(&moving(20.0, 0), 20.0, |id| {
+            assert_eq!(id, 1);
+            (mode != "queue").then(slint::Timer::default)
+        });
+        if !queued {
+            assert_eq!(mode, "queue");
+            pause_failed(&mut p);
+        } else {
+            finish_hold(&mut p, false, |id, _| id == 2);
+            reopen(&p, 20.0);
+            let mut rejected = mpv::State { seek_rejected: true, ..moving(84.0, 2) };
+            assert_eq!(p.seek.apply(None, &mut rejected, |_| panic!(), |id, to| {
+                assert_eq!((id, to), (3, 20.0));
+                true
+            }, || panic!()), Ok(false));
+            p.state = rejected;
+            p = toggle(p);
+            let mut restored = mpv::State {
+                restarted_seek: 3,
+                pause_reply: if mode == "missing reply" { 0 } else { 1 },
+                paused: mode == "missing reply",
+                pause_rejected: mode == "reply",
+                ..moving(20.0, 3)
+            };
+            assert!(!update(&mut p, &mut restored));
+            p.state = restored;
+            assert_eq!(p.seek.failed(), mode == "reply");
+            NOW.with_borrow_mut(|slot| assert!(slot.replace(p).is_none()));
+            pause_timeout(8, 1);
+            pause_timeout(9, 2);
+            NOW.with_borrow(|slot| assert_eq!(slot.as_ref().unwrap().seek.failed(), mode == "reply"));
+            pause_timeout(9, 1);
+            p = NOW.with_borrow_mut(|slot| slot.take().unwrap());
+        }
+        assert!(p.seek.failed() && p.state.failed.is_some());
+        assert!(p.drag.is_none() && p.seek.pause.is_none());
+        for mut late in [moving(84.0, 3), mpv::State { ended: true, ..sample(90.0, 3) }] {
+            assert!(!update(&mut p, &mut late));
+            assert!(late.failed.is_some() && !late.ended && !may_record(&p, &late));
+            assert_eq!(late.position, 20.0);
+            p.state = late;
+        }
+        reopen(&p, 20.0);
+    }
+}
+
+#[test]
+fn only_a_loaded_preview_waits_for_an_unknown_startup_pause() {
+    let mut p = player(4);
+    let mut startup = mpv::State { pause_observed: false, ..sample(20.0, 0) };
+    assert_eq!(p.seek.apply(None, &mut startup, |_| panic!(), |_, _| panic!(), || panic!()), Ok(false));
+    p.drag = Some(controls::Drag::held_after_load(20.0, None, &p.seek));
+    assert_eq!(p.seek.apply(p.drag.as_mut(), &mut startup, |id| {
+        assert_eq!(id, 0);
+        Some(slint::Timer::default())
+    }, |_, _| panic!(), || panic!()), Ok(false));
+    p.state = startup;
+    finish_hold(&mut p, false, |id, _| id == 1);
+    let mut known = sample(65.0, 1);
+    assert_eq!(p.seek.apply(None, &mut known, |_| panic!(), |_, _| panic!(), || panic!()), Ok(true));
+    assert!(p.seek.pause.is_none());
+    p.state = known;
+    NOW.with_borrow_mut(|slot| assert!(slot.replace(p).is_none()));
+    pause_timeout(4, 0);
+    let p = NOW.with_borrow_mut(|slot| slot.take().unwrap());
+    assert!(may_record(&p, &p.state));
 }

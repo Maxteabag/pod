@@ -17,6 +17,7 @@ use clarp_net::ApiClient;
 const FORMAT_FLAG: c_int = 3;
 const FORMAT_DOUBLE: c_int = 5;
 const EVENT_SHUTDOWN: c_int = 1;
+const EVENT_SET_PROPERTY_REPLY: c_int = 4;
 const EVENT_COMMAND_REPLY: c_int = 5;
 const EVENT_PLAYBACK_RESTART: c_int = 21;
 const EVENT_END_FILE: c_int = 7;
@@ -219,6 +220,7 @@ fn error_text(lib: &Lib, code: c_int) -> String {
 pub struct State {
     pub loaded: bool,
     pub paused: bool,
+    pub pause_observed: bool,
     pub buffering: bool,
     pub ended: bool,
     pub position: f64,
@@ -226,6 +228,8 @@ pub struct State {
     pub volume: f64,
     pub muted: bool,
     pub seeking: bool,
+    pub pause_reply: u64,
+    pub pause_rejected: bool,
     pub seek_reply: u64,
     pub seek_rejected: bool,
     pub restarted_seek: u64,
@@ -415,16 +419,16 @@ impl Player {
         queued
     }
 
-    fn set_flag(&self, name: &str, value: bool) {
-        let Ok(lib) = lib() else { return };
+    fn set_flag(&self, name: &str, value: bool, ticket: u64) -> bool {
+        let Ok(lib) = lib() else { return false };
         let _alive = self.alive.lock();
         if self.stopping.load(Ordering::SeqCst) {
-            return;
+            return false;
         }
         let n = CString::new(name).expect("property");
         let mut flag: c_int = value.into();
         // SAFETY: a live handle; FLAG takes an int, copied before returning.
-        unsafe { (lib.set_property_async)(self.mpv.0, 0, n.as_ptr(), FORMAT_FLAG, (&raw mut flag).cast()) };
+        unsafe { (lib.set_property_async)(self.mpv.0, ticket, n.as_ptr(), FORMAT_FLAG, (&raw mut flag).cast()) >= 0 }
     }
 
     fn set_double(&self, name: &str, value: f64) {
@@ -440,7 +444,11 @@ impl Player {
     }
 
     pub fn set_paused(&self, paused: bool) {
-        self.set_flag("pause", paused);
+        self.set_flag("pause", paused, 0);
+    }
+
+    pub(crate) fn pause_for_preview(&self, ticket: u64) -> bool {
+        self.set_flag("pause", true, ticket)
     }
 
     /// Moves to `seconds` from the start, exactly.
@@ -468,7 +476,7 @@ impl Player {
     }
 
     pub fn set_muted(&self, muted: bool) {
-        self.set_flag("mute", muted);
+        self.set_flag("mute", muted, 0);
     }
 
     /// The surface's size in physical pixels: pictures are drawn to fit it.
@@ -577,6 +585,17 @@ fn render_loop(lib: &'static Lib, render: Ptr, wake: &Wake, stopping: &AtomicBoo
     unsafe { (lib.render_free)(render.0) };
 }
 
+impl State {
+    // Only preview pauses carry nonzero property tickets. Command replies
+    // and property observations have their own userdata namespaces.
+    fn pause_result(&mut self, event: &RawEvent) {
+        if event.reply_userdata > self.pause_reply {
+            self.pause_reply = event.reply_userdata;
+            self.pause_rejected = event.error < 0;
+        }
+    }
+}
+
 fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, media: &Source, deliver: &(dyn Fn(Update) + Send + Sync)) {
     let mut state = State { paused: true, volume: 100.0, speed: 1.0, ..State::default() };
     let mut sent = state.clone();
@@ -586,6 +605,7 @@ fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, media: &Source
         let event = unsafe { &*(lib.wait_event)(mpv.0, 0.25) };
         match event.event_id {
             EVENT_SHUTDOWN => break,
+            EVENT_SET_PROPERTY_REPLY => state.pause_result(event),
             EVENT_COMMAND_REPLY if event.reply_userdata > state.seek_reply => {
                 state.seek_reply = event.reply_userdata;
                 state.seek_rejected = event.error < 0;
@@ -613,7 +633,10 @@ fn event_loop(lib: &'static Lib, mpv: Ptr, stopping: &AtomicBool, media: &Source
                 // SAFETY: as above.
                 let double = || (property.format == FORMAT_DOUBLE && !property.data.is_null()).then(|| unsafe { *property.data.cast::<f64>() });
                 match event.reply_userdata {
-                    1 => state.paused = flag().unwrap_or(state.paused),
+                    1 => if let Some(paused) = flag() {
+                        state.paused = paused;
+                        state.pause_observed = true;
+                    },
                     2 => state.position = double().unwrap_or(state.position),
                     3 => state.duration = double().unwrap_or(state.duration),
                     4 => state.buffering = flag().unwrap_or(false),
