@@ -40,6 +40,26 @@ fn items(keys: &[&str]) -> ModelRc<RailItem> {
     ModelRc::new(VecModel::from(fields.collect::<Vec<_>>()))
 }
 
+fn visible_label(item: &ItemRc) -> Option<String> {
+    if !item.is_visible() {
+        return None;
+    }
+    if let Some(text) = item.downcast::<i_slint_core::items::SimpleText>() {
+        return Some(text.as_pin_ref().text().to_string());
+    }
+    if let Some(text) = item.downcast::<i_slint_core::items::ComplexText>() {
+        return Some(text.as_pin_ref().text().to_string());
+    }
+    let mut child = item.first_child();
+    while let Some(part) = child {
+        if let Some(label) = visible_label(&part) {
+            return Some(label);
+        }
+        child = part.next_sibling();
+    }
+    None
+}
+
 fn collect(item: ItemRc, boxes: &mut BTreeMap<String, Box2>) {
     let id = item
         .accessible_string_property(Property::Id)
@@ -60,6 +80,12 @@ fn collect(item: ItemRc, boxes: &mut BTreeMap<String, Box2>) {
                 item.accessible_string_property(Property::Value).as_deref(),
                 Some(value)
             );
+            let expected = if value.parse::<i32>().unwrap() > 99 {
+                "99+"
+            } else {
+                value
+            };
+            assert_eq!(visible_label(&item).as_deref(), Some(expected));
         }
         let g = item.geometry();
         let p = item.map_to_window(g.origin);
@@ -231,11 +257,13 @@ fn wide_counts_leave_all_four_tiles_visible() {
     slint::platform::set_platform(Box::new(LabPlatform { window: sw.clone() })).unwrap();
     let window = LabWindow::new().unwrap();
     window.set_story("nav-rail".into());
-    let counts = [0, 12, 314, 100_000];
+    let counts = [0, 12, 99, 100, 314, 100_000];
+    window.set_rail_artifacts(100_000);
     let icons = counts.map(|badge| RailItem {
         icon_key: "artifacts".into(),
         accessible_id: format!("rail-count-{badge}").into(),
-        badge,
+        badge_kind: if badge == 100_000 { "artifacts" } else { "" }.into(),
+        badge: if badge == 100_000 { 0 } else { badge },
         tip: "Artifacts".into(),
         ..Default::default()
     });
@@ -269,6 +297,20 @@ fn wide_counts_leave_all_four_tiles_visible() {
                     found,
                     "{id} at {scale}: count {n} covers part of the Artifacts glyph"
                 );
+                let color = window.global::<Palette>().get_count_text();
+                let ink = Rgba([color.red(), color.green(), color.blue(), 255]);
+                let y = (boxes[&format!("count-{n}")].1 * 2.).round() as u32;
+                let painted = (y + 10..y + 38)
+                    .map(|py| {
+                        (154..186)
+                            .filter(|&x| color_dist(*image.get_pixel(x, py), ink) < 72)
+                            .count()
+                    })
+                    .sum::<usize>();
+                assert!(
+                    painted >= 12,
+                    "{id}/{scale}: count {n} missing visible digits"
+                );
             }
         }
     }
@@ -281,4 +323,56 @@ fn wide_counts_leave_all_four_tiles_visible() {
         window.global::<TooltipState>().get_text().as_str(),
         "Artifacts · 100000"
     );
+}
+
+#[test]
+fn a_visible_selection_survives_shrinking_the_rail() {
+    let sw = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(LabPlatform { window: sw.clone() })).unwrap();
+    let window = LabWindow::new().unwrap();
+    window.set_story("nav-rail".into());
+    window.set_rail_primary(items(PRIMARY));
+    window.set_rail_footer(items(FOOTER));
+    window.set_rail_surface("organization".into());
+    apply_theme(&window, "studio-dark");
+    window.global::<ChatLook>().set_reduced_motion(true);
+    window.show().unwrap();
+    let show = |height| {
+        render_image(&sw, 140, height, 2.);
+        render_image(&sw, 140, height, 2.)
+    };
+    let start = 16. + window.global::<Look>().get_header_height();
+    show(440);
+    assert!(bounds(&window)["organization"].bottom() <= 424.);
+    capture(&show(270), "selected-last");
+    let active = bounds(&window)["organization"];
+    assert!(
+        active.1 >= start && active.bottom() <= 254.,
+        "selected organization {active:?} moved out of view on resize"
+    );
+    let scroll = |dy| {
+        let position = slint::LogicalPosition::new(70., 150.);
+        sw.dispatch_event(WindowEvent::PointerMoved { position });
+        sw.dispatch_event(WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.,
+            delta_y: dy,
+        });
+    };
+    scroll(500.);
+    show(270);
+    assert!(bounds(&window)["chats"].1 >= start);
+    window.set_rail_surface("chats".into());
+    show(270);
+    scroll(-500.);
+    show(270);
+    assert!(bounds(&window)["host"].bottom() <= 254.);
+    show(280);
+    assert!(
+        bounds(&window)["chats"].1 < start,
+        "manual scroll lost on resize"
+    );
+    window.set_rail_surface("search".into());
+    capture(&show(280), "selected-search");
+    assert!(bounds(&window)["search"].1 >= start);
 }
