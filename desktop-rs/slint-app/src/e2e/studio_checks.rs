@@ -286,13 +286,17 @@ pub(super) fn start(out: String) {
                 }
                 let rows = w.get_switcher_rows();
                 check(
-                    rows.row_count() == reading_theme::themes().len(),
+                    rows.row_count() == reading_theme::available().count(),
                     "all presets are available",
                 );
                 check(
-                    rows.iter()
-                        .all(|r| r.sample.present && !r.sample.tagline.is_empty()),
-                    "each preset has a swatch and tagline",
+                    rows.iter().zip(reading_theme::available()).all(|(row, theme)| {
+                        row.sample.present
+                            && !row.sample.tagline.is_empty()
+                            && row.sample.paper == color(&theme, "window")
+                            && row.sample.accent == color(&theme, "accent")
+                    }),
+                    "each preset has its own swatch and tagline in catalog order",
                 );
                 check(
                     rows.row_data(w.get_switcher_current() as usize)
