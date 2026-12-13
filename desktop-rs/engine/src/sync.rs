@@ -179,6 +179,7 @@ impl Engine {
     }
 
     pub(crate) fn reset_transient_state(&mut self) {
+        self.reset_visible_read_attempts();
         self.reset_transcript_images();
         self.suspend_updates();
         self.suspend_publications();
