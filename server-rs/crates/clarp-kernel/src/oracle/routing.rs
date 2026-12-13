@@ -420,6 +420,9 @@ impl Conversation {
     /// behind another route. Earlier answers still separate ordinary turns.
     fn gemini_direct_words(&self, route: &Route, current: &[usize]) -> Option<String> {
         let seen = self.pending_revision(route.ident())?;
+        if self.withdrawn_direct_prefix() {
+            return None;
+        }
         let mut boundary = self.routed_revision;
         // A withdrawal may have removed the prefix. Even without a withdrawal,
         // a function first seen after a split cannot identify which words it
