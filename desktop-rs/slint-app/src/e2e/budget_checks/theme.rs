@@ -391,10 +391,11 @@ fn measure(run: Rc<Run>, case: Case) -> Stage {
                 }
                 return false;
             };
-            if !trace::done(trace) {
+            let moving = w.global::<crate::Motion>().get_held();
+            if !trace::done(trace, moving) {
                 return false;
             }
-            let result = metrics::finish(trace, app);
+            let result = metrics::finish(trace, app, moving);
             recording = None;
             match result {
                 Ok(value) => {
@@ -471,6 +472,16 @@ pub(super) fn run(out: String, requested: OsString) {
             doc["scale"] = json!(scale);
             doc["roster"] = json!(app.engine.borrow().roster().agents().len());
             doc["rows"] = json!(app.active_messages().map(|rows| rows.row_count()));
+            let palette = w.global::<crate::Palette>();
+            let design = w.global::<crate::Design>();
+            doc["live"] = json!({
+                "theme": app.engine.borrow().reading_theme(),
+                "session": app.active_session(), "panes": app.engine.borrow().panes().pane_count(),
+                "material": design.get_material().to_string(), "stream": design.get_stream().to_string(),
+                "bodyFamily": palette.get_body_family().to_string(),
+                "codeFamily": palette.get_code_family().to_string(),
+                "chromeFamily": palette.get_chrome_family().to_string(),
+            });
             let complete = cases
                 .iter()
                 .all(|case| doc["scenarios"][case.name()]["passed"].is_boolean());
