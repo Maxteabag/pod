@@ -1,10 +1,9 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Row as SelectableRow, Badge, ChromeLabel, Button } from "../primitives.slint";
-import { Palette, Focus, FocusRing, Look, ChatLook, ChromeText, RevealText, Motion } from "../theme.slint";
+import { Palette, Focus, Look, ChatLook, ChromeText, RevealText, Motion } from "../theme.slint";
 import { CompactWork, ProcessIndicator } from "../processes.slint";
 import { AgentAvatar, AvatarArt } from "../avatar.slint";
-import { Chip } from "../kit/chips.slint";
 
 export struct ChatRow {
     session: string,
@@ -39,7 +38,8 @@ export struct ChatRow {
     done-expanded: bool,
     // Its place in the Ctrl+J queue (1 is next), or 0.
     queue: int,
-    // A working agent's name, letter by letter, for the shimmer.
+    // The row model also supplies split letters. Display the name as one
+    // shaped run so changing work state preserves kerning and elision.
     letters: [string],
     // Sub-agents under this row, and whether they are folded away.
     fold-count: int,
@@ -162,6 +162,33 @@ export component ListSwitch inherits SelectableRow {
     }
 }
 
+// Only the light around the pip breathes. The centre keeps the full
+// contrast of the workspace accent, including with reduced motion.
+component WorkingPip inherits Rectangle {
+    in property <bool> pulsing;
+    property <bool> halo: !Design.ruled && !Design.borderless;
+    width: Design.slot || Design.tactile ? Grid.u5 : root.halo ? Grid.u4 : Grid.u3;
+    height: self.width;
+    accessible-role: image;
+    // i18n: chat list, the indicator beside an agent currently doing work
+    accessible-label: @tr("Agent is working");
+    if root.halo: Rectangle {
+        x: -Space.pin;
+        y: -Space.pin;
+        width: parent.width + 2 * Space.pin;
+        height: self.width;
+        border-radius: self.height / 2;
+        property <float> glow: root.pulsing ? 1 - Math.abs(2 * Math.mod(Motion.spin / 1800ms, 1.0) - 1) : 0;
+        background: Palette.accent.with-alpha(0.08 + 0.12 * self.glow);
+    }
+    Rectangle {
+        border-radius: Design.ruled && !Design.borderless ? Design.fine : self.height / 2;
+        border-width: root.halo ? Grid.pixel : 0px;
+        border-color: Palette.sunken;
+        background: Palette.accent;
+    }
+}
+
 export component Row inherits SelectableRow {
     in property <ChatRow> chat;
     // The keyboard cursor is on this row.
@@ -171,7 +198,6 @@ export component Row inherits SelectableRow {
     in property <bool> reduced-motion;
     // Shown and scrolled into view: its process spinner may turn.
     in property <bool> on-screen: true;
-    property <bool> shimmering: root.chat.busy && !root.reduced-motion && ChatLook.window-shown && root.chat.letters.length > 0;
     // The cursor is here and the list is bringing it into view: its place
     // in the list (again as the list places the row), to scroll it there.
     in property <bool> seeking;
@@ -213,7 +239,7 @@ export component Row inherits SelectableRow {
     min-width: 0px;
     clip: true;
     height: Math.max(root.top-height, text-col.preferred-height);
-    opacity: root.chat.archived ? 0.65 : 1;
+    opacity: root.chat.archived && !root.chat.busy ? 0.65 : 1;
     current: root.cursor;
     chosen: root.chat.selected;
     hovered: touch.has-hover;
@@ -282,7 +308,7 @@ export component Row inherits SelectableRow {
             spacing: Design.gap / 2;
             HorizontalLayout {
                 min-width: 0px;
-                spacing: Space.small;
+                spacing: root.width < Grid.u90 ? Space.tight : Space.small;
                 // The attention queue: 1 is where Ctrl+J goes next.
                 if root.attention: Badge {
                     width: Math.max(Grid.u8, number.preferred-width + Grid.u4);
@@ -300,47 +326,15 @@ export component Row inherits SelectableRow {
                         font-weight: 700;
                     }
                 }
-                // A working agent's name uses the primary colour, and a glow
-                // travels through its letters unless motion is reduced. Scrolled out
-                // of view the glow holds still (the phase only: the row's
-                // layout must not depend on where it is).
-                if !root.shimmering: ChromeLabel {
+                ChromeLabel {
+                    accessible-id: "sidebar-name:" + root.chat.session;
                     font-size: ChromeText.body;
                     text: root.chat.name;
-                    color: root.chat.busy ? Palette.accent : Palette.chrome-text;
-                    font-weight: root.chat.unread || root.chat.busy ? Design.weight : 400;
+                    color: Palette.chrome-text;
+                    font-weight: root.chat.unread || root.chat.busy || root.chat.selected ? Design.weight : 400;
                     overflow: elide;
                     min-width: 0px;
                     horizontal-stretch: 1;
-                }
-                if root.shimmering: shimmer := Rectangle {
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    min-height: shimmer-row.preferred-height;
-                    preferred-height: shimmer-row.preferred-height;
-                    clip: true;
-                    // The glow's centre runs a little past both ends.
-                    property <float> phase: root.on-screen ? Math.mod(Motion.spin / 1800ms, 1.0) * 1.6 - 0.3 : -0.3;
-                    property <int> count: root.chat.letters.length;
-                    shimmer-row := HorizontalLayout {
-                        x: 0px;
-                        y: 0px;
-                        width: parent.width;
-                        height: parent.height;
-                        alignment: start;
-                        spacing: 0px;
-                        for letter[i] in root.chat.letters: ChromeLabel {
-                            font-size: ChromeText.body;
-                            property <float> at: (i + 0.5) / shimmer.count;
-                            property <float> glow: Math.max(0, 1 - Math.abs(self.at - shimmer.phase) * 4);
-                            // Clip the whole run at the edge of the column.
-                            overflow: clip;
-                            text: letter;
-                            color: Palette.accent.mix(Palette.chrome-text, 1 - self.glow * 0.75);
-                            font-weight: Design.weight;
-                            vertical-alignment: center;
-                        }
-                    }
                 }
                 if root.chat.tier != "": Text {
                     text: root.chat.tier;
@@ -433,6 +427,11 @@ export component Row inherits SelectableRow {
                     // i18n: chat list, accessibility label of the snooze mark on a chat row; {} is when the snooze ends, a time such as "14:30" or the phrase "next message"
                     accessible-label: @tr("Snoozed until {}", root.chat.snoozed);
                 }
+                if root.chat.busy: WorkingPip {
+                    y: (parent.height - self.height) / 2;
+                    pulsing: root.on-screen && !root.quiet && ChatLook.window-shown;
+                    accessible-id: "sidebar-busy:" + root.chat.session;
+                }
             }
             if !root.compact: HorizontalLayout {
                 min-width: 0px;
@@ -476,7 +475,7 @@ export component Row inherits SelectableRow {
             if !root.compact && root.chat.activity != "": Text {
                 min-width: 0px;
                 text: root.chat.activity;
-                color: Palette.warning;
+                color: root.chat.busy ? Palette.muted : Palette.warning;
                 font-size: ChromeText.note;
                 overflow: elide;
             }
@@ -484,13 +483,6 @@ export component Row inherits SelectableRow {
                 min-width: 0px;
                 spacing: Space.small;
                 alignment: start;
-                if root.chat.busy: Rectangle {
-                    width: Grid.u3;
-                    height: Grid.u3;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: Design.fine;
-                    background: Palette.accent;
-                }
                 Text {
                     min-width: 0px;
                     horizontal-stretch: 1;

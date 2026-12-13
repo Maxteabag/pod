@@ -43,7 +43,7 @@ export component AgentAvatar inherits Rectangle {
     property <bool> has-portrait: root.portrait.width > 0;
     accessible-role: image;
     accessible-label: root.name;
-    if !root.has-portrait: Image {
+    if !root.has-portrait && !Design.borderless: Image {
         width: root.size;
         height: root.size;
         source: AvatarArt.ring(root.size, Design.stroke, AvatarArt.revision);
@@ -143,7 +143,8 @@ export component StatusPill inherits Rectangle {
         : root.status;
     property <bool> quiet: root.status == "live" || root.status == "done" || root.status == "idle" || root.status == "spawned";
     property <bool> is-interrupted: root.status == "interrupted";
-    property <color> tone: root.status == "thinking" || root.status == "tool" || root.status == "compacting" ? Palette.success
+    property <bool> working: root.status == "thinking" || root.status == "tool" || root.status == "compacting";
+    property <color> tone: root.working ? Palette.accent
         : root.is-interrupted ? Palette.warning.with-alpha(0.86)
         : root.status == "waiting" ? Palette.warning
         : root.status == "error" ? Palette.danger
@@ -171,7 +172,7 @@ export component StatusPill inherits Rectangle {
         }
         if !root.quiet: Text {
             text: Look.keyboard-focus ? root.label.to-uppercase() : root.label;
-            color: root.tone;
+            color: root.working ? Palette.chrome-text : root.tone;
             font-family: Palette.chrome-family;
             font-size: ChromeText.caption;
             font-weight: 600;
