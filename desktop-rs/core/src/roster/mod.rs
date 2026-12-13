@@ -305,14 +305,14 @@ impl Roster {
     }
 
     fn reconcile(&mut self, snapshot: &Object, replace_once: bool) {
-        self.reconcile_rows(snapshot, replace_once, false);
+        self.reconcile_rows(snapshot, replace_once, false, None);
     }
 
     /// A later page must preserve the rows the reader has now. Replaying
     /// the original page would bring back outdated or withheld previews.
-    pub fn append_archived_page(&mut self, page: &Object) {
+    pub fn apply_archived_page(&mut self, page: &Object, append: bool, changed_during_read: &HashSet<String>) {
         if self.archived_only {
-            self.reconcile_rows(page, self.suppress_ops, true);
+            self.reconcile_rows(page, self.suppress_ops, append, Some(changed_during_read));
         }
     }
 
@@ -325,7 +325,7 @@ impl Roster {
         self.publish_rows(retained, self.suppress_ops, false);
     }
 
-    fn reconcile_rows(&mut self, snapshot: &Object, replace_once: bool, append: bool) {
+    fn reconcile_rows(&mut self, snapshot: &Object, replace_once: bool, append: bool, changed_during_read: Option<&HashSet<String>>) {
         let was_live = self.transport_available;
         self.transport_available = true;
         // A snapshot never says the Host is updating: read after the
@@ -345,6 +345,15 @@ impl Roster {
             // first (reordering assumes unique sessions).
             if !seen.insert(session) {
                 eprintln!("Roster: the snapshot lists {session} more than once; keeping the first");
+                continue;
+            }
+            if changed_during_read.is_some_and(|changed| changed.contains(session))
+                && !json::boolean(object, "words_withheld")
+                && let Some(held) = self.find(session)
+                && held.agent_id == json::string(object, "agent_id")
+                && held.conversation_id == json::string(object, "conversation_id")
+            {
+                next.push(held.clone());
                 continue;
             }
             let mut agent = Agent::from_json(object);
@@ -527,6 +536,12 @@ impl Roster {
                         | "stalled_since" | "stalled_action"))
                     .map(|(k, v)| (k.clone(), v.clone())).collect();
                 agent.patch(&safe);
+                if updates.contains_key(crate::availability::FIELD) {
+                    agent.availability = crate::availability::read(updates).map(|mut warning| {
+                        warning.text.clear();
+                        warning
+                    });
+                }
             } else {
                 agent.patch(updates);
             }

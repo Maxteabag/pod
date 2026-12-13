@@ -208,8 +208,8 @@ pub enum Change {
 }
 
 enum Message {
-    Reply(ApiReply),
-    Sse(SseSignal),
+    Reply(u64, ApiReply),
+    Sse(u64, SseSignal),
     Credential { base: String, token: String },
     SnapshotDue,
     PortraitRetry(String),
@@ -577,10 +577,15 @@ impl Engine {
             }
         };
         let reply_post = post(sender.clone(), wake.clone());
-        let api = ApiClient::new(runtime.handle().clone(), move |reply| reply_post(Message::Reply(reply)));
+        let api = ApiClient::with_generation(runtime.handle().clone(), move |generation, reply| {
+            reply_post(Message::Reply(generation, reply))
+        });
         let sse_post = post(sender.clone(), wake.clone());
+        // The stream delivers under its run lock and is stopped before
+        // every API endpoint change. Both can use the same mailbox fence.
+        let endpoint = api.clone();
         let sse = SseClient::new(runtime.handle().clone(), clarp_core::endpoint::SseTiming::default(), move |signal| {
-            sse_post(Message::Sse(signal))
+            sse_post(Message::Sse(endpoint.generation(), signal))
         });
         let muted = config.settings.boolean("audio/muted", true);
         let workspace_store = config.workspace_store.clone();

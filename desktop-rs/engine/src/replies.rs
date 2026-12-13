@@ -43,6 +43,7 @@ impl Engine {
             self.snapshot_not_modified_count += 1;
             self.complete_snapshot_request();
             self.restored_from_cache = false;
+            self.settle_notification_owners(self.snapshot_generation);
             if !self.roster_loaded {
                 self.roster_loaded = true;
                 self.changes.push(Change::Roster);
@@ -198,17 +199,17 @@ impl Engine {
                 let Some(session) = row.get("session").and_then(Value::as_str) else { continue };
                 if mode == "reset" || self.archived.find(session).is_none() {
                     self.roster_rows.covered(session);
+                    if !self.roster_rows.updated_during_archive.contains(session) || row.get("words_withheld") == Some(&Value::Bool(true)) {
+                        self.cache_visibility(row);
+                    }
                 } else if row.get("words_withheld").and_then(Value::as_bool) == Some(true) {
                     // Keep local changes when two pages overlap, but obey
                     // the narrower visibility of the later page.
                     self.accepts_row_event(session, row);
                 }
             }
-            if mode == "reset" {
-                self.archived.apply_snapshot(object);
-            } else {
-                self.archived.append_archived_page(object);
-            }
+            self.archived.apply_archived_page(object, mode != "reset", &self.roster_rows.updated_during_archive);
+            self.roster_rows.updated_during_archive.clear();
             self.archived_next_cursor = object
                 .get("next_cursor")
                 .and_then(Value::as_str)
@@ -228,6 +229,7 @@ impl Engine {
             let scoped = self.roster_rows.scoped_snapshot(object, false);
             self.complete_snapshot_request();
             self.apply_snapshot(scoped.as_ref());
+            self.settle_notification_owners(requested);
             self.confirm_branches(requested, false);
             self.confirm_switches(requested, false);
             // A fresh roster for a catch-up round (`outage.rs`).
