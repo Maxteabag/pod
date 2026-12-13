@@ -173,6 +173,8 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
         }
         let settings: Vec<switcher::SettingRow> = crate::settings_view::rows(app)
             .into_iter()
+            // A connector action belongs to the visible account and list revision.
+            .filter(|r| !r.id.starts_with("connector:"))
             .map(|r| (r.kind.to_string(), r.id.to_string(), r.label.to_string(), r.detail.to_string(), r.on))
             .collect();
         switcher::results(&app.engine.borrow(), &query, toggles, contacts_only, switcher::settings(&settings))

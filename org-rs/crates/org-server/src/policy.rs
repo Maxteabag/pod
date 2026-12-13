@@ -345,7 +345,7 @@ async fn put_group_policy(
     })))
 }
 
-fn scope_applies_to_principal(principal: &Principal, scope: &str) -> bool {
+pub(crate) fn scope_applies_to_principal(principal: &Principal, scope: &str) -> bool {
     if principal.is_external_guest() {
         return false;
     }
