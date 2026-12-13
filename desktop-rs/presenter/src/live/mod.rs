@@ -303,7 +303,10 @@ pub fn present_unpaced(
     // Keep the transport step on the same row, including in modes that
     // normally show each item separately. Real thoughts can then replace
     // startup. Once tools run, the fold keeps its usual tool count.
-    if !conversation && running && !options.veil
+    // A chat can hide agent-to-agent work while showing an ordinary user
+    // turn. Only a known user audience may supply a step in such a chat.
+    let user_turn = view.turn().and_then(|t| t.get("audience")).and_then(|a| a.as_str()) == Some("user");
+    if !conversation && running && (!options.veil || user_turn)
         && let Some(fold) = presented.entries.iter_mut().find(|e| e.kind == Kind::Fold && e.status == "running")
     {
         let activity = view.activity();

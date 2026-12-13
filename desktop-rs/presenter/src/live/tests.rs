@@ -293,3 +293,34 @@ fn visible_startup_progress_needs_no_status_line_and_keeps_the_local_timer() {
         }
     }
 }
+
+#[test]
+fn hiding_coordination_keeps_user_startup_steps_but_never_infers_an_audience() {
+    for audience in [Some("user"), Some("agents"), None] {
+        let mut snapshot = serde_json::json!({
+            "epoch":"e", "lseq":1, "server_now_ms":65_000, "items":[],
+            "turn":{"turn_id":"go","status":"running","started_at_ms":1000,"tool_count":0},
+            "activity":{"state":"thinking","startup_phase":"prompt","headline":"Waiting for response","turn_id":"go"}
+        });
+        if let Some(audience) = audience {
+            snapshot["turn"]["audience"] = audience.into();
+        }
+        let mut view = LiveView::new();
+        view.apply_snapshot(snapshot.as_object().unwrap());
+        let port = FakeLivePort {
+            active: true,
+            coordination_hidden: true,
+            feedback: Some(("go".into(), 2_050)),
+            view: Some(view),
+            activity_mode: GROUPED,
+            agent: Some(Agent::default()),
+            ..FakeLivePort::default()
+        };
+        let shown = present_unpaced(&port, "s", &[], &HashSet::new(), 65_000, "").unwrap();
+        assert_eq!(shown.entries.len(), 1);
+        let line = &shown.entries[0];
+        assert_eq!(line.key, "live:fold:go");
+        assert_eq!(line.title == "Waiting for response", audience == Some("user"));
+        assert_eq!(line.meta, "2s");
+    }
+}
