@@ -49,7 +49,7 @@ impl Engine {
         if self.base_url == normalized {
             return;
         }
-        self.reset_transient_state(false);
+        self.reset_transient_state();
         self.updates.clear_transient_caches();
         self.reset_narrator();
         self.reset_outage();
@@ -162,7 +162,7 @@ impl Engine {
         self.set_base_url(&url);
         self.token.clear();
         self.sse.stop();
-        self.reset_transient_state(false);
+        self.reset_transient_state();
         self.api.set_endpoint(endpoint, "");
         self.set_connecting(true);
         self.set_connection_state("pairing");

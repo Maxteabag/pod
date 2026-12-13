@@ -130,7 +130,7 @@ impl Engine {
         };
         self.sse.stop();
         self.sse.set_endpoint(endpoint.clone(), &self.token);
-        self.reset_transient_state(true);
+        self.reset_for_reconnect();
         // The features are read again from /server-info.
         self.server_info_loaded = false;
         self.host_modules = clarp_core::modules::HostModuleManifest::default();
@@ -176,7 +176,15 @@ impl Engine {
         }
     }
 
-    pub(crate) fn reset_transient_state(&mut self, reconnecting: bool) {
+    /// A replacement endpoint or pairing invalidates all old receipt watches.
+    pub(crate) fn reset_transient_state(&mut self) {
+        for client in self.edge.pending.drain() {
+            self.send_owners.remove(&client);
+        }
+        self.reset_for_reconnect();
+    }
+
+    pub(crate) fn reset_for_reconnect(&mut self) {
         self.reset_transcript_images();
         self.presentation_cache.clear();
         self.roster_loaded = false;
@@ -196,11 +204,6 @@ impl Engine {
         }
         // Reopening the Host stream does not cancel a separate Org request.
         // Preserve its slot, pending row and status poll on this same Host.
-        if !reconnecting {
-            for client in self.edge.pending.drain() {
-                self.send_owners.remove(&client);
-            }
-        }
         self.send_in_flight.retain(|_, id| self.edge.pending.contains(id));
         for (session, queued) in std::mem::take(&mut self.pending_sends) {
             if self.send_in_flight.contains_key(&session) {
