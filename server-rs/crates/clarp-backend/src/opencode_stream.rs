@@ -310,6 +310,16 @@ impl Stream {
                 .as_f64()
                 .filter(|cost| cost.is_finite() && *cost >= 0.0),
         };
+        // Each step pays again for the conversation. Only its own input, including
+        // cache reads and writes, measures the context.
+        if let Some(input) = charge.tokens_in {
+            let held = input
+                .saturating_add(count(&tokens["cache"]["read"]).unwrap_or(0))
+                .saturating_add(count(&tokens["cache"]["write"]).unwrap_or(0));
+            if held > 0 {
+                self.last_input = Some(held);
+            }
+        }
         if charge.tokens_in.is_some() || charge.tokens_out.is_some() || charge.cost.is_some() {
             self.message_charges
                 .entry(word(p, "messageID").to_owned())
@@ -568,8 +578,8 @@ impl Interpreter for Stream {
                         tokens_in,
                         tokens_out,
                     });
-                    if tokens_in > 0 {
-                        out.push(Signal::Context { tokens: tokens_in });
+                    if let Some(tokens) = self.last_input {
+                        out.push(Signal::Context { tokens });
                     }
                 }
                 if let Some(cost) = self.cost {

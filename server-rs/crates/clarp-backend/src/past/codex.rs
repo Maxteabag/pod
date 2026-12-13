@@ -240,29 +240,69 @@ pub fn codex_sessions(
 /// The model of the newest turn a Codex rollout holds: what its last `turn_context` says ran
 /// it. Read from the end, as far back as a turn's context is.
 pub fn codex_turn_model(rollout: &Path) -> Option<String> {
+    codex_turn(rollout)?.0
+}
+
+/// Read the newest turn's model and last request together. Stop at its turn_context
+/// even if it has no usage, so an earlier turn cannot supply a stale measurement.
+/// Memory is bounded by a block plus the longest line, even for long tool runs.
+pub(crate) fn codex_turn(rollout: &Path) -> Option<(Option<String>, Option<u64>)> {
     use std::io::{Read as _, Seek as _, SeekFrom};
+
     let mut file = std::fs::File::open(rollout).ok()?;
-    let size = file.metadata().ok()?.len();
-    let mut back: u64 = 1 << 20;
-    loop {
-        let from = size.saturating_sub(back);
-        file.seek(SeekFrom::Start(from)).ok()?;
-        let mut tail = Vec::new();
-        file.read_to_end(&mut tail).ok()?;
-        let found = tail
-            .split(|byte| *byte == b'\n')
-            .rev()
-            .filter(|line| line.windows(14).any(|w| w == b"\"turn_context\""))
-            .find_map(|line| {
-                let entry: Value = serde_json::from_slice(line).ok()?;
-                (entry["type"] == "turn_context")
-                    .then(|| text_of(Some(&entry["payload"]["model"])))
-                    .filter(|model| !model.is_empty())
-            });
-        if found.is_some() || from == 0 {
-            return found;
+    let mut end = file.metadata().ok()?.len();
+    let mut block = vec![0; 64 * 1024];
+    let mut partial = Vec::new();
+    let mut context = None;
+    while end > 0 {
+        let start = end.saturating_sub(block.len() as u64);
+        let bytes = &mut block[..(end - start) as usize];
+        file.seek(SeekFrom::Start(start)).ok()?;
+        file.read_exact(bytes).ok()?;
+        let mut lines = bytes.rsplit(|&b| b == b'\n').peekable();
+        while let Some(piece) = lines.next() {
+            // Keep fragments in reverse order so even large tool outputs cost one pass.
+            if lines.peek().is_none() && start != 0 {
+                partial.extend(piece.iter().rev().copied());
+                break;
+            }
+            let line = if partial.is_empty() {
+                piece
+            } else {
+                partial.extend(piece.iter().rev().copied());
+                partial.reverse();
+                &partial
+            };
+            let row = turn_record(line, context.is_none());
+            partial.clear();
+            let Some(row) = row else { continue };
+            let payload = &row["payload"];
+            if row["type"] == "turn_context" {
+                let model = text_of(Some(&payload["model"]));
+                return Some(((!model.is_empty()).then_some(model), context));
+            }
+            if context.is_none() && row["type"] == "event_msg" && payload["type"] == "token_count" {
+                // Cached input and reasoning are already included in the request total.
+                let last = &payload["info"]["last_token_usage"];
+                context = last["total_tokens"].as_u64().or_else(|| {
+                    last["input_tokens"]
+                        .as_u64()?
+                        .checked_add(last["output_tokens"].as_u64().unwrap_or(0))
+                });
+            }
         }
-        back = back.saturating_mul(8);
+        end = start;
+    }
+    Some((None, context))
+}
+
+/// Skip tool output and earlier counts without building their JSON trees.
+fn turn_record(line: &[u8], need_count: bool) -> Option<Value> {
+    let text = std::str::from_utf8(line).ok()?;
+    if text.contains("\"turn_context\"") || (need_count && text.contains("\"token_count\"")) {
+        serde_json::from_str(text).ok()
+    } else {
+        None
     }
 }
 

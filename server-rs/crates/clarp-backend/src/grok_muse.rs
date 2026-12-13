@@ -297,7 +297,9 @@ impl Stream {
                         tokens_in,
                         tokens_out,
                     });
-                    if tokens_in > 0 {
+                    // Running usage and the final charge can span multiple requests.
+                    // Only a confirmed single request measures its own context.
+                    if tokens_in > 0 && e["num_turns"].as_u64() == Some(1) {
                         out.push(Signal::Context { tokens: tokens_in });
                     }
                 }
@@ -529,6 +531,31 @@ mod tests {
                     assert_eq!(launch.stdin, prompt.as_bytes());
                 }
             }
+        }
+    }
+
+    #[test]
+    fn grok_end_usage_only_measures_context_for_a_single_request() {
+        for turns in [1, 2] {
+            let mut reader = crate::by_id("grok").unwrap().interpreter(1, "synthetic");
+            let mut signals = Vec::new();
+            let end = json!({"type":"end", "num_turns":turns,
+                "usage":{"input_tokens":240,"output_tokens":30}});
+            reader.on_record(
+                &Record {
+                    t: 1,
+                    entry: Entry::Out(end.to_string()),
+                },
+                &mut signals,
+            );
+            assert!(signals.contains(&Signal::Usage {
+                tokens_in: 240,
+                tokens_out: 30
+            }));
+            assert_eq!(
+                signals.contains(&Signal::Context { tokens: 240 }),
+                turns == 1
+            );
         }
     }
 
