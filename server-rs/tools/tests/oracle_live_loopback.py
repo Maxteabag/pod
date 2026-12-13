@@ -87,9 +87,11 @@ class Socket:
             op, size = header
             assert op & 128 and bool(size & 128) != self.client
             size &= 127
+            # Only the header tag selects an extended length. A 16-bit
+            # length can itself be 127 bytes, including a short transcript.
+            assert size != 127
             if size == 126:
                 size = struct.unpack("!H", self.reader.read(2))[0]
-            assert size != 127
             mask = b"" if self.client else self.reader.read(4)
             raw = self.reader.read(size)
             if mask:
