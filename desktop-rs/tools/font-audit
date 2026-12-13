@@ -3,6 +3,7 @@
 from pathlib import Path
 import argparse
 import hashlib
+import json
 import mmap
 import re
 import subprocess
@@ -23,6 +24,12 @@ def audit(binary):
     imports = re.findall(r'^import "../../assets/fonts/([\w-]+\.ttf)";$', source, re.M)
     if sorted(names) != sorted(imports):
         problems.append(f"Slint imports {len(imports)}/{len(names)} faces")
+    # Every built-in must be renderable before OS font discovery starts.
+    for catalog in ("reading_themes", "personalities"):
+        for theme in json.loads((ROOT/"core/src"/(catalog + ".json")).read_bytes()):
+            family = theme["fontFamilies"][0]
+            if family.replace(" ", "") + "-Regular.ttf" not in imports:
+                problems.append(f"{theme['id']} starts with an unbundled face ({family})")
     for project in ["slint-app", "component-lab"]:
         if "EmbedResourcesKind::EmbedFiles" not in (ROOT/project/"build.rs").read_text():
             problems.append(f"{project} must embed the original font bytes")
