@@ -26,6 +26,9 @@ export { LiveRow, ToolRow, ErrorCard, ErrorAction, MessageBlock, MessageRow }
 export { RailItem, QuickSummonBridge, QuickSummonTarget, DashMetricTile, IntentionRow }
 
 export component LabWindow inherits Window {
+    // Match the desktop font context for chrome that inherits its type.
+    default-font-family: Palette.chrome-family;
+    default-font-size: ChromeText.body;
     in property <string> story: "working-pill";
     in property <length> stage-width: Grid.u320;
     in property <LiveRow> live-row;
@@ -102,8 +105,7 @@ export component LabWindow inherits Window {
         if root.story == "text-button": TextButton {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: self.preferred-width;
-            height: self.preferred-height;
+            width: self.min-width;
             text: root.button-text;
             primary: root.button-primary;
         }
@@ -133,6 +135,7 @@ export component LabWindow inherits Window {
         }
 
         if root.story == "kit-chip": Chip {
+            width: self.preferred-width;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             label: "Reports";
@@ -141,6 +144,7 @@ export component LabWindow inherits Window {
         }
 
         if root.story == "kit-chip-solid": Chip {
+            width: self.preferred-width;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             label: "Rooms";
@@ -150,6 +154,7 @@ export component LabWindow inherits Window {
         }
 
         if root.story == "kit-badge": Badge {
+            width: self.preferred-width;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             label: "Healthy";
