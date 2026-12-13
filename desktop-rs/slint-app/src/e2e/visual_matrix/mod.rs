@@ -13,6 +13,7 @@ use crate::{AppWindow, headless};
 
 const DRAFT: &str =
     "Keep the first train.\nPlease add the platform number and the walk to the ferry.";
+const DENSE: [&str; 4] = ["workspace", "composer", "tooltip", "picker"];
 const SCENES: [&str; 7] = [
     "workspace",
     "composer",
@@ -38,7 +39,8 @@ impl Case {
             .map(|t| t["id"].as_str().expect("theme id"))
             .collect();
         let theme = env::var("CLARP_VISUAL_THEME").unwrap_or_else(|_| ids[0].to_owned());
-        if !ids.contains(&theme.as_str()) {
+        let installed = !ids.contains(&theme.as_str());
+        if installed && (!super::dense_fixture() || reading_theme::theme(&theme)["id"] != theme) {
             return Err(format!("unknown theme {theme}"));
         }
         let layout = env::var("CLARP_VISUAL_LAYOUT").unwrap_or_else(|_| "narrow".into());
@@ -65,6 +67,7 @@ impl Case {
         .into_iter()
         .flat_map(|doc| serde_json::from_str::<Vec<beauty_compiler::Object>>(doc).unwrap())
         .find(|item| item["id"] == theme)
+        .or_else(|| installed.then(|| reading_theme::theme(&theme).clone()))
         .ok_or("missing source document")?;
         let normalized = beauty_compiler::validate(source.clone())?;
         if normalized.spec != *reading_theme::theme(&theme) {
@@ -74,7 +77,8 @@ impl Case {
         }
         let manifest = json!({
             "themes": ids, "theme": theme, "scale": scale, "layout": layout,
-            "definition": normalized.spec, "source": source, "scenes": SCENES,
+            "definition": normalized.spec, "source": source, "installed": installed,
+            "scenes": if super::dense_fixture() { &DENSE[..] } else { &SCENES[..] },
         });
         fs::create_dir_all(&out).map_err(|e| e.to_string())?;
         fs::write(format!("{out}/case.json"), manifest.to_string()).map_err(|e| e.to_string())?;
@@ -210,7 +214,7 @@ pub(super) fn start(out: String) {
         }),
     )];
     let scenes: &[&'static str] = if super::dense_fixture() {
-        &["workspace", "composer", "tooltip", "picker"]
+        &DENSE
     } else {
         &SCENES
     };
