@@ -8,6 +8,8 @@ pub(in crate::e2e) fn scroll_check(out: String) {
     let (out1, out2, out3, out4, out5) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     const LONG: usize = 400;
     let streams: usize = 5;
+    let before_wheel = Rc::new(std::cell::Cell::new(0));
+    let check_wheel = before_wheel.clone();
     let stages: Vec<Stage> = vec![
         ("live", Box::new(|app, _, _| {
             if app.engine.borrow().connection_state() != "live" {
@@ -755,15 +757,18 @@ pub(in crate::e2e) fn scroll_check(out: String) {
             ]));
             true
         })),
-        ("reader moves as soon as the reply stops", Box::new(|_, _, _| {
+        ("reader moves as soon as the reply stops", Box::new(move |_, _, _| {
             if report().follows || report().at_end || geometry().find("convo-long-c").is_none() {
                 return false;
             }
+            before_wheel.set(crate::scroll_journal::logged().len());
             wheel(-240.0);
             true
         })),
-        ("the wheel wins over reply placement", Box::new(|_, _, elapsed| {
+        ("the wheel wins over reply placement", Box::new(move |_, _, elapsed| {
             if elapsed < Duration::from_millis(1200) { return false; }
+            check(crate::scroll_journal::logged().iter().skip(check_wheel.get()).any(|s| s == "reply-released"),
+                  "the wheel interrupted an active reply placement");
             let geo = geometry();
             let first = geo.find("convo-long-c").map(|(y, _)| y - geo.top);
             check(first.is_some_and(|y| y < -100.0) && !report().follows && !report().at_end && news(),
