@@ -1,5 +1,6 @@
 //! Keep readout progress provisional through phone cues and provider writes.
 use super::*;
+use crate::oracle::managed;
 
 /// The ordinary voice writes each append. The other voices combine a
 /// function's appends at its finish hook. Keep a read and everything that
@@ -186,12 +187,21 @@ impl Session<'_> {
     ) -> Result<bool, Disconnected> {
         readout_caller(line, stopped)?;
         let mut receipt = ReadoutReceipt::new(&write, parts);
-        let sent = connected_by(
-            line,
-            stopped,
-            voice.deadline(),
-            voice.readout(self.app, &mut receipt),
-        )
+        let sent = connected_by(line, stopped, voice.deadline(), async {
+            if voice.managed() {
+                let directory = self.app.fleet.directory();
+                let allowed = |id: &str| managed::permits_result(&directory, id);
+                if !self.machine.permit_readout(&write, allowed) {
+                    // Finish a function without feeding its withheld parts
+                    // to the adapter or earning a receipt for them.
+                    if let ReadoutWrite::Function(id) = &write {
+                        return voice.hook(Hook::DelegationFinished(id.clone())).await;
+                    }
+                    return Ok(());
+                }
+            }
+            voice.readout(self.app, &mut receipt).await
+        })
         .await;
         // A takeover can cancel a following transfer, including another
         // frame in the same batch. Keep this write before propagating it.
