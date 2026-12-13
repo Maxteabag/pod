@@ -120,6 +120,19 @@ pub(super) fn run(out: String) {
                     let leaked = image.rows().skip(lower as usize)
                         .flatten().filter(|p| **p != base).count();
                     check(leaked == 0, &format!("the waveform leaves the outer transport edge clear ({leaked} stray pixels)"));
+                    // In the middle of the seek track the flat test tone draws tall,
+                    // distinct bars. A blank or cropped-out waveform also fails.
+                    let mut bars = 0;
+                    let mut in_bar = false;
+                    for x in image.width() / 4..image.width() / 2 {
+                        let filled = (image.height() - 30..image.height() - 10)
+                            .all(|y| *image.get_pixel(x, y) != base);
+                        if filled && !in_bar {
+                            bars += 1;
+                        }
+                        in_bar = filled;
+                    }
+                    check(bars >= 6, &format!("the audio track paints separate waveform bars ({bars})"));
                 }
                 check(
                     playback::floating_key("s"),
