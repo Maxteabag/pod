@@ -207,7 +207,10 @@ export global Look {
     out property <length> control-lane: 2 * (Design.clearance + self.sheet-air + Design.gap)
         + 3 * Grid.u16 + Space.tight + self.editor-minimum;
     public pure function reading-lane(viewport: length) -> length {
-        let available = Math.max(Grid.pixel, viewport - 2 * Space.large);
+        // A split can be about 100px wide. Protect the text column
+        // before the usual margin so the clock and short words fit.
+        let edge = viewport < Grid.u75 ? Space.tight : Space.large;
+        let available = Math.max(Grid.pixel, viewport - 2 * edge);
         let desired = self.measure > 0px ? self.measure * self.zoom : available;
         return Math.min(available, self.keyboard-focus ? desired : Math.max(desired, self.control-lane));
     }

@@ -122,7 +122,9 @@ export component TranscriptRow inherits HorizontalLayout {
     property <length> inset: (root.message.receipt.key != "" ? 0px
         : root.folded ? Grid.optical5
         : root.padded ? Design.message-y : Grid.u1) * ChatText.scale;
-    property <length> side-pad: root.padded ? Math.min(Design.message-x * ChatText.scale, root.envelope / 8) : root.inset;
+    property <length> side-pad: !root.padded ? root.inset
+        : Math.min(Design.message-x * ChatText.scale, root.envelope / 8,
+            root.list-width < Grid.u75 ? Space.tight : root.envelope);
     property <length> left-pad: root.side-pad + root.margin;
     property <length> right-pad: root.side-pad + root.icon-room;
     property <length> top-pad: root.inset + (root.byline && !root.side-byline
