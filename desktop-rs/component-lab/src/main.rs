@@ -15,6 +15,8 @@ use slint::{ComponentHandle, ModelRc, PhysicalSize, PlatformError, SharedString,
 
 #[path = "../../slint_theme.rs"]
 mod slint_theme;
+mod optical;
+use optical::{Area, Band, Measure};
 
 slint::include_modules!();
 
@@ -90,15 +92,6 @@ fn render_image(sw: &Rc<MinimalSoftwareWindow>, width: u32, height: u32, scale: 
 }
 
 #[derive(Debug, Serialize)]
-struct BandMetrics {
-    name: String,
-    top_px: u32,
-    bottom_px: u32,
-    center_y_px: f32,
-    offset_from_box_center_dp: f32,
-}
-
-#[derive(Debug, Serialize)]
 struct SymmetryReport {
     story: String,
     theme: String,
@@ -111,7 +104,10 @@ struct SymmetryReport {
     ink_left_margin_dp: f32,
     ink_right_margin_dp: f32,
     horizontal_asymmetry_dp: f32,
-    bands: Vec<BandMetrics>,
+    bands: Vec<Band>,
+    // Keep the original fixed-width samples for direct comparison.
+    raw_slices: Vec<Band>,
+    missing_layout: Option<&'static str>,
     symmetric: bool,
 }
 
@@ -175,7 +171,8 @@ fn analyze_and_annotate(
             }
         }
     }
-    if ink_x0 > ink_x1 || ink_y0 > ink_y1 {
+    let ink_found = ink_x0 <= ink_x1 && ink_y0 <= ink_y1;
+    if !ink_found {
         ink_x0 = ix0; ink_x1 = ix1; ink_y0 = iy0; ink_y1 = iy1;
     }
 
@@ -188,7 +185,15 @@ fn analyze_and_annotate(
         ("main_label", (ix0 + (26.0 * scale) as u32).min(ix1), (min_x + (box_w * 3) / 4).min(ix1)),
         ("trailing_meta", (min_x + (box_w * 3) / 4).min(ix1), ix1),
     ];
-    let mut bands = Vec::new();
+    let measure = Measure {
+        frame: Area { l: min_x, r: max_x, t: min_y, b: max_y },
+        scale,
+        ink: |x,y| {
+            let p = *img.get_pixel(x, y);
+            color_dist(p, fill) > 28 && color_dist(p, bg) > 28
+        },
+    };
+    let mut raw_slices = Vec::new();
     for (name, bx0, bx1) in band_specs {
         let (mut by0, mut by1) = (h, 0u32);
         for y in iy0..=iy1 {
@@ -201,16 +206,21 @@ fn analyze_and_annotate(
             }
         }
         if by0 <= by1 {
-            let cy = (by0 as f32 + by1 as f32) / 2.0;
-            bands.push(BandMetrics {
-                name: name.to_string(),
-                top_px: by0,
-                bottom_px: by1,
-                center_y_px: cy,
-                offset_from_box_center_dp: (cy - box_cy) / scale,
-            });
+            let area = Area { l: bx0, r: bx1, t: by0, b: by1 };
+            raw_slices.push(measure.band(name, area, box_cy));
         }
     }
+
+    let content = Area { l: ink_x0, r: ink_x1, t: ink_y0, b: ink_y1 };
+    let result = if ink_found {
+        measure.roles(story, content, &raw_slices)
+    } else {
+        Err("no visible foreground ink")
+    };
+    let (bands, missing_layout) = match result {
+        Ok(bands) => (bands, None),
+        Err(reason) => (Vec::new(), Some(reason)),
+    };
 
     let top_m = (ink_y0.saturating_sub(min_y)) as f32 / scale;
     let bot_m = (max_y.saturating_sub(ink_y1)) as f32 / scale;
@@ -218,8 +228,9 @@ fn analyze_and_annotate(
     let right_m = (max_x.saturating_sub(ink_x1)) as f32 / scale;
     let v_asym = (top_m - bot_m).abs();
     let h_asym = (left_m - right_m).abs();
-    let max_band_drift = bands.iter().map(|b| b.offset_from_box_center_dp.abs()).fold(0.0f32, f32::max);
-    let symmetric = v_asym <= 1.25 && h_asym <= 2.5 && max_band_drift <= 1.25;
+    let max_band_drift = bands.iter().map(|b| b.offset_from_reference_dp.abs()).fold(0.0f32, f32::max);
+    let symmetric = missing_layout.is_none() && !bands.is_empty()
+        && v_asym <= 1.25 && h_asym <= 2.5 && max_band_drift <= 1.25;
 
     // 5. Draw annotated guide overlay PNG.
     let mut guide = img.clone();
@@ -251,10 +262,9 @@ fn analyze_and_annotate(
         if ink_y1 < h { guide.put_pixel(x, ink_y1, magenta); }
     }
     // Band optical centers
-    for (idx, b) in bands.iter().enumerate() {
-        let (_, bx0, bx1) = band_specs[idx];
+    for b in &bands {
         let by = (b.center_y_px.round() as u32).min(h.saturating_sub(1));
-        for x in bx0..=bx1 {
+        for x in b.left_px..=b.right_px {
             guide.put_pixel(x, by, orange);
         }
     }
@@ -272,6 +282,8 @@ fn analyze_and_annotate(
         ink_right_margin_dp: (right_m * 100.0).round() / 100.0,
         horizontal_asymmetry_dp: (h_asym * 100.0).round() / 100.0,
         bands,
+        raw_slices,
+        missing_layout,
         symmetric,
     };
     (report, guide)
@@ -629,7 +641,7 @@ fn main() {
         let bands_str: Vec<String> = rep
             .bands
             .iter()
-            .map(|b| format!("{}={:+.1}dp", b.name, b.offset_from_box_center_dp))
+            .map(|b| format!("{}={:+.1}dp", b.name, b.offset_from_reference_dp))
             .collect();
         println!(
             "{:22} h={:5.1}dp  T/B={:4.1}/{:4.1} (Δ{:4.1})  L/R={:4.1}/{:4.1} (Δ{:4.1})  [{}]  {}",
