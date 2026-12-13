@@ -120,6 +120,10 @@ class Capture(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(wire)))
         self.end_headers()
         self.wfile.write(wire)
+        if status == 200 and result == 200:
+            # Acceptance and an HTTP response written back to the Host are
+            # different observations. Teardown can race the latter.
+            self.server.answered.record((token, item))
 
 
 class Relay(ThreadingHTTPServer):
@@ -128,6 +132,7 @@ class Relay(ThreadingHTTPServer):
         self.host = None
         self.requests = History()
         self.accepted = History()
+        self.answered = History()
         self.errors = []
         self.responses = {}
         self.grants = {}
@@ -135,22 +140,21 @@ class Relay(ThreadingHTTPServer):
     def configure(self, grant, event, *rules):
         self.responses[grant, event] = collections.deque(rules)
 
-    def accepted_for(self, grant, key, value, start=0):
+    def match(self, grant, predicate, start=0, what="matching APNs acceptance"):
         _, item = self.accepted.wait(
-            lambda x: x[0] == grant and x[1]["payload"].get(key) == value,
-            f"APNs acceptance of {key}={value}", start)
+            lambda x: x[0] == grant and predicate(x[1]["payload"]), what, start)
         return item["payload"]
+
+    def accepted_for(self, grant, key, value, start=0):
+        return self.match(grant, lambda p: p.get(key) == value, start, f"APNs acceptance of {key}={value}")
 
     def accepted_read(self, grant, receipt, start=0):
         # A process restart resets the sequence. Neither an unrelated session
         # nor a pre-restart read with the same number can satisfy this barrier.
         keys = ("session", "agent_id", "order_epoch", "read_through_seq")
         expected = tuple(receipt[key] for key in keys)
-        _, item = self.accepted.wait(
-            lambda x: x[0] == grant and x[1]["payload"]["kind"] == "read"
-            and tuple(x[1]["payload"].get(k) for k in keys) == expected,
-            "silent read for " + receipt["session"], start)
-        return item["payload"]
+        return self.match(grant, lambda p: p["kind"] == "read" and tuple(p.get(k) for k in keys) == expected,
+                          start, "silent read for " + receipt["session"])
 
     def check_unique(self):
         check(self.errors, [], "relay assertion errors")
@@ -635,7 +639,9 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("--race", choices=("archive", "archive-click", "claims", "epochs", "helpers", "handoff", "portrait", "choices", "grouping",
                                             "actions", "covered", "exchange", "cold-card", "connector-card", "connector-reply", "generations", "atomic-read",
-                                            "clear-restart", "android-clear", "card-clear", "deleted-clear", "replaced-read", "pairing"),
+                                            "clear-restart", "android-clear", "card-clear", "card-before", "card-after",
+                                            "card-expiry", "card-undo", "card-recover", "card-list", "card-lifetime",
+                                            "card-disconnect", "deleted-clear", "replaced-read", "pairing"),
                         help="Run one isolated dispatch regression")
     parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--multi-host", action="store_true", help="Pair one simulated phone to two Hosts")
@@ -643,8 +649,8 @@ def main():
     parser.add_argument("--fcm", action="store_true", help="Compare APNs and FCM delivery and recovery")
     parser.add_argument("--mixed-push", action="store_true",
                         help="Require matched APNs and FCM frames for every concurrent read race")
-    parser.add_argument("--worker", type=Path, help="Local Worker with the mobile peer or a provider size check")
-    parser.add_argument("--mobile", type=Path, help="Paired portable iOS peer, together with --desktop")
+    parser.add_argument("--worker", type=Path, help="Local Worker with the mobile peer or a decision check")
+    parser.add_argument("--mobile", type=Path, help="Portable iOS peer for --desktop or signed decision checks")
     parser.add_argument("--desktop", type=Path, help="Optional chat_cursor integration test binary")
     parser.add_argument("--reminders", action="store_true", help="Exercise real 180s hold across restart")
     parser.add_argument("--provider-backoff", action="store_true",
@@ -658,12 +664,15 @@ def main():
     require(os.statvfs("/").f_flag & os.ST_RDONLY, "fixture root must be read-only")
     if args.mixed_push:
         require(args.rounds >= 2 and not args.baseline, "mixed delivery needs at least two client races")
+    signed_decision = args.worker and args.race in ("choices", "grouping", "connector-card")
     if args.worker:
-        require(args.worker == Path("/worker") and (args.mobile or args.race in ("choices", "grouping")),
-                "expected a paired client or byte-budget check with the isolated Worker")
+        require(args.worker == Path("/worker") and ((args.mobile and not args.race) or signed_decision),
+                "expected a paired client or decision check with the isolated Worker")
     if args.mobile:
-        require(args.desktop and not (args.baseline or args.soak_until or args.rounds or args.reminders
-                                      or args.provider_backoff), "paired mobile and desktop clients only")
+        require(args.mobile == Path("/fixture/unread-ios") and (args.desktop or signed_decision)
+                and not (args.baseline or args.soak_until or args.rounds or args.reminders
+                         or args.provider_backoff or args.fcm or args.multi_host or args.queue_restart),
+                "expected a paired desktop or signed decision check with the mobile peer")
     if args.multi_host:
         require(not (args.fcm or args.queue_restart or args.baseline), "isolated two-Host comparison only")
     if args.race:
@@ -698,9 +707,9 @@ def main():
 def run_once(args, binary):
     from unread_push_clients import exercise_coordination, paired_engine, stress, two_hosts
     if args.worker:
-        from unread_push_clients import signed_budget, signed_clients
+        from unread_push_clients import signed_decisions, signed_clients
         if args.race:
-            return signed_budget(binary, args.worker, args.race)
+            return signed_decisions(binary, args.worker, args.race, args.mobile)
         return signed_clients(binary, args.desktop.resolve(), args.mobile.resolve(), args.worker)
     if args.multi_host:
         return two_hosts(binary)
@@ -727,13 +736,21 @@ def run_once(args, binary):
                         return paired_archive(args.desktop.resolve(), host, relay)
                 from unread_push_delays import (archive_recovery, epoch_retries, helper_snooze, store_recovery,
                                                 covered_refusal, cold_card, connector_card, intervening_restarts,
-                                                read_transaction, clear_restart, card_clear_restart)
+                                                read_transaction, clear_restart, card_clear_restart, interrupted_action,
+                                                interrupted_undo, card_expiry, personal_approvals, card_lifetime,
+                                                disconnected_withdrawal)
                 from unread_push_fcm import (choice_budget, clear_restart as android_clear, deleted_clear, exchange_race,
                                              grouping_budget, portrait_budget, replaced_read, transport_handoff)
                 from unread_push_clients import notification_actions, pairing_claim
                 races = {"exchange": exchange_race, "choices": choice_budget, "covered": covered_refusal, "cold-card": cold_card,
-                         "connector-card": connector_card,
+                         "connector-card": connector_card, "card-expiry": card_expiry,
                          "connector-reply": lambda *parts: connector_card(*parts, with_reply=True),
+                         "card-before": lambda *args: interrupted_action(*args, after=False),
+                         "card-after": lambda *args: interrupted_action(*args, after=True),
+                         "card-recover": lambda *args: interrupted_action(*args, after=True, fail_recovery=True),
+                         "card-undo": interrupted_undo, "card-list": personal_approvals,
+                         "card-lifetime": card_lifetime,
+                         "card-disconnect": disconnected_withdrawal,
                          "actions": notification_actions, "pairing": pairing_claim, "generations": intervening_restarts,
                          "archive": archive_recovery, "epochs": epoch_retries, "claims": store_recovery,
                          "atomic-read": read_transaction, "clear-restart": clear_restart, "android-clear": android_clear,

@@ -57,7 +57,7 @@ class Handler(BaseHTTPRequestHandler):
         silent = data.get("kind") in ("read", "sync")
         check(message["android"]["priority"], "NORMAL" if silent else "HIGH", "FCM priority")
         key = (token, data.get("event", data.get("kind")))
-        rules = self.server.responses.get(key)
+        rules = self.server.responses.get((*key, data.get("session"))) or self.server.responses.get(key)
         status, wait = rules.popleft() if rules else (200, None)
         self.server.calls.record((time.monotonic(), token, data, status))
         if status == 0:
@@ -121,8 +121,9 @@ class Fcm(ThreadingHTTPServer):
         self.phones.add(token)
         client.request("/devices", {"token": token, "platform": "android", "provider": "fcm"})
 
-    def configure(self, token, event, *rules):
-        self.responses[token, event] = collections.deque(rules)
+    def configure(self, token, event, *rules, session=None):
+        key = (token, event) if session is None else (token, event, session)
+        self.responses[key] = collections.deque(rules)
 
     def wait(self, token, event, status=200, timeout=40):
         if "read_through_seq" in event:
@@ -311,7 +312,10 @@ def transport_handoff(binary, root, owner, relay):
                 while (remaining := (expires + 100)/1000 - time.time()) > 0:
                     fcm.calls.condition.wait(remaining)
             before = list(fcm.calls.events)
-            alerts = [data for _, target, data, status in before if target == token and status == 200]
+            # An expiry can also send a silent, targeted dismissal during
+            # this observation. Only visible alerts count as deliveries.
+            alerts = [data for _, target, data, status in before
+                      if target == token and status == 200 and data.get("kind") == "user-notification"]
             urgent_count = sum(data.get("decision_id") == card for data in alerts)
             reply_count = sum(data.get("notification_id") == notice["notification_id"] for data in alerts)
             apple_count = sum(item["payload"].get("decision_id") == card and item["pushType"] == "alert"
@@ -324,13 +328,23 @@ def transport_handoff(binary, root, owner, relay):
             held.set()
         relay.accepted_for(apple, "notification_id", notice["notification_id"])
         fcm.wait(token, notice)
+        for decision in (card, ordinary):
+            fcm.calls.wait(lambda row: row[1] == token and row[2].get("kind") == "read"
+                           and row[2].get("decision_id") == decision and row[3] == 200, "Android expiry")
         # Now block an Android response, admit a clear followed by a reply
         # to the same chat, then rotate this pairing before the lane drains.
         release = threading.Event()
-        fcm.configure(token, "reply", (0, release))
+        # An expired question can prompt its own scripted reply. Only hold
+        # the selected lane and prove an intervening reply cannot take it.
+        fcm.configure(token, "reply", (0, release), session=slow)
         try:
+            other = desk.notice(live, urgent, "other-conversation")
+            fcm.wait(token, other)
             waiting = desk.notice(live, slow, "paused-android")
             fcm.wait(token, waiting, 0)
+            check([data.get("notification_id") for _, address, data, status in fcm.calls.events
+                   if address == token and status == 0], [waiting["notification_id"]], "exact held reply")
+            emit("handoff-interleaving", unrelated_delivered=True, selected_held=True)
             read = desk.mark(slow)
             relay.accepted_read(apple, read)
             later = desk.notice(live, slow, "after-read")
@@ -356,6 +370,13 @@ def transport_handoff(binary, root, owner, relay):
         emit("lane-rotation", new_address=sum(t == fresh for t, _ in actions),
              wrong_pairing=sum(t != fresh for t, _ in actions), order=[kind for _, kind in actions])
         check(actions, [(fresh, "read"), (fresh, "user-notification")], "only the rotated Android pairing")
+        for decision in (card, ordinary):
+            frames = [data for _, _, data, status in fcm.calls.events
+                      if status == 200 and data.get("decision_id") == decision]
+            check([data.get("kind") for data in frames], ["user-notification", "read"],
+                  "one Android alert followed by one expiry")
+            require(not ({"chat_cursor", "read_through_seq"} & frames[1].keys()), "expiry cleared a chat")
+        emit("handoff-expiry", alerts=2, dismissals=2, duplicate_alerts=0)
         check((urgent_count, reply_count, ordinary_count), (1, 1, 1), "Apple must not block Android")
         check(apple_count, 1, "expiring question stalled behind an ordinary Apple response")
         check(sum(r[2]["payload"].get("decision_id") == card and r[2]["pushType"] == "alert"

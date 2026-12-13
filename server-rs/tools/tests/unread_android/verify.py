@@ -181,6 +181,8 @@ def paired(stage, ui, host, relay, fcm, bridge, root=None):
             return cold_mark(ui, bridge, name, row, reply)
         if stage == "priority":
             return priority(ui, host, relay, fcm, token, desktop, live, name, root)
+        if stage == "open-card":
+            return open_only(ui, host, relay, fcm, token, desktop, live, name)
         if stage in ("visit-cover", "visit-tap"):
             return visit_lifetime(ui, host, desktop, bridge, name, reply, cover=stage == "visit-cover")
         if stage == "send-owner":
@@ -393,6 +395,121 @@ def visit_lifetime(ui, host, desk, bridge, session, reply, *, cover):
     emit("android-visit-complete", reads=1, cover=cover, previous_reply=False, active_notices=0)
 
 
+def open_only(ui, host, relay, fcm, token, desk, live, session):
+    """A question requiring the full card has no direct answer actions."""
+    from unread_push_loopback import grant
+
+    phone = Client(host.port, host.pair("Apple test listener"))
+    key = grant(relay, "d" * 64, 7)
+    phone.register("d" * 64, key)
+    reply = desk.notice(live, session, "keep-me")
+    data = fcm.wait(token, reply)[2]
+    ui.inject(data)
+    wait("ordinary reply notice", lambda: ui.delivered(session))
+    ui.labels("one-unread", ["Chats, 1 unread", "reply keep-me"])
+    marker = "synthetic-card-context"
+    question = "Allow lab-only to run fixture once?"
+    asked = host.request("/decisions", {
+        "session": session, "title": "Connector approval", "question": question,
+        "context": json.dumps({"value": marker}), "payload": {"oauth_connector": "lab-only", "tool": "fixture"},
+        "expires_at": int(time.time() * 1000) + 900_000,
+        "response_type": "approval", "blocks_progress": True, "priority_reason": "Review before proceeding",
+    }, expected=(201,))["artifact"]["decision"]
+    card = asked["decision_id"]
+    apple = relay.accepted_for(key, "decision_id", card)
+    packet = fcm.wait(token, apple)[2]
+    for frame in (apple, packet):
+        check(frame["session"], session, "card route")
+        check(frame["decision_id"], card, "card identity")
+        check(int(frame["revision"]), asked["revision"], "card revision")
+        require(not frame.get("options") and not frame.get("response_type") and marker not in json.dumps(frame),
+                "open-only card became actionable or included its context")
+    ui.inject(packet)
+    ui.inject(packet)
+
+    def notices():
+        rows = ui.delivered(session)
+        return rows if len(rows) == 2 else None
+
+    both = wait("phone notice for the open-only card", notices)
+    ordinary, = [n for n in both if n["messages"] == ["reply keep-me"]]
+    alert, = [n for n in both if n != ordinary]
+    require("Mark read" in ordinary["actions"], "reply lost its independent actions")
+    check(alert["messages"], [question], "delivered question")
+    check(alert["actions"], ["Open"], "the phone must open the full card")
+    check(alert["wear"], ["Open"], "a watch must not offer direct approval")
+    require(marker not in json.dumps(alert), "card context in the delivered alert")
+    host.request("/decisions/" + card + "/withdraw", {"session": session, "expected_revision": asked["revision"]})
+    clear = fcm.calls.wait(
+        lambda row: row[1] == token and row[3] == 200 and row[2].get("kind") == "read"
+        and row[2].get("session") == session and row[2].get("decision_id") == card, "single decision clear",
+    )[2]
+    ui.inject(clear)
+    ui.inject(packet)
+    wait("only ordinary reply left", lambda: [n["messages"] for n in ui.delivered(session)] == [["reply keep-me"]])
+    check(desk.row(session)["chat_cursor"], {"latest": 1, "read_through": 0}, "unrelated unread preserved")
+    ui.inject(fcm.wait(token, desk.mark(session))[2])
+    wait("ordinary notification dismissed", lambda: not ui.delivered(session))
+    ui.labels("cleared", ["Maple"], ["unread"])
+    check(desk.row(session)["chat_cursor"], {"latest": 1, "read_through": 1}, "one explicit read")
+    emit("android-open-only", direct_actions=0, preserved_other_reply=1, late_replays=0,
+         watch_metadata=True, action="Open", final_unread=0)
+    cold_open_card(ui, host, relay, fcm, token, session, key)
+
+
+def cold_open_card(ui, host, relay, fcm, token, session, key):
+    """Invoke the actual Open PendingIntent when the app is no longer running."""
+    ui.shell("input", "keyevent", "KEYCODE_HOME")
+    title = "Connector approval"
+    question = "Allow lab-only to run local-check once?"
+    detail = "single-fixture-argument"
+    decision = host.request("/decisions", {
+        "session": session, "title": title, "question": question, "yes_label": "Allow once", "no_label": "Deny",
+        "context": json.dumps({"place": detail}), "payload": {"oauth_connector": "lab-only", "tool": "local-check"},
+        "expires_at": int(time.time() * 1000) + 900_000,
+        "response_type": "approval", "blocks_progress": True, "priority_reason": "Check this example",
+    }, expected=(201,))["artifact"]
+    card = decision["decision"]["decision_id"]
+    apple = relay.accepted_for(key, "decision_id", card)
+    packet = fcm.wait(token, apple)[2]
+    require(detail not in json.dumps([apple, packet]), "card context entered the notification")
+    ui.inject(packet)
+    shown, = wait("second approval delivered to Android", lambda: ui.delivered(session))
+    check((shown["messages"], shown["actions"]), ([question], ["Open"]), "second question and route")
+    ui.shell("cmd", "statusbar", "expand-notifications")
+    ui.labels("card-notification", [question], [detail, "Allow once", "Deny"])
+
+    def pid():
+        return ui.shell("pidof " + APP + " || true")
+
+    previous = pid()
+    require(previous.isdigit(), "expected a single process before killing the debug app")
+    ui.shell("am", "kill", "--user", "0", APP)
+    wait("debug app terminated", lambda: not pid())
+    button = system_action(ui, question, "Open")
+    ui.save("open-action")
+    require(not pid(), "app returned before tapping Open")
+    ui.tap(button)
+    ui.labels("full-question", ["Open Maple profile", question, detail, "Allow once", "Deny"])
+    ui.save("full-question")
+    require(pid().isdigit() and pid() != previous, "Open did not restart the app")
+    path = "/artifacts/" + decision["artifact_id"]
+    check(host.request(path)["artifact"]["decision"]["status"], "pending", "Open answered the question")
+    host.request("/agent-mute", {"session": session, "muted": True})
+    ui.tap("Deny")
+    wait("rejection reached the original question",
+         lambda: host.request(path)["artifact"]["decision"]["status"] == "rejected")
+    clear = fcm.calls.wait(
+        lambda row: row[1] == token and row[3] == 200 and row[2].get("kind") == "read"
+        and row[2].get("decision_id") == card, "answered question clear",
+    )[2]
+    ui.inject(clear)
+    ui.inject(packet)
+    wait("declined question stayed dismissed", lambda: not ui.delivered(session))
+    emit("android-cold-card", process_replaced=True, full_context=True, open_answered=False, rejected=True,
+         replayed_alerts=0)
+
+
 def priority(ui, host, relay, fcm, token, desk, live, session, root):
     """Compare the Apple and Android wires with the app's delivered notices."""
     from unread_push_clients import exercise_coordination
@@ -586,6 +703,36 @@ def exercise(stage, adb, shell, out):
             thread.join(6)
 
 
+def system_action(ui, body_text, action):
+    # SystemUI can reflow when the separate work status goes away. Locate
+    # the reply again after termination, without starting an app receiver.
+    # Never expand a different notification with the same action label.
+    expanded = False
+
+    def find_action():
+        nonlocal expanded
+        tree = ui.read()
+        body = next((bounds for text, bounds, _ in tree if text == body_text), None)
+        if not body:
+            return None
+        mark = next((text for text, _, _ in tree if text.lower() == action.lower()), None)
+        if mark:
+            return mark
+        for text, (left, top, right, bottom), _ in tree:
+            if (text.lower() == "expand" and left >= body[2] and top <= body[3]
+                    and bottom >= body[1] and not expanded):
+                ui.shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+                expanded = True
+                break
+        return None
+
+    try:
+        return wait(action + " button on the selected notification", find_action, 80)
+    except AssertionError:
+        ui.save("failed-cold-" + action.lower().replace(" ", "-"))
+        raise
+
+
 def cold_mark(ui, bridge, chat, row, reply):
     # Observe the actual notification and invoke the system's PendingIntent
     # after the debug app in this disposable emulator has left memory.
@@ -607,33 +754,7 @@ def cold_mark(ui, bridge, chat, row, reply):
     require(previous.isdigit(), "foreground process count")
     ui.shell("am", "kill", "--user", "0", APP)
     wait("release Android process", lambda: not pid())
-    # SystemUI can reflow when the separate work status goes away. Locate
-    # the reply again after termination, without starting an app receiver.
-    # Never expand a different notification with the same action label.
-    expanded = False
-
-    def find_action():
-        nonlocal expanded
-        tree = ui.read()
-        body = next((bounds for text, bounds, _ in tree if text == "reply ready"), None)
-        if not body:
-            return None
-        mark = next((text for text, _, _ in tree if text.lower() == "mark read"), None)
-        if mark:
-            return mark
-        for text, (left, top, right, bottom), _ in tree:
-            if (text.lower() == "expand" and left >= body[2] and top <= body[3]
-                    and bottom >= body[1] and not expanded):
-                ui.shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
-                expanded = True
-                break
-        return None
-
-    try:
-        mark = wait("Mark read button in the cold reply", find_action, 80)
-    except AssertionError:
-        ui.save("failed-cold-actions")
-        raise
+    mark = system_action(ui, "reply ready", "Mark read")
     ui.save("actions")
     require(not pid(), "app restarted before the system action")
     count = len(bridge.buttons)

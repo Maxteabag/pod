@@ -1,19 +1,17 @@
 import { Grid } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
 import { Surface } from "primitives.slint";
-import { Palette, Focus, ChatLook, Look, VimBridge, ChatText, SendFlight, RevealText, Motion } from "theme.slint";
+import { Palette, ChatLook, Look, SendFlight, Motion } from "theme.slint";
 import { ListView } from "std-widgets.slint";
-import { DisplayCell, DisplayCellCard } from "cells.slint";
-import { ArtifactItem, ArtifactCard, ArtifactBridge } from "artifacts.slint";
-import { KeyHint } from "kit/chips.slint";
-import { AgentAvatar } from "avatar.slint";
+import { ArtifactBridge } from "artifacts.slint";
 import {
     TableRow, MessageImage, CodeMark, MessageBlock, ToolRow, LiveRow,
     ReceiptRow, PromptRow, ErrorAction, ErrorCard, MessageRow, MeasureRow,
     CitationChip, ScrollBook,
 } from "transcript/models.slint";
 import { BlockBridge, TableFit, BlockIcon, CopyIcon, Block } from "transcript/blocks.slint";
-import { ToolCard, DecisionReceipt, LiveItem, PromptLine, TurnErrorCard } from "transcript/cards.slint";
+import { ToolCard, DecisionReceipt, LiveItem, TurnErrorCard } from "transcript/cards.slint";
+import { TranscriptMeasure } from "transcript/measure.slint";
 import { TranscriptRow } from "transcript/row.slint";
 import { TranscriptZoomOverlay, TranscriptScrollbar } from "transcript/overlays.slint";
 
@@ -26,10 +24,8 @@ export {
 
 // i18n-screen: chat
 
-// The transcript (TranscriptView/MessageDelegate in QML): a virtualised
-// list of Markdown messages, the user's in bubbles, tool activity folded
-// behind a toggle. It follows the latest while the reader is at the end;
-// scrolling up pauses it, and returning to the end (or End) resumes it.
+// This virtualised list follows the latest message until the reader scrolls
+// up. Reaching the end again or pressing End resumes following.
 export component Transcript inherits FocusScope {
     in property <[MessageRow]> rows;
     // The pane (the scroll book's key), whether its workspace tab is currently
@@ -244,29 +240,14 @@ export component Transcript inherits FocusScope {
             changed message => { ScrollBook.shown(root.pane-id, row.id, self.height, list.visible-width); self.mark(); }
         }
     }
-    // Rows measured off screen, a batch at a time, at the chat's width:
-    // each reports its height once laid out.
-    Rectangle {
-        visible: false;
-        // Far below the viewport, so nothing that looks for what is on
-        // screen (link hints, the checks) meets the copies.
+    // Keep the measuring copies below the viewport, outside link hint searches.
+    TranscriptMeasure {
         y: root.height + Grid.unbounded;
         width: list.visible-width;
-        height: 0;
-        for m in root.measure: TranscriptRow {
-            measuring: true;
-            x: 0;
-            y: 0;
-            width: list.visible-width;
-            message: m.row;
-            branches-offered: root.branches-offered;
-            backend: root.backend;
-            list-width: list.visible-width;
-            property <length> natural: self.preferred-height;
-            property <string> report: m.batch + ":" + m.row.id + ":" + (self.natural / Grid.pixel) + ":" + (list.visible-width / Grid.pixel);
-            init => { ScrollBook.measured(root.pane-id, m.batch, m.row.id, self.natural, list.visible-width); }
-            changed report => { ScrollBook.measured(root.pane-id, m.batch, m.row.id, self.natural, list.visible-width); }
-        }
+        measure: root.measure;
+        pane-id: root.pane-id;
+        branches-offered: root.branches-offered;
+        backend: root.backend;
     }
     property <string> layout-key: (list.visible-width / Grid.pixel) + "/" + (Palette.body-size * Look.zoom / Grid.pixel) + "/" + Design.layout-key + "/" + Look.generation + "/" + (ChatLook.plan-preflight-controls ? "1" : "0") + "/" + (root.branches-offered ? "fork" : "plain");
     changed layout-key => { ScrollBook.relayout(root.pane-id); }
@@ -503,6 +484,7 @@ export component Transcript inherits FocusScope {
     function disarm() {
         root.reply-id = "";
         root.reply-drawn = false;
+        root.reply-align-ticks = 0;
     }
     // The reader stopped the turn (Stop, Ctrl+.): their own act, so it
     // never stops following. The partial answer settling into the chat
@@ -560,9 +542,33 @@ export component Transcript inherits FocusScope {
     }
     function stop-at-reply() {
         let y = root.reply-y;
-        root.disarm();
         root.follow = false;
+        // An empty row filling in place can make the list revise the
+        // heights above it again after this move. Retain the exact row
+        // for the same settling period as a keyboard row jump.
+        root.reply-align-ticks = 20;
+        root.reply-drawn = false;
         root.move-to(Math.max(list.visible-height - list.content-height, Math.min(0px, list.content-y - y)), "follow-stop");
+    }
+    property <int> reply-align-ticks;
+    Timer {
+        interval: 16ms;
+        running: root.reply-align-ticks > 0;
+        triggered => {
+            if (root.follow || root.dragging || root.settling || root.goal-ticks > 0
+                || root.reply-index >= root.rows.length || root.rows[root.reply-index].id != root.reply-id) {
+                root.disarm();
+                return;
+            }
+            // Only correct a newly measured, clipped first line. Never
+            // advance the reader or reuse the offset from a previous move.
+            if (root.reply-drawn && root.reply-y < -Grid.optical0_5 && root.long-reply()) {
+                root.reply-drawn = false;
+                root.move-to(Math.min(0px, list.content-y - root.reply-y), "reply-position");
+            }
+            root.reply-align-ticks -= 1;
+            if (root.reply-align-ticks == 0) { root.disarm(); }
+        }
     }
     changed list-height => {
         if (root.follow) {
@@ -583,6 +589,9 @@ export component Transcript inherits FocusScope {
     // or the top (load the page before) is decided once it has settled.
     function reader-scrolled() {
         ArtifactBridge.reader-moved();
+        if (root.reply-align-ticks > 0) {
+            root.journal("reply-released", list.content-y, list.content-y, root.place(), root.place(), list.content-height, list.visible-height, root.at-end, root.follow, root.rows.length);
+        }
         root.journal("reader", list.content-y, list.content-y, root.place(), root.place(), list.content-height, list.visible-height, root.at-end, root.follow, root.rows.length);
         root.seeking-row = false;
         root.goal-ticks = 0;

@@ -454,14 +454,22 @@ pub(super) fn sidebar_check(out: String) {
             }
             check(pane.model.is_empty() && pane.effort.is_empty(), "the header then says the model is not reported and the effort is the default");
             if let Some(app) = crate::app() {
+                // The folding check left the keyboard in the list. Its
+                // width stays frozen until the composer takes focus.
+                app.focus_composer();
                 crate::commands::run(&app, window, "toggle-compact");
             }
             true
         })),
-        ("compact", Box::new(move |_, window, elapsed| {
-            if !window.get_explorer_compact() || elapsed < Duration::from_millis(300) {
+        ("compact", Box::new(move |app, window, elapsed| {
+            if !window.get_explorer_compact()
+                || window.get_sidebar_list_held()
+                || app.list_frozen.get()
+                || elapsed < Duration::from_millis(300)
+            {
                 return false;
             }
+            check(report().composer_focused, "the composer has focus before measuring the queue badge");
             let width = window.get_explorer_compact_width();
             check((120.0..320.0).contains(&width), &format!("the compact explorer narrows to an average row: {width}px"));
             check(compact_marks().is_empty(), "nothing runs, so no compact row shows a work mark");
@@ -517,6 +525,7 @@ pub(super) fn sidebar_check(out: String) {
             let queued = window.get_chats().iter().any(|c| c.queue > 0);
             let badge = (queued as i32 - QUEUED_BEFORE.with(Cell::get) as i32) as f32 * 22.0;
             let width = window.get_explorer_compact_width();
+            check(!window.get_sidebar_list_held(), "the compact list can resize after the queue changes");
             check(width == width_before() + badge, &format!("the marks leave the compact explorer's width as it was: {width}px, before {}px, queue badge {badge:+}px", width_before()));
             let turning = spinners(true);
             check(turning.iter().any(|s| within(s, &marks[1].2)), &format!("the processes mark is a turning spinner, not an hourglass: {turning:?} in {:?}", marks[1].2));

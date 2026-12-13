@@ -6,7 +6,7 @@ use crate::edge::App;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Reminder {
     pub(crate) agent_id: String,
     pub(crate) issued: crate::fleet::chat_cursor::Stamp,
@@ -134,20 +134,6 @@ impl Reminder {
 }
 
 impl Pusher {
-    /// Keep the original recipients before acknowledging a withdrawal or
-    /// answer. A blocked delivery must not strand the old question banner.
-    pub(crate) async fn close_decision(&self, app: &App, read: super::Read) {
-        let pending = Reminder::clears(&app.fleet.directory(), &read, app.clock.now_ms());
-        if !pending.is_empty()
-            && let Err(why) = app.fleet.defer_deliveries(pending, read.order).await
-        {
-            app.fleet.unkept("push-clear", &why.0);
-            self.read(read);
-            return;
-        }
-        self.observe_read(read);
-    }
-
     /// Save each still-unattempted target before acknowledging the question.
     /// A blocked first phone must not make a later phone or question vanish
     /// on restart. No provider call is made on the request's thread.

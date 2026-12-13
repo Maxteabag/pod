@@ -301,11 +301,6 @@ impl Pusher {
         let _ = self.tx.send(Dispatch::First(Job::Request(asked)));
     }
 
-    /// A chat was read, or a request in it ended: the phones take its notifications down.
-    pub fn read(&self, read: Read) {
-        let _ = self.tx.send(Dispatch::First(Job::Read(read)));
-    }
-
     /// Update the in-process suppression boundary without sending a
     /// second copy of the clear already queued by the fleet writer.
     pub(crate) fn observe_read(&self, read: Read) {

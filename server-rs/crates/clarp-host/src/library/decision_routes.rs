@@ -1,14 +1,12 @@
 //! HTTP routes, resolution, push notifications, and attention inbox for decisions.
 
 use super::*;
+use crate::fleet::decision_index::{self, Step, TABLE as DECISION_OWNER};
 
-/// Only the immutable agent id is needed to reopen an archived decision.
-/// The agent's book remains authoritative for ownership, state and revision.
-const DECISION_OWNER: &str = "decision-owner";
 pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
     DECISION_OWNER,
     crate::kept::Key::Plain,
-    crate::kept::text,
+    decision_index::valid,
 )];
 
 pub(super) async fn create_decision(
@@ -44,14 +42,12 @@ pub(crate) async fn asked_of(
         .artifact;
     if let Some(id) = asked["decision"]["decision_id"].as_str()
         && asked["decision"]["status"] == "pending"
+        && let Err(why) = app
+            .fleet
+            .decision_step(&member.record.agent_id, id, Step::Asked)
+            .await
     {
-        app.fleet
-            .keep_said(
-                DECISION_OWNER,
-                id.to_owned(),
-                Some(member.record.agent_id.as_bytes().to_vec()),
-            )
-            .await;
+        app.fleet.unkept(DECISION_OWNER, &why.0);
     }
     push_request(app, &asked).await;
     Ok(asked)
@@ -246,18 +242,6 @@ pub(crate) fn decision_notice(
 /// and no, or Yes and No where it gave none. Their ids are the choices `resolve` takes.
 pub(super) fn approval_options(yes: &str, no: &str) -> Vec<Value> {
     clarp_artifacts::model::approval_options(yes, no)
-}
-
-/// A request ended (answered, dismissed, withdrawn): its notification is taken down on every
-/// phone, wherever it was answered.
-async fn push_ended(app: &App, member: &crate::fleet::Member, decision_id: &str) {
-    app.pusher.close_decision(app, crate::pusher::Read {
-        order: Default::default(),
-        session: member.record.session.clone(),
-        agent_id: member.record.agent_id.clone(),
-        decision_id: decision_id.to_string(),
-        ..Default::default()
-    }).await;
 }
 
 /// `POST /decisions/<id>/resolve`, `/dismiss` and `/withdraw`.
@@ -476,22 +460,49 @@ pub(crate) async fn decide(
     {
         *hold_ms = 0;
     }
-    if matches!(want, Want::Undo { .. }) {
+    // An accepted actor command can outlive the HTTP connection. Its
+    // preparation and completion must have the same lifetime, including
+    // a refusal and its share of the outstanding action count.
+    let app = app.clone();
+    tokio::spawn(async move { finish_action(&app, &owner, decision_id, want, on_behalf).await })
+        .await
+        .map_err(|_| {
+            refused(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "decision action interrupted",
+            )
+        })?
+}
+
+async fn finish_action(
+    app: &App,
+    member: &Member,
+    decision_id: String,
+    want: Want,
+    on_behalf: Option<String>,
+) -> Result<Value, ApiError> {
+    let undo = matches!(want, Want::Undo { .. });
+    let resolving = matches!(want, Want::Resolve { .. });
+    let withdrawing = matches!(want, Want::Withdraw { .. });
+    // Capture the intended recipients before the agent commits. If the
+    // process stops between the two databases, startup checks the agent's
+    // actual decision before sending any of the prepared dismissals.
+    let agent_id = &member.record.agent_id;
+    app.fleet
+        .decision_step(agent_id, &decision_id, Step::BeforeAction)
+        .await?;
+    let result = ask_agent(member, want).await;
+    let indexed = app
+        .fleet
+        .decision_step(agent_id, &decision_id, Step::AfterAction)
+        .await;
+    let done = result?;
+    if undo {
+        indexed?;
         // Too late is a conflict like the others: `{"error": "too_late"}`.
-        let done = ask_agent(member, want).await?;
         return Ok(json!({ "artifact": done.artifact, "undone": done.changed }));
     }
-    let can_undo = matches!(&want, Want::Resolve { hold_ms, .. } if *hold_ms > 0);
-    let done = ask_agent(member, want).await?;
-    if done.changed {
-        push_ended(app, member, &decision_id).await;
-        if !can_undo {
-            app.fleet
-                .keep_said(DECISION_OWNER, decision_id.clone(), None)
-                .await;
-        }
-    }
-    if action != "resolve" {
+    if !resolving {
         // A card withdrawn or dismissed asks nothing any more: what the Host kept of it goes.
         crate::bound_privacy::let_go(app, &decision_id, done.changed).await;
     } else {
@@ -505,7 +516,10 @@ pub(crate) async fn decide(
         )
         .await;
     }
-    Ok(if action == "withdraw" {
+    // A dismissal failure cannot suppress the effect of an answer that
+    // already committed. A repeat of that answer will be unchanged.
+    indexed?;
+    Ok(if withdrawing {
         json!({ "artifact": done.artifact, "changed": done.changed })
     } else {
         json!({
@@ -526,11 +540,11 @@ async fn decision_holder(
     let mut fleet = Fleet::holding(app, decision_id);
     if fleet.asker(decision_id).is_none()
         && let Some(id) = app.fleet.kept(DECISION_OWNER, decision_id.to_owned()).await?
-        && let Ok(owner) = std::str::from_utf8(&id)
+        && let Some(owner) = decision_index::owner(&id)
     {
         // Open only the indexed agent, without restoring it to the roster.
         let directory = app.fleet.directory();
-        if let Some(member) = directory.by_id(owner)
+        if let Some(member) = directory.by_id(&owner)
             && member.agent.books_if_loaded().is_none()
         {
             let _ = member.agent.queue().await?;

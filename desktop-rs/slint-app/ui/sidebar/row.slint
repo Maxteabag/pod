@@ -146,16 +146,40 @@ export component ScopePill inherits Button {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+component RoomHeading inherits Text {
+    font-size: ChromeText.body;
+    color: Palette.chrome-text;
+    wrap: word-wrap;
+}
+
+component RoomUnreadValue inherits Text {
+    font-size: ChromeText.note;
+    color: Palette.accent-text;
+    vertical-alignment: center;
+    horizontal-alignment: center;
+}
+
+component RoomTotal inherits Text {
+    color: Palette.chrome-text;
+    font-size: ChromeText.detail;
+    vertical-alignment: center;
+}
+
 // One entry row ("Agent conversations", "Archived") that swaps the list.
 export component ListSwitch inherits SelectableRow {
     in property <string> glyph;
     in property <string> label;
     in property <string> count;
     in property <int> unread;
+    in property <string> unread-label;
     callback clicked();
     min-width: 0px;
     clip: true;
-    height: Math.max(Design.row-height, ChromeText.body * 1.6 + Grid.u4);
+    // Leave both numbers visible when large type would reduce the title to
+    // a single ellipsis. The height stays the same when the last dot clears.
+    property <bool> stacked: root.unread-label != "" && root.width < ChromeText.body * 10;
+    property <length> controls-height: Math.max(Design.row-height, ChromeText.body * 1.6 + Grid.u4);
+    height: root.controls-height + (root.stacked ? heading.preferred-height + Grid.u3 : 0px);
     accessible-role: button;
     accessible-label: root.label;
     accessible-description: root.unread > 0
@@ -165,28 +189,42 @@ export component ListSwitch inherits SelectableRow {
     down: touch.pressed;
     hovered: touch.has-hover;
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    heading := RoomHeading {
+        visible: root.stacked;
+        text: root.stacked ? root.label : "";
+        x: Grid.u3;
+        y: Grid.u2;
+        width: Math.max(Grid.pixel, root.width - Grid.u6);
+        height: root.stacked ? self.preferred-height : 0px;
+    }
     HorizontalLayout {
+        y: root.height - root.controls-height;
+        height: root.controls-height;
         min-width: 0px;
-        padding-left: Space.medium;
-        padding-right: Space.medium;
-        spacing: Space.room;
+        padding-left: root.stacked ? Grid.u3 : Space.medium;
+        padding-right: root.stacked ? Grid.u3 : Space.medium;
+        spacing: root.stacked ? Grid.u2 : Space.room;
         Text { font-size: ChromeText.body; text: root.glyph; color: Palette.muted; vertical-alignment: center; }
-        Text { font-size: ChromeText.body; text: root.label; color: Palette.chrome-text; vertical-alignment: center; min-width: 0px; horizontal-stretch: 1; overflow: elide; }
+        if root.stacked: RoomTotal { text: root.count; }
+        Text {
+            font-size: root.stacked ? ChromeText.detail : ChromeText.body;
+            text: root.stacked ? (root.unread > 0 ? root.unread-label : "") : root.label;
+            color: Palette.chrome-text;
+            vertical-alignment: center;
+            horizontal-alignment: root.stacked ? right : left;
+            min-width: 0px;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
         if root.unread > 0: Badge {
             width: Math.max(Grid.u10, unread-value.preferred-width + Grid.u4);
             height: Math.max(Grid.u9, unread-value.preferred-height + Grid.u1);
             y: (parent.height - self.height) / 2;
             tone: Palette.accent;
             solid: true;
-            unread-value := Text {
-                text: root.unread;
-                color: Palette.accent-text;
-                font-size: ChromeText.note;
-                vertical-alignment: center;
-                horizontal-alignment: center;
-            }
+            unread-value := RoomUnreadValue { text: root.unread; }
         }
-        Text { text: root.count; color: Palette.faint; font-size: ChromeText.detail; vertical-alignment: center; }
+        if !root.stacked: Text { text: root.count; color: Palette.faint; font-size: ChromeText.detail; vertical-alignment: center; }
     }
 }
 
