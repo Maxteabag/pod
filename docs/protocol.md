@@ -1436,7 +1436,7 @@ to another Host keeps it. The Host writes one line to its log for each archive a
 `clarp-host: agent archived|restored: <session> (<agent_id>) by <session> (<agent_id>)|owner|host-token|host at <ISO time>`.
 An older Host sends no `archived_by`: show nothing about who.
 
-#### Durable chat reads (feature `chat_read_cursor`, Rust Host contract 247)
+#### Durable chat reads (feature `chat_read_cursor`, Rust Host contract 248)
 
 The [notification policy](notification-policy.md#durable-chat-reads) defines
 `chat_cursor` on agent rows, unread events, reads, focus changes and phone
@@ -1449,7 +1449,7 @@ of that exact displayed row. A notification button may send `if_agent_id`
 with the session to mark the whole chat read only for its original owner.
 The original session-only request still marks the whole chat read.
 
-#### Notification action targets (feature `notification_action_target`, Rust Host contract 247)
+#### Notification action targets (feature `notification_action_target`, Rust Host contract 248)
 
 A client acting on a notification may include its immutable `if_agent_id`
 alongside `session` in `POST /send`, `POST /agent-mute` or `POST /turn-retry`.

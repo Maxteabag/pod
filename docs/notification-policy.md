@@ -105,7 +105,7 @@ event-based unread behavior.
 
 ## Durable chat reads
 
-With `chat_read_cursor` (contract 247), a chat row in the snapshot or a
+With `chat_read_cursor` (contract 248), a chat row in the snapshot or a
 single-agent response can include `"chat_cursor":{"latest":7,"read_through":5}`.
 The cursor stays absent until the first unread or read. The same object
 travels with each unread `user-notification` or `chat-unread`, every
