@@ -92,6 +92,7 @@ pub(super) fn reset(w: &AppWindow) {
     c.set_query("".into());
     c.set_people(Default::default());
     c.set_caps(Default::default());
+    c.set_budget_writable(false);
     c.set_total("".into());
     c.set_usage(Default::default());
     c.set_target_index(-1);
@@ -225,6 +226,11 @@ impl Operation {
 
 pub(super) fn select(w: &AppWindow) {
     let c = w.global::<OrgConsole>();
+    // Refresh can arrive during the read following a write. Keep its
+    // receipt. A real tab change is handled by complete() after that read.
+    if c.get_loading() {
+        return;
+    }
     c.set_question("".into());
     c.set_confirm_label("".into());
     c.set_notice("".into());
@@ -259,6 +265,10 @@ fn run(w: &AppWindow, op: Operation) {
     let generation = epoch();
     c.set_loading(true);
     c.set_error("".into());
+    // A failed reload must not reactivate an old editor with no revision.
+    if matches!(op, Operation::Spending) {
+        c.set_budget_writable(false);
+    }
     // Keep the revocation receipt visible during the automatic directory read.
     if !matches!(op, Operation::Members) {
         c.set_access_notice("".into());
@@ -285,6 +295,7 @@ fn complete(generation: u64, tab: &str, creating: bool, reply: Result<Reply, Fai
     c.set_loading(false);
     DATA.with_borrow_mut(|d| d.task = None);
     let changed_tab = b.get_active_tab() != tab;
+    let prior_notice = c.get_notice();
     let reload = match reply {
         Ok(reply) => apply(&w, reply),
         Err(Failure::Denied) => {
@@ -312,6 +323,11 @@ fn complete(generation: u64, tab: &str, creating: bool, reply: Result<Reply, Fai
             None
         }
     };
+    // The error row takes precedence over notices. Keep the outcome of
+    // the preceding PUT visible even if the follow-up GET also fails.
+    if tab == "budgets" && !prior_notice.is_empty() && !c.get_error().is_empty() {
+        c.set_error(format!("{prior_notice}\n{}", c.get_error()).into());
+    }
     if changed_tab {
         select(&w);
     } else if let Some(read) = reload {
@@ -363,9 +379,10 @@ fn apply(w: &AppWindow, reply: Reply) -> Option<Operation> {
             groups,
             usage,
         } => {
+            c.set_budget_writable(groups.is_some());
             if groups.is_none() {
                 // i18n: Usage and budgets, directory unavailable but usage and caps are still visible
-                c.set_error(tr!("Some groups may be missing. Reload to try again.").into());
+                c.set_error(tr!("Some groups may be missing. Reload to edit budgets.").into());
             }
             DATA.with_borrow_mut(|d| {
                 d.members = members;
@@ -375,6 +392,7 @@ fn apply(w: &AppWindow, reply: Reply) -> Option<Operation> {
                     d.budget_etag = directory.etag;
                 } else {
                     d.groups.clear();
+                    d.budget_etag = None;
                 }
                 d.usage = usage;
             });

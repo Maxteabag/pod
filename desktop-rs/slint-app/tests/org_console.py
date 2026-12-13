@@ -150,6 +150,11 @@ class Fixture:
             if self.mode == "legacy":
                 return 405, {}
             if self.mode == "competing-outage" and self.calls[verb, path] == 3:
+                (self.scratch / "conflict-reload").touch()
+                end = time.monotonic() + 15
+                while not (self.scratch / "reselected").exists():
+                    assert time.monotonic() < end
+                    time.sleep(.02)
                 return 503, {}
             if self.mode == "reload-failure" and self.calls[verb, path] == 1:
                 return 503, {}

@@ -287,8 +287,8 @@ msgid "Soft limits warn. Hard limits stop usage. Zero is a limit."
 msgstr "软限制只发出警告，硬限制会停止使用。零也是有效限额。"
 
 #. Usage and budgets, directory unavailable but usage and caps are still visible
-msgid "Some groups may be missing. Reload to try again."
-msgstr "部分群组可能未显示。请重新加载后重试。"
+msgid "Some groups may be missing. Reload to edit budgets."
+msgstr "部分群组可能未显示。请重新加载后再编辑预算。"
 
 #. Usage and budgets, spent amount and monthly limit, both in US dollars
 msgid "Spent {0} of {1} USD"

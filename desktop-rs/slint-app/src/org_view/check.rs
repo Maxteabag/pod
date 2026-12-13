@@ -200,6 +200,17 @@ impl Check {
             b.get_error_message(),
             c.get_error()
         );
+        if self.stage == 17
+            && self.control.join("conflict-reload").exists()
+            && !self.control.join("reselected").exists()
+        {
+            assert!(c.get_loading());
+            super::refresh_active(&w);
+            b.invoke_select_tab("budgets".into());
+            assert!(c.get_notice().contains("Budget not saved"));
+            self.mark("reselected");
+            return;
+        }
         if self.stage == 14
             && self.control.join("reloading").exists()
             && !self.control.join("checked-reload").exists()
@@ -483,7 +494,10 @@ impl Check {
                     c.invoke_choose_target(c.get_caps().row_data(0).unwrap().index);
                     c.set_amount("12".into());
                     c.invoke_save_cap();
-                    assert!(!c.get_loading(), "directory error allowed an unguarded save");
+                    assert!(
+                        !c.get_loading(),
+                        "directory error allowed an unguarded save"
+                    );
                     self.mark("retried-groups");
                     click(&w, "org-retry");
                     return;

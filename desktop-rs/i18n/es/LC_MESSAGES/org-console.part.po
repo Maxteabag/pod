@@ -288,8 +288,8 @@ msgstr ""
 "Los límites flexibles avisan. Los estrictos detienen el uso. Cero es un límite."
 
 #. Usage and budgets, directory unavailable but usage and caps are still visible
-msgid "Some groups may be missing. Reload to try again."
-msgstr "Es posible que falten grupos. Vuelve a cargar la lista para intentarlo de nuevo."
+msgid "Some groups may be missing. Reload to edit budgets."
+msgstr "Es posible que falten grupos. Vuelve a cargar la lista para editar los presupuestos."
 
 #. Usage and budgets, spent amount and monthly limit, both in US dollars
 msgid "Spent {0} of {1} USD"
