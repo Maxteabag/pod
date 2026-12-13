@@ -299,18 +299,6 @@ impl Audio {
         self.notices.push(Notice::Changed);
     }
 
-    /// Left/Right on a card: moves its clip by `delta` seconds, within its
-    /// `length` when known.
-    pub fn seek_media(&mut self, artifact: &str, delta: i64, length: Option<Duration>) {
-        let Some(media) = self.media.as_mut().filter(|m| m.artifact == artifact && matches!(m.state, MediaState::Playing | MediaState::Paused)) else { return };
-        let now = media.position().as_secs_f64();
-        let mut to = (now + delta as f64).max(0.0);
-        if let Some(length) = length {
-            to = to.min(length.as_secs_f64().max(0.0));
-        }
-        self.seek_media_to(artifact, Duration::from_secs_f64(to));
-    }
-
     pub fn set_media_rate(&mut self, artifact: &str, rate: f64) {
         let Some(media) = self.media.as_mut().filter(|m| m.artifact == artifact && m.generation == self.output_generation) else { return };
         if media.rate == rate || !rate.is_finite() || !(1.0..=2.0).contains(&rate) { return; }
