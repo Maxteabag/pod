@@ -1,24 +1,70 @@
-//! `--check fonts --out DIR`: the reader's own font per theme, from the
-//! keyboard. On Hacker, Ctrl+K "Choose font…" opens the picker over the
-//! chat; Ctrl+M keeps monospace families, typing filters, and the chat shows
-//! the current family as it moves (still at its latest message); Escape puts
-//! the theme's font back. Chosen again (Down, Ctrl+Up for a size, Enter) it
-//! is Hacker's alone: Paper keeps its own. A chosen family that is not
-//! installed falls back to the theme's and Settings says so; Ctrl+K "Reset
-//! font to theme default" removes it. The second pass (`restart`) is the app
-//! started again on the same settings: the font is still there, and the
-//! picker's Ctrl+R, opened from Settings, restores the theme's default.
+//! `--check fonts --out DIR` checks per-theme reading fonts. Tactile prose
+//! and the editor follow a proportional override even when Code font changes.
+//! On Hacker, preview a font and size from the keyboard, cancel, then choose
+//! both. Paper keeps its own font. Terminal falls back from a missing family
+//! and reports it in Settings. Reset Terminal alone, restart with the same
+//! settings and verify that Ctrl+R in the picker restores Hacker's default.
 
 use std::time::Duration;
 
+use clarp_core::reading_theme::{self, FontOverride};
+use i_slint_core::{
+    accessibility::AccessibleStringProperty, item_tree::ItemRc, items::TextInput,
+    window::WindowInner,
+};
 use slint::platform::Key;
 use slint::{ComponentHandle, Model};
 
 use super::{Stage, app_now, check, report, run_stages, shot};
 use crate::headless;
 
+const TACTILE: &str = "teenage-tactile";
+const DRAFT: &str = "Check this paragraph";
+
 fn family(window: &crate::AppWindow) -> String {
     window.global::<crate::Palette>().get_body_family().to_string()
+}
+
+fn theme_family(theme: &str) -> String {
+    crate::view::resolved_font(&reading_theme::effective(theme), None).family
+}
+
+// Plain prose and the editor draw TextInputs. Find each under its own
+// accessible container so a matching preview, sidebar label or off-screen
+// measurement cannot stand in for the actual text.
+fn input_family(item: &ItemRc, container: Option<&str>, words: &str) -> Option<String> {
+    if !item.is_visible() {
+        return None;
+    }
+    let container = container.filter(|id| {
+        item.accessible_string_property(AccessibleStringProperty::Id).as_deref() != Some(*id)
+    });
+    if container.is_none()
+        && let Some(input) = item.downcast::<TextInput>()
+        && input.as_pin_ref().text().trim() == words
+        && item.geometry().size.width > 0.
+        && item.geometry().size.height > 0.
+    {
+        return Some(input.as_pin_ref().font_family().to_string());
+    }
+    let mut child = item.first_child();
+    while let Some(current) = child {
+        if let Some(found) = input_family(&current, container, words) {
+            return Some(found);
+        }
+        child = current.next_sibling();
+    }
+    None
+}
+
+fn check_reading(window: &crate::AppWindow, expected: &str, draft: bool) {
+    let root = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
+    let inputs = [("row:r1", "Hello"), ("row:r2", "Hi, how can I help?")];
+    for (id, words) in inputs.into_iter().chain(draft.then_some(("composer-editor", DRAFT))) {
+        let actual = input_family(&root, Some(id), words);
+        check(actual.as_deref() == Some(expected),
+            &format!("{id} draws {words:?} with {expected}, observed {actual:?}"));
+    }
 }
 
 fn size(window: &crate::AppWindow) -> f32 {
@@ -37,7 +83,7 @@ fn current_setting(window: &crate::AppWindow) -> String {
     window.get_setting_rows().row_data(window.get_setting_current() as usize).map(|r| r.label.to_string()).unwrap_or_default()
 }
 
-fn saved(theme: &str) -> Option<clarp_core::reading_theme::FontOverride> {
+fn saved(theme: &str) -> Option<FontOverride> {
     app_now().engine.borrow().font_override(theme)
 }
 
@@ -51,22 +97,67 @@ pub fn fonts_check(out: String) {
     if std::env::var("CLARP_CHECK_PASS").as_deref() == Ok("restart") {
         return fonts_restart_check(out);
     }
+    let tactile = out.clone();
     let (out1, out2, out3, out4) = (out.clone(), out.clone(), out.clone(), out);
     let stages: Vec<Stage> = vec![
         ("ready", Box::new(|app, _, _| {
-            let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty());
+            let open = app.engine.borrow().conversation("rachel").is_some_and(|c| c.rows().len() == 2);
             if !open || !report().composer_focused {
                 return false;
             }
-            app.engine.borrow_mut().set_reading_theme("hacker");
+            app.engine.borrow_mut().set_reading_theme(TACTILE);
+            app.set_draft_at(&app.active_id(), DRAFT, DRAFT.len());
             crate::pump();
             true
         })),
         // The installed families load off the UI thread.
-        ("hacker", Box::new(|_, window, elapsed| {
-            if family(window) != crate::view::mono_family() || elapsed < Duration::from_millis(1500) {
+        ("tactile default", Box::new(|app, window, elapsed| {
+            if elapsed < Duration::from_millis(1500) {
                 return false;
             }
+            let expected = theme_family(TACTILE);
+            check(window.global::<crate::Design>().get_tactile() && saved(TACTILE).is_none()
+                && family(window) == expected && expected != "Figtree", "Tactile starts with its own reading family");
+            check_reading(window, &expected, true);
+            app.engine.borrow_mut().set_font_override(TACTILE, Some(FontOverride { family: "Figtree".into(), size: None }));
+            crate::pump();
+            true
+        })),
+        ("tactile reading override", Box::new(move |_, window, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            check(saved(TACTILE).is_some_and(|f| f.family == "Figtree") && family(window) == "Figtree",
+                "Tactile keeps the explicit proportional reading choice");
+            check(window.global::<crate::Palette>().get_code_family() == "IBM Plex Mono",
+                "the proportional choice leaves code in IBM Plex Mono");
+            check_reading(window, "Figtree", true);
+            shot(&tactile, "fonts-tactile-override");
+            crate::look::set_pref(&app_now(), window, "codefont", "DejaVu Sans Mono");
+            true
+        })),
+        ("independent code font", Box::new(|app, window, elapsed| {
+            if elapsed < Duration::from_millis(300) {
+                return false;
+            }
+            check(window.global::<crate::Palette>().get_code_family() == "DejaVu Sans Mono"
+                && family(window) == "Figtree", "changing Code font leaves the reading choice alone");
+            check_reading(window, "Figtree", true);
+            crate::look::reset_pref(&app_now(), window, "codefont");
+            app.set_draft_at(&app.active_id(), "", 0);
+            app.engine.borrow_mut().set_font_override(TACTILE, None);
+            app.engine.borrow_mut().set_reading_theme("hacker");
+            crate::pump();
+            true
+        })),
+        ("hacker", Box::new(|_, window, elapsed| {
+            if elapsed < Duration::from_millis(300) || !report().composer_focused {
+                return false;
+            }
+            let expected = theme_family("hacker");
+            check(family(window) == expected && size(window) == 15.0 && saved("hacker").is_none(),
+                &format!("Hacker opens with its resolved reading font {expected}"));
+            check_reading(window, &expected, false);
             command("choose font");
             true
         })),
@@ -96,18 +187,37 @@ pub fn fonts_check(out: String) {
             if family(window) != "DejaVu Sans Mono" || elapsed < Duration::from_millis(600) {
                 return false;
             }
-            check(true, "monospace only and \"dejavu\" leave DejaVu Sans Mono, and the chat shows it");
+            let picker = window.global::<crate::FontBridge>();
+            let fonts = picker.get_fonts();
+            check(picker.get_monospace_only()
+                && fonts.iter().all(|f| f.monospace && f.name.to_lowercase().contains("dejavu"))
+                && fonts.row_data(picker.get_current() as usize).is_some_and(|f| f.name == "DejaVu Sans Mono"),
+                "the monospace filter and search select DejaVu Sans Mono");
+            check_reading(window, "DejaVu Sans Mono", false);
             check(report().at_end, "the chat stays at its latest message as it changes");
             check(saved("hacker").is_none(), "nothing is saved while previewing");
             shot(&out2, "fonts-02-preview");
+            // This can already be Hacker's installed fallback. A size
+            // preview makes cancellation observable on those systems too.
+            headless::press_with(&[Key::Control], Key::UpArrow);
+            true
+        })),
+        ("cancel preview", Box::new(|_, window, _| {
+            if size(window) != 16.0 {
+                return false;
+            }
+            check(saved("hacker").is_none(), "the previewed size is temporary too");
             headless::press(Key::Escape);
             true
         })),
         ("cancelled", Box::new(|_, window, _| {
-            if window.get_overlay() != "" || family(window) != crate::view::mono_family() {
+            if window.get_overlay() != "" {
                 return false;
             }
-            check(saved("hacker").is_none(), "Escape cancels: the theme's font is back and nothing is saved");
+            let expected = theme_family("hacker");
+            check(family(window) == expected && size(window) == 15.0 && saved("hacker").is_none(),
+                "Escape restores the theme's family and size without saving");
+            check_reading(window, &expected, false);
             command("choose font");
             true
         })),
@@ -129,7 +239,9 @@ pub fn fonts_check(out: String) {
             if family(window) != "DejaVu Sans" {
                 return false;
             }
-            check(true, "every family again (monospace only is off), the first match previewed");
+            check(!window.global::<crate::FontBridge>().get_monospace_only(),
+                "every family again (monospace only is off), the first match previewed");
+            check_reading(window, "DejaVu Sans", false);
             headless::press(Key::DownArrow);
             true
         })),
@@ -155,10 +267,11 @@ pub fn fonts_check(out: String) {
             }
             let chosen = saved("hacker");
             check(
-                chosen == Some(clarp_core::reading_theme::FontOverride { family: "DejaVu Sans Mono".into(), size: Some(16.0) }),
+                chosen == Some(FontOverride { family: "DejaVu Sans Mono".into(), size: Some(16.0) }),
                 &format!("Enter keeps DejaVu Sans Mono at 16 px for Hacker: {chosen:?}"),
             );
             check(family(window) == "DejaVu Sans Mono" && size(window) == 16.0, "and the chat shows it");
+            check_reading(window, "DejaVu Sans Mono", false);
             let code = window.global::<crate::Palette>().get_code_family();
             check(code == "DejaVu Sans Mono", &format!("a monospace choice sets the code blocks too: {code}"));
             shot(&out3, "fonts-03-chosen");
@@ -170,19 +283,22 @@ pub fn fonts_check(out: String) {
             if size(window) != 17.0 {
                 return false;
             }
-            check(family(window) != "DejaVu Sans Mono" && saved("paper").is_none(), &format!("Paper keeps its own font: {}", family(window)));
+            check(family(window) == theme_family("paper") && saved("paper").is_none(), &format!("Paper keeps its own font: {}", family(window)));
             check(window.global::<crate::Palette>().get_code_family() == crate::view::mono_family(), "and its code blocks theirs");
             // A family chosen once and since uninstalled.
             app.engine.borrow_mut().set_reading_theme("terminal");
-            app.engine.borrow_mut().set_font_override("terminal", Some(clarp_core::reading_theme::FontOverride { family: "Gone Mono".into(), size: None }));
+            app.engine.borrow_mut().set_font_override("terminal", Some(FontOverride { family: "Gone Mono".into(), size: None }));
             crate::pump();
             true
         })),
         ("missing", Box::new(|_, window, _| {
-            if size(window) != 15.0 || family(window) != crate::view::mono_family() {
+            if size(window) != 15.0 {
                 return false;
             }
-            check(true, "a chosen family that is not installed falls back to the theme's");
+            let expected = theme_family("terminal");
+            check(family(window) == expected && saved("terminal").is_some_and(|f| f.family == "Gone Mono"),
+                &format!("an uninstalled choice falls back to Terminal's reading family {expected}"));
+            check_reading(window, &expected, false);
             headless::press_with(&[Key::Control], ",");
             true
         })),
@@ -191,7 +307,7 @@ pub fn fonts_check(out: String) {
                 return false;
             }
             let detail = setting(window, "Font").map(|r| r.detail.to_string()).unwrap_or_default();
-            check(detail.contains("Gone Mono") && detail.contains("not installed") && detail.contains(crate::view::mono_family()), &format!("Settings says so: {detail}"));
+            check(detail.contains("Gone Mono") && detail.contains("not installed") && detail.contains(&theme_family("terminal")), &format!("Settings says so: {detail}"));
             shot(&out4, "fonts-04-missing");
             headless::press(Key::Escape);
             true
@@ -240,6 +356,7 @@ fn fonts_restart_check(out: String) {
             }
             check(app.engine.borrow().reading_theme() == "hacker", "Hacker is still the theme");
             check(family(window) == "DejaVu Sans Mono" && size(window) == 16.0, &format!("its font survives a restart: {} {}", family(window), size(window)));
+            check_reading(window, "DejaVu Sans Mono", false);
             shot(&out1, "fonts-05-restart");
             headless::press_with(&[Key::Control], ",");
             true
@@ -274,7 +391,7 @@ fn fonts_restart_check(out: String) {
                 return false;
             }
             check(saved("hacker").is_none(), "Ctrl+R removes Hacker's font");
-            check(family(window) == crate::view::mono_family() && size(window) == 15.0, &format!("the theme's default is back: {} {}", family(window), size(window)));
+            check(family(window) == theme_family("hacker") && size(window) == 15.0, &format!("the theme's default is back: {} {}", family(window), size(window)));
             check(window.get_surface() == "settings", "back in Settings, where it was opened");
             let detail = setting(window, "Font").map(|r| r.detail.to_string()).unwrap_or_default();
             check(detail.contains("theme default"), &format!("Settings says so: {detail}"));

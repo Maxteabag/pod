@@ -1,5 +1,7 @@
 //! Drive the pickers, edit and apply a custom theme, replace it in the
 //! same slot and check the replacement again in a fresh process.
+mod timestamps;
+
 use super::{Stage, check, rect, run_stages, shot};
 use crate::{App, AppWindow, ChatLook, Design, Look, Palette, Studio, headless};
 use clarp_core::json::Object;
@@ -238,6 +240,9 @@ pub(super) fn start(out: String) {
     let studio_out = out.clone();
     let preview_out = out.clone();
     let stages: Vec<Stage> = vec![
+        timestamps::seed(),
+        timestamps::scroll_up(),
+        timestamps::round_trip(out.clone()),
         (
             "open",
             Box::new(|app, _, _| {
