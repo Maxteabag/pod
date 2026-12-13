@@ -48,6 +48,26 @@ fn beside_header_title(node: &SyntaxNode) -> bool {
         && binding(node, "vertical-alignment") == "center"
 }
 
+// The two lists may grow independently as the connected Hosts change.
+// An unconstrained second column can draw over the last primary action.
+fn shared_rail_viewport(button: &SyntaxNode) -> bool {
+    let Some(view) =
+        parents(button).find(|node| matches!(element(node).as_str(), "Flickable" | "ScrollView"))
+    else {
+        return false;
+    };
+    !binding(&view, "height").is_empty()
+        && !binding(&view, "content-height").is_empty()
+        && !binding(button, "height").is_empty()
+        && ["root.primary-items", "root.footer-items"]
+            .iter()
+            .all(|list| {
+                view.descendants().any(|node| {
+                    node.kind() == K::RepeatedElement && expression(&node).trim() == *list
+                })
+            })
+}
+
 pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
     let source = root.text().to_string();
     for node in root.descendants() {
@@ -115,6 +135,22 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
             }
             K::Element => {
                 let id = binding(&node, "accessible-id");
+                if element(&node) == "RailButton" && !shared_rail_viewport(&node) {
+                    reject(
+                        problems,
+                        "activity bar · keep both lists of sized actions in one bounded scroll viewport",
+                    );
+                }
+                if binding(&node, "text") == "root.badge"
+                    && parents(&node).next().is_some_and(|p| {
+                        binding(&p, "background").contains("Palette.count-surface")
+                    })
+                {
+                    reject(
+                        problems,
+                        "activity count · bound the visible label and preserve the exact accessible value",
+                    );
+                }
                 if element(&node) == "TextButton"
                     && binding(&node, "height") == "self.preferred-height"
                 {
