@@ -275,7 +275,9 @@ isolated 2× desktop and profile with compact density, large portraits and
 the activity bar visible. It compares a resting frame to actual pointer
 hovers, counting changed pixels inside the rail and over the sidebar.
 It also locates the solid test portrait and counts Story ink on each side.
-A working button with a hidden hint or a missing ring edge fails.
+A working button with a hidden hint or a missing ring edge fails. The dense
+matrix also exercises both installed fixture portraits, checking colour
+variation at the centre and each separate edge of each Story ring.
 
 To package a reviewed comparison, set `CLARP_VISUAL_REVISION` to the full
 source commit before running the dense matrix. Use `tools/expressive-showcase`
