@@ -1,3 +1,4 @@
+import { TooltipArea } from "../tooltip.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
@@ -103,6 +104,7 @@ export component TipButton inherits Rectangle {
     in property <color> tint: Palette.muted;
     // Shown above the button while it is hovered ("Stop · Ctrl+.").
     in property <string> tip;
+    in property <length> anchor-top: self.absolute-position.y;
     // Place the tooltip below the button (for top-bar header buttons).
     in property <bool> tip-below: false;
     // Align tooltip's left edge with the button (for left-edge buttons).
@@ -147,26 +149,18 @@ export component TipButton inherits Rectangle {
         vertical-alignment: center;
         accessible-role: none;
     }
-    touch := TouchArea {
+    touch := TooltipArea {
+        tip: root.tip;
+        anchor-top: root.anchor-top;
+        below: root.tip-below;
+        start: root.tip-start;
+        end: !root.tip-start;
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
         pointer-event(event) => {
             if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { root.context(); }
         }
-    }
-    if touch.has-hover && root.tip != "": Rectangle {
-        width: tip-text.preferred-width + Grid.u6;
-        height: Grid.u11;
-        x: root.tip-start ? 0px : root.width - self.width;
-        y: root.tip-below ? root.height + Grid.u3 : -self.height - Grid.u2;
-        border-radius: Design.chip;
-        background: Palette.raised;
-        border-width: Grid.pixel;
-        border-color: Palette.border;
-        drop-shadow-blur: Grid.u3;
-        drop-shadow-color: Palette.shadow.with-alpha(0.188);
-        tip-text := Text { text: root.tip; color: Palette.text; font-size: ChromeText.note; }
     }
 }
 
