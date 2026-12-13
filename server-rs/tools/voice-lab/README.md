@@ -1080,3 +1080,91 @@ Preserve the original row order and source offsets. A timed replay can
 include one 20 ms silent preamble. When comparing the two paths, disclose
 the preamble and subtract it from measured event times. Never publish
 these audio files in a lab report.
+
+## Time the paired Host and concurrent player
+
+The paired test adds two real WebSocket connections to the controlled
+English trial. A temporary Host in a network-isolated container talks to
+an in-process test phone and a local Realtime peer. The peer supplies the
+acoustic edges and local recognition and synthesis results. It never
+contacts a voice provider. The Swift player pulls 10 ms blocks while
+the reply is arriving. This tests response timing with controlled
+provider behaviour. It does not measure an online service, a mobile
+network, physical output or recognition accuracy on spontaneous speech.
+
+Use only the synthetic `natural` input. Use a fresh private folder on the
+build VM. Prepare the decoder, 48 kHz microphone exports, automatic stream,
+80 ms Done exports, acoustic example, and Swift `socket-clock` worker as
+described above and in the iOS manual lab. Use a matched Host and shim
+built through Buildbox, with no installation or service start. Run from
+`server-rs/` through the workstation wrapper and copy the two VM binaries
+from the same output directory before dropping the workspace.
+
+```sh
+BUILDBOX_SEED=0 buildbox-cargo . build --locked -p clarp-host -p clarp-shim --bins
+# Copy target/debug/clarp-host and target/debug/clarp-shim into bin on the VM.
+# Copy tools/tests/{audio_central_loopback,oracle_live_loopback}.py into peers.
+BUILDBOX_SEED=0 buildbox-cargo drop .
+```
+
+The sealed worker accepts the two paths and a local Docker image containing
+Python 3 with a compatible Linux runtime. The image must already exist.
+The fixture starts a new Host with synthetic keys and a temporary directory
+for **each** trial. It rejects an unexpected network interface. Do not
+mount any production data, personal home directory or service socket inside
+the container. Use a non-root VM account and keep `socket_host.py` beside
+the executable `socket-worker`. Run the coordinator on that same VM.
+
+```sh
+set -eu
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=decoder
+image=mcr.microsoft.com/playwright:v1.65.1-noble
+env/bin/python -m unittest test_transport test_socket_clock
+env/bin/python socket_trial.py natural captures ./acoustic "$PWD/socket-worker" \
+  bin/clarp-host peers "$image" "$PWD/socket-clock" "$name" > paired.jsonl
+env/bin/python socket_metrics.py natural captures ./acoustic paired.jsonl
+```
+
+Use the four-arm experiment to separate input and output. The speech end
+is either automatic or a scripted Done 80 ms after the labelled end.
+Reply packets are 40 ms of audio, either sent as quickly as the Host
+can pass them or sent once every 40 ms. There are 256 trials, in four
+balanced orders over the same 64 inputs. All deadlines and response
+clocks include the simulated reaction time. Pairing time appears separately
+as `setupMs`. No clock is derived from the paired command's transcript.
+
+For the six-arm automatic comparison make three native exports in
+`rates/10`, `rates/20` and `rates/40`. Each folder contains
+`48000.jsonl` and `48000.pcm`. Feed the same 624 source rows to the iOS
+manual converter. The lab rejects different PCM across packet cadences.
+
+```sh
+env/bin/python socket_trial.py natural rates ./acoustic "$PWD/socket-worker" \
+  bin/clarp-host peers "$image" "$PWD/socket-clock" "$name" --tap-sweep > taps.jsonl
+env/bin/python socket_metrics.py natural rates ./acoustic taps.jsonl --tap-sweep
+```
+
+This second schedule crosses 10, 20 and 40 ms input taps with the same
+two output cadences. It rotates the six positions and their preceding
+treatments every six inputs. A real audio engine may deliver different
+buffer sizes than requested. Label results as nominal input tap timing.
+
+The coordinator's `--offset` and `--limit` count individual trials, including
+their position in the playback order. For a resume, verify that completed
+JSON lines have consecutive `attempt` values beginning at zero. Start the
+next file at the first incomplete attempt. Pass completed files to the
+scorer in that order. Its optional `--limit` must cover a whole number of
+four- or six-arm groups. For example the first 12 tap trials cover two
+complete examples. Avoid appending a partial line from an interrupted
+worker.
+
+The scorer independently checks delivery on the original tap schedule,
+every acoustic input boundary, the exact decoder input digest, response
+eligibility, command class, first-word markers and the 240 ms pre-roll.
+An initial full packet of digital silence can be omitted by the Host.
+Such a packet still costs time at the original send cadence. The test
+checks all subsequent samples after conversion, after the two sockets
+and after Swift rendering. Any changed or missing nonzero PCM invalidates
+the timing run. Include missed turns and requests for repetition in the
+denominator. Only timed matching replies whose first word finishes strictly
+before 700 ms count as successful.
