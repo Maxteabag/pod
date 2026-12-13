@@ -473,8 +473,12 @@ export component AppWindow inherits Window {
                             height: parent.height;
                             panes: root.panes;
                             pane-press: root.pane-press;
-                            chats-active: self.visible && !root.switcher-open && root.overlay == ""
-                                && !PlaybackBridge.fullscreen && !(ArtifactPanelBridge.open && ArtifactPanelBridge.fullscreen);
+                            // A docked report or code viewer shares focus with the chat.
+                            // Mirror the nonmodal case in commands::context.
+                            chats-active: self.visible && !root.switcher-open && !PlaybackBridge.fullscreen
+                                && !(ArtifactPanelBridge.open && ArtifactPanelBridge.fullscreen)
+                                && (root.overlay == "" || (ArtifactPanelBridge.open
+                                    && (root.overlay == "block" || root.overlay == "report")));
                             splits: root.splits;
                             workspaces: root.workspaces;
                             save-warning: root.save-warning;
