@@ -72,6 +72,15 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
             }
             K::Element => {
                 let id = binding(&node, "accessible-id");
+                if element(&node) == "ScopePill"
+                    && id.starts_with("\"scope-")
+                    && !binding(&node, "icon-only").contains("scopes.icons")
+                {
+                    reject(
+                        problems,
+                        "triage labels · choose visible words or icons as one group",
+                    );
+                }
                 if id == "\"list-rooms\"" && !binding(&node, "label").contains('?') {
                     reject(
                         problems,

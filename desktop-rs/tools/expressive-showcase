@@ -123,8 +123,39 @@ def pair(before, captures, theme, layout, scale):
     for folder, expected in ((left, old), (right, theme)):
         case = read(folder / "case.json")
         require((case["theme"], case["layout"], float(case["scale"])) == (expected, layout, scale), folder)
-        require((folder / "check.exit").read_text().strip() == "0" if folder == left else True, folder)
+        if folder == left:
+            require((folder / "check.exit").read_text().strip() == "0", folder)
     return left, right
+
+
+def native_findings(args, binary, old_binary):
+    if not args.rail:
+        return []
+    old, new = args.rail
+    for root, digest in ((old, old_binary), (new, binary)):
+        require((root / "renderer.sha").read_text().split()[0] == digest, "mismatched X11 capture")
+    left, right = read(old / "rail.json"), read(new / "rail.json")
+    require(not left["passed"] and right["passed"], "expected the two native verdicts to differ")
+    result = []
+    def compare(name, reason, red, green, file):
+        result.append(dict(theme="teenage-tactile", name=name, description=reason, red=red,
+                           green=green, before=embed(old / file), after=embed(new / file)))
+    require(left["ring"][0:2] == [0, 0] and min(right["ring"]) >= 64, "unconfirmed ring change")
+    compare("A complete Story ring",
+            "In a compact row with large portraits, the old clip cut off the horizontal edges. "
+            "The row now reserves room around the entire portrait after applying density.",
+            "No ring pixels above or below",
+            f'{right["ring"][0]} above and {right["ring"][1]} below', "portrait.png")
+    for a, b in zip(left["hints"], right["hints"], strict=True):
+        require(a["control"] == b["control"] and a["signal"] >= 128 and b["signal"] >= 128
+                and not a["visible"] and b["visible"], "missing pointer response")
+        if a["control"] == "grid":
+            compare("The hint crosses the rail",
+                    "Both buttons react to the pointer. The earlier window paints its hint under the sidebar. "
+                    "The shared overlay now draws above the panes. Counts compare each hover with its resting frame.",
+                    f'{a["over"]:,} changed pixels beyond the rail',
+                    f'{b["over"]:,} changed pixels beyond the rail', a["file"])
+    return result
 
 
 def assemble(args):
@@ -166,6 +197,7 @@ def assemble(args):
         findings.append(result)
     require(findings, "missing visual observations")
     old_binary = (args.before / "binary.sha").read_text().split()[0]
+    findings.extend(native_findings(args, binary, old_binary))
     notes["limits"].append(f"Full views are {args.width} px wide WebP previews. Each detail retains "
                            "the lossless pixels captured at twice the logical resolution. The five new "
                            "themes are paired with the earlier designs named above the images.")
@@ -181,6 +213,7 @@ def main():
     for name in ("before", "proofs", "notes", "output"):
         cli.add_argument(name, type=Path)
     cli.add_argument("index", type=Path, nargs="+")
+    cli.add_argument("--rail", type=Path, nargs=2, metavar=("OLD", "NEW"))
     cli.add_argument("--budget", type=Path, action="append", default=[])
     cli.add_argument("--flagships", action="store_true")
     cli.add_argument("--width", type=int, default=1360)
