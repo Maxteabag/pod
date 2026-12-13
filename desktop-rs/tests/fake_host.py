@@ -245,6 +245,7 @@ notification_release.set()
 notification_route = ""
 notification_once = False
 notification_session = ""
+notification_truncate = False
 notification_expired = False
 notification_settings = {
     "events": [{"id": i, "message_key": f"notify.event.{i}", "default": d, "on": d} for i, d in NOTIFY_EVENTS],
@@ -1861,12 +1862,24 @@ class Handler(BaseHTTPRequestHandler):
             gate = notification_release
             held = (path == notification_route and not gate.is_set()
                     and (not notification_session or parse_qs(url.query).get("session") == [notification_session]))
+            truncate = held and notification_truncate
             if held and notification_once:
                 notification_route = ""
         if held:
             record({"method": "HELD", "path": path})
             if not gate.wait(30):
                 return self.reply(503, {"error": "fixture held notification response"})
+            if truncate:
+                # Status and headers arrived before the interrupted body.
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data[:-1])
+                self.close_connection = True
+                record({"method": "TRUNCATED", "path": path, "status": status})
+                return
         return self.reply(status, body)
 
     def in_outage(self):
@@ -3042,6 +3055,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": True})
         if url.path == "/__control/hold-notification-response":
             global notification_route, notification_expired, notification_once, notification_session, notification_release
+            global notification_truncate
             with notification_gate_lock:
                 previous = notification_release
                 if body.get("rearm"):
@@ -3049,6 +3063,7 @@ class Handler(BaseHTTPRequestHandler):
                     notification_release = threading.Event()
                 notification_route = body.get("path", "")
                 notification_once = bool(body.get("once", False))
+                notification_truncate = bool(body.get("truncate", False))
                 notification_session = body.get("session", "")
                 notification_expired = bool(body.get("expired", False))
                 if notification_route:
