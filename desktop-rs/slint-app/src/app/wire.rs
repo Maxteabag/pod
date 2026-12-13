@@ -62,6 +62,30 @@ fn wire_sidebar(window: &AppWindow) {
         };
         crate::explorer_nav::row_index(&window, &session, &kind)
     });
+    let dwell = Rc::new(slint::Timer::default());
+    let hovered = std::cell::RefCell::new(SharedString::new());
+    let hover_timer = dwell.clone();
+    window.on_chat_hover(move |session, over| {
+        if !over {
+            if *hovered.borrow() == session {
+                hover_timer.stop();
+                *hovered.borrow_mut() = SharedString::new();
+            }
+            return;
+        }
+        *hovered.borrow_mut() = session.clone();
+        hover_timer.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(150), move || {
+            if let Some(app) = crate::app() {
+                app.engine.borrow_mut().prefetch_chat(&session);
+            }
+        });
+    });
+    window.on_chat_prefetch(move |session| {
+        dwell.stop();
+        if let Some(app) = crate::app() {
+            app.engine.borrow_mut().prefetch_chat(&session);
+        }
+    });
     window.on_chat_chosen(|session| {
         crate::explorer_nav::cancel_preview();
         if let Some(app) = crate::app() {
@@ -117,11 +141,11 @@ fn wire_workspace_and_composer(window: &AppWindow) {
             return SharedString::new();
         };
         let session = app.session_of(&pane);
-        let route = mention_view::route(
-            &mention_view::candidates(&app.engine.borrow()),
-            &session,
-            &text,
-        );
+        let route = if text.contains('@') {
+            mention_view::route(&mention_view::candidates(&app.engine.borrow()), &session, &text)
+        } else {
+            None
+        };
         let target = route
             .as_ref()
             .map_or(session.as_str(), |c| c.session.as_str())
@@ -160,7 +184,19 @@ fn wire_workspace_and_composer(window: &AppWindow) {
                 app.scroll_after_send(&pane);
             }
         }
-        pump_now(&app);
+        // Put the new bubble and its own clock in the pane synchronously.
+        // Draining a fleet's SSE backlog and rebuilding the sidebar can
+        // wait for the next event loop tick. Keep the normal command path
+        // for routing, queued messages and failed submissions.
+        let preview = row.strip_prefix("u-").is_some_and(|client| {
+            app.engine.borrow().feedback_prompt(&session).is_some_and(|(id, _)| id == client)
+        });
+        if preview && let Some(window) = crate::window() {
+            app.refresh_panes(&window, &[Change::Conversation(session.clone()), Change::Live(session)]);
+            slint::Timer::single_shot(std::time::Duration::ZERO, crate::pump);
+        } else {
+            pump_now(&app);
+        }
         row
     });
     playback::install(window);

@@ -590,6 +590,10 @@ impl StoriesDataPort for Engine {
 }
 
 impl LiveDataPort for Engine {
+    fn send_feedback(&self, session: &str) -> Option<(&str, i64)> {
+        Engine::send_feedback(self, session)
+    }
+
     fn live_active(&self, session: &str) -> bool {
         Engine::live_active(self, session)
     }

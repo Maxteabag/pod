@@ -264,7 +264,7 @@ impl Engine {
         } else {
             Err("Organization session changed".into())
         };
-        let tag = format!("send:{client}");
+        let tag = format!("send:{counter}:{client}");
         match result {
             Ok(Progress::Pending(stage)) => {
                 self.with_conversation(&session, |c| c.edge_progress(&client, stage));

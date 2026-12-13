@@ -451,7 +451,9 @@ fn a_failed_send_is_retried() {
     d.until("rachel open", |e| e.conversation("rachel").is_some_and(|c| c.rows().len() == 2));
     host.control("/__control/outage", json!({"seconds": 1}));
     d.engine.send("Try again");
+    assert!(d.engine.send_feedback("rachel").is_some());
     d.until("failed", |e| !e.sending() && e.conversation("rachel").unwrap().rows().iter().any(|r| r.delivery_failed));
+    assert!(d.engine.send_feedback("rachel").is_none());
     let failed_id = d.engine.conversation("rachel").unwrap().rows().iter().find(|r| r.delivery_failed).unwrap().id.clone();
     d.settle(Duration::from_millis(1200));
     d.engine.retry_latest_failed_message();
@@ -579,4 +581,22 @@ fn rapid_back_to_back_sends_serialize_fifo_per_session_and_survive_a_failure() {
         .map(|r| r.text.clone())
         .collect();
     assert_eq!(after_rows, ["Will fail", "Follows failure"]);
+}
+
+#[test]
+fn send_feedback_is_immediate_scoped_and_dropped_on_disconnect() {
+    let host = Host::start("feedback");
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.until("open", |e| e.conversation("rachel").is_some_and(|c| c.rows().len() == 2));
+    host.control("/__control/send-delay", json!({"seconds": 1}));
+    d.engine.send("First");
+    let first = d.engine.send_feedback("rachel").unwrap().0.to_owned();
+    assert!(d.engine.send_feedback("mike").is_none());
+    d.engine.send("Second");
+    assert_eq!(d.engine.send_feedback("rachel").unwrap().0, first);
+    d.engine.select("mike");
+    assert!(d.engine.send_feedback("mike").is_none());
+    d.engine.reconnect();
+    assert!(d.engine.send_feedback("rachel").is_none());
 }

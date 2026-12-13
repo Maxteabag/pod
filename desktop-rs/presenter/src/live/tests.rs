@@ -12,6 +12,7 @@ use crate::ports::LiveDataPort;
 #[derive(Default)]
 struct FakeLivePort {
     active: bool,
+    feedback: Option<(String, i64)>,
     view: Option<LiveView>,
     explanations: bool,
     activity_mode: i32,
@@ -26,6 +27,9 @@ struct FakeLivePort {
 }
 
 impl LiveDataPort for FakeLivePort {
+    fn send_feedback(&self, _session: &str) -> Option<(&str, i64)> {
+        self.feedback.as_ref().map(|(id, elapsed)| (id.as_str(), *elapsed))
+    }
     fn live_active(&self, _session: &str) -> bool {
         self.active
     }
@@ -208,4 +212,55 @@ fn veils_reflects_hidden_coordination_flag() {
         ..FakeLivePort::default()
     };
     assert!(veils(&port, "s1"));
+}
+
+fn feedback_view(id: &str, status: &str) -> LiveView {
+    let mut view = LiveView::new();
+    let snapshot = serde_json::json!({
+        "epoch": "test", "lseq": 1, "server_now_ms": 9000,
+        "turn": {"turn_id": id, "status": status, "started_at_ms": 8950},
+        "activity": {"state": "thinking", "turn_id": id, "turn_started_ms": 8950}, "items": []
+    });
+    view.apply_snapshot(snapshot.as_object().unwrap());
+    view
+}
+
+#[test]
+fn local_send_is_one_row_from_enter_through_an_empty_live_turn() {
+    let rows = [
+        Message { id: "history".into(), view: "conversation".into(), role: "user".into(), ..Default::default() },
+        Message { id: "u-new".into(), role: "user".into(), sent_here: true, pending: true, ..Default::default() },
+    ];
+    for conversation in [false, true] {
+        for mode in [GROUPED, HIDE_WHEN_DONE, GROUP_OLD, ALWAYS_VISIBLE] {
+            let mut port = FakeLivePort {
+                feedback: Some(("new".into(), 2_050)),
+                chat_view_conv: conversation,
+                activity_mode: mode,
+                agent: Some(Agent::default()),
+                ..Default::default()
+            };
+            let one = |p: &FakeLivePort| {
+                let shown = present_unpaced(p, "s", &rows, &HashSet::new(), 9_000, "Ctrl+.").unwrap();
+                let working: Vec<_> = shown.entries.iter().filter(|e| e.kind == Kind::Fold && e.status == "running").collect();
+                assert_eq!(working.len(), 1, "{conversation} {mode}");
+                assert_eq!(working[0].key, "live:fold:new");
+                assert_eq!(working[0].meta, if conversation { "0:02" } else { "2s" });
+                assert!(ticking(p, "s"));
+            };
+            one(&port);
+            port.active = true;
+            port.view = Some(feedback_view("old", "completed"));
+            one(&port);
+            port.agent.as_mut().unwrap().busy = true;
+            one(&port);
+            port.view = Some(feedback_view("new", "running"));
+            one(&port);
+            port.agent.as_mut().unwrap().busy = false;
+            port.feedback = None;
+            port.view = Some(feedback_view("new", "completed"));
+            let ended = present_unpaced(&port, "s", &rows, &HashSet::new(), 10_000, "Ctrl+.").unwrap();
+            assert!(ended.entries.iter().all(|e| e.status != "running"));
+        }
+    }
 }

@@ -241,6 +241,8 @@ pub trait StoriesDataPort {
 
 /// Read-only port for projecting live turns, history folds, and status lines.
 pub trait LiveDataPort {
+    /// The initiating device's send trace and elapsed time in milliseconds.
+    fn send_feedback(&self, _session: &str) -> Option<(&str, i64)> { None }
     fn live_active(&self, session: &str) -> bool;
     fn live_view(&self, session: &str) -> Option<&LiveView>;
     fn tool_explanations_enabled(&self, session: &str) -> bool;

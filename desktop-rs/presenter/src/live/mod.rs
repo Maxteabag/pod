@@ -164,6 +164,25 @@ fn busy_box(
     })
 }
 
+fn work_clock(conversation: bool, elapsed: i64) -> String {
+    if conversation {
+        live_present::clock(elapsed)
+    } else {
+        clarp_core::time_format::turn_elapsed(elapsed)
+    }
+}
+
+fn working_entry(trace: &str, conversation: bool, elapsed: i64) -> Entry {
+    Entry {
+        key: format!("live:fold:{trace}"),
+        kind: Kind::Fold,
+        status: "running".to_owned(),
+        title: live_present::work_title(true, None, 0).unwrap_or_default(),
+        meta: work_clock(conversation, elapsed),
+        ..Entry::default()
+    }
+}
+
 /// Projects the chat's live entries over its `/log` rows (unpaced; callers apply
 /// [`Pacer`] as needed).
 #[allow(clippy::too_many_arguments)]
@@ -176,7 +195,15 @@ pub fn present_unpaced(
     stop_key: &str,
 ) -> Option<Presented> {
     let conversation = conversation_view(port, session, rows);
+    let local = port.send_feedback(session);
     if !port.live_active(session) {
+        if let Some((trace, elapsed)) = local {
+            return Some(Presented {
+                entries: vec![working_entry(trace, conversation, elapsed)],
+                turn_id: trace.to_owned(),
+                ..Presented::default()
+            });
+        }
         return conversation
             .then(|| busy_box(port, session, rows, None, now_ms, stop_key))
             .flatten();
@@ -246,7 +273,9 @@ pub fn present_unpaced(
                     .entries
                     .retain(|e| chat_view::finished_entry_stays(e, |_| false));
             }
-            if let Some(boxed) = busy_box(port, session, rows, Some(&presented), now_ms, stop_key) {
+            if local.is_none()
+                && let Some(boxed) = busy_box(port, session, rows, Some(&presented), now_ms, stop_key)
+            {
                 presented.entries.extend(boxed.entries);
             }
         }
@@ -257,6 +286,26 @@ pub fn present_unpaced(
             .find(|e| e.kind == Kind::Fold && e.status == "running")
     {
         fold.secondary = line;
+    }
+    // A phase belongs to the running turn. Keep it in the same row until
+    // the first actual work item gives the fold its title.
+    if !conversation && running && view.activity().contains_key("startup_phase")
+        && let Some(fold) = presented.entries.iter_mut().find(|e| e.kind == Kind::Fold && e.status == "running")
+    {
+        fold.title = chat_view::status_words(view.activity());
+    }
+    // Retain completed items while appending a new, as yet unconfirmed
+    // turn. The same key survives the first real turn and its first tool.
+    if !running {
+        if let Some((trace, elapsed)) = local {
+            presented.entries.push(working_entry(trace, conversation, elapsed));
+        }
+    } else if let Some((trace, elapsed)) = local.filter(|(id, _)| *id == presented.turn_id) {
+        if let Some(fold) = presented.entries.iter_mut().find(|e| e.kind == Kind::Fold && e.status == "running") {
+            fold.meta = work_clock(conversation, elapsed);
+        } else if presented.entries.is_empty() {
+            presented.entries.push(working_entry(trace, conversation, elapsed));
+        }
     }
     Some(presented)
 }
@@ -347,7 +396,7 @@ pub fn status_line(
 
 /// Returns `true` when any shown item or status line ticks elapsed time.
 pub fn ticking(port: &dyn LiveDataPort, session: &str) -> bool {
-    if running_box_shown(port, session) {
+    if port.send_feedback(session).is_some() || running_box_shown(port, session) {
         return true;
     }
     let Some(view) = port.live_view(session).filter(|_| port.live_active(session)) else {
