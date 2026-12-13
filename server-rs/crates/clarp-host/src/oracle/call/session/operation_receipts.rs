@@ -10,6 +10,8 @@ use clarp_protocol::requests::CreateAgentRequest;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::{WebSocketStream, accept_async};
 
+mod transcript_tests;
+
 pub(super) async fn voice(app: &mut App) -> (Upstream, WebSocketStream<TcpStream>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("ws://{}", listener.local_addr().unwrap());
