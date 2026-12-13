@@ -98,3 +98,56 @@ Scale-in during inactivity is only one cause of shutdown. A restart,
 revision replacement, platform interruption or prolonged outage can still
 interrupt active work. Retain durable job state and verify recovery on
 the selected platform.
+
+## Intent and buffered chat
+
+For a provisioned, individual workspace, set `HOST_WAKE_URL` to the operator's
+HTTPS wake endpoint. It uses the same deployment bearer and optional private
+address pin as the [lifecycle hooks](host-lifecycle.md). Org sends only
+`org_id`, `user_id`, `host_id` and `slug`. The operation must be idempotent.
+HTTP 200, 202 or 204 means activation can proceed. Only a valid authenticated
+`GET /host/activity` confirms readiness. Without a hook the member routes can
+wake an enrolled individual Host through that probe alone.
+
+`POST /v1/me/host` advertises `intent_buffered_wake: true` on eligible
+provisioned assignments with the hook configured. Operators of static Hosts
+can also set `HOST_MANUAL_WAKE_ON_INGRESS=1` to advertise this feature after
+individual enrollment. Their own authenticated activity GET activates them.
+A static assignment never calls the automatic provisioner in this mode.
+Desktop and iOS save the
+assignment ID and scope it to that Org and Host. Re-add an existing workspace
+to discover the flag. A live chat uses direct delivery unless a buffered send
+for the same chat is still in flight. A buffered retry keeps its original
+route even after reconnect. Routed voice commands, older clients and
+unadvertised assignments keep their existing Host paths.
+No Host or iOS minimum version changes. The member routes require the signed-in
+device's Org access bearer. Host bearers, runners, external guests, shared
+assignments and administrators acting for someone else cannot use them.
+
+- At workspace open or first input, POST `{"host_id":"…"}` to
+  `/v1/hosts/me/wake-intent`. The response gives `status` (waking, ready or
+  warm) and `elapsed_ms`. There is one activation per Host at a time and a
+  30-second warm window. More than 30 intents per Host in 30 seconds get
+  HTTP 429. A real send has a separate path.
+- POST the chat's `/send` JSON plus `host_id` to
+  `/v1/hosts/me/buffered-sends`. Include a nonempty `session`, `text` and
+  stable `client_msg_id`. A new send returns 202 with `id` and
+  `status: "buffered_at_edge"` after SQLite commits the sealed payload.
+  `dispatched` means the worker has authorized the attempt. Neither state
+  confirms delivery. A retry for the same member, Host, session and client
+  ID returns that receipt. Reusing the key for different text returns 409.
+- GET `/v1/hosts/me/buffered-sends/{id}` with the same membership. Only
+  `delivered` includes the matching successful `host_response`. Apply its
+  queue semantics and resume the existing authenticated Host event stream.
+  `failed` and `revoked` include a reason in `error`. After offboarding, the
+  account itself cannot read status or start another wake.
+
+The worker claims one Host at a time per lease and drains its sends in insertion
+order. Restart recovery waits for an abandoned lease to expire (70 seconds).
+A lost transport response can require another HTTP attempt. The Host's durable
+`client_msg_id` admission prevents another turn. Unconfirmed sends expire after
+three minutes, checked at claim time. A timeout after dispatch is uncertain.
+Revocation cancels pending rows and clears their payload in the revocation
+transaction. A request already dispatched cannot be recalled. Terminal rows
+keep the idempotency key and receipt. Protect the Org database and signing key
+together. No wake, buffer write or claim records service usage.

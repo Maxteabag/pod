@@ -84,6 +84,9 @@ fn connect_provisioned_host(app: &Rc<App>, window: &AppWindow, prov: Provisioned
     } else {
         prov.host_name.clone()
     };
+    STATE.with_borrow(|state| {
+        app.engine.borrow_mut().bind_workspace(&prov, &state.config);
+    });
     app.engine.borrow_mut().connect_managed_host(
         &prov.host_url,
         &prov.session_token,

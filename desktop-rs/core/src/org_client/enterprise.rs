@@ -33,6 +33,8 @@ pub struct OrgDiscovery {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProvisionedManagedHost {
+    pub host_id: String,
+    pub intent_buffered_wake: bool,
     pub host_url: String,
     pub host_mode: HostMode,
     pub host_name: String,
@@ -137,6 +139,34 @@ impl OrgApiBuilder {
             method: "GET",
             url: self.endpoint("/.well-known/pod-org.json"),
             headers: Vec::new(),
+            body: None,
+        }
+    }
+
+    pub fn wake_intent(&self, host: &str) -> OrgApiRequest {
+        OrgApiRequest {
+            method: "POST",
+            url: self.endpoint("/v1/hosts/me/wake-intent"),
+            headers: self.bearer_headers(None),
+            body: Some(json!({"host_id": host})),
+        }
+    }
+
+    pub fn buffer_send(&self, host: &str, mut body: Value) -> OrgApiRequest {
+        body["host_id"] = json!(host);
+        OrgApiRequest {
+            method: "POST",
+            url: self.endpoint("/v1/hosts/me/buffered-sends"),
+            headers: self.bearer_headers(None),
+            body: Some(body),
+        }
+    }
+
+    pub fn buffered_status(&self, id: &str) -> OrgApiRequest {
+        OrgApiRequest {
+            method: "GET",
+            url: self.endpoint(&format!("/v1/hosts/me/buffered-sends/{}", encode_segment(id))),
+            headers: self.bearer_headers(None),
             body: None,
         }
     }
@@ -387,6 +417,8 @@ pub fn parse_org_discovery(obj: &Object) -> OrgDiscovery {
 pub fn parse_provisioned_managed_host(obj: &Object) -> ProvisionedManagedHost {
     let mode_raw = string(obj, "host_mode");
     ProvisionedManagedHost {
+        host_id: string(obj, "host_id"),
+        intent_buffered_wake: boolean(obj, "intent_buffered_wake"),
         host_url: string(obj, "host_url"),
         host_mode: if mode_raw.is_empty() {
             HostMode::Managed

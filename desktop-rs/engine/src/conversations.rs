@@ -22,6 +22,7 @@ impl Engine {
         if self.select_on_peer(session) {
             return;
         }
+        self.wake_workspace();
         self.waiting_for_session_choice = false;
         let changed = self.selected != session;
         let left = std::mem::replace(&mut self.selected, session.to_owned());
@@ -464,12 +465,16 @@ impl Engine {
     fn dispatch_send(&mut self, session: &str, client_id: String, body: Value) {
         self.set_sending(true);
         self.send_in_flight.insert(session.to_owned(), client_id.clone());
-        self.api.post_json(&format!("send:{client_id}"), "/send", body, None);
         self.send_owners.entry(client_id.clone()).or_insert_with(|| (session.to_owned(), 0)).1 += 1;
         self.delivery_counter += 1;
         let token = self.delivery_counter;
         self.deliveries.insert(client_id.clone(), (session.to_owned(), token));
-        self.after(DELIVERY_TIMEOUT, Message::DeliveryDue { client_id, token });
+        if body["hands_free"] != true && self.should_buffer(session, &client_id) {
+            self.send_via_edge(session, client_id, body, token);
+        } else {
+            self.api.post_json(&format!("send:{client_id}"), "/send", body, None);
+            self.after(DELIVERY_TIMEOUT, Message::DeliveryDue { client_id, token });
+        }
     }
 
     pub(crate) fn has_active_sends(&self) -> bool {
