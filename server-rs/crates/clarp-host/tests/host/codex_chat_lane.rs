@@ -169,7 +169,12 @@ fn codex_chat_turns_run_on_one_lane_and_take_steered_words() {
 
     // Words sent while a turn runs reach it, and enter the conversation when Codex reads them.
     host.send("lane", "hold-message", "hold");
-    wait_for("the held turn", || place.root.join("holding").exists());
+    // The provider writes the marker before the Host necessarily sees its
+    // turn-started event. A plain send is only offered to a ready lane.
+    wait_for("the held turn to accept steers", || {
+        place.root.join("holding").exists()
+            && host.get("/turn-queue?session=lane")["steerable"] == true
+    });
     let sent = host.send("lane", "more-words", "more");
     assert_eq!(sent["queued"], true, "{sent}");
     wait_for("the steer", || read("steered").contains("more-words"));
