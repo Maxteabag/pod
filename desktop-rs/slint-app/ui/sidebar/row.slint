@@ -189,6 +189,7 @@ export component ListSwitch inherits SelectableRow {
     in property <string> count;
     in property <int> unread;
     in property <string> unread-label;
+    in property <string> stacked-label: root.label;
     callback clicked();
     min-width: 0px;
     clip: true;
@@ -206,13 +207,10 @@ export component ListSwitch inherits SelectableRow {
     down: touch.pressed;
     hovered: touch.has-hover;
     border-radius: Design.ruled ? 0px : Look.r-control;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     heading := RoomHeading {
         visible: root.stacked;
-        text: root.stacked ? root.label : "";
+        text: root.stacked ? root.stacked-label : "";
         x: Grid.u3;
         y: Grid.u2;
         width: Math.max(Grid.pixel, root.width - Grid.u6);
@@ -226,7 +224,7 @@ export component ListSwitch inherits SelectableRow {
         padding-right: root.stacked ? Grid.u3 : Space.medium;
         spacing: root.stacked ? Grid.u2 : Space.room;
         Text { font-size: ChromeText.body; text: root.glyph; color: Palette.muted; vertical-alignment: center; }
-        if root.stacked: RoomTotal { text: root.count; }
+        if root.stacked && root.count != "" && (root.unread == 0 || root.count != "\{root.unread}"): RoomTotal { text: root.count; }
         Text {
             font-size: root.stacked ? ChromeText.detail : ChromeText.body;
             text: root.stacked ? (root.unread > 0 ? root.unread-label : "") : root.label;
@@ -245,7 +243,7 @@ export component ListSwitch inherits SelectableRow {
             solid: true;
             unread-value := RoomUnreadValue { text: root.unread; }
         }
-        if !root.stacked: Text { text: root.count; color: Palette.faint; font-size: ChromeText.detail; vertical-alignment: center; }
+        if !root.stacked && root.count != "" && (root.unread == 0 || root.count != "\{root.unread}"): Text { text: root.count; color: Palette.faint; font-size: ChromeText.detail; vertical-alignment: center; }
     }
 }
 

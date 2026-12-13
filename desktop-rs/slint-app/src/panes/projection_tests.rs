@@ -70,7 +70,7 @@ fn switching_the_same_chat_remeasures_only_rows_whose_clock_changes() {
         assert_eq!(shown[0].0, fresh[0].0, "the source stays the same");
         assert_ne!(shown[0].2, fresh[0].2, "{theme} changes the projected time");
         assert_eq!(shown[1], fresh[1], "no clock on an undated message");
-        let delta = sync_rows(&model, &mut shown, fresh, rows, |id| book.invalidate(id));
+        let delta = sync_rows(&model, &mut shown, fresh, rows, false, |id| book.invalidate(id));
         assert_eq!(delta, (0, 0, 1));
         let timed = model.row_data(0).unwrap();
         assert_eq!(!timed.stamp.is_empty(), visible);

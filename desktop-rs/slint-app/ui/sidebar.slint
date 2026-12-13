@@ -524,6 +524,7 @@ export component Sidebar inherits Surface {
             // i18n: chat list, row that opens the list of conversations between agents (agent-to-agent rooms) (noun)
             label: root.compact || root.width < 17 * ChromeText.body ? @tr("Rooms") : @tr("Agent conversations");
             unread-label: @tr("Unread");
+            stacked-label: @tr("Agent conversations");
             // What it counts is the rooms behind it, not the chats below:
             // none shows no number (a 0 above a list of chats read as one).
             count: root.rooms.length > 0 ? "\{root.rooms.length}" : "";
