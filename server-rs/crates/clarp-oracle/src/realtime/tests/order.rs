@@ -69,6 +69,54 @@ fn a_complete_correction_still_routes_after_the_previous_generation_is_cancelled
 }
 
 #[test]
+fn automatic_readouts_wait_for_cancellation_transcription_and_the_tool_continuation() {
+    let mut s = ready(false);
+    assert!(s.ready_for_readouts());
+    assert_eq!(s.receive(&commit("a"), 2), [user_reply("a")]);
+    s.receive(&heard("a", "First."), 3);
+    assert!(!s.ready_for_readouts());
+    // A correction can arrive before the provider names the first answer.
+    assert_eq!(s.receive(&speech("b"), 4), [interrupted()]);
+    assert!(s.receive(&commit("b"), 5).is_empty());
+    assert!(!s.ready_for_readouts());
+    assert_eq!(s.receive(&response("first"), 6), [cancel("first")]);
+    assert!(!s.ready_for_readouts());
+    assert_eq!(
+        s.receive(&done("first", "cancelled", json!([])), 7),
+        [user_reply("b")]
+    );
+    assert!(!s.ready_for_readouts());
+    s.receive(&response("answer"), 8);
+    s.receive(&audio("answer"), 9);
+    s.receive(&done("other", "completed", json!([])), 10);
+    assert!(!s.ready_for_readouts());
+
+    // The matching terminal left a function waiting for this item's words.
+    let end = done("answer", "completed", json!([call("look")]));
+    assert_eq!(s.receive(&end, 11), [audio_complete()]);
+    assert!(!s.ready_for_readouts());
+    s.receive(&heard("b", "Find the code."), 12);
+    assert!(!s.ready_for_readouts());
+    s.hook(Hook::DelegationRouting("look".into()));
+    let result = json!({"type":"session.commentary.append","content":"Found it."});
+    assert!(s.send(&result).is_empty());
+    assert_eq!(
+        s.hook(Hook::DelegationFinished("look".into())),
+        [tool_output("look", "Found it."), host_reply()]
+    );
+    assert!(!s.ready_for_readouts());
+    s.receive(&response("continuation"), 13);
+    assert!(!s.ready_for_readouts());
+    s.receive(&done("continuation", "completed", json!([])), 14);
+    assert!(s.ready_for_readouts());
+    let older = json!({"type":"session.commentary.append","content":"Earlier result."});
+    assert_eq!(
+        s.send(&older),
+        [Effect::Send(context("Earlier result.")), host_reply()]
+    );
+}
+
+#[test]
 fn provider_waits_distinguish_blocked_controls_from_host_work_and_live_speech() {
     let mut s = ready(false);
     assert!(!s.awaiting_provider());

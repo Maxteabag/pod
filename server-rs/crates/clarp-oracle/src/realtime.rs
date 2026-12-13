@@ -199,10 +199,26 @@ impl Session {
         self.utterance
     }
 
-    /// Keep automatic readouts out of speech, including the wait for a
-    /// matching commit after a stop or Done.
+    /// Includes the wait for a matching commit after a stop or Done.
     pub fn listening(&self) -> bool {
         matches!(self.speech, Speech::Listening(_))
+    }
+
+    /// An automatic result is credited at its first context write. Only
+    /// offer it when `reply` can request narration in the same batch. Direct
+    /// transcription alone reserves no generation, and a completed answer
+    /// without a tool need not wait for its optional late transcript.
+    pub fn ready_for_readouts(&self) -> bool {
+        self.ready()
+            && matches!(self.response, Response::Idle)
+            && self.handed.is_empty()
+            && match &self.speech {
+                Speech::Quiet => true,
+                Speech::Listening(_) | Speech::Unclear => false,
+                Speech::Committed(turn) => {
+                    !turn.needs_reply && !matches!(turn.words, Words::ToolWaiting { .. })
+                }
+            }
     }
 
     /// The current committed speech item, if any. A new onset revokes the
@@ -509,7 +525,8 @@ impl Session {
         // A commit can introduce an item or reassign a manual ID. Retire
         // ambiguous candidates on sight. A matching onset ID can still
         // settle the current Done within its original provider deadline.
-        if onset != Some(item)
+        let matches_onset = onset == Some(item);
+        if !matches_onset
             && (!self.seen_items.insert(item.to_owned()) || !self.input.accepts_new_id())
         {
             return;
@@ -517,7 +534,7 @@ impl Session {
         if onset.is_none() {
             self.supersede_input(effects);
         }
-        self.input.committed();
+        self.input.committed(matches_onset);
         self.utterance += 1;
         self.speech = Speech::Committed(Turn {
             item: item.to_owned(),
@@ -597,8 +614,8 @@ impl Session {
         if !matches!(self.response, Response::Idle) {
             return;
         }
+        let narrate = self.speak && self.ready_for_readouts();
         let source = match &mut self.speech {
-            Speech::Listening(_) => return,
             Speech::Unclear => {
                 self.speech = Speech::Quiet;
                 Source::Question {
@@ -625,9 +642,7 @@ impl Session {
                     Source::Answer(item)
                 }
             }
-            // The user can speak while earlier work is pending. Host narration
-            // waits for the result of the current routing.
-            _ if self.handed.is_empty() && self.speak => Source::Host,
+            _ if narrate => Source::Host,
             _ => return,
         };
         // The initial request sees the context just appended. Retrying a

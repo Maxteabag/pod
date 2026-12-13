@@ -13,6 +13,12 @@ pub(super) enum End {
     Ambiguous,
 }
 
+struct Done {
+    event: String,
+    // A VAD stop crossing Done can commit the onset separately from its tail.
+    possible_tail: bool,
+}
+
 #[derive(Default)]
 enum Buffer {
     #[default]
@@ -23,7 +29,7 @@ enum Buffer {
     // VAD stop and explicit Done both seal the current buffer. From that
     // point bytes and end intent belong to the following microphone input.
     Stopped,
-    Manual(String),
+    Manual(Done),
     // A second commit may describe the same tail. Require another onset.
     AfterManual,
     // A handoff additionally needs fresh PCM and all ordered clear receipts.
@@ -46,7 +52,7 @@ pub(super) struct Boundary {
     // Matching retired receipts may cross the current acknowledgement in
     // either order. Each excuses only its own empty-buffer error, once.
     crossed: HashSet<String>,
-    acknowledged: Option<String>,
+    acknowledged: Option<Done>,
     clears: usize,
     clear_ids: HashSet<String>,
 }
@@ -56,8 +62,8 @@ impl Boundary {
         // Another onset can replace the buffer even before a hold arrives.
         // Keep the correlation, never the audio or authority to start a turn.
         let previous = std::mem::replace(&mut self.buffer, next);
-        if let (Buffer::Manual(event), Speech::Listening(item)) = (previous, speech) {
-            self.retired.insert(item.clone(), event);
+        if let (Buffer::Manual(done), Speech::Listening(item)) = (previous, speech) {
+            self.retired.insert(item.clone(), done.event);
         }
     }
 
@@ -66,6 +72,11 @@ impl Boundary {
             return false;
         }
         self.clears += 1;
+        // The automatic receipt can precede Hold. A clear settles neither
+        // the crossed Done nor the identity of a later reassigned commit.
+        if let Some(done) = self.acknowledged.take_if(|done| done.possible_tail) {
+            self.crossed.insert(done.event);
+        }
         self.replace_buffer(Buffer::AfterClear, speech);
         self.seal();
         true
@@ -157,7 +168,12 @@ impl Boundary {
     }
 
     pub(super) fn stopped(&mut self, event: &Value) {
-        // Neither duplicate stops nor a late stop after Done seal twice.
+        // The caller matched this stop to the listening item. Remember
+        // the race without sealing twice or consuming the next input.
+        if let Buffer::Manual(done) = &mut self.buffer {
+            done.possible_tail = true;
+            return;
+        }
         let Buffer::Speaking { start } = self.buffer else {
             return;
         };
@@ -196,15 +212,21 @@ impl Boundary {
         }
         self.sequence += 1;
         let id = format!("oracle-done-{}", self.sequence);
-        self.buffer = Buffer::Manual(id.clone());
+        self.buffer = Buffer::Manual(Done {
+            event: id.clone(),
+            possible_tail: false,
+        });
         self.seal();
         End::Commit(id)
     }
 
-    pub(super) fn committed(&mut self) {
+    pub(super) fn committed(&mut self, matches_onset: bool) {
         match std::mem::take(&mut self.buffer) {
-            Buffer::Manual(id) => {
-                self.acknowledged = Some(id);
+            Buffer::Manual(mut done) => {
+                // A reassigned ID already accounts for the manual commit.
+                // Only the onset's own receipt could be the automatic one.
+                done.possible_tail &= matches_onset;
+                self.acknowledged = Some(done);
                 self.buffer = Buffer::AfterManual;
             }
             Buffer::Stopped => {}
@@ -218,10 +240,7 @@ impl Boundary {
         error["code"] == "input_audio_buffer_commit_empty"
             && error["event_id"].as_str().is_some_and(|id| {
                 self.crossed.remove(id)
-                    || self
-                        .acknowledged
-                        .take_if(|event| event.as_str() == id)
-                        .is_some()
+                    || self.acknowledged.take_if(|done| done.event == id).is_some()
             })
     }
 }

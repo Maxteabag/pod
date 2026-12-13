@@ -15,17 +15,22 @@ enum Transition {
 }
 
 impl Session {
-    /// The Host times blocked transitions. Silence, active generation and
-    /// work already handed to the Host have no provider deadline here.
+    /// The Host times blocked transitions separately from output progress.
     pub fn awaiting_provider(&self) -> bool {
         self.provider_waits().next().is_some()
+    }
+
+    /// A live response owns the conversation until its matching terminal.
+    /// The Host bounds gaps in output, never the length of an active reply.
+    pub fn streaming(&self) -> bool {
+        self.ready() && matches!(self.response, Response::Streaming(_))
     }
 
     /// The Host's clock expired before the next event was admitted. A late
     /// transcript or acknowledgement cannot complete this socket's work.
     pub fn timed_out(&mut self) -> Vec<Effect> {
         let mut effects = Vec::new();
-        if self.handshaking() || self.awaiting_provider() {
+        if self.handshaking() || self.awaiting_provider() || self.streaming() {
             self.fail("provider_error", &mut effects);
         }
         effects
@@ -41,7 +46,7 @@ impl Session {
             Response::Idle | Response::Streaming(_) => None,
         };
         // A direct transcript is still due while an unrelated Host readout
-        // streams. Only the generation itself is exempt from a deadline.
+        // streams. Output progress cannot extend the transcript deadline.
         let input = if self.input.awaiting_commit() {
             Some(Transition::Commit)
         } else if matches!(&self.speech, Speech::Committed(turn)
