@@ -1,13 +1,13 @@
 //! Inspect the visible text and the innermost painted input frame. A dock
 //! can have generous outer padding while its recessed editor has none.
 use super::{
-    AppWindow, Design, Palette, Rect, Stage, ancestors, app_now, bounds, center, check, descendant,
+    AppWindow, Design, Palette, Rect, Stage, ancestors, app_now, center, check, descendant,
     element, run_stages, shot,
 };
 use crate::e2e::row_overlap_checks::{id_of, rect, visit};
 use i_slint_core::{
     item_tree::ItemRc,
-    items::{BasicBorderRectangle, BorderRectangle, ComplexText, SimpleText},
+    items::{BasicBorderRectangle, BorderRectangle, ComplexText, SimpleText, TextInput},
     window::WindowInner,
 };
 use slint::{ComponentHandle, LogicalSize};
@@ -50,9 +50,12 @@ fn hint(editor: &ItemRc) -> Option<(String, Rect)> {
 
 pub(super) fn inspect(w: &AppWindow, out: &str, theme: &str, stacked: bool) {
     let id = format!("composer-surface:{}", app_now().active_id());
-    let frame = bounds(w, &id);
     let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
-    let field = descendant(&root, &id).and_then(|surface| descendant(&surface, "composer-editor"));
+    let Some(surface) = descendant(&root, &id) else {
+        return check(false, &format!("H missing {id}"));
+    };
+    let frame = rect(&surface);
+    let field = descendant(&surface, "composer-editor");
     let name = format!("{theme}-{}", if stacked { "stacked" } else { "reply" });
     shot(out, &name);
     let Some(field) = field else {
@@ -79,7 +82,27 @@ pub(super) fn inspect(w: &AppWindow, out: &str, theme: &str, stacked: bool) {
     }
     let design = w.global::<Design>();
     let scale = w.window().scale_factor();
-    let outer = padding(frame, label, design.get_stroke());
+    let stroke = border_width(&surface);
+    if design.get_floating() && !design.get_borderless() {
+        check(
+            stroke > 0.,
+            &format!("H {name} measured the floating frame"),
+        );
+    }
+    let outer = padding(frame, label, stroke);
+    let mut input = None;
+    visit(&field, &mut |node| {
+        if node.downcast::<TextInput>().is_some() {
+            input = Some(rect(node));
+        }
+        false
+    });
+    // The editor reserves a vertical pad for multiline drafts. A short
+    // editor can clamp the optical rise (at most 1.5px) at this boundary.
+    check(
+        input.is_some_and(|r| (r.0 - label.0).abs() * scale <= 1. && (r.1 - label.1).abs() <= 1.51),
+        &format!("H {name} hint {label:?} and empty input {input:?} share a text origin"),
+    );
     let well = ancestors(field)
         .take_while(|p| id_of(p).as_deref() != Some(id.as_str()))
         .find_map(|p| {
@@ -96,7 +119,7 @@ pub(super) fn inspect(w: &AppWindow, out: &str, theme: &str, stacked: bool) {
             && (label.0 - editor.0).abs() * scale <= 1.
             && (stacked || (center(editor) - center(frame)).abs() * scale <= 1.),
         &format!(
-            "H {name} {words} {label:?}, editor {editor:?}, frame {frame:?}, well {well:?}, clearance {gap:.2}"
+            "H {name} {words} {label:?}, editor {editor:?}, frame {frame:?}, stroke {stroke:.2}, well {well:?}, clearance {gap:.2}"
         ),
     );
 

@@ -73,6 +73,25 @@ fn the_placeholder_guard_covers_the_actual_draft_and_all_its_layouts() {
         "Grid.u15 : Design.input-inset",
         "Grid.u15 : Space.medium",
     );
+    rejects_change(
+        "H:",
+        fields,
+        "root.center-single-line ? root.line-y(scroll.height, self.preferred-height) : 0px",
+        "0px",
+    );
+    rejects_change(
+        "H:",
+        fields,
+        "root.center-single-line ? root.line-y(scroll.height, self.preferred-height) : 0px",
+        "root.line-y(scroll.height, self.preferred-height)",
+    );
+    let primitives = include_str!("../../slint-app/ui/primitives.slint");
+    rejects_change(
+        "H:",
+        primitives,
+        "Design.floating && !Look.keyboard-focus && !Design.borderless ? Design.stroke : 0px",
+        "Design.floating && !Look.keyboard-focus && !Design.borderless ? Space.pin : 0px",
+    );
     let forms = include_str!("../../slint-app/ui/artifacts/forms.slint");
     rejects_change("H:", forms, "x: Design.input-inset;", "x: Space.medium;");
 }
