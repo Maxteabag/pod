@@ -698,6 +698,8 @@ fn keyboard_hints_use_the_released_key_and_inherit_the_mode_until_overridden() {
         assert_eq!(prefs::flag(&settings, spec.name), mode == "keyboard");
     }
     for enabled in [false, true] {
+        // Store the opposite of the current mode's default.
+        prefs::set_text(&mut settings, "interactionmode", if enabled { "standard" } else { "keyboard" }).unwrap();
         prefs::set_text(&mut settings, spec.name, if enabled { "on" } else { "off" }).unwrap();
         let mut again = Settings::at(&path);
         assert_eq!(again.get(spec.key), Some(&json!(enabled)));
