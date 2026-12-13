@@ -246,14 +246,19 @@ pub(super) fn start(out: String) {
                         "composer" => app.set_draft_at(&app.active_id(), DRAFT, DRAFT.len()),
                         "tooltip" => {
                             app.set_draft_at(&app.active_id(), "", 0);
-                            let (x, y) = crate::org_view::check::center(w, &format!("header-sidebar-toggle:{}", app.active_id()));
+                            let (x, y) = crate::org_view::check::center(
+                                w,
+                                &format!("header-sidebar-toggle:{}", app.active_id()),
+                            );
                             headless::pointer_move(x, y);
                         }
                         "picker" => {
                             let key = format!("composer-model:{}", app.active_id());
                             crate::org_view::check::click(w, &key);
                             w.global::<crate::MentionBridge>().set_model_labels(model(
-                                (1..=24).map(|n| format!("Studio model {n:02}").into()).collect(),
+                                (1..=24)
+                                    .map(|n| format!("Studio model {n:02}").into())
+                                    .collect(),
                             ));
                         }
                         "settings" => headless::press_with(&[Key::Control], ","),

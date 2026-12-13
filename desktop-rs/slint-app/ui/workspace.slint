@@ -67,6 +67,8 @@ component Handle inherits Rectangle {
 // i18n-screen: workspace
 // Workspace.qml: the workspace tabs, then the panes where the tree puts them.
 export component Workspace inherits Rectangle {
+    accessible-role: groupbox;
+    accessible-id: "workspace-canvas";
     // The panes' area may shrink to the window; the panes inside wrap.
     min-width: 0px;
     in property <[PaneView]> panes;
