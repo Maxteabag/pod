@@ -1,7 +1,7 @@
 //! Narrow translation between the phone and the gateway. Do not forward
 //! arbitrary clientContent, model configuration, context, or function calls.
 
-use clarp_kernel::oracle::gemini::Effect;
+use clarp_kernel::oracle::gemini::{Effect, ManagedFunctions};
 use clarp_kernel::python::{b64decode, b64encode};
 use serde_json::{Value, json};
 use std::f64::consts::PI;
@@ -38,6 +38,7 @@ pub(in crate::oracle) struct Input {
     samples: [f64; TAPS],
     phase: usize,
     pending_text: Option<String>,
+    functions: ManagedFunctions,
     // No held turn can resume via stale transcription or filter history.
     awaiting_fresh: bool,
     stream_open: bool,
@@ -159,28 +160,22 @@ impl Input {
         if !self.valid_reply(event) {
             return Err(());
         }
-        if self.awaiting_fresh
-            && let Some(fields) = event.as_object_mut()
-        {
-            // Keep playback, cancellation and usage events from the packet.
-            fields.remove("toolCall");
-            if let Some(content) = fields
-                .get_mut("serverContent")
-                .and_then(Value::as_object_mut)
-            {
-                content.remove("inputTranscription");
-            }
-        }
+        let take_words = self
+            .functions
+            .prepare(event, self.held || self.awaiting_fresh)
+            .map_err(|_| ())?;
         let Some(content) = event
             .get_mut("serverContent")
             .and_then(Value::as_object_mut)
         else {
             return Ok(());
         };
-        if let Some(text) = content
-            .get("inputTranscription")
-            .and_then(|t| t["text"].as_str())
-            && self.pending_text.take().as_deref() == Some(text)
+        // Keep playback, cancellation and usage independent of input authority.
+        if !take_words
+            || content
+                .get("inputTranscription")
+                .and_then(|t| t["text"].as_str())
+                .is_some_and(|text| self.pending_text.take().as_deref() == Some(text))
         {
             content.remove("inputTranscription");
         }
@@ -248,6 +243,7 @@ impl Input {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clarp_kernel::oracle::gemini::Gemini;
 
     #[test]
     fn oracle_profile_limits_utf8_and_forwards_only_instructions() {
@@ -307,5 +303,148 @@ mod tests {
                 if frame["realtimeInput"]["text"]=="new words" && event["delta"]=="new words")));
         assert!(matches!(input.send(&end,5.),Ok(events)
             if matches!(events.as_slice(),[Effect::Send(frame)] if frame["realtimeInput"]["audioStreamEnd"]==true)));
+    }
+
+    fn gateway() -> Gemini {
+        let mut voice = Gemini::new("model".into(), "managed".into(), 0.);
+        voice.send(&json!({"type":"session.start"}), 0.);
+        let ack = json!({"setupComplete":{}, "podOracleReady":1});
+        voice.message(&ack, 0., String::new);
+        voice
+    }
+
+    fn request(id: &str) -> Value {
+        json!({
+            "serverContent":{"inputTranscription":{"text":"private transcript"}},
+            "toolCall":{"functionCalls":[{
+                "id":id, "name":"delegate_to_agent", "args":{"request":"private request"}
+            }]}
+        })
+    }
+
+    fn empty_reply(voice: &mut Gemini, id: &str) {
+        assert!(!voice.request_current(id));
+        assert_eq!(voice.next_abandoned(), Some(id));
+        let effects = voice.finished(id);
+        assert!(
+            matches!(effects.as_slice(), [Effect::Send(reply)] if *reply == json!({
+                "toolResponse":{"functionResponses":[{
+                    "id":id, "name":"delegate_to_agent",
+                    "response":{"result":"","scheduling":"WHEN_IDLE"}
+                }]}
+            }))
+        );
+        assert!(voice.finished(id).is_empty());
+    }
+
+    #[test]
+    fn held_functions_owe_only_ids_even_after_resume_until_fresh_input() {
+        let mut input = Input::default();
+        let mut voice = gateway();
+        for (control, id) in [
+            ("oracle_v2.suspend_input", "held"),
+            ("oracle_v2.resume_input", "after"),
+        ] {
+            assert!(input.send(&json!({"type":control}), 1.).is_ok());
+            let mut blocked = request(id);
+            blocked["serverContent"]["outputTranscription"] = json!({"text":"playing"});
+            blocked["usageMetadata"] = json!({"thoughtsTokenCount":1});
+            assert!(input.prepare_reply(&mut blocked).is_ok());
+            assert!(blocked.get("toolCall").is_none());
+            assert!(!blocked.to_string().contains("private"));
+            let effects = voice.message(&blocked, 2., String::new);
+            assert!(
+                matches!(effects.as_slice(), [Effect::Event(usage), Effect::Event(playback)]
+                if usage["type"] == "session.usage.updated"
+                    && playback["type"] == "session.output_transcript.delta"
+                    && playback["delta"] == "playing")
+            );
+            empty_reply(&mut voice, id);
+        }
+        let text = json!({"type":"session.input_text.append","text":"fresh"});
+        assert!(input.send(&text, 3.).is_ok());
+        // A new gateway slot for an old ID can close, but cannot route again.
+        let mut replay = request("held");
+        assert!(input.prepare_reply(&mut replay).is_ok());
+        assert!(voice.message(&replay, 4., String::new).is_empty());
+        empty_reply(&mut voice, "held");
+        let mut fresh = request("fresh");
+        fresh["serverContent"]["inputTranscription"]["text"] = json!("fresh");
+        assert!(input.prepare_reply(&mut fresh).is_ok());
+        let effects = voice.message(&fresh, 5., String::new);
+        assert!(matches!(effects.as_slice(), [Effect::Event(e)]
+            if e["type"] == "session.delegation.created" && e["delegation"]["id"] == "fresh"));
+        assert!(voice.request_current("fresh") && voice.next_abandoned().is_none());
+    }
+
+    #[test]
+    fn a_held_cancellation_cannot_be_answered_or_replayed() {
+        let mut input = Input::default();
+        let mut voice = gateway();
+        let _ = input.retire();
+        let mut held = request("held");
+        assert!(input.prepare_reply(&mut held).is_ok());
+        assert!(voice.message(&held, 1., String::new).is_empty());
+        assert_eq!(voice.next_abandoned(), Some("held"));
+        let mut cancel = json!({"toolCallCancellation":{"ids":["held","later"]}});
+        assert!(input.prepare_reply(&mut cancel).is_ok());
+        assert!(voice.message(&cancel, 2., String::new).is_empty());
+        assert!(voice.next_abandoned().is_none());
+        assert!(voice.finished("held").is_empty());
+        let text = json!({"type":"session.input_text.append","text":"fresh"});
+        assert!(input.send(&text, 3.).is_ok());
+        for id in ["held", "later"] {
+            let mut replay = request(id);
+            assert!(input.prepare_reply(&mut replay).is_ok());
+            assert!(voice.message(&replay, 4., String::new).is_empty());
+            assert!(!voice.request_current(id) && voice.finished(id).is_empty());
+        }
+        // A mixed replay cannot smuggle the old transcript into a fresh
+        // request. The typed input was already recorded on its own.
+        let mut mixed = request("fresh");
+        let Value::Array(calls) = &mut mixed["toolCall"]["functionCalls"] else {
+            panic!("missing functions");
+        };
+        calls[0]["args"]["request"] = json!("fresh");
+        calls.push(request("held")["toolCall"]["functionCalls"][0].clone());
+        assert!(input.prepare_reply(&mut mixed).is_ok());
+        assert!(!mixed.to_string().contains("private"));
+        let effects = voice.message(&mixed, 5., String::new);
+        assert!(matches!(effects.as_slice(), [Effect::Event(e)]
+            if e["type"] == "session.delegation.created" && e["delegation"]["id"] == "fresh"));
+        assert!(voice.next_abandoned().is_none());
+    }
+
+    #[test]
+    fn a_replay_cannot_replace_a_live_reply_or_release_it_after_cancellation() {
+        for cancelled in [false, true] {
+            let mut input = Input::default();
+            let mut voice = gateway();
+            let mut first = request("active");
+            assert!(input.prepare_reply(&mut first).is_ok());
+            voice.message(&first, 1., String::new);
+            voice.routing("active");
+            let part = json!({"type":"session.commentary.append","content":"pending answer"});
+            assert!(voice.send(&part, 2.).is_empty());
+            let mut replay = request("active");
+            assert!(input.prepare_reply(&mut replay).is_ok());
+            assert!(voice.message(&replay, 3., String::new).is_empty());
+            assert!(voice.request_current("active") && voice.next_abandoned().is_none());
+            if cancelled {
+                let mut cancel = json!({"toolCallCancellation":{"ids":["active"]}});
+                assert!(input.prepare_reply(&mut cancel).is_ok());
+                assert!(voice.message(&cancel, 4., String::new).is_empty());
+            }
+            let effects = voice.finished("active");
+            if cancelled {
+                // Neither a response to a withdrawn ID nor standalone speech.
+                assert!(effects.is_empty());
+            } else {
+                assert!(matches!(effects.as_slice(), [Effect::Send(reply)]
+                    if reply["toolResponse"]["functionResponses"][0]["response"]["result"]
+                        == "pending answer"));
+            }
+            assert!(voice.next_abandoned().is_none() && voice.finished("active").is_empty());
+        }
     }
 }
